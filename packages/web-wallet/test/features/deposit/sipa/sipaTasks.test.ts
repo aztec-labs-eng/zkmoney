@@ -56,7 +56,7 @@ function start() {
     stamps: createFundingStamps(store),
     contacts: { upsertL1WalletContact: async (input) => input as never },
     refreshBalance: async () => {},
-    republish: async () => false,
+    wakeBroadcasts: () => {},
     upgrades: { directBatches: async () => [] },
   })
   const runtime = startRuntime([pipeline.check, pipeline.scan], { db, milestones, visible })

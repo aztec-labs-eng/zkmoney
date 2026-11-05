@@ -33,6 +33,7 @@ import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
 import { connectFleetSigner } from "../features/token/oxideToken"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
+import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
@@ -288,6 +289,7 @@ export const pageSessionDeps =
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
               createToken,
               handoff,
+              previousAccount: getPreviousAccountWatcher(),
             },
           }
         : {}),

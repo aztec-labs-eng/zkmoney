@@ -228,7 +228,7 @@ export type BroadcastKind = "registration" | "deposit" | "pool"
 /** What the executor rebuilds the broadcast from. Nothing secret: the keys re-derive the rest. */
 export type BroadcastSource =
   | { type: "registration"; account: string }
-  /** A self-derived address: the record's `slot` rebuilds it. */
+  /** A deposit address: the record's `slot`, else its recorded publish inputs, rebuild it. */
   | { type: "slot" }
   | { type: "rotation"; owner: string }
 

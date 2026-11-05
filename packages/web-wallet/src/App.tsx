@@ -65,7 +65,6 @@ import { MigrationDetectionMount } from "./features/migration/MigrationDetection
 import { CutoverLogoutMount } from "./features/cutover/account"
 import { useAssetDemand, useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
-import { PreviousAccountWatchMount } from "./features/backupPasskey/PreviousAccountWatchMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
@@ -224,7 +223,6 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
-      <PreviousAccountWatchMount />
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
       {!isDemoMode() && <BackupRotationMount />}
       <WebSavingsProvider>

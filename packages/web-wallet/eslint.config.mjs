@@ -11,6 +11,7 @@ export default migrated({
     "src/config/env.ts",
     "src/dev/seedDemo.ts",
     "src/errors/catalog.ts",
+    "src/features/backupPasskey/accountHistory.ts",
     "src/features/contacts/contactChat.ts",
     "src/features/contacts/contactPay.ts",
     "src/features/contacts/requestActions.ts",
@@ -150,6 +151,7 @@ export default migrated({
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
+    "src/features/backupPasskey/AccountHistorySheet/AccountHistorySheet.tsx",
     "src/features/backupPasskey/BackupReminderLine/BackupReminderLine.tsx",
     "src/features/contacts/ChatBubble/ChatBubble.tsx",
     "src/features/contacts/ContactDetailScreen/ContactDetailScreen.tsx",
@@ -282,5 +284,6 @@ export default migrated({
     "test/features/onboarding/registration/registrationFundingTokens.test.tsx",
     "test/platform/auth/retiredSession.test.ts",
     "test/features/backupPasskey/backupReminderLine.test.tsx",
+    "test/features/backupPasskey/accountHistory.test.ts",
   ],
 })

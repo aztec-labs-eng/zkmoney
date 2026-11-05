@@ -1743,6 +1743,7 @@ describe("recovery", () => {
       attention: undefined,
       suspended: undefined,
       recovery: { txHash: RECOVERY },
+      recovered: { txHash: RECOVERY },
       fundings: [{ outcome: "swept" }],
     })
     expect(ended.rotation?.sharedSecretSalt).toBeUndefined()
@@ -1861,7 +1862,11 @@ describe("recovery", () => {
     const { deps, store } = harness({ balance: 5n })
     // As `endRecovered` leaves it: nothing could land, so the salt left too.
     const stripped = finish(
-      signedRecord("recovered", { recovery: { txHash: RECOVERY }, fundings: [] }),
+      signedRecord("recovered", {
+        recovery: { txHash: RECOVERY },
+        recovered: { txHash: RECOVERY },
+        fundings: [],
+      }),
     )
     await store.put({
       ...stripped,
@@ -1873,12 +1878,18 @@ describe("recovery", () => {
       attention: "stranded",
       suspended: "recovered",
       recovery: undefined,
+      recovered: { txHash: RECOVERY },
     })
     const again = word(0xab)
     const noted = await noteRecovery(deps, parked, again)
     balances(deps, 0n, 0n)
     const ended = (await resumeRotation(deps, noted)).record
-    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: again } })
+    // The later money's recovery never stands in for the one that ended the attempt.
+    expect(ended).toMatchObject({
+      phase: "recovered",
+      recovery: { txHash: again },
+      recovered: { txHash: RECOVERY },
+    })
   })
 })
 

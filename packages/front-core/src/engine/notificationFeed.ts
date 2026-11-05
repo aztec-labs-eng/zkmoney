@@ -30,6 +30,7 @@ import {
   type Stampable,
 } from "./notifications"
 import { bestEffort } from "./errors"
+import { isMoveFromPrevious, isReceiveAtPrevious } from "./feedRules"
 import { derived, type ReadonlyStore } from "./store"
 
 export type NotificationSeverity = "info" | "success" | "error"
@@ -192,6 +193,10 @@ function oldVersionWithdrawalEntries(sources: NotificationSources): DerivedNotif
   })
 }
 
+/** A receive the bell leaves out: the wallet's own move, or funds waiting on its previous account. */
+const quietReceive = (tx: Transaction, previousAccount?: string) =>
+  isMoveFromPrevious(tx, previousAccount) || isReceiveAtPrevious(tx, previousAccount)
+
 function rowEntries(
   sources: NotificationSources,
   reversed: ReadonlySet<string>,
@@ -199,7 +204,10 @@ function rowEntries(
   const out: DerivedNotification[] = []
   for (const tx of sources.rows) {
     if (!tx.txHash) continue
-    if ((tx as TokenTransaction).action === "receive") {
+    if (
+      (tx as TokenTransaction).action === "receive" &&
+      !quietReceive(tx, sources.previousAccount)
+    ) {
       out.push({
         id: `transfer:receive:${lower(tx.txHash)}`,
         about: { kind: "receive", tx: tx as TokenTransaction },
@@ -290,12 +298,20 @@ export function deriveNotifications(
   const reversed = new Set(
     [...events.values()].flatMap((e) => (e.kind === "claimReversed" ? [lower(e.data.txHash)] : [])),
   )
+  // A reorg of a receive the bell leaves out is no news either.
+  const quiet = new Set(
+    sources.rows.flatMap((tx) =>
+      tx.txHash && quietReceive(tx, sources.previousAccount) ? [lower(tx.txHash)] : [],
+    ),
+  )
   const all: (DerivedNotification | BridgeEntry)[] = [
     ...bridgeEntries(sources, now),
     ...registrationEntries(sources, now),
     ...oldVersionWithdrawalEntries(sources),
     ...rowEntries(sources, reversed),
-    ...[...events.values()].map((event) => eventEntry(event, sources.links)),
+    ...[...events.values()]
+      .filter((event) => event.kind !== "reorg" || !quiet.has(lower(event.data.txHash)))
+      .map((event) => eventEntry(event, sources.links)),
   ]
   const seen = new Set<string>()
   return all.filter((entry) => !seen.has(entry.id) && !!seen.add(entry.id)) as DerivedNotification[]

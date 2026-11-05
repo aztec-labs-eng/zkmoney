@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
+  backupFundingQuote,
   cancelRotation,
   cancellable,
   fundingLanding,
@@ -9,16 +10,18 @@ import {
   moveDeclined,
   noteRecovery,
   recordMoved,
+  recoveryState,
   RotationFlowError,
   signRotation,
   type BackupRotationRecord,
   type FlowRefusal,
+  type RecoveryState,
 } from "@obsidion/front-core"
 import { passkeyWritten } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
-import { shortAddr, tokenFigure } from "../../ui/format"
+import { shortAddr, tokenFigure, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { DepositExitModal } from "../deposit/DepositExitModal/DepositExitModal"
@@ -28,17 +31,16 @@ import { BackupStepError, LeftoverPasskeyError, passkeyDeclined } from "./backup
 import {
   approveCopy,
   attentionCopy,
+  costCopy,
   entryCopy,
   fundCopy,
   moveCopy,
   panelCopy,
   recoveryCopy,
-  recoveryState,
   rotationSteps,
   stepDetail,
   stepIndex,
   type NamedLine,
-  type RecoveryState,
 } from "./backupPasskeyCopy"
 import type { BackupFlowDeps } from "./backupPasskeyRuntime"
 import { getRotationDriver, useRotationDrive } from "./rotationDrive"
@@ -162,17 +164,32 @@ function FundScreen({
   onCancel: () => void
 }) {
   const plan = record.plan!
-  const amount = BigInt(plan.fundingAmount)
-  const credited = BigInt(plan.credited)
+  const { sent, fees, credited } = backupFundingQuote(plan)
+  // Dollars, as the funding's Activity row and the balance show them.
+  const usd = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
   return (
     <div className="ww-backup__fund" data-testid="backup-fund">
       <div className="ww-sheet__facts">
         <DepositFact label={fundCopy.destination}>
           <b>{shortAddr(plan.address)}</b>
         </DepositFact>
-        <DepositFact label={fundCopy.fees}>
-          <b>{formatDai(amount - credited)}</b>
+        <DepositFact label={costCopy.sent}>
+          <b>{usd(sent)}</b>
         </DepositFact>
+        {typeof fees === "bigint" ? (
+          <DepositFact label={costCopy.fees}>
+            <b>-{usd(fees)}</b>
+          </DepositFact>
+        ) : (
+          <>
+            <DepositFact label={costCopy.withdrawalFee}>
+              <b>-{usd(fees.withdrawal)}</b>
+            </DepositFact>
+            <DepositFact label={costCopy.accountChangeFee}>
+              <b>-{usd(fees.accountChange)}</b>
+            </DepositFact>
+          </>
+        )}
         <DepositFact label={fundCopy.approvals}>
           <b>{fundCopy.approvalsValue(plan.approvals, plan.moves, plan.refunds)}</b>
         </DepositFact>
@@ -181,7 +198,7 @@ function FundScreen({
         </DepositFact>
         <hr className="ww-divider" />
         <DepositFact label={fundCopy.receive}>
-          <b>{formatDai(credited)}</b>
+          <b>{usd(credited)}</b>
         </DepositFact>
       </div>
       <div className="ww-backup__actions">

@@ -486,7 +486,7 @@ session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins 
 | `depositsReplayed` | first clean SIPA pass | paylink rescan, registration rederive; Savings moves and withdrawal rescan unless catching up | 60 s |
 | `movesReplayed` | a catching-up device's Savings moves settled; at `firstBalance` otherwise | paylink rescan, registration rederive | 60 s |
 | `oldVersionsRead` | what old versions hold was read | the sync indicator | 180 s after `firstBalance` |
-| `historyAtHead` | activity scan reached head | deposit pool fill, historic imports, refunded links, the bell | 60 s |
+| `historyAtHead` | activity scan reached head | deposit pool fill, historic imports, refunded links, the bell, the previous account's scan | 60 s |
 
 ### 4.6 Session
 
@@ -765,7 +765,7 @@ What the code still holds that the design above does not. A change that resolves
 | `walletStorage` full load for the rollup migration: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by the rollup migration, the demo seed and auth's cross-rollup reads. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | ZKM-1625: the load goes with the last rollup-migration reader. |
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
-| Five suites mock `session/session`: the migration suites `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget` and `sourceFrozenEscrows`, and backup's `previousAccountWatcher` | The generations slice (the migration suites) and ZKM-1710 (`previousAccountWatcher`): converting them to the real `openSession`. |
+| Four suites mock `session/session`: the migration suites `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget` and `sourceFrozenEscrows` | The generations slice: converting them to the real `openSession`. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx` and `createWebMetadataMigration.ts` record old-version holdings through the session's balance store | The generations slice. |
 | `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |
 | A React component reports a milestone: `MigrationDetectionMount` marks `oldVersionsRead` | The generations slice (ZKM-1625), when it becomes a task. |

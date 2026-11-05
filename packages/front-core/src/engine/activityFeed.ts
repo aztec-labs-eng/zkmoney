@@ -5,6 +5,7 @@
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import { hiddenBehindOwnWithdrawal, itemStartTime, type ActivityItem } from "./feedRules"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
+import type { BackupRotationRecord } from "./backupRotations"
 import { WITHDRAWAL_TERMINAL_PHASES } from "../core/services/bridge/types"
 import {
   isFundsLegUnsent,
@@ -60,10 +61,17 @@ import { fundingKeys, isLinkFunding } from "./paylinks"
 import { normalizeTag } from "../utils/normalizeTag"
 import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
+  backupAddCost,
+  backupAdded,
   bridgeItemTime,
   depositExitOffer,
   depositRowPayment,
+  fundingRecovery,
+  isAddedBackupDeposit,
+  isMoveFromPrevious,
+  isWaitingAtPrevious,
   isSavingsMoveSettled,
+  isStoppedBackupDeposit,
   migrationAmounts,
   neverCreditsL2,
   registrationFor,
@@ -71,7 +79,10 @@ import {
   registrationTagForSipa,
   tagPriceOf,
   withdrawalExit,
+  withdrawalIntent,
+  type BackupAddCost,
   type DepositOffer,
+  type FundingRecovery,
   type Registrations,
   type WithdrawalExit,
 } from "./feedRules"
@@ -114,6 +125,8 @@ export interface FeedSources {
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
   /** Why a deposit waits for its sweep, by lowercase address. */
   processing: ReadonlyMap<string, SipaProcessingState>
+  /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
+  rotations: readonly BackupRotationRecord[] | "unread"
   catchingUp: boolean
   now: number
 }
@@ -139,7 +152,10 @@ export interface FeedContext {
   savingsUnknown?: boolean
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
-  /** A rotated wallet's previous account; deposits to it show on its own Home line. */
+  /**
+   * A rotated wallet's previous account. Transfers from it leave the feed, and so do deposits still
+   * waiting there, which the Passkeys panel's check finds.
+   */
   previousAccount?: string
 }
 
@@ -201,10 +217,17 @@ export type FeedItem = Base &
     | {
         kind: "withdrawal"
         record: WithdrawalRecord
+        /** What the burn paid for, as {@link withdrawalIntent} reads it. */
+        intent: WithdrawalRecord["intent"]
         delayed: boolean
         exit?: WithdrawalExit
         /** A burn to this wallet's registration SIPA paid for its tag. */
         registrationTag?: string
+        recovery?: FundingRecovery
+        /** A backup passkey funding whose add ran, as {@link backupAdded} reads it. */
+        added?: true
+        /** A backup passkey funding, once its deposit address credited the rest back. */
+        cost?: BackupAddCost
       }
     | {
         kind: "deposit"
@@ -212,7 +235,11 @@ export type FeedItem = Base &
         /** The inbox index of a past payment to the address, split out of its record. */
         payment?: string
         processing?: SipaProcessingState
-        intent: "deposit" | "registration" | "migration"
+        intent: "deposit" | "registration" | "migration" | "backup"
+        /** A backup passkey's deposit whose add stopped, shown when no funding here carries it. */
+        stopped?: true
+        /** A backup passkey's deposit that was swept: the add ran. */
+        added?: true
         tag?: string
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
@@ -409,6 +436,7 @@ function txItems(
   directory: TxContactDirectory,
   funded: ReadonlySet<string>,
   nowSec: number,
+  previousAccount: string | undefined,
 ): FeedItem[] {
   // A receive that paid a request link shows as the paid link.
   const paidByLink = new Set(
@@ -420,6 +448,7 @@ function txItems(
     .filter(isVisible)
     .filter((tx) => !isLinkFunding(tx, funded))
     .filter((tx) => tx.action !== "receive" || !tx.txHash || !paidByLink.has(lower(tx.txHash)))
+    .filter((tx) => !isMoveFromPrevious(tx, previousAccount))
     .sort((a, b) => b.timestamp - a.timestamp)
     .map((tx): FeedItem => {
       // A created link's row with no link record: one an older build never finished.
@@ -622,17 +651,25 @@ function withdrawalItem(
   const recipient = sources.deposits.records.find(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
+  const recovery = fundingRecovery(record, sources.rotations, recipient)
   return {
     ...base,
     kind: "withdrawal",
     direction: "out",
-    pending: !WITHDRAWAL_TERMINAL_PHASES.has(record.phase),
+    pending:
+      !WITHDRAWAL_TERMINAL_PHASES.has(record.phase) ||
+      recovery?.state === "sent" ||
+      recovery?.state === "unread",
     record,
+    intent: withdrawalIntent(record, recipient),
     delayed:
       isWithdrawalDelayed(record, sources.now) ||
       (exit?.kind === "swap" && exit.reason === "stuck"),
     exit,
     registrationTag: registrationTagForSipa(ctx.registrations, record.recipient, recipient),
+    recovery,
+    ...(backupAdded(record, sources.rotations, recipient) ? { added: true as const } : {}),
+    cost: backupAddCost(record, recipient),
   }
 }
 
@@ -664,6 +701,7 @@ function depositItems(
     registration: registrationFor(ctx.registrations, record.sipaAddress),
     now: sources.now,
   })
+  if (isWaitingAtPrevious(record, ctx.previousAccount, offer)) return []
   const subline = sipaReasonShown(processing, record, sources.now)
     ? { reason: processing.reason.kind }
     : offer?.waiting
@@ -699,7 +737,18 @@ function depositItems(
       record,
       ...(payment ? { payment } : {}),
       processing,
-      intent: tag ? "registration" : burn || isAccountMoveSipa(record) ? "migration" : "deposit",
+      intent: tag
+        ? "registration"
+        : burn
+        ? "migration"
+        : isAccountMoveSipa(record)
+        ? "backup"
+        : "deposit",
+      ...(isStoppedBackupDeposit(record)
+        ? { stopped: true as const }
+        : isAddedBackupDeposit(record)
+        ? { added: true as const }
+        : {}),
       tag,
       offer,
       subline,
@@ -865,7 +914,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const items: FeedItem[] = [
     ...requestItems(sources.requests, rows, deposits, directory, ctx, now, paidBy),
     ...linkItems(links, ops, statusByHash, { now }, ctx),
-    ...txItems(rows, sources.requests, directory, funded, clockSec),
+    ...txItems(rows, sources.requests, directory, funded, clockSec, ctx.previousAccount),
     ...upgradeRuns.map(
       (run): FeedItem => ({
         kind: "upgrade",

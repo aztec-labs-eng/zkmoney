@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** Each payment to an address paid more than once, as the feed lists it from the record. */
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
 import { DAI, L2_TOKEN, RECOVERY_ACCOUNT, pipelineWorld, type PipelineWorld } from "./world"
@@ -30,9 +30,7 @@ describe("an address paid twice", () => {
     w.l1.head += 10n
     const paidAt = w.l1.head - 5n
     w.pay(sipa.address, 7n * ONE, DAI, paidAt)
-    const onSweptAddressFunded = vi.fn<(sipa: Address) => Promise<void>>(async () => {})
-    await w.scan({ onSweptAddressFunded })
-    expect(onSweptAddressFunded).toHaveBeenCalledOnce()
+    expect(await w.scan()).toMatchObject({ republished: 1 })
     expect(await payments(w, sipa.address)).toEqual([
       ["7", "9.75", "claimed"],
       ["own", "7", "sweeping"],

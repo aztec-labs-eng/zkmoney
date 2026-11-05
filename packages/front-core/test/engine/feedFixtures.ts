@@ -3,6 +3,7 @@ import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import type { BackupRotationRecord } from "../../src/engine/backupRotations"
 import type { ContactRow } from "../../src/engine/contacts"
 import {
   selectFeed,
@@ -106,6 +107,7 @@ export function feedOf(
     upgrades: UpgradeBatchItem[]
     upgradesLoaded: boolean
     oldVersionWithdrawals: OldVersionWithdrawal[]
+    rotations: BackupRotationRecord[] | "unread"
     catchingUp: boolean
   }> = {},
   ctx: Partial<FeedContext> = {},
@@ -125,6 +127,7 @@ export function feedOf(
     moves: { records: [], hydrated: true },
     oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
     processing: new Map(),
+    rotations: over.rotations ?? [],
     catchingUp: over.catchingUp ?? false,
     now: NOW,
   }

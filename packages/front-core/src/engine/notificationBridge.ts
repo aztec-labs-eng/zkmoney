@@ -3,7 +3,13 @@
  * record still in flight, and one entry per record's ending. A registration's deposit and its
  * funding burn are the registration's story; an upgrade's deposits are its run's.
  */
-import { hiddenBehindOwnWithdrawal, type ActivityItem, type BridgeActivityItem } from "./feedRules"
+import {
+  hiddenBehindOwnWithdrawal,
+  isDepositToPrevious,
+  withdrawalIntent,
+  type ActivityItem,
+  type BridgeActivityItem,
+} from "./feedRules"
 import type { WithdrawalPhase, WithdrawalRecord } from "../core/services/bridge/types"
 import {
   isWithdrawalGroupTerminal,
@@ -98,6 +104,8 @@ export interface BridgeSources {
     loaded: boolean
   }
   processing: ReadonlyMap<string, SipaProcessingState>
+  /** A rotated wallet's previous account. */
+  previousAccount?: string
 }
 
 const DONE = { icon: "checkmark.circle.fill", severity: "success" } as const
@@ -247,6 +255,11 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       i.kind === "bridge.sipaDeposit" || i.kind === "bridge.withdrawal",
   )
   const withdrawals = all.flatMap((i) => (i.kind === "bridge.withdrawal" ? [i.record] : []))
+  // The deposit a burn pays, read from the records: the list above hides it behind that burn.
+  const paid = (record: WithdrawalRecord) =>
+    sources.deposits.records.find(
+      (d) => d.sipaAddress.toLowerCase() === record.recipient.toLowerCase(),
+    )
   // Each fresh-address group stands in for its legs. A backup passkey rotation's deposit address
   // and the burn that funds it are followed by the settings panel that drives them.
   const bridge = all
@@ -254,8 +267,14 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       (i) =>
         i.record.intent !== "registration" &&
         !(i.kind === "bridge.withdrawal" && i.record.groupId) &&
-        !(i.kind === "bridge.withdrawal" && i.record.intent === "backup") &&
-        !(i.kind === "bridge.sipaDeposit" && i.record.intent === "user-op"),
+        !(
+          i.kind === "bridge.withdrawal" && withdrawalIntent(i.record, paid(i.record)) === "backup"
+        ) &&
+        !(i.kind === "bridge.sipaDeposit" && i.record.intent === "user-op") &&
+        // Funds there never reach the balance on their own; Activity keeps their history.
+        !(
+          i.kind === "bridge.sipaDeposit" && isDepositToPrevious(i.record, sources.previousAccount)
+        ),
     )
     .concat(withdrawalGroupsOf(withdrawals).map(groupAsItem))
   const runs = upgradeRunsOf(items)

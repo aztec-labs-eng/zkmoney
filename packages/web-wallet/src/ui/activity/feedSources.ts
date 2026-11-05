@@ -11,6 +11,7 @@ import {
   newestMovesFirst,
   operationRows,
   syncCatchUp,
+  type BackupRotationRecord,
   type Transfers,
   type ContactActivitySources,
   type FeedSources,
@@ -109,6 +110,7 @@ export function feedBase(
     upgrades: UpgradeActivity
     oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>>
   },
+  rotations: ReadonlyStore<RecordSet<BackupRotationRecord>>,
 ): ReadonlyStore<FeedBase> {
   return derived(
     [
@@ -122,6 +124,7 @@ export function feedBase(
       savingsMoves.view,
       rollup.oldVersionWithdrawals,
       processing,
+      rotations,
       syncCatchUp.status,
       wallClock,
     ] as const,
@@ -136,6 +139,7 @@ export function feedBase(
       moves,
       oldVersionWithdrawals,
       processing,
+      rotations,
       catching,
       now,
     ) => ({
@@ -150,6 +154,8 @@ export function feedBase(
       moves: { records: newestMovesFirst(moves.records), hydrated: moves.loaded || moves.failed },
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,
+      // A funding whose attempt is not read reads as pending; the Passkeys sheet says why.
+      rotations: rotations.loaded && !rotations.failed ? rotations.records : "unread",
       catchingUp: catching,
       now,
     }),

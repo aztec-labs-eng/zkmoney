@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
-import type { FeedItem } from "../../src/engine/activityFeed"
+import type { FeedContext, FeedItem } from "../../src/engine/activityFeed"
 import { selectActivity, selectHome, selectRequests } from "../../src/engine/activityFeed"
 import { resolveRequests } from "../../src/engine/requests"
+import type { SIPADepositPhase } from "../../src/engine/sipaDeposits"
 import type { OperationRecord } from "../../src/engine/operationTransition"
 import {
   ada,
@@ -256,11 +257,6 @@ describe("selectFeed", () => {
     expect(paid.items.some((i) => i.kind === "registration")).toBe(false)
   })
 
-  it("files a SIPA the account pays itself as a migration arrival", () => {
-    const [item] = feedOf({ deposits: [deposit({ intent: "user-op" })] }).items
-    expect(item).toMatchObject({ kind: "deposit", intent: "migration" })
-  })
-
   it("lists an upgrade's direct deposits as its run once this device's runs are read", () => {
     const direct = deposit({
       sipaAddress: addr("c3"),
@@ -337,6 +333,53 @@ describe("selectFeed", () => {
     expect(
       feedOf({ deposits: [swept] }, { previousAccount: `0x${"0D".repeat(32)}` }).arriving.main,
     ).toBe(0n)
+  })
+
+  it("lists a deposit to a rotated wallet's previous account only once it landed there", () => {
+    const previous = `0x${"0D".repeat(32)}`
+    const to = (phase: SIPADepositPhase, sipaAddress: string) =>
+      deposit({ phase, sipaAddress, recipientL2Address: previous.toLowerCase() })
+    const deposits = [
+      to("pendingClaim", addr("01")),
+      to("funded", addr("02")),
+      to("claimed", addr("03")),
+      to("recoverable", addr("04")),
+      deposit({ phase: "pendingClaim", sipaAddress: addr("05") }),
+    ]
+    const ids = (ctx?: Partial<FeedContext>) =>
+      feedOf({ deposits }, ctx)
+        .items.map((i) => i.id)
+        .sort()
+    expect(ids({ previousAccount: previous })).toEqual([addr("03"), addr("04"), addr("05")])
+    expect(ids()).toHaveLength(5)
+  })
+
+  it("lists a stuck deposit to a rotated wallet's previous account, with its exit", () => {
+    const stuck = deposit({
+      phase: "sweeping",
+      recipientL2Address: `0x${"0d".repeat(32)}`,
+      messageSecret: `0x${"01".repeat(32)}`,
+      recipientHash: `0x${"02".repeat(32)}`,
+      recoveryAddress: addr("b0"),
+    })
+    const [item] = feedOf({ deposits: [stuck] }, { previousAccount: `0x${"0D".repeat(32)}` }).items
+    expect(item).toMatchObject({ id: stuck.sipaAddress, offer: { reason: "stuck" } })
+  })
+
+  it("leaves out a transfer from a rotated wallet's previous account by its sender address alone", () => {
+    const previous = `0x${"0d".repeat(32)}`
+    const rows = [
+      tx({ action: "receive", txHash: "0xm", from: previous, senderL2Address: addr("0b") }),
+      tx({ action: "receive", txHash: "0xt", from: "ada", senderL2Address: previous }),
+      tx({ action: "receive", txHash: "0xo", from: "ada", senderL2Address: addr("0a") }),
+      tx({ action: "send", txHash: "0xs", to: previous }),
+    ]
+    const ids = (ctx?: Partial<FeedContext>) =>
+      feedOf({ rows }, ctx)
+        .items.map((i) => i.id)
+        .sort()
+    expect(ids({ previousAccount: `0x${"0D".repeat(32)}` })).toEqual(["0xm", "0xo", "0xs"])
+    expect(ids()).toEqual(["0xm", "0xo", "0xs", "0xt"])
   })
 
   it("holds the skeleton while a chain scan rebuilds history", () => {
