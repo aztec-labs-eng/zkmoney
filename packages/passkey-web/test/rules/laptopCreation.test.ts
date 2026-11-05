@@ -10,79 +10,47 @@ import {
   withoutManager,
 } from "../../src/rules/laptopCreation.js"
 import { MACOS_APPLE_PRF_FLOOR, parseUserAgent } from "../../src/browser/userAgentInfo.js"
+import {
+  ANDROID_FIREFOX_UA,
+  FIREFOX_ADMITTED,
+  LINUX_CHROME_UA,
+  LINUX_FIREFOX_UA,
+  MAC_CHROME_UA,
+  WINDOWS_CHROME_UA,
+  WINDOWS_FIREFOX_UA,
+  brave,
+  chrome,
+  edge,
+  firefox,
+  linux,
+  mac,
+  macEdgeBrave,
+  macFirefox,
+  macSafari,
+  macSafariUa,
+  phone,
+  safari,
+  windows,
+  withdrawing,
+} from "../support/laptopRows.js"
 
-/** The Firefox rows of Windows and Linux as they read once nothing is withdrawn from them. */
-const FIREFOX_ADMITTED: Withdrawn = { ...WITHDRAWN, windowsFirefox: [], linuxFirefox: [] }
-
-const MAC_CHROME_UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
 /** A Chrome whose user-agent string alone would admit Apple: real Chrome freezes it at 10_15_7. */
 const MAC_CHROME_UA_UNFROZEN =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_8_1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
-const WINDOWS_CHROME_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
-const LINUX_CHROME_UA =
-  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
 const CROS_UA =
   "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
 const CROS_FIREFOX_UA =
   "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0; rv:139.0) Gecko/20100101 Firefox/139.0"
-const macSafariUa = (version: string) =>
-  `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Safari/605.1.15`
 const MAC_SAFARI_UA = macSafariUa("26.4")
-const WINDOWS_FIREFOX_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:139.0) Gecko/20100101 Firefox/139.0"
-/** Firefox on Linux, and Firefox on an Android phone asking for the desktop site: the same claim. */
-const LINUX_FIREFOX_UA = "Mozilla/5.0 (X11; Linux x86_64; rv:139.0) Gecko/20100101 Firefox/139.0"
-const ANDROID_FIREFOX_UA = "Mozilla/5.0 (Android 15; Mobile; rv:139.0) Gecko/139.0 Firefox/139.0"
 /** A Firefox fork that appends its own token reads as Firefox. */
 const WATERFOX_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0 Waterfox/6.5.0"
 const IPAD_CHROME_DESKTOP_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/154.0.8037.55 Safari/604.1"
 
-const chrome = { brand: "Google Chrome", version: "155" }
-const edge = { brand: "Microsoft Edge", version: "155" }
-const brave = { brand: "Brave", version: "155" }
 /** A Chromium that carries no brand of its own: Chrome only by its user-agent token. */
 const chromium = { brand: "Chromium", version: "155" }
 
-/** A Chromium on a Mac answering Client Hints with the given version. */
-const mac = (version: string, brand: { brand: string; version: string } = chrome) =>
-  parseUserAgent({
-    userAgent: MAC_CHROME_UA,
-    userAgentData: {
-      platform: "macOS",
-      platformVersion: version,
-      brands: [brand, { brand: "Chromium", version: "155" }],
-    },
-  })
-
-/** A Chromium on Windows; the hinted version is 13 or more on Windows 11, 10 or less before it. */
-const windows = (brand = chrome, version = "15.0.0") =>
-  parseUserAgent({
-    userAgent: WINDOWS_CHROME_UA,
-    userAgentData: {
-      platform: "Windows",
-      platformVersion: version,
-      brands: [brand, { brand: "Chromium", version: "155" }],
-    },
-  })
-
-/** Chrome on Linux as it answers Client Hints: the platform's name and an empty version. */
-const linux = (brand = chrome) =>
-  parseUserAgent({
-    userAgent: LINUX_CHROME_UA,
-    userAgentData: {
-      platform: "Linux",
-      platformVersion: "",
-      brands: [brand, { brand: "Chromium", version: "155" }],
-    },
-  })
-
-const safari = (version = "26.4") => parseUserAgent({ userAgent: macSafariUa(version) })
-
-const phone: LaptopCreation = { local: false, chromeTip: false }
 /** Phone creation, with the line saying Chrome can create here in Google Password Manager. */
 const tipsChrome: LaptopCreation = { local: false, chromeTip: "gpm" }
 const macChrome = (managers: LocalManager[], withdrawn: LocalManager[] = []): LaptopCreation => ({
@@ -92,44 +60,6 @@ const macChrome = (managers: LocalManager[], withdrawn: LocalManager[] = []): La
   managers,
   withdrawn,
 })
-const macEdgeBrave = (
-  managers: LocalManager[],
-  withdrawn: LocalManager[] = [],
-  chromeTip?: "gpm",
-): LaptopCreation => ({
-  local: true,
-  os: "macos",
-  row: "macEdgeBrave",
-  managers,
-  withdrawn,
-  ...(chromeTip ? { chromeTip } : {}),
-})
-const macSafari = (
-  managers: LocalManager[] = ["apple", "1password", "proton"],
-  withdrawn: LocalManager[] = [],
-): LaptopCreation => ({
-  local: true,
-  os: "macos",
-  row: "macSafari",
-  managers,
-  withdrawn,
-})
-/** Firefox's Mac row ships Proton withdrawn: the lock keeps no wrapper there. */
-const macFirefox = (
-  managers: LocalManager[] = ["apple", "1password"],
-  withdrawn: LocalManager[] = ["proton"],
-): LaptopCreation => ({
-  local: true,
-  os: "macos",
-  row: "macFirefox",
-  managers,
-  withdrawn,
-  ...(managers.includes("1password") ? { extensionWithdrawn: true as const } : {}),
-})
-const firefox = (version: string) =>
-  parseUserAgent({
-    userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:${version}) Gecko/20100101 Firefox/${version}`,
-  })
 /**
  * The other-Chromium row of Windows or Linux: the extensions alone, Chrome tipped while it has GPM.
  */
@@ -353,22 +283,6 @@ describe("laptopCreationFor", () => {
   })
 
   describe("withdrawal", () => {
-    const withdrawing = (
-      overrides: Partial<Record<keyof Withdrawn, LocalManager[]>>,
-    ): Withdrawn => ({
-      macChrome: [],
-      macEdgeBrave: [],
-      macSafari: [],
-      macFirefox: [],
-      windowsChrome: [],
-      windowsEdgeBrave: [],
-      windowsFirefox: [],
-      linuxChrome: [],
-      linuxEdgeBrave: [],
-      linuxFirefox: [],
-      ...overrides,
-    })
-
     it("removes the manager from its row and names it", () => {
       expect(laptopCreationFor(mac("26.4.1"), withdrawing({ macChrome: ["gpm"] }))).toEqual(
         macChrome(["apple", "1password", "proton"], ["gpm"]),
