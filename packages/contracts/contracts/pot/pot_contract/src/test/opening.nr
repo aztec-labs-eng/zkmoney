@@ -1,9 +1,9 @@
 use crate::{
     Pot,
     test::utils::{
-        authorize_transfer, balance, cast_pot, cast_rows, DAY, deploy_pot, FRANK_SECRET, is_member,
-        join, META, MIN, now, open, open_with, pot_config, POT_SECRET, row_claimed, scoped, state, TAG,
-        wallet, World, world,
+        authorize_transfer, balance, cast_invites, cast_pot, DAY, deploy_pot, FRANK_SECRET,
+        invite_claimed, is_member, join, META, MIN, now, open, open_with, pot_config, POT_SECRET,
+        scoped, state, TAG, wallet, World, world,
     },
 };
 use aztec::protocol::traits::ToField;
@@ -29,7 +29,7 @@ unconstrained fn creator_opens_pot_with_buy_in() {
         w.dave.to_field(),
         compute_link_invitee(FRANK_SECRET),
     ] {
-        assert(!row_claimed(w, pot, invitee));
+        assert(!invite_claimed(w, pot, invitee));
     }
 }
 
@@ -50,8 +50,8 @@ unconstrained fn pot_opens_once() {
 
 unconstrained fn open_bad(threshold: u8, max_members: u8, min: u128, refund_in: u64) {
     let mut w = world();
-    let (mut invitees, mut labels) = cast_rows(w);
-    // A cap of 5 takes four rows; any other cap takes as many as it can hold.
+    let (mut invitees, mut labels) = cast_invites(w);
+    // A cap of 5 takes four invites; any other cap takes as many as it can hold.
     if max_members != 5 {
         for i in 0..15 {
             if i + 1 < max_members as u32 {
@@ -102,45 +102,45 @@ unconstrained fn open_rejects_past_refund_date() {
     open_bad(2, 5, MIN, 0);
 }
 
-unconstrained fn open_with_rows(w: World, invitees: [Field; 15], labels: [Field; 15]) {
+unconstrained fn open_with_invites(w: World, invitees: [Field; 15], labels: [Field; 15]) {
     let mut w = w;
     let config = pot_config(w, w.alice, 2, 5, now(w) + 30 * DAY, invitees, labels);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
     open(w, setup, MIN);
 }
 
-#[test(should_fail_with = "missing row")]
-unconstrained fn open_rejects_three_rows_for_five() {
+#[test(should_fail_with = "missing invite")]
+unconstrained fn open_rejects_three_invites_for_five() {
     let w = world();
-    let (mut invitees, mut labels) = cast_rows(w);
+    let (mut invitees, mut labels) = cast_invites(w);
     invitees[3] = 0;
     labels[3] = 0;
-    open_with_rows(w, invitees, labels);
+    open_with_invites(w, invitees, labels);
 }
 
-#[test(should_fail_with = "row past the member cap")]
-unconstrained fn open_rejects_five_rows_for_five() {
+#[test(should_fail_with = "invite past the member cap")]
+unconstrained fn open_rejects_five_invites_for_five() {
     let w = world();
-    let (mut invitees, mut labels) = cast_rows(w);
+    let (mut invitees, mut labels) = cast_invites(w);
     invitees[4] = w.eve.to_field();
     labels[4] = 1;
-    open_with_rows(w, invitees, labels);
+    open_with_invites(w, invitees, labels);
 }
 
-#[test(should_fail_with = "repeated row")]
-unconstrained fn open_rejects_a_repeated_tag_row() {
+#[test(should_fail_with = "repeated invite")]
+unconstrained fn open_rejects_a_repeated_tag_invite() {
     let w = world();
-    let (mut invitees, labels) = cast_rows(w);
+    let (mut invitees, labels) = cast_invites(w);
     invitees[1] = w.dave.to_field();
-    open_with_rows(w, invitees, labels);
+    open_with_invites(w, invitees, labels);
 }
 
-#[test(should_fail_with = "repeated row")]
-unconstrained fn open_rejects_a_repeated_link_row() {
+#[test(should_fail_with = "repeated invite")]
+unconstrained fn open_rejects_a_repeated_link_invite() {
     let w = world();
-    let (mut invitees, labels) = cast_rows(w);
+    let (mut invitees, labels) = cast_invites(w);
     invitees[2] = compute_link_invitee(FRANK_SECRET);
-    open_with_rows(w, invitees, labels);
+    open_with_invites(w, invitees, labels);
 }
 
 #[test(should_fail_with = "config does not match this pot")]
@@ -152,8 +152,8 @@ unconstrained fn open_rejects_a_minimum_the_address_does_not_commit_to() {
     open_with(w, setup, config, setup.invitees, setup.labels, MIN);
 }
 
-#[test(should_fail_with = "rows do not match this pot")]
-unconstrained fn open_rejects_a_row_the_address_does_not_commit_to() {
+#[test(should_fail_with = "invites do not match this pot")]
+unconstrained fn open_rejects_an_invite_the_address_does_not_commit_to() {
     let mut w = world();
     let setup = cast_pot(&mut w, POT_SECRET);
     let mut invitees = setup.invitees;

@@ -1,7 +1,7 @@
 use crate::test::utils::{
     approve, balance, cast, cast_pot, change, contribute, DAY, deploy_pot, execute, FRANK_SECRET,
-    join, META, MIN, no_rows, now, open, pay, pot_config, proposal, propose, refund_everyone,
-    PotSetup, settlement, wallet, withdraw, World,
+    join, META, MIN, no_invites, now, open, pay, pot_config, PotSetup, proposal, propose,
+    refund_everyone, settlement, wallet, withdraw, World,
 };
 use aztec::protocol::{address::AztecAddress, traits::ToField};
 use oxide_token_contract::OxideToken;
@@ -27,7 +27,7 @@ unconstrained fn approvals_stay_in_their_pot() {
 
 /// A second pot of Alice's naming Bob, Carol, Eve, and a link of its own.
 unconstrained fn other_pot(w: &mut World) -> PotSetup {
-    let (mut invitees, mut labels) = no_rows();
+    let (mut invitees, mut labels) = no_invites();
     invitees[0] = w.bob.to_field();
     invitees[1] = w.carol.to_field();
     invitees[2] = w.eve.to_field();
@@ -41,16 +41,16 @@ unconstrained fn other_pot(w: &mut World) -> PotSetup {
     setup
 }
 
-#[test(should_fail_with = "no such row")]
-unconstrained fn tag_row_stays_in_its_pot() {
+#[test(should_fail_with = "not invited")]
+unconstrained fn tag_invite_stays_in_its_pot() {
     let c = cast();
     let mut w = c.w;
     let other = other_pot(&mut w);
     join(w, other, w.dave, 0, MIN);
 }
 
-#[test(should_fail_with = "no such row")]
-unconstrained fn link_row_stays_in_its_pot() {
+#[test(should_fail_with = "not invited")]
+unconstrained fn link_invite_stays_in_its_pot() {
     let c = cast();
     let mut w = c.w;
     let other = other_pot(&mut w);

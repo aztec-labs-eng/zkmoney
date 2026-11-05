@@ -1,26 +1,26 @@
 use crate::{
     Pot,
     test::utils::{
-        approve, balance, cast, execute, FRANK_SECRET, is_member, join, META, MIN, propose,
-        row_claimed, settlement, state, TAG, wallet,
+        approve, balance, cast, execute, FRANK_SECRET, invite_claimed, is_member, join, META, MIN,
+        propose, settlement, state, TAG, wallet,
     },
 };
 use aztec::protocol::traits::ToField;
 use aztec::test::helpers::test_environment::CallPrivateOptions;
 
 #[test]
-unconstrained fn friend_claims_tag_row() {
+unconstrained fn friend_claims_tag_invite() {
     let c = cast();
     let w = c.w;
     join(w, c.setup, w.dave, 0, MIN);
     assert_eq(state(w, c.pot).members, 4);
     assert_eq(balance(w, c.pot, w.dave), 20);
     assert_eq(wallet(w, c.pot), 80);
-    assert(row_claimed(w, c.pot, w.dave.to_field()));
+    assert(invite_claimed(w, c.pot, w.dave.to_field()));
 }
 
 #[test]
-unconstrained fn friend_claims_link_row() {
+unconstrained fn friend_claims_link_invite() {
     let c = cast();
     let w = c.w;
     join(w, c.setup, w.frank, FRANK_SECRET, MIN);
@@ -30,20 +30,20 @@ unconstrained fn friend_claims_link_row() {
 }
 
 #[test(should_fail_with = "duplicate nullifiers")]
-unconstrained fn link_row_seats_one_person() {
+unconstrained fn link_invite_seats_one_person() {
     let c = cast();
     let w = c.w;
     join(w, c.setup, w.frank, FRANK_SECRET, MIN);
     join(w, c.setup, w.eve, FRANK_SECRET, MIN);
 }
 
-#[test(should_fail_with = "no such row")]
-unconstrained fn tag_row_seats_only_its_account() {
+#[test(should_fail_with = "not invited")]
+unconstrained fn tag_invite_seats_only_its_account() {
     let c = cast();
     join(c.w, c.setup, c.w.eve, 0, MIN);
 }
 
-#[test(should_fail_with = "no such row")]
+#[test(should_fail_with = "not invited")]
 unconstrained fn wrong_link_secret_fails() {
     let c = cast();
     join(c.w, c.setup, c.w.eve, FRANK_SECRET + 1, MIN);
@@ -68,7 +68,7 @@ unconstrained fn join_below_minimum_fails() {
 }
 
 #[test(should_fail_with = "duplicate nullifiers")]
-unconstrained fn member_takes_one_row() {
+unconstrained fn member_claims_one_invite() {
     let c = cast();
     join(c.w, c.setup, c.w.bob, FRANK_SECRET, MIN);
 }
@@ -85,7 +85,7 @@ unconstrained fn closed_pot_refuses_joins() {
 }
 
 #[test(should_fail_with = "the pot cannot be a member")]
-unconstrained fn pot_cannot_take_a_row() {
+unconstrained fn pot_cannot_claim_an_invite() {
     let c = cast();
     let w = c.w;
     // With Frank's link, Eve tries to seat the pot itself: its transfer to itself needs no authwit.
@@ -105,11 +105,11 @@ unconstrained fn pot_cannot_take_a_row() {
     );
 }
 
-#[test(should_fail_with = "rows do not match this pot")]
-unconstrained fn join_needs_the_pots_rows() {
+#[test(should_fail_with = "invites do not match this pot")]
+unconstrained fn join_needs_the_pots_invites() {
     let c = cast();
     let w = c.w;
-    // Eve adds herself to the rows she presents.
+    // Eve adds herself to the invites she presents.
     let mut invitees = c.setup.invitees;
     invitees[4] = w.eve.to_field();
     let _ = w.env.call_private_opts(

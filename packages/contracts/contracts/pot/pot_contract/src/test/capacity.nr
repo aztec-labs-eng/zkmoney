@@ -1,23 +1,24 @@
 use crate::test::utils::{
-    approve, balance, change, closing, DAY, deploy_pot, execute, join, MIN, new_member, no_rows,
-    now, open, pot_config, POT_SECRET, proposal, propose, row_claimed, wallet, withdraw, World, world,
+    approve, balance, change, closing, DAY, deploy_pot, execute, invite_claimed, join, MIN,
+    new_member, no_invites, now, open, pot_config, POT_SECRET, proposal, propose, wallet, withdraw,
+    World, world,
 };
 use aztec::protocol::{address::AztecAddress, traits::ToField};
-use pot_lib::{MAX_MEMBERS, MAX_ROWS, proposal::Proposal};
+use pot_lib::{MAX_INVITES, MAX_MEMBERS, proposal::Proposal};
 
 #[test]
 unconstrained fn full_pot_opens() {
     let mut w = world();
-    let (mut invitees, mut labels) = no_rows();
-    for i in 0..MAX_ROWS {
+    let (mut invitees, mut labels) = no_invites();
+    for i in 0..MAX_INVITES {
         invitees[i] = 0x1000 + i as Field;
         labels[i] = 0x2000 + i as Field;
     }
     let config = pot_config(w, w.alice, 2, 16, now(w) + 30 * DAY, invitees, labels);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
     open(w, setup, MIN);
-    for i in 0..MAX_ROWS {
-        assert(!row_claimed(w, setup.address, invitees[i]));
+    for i in 0..MAX_INVITES {
+        assert(!invite_claimed(w, setup.address, invitees[i]));
     }
 }
 
@@ -34,8 +35,8 @@ unconstrained fn full_pot(threshold: u8) -> (World, AztecAddress, [AztecAddress;
     for i in 6..MAX_MEMBERS {
         members[i] = new_member(&mut w);
     }
-    let (mut invitees, mut labels) = no_rows();
-    for i in 0..MAX_ROWS {
+    let (mut invitees, mut labels) = no_invites();
+    for i in 0..MAX_INVITES {
         invitees[i] = members[i + 1].to_field();
         labels[i] = 1 + i as Field;
     }

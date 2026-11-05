@@ -7,26 +7,26 @@ pub mod config;
 pub mod notes;
 pub mod proposal;
 
-/// The creator plus one member per row.
+/// The creator plus one member per invite.
 pub global MAX_MEMBERS: u32 = 16;
-pub global MAX_ROWS: u32 = MAX_MEMBERS - 1;
+pub global MAX_INVITES: u32 = MAX_MEMBERS - 1;
 pub global MAX_PAYMENTS: u32 = 2;
 
-/// A `Rows` event carries this many rows, a `ProposedChanges` event this many changes: an event
-/// holds at most 10 fields.
-pub global ROWS_PER_EVENT: u32 = 5;
+/// An `Invites` event carries this many invites, a `ProposedChanges` event this many changes: an
+/// event holds at most 10 fields.
+pub global INVITES_PER_EVENT: u32 = 5;
 pub global CHANGES_PER_EVENT: u32 = 3;
 
-/// Balance changes are applied in frames of their own, each with its own per-call limits.
-pub global CHANGES_PER_FRAME: u32 = 8;
+/// Balance changes are applied in calls of their own, each with its own per-call limits.
+pub global CHANGES_PER_CALL: u32 = 8;
 
-/// "POTC", "POTR", "POTI", "POTP". `@obsidion/core/constants` pins the same values.
+/// "POTC", "POTI", "POTL", "POTP". `@obsidion/core/constants` pins the same values.
 pub global DOM_SEP__POT_CONFIG: u32 = 0x504f5443;
-pub global DOM_SEP__POT_ROWS: u32 = 0x504f5452;
-pub global DOM_SEP__POT_INVITE: u32 = 0x504f5449;
+pub global DOM_SEP__POT_INVITES: u32 = 0x504f5449;
+pub global DOM_SEP__POT_LINK: u32 = 0x504f544c;
 pub global DOM_SEP__POT_PROPOSAL: u32 = 0x504f5450;
 
-/// `M` entries of `src` from `offset`, zero past its end: a frame's or an event's slice.
+/// `M` entries of `src` from `offset`, zero past its end: a call's or an event's slice.
 pub fn window<T, let N: u32, let M: u32>(src: [T; N], offset: u32) -> [T; M] {
     let mut out: [T; M] = std::mem::zeroed();
     for i in 0..M {

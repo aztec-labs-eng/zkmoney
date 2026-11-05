@@ -3,7 +3,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   POT_MAX_MEMBERS,
-  POT_MAX_ROWS,
+  POT_MAX_INVITES,
   potApprovalMet,
   potApprovers,
   potConfigArgs,
@@ -11,29 +11,29 @@ import {
   potLinkInvitee,
   potProposalArgs,
   potProposalHash,
-  potRowArrays,
-  potRowsHash,
+  potInviteArrays,
+  potInvitesHash,
 } from "../../../src/services/pot/potRules.js"
-import type { PotProposal, PotRow } from "../../../src/services/pot/potRules.js"
+import type { PotProposal, PotInvite } from "../../../src/services/pot/potRules.js"
 
 // The vectors `pot/lib`'s Noir tests pin (config.nr, proposal.nr).
-const ROWS_VECTOR = "0x114d06b934cb6588e640b7255a1efa6f289708816ff66ced0c891da004895ea1"
-const INVITE_VECTOR = "0x086c08beff3251d000343d05b54b723a59551d69359ebf261f474558f8a7fa35"
-const CONFIG_VECTOR = "0x2cee395e7b92559e4a596c897d2b025e94463ee11f70a8ed7d570568fe378fc0"
+const INVITES_VECTOR = "0x017f56e1dca08dfea258bf83b2c13f2b538daa2011ffc508902d666e5c044ce6"
+const LINK_VECTOR = "0x0ce32087dbbe408032f015ec587f6b0b5c858138537c09dc3152ca367a0ce6b0"
+const CONFIG_VECTOR = "0x1a30caf212cbccef3a878dd378c1b8696f92cff53c702e1e936234a8955cab4a"
 const PROPOSAL_VECTOR = "0x1e075b317c6dfdbb42388844f482992a100e661dd7e074a03fd9d77e14092b6d"
 
 const address = (n: bigint) => AztecAddress.fromBigIntUnsafe(n)
 
-const fourRows: PotRow[] = [0, 1, 2, 3].map((i) => ({
+const fourInvites: PotInvite[] = [0, 1, 2, 3].map((i) => ({
   invitee: new Fr(0x100n + BigInt(i)),
   label: new Fr(0x200n + BigInt(i)),
 }))
 
 describe("pot rules", () => {
-  it("matches the contract's rows, invite and config hashes, and maps the config for `open`", async () => {
-    const rowsHash = await potRowsHash(fourRows)
-    expect(rowsHash.toString()).toBe(ROWS_VECTOR)
-    expect((await potLinkInvitee(new Fr(7n))).toString()).toBe(INVITE_VECTOR)
+  it("matches the contract's invites, link invitee and config hashes, and maps the config for `open`", async () => {
+    const invitesHash = await potInvitesHash(fourInvites)
+    expect(invitesHash.toString()).toBe(INVITES_VECTOR)
+    expect((await potLinkInvitee(new Fr(7n))).toString()).toBe(LINK_VECTOR)
     const config = {
       creator: address(0xa11cen),
       token: address(0x70cn),
@@ -41,7 +41,7 @@ describe("pot rules", () => {
       threshold: 2,
       maxMembers: 5,
       refundAt: 1_800_000_000n,
-      rowsHash,
+      invitesHash,
     }
     expect((await potConfigHash(config)).toString()).toBe(CONFIG_VECTOR)
     expect(potConfigArgs(config)).toEqual({
@@ -51,7 +51,7 @@ describe("pot rules", () => {
       threshold: 2,
       max_members: 5,
       refund_at: 1_800_000_000n,
-      rows_hash: rowsHash,
+      invites_hash: invitesHash,
     })
   })
 
@@ -75,12 +75,12 @@ describe("pot rules", () => {
     expect((await potProposalHash(args)).toString()).toBe(PROPOSAL_VECTOR)
   })
 
-  it("pads rows to the contract's width and refuses more", () => {
-    const { invitees, labels } = potRowArrays(fourRows)
-    expect(invitees).toHaveLength(POT_MAX_ROWS)
+  it("pads invites to the contract's width and refuses more", () => {
+    const { invitees, labels } = potInviteArrays(fourInvites)
+    expect(invitees).toHaveLength(POT_MAX_INVITES)
     expect(labels[4].isZero()).toBe(true)
-    const tooMany = Array.from({ length: POT_MAX_ROWS + 1 }, () => fourRows[0])
-    expect(() => potRowArrays(tooMany)).toThrow("at most 15 rows")
+    const tooMany = Array.from({ length: POT_MAX_INVITES + 1 }, () => fourInvites[0])
+    expect(() => potInviteArrays(tooMany)).toThrow("at most 15 invites")
   })
 
   it("orders and pads approvers", () => {

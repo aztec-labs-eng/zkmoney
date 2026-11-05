@@ -2,11 +2,11 @@ use aztec::macros::aztec;
 
 mod test;
 
-/// A private escrow a group of friends pays into. The address commits to the config and the rows,
-/// so nothing is set up on chain but `open`. Each friend takes a row by joining with at least the
-/// minimum contribution; a proposal moves balances or pays from them once enough members approve,
-/// each in their own transaction; once the pot closes, or from the refund date, anyone can pay a
-/// balance out to its member.
+/// A private escrow a group of friends pays into. The address commits to the config and the
+/// invites, so nothing is set up on chain but `open`. Each friend claims an invite by joining with
+/// at least the minimum contribution; a proposal moves balances or pays from them once enough
+/// members approve, each in their own transaction; once the pot closes, or from the refund date,
+/// anyone can pay a balance out to its member.
 ///
 /// Notes and the other constrained messages form one delivery sequence, so the calls that send
 /// them land one per block per pot. `approve` and `propose` stay off it.
@@ -29,15 +29,15 @@ pub contract Pot {
     use oxide_token_contract::OxideToken;
     use pot_lib::{
         approvals::{approval_met, count_approvers},
+        CHANGES_PER_CALL,
         CHANGES_PER_EVENT,
-        CHANGES_PER_FRAME,
-        config::{check_config, compute_link_invitee, compute_rows_hash, PotConfig},
+        config::{check_config, compute_invites_hash, compute_link_invitee, PotConfig},
+        INVITES_PER_EVENT,
+        MAX_INVITES,
         MAX_MEMBERS,
         MAX_PAYMENTS,
-        MAX_ROWS,
         notes::{BalanceNote, StateNote},
         proposal::{Change, check_proposal, Payment, Proposal},
-        ROWS_PER_EVENT,
         window,
     };
 
@@ -45,9 +45,9 @@ pub contract Pot {
     global CHANGE_PAGES: u32 = (MAX_MEMBERS + CHANGES_PER_EVENT - 1) / CHANGES_PER_EVENT;
 
     #[event]
-    pub struct Rows {
-        pub invitees: [Field; ROWS_PER_EVENT],
-        pub labels: [Field; ROWS_PER_EVENT],
+    pub struct Invites {
+        pub invitees: [Field; INVITES_PER_EVENT],
+        pub labels: [Field; INVITES_PER_EVENT],
     }
 
     /// `tag` is the joiner's claim; wallets check it against the Registry before showing it.
@@ -103,8 +103,8 @@ pub contract Pot {
         config: SinglePrivateImmutable<PotConfig, Context>,
         state: SinglePrivateMutable<StateNote, Context>,
         balances: Map<AztecAddress, SinglePrivateMutable<BalanceNote, Context>, Context>,
-        /// Invitee -> the row is taken.
-        claimed_rows: Map<Field, Owned<SingleUseClaim<Context>, Context>, Context>,
+        /// Invitee -> the invite is claimed.
+        claimed_invites: Map<Field, Owned<SingleUseClaim<Context>, Context>, Context>,
         members: Map<AztecAddress, Owned<SingleUseClaim<Context>, Context>, Context>,
         /// Proposal hash -> member -> approved.
         approvals: Map<Field, Map<AztecAddress, Owned<SingleUseClaim<Context>, Context>, Context>, Context>,
@@ -142,13 +142,13 @@ pub contract Pot {
     // OPEN AND JOIN
     // =============================================
 
-    /// Checks the config and the rows against the address, publishes the rows, and seats the
+    /// Checks the config and the invites against the address, publishes the invites, and seats the
     /// creator with `amount`. The creator's transfer authwit is the consent.
     #[external("private")]
     fn open(
         config: PotConfig,
-        invitees: [Field; MAX_ROWS],
-        labels: [Field; MAX_ROWS],
+        invitees: [Field; MAX_INVITES],
+        labels: [Field; MAX_INVITES],
         tag: Field,
         amount: u128,
         meta: [Field; TRANSFER_META_LEN],
@@ -159,8 +159,8 @@ pub contract Pot {
             "config does not match this pot",
         );
         assert(
-            compute_rows_hash(invitees, labels) == config.rows_hash,
-            "rows do not match this pot",
+            compute_invites_hash(invitees, labels) == config.invites_hash,
+            "invites do not match this pot",
         );
         check_config(config, invitees, labels);
         before_refund_date(self.context, config.refund_at);
@@ -173,7 +173,7 @@ pub contract Pot {
             .initialize(StateNote { members: 1, closed: false }, self.address)
             .deliver(to_pot(self.address));
 
-        self.call_self.publish_rows(invitees, labels);
+        self.call_self.publish_invites(invitees, labels);
 
         self.internal.seat(config.creator, amount, tag);
         self.call(OxideToken::at(config.token).transfer(
@@ -185,29 +185,35 @@ pub contract Pot {
         ));
     }
 
-    /// A frame of its own: each constrained event pushes two nullifiers of the per-call 16.
+    /// Its own call, so its events' nullifiers, two each, get their own per-call limit of 16.
     #[external("private")]
     #[only_self]
-    fn publish_rows(invitees: [Field; MAX_ROWS], labels: [Field; MAX_ROWS]) {
-        for page in 0..MAX_ROWS / ROWS_PER_EVENT {
-            let first = page * ROWS_PER_EVENT;
+    fn publish_invites(invitees: [Field; MAX_INVITES], labels: [Field; MAX_INVITES]) {
+        for page in 0..MAX_INVITES / INVITES_PER_EVENT {
+            let first = page * INVITES_PER_EVENT;
             if invitees[first] != 0 {
                 self
-                    .emit(Rows { invitees: window(invitees, first), labels: window(labels, first) })
+                    .emit(
+                        Invites {
+                            invitees: window(invitees, first),
+                            labels: window(labels, first),
+                        },
+                    )
                     .deliver_to(self.address, to_pot(self.address));
             }
         }
     }
 
-    /// Takes the row of `account` (a tag row, no secret) or of the link carrying `invite_secret`,
-    /// with at least the minimum contribution. `invitees` and `labels` are the pot's rows, as its
-    /// `Rows` events carry them. The joiner's transfer authwit is the consent.
+    /// Claims the tag invite naming `account`, or the link invite whose link carries
+    /// `invite_secret`, with at least the minimum contribution. `invitees` and `labels` are the
+    /// pot's invites, as its `Invites` events carry them. The joiner's transfer authwit is the
+    /// consent.
     #[external("private")]
     fn join(
         account: AztecAddress,
         invite_secret: Field,
-        invitees: [Field; MAX_ROWS],
-        labels: [Field; MAX_ROWS],
+        invitees: [Field; MAX_INVITES],
+        labels: [Field; MAX_INVITES],
         tag: Field,
         amount: u128,
         meta: [Field; TRANSFER_META_LEN],
@@ -220,8 +226,8 @@ pub contract Pot {
         before_refund_date(self.context, config.refund_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
         assert(
-            compute_rows_hash(invitees, labels) == config.rows_hash,
-            "rows do not match this pot",
+            compute_invites_hash(invitees, labels) == config.invites_hash,
+            "invites do not match this pot",
         );
 
         let invitee = if invite_secret == 0 {
@@ -229,13 +235,13 @@ pub contract Pot {
         } else {
             compute_link_invitee(invite_secret)
         };
-        // Committed rows are distinct and non-zero; `invitee` is never zero.
+        // Committed invitees are distinct and non-zero; `invitee` is never zero.
         let mut listed = false;
-        for i in 0..MAX_ROWS {
+        for i in 0..MAX_INVITES {
             listed |= invitees[i] == invitee;
         }
-        assert(listed, "no such row");
-        self.storage.claimed_rows.at(invitee).at(self.address).claim();
+        assert(listed, "not invited");
+        self.storage.claimed_invites.at(invitee).at(self.address).claim();
 
         self
             .storage
@@ -259,7 +265,7 @@ pub contract Pot {
         ));
     }
 
-    /// The member claim makes an account take one row; the balance opens with the buy-in.
+    /// The member claim holds an account to one invite; the balance opens with the buy-in.
     #[internal("private")]
     fn seat(account: AztecAddress, amount: u128, tag: Field) {
         self.storage.members.at(account).at(self.address).claim();
@@ -340,7 +346,9 @@ pub contract Pot {
             let first = page * CHANGES_PER_EVENT;
             if !proposal.changes[first].account.is_zero() {
                 self
-                    .emit(ProposedChanges { proposal_hash, changes: window(proposal.changes, first) })
+                    .emit(
+                        ProposedChanges { proposal_hash, changes: window(proposal.changes, first) },
+                    )
                     .deliver_to(self.address, to_pot_unconstrained(self.address));
             }
         }
@@ -390,8 +398,8 @@ pub contract Pot {
             .deliver(to_pot(self.address));
         self.storage.executed.at(proposal_hash).at(self.address).claim();
 
-        for frame in 0..MAX_MEMBERS / CHANGES_PER_FRAME {
-            let first = frame * CHANGES_PER_FRAME;
+        for page in 0..MAX_MEMBERS / CHANGES_PER_CALL {
+            let first = page * CHANGES_PER_CALL;
             if !proposal.changes[first].account.is_zero() {
                 self.call_self.apply_changes(window(proposal.changes, first));
             }
@@ -417,8 +425,8 @@ pub contract Pot {
     }
 
     /// Proves each approver's approval. Approvals exist only for members, and the approvers are
-    /// distinct, so the count is of distinct members. A frame of its own: sixteen approval reads
-    /// beside `execute`'s constrained deliveries, each a nullifier read, would pass the limit of 16.
+    /// distinct, so the count is of distinct members. Its own call: sixteen approval reads, each a
+    /// nullifier read, beside `execute`'s constrained deliveries would pass the limit of 16.
     #[external("private")]
     #[only_self]
     fn count_approvals(proposal_hash: Field, approvers: [AztecAddress; MAX_MEMBERS]) -> u32 {
@@ -440,8 +448,8 @@ pub contract Pot {
     /// `new = old + credit - debit`, never below zero. Only members have a balance to replace.
     #[external("private")]
     #[only_self]
-    fn apply_changes(changes: [Change; CHANGES_PER_FRAME]) {
-        for i in 0..CHANGES_PER_FRAME {
+    fn apply_changes(changes: [Change; CHANGES_PER_CALL]) {
+        for i in 0..CHANGES_PER_CALL {
             let change = changes[i];
             if !change.account.is_zero() {
                 self
@@ -553,8 +561,8 @@ pub contract Pot {
     }
 
     #[external("utility")]
-    unconstrained fn row_claimed(invitee: Field) -> bool {
-        self.storage.claimed_rows.at(invitee).at(self.address).has_claimed()
+    unconstrained fn invite_claimed(invitee: Field) -> bool {
+        self.storage.claimed_invites.at(invitee).at(self.address).has_claimed()
     }
 
     #[external("utility")]

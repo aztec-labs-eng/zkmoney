@@ -13,9 +13,9 @@ use aztec::{
 };
 use oxide_token_contract::OxideToken;
 use pot_lib::{
-    config::{compute_link_invitee, compute_rows_hash, PotConfig},
+    config::{compute_invites_hash, compute_link_invitee, PotConfig},
+    MAX_INVITES,
     MAX_MEMBERS,
-    MAX_ROWS,
     notes::StateNote,
     proposal::{Change, Payment, Proposal},
 };
@@ -46,8 +46,8 @@ pub struct World {
 pub struct PotSetup {
     pub address: AztecAddress,
     pub config: PotConfig,
-    pub invitees: [Field; MAX_ROWS],
-    pub labels: [Field; MAX_ROWS],
+    pub invitees: [Field; MAX_INVITES],
+    pub labels: [Field; MAX_INVITES],
 }
 
 /// Members and Eve hold contract accounts, which can give authwits; each wallet holds 100.
@@ -135,13 +135,13 @@ pub unconstrained fn scoped(pot: AztecAddress) -> CallPrivateOptions<1, 0> {
 // POTS
 // =============================================
 
-pub unconstrained fn no_rows() -> ([Field; MAX_ROWS], [Field; MAX_ROWS]) {
-    ([0; MAX_ROWS], [0; MAX_ROWS])
+pub unconstrained fn no_invites() -> ([Field; MAX_INVITES], [Field; MAX_INVITES]) {
+    ([0; MAX_INVITES], [0; MAX_INVITES])
 }
 
 /// Bob, Carol and Dave by tag, and a link for Frank.
-pub unconstrained fn cast_rows(w: World) -> ([Field; MAX_ROWS], [Field; MAX_ROWS]) {
-    let (mut invitees, mut labels) = no_rows();
+pub unconstrained fn cast_invites(w: World) -> ([Field; MAX_INVITES], [Field; MAX_INVITES]) {
+    let (mut invitees, mut labels) = no_invites();
     invitees[0] = w.bob.to_field();
     invitees[1] = w.carol.to_field();
     invitees[2] = w.dave.to_field();
@@ -159,8 +159,8 @@ pub unconstrained fn pot_config(
     threshold: u8,
     max_members: u8,
     refund_at: u64,
-    invitees: [Field; MAX_ROWS],
-    labels: [Field; MAX_ROWS],
+    invitees: [Field; MAX_INVITES],
+    labels: [Field; MAX_INVITES],
 ) -> PotConfig {
     PotConfig {
         creator,
@@ -169,7 +169,7 @@ pub unconstrained fn pot_config(
         threshold,
         max_members,
         refund_at,
-        rows_hash: compute_rows_hash(invitees, labels),
+        invites_hash: compute_invites_hash(invitees, labels),
     }
 }
 
@@ -178,8 +178,8 @@ pub unconstrained fn deploy_pot(
     w: &mut World,
     secret: Field,
     config: PotConfig,
-    invitees: [Field; MAX_ROWS],
-    labels: [Field; MAX_ROWS],
+    invitees: [Field; MAX_INVITES],
+    labels: [Field; MAX_INVITES],
 ) -> PotSetup {
     let address = w
         .env
@@ -193,7 +193,7 @@ pub unconstrained fn deploy_pot(
 
 /// Alice's 2-of-5 pot with a minimum of 20 and a refund date 30 days out, not yet opened.
 pub unconstrained fn cast_pot(w: &mut World, secret: Field) -> PotSetup {
-    let (invitees, labels) = cast_rows(*w);
+    let (invitees, labels) = cast_invites(*w);
     let config = pot_config(*w, w.alice, 2, 5, now(*w) + 30 * DAY, invitees, labels);
     deploy_pot(w, secret, config, invitees, labels)
 }
@@ -204,7 +204,7 @@ pub struct Cast {
     pub setup: PotSetup,
 }
 
-/// Alice opened with 20; Bob and Carol claimed their rows with 20 each.
+/// Alice opened with 20; Bob and Carol claimed their invites with 20 each.
 pub unconstrained fn cast() -> Cast {
     let mut w = world();
     let setup = cast_pot(&mut w, POT_SECRET);
@@ -242,8 +242,8 @@ pub unconstrained fn open_with(
     w: World,
     setup: PotSetup,
     config: PotConfig,
-    invitees: [Field; MAX_ROWS],
-    labels: [Field; MAX_ROWS],
+    invitees: [Field; MAX_INVITES],
+    labels: [Field; MAX_INVITES],
     amount: u128,
 ) {
     let creator = setup.config.creator;
@@ -256,7 +256,7 @@ pub unconstrained fn open_with(
     );
 }
 
-/// Joins with the rows the pot's `Rows` events carry.
+/// Joins with the invites the pot's `Invites` events carry.
 pub unconstrained fn join(
     w: World,
     setup: PotSetup,
@@ -380,8 +380,8 @@ pub unconstrained fn is_member(w: World, pot: AztecAddress, account: AztecAddres
     w.env.execute_utility(Pot::at(pot).is_member(account))
 }
 
-pub unconstrained fn row_claimed(w: World, pot: AztecAddress, invitee: Field) -> bool {
-    w.env.execute_utility(Pot::at(pot).row_claimed(invitee))
+pub unconstrained fn invite_claimed(w: World, pot: AztecAddress, invitee: Field) -> bool {
+    w.env.execute_utility(Pot::at(pot).invite_claimed(invitee))
 }
 
 // =============================================
@@ -438,7 +438,11 @@ pub unconstrained fn change(
 
 pub unconstrained fn pay(p: Proposal, recipient: AztecAddress, amount: u128) -> Proposal {
     let mut out = p;
-    let slot = if p.payments[0].recipient.is_zero() { 0 } else { 1 };
+    let slot = if p.payments[0].recipient.is_zero() {
+        0
+    } else {
+        1
+    };
     out.payments[slot] = Payment { recipient, amount };
     out
 }

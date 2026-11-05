@@ -1,6 +1,6 @@
 // A 3-of-5 pot holds only Alice and Bob.
 use crate::test::utils::{
-    approve, balance, cast_rows, DAY, deploy_pot, execute, join, MIN, no_rows, now, open,
+    approve, balance, cast_invites, DAY, deploy_pot, execute, join, MIN, no_invites, now, open,
     pot_config, POT_SECRET, PotSetup, propose, refund_everyone, state, wallet, withdraw, World,
     world,
 };
@@ -8,7 +8,7 @@ use aztec::protocol::traits::ToField;
 
 unconstrained fn under_filled() -> (World, PotSetup) {
     let mut w = world();
-    let (invitees, labels) = cast_rows(w);
+    let (invitees, labels) = cast_invites(w);
     let config = pot_config(w, w.alice, 3, 5, now(w) + 30 * DAY, invitees, labels);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
     open(w, setup, MIN);
@@ -63,7 +63,7 @@ unconstrained fn newcomer_approval_completes_the_run() {
 #[test]
 unconstrained fn lone_creator_gets_buy_in_back() {
     let mut w = world();
-    let (mut invitees, mut labels) = no_rows();
+    let (mut invitees, mut labels) = no_invites();
     invitees[0] = w.bob.to_field();
     labels[0] = 1;
     let config = pot_config(w, w.alice, 2, 2, now(w) + 30 * DAY, invitees, labels);

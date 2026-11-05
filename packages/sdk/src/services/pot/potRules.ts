@@ -8,19 +8,19 @@ import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseid
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   DOM_SEP__POT_CONFIG,
-  DOM_SEP__POT_INVITE,
+  DOM_SEP__POT_LINK,
   DOM_SEP__POT_PROPOSAL,
-  DOM_SEP__POT_ROWS,
+  DOM_SEP__POT_INVITES,
 } from "@obsidion/core/constants"
 
 export const POT_MAX_MEMBERS = 16
-export const POT_MAX_ROWS = POT_MAX_MEMBERS - 1
+export const POT_MAX_INVITES = POT_MAX_MEMBERS - 1
 export const POT_MAX_PAYMENTS = 2
 
-/** One friend's seat: the L2 address their tag resolves to, or a link's invitee. */
-export interface PotRow {
+/** One friend's invite: the L2 address their tag resolves to, or a link's invitee. */
+export interface PotInvite {
   invitee: Fr
-  /** A tag row's tag; a link row's note on who it is for. */
+  /** A tag invite's tag; a link invite's note on who it is for. */
   label: Fr
 }
 
@@ -30,11 +30,11 @@ export interface PotConfig {
   token: AztecAddress
   minContribution: bigint
   threshold: number
-  /** The creator plus one per row. */
+  /** The creator plus one per invite. */
   maxMembers: number
   /** Unix seconds from which only withdrawals land. */
   refundAt: bigint
-  rowsHash: Fr
+  invitesHash: Fr
 }
 
 /** A config as `open` takes it. */
@@ -45,7 +45,7 @@ export interface PotConfigArgs {
   threshold: number
   max_members: number
   refund_at: bigint
-  rows_hash: Fr
+  invites_hash: Fr
 }
 
 export interface PotChange {
@@ -76,7 +76,7 @@ export interface PotProposalArgs {
   payments: PotPayment[]
 }
 
-const NO_ROW: PotRow = { invitee: Fr.ZERO, label: Fr.ZERO }
+const NO_INVITE: PotInvite = { invitee: Fr.ZERO, label: Fr.ZERO }
 const NO_CHANGE: PotChange = { account: AztecAddress.ZERO, credit: 0n, debit: 0n }
 const NO_PAYMENT: PotPayment = { recipient: AztecAddress.ZERO, amount: 0n }
 
@@ -85,22 +85,28 @@ function padded<T>(items: T[], length: number, pad: T, what: string): T[] {
   return [...items, ...Array<T>(length - items.length).fill(pad)]
 }
 
-/** The rows as `open` and `join` take them, zero-padded. */
-export function potRowArrays(rows: PotRow[]): { invitees: Fr[]; labels: Fr[] } {
-  const all = padded(rows, POT_MAX_ROWS, NO_ROW, "rows")
-  return { invitees: all.map((row) => row.invitee), labels: all.map((row) => row.label) }
+/** The invites as `open` and `join` take them, zero-padded. */
+export function potInviteArrays(invites: PotInvite[]): { invitees: Fr[]; labels: Fr[] } {
+  const all = padded(invites, POT_MAX_INVITES, NO_INVITE, "invites")
+  return {
+    invitees: all.map((invite) => invite.invitee),
+    labels: all.map((invite) => invite.label),
+  }
 }
 
-export function potRowsHash(rows: PotRow[]): Promise<Fr> {
+export function potInvitesHash(invites: PotInvite[]): Promise<Fr> {
   return poseidon2HashWithSeparator(
-    padded(rows, POT_MAX_ROWS, NO_ROW, "rows").flatMap((row) => [row.invitee, row.label]),
-    DOM_SEP__POT_ROWS,
+    padded(invites, POT_MAX_INVITES, NO_INVITE, "invites").flatMap((invite) => [
+      invite.invitee,
+      invite.label,
+    ]),
+    DOM_SEP__POT_INVITES,
   )
 }
 
-/** A link row's invitee. Only the holder of the link knows `inviteSecret`. */
+/** A link invite's invitee. Only the holder of the link knows `inviteSecret`. */
 export function potLinkInvitee(inviteSecret: Fr): Promise<Fr> {
-  return poseidon2HashWithSeparator([inviteSecret], DOM_SEP__POT_INVITE)
+  return poseidon2HashWithSeparator([inviteSecret], DOM_SEP__POT_LINK)
 }
 
 export function potConfigArgs(config: PotConfig): PotConfigArgs {
@@ -111,7 +117,7 @@ export function potConfigArgs(config: PotConfig): PotConfigArgs {
     threshold: config.threshold,
     max_members: config.maxMembers,
     refund_at: config.refundAt,
-    rows_hash: config.rowsHash,
+    invites_hash: config.invitesHash,
   }
 }
 
@@ -124,7 +130,7 @@ export function potConfigHash(config: PotConfig): Promise<Fr> {
       new Fr(config.threshold),
       new Fr(config.maxMembers),
       new Fr(config.refundAt),
-      config.rowsHash,
+      config.invitesHash,
     ],
     DOM_SEP__POT_CONFIG,
   )
