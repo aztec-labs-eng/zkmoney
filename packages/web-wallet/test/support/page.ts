@@ -5,6 +5,7 @@ import { createConfig } from "wagmi"
 import {
   createProvingGate,
   createTurn,
+  fixed,
   memoryStore,
   openDatabase,
   resource,
@@ -105,6 +106,7 @@ export function testPage(auth?: unknown, config: WebWalletConfig = seededConfig)
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(pageAuth),
+    landingRate: fixed("landingRate", { apy: undefined }),
     preBoot: createPreBoot(),
     preparedTicket: createPreparedTicket(),
     switchTo: () => {

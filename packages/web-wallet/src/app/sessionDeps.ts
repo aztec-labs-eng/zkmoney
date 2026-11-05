@@ -46,6 +46,7 @@ import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
+import { liveSavingsApy, type LiveApy } from "../features/savings/savingsGateway"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
@@ -142,6 +143,8 @@ export interface Page extends PageSessions {
   registrationTurn: Turn
   /** Who pays each sponsored batch, over the page's auth service. */
   sponsors: PageSponsors
+  /** Sky's live rate the landing advertises; the boot demands it. */
+  landingRate: Resource<LiveApy>
   /** The taps the pre-boot screen took before the wallet's router was up. */
   preBoot: PreBoot
   /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
@@ -195,6 +198,7 @@ export function openPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(auth),
+    landingRate: liveSavingsApy(config),
     preBoot: createPreBoot(),
     preparedTicket: createPreparedTicket(),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),

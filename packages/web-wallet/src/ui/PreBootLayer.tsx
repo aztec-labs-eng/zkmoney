@@ -5,7 +5,7 @@ import { isDemoMode } from "../dev/demoFlag"
 import { hasConnectStash } from "../features/contacts/connectReceive"
 import { InvitationChrome } from "../features/onboarding/InvitationChrome"
 import { readDrawnOffer } from "../features/registration/signupStash"
-import { CreateWalletStep } from "../features/onboarding/steps/CreateWalletStep/CreateWalletStep"
+import { CreateWalletLanding } from "../features/onboarding/steps/CreateWalletStep/CreateWalletStep"
 import { useLandingRate } from "../features/onboarding/steps/LandingFeatureCards"
 import { stashClaimLink } from "../features/paylink/claimStash"
 import { withExpiry } from "../features/paylink/claimWindow"
@@ -23,6 +23,7 @@ import { ShellRoot } from "./AppShell/AppShell"
 import { IdleBell } from "./NotificationsBell/NotificationsBell"
 import type { PreBoot } from "../session/preBoot"
 import { useStore } from "@obsidion/front-core"
+import type { LandingRate } from "../features/savings/savingsGateway"
 import { useFirstScreenShown } from "./PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; link: PaymentLink }
@@ -58,7 +59,15 @@ function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
  * the visitor sees it seconds sooner and nothing changes when the app takes over. A tap that needs
  * the wallet waits for it (`session/preBoot`).
  */
-export function PreBootLayer({ preBoot, config }: { preBoot: PreBoot; config: WebWalletConfig }) {
+export function PreBootLayer({
+  preBoot,
+  config,
+  landingRate,
+}: {
+  preBoot: PreBoot
+  config: WebWalletConfig
+  landingRate: LandingRate
+}) {
   const [page] = useState(() => preBootPage(config))
   const fresh = useOriginWasFresh()
   const shown = useFirstScreenShown()
@@ -71,7 +80,7 @@ export function PreBootLayer({ preBoot, config }: { preBoot: PreBoot; config: We
       navigator={preBoot.navigator}
     >
       {page.kind === "landing" ? (
-        <PreBootLanding preBoot={preBoot} />
+        <PreBootLanding preBoot={preBoot} landingRate={landingRate} />
       ) : (
         <PreBootVisitor link={page.link} />
       )}
@@ -80,16 +89,17 @@ export function PreBootLayer({ preBoot, config }: { preBoot: PreBoot; config: We
   )
 }
 
-function PreBootLanding({ preBoot }: { preBoot: PreBoot }) {
+function PreBootLanding({ preBoot, landingRate }: { preBoot: PreBoot; landingRate: LandingRate }) {
   const busy = useStore(preBoot.taps).create
   const navigate = useNavigate()
   // A landing that waits for its live rate leaves the boot screen up until then.
-  if (!useLandingRate().ready) return null
+  if (!useLandingRate(landingRate).ready) return null
   return (
     <ShellRoot>
       <InvitationChrome bare landing>
-        <CreateWalletStep
+        <CreateWalletLanding
           busy={busy}
+          landingRate={landingRate}
           onCreate={() => preBoot.setCreate(true)}
           onLogIn={() => navigate("/enter", { replace: true })}
           onCancel={() => preBoot.setCreate(false)}
