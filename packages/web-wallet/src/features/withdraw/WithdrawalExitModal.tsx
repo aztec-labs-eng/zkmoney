@@ -4,8 +4,6 @@
  * The node and the TEE signer come from React context, which is why `selfFinalize` takes them as
  * an argument.
  */
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { RegisteredTeeSigner } from "@obsidion/sdk"
 import {
   truncateMiddle,
   withdrawalRecipients,
@@ -40,12 +38,9 @@ const SWAP_EXPLAINER =
 
 export function WithdrawalExitModal({
   record,
-  deployment,
   onClose,
 }: {
   record: WithdrawalRecord
-  /** The deployment and co-signer the burn was made on; Main's when absent. */
-  deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }>
   onClose: () => void
 }) {
   const config = getConfig()
@@ -90,19 +85,16 @@ export function WithdrawalExitModal({
       run={async ({ from, onHelperOpened, onStage }) => {
         // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
         // the dev demo, whose stubbed builder needs no wallet at all.
-        const own = deployment ? await deployment() : undefined
-        const signer = own?.signer ?? teeSigner
         const wallet =
-          obsidionWallet && obsidionAccount && signer
+          obsidionWallet && obsidionAccount && teeSigner
             ? {
                 node: obsidionWallet.node,
-                signer,
+                signer: teeSigner,
                 wallet: obsidionWallet,
                 owner: obsidionAccount.getAddress(),
               }
             : null
         return await selfFinalize(record, wallet, {
-          tuple: own?.tuple,
           from,
           onHelperOpened,
           onStage,

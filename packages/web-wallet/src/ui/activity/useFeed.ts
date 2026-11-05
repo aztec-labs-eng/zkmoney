@@ -2,7 +2,6 @@ import { useMemo, useSyncExternalStore } from "react"
 import {
   selectFeed,
   useContactsDirectory,
-  useSavingsPosition,
   useStore,
   type Feed,
   type FeedSources,
@@ -15,6 +14,7 @@ import {
 import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
+import { useSavingsArrival } from "../../features/savings/savingsView"
 import { useSession, type Session } from "../../session/session"
 import { feedSources, mergedRows } from "./feedSources"
 
@@ -58,11 +58,10 @@ export function useFeed({
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
   const chainNow = usePolledChainSeconds(chainNode)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
-  const position = useSavingsPosition().position
-  // Pending until the session knows whether Savings has a row; null where it has none.
-  const savings = useResource(session.savings)
-  const savingsToken = savings?.assetAddress
-  const savingsUnknown = savings === undefined
+  const { arrival, sharesReadAt } = useSavingsArrival()
+  const savingsToken = arrival?.token
+  const sharePrice = arrival?.sharePrice
+  const savingsUnknown = arrival === undefined
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
   const watcher = getPreviousAccountWatcher()
   const previousAccount = useSyncExternalStore(
@@ -80,8 +79,8 @@ export function useFeed({
       chainNowSec: chainNow,
       activeNetworkId,
       account,
-      balanceReadAt: { main: mainReadAt, savings: position?.sharesReadAt },
-      sharePrice: position?.sharePrice,
+      balanceReadAt: { main: mainReadAt, savings: sharesReadAt },
+      sharePrice,
       savingsToken,
       savingsUnknown,
       oldVersions: { main: oldMain, savings: oldSavings },
@@ -98,7 +97,8 @@ export function useFeed({
     regTs,
     chainNow,
     mainReadAt,
-    position,
+    sharesReadAt,
+    sharePrice,
     savingsToken,
     savingsUnknown,
     oldMain,

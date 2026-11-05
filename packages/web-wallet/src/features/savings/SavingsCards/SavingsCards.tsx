@@ -4,16 +4,13 @@ import { fmt } from "../../../lib/fmt"
 import copy from "./SavingsCards.copy"
 import styles from "./SavingsCards.module.css"
 
-/**
- * Under Home's card on the Savings account: the calculator, then what it earns on. Given `vaults`,
- * the vault positions; else Sky's. The rate lives in the APY pill above.
- */
+/** Under Home's card on the Savings account: the calculator, then the vault positions it earns on. */
 export function SavingsCards({
   onCalculator,
   vaults,
 }: {
   onCalculator: () => void
-  vaults?: readonly PositionHolding[]
+  vaults: readonly PositionHolding[]
 }) {
   return (
     <>
@@ -35,32 +32,20 @@ export function SavingsCards({
       </button>
       <section className={styles.card}>
         <h3>{copy.earningOn}</h3>
-        {vaults ? (
-          vaults.map((vault) => (
-            <div key={vault.featureId} className={styles.token}>
-              <span className={styles.glyph} aria-hidden>
-                $
-              </span>
-              <span>
-                <b>
-                  {vault.figure
-                    ? fmt(copy.vault, { asset: vault.figure.asset.symbol, name: vault.name ?? "" })
-                    : vault.name}
-                </b>
-              </span>
-            </div>
-          ))
-        ) : (
-          <div className={styles.token}>
+        {vaults.map((vault) => (
+          <div key={vault.featureId} className={styles.token}>
             <span className={styles.glyph} aria-hidden>
               $
             </span>
             <span>
-              <b>{copy.sky}</b>
-              <small>{copy.skyBody}</small>
+              <b>
+                {vault.figure
+                  ? fmt(copy.vault, { asset: vault.figure.asset.symbol, name: vault.name ?? "" })
+                  : vault.name}
+              </b>
             </span>
           </div>
-        )}
+        ))}
       </section>
     </>
   )

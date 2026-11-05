@@ -2,9 +2,6 @@ import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 
-import type { SavingsMoveRecord } from "@obsidion/front-core"
-import { getSavingsMoveStore } from "../../../src/features/savings/savingsMoveStore"
-
 const { frozenExitSummary, runFrozenExit } = await import("../../../src/features/withdraw/frozenExitRun")
 
 const USER = `0x${"44".repeat(20)}` as Address
@@ -51,40 +48,6 @@ function frozenPortal(notes: Record<string, bigint>, kind: "note" | "frozen-depo
 }
 
 describe("the frozen-portal exit", () => {
-  it.each([
-    ["at once", false],
-    ["when a timed-out receipt confirms on the next run", true],
-  ])(
-    "marks an old version's Savings move recovered once its refund runs, %s",
-    async (_, timeout) => {
-      const moves = getSavingsMoveStore()
-      const move = (id: string, deposit: { inboxIndex: string; amount: string }) =>
-        ({
-          withdrawalLocalId: id,
-          direction: "in",
-          amount: "1",
-          startTime: 1,
-          retired: true,
-          deposit: { ...deposit, claimed: false },
-        } as SavingsMoveRecord)
-      await moves.put(move("a", { inboxIndex: "a-leaf", amount: "1" }))
-      // Another rollup's Inbox can hold the same leaf index.
-      await moves.put(move("other", { inboxIndex: "a-leaf", amount: "7" }))
-      const { runtime, channel } = frozenPortal({ a: 1n }, "frozen-deposit")
-      if (timeout) {
-        channel.waitForReceipt.mockRejectedValueOnce(new Error("timed out"))
-        await expect(runFrozenExit(runtime as never, channel)).rejects.toThrow(/timed out/)
-        expect(moves.get("a")?.recovered).toBeUndefined()
-      }
-      await runFrozenExit(runtime as never, channel)
-      const [hash] = await Promise.all(channel.sendTransaction.mock.results.map((r) => r.value))
-      expect(moves.get("a")?.recovered).toEqual({ to: USER, txHashes: [hash] })
-      expect(moves.get("other")?.recovered).toBeUndefined()
-      await moves.remove("a")
-      await moves.remove("other")
-    },
-  )
-
   it("counts a note above the portal's cap as not yet withdrawable", async () => {
     const { runtime } = frozenPortal({ a: 1n, big: 5_000n })
     expect(frozenExitSummary(await runtime.candidates({ fresh: true }))).toEqual({

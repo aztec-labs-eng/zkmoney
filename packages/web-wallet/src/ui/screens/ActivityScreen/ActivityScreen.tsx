@@ -7,7 +7,6 @@ import {
   activityPages,
   bestEffort,
   formatDateLabel,
-  savingsCsv,
   selectActivity,
   useResource,
   useStore,
@@ -16,7 +15,6 @@ import {
   type ActivityPages,
 } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
-import { onEngine, savingsFeed } from "../../../features/savings/savingsView"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../../features/requests/NonContactRequestsScreen"
@@ -68,7 +66,7 @@ function useWalletToken(): ActivityCsvToken | undefined {
 
 /**
  * Activity panel: the unified feed with direction/pending filter chips, grouped by day. With
- * `?account=savings` it is the Savings account's feed and export, as Savings' Home shows it.
+ * `?account=savings` it is the Savings account's feed, as Savings' Home shows it.
  */
 export function ActivityScreen() {
   const { activity, reads } = useSession()
@@ -84,7 +82,7 @@ export function ActivityScreen() {
 
 function Activity({ pages }: { pages: ActivityPages }) {
   const { feed } = useActivityHost()
-  const { activity, positions } = useSession()
+  const { activity } = useSession()
   const page = useStore(pages.rows)
   const items = pagedItems(feed.items, page)
   const walletToken =
@@ -92,7 +90,7 @@ function Activity({ pages }: { pages: ActivityPages }) {
   const navigate = useNavigate()
   const savings = useSearchParams()[0].get("account") === "savings"
   const [filter, setFilter] = useState<ActivityFilter>("All")
-  const savingsList = savingsFeed(feed, useStore(positions, onEngine))
+  const savingsList = feed.positions
   const hydrated = savings ? savingsList.hydrated : feed.hydrated
   const total = savings ? savingsList.items.length : items.length
   const list: [string, ReactNode[]][] = savings
@@ -169,14 +167,13 @@ function Activity({ pages }: { pages: ActivityPages }) {
           </button>
         )}
       </div>
-      {hydrated && total > 0 && walletToken && (
+      {!savings && hydrated && total > 0 && walletToken && (
         <div className={styles.activityFoot}>
           <button
             type="button"
             className={`zkm-btn-reset zkm-pressable ${styles.activityExport}`}
             onClick={() => {
-              const name = activityCsvFileName(new Date(), savings ? "savings" : "main")
-              if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
+              const name = activityCsvFileName()
               // Every row, read once for the file.
               const csv = activity
                 .all()

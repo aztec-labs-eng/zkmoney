@@ -14,7 +14,7 @@ import type { PositionCatalog } from "../../src/engine/positions"
 import {
   positionsLookup,
   transferScan,
-  POSITIONS_LOOKUP_RETRY_MS,
+  SAVINGS_LOOKUP_RETRY_MS,
 } from "../../src/engine/transferScan"
 import { later, onceSteps, periodicSteps, sessions, table } from "./taskTable"
 
@@ -145,7 +145,7 @@ describe("transferScan task", () => {
     const balances = async () => (await t.read()).balances
     await flush()
     await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n })
-    await vi.advanceTimersByTimeAsync(POSITIONS_LOOKUP_RETRY_MS)
+    await vi.advanceTimersByTimeAsync(SAVINGS_LOOKUP_RETRY_MS)
     // The balances alone, through the scan's coordinator.
     expect(t.readBalanceCoalesced).toHaveBeenCalledTimes(1)
     await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n, "0xshares": 7n })

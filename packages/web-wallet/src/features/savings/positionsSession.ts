@@ -40,13 +40,13 @@ import { RAIL_REGISTERED } from "../registration/rails"
 import { l2TokenService } from "../token/l2TokenService"
 import { portalDomain, teeSignerOfToken } from "../token/oxideToken"
 import { noteSponsoredMine, ownSwapRecoverer, withdrawalOptions } from "../withdraw/withdrawGateway"
-import { moveSummary } from "./savingsGateway"
+import { moveSummary } from "./positionMoveView"
 
 const RETRY = { baseMs: 30_000, maxMs: 30_000 }
 
-/** Whether a deployment position other than Sky's escrow is in the catalog. */
+/** Whether the catalog has a deployment position. */
 export const hasVaultPositions = (catalog: PositionCatalog | undefined): boolean =>
-  !!catalog?.all.some((position) => position.kind !== "sky")
+  !!catalog?.all.length
 
 export interface PositionsSessionDeps {
   db: Database

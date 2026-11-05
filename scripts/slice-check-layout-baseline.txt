@@ -65,9 +65,7 @@ cycle features/requests -> features/onboarding
 cycle features/requests -> features/operations
 cycle features/requests -> features/receive
 cycle features/savings -> features/allowance
-cycle features/savings -> features/deposit
 cycle features/savings -> features/limits
-cycle features/savings -> features/migration
 cycle features/savings -> features/operations
 cycle features/savings -> features/withdraw
 cycle features/withdraw -> features/allowance
@@ -77,7 +75,6 @@ cycle features/withdraw -> features/limits
 cycle features/withdraw -> features/migration
 cycle features/withdraw -> features/operations
 cycle features/withdraw -> features/paylink
-cycle features/withdraw -> features/savings
 dev App.tsx -> dev/DemoEmptyBalance/DemoEmptyBalance.tsx
 dev BootGate.tsx -> dev/PreviewDraftRecovery.tsx
 dev features/contacts/myCode.ts -> dev/contactDemo.ts
@@ -128,7 +125,6 @@ folder features/registration/PastUserAddressInput/PastUserAddressInput.tsx no-cs
 folder features/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css
 folder features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css
 folder features/registration/VerifyPastUserModal/VerifyPastUserModal.tsx no-css
-folder features/savings/SavingsProvider/SavingsProvider.tsx no-copy
 folder ui/NotificationsBell/NotificationsBell.tsx no-copy
 folder ui/NotificationsPanel/NotificationsPanel.tsx no-copy
 folder ui/activity/ActivityDetailHost/ActivityDetailHost.tsx no-copy
@@ -187,13 +183,9 @@ rank features/paylink/sponsoredPaylink.ts -> features/contacts/registryResolutio
 rank features/paylink/useClaimLinkFlow.tsx -> features/backupPasskey/backupPasskeyCopy.ts
 rank features/paylink/useClaimLinkFlow.tsx -> features/onboarding/steps/ClaimReviewStep.tsx
 rank features/requests/shortRequestLink.ts -> features/receive/receiveCode.ts
-rank features/savings/SavingsMoveDetailModal.tsx -> features/migration/oldVersionWithdraw.ts
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/migrationDialog.ts
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/oldVersionWithdraw.ts
-rank features/withdraw/frozenExitRun.ts -> features/savings/savingsMoveStore.ts
 rank features/withdraw/oldVersionSelfRefund.ts -> features/migration/oldVersionWithdraw.ts
-rank features/withdraw/oldVersionWithdrawals.ts -> features/savings/savingsMoveStore.ts
-rank features/withdraw/swapRecovery.ts -> features/savings/savingsMoveStore.ts
 rank features/withdraw/useWithdrawals.ts -> features/paylink/paylinkClaimReport.ts
 rank features/withdraw/zkMoneyExit.ts -> features/migration/freezeWatch.ts
 rank features/withdraw/zkMoneyExit.ts -> features/migration/oldVersionWithdraw.ts

@@ -26,9 +26,6 @@ export default {
   syncingProgress: "Syncing deposits - {percent}%",
   apy: "{apy} APY",
   apyTitle: "Current APY. The rate is variable and set by Sky.",
-  earnedTitle: "What your Savings balance is worth above what it cost you, at today's share price.",
-  earned: "earned",
-  calculating: "Calculating earnings…",
   actions: {
     deposit: "Deposit",
     receive: "Receive",

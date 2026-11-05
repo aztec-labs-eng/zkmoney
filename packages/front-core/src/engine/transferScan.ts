@@ -18,8 +18,8 @@ import { task, within, type Needs, type RunCtx, type Task } from "./runtime"
 import type { ReadonlyStore } from "./store"
 import type { PositionCatalog } from "./positions"
 
-/** How long a failed positions lookup waits before it tries again. */
-export const POSITIONS_LOOKUP_RETRY_MS = 30_000
+/** How long a failed Savings lookup waits before it tries again. */
+export const SAVINGS_LOOKUP_RETRY_MS = 30_000
 
 export interface BalanceReader {
   readBalanceAssumingSynced(): Promise<bigint>
@@ -132,7 +132,7 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
   }
 }
 
-type TokenReader = BalanceReader & { tokenAddress: { toString(): string } }
+type SavingsToken = { tokenService: BalanceReader & { tokenAddress: { toString(): string } } }
 
 /**
  * Every vault position's token on the deployment, listed or not, read beside Main's from the first
@@ -142,14 +142,14 @@ export function positionsLookup<W, A>(deps: {
   wallet: Resource<W>
   account: Resource<A>
   catalog: Resource<PositionCatalog>
-  reader(wallet: W, account: A, l2Token: string): Promise<TokenReader>
+  reader(wallet: W, account: A, l2Token: string): Promise<SavingsToken["tokenService"]>
   scan: Pick<TransferScan, "alsoRead" | "refreshBalance">
 }): Task {
   return task("positionsLookup", {
     needs: { wallet: deps.wallet, account: deps.account, catalog: deps.catalog },
     after: { firstBalance: BOOT_WAIT_MS },
     every: "once",
-    backoff: { baseMs: POSITIONS_LOOKUP_RETRY_MS, maxMs: POSITIONS_LOOKUP_RETRY_MS },
+    backoff: { baseMs: SAVINGS_LOOKUP_RETRY_MS, maxMs: SAVINGS_LOOKUP_RETRY_MS },
     async run({ wallet, account, catalog, signal }) {
       const tokens = catalog.all.map((p) => p.position.l2Token)
       if (!tokens.length) return

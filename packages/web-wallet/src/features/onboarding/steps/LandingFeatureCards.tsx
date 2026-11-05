@@ -5,7 +5,7 @@ import withdrawArt from "../../../assets/onboarding/landing-withdraw.webp"
 import chainsArt from "../../../assets/onboarding/landing-withdraw-chains.webp"
 import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
 import { apyPercent } from "../../savings/EarningsCalculator"
-import { useLiveSavingsApy } from "../../savings/savingsGateway"
+import { useLiveSavingsApy } from "../../savings/landingRate"
 
 const CARDS: {
   eyebrow: string
@@ -58,7 +58,8 @@ export function useLandingRate(): { ready: boolean; apy: number | undefined } {
 
 /**
  * Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer.
- * `apy` is Sky's live rate; without one the Savings card names the reward, not a figure.
+ * `apy` is the best live rate of the listed positions; without one the Savings card names the
+ * reward, not a figure.
  */
 export function LandingFeatureCards({ apy }: { apy: number | undefined }) {
   // Unbounded so each step slides one card in the same direction, wrapping included.

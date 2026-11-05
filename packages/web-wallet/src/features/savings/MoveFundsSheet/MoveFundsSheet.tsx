@@ -1,19 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { getAddress, isAddress, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import {
-  SavingsFeeError,
-  savingsMoveEta,
-  savingsPaybackYears,
-  useStore,
-  WalletError,
-} from "@obsidion/front-core"
-import type {
-  SavingsDirection,
-  SavingsMoveStage,
-  SavingsMoveTiming,
-  SavingsPosition,
-} from "@obsidion/front-core"
+import { SavingsFeeError, savingsPaybackYears, useStore } from "@obsidion/front-core"
+import type { SavingsDirection, SavingsMoveStage, SavingsPosition } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   GradientText,
@@ -55,8 +44,6 @@ import {
   withdrawalMaxAtomic,
 } from "../../limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
-import { SavingsQuoteChangedError } from "../quoteChanged"
-import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSavingsMover } from "../savingsMover"
 import type { MoveQuote, MoverKind } from "../savingsMover"
@@ -78,17 +65,6 @@ function paybackLabel(years: number): string {
 
 /** The sheet says how long a move in takes to earn back its fee, and warns past a year. */
 const PAYBACK_WARNING_YEARS = 1
-
-/** What the confirm step says a move takes while the live timing has not loaded. */
-const FALLBACK_ESTIMATE = copy.fallbackEstimate
-
-/** The whole journey for a move confirmed now: the estimator's submitting phase, from this moment. */
-function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): string {
-  if (!timing) return FALLBACK_ESTIMATE
-  const burn = { phase: "submitting" as const, startTime: nowMs }
-  const eta = savingsMoveEta({ startTime: nowMs }, burn, timing, nowMs)
-  return eta ? savingsEtaCopy(eta) : FALLBACK_ESTIMATE
-}
 
 /** The shares worth `value` dollars at the position's price; every share for the whole value. */
 export function sharesFor(
@@ -139,8 +115,6 @@ export function MoveFundsSheet({
     error?: string
   } | null>(null)
   const [quoting, setQuoting] = useState(false)
-  /** Why the review shows figures other than the ones confirmed. */
-  const [requoted, setRequoted] = useState<string>()
   // A move in needs the terms accepted here, each time; a move out is the user's own funds coming back.
   const [accepted, setAccepted] = useState(false)
   const termsNeeded = direction === "in" && !accepted
@@ -150,7 +124,6 @@ export function MoveFundsSheet({
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
-  const timing = useSavingsMoveTiming()
 
   const account = kind === "token" ? copy.invest : copy.savings
   const from = direction === "in" ? copy.main : account
@@ -213,24 +186,12 @@ export function MoveFundsSheet({
     }
     let stale = false
     setQuoting(true)
-    const priceMove = async () => {
-      if (recipient) return quoteToL1(burnAtomic, recipient)
-      if (!feeOnTop) return quote(direction, burnAtomic)
-      if (quoteOnTop) return quoteOnTop(burnAtomic)
-      // Burn the shortfall on top until the net lands at the typed figure; fees can move between quotes.
-      let gross = burnAtomic
-      for (let attempt = 0; attempt < 4; attempt++) {
-        try {
-          const result = await quote("in", gross)
-          if (result.net >= burnAtomic) return result
-          gross += burnAtomic - result.net
-        } catch (err) {
-          if (!(err instanceof SavingsFeeError)) throw err
-          gross = burnAtomic + err.fee
-        }
-      }
-      throw new WalletError("savings.feeUnsettled")
-    }
+    const priceMove = () =>
+      recipient
+        ? quoteToL1(burnAtomic, recipient)
+        : feeOnTop
+        ? quoteOnTop(burnAtomic)
+        : quote(direction, burnAtomic)
     const timer = setTimeout(() => {
       priceMove()
         .then(
@@ -301,7 +262,6 @@ export function MoveFundsSheet({
   const run = async () => {
     if (!valid || quoted === undefined) return
     outcome.start("building")
-    setRequoted(undefined)
     setPhase("working")
     setStage("building")
     const cancellation = new Error("Cancelled")
@@ -325,13 +285,6 @@ export function MoveFundsSheet({
         return
       }
       outcome.finish()
-      if (e instanceof SavingsQuoteChangedError) {
-        if (left.current) return
-        setPriced({ key, quote: e.quote })
-        setRequoted(e.message)
-        setPhase("confirm")
-        return
-      }
       fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
       if (left.current) return
       showReportableError(e, "savings:move")
@@ -587,12 +540,11 @@ export function MoveFundsSheet({
                 </DepositFact>
               )}
               <DepositFact label={copy.estimatedTime}>
-                <b>{moveEstimate(timing, Date.now())}</b>
+                <b>{copy.fallbackEstimate}</b>
               </DepositFact>
             </div>
             {(overspent || feeOverspent) && <span className="ww-pay__error">{copy.overspent}</span>}
             {current?.error && <span className="ww-pay__error">{current.error}</span>}
-            {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">{copy.keepOpen}</p>
             {direction === "in" && (
               <SavingsTermsAccept

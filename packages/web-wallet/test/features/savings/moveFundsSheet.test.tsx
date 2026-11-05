@@ -20,10 +20,9 @@ const state = vi.hoisted(() => ({
     readAt: number
   } | null,
   quote: vi.fn(),
+  quoteOnTop: vi.fn(),
   move: vi.fn(),
   balance: 50n * 10n ** 18n,
-  timing: undefined as { releaseSeconds: (at: number) => number } | undefined,
-  savingsMoveEta: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -32,7 +31,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
       super("fee")
     }
   },
-  useSavings: () => ({ position: state.position, quote: state.quote, move: state.move }),
   SHARE: 10n ** 18n,
   savingsPaybackYears: (net: bigint, fee: bigint, apy: number) =>
     fee <= 0n
@@ -40,7 +38,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
       : net <= 0n || !(apy > 0)
       ? Infinity
       : Math.log1p(Number(fee) / Number(net)) / Math.log1p(apy),
-  savingsMoveEta: state.savingsMoveEta,
   normalizeAmountInput: (v: string) => v,
   tokenAmount: (v: string) => v,
   AMOUNT_MAX_DECIMALS: 2,
@@ -57,9 +54,22 @@ vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => limits.cap }))
-vi.mock("../../../src/features/savings/savingsGateway", () => ({
-  getSavingsTuple: async () => undefined,
+// One mover for every render, as the hook's memoized callbacks are.
+const mover = vi.hoisted(() => ({
+  targets: [{ featureId: "fea-vault-test", exitOnly: false }],
+  selected: "fea-vault-test",
+  get position() {
+    return state.position
+  },
+  deployment: async () => undefined,
+  quote: state.quote,
+  quoteOnTop: state.quoteOnTop,
+  move: state.move,
+  native: false,
+  quoteToL1: vi.fn(),
+  moveToL1: vi.fn(),
 }))
+vi.mock("../../../src/features/savings/savingsMover", () => ({ useSavingsMover: () => mover })) // slice-check-ignore: unmigrated sheet
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/features/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
@@ -133,13 +143,6 @@ vi.mock("../../../src/features/provingGate", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/provingGate")>()),
   useUserFlowActive: () => false,
 }))
-vi.mock("../../../src/features/savings/savingsMoveTiming", () => ({
-  useSavingsMoveTiming: () => state.timing,
-  savingsEtaCopy: (eta: { seconds: number; remaining: boolean }) =>
-    `${eta.remaining ? "About" : "Usually about"} ${Math.round(eta.seconds / 60)} min${
-      eta.remaining ? " left" : ""
-    }`,
-}))
 vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
@@ -150,6 +153,7 @@ import {
   MoveFundsSheet,
   sharesFor,
 } from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
+import moveCopy from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 
 let host: HTMLDivElement
 let root: Root
@@ -165,15 +169,21 @@ beforeEach(() => {
   state.balance = 50n * 10n ** 18n
   limits.cap = 10n ** 30n
   limits.dollars = 10n ** 30n
-  state.timing = undefined
-  state.savingsMoveEta.mockReset()
   handOff.mockReset()
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
   vi.useFakeTimers()
   state.quote.mockReset()
+  state.quoteOnTop.mockReset()
   state.move.mockReset()
+  state.quoteOnTop.mockImplementation(async (amount: bigint) => ({
+    direction: "in",
+    amount: amount + 2n * ONE,
+    value: amount + 2n * ONE,
+    net: amount,
+    fee: 2n * ONE,
+  }))
   state.quote.mockImplementation(async (direction: string, amount: bigint) => ({
     direction,
     amount,
@@ -197,8 +207,7 @@ const type = (value: string) =>
   })
 const button = (label: string) =>
   [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!
-const termsBox = () =>
-  host.querySelector<HTMLInputElement>('input[type="checkbox"]')
+const termsBox = () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')
 const accept = () => act(() => termsBox()!.click())
 // The debounce, then the quote and the quote of the way back, each a tick of microtasks.
 const settle = () =>
@@ -216,9 +225,8 @@ describe("MoveFundsSheet", () => {
     expect(button("Review").disabled).toBe(true)
     type("10")
     await settle()
-    // The typed amount is priced for its fee, then the burn is that much more.
-    expect(state.quote).toHaveBeenCalledWith("in", 10n * ONE)
-    expect(state.quote).toHaveBeenCalledWith("in", 12n * ONE)
+    // The typed amount lands; the burn is that much more.
+    expect(state.quoteOnTop).toHaveBeenCalledWith(10n * ONE)
     expect(host.textContent).toContain("L1 fee$2.00")
     expect(host.textContent).toContain("Main Account pays$12.00")
     expect(host.textContent).not.toContain("receives")
@@ -240,32 +248,6 @@ describe("MoveFundsSheet", () => {
     expect(button("Review").disabled).toBe(true)
   })
 
-  it("puts the fee on top of a move in too small to cover it alone", async () => {
-    const { SavingsFeeError } = await import("@obsidion/front-core")
-    const base = state.quote.getMockImplementation()!
-    state.quote.mockImplementation(async (direction: string, amount: bigint) => {
-      if (amount <= 2n * ONE) throw new SavingsFeeError(2n * ONE)
-      return base(direction, amount)
-    })
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    type("1")
-    await settle()
-    expect(host.textContent).toContain("Main Account pays$3.00")
-    expect(button("Review").disabled).toBe(false)
-  })
-
-  it("stops a move in whose fee keeps rising past the typed amount", async () => {
-    let fee = 2n * ONE
-    state.quote.mockImplementation(async (direction: string, amount: bigint) => {
-      fee += ONE
-      return { direction, amount, value: amount, net: amount - fee, fee }
-    })
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    type("10")
-    await settle()
-    expect(button("Review").disabled).toBe(true)
-  })
-
   it("applies Main's withdrawal limit to the amount plus the fee", async () => {
     limits.dollars = 11n * ONE
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
@@ -282,7 +264,7 @@ describe("MoveFundsSheet", () => {
     act(() => button("MAX").click())
     await settle()
     expect(state.quote).toHaveBeenCalledWith("in", 50n * ONE)
-    expect(state.quote).not.toHaveBeenCalledWith("in", 52n * ONE)
+    expect(state.quoteOnTop).not.toHaveBeenCalled()
     expect(host.textContent).toContain("Savings receives≈ $48.00")
     expect(host.textContent).not.toContain("pays")
   })
@@ -328,29 +310,6 @@ describe("MoveFundsSheet", () => {
     expect(button("Confirm move").disabled).toBe(true)
     expect(host.querySelector(".ww-pay__error")).not.toBeNull()
     expect(host.textContent).toContain("From")
-  })
-
-  it("shows the new figures to confirm again when fees rose after the review", async () => {
-    const { SavingsQuoteChangedError } = await import("../../../src/features/savings/quoteChanged")
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    type("10")
-    await settle()
-    act(() => button("Review").click())
-    const higher = {
-      direction: "in",
-      amount: 10n * ONE,
-      value: 10n * ONE,
-      net: 7n * ONE,
-      fee: 3n * ONE,
-    }
-    state.move.mockRejectedValueOnce(new SavingsQuoteChangedError(higher as never))
-    accept()
-    await act(async () => button("Confirm move").click())
-    expect(host.textContent).toContain(
-      "Fees went up since your review: $3.00 now. Nothing was sent.",
-    )
-    expect(host.textContent).toContain("L1 fee$3.00")
-    expect(button("Confirm move").disabled).toBe(false)
   })
 
   it("stops a move out at the network's maximum per burn, and MAX takes no more shares than that", async () => {
@@ -529,35 +488,17 @@ describe("MoveFundsSheet, confirm step", () => {
     act(() => button("Review").click())
   }
 
-  it("estimates the time from the live timing as a move submitted now", async () => {
-    state.timing = { releaseSeconds: () => 600 }
-    state.savingsMoveEta.mockReturnValue({ seconds: 25 * 60, remaining: false })
-    await review()
-    expect(host.textContent).toContain("Estimated timeUsually about 25 min")
-    expect(state.savingsMoveEta).toHaveBeenCalledWith(
-      { startTime: expect.any(Number) },
-      { phase: "submitting", startTime: expect.any(Number) },
-      state.timing,
-      expect.any(Number),
-    )
-    expect(host.textContent).toContain("Keep this tab open until the move is sent.")
-  })
-
-  it("falls back to the usual estimate while the timing has not loaded", async () => {
+  it("states the usual time a move takes", async () => {
     await review()
     expect(host.textContent).toContain("Estimated timeUsually about 40 min")
-    expect(state.savingsMoveEta).not.toHaveBeenCalled()
+    expect(host.textContent).toContain(moveCopy.keepOpen)
   })
 
-  it("holds Confirm on a move in until the terms are accepted, and links all three", async () => {
+  it("holds Confirm on a move in until the terms are accepted, and links them", async () => {
     await review()
     expect(host.textContent).toContain("Confirm you have read and accept the terms")
     const links = [...host.querySelectorAll<HTMLAnchorElement>('a[target="_blank"]')]
-    expect(links.map((a) => a.href)).toEqual([
-      "https://docs.zk.money/terms",
-      "https://docs.sky.money/legal/skybase-international/terms-of-use",
-      "https://docs.sky.money/legal/skybase-international/user-risks",
-    ])
+    expect(links.map((a) => a.href)).toEqual(["https://docs.zk.money/terms"])
     expect(links.every((a) => a.target === "_blank")).toBe(true)
     expect(button("Confirm move").disabled).toBe(true)
     await act(async () => button("Confirm move").click())

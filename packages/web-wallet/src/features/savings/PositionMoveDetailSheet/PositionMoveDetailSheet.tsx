@@ -25,6 +25,7 @@ import {
 } from "../positionMoveView"
 import { recoverPositionMove } from "../positionsSession"
 import copy from "./PositionMoveDetailSheet.copy"
+import styles from "./PositionMoveDetailSheet.module.css"
 
 /** One vault move: where it stands, what it moved, and its transactions. */
 export function PositionMoveDetailSheet({
@@ -131,7 +132,7 @@ export function PositionMoveDetailSheet({
           />
         )}
       </div>
-      {delay && <p className="ww-sheet__note ww-sheet__note--check">{delay}</p>}
+      {delay && <p className={`ww-sheet__note ${styles.check}`}>{delay}</p>}
       {unavailable && <p className="ww-sheet__note">{copy.recoveryUnavailable}</p>}
       <TabLine operationId={burn?.operationId} />
       {needsRecovery(state) && !unavailable && (

@@ -29,7 +29,8 @@ vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   savingsValue: (shares: bigint) => shares,
-  useSavingsPosition: () => ({}),
+  // Unread, so a Savings source counts in shares.
+  readSavingsPrice: () => new Promise(() => {}),
 }))
 vi.mock("../../../../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 1, l1Chain: { name: "Ethereum" } }),

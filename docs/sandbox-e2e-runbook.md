@@ -87,7 +87,7 @@ pgrep -f oxide-relayer.js >/dev/null && echo "relayer      up" || echo "relayer 
 
 A dead resolver or relayer never shows in the UI: the deposit is accepted and never arrives.
 
-The manifest has one deployment, label `sandbox`, with two bridges in one forwarding table: Sky savings' sUSDS (`brg-susds-sandbox`), then DAI (`brg-dai-sandbox`), the fee token. Its `features` entry `fea-sky-sandbox` names the Sky withdrawal executor and escrow factory. `OXIDE_SANDBOX_SKY=0 pnpm sandbox:up` deploys DAI alone. [A] Read both rows of the table:
+The manifest has one deployment, label `sandbox`, with two bridges in one forwarding table: Sky savings' sUSDS (`brg-susds-sandbox`), then DAI (`brg-dai-sandbox`), the fee token. `OXIDE_SANDBOX_SKY=0 pnpm sandbox:up` deploys DAI alone. [A] Read both rows of the table:
 
 ```shell
 M=packages/backend/config-service/generated/oxide/sandbox.json

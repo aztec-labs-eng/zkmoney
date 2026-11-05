@@ -19,13 +19,8 @@ import {
   payerForPaidLink,
   registrationFor,
   registrationTagForDeposit,
-  savingsMoveEta,
-  savingsMoveExitOffer,
-  savingsMoveOfWithdrawal,
   tagPriceOf,
   useContactsDirectory,
-  useSavingsPosition,
-  useSavingsSource,
   useStore,
   withdrawalExit,
   worstWithdrawalPhase,
@@ -38,8 +33,6 @@ import {
   type OldVersionRefund,
   type OldVersionWithdrawal,
   type SipaProcessingState,
-  type SavingsMoveEta,
-  type SavingsMoveRecord,
   type SipaDeposit,
   type SwapExitReason,
   type UpgradePricing,
@@ -70,10 +63,8 @@ import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../../features/requests/CancelRequestLinkModal"
 import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
-import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal"
-import { savingsFinalizeDeployment } from "../../../features/savings/savingsGateway"
-import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
 import { PositionMoveDetail } from "../../../features/savings/PositionMoveDetailSheet/PositionMoveDetailSheet"
+import { useSavingsArrival } from "../../../features/savings/savingsView"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
 import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
@@ -124,7 +115,6 @@ export type DetailTarget =
   /** `address:token` picks that token's row, an address alone the address's own. */
   | { kind: "deposit"; address: string }
   | { kind: "tag"; address: string }
-  | { kind: "savings"; id: string }
   | { kind: "position"; id: string }
   | { kind: "requestLink"; id: string }
   | { kind: "cancelLink"; id: string }
@@ -138,10 +128,8 @@ export type DetailTarget =
  */
 type Exit =
   | ({ kind: "deposit"; record: SipaDeposit } & DepositOffer)
-  /** `savings`: a move out's burn, finalized on the Savings deployment and its co-signer. */
-  | { kind: "withdrawal"; record: WithdrawalRecord; savings?: boolean }
+  | { kind: "withdrawal"; record: WithdrawalRecord }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
-  | { kind: "skyEscrow"; move: SavingsMoveRecord; burn: WithdrawalRecord }
   | { kind: "oldVersion"; record: OldVersionWithdrawal; refund: OldVersionRefund }
   | {
       kind: "linkRecovery"
@@ -176,12 +164,10 @@ export interface ActivityHost {
   copyLink(id: string, url: string): void
   copiedLinkId: string | null
   registration?: RegistrationDepositEntry
-  sharePrice?: bigint
   /** What values an upgrade run in its credited asset. */
   upgradePricing: UpgradePricing
   /** The decimals of the row a deposit of `token` settles on. */
   depositDecimals(token: string | undefined): number | undefined
-  savingsEta(move: SavingsMoveRecord, burn?: WithdrawalRecord): SavingsMoveEta | undefined
 }
 
 const HostContext = createContext<ActivityHost | null>(null)
@@ -229,24 +215,18 @@ export function ActivityDetailHost({
   const guard = useActionGuard()
   const pauseForMove = useBalanceMovingPause()
   const tokenService = useResource(useSession().token)
-  const obsidionWallet = useResource(useSession().wallet)
   const { contacts } = useContactsDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
-  const savingsSource = useSavingsSource()
-  const sharePrice = useSavingsPosition().position?.sharePrice
   const depositTokens = useDepositTokens()
+  const savings = useSavingsArrival().arrival
   const upgradePricing: UpgradePricing = {
     mainToken: depositTokens?.settlement.address,
-    savingsToken: savingsSource?.assetAddress,
-    sharePrice,
+    savingsToken: savings?.token,
+    sharePrice: savings?.sharePrice,
     runToken: (run) =>
-      upgradeRunToken(run, {
-        main: depositTokens?.settlement.address,
-        savings: savingsSource?.assetAddress,
-      }),
+      upgradeRunToken(run, { main: depositTokens?.settlement.address, savings: savings?.token }),
   }
-  const timing = useSavingsMoveTiming()
   const now = useStore(wallClock)
   const registrationDeposit = useRegistrationDepositEntry()
   // A just-created paylink or a tapped notification lands here with its row key in router state;
@@ -314,8 +294,6 @@ export function ActivityDetailHost({
     )
   const decline = (id: string) =>
     void declineRequestById(id).catch((err) => console.warn("[activity] decline failed:", err))
-  const savingsEta = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
-    timing ? savingsMoveEta(move, burn, timing, now) : undefined
 
   const exitFor = (record: WithdrawalRecord, offer: WithdrawalExit): Exit =>
     offer.kind === "finalize"
@@ -374,35 +352,6 @@ export function ActivityDetailHost({
     navigate,
   ])
 
-  // The savings ledger's figure may be off: the console says why, once per change.
-  const { ledger } = feed.savings
-  const position = useSavingsPosition().position
-  const ledgerKey =
-    ledger && position
-      ? `${ledger.shares}/${position.shares}/${ledger.excluded
-          .map((e) => e.withdrawalLocalId)
-          .join(",")}`
-      : undefined
-  useEffect(() => {
-    if (!ledger || !position || !ledgerKey) return
-    if (ledger.shares !== position.shares || ledger.excluded.length > 0)
-      console.info(
-        `[savings] earnings: the counted moves add up to ${ledger.shares} shares, ${position.shares} held` +
-          (ledger.excluded.length
-            ? `; left out: ${ledger.excluded
-                .map(
-                  (e) =>
-                    `${e.withdrawalLocalId} (${e.reason}${
-                      e.backfilling ? ", awaiting its escrow run's receipt" : ""
-                    })`,
-                )
-                .join(", ")}`
-            : ""),
-      )
-    // Keyed on what the line would say, so it prints once per change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ledgerKey])
-
   const host: ActivityHost = {
     feed,
     open,
@@ -439,10 +388,8 @@ export function ActivityDetailHost({
     copyLink: (id, url) => void copyLink(id, url),
     copiedLinkId,
     registration: registrationDeposit ?? undefined,
-    sharePrice,
     upgradePricing,
     depositDecimals: (token) => settlementDecimals(depositTokens, token),
-    savingsEta,
   }
 
   const withdrawalRecord = (localId: string) =>
@@ -450,8 +397,6 @@ export function ActivityDetailHost({
       i.kind === "bridge.withdrawal" && i.record.localId === localId ? [i.record] : [],
     )[0]
   const depositItem = (id: string) => depositDetailItem(feed.bridge, id)
-  const burns = feed.savingsCsv.burns
-  const moves = feed.savingsCsv.moves
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
@@ -591,53 +536,6 @@ export function ActivityDetailHost({
           />
         ) : null
       }
-      case "savings": {
-        const burn = burns.get(detail.id)
-        const move =
-          moves.find((m) => m.withdrawalLocalId === detail.id) ??
-          (() => {
-            const derived = burn && savingsMoveOfWithdrawal(burn)
-            return derived ? { ...derived, startTime: burn.startTime } : undefined
-          })()
-        if (!move) return null
-        const offer = burn && savingsMoveExitOffer(move, burn, now)
-        return (
-          <SavingsMoveDetailModal
-            move={move}
-            burn={burn}
-            sharePrice={sharePrice}
-            eta={savingsEta(move, burn)}
-            onCheckAgain={
-              savingsSource
-                ? () =>
-                    void savingsSource
-                      .settle()
-                      .catch((err) => console.warn("[savings] settle failed:", err))
-                : undefined
-            }
-            exit={
-              burn && offer
-                ? {
-                    title: offer === "finalize" ? copy.action.finalize : copy.action.runMove,
-                    onStart: () =>
-                      setSheet({
-                        exit:
-                          offer === "finalize"
-                            ? {
-                                kind: "withdrawal",
-                                record: burn,
-                                savings: move.direction === "out",
-                              }
-                            : { kind: "skyEscrow", move, burn },
-                      }),
-                  }
-                : undefined
-            }
-            onWithdraw={() => navigate("/withdraw")}
-            onClose={close}
-          />
-        )
-      }
       case "position":
         return <PositionMoveDetail id={detail.id} onClose={close} />
       case "requestLink": {
@@ -715,28 +613,7 @@ export function ActivityDetailHost({
           />
         )
       case "withdrawal":
-        return (
-          <WithdrawalExitModal
-            record={sheet.record}
-            deployment={
-              sheet.savings && obsidionWallet
-                ? () => savingsFinalizeDeployment(sheet.record)
-                : undefined
-            }
-            onClose={close}
-          />
-        )
-      case "skyEscrow":
-        return (
-          <SwapExitModal
-            record={burns.get(sheet.burn.localId) ?? sheet.burn}
-            move={
-              moves.find((m) => m.withdrawalLocalId === sheet.move.withdrawalLocalId) ?? sheet.move
-            }
-            reason="stuck"
-            onClose={close}
-          />
-        )
+        return <WithdrawalExitModal record={sheet.record} onClose={close} />
       case "oldVersion":
         return (
           <OldVersionRefundExitModal record={sheet.record} refund={sheet.refund} onClose={close} />
@@ -744,7 +621,7 @@ export function ActivityDetailHost({
       case "swap":
         return (
           <SwapExitModal
-            record={burns.get(sheet.record.localId) ?? sheet.record}
+            record={withdrawalRecord(sheet.record.localId) ?? sheet.record}
             reason={sheet.reason}
             onClose={close}
           />
