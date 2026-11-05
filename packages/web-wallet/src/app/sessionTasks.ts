@@ -3,15 +3,21 @@
  * here through its deps, so `session/` imports no feature.
  */
 import {
+  TransferEventScanner,
   WalletSyncCoordinator,
   balanceScope,
   bestEffort,
+  createCatchUp,
   createRequests,
   createTagForwardResolver,
   derived,
   memoryStore,
   nameL1ContactsByEns,
   oldVersionWithdrawalTask,
+  previousAccountFind,
+  previousAccountHistory,
+  previousAccountScan,
+  rebuildPaylinks,
   resource,
   reorg,
   savingsLookup,
@@ -30,7 +36,10 @@ import {
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import {
+  PaylinkService,
+  createTransferEventSource,
   createWalletSyncSource,
+  encodePaylinkInline,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
@@ -156,6 +165,7 @@ function views(core: SessionCore) {
     milestones,
     core.registrations.view,
     core.operations,
+    core.savedPreviousAccount.address,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
@@ -308,6 +318,62 @@ export function sessionTasks(
         },
       ),
     ]
+    const previous = signIn.previousAccount
+    if (previous) {
+      tasks.push(
+        previousAccountFind({ wallet, account, find: (ready) => previous.locate(ready) }),
+        previousAccountHistory({ wallet, account, read: (ready) => previous.readHistory(ready) }),
+        previousAccountScan({
+          wallet,
+          account,
+          token,
+          contractService,
+          previousAccount: (ready) => previous.registeredAddress(ready),
+          tag: () => core.identity.get().value?.handle,
+          endpointScope: () => deps.endpointScope,
+          scanner: ({ wallet, token, contractService }, address) =>
+            new TransferEventScanner({
+              source: createTransferEventSource({
+                wallet,
+                tokenAddress: token.metadata.address,
+                accountAddress: address,
+                contractService,
+              }),
+              db,
+              transactionStore: transfers,
+              tags: createTagForwardResolver(resolveTagForCommit),
+              contacts: createContactsByL2(contacts),
+              token: token.metadata,
+              // Its rows land live: the account's own scan holds the activity skeleton.
+              catchUp: createCatchUp(),
+            }),
+          links: async ({ wallet, account, token, contractService }, address, signal) => {
+            const masterSecret = await deps.auth.getSecretKey()
+            if (!masterSecret) return false
+            const { complete } = await rebuildPaylinks({
+              source: createTransferEventSource({
+                wallet,
+                tokenAddress: token.metadata.address,
+                accountAddress: address,
+                contractService,
+              }),
+              accountAddress: address,
+              masterSecret,
+              networkId: wallet.networkId,
+              endpointScope: deps.endpointScope,
+              signal,
+              paylinkService: new PaylinkService(wallet, account, token, contractService),
+              linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
+              store: transfers,
+              links: core.paylinks,
+              db,
+              token: token.metadata,
+            })
+            return complete
+          },
+        }),
+      )
+    }
     return { scan, savings, paylinks, tasks }
   }
   const work =
@@ -353,6 +419,16 @@ export function sessionTasks(
           },
         })
       : null
+  const previous = signIn?.previousAccount
+  if (previous) {
+    stops.push(
+      previous.serve({
+        saved: core.savedPreviousAccount,
+        pipeline,
+        savings: work?.savings ?? null,
+      }),
+    )
+  }
   const railPending = memoryStore<RailPending>(undefined)
   const sipaAddresses =
     sipaKeys &&

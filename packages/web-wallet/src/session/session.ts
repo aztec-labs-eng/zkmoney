@@ -15,7 +15,6 @@ import {
   createBackupRotations,
   createBalanceStore,
   createContacts,
-  createPreviousAccountWatches,
   createSavingsMoves,
   createReceiveCodes,
   createXmtpCursors,
@@ -36,6 +35,7 @@ import {
   createUnresolvedSends,
   createZkJwtProofs,
   createRegistrations,
+  createSavedPreviousAccount,
   createSipaDeposits,
   createWithdrawals,
   derived,
@@ -59,6 +59,8 @@ import {
   type SipaDeposit,
   type Resource,
   type Runtime,
+  type SavedPreviousAccount,
+  type SavingsSource,
   type BroadcastExecutors,
   type SipaBroadcastsDeps,
   type SipaProcessingObserver,
@@ -77,6 +79,7 @@ import type {
   Token,
   TokenService,
 } from "@obsidion/sdk"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
 import { getConfig } from "../config/env"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
@@ -97,6 +100,21 @@ export const namespaceOf = (id: string | null): Namespace => ({
 export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =>
   namespaceOf(device.get().storageId)
 
+/** The session parts a rotated wallet's previous-account watcher reads and saves. */
+export interface PreviousAccountParts {
+  saved: SavedPreviousAccount
+  /** The session's SIPA passes over another account of its key; null for a visitor. */
+  pipeline: {
+    passFor(
+      recipient: AztecAddress,
+      tokenServiceFor: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
+    ): Promise<{ completed: boolean }>
+    historyFor(recipient: AztecAddress): Promise<{ completed: boolean }>
+  } | null
+  /** Prices Savings' shares; null where the session has none. */
+  savings: Resource<SavingsSource | null> | null
+}
+
 /** What an account's session reads beside what every session does. */
 export interface SignInDeps {
   storageId: string
@@ -109,6 +127,17 @@ export interface SignInDeps {
   ): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
+  /** A rotated wallet's previous account, whose history its own scans read. */
+  previousAccount?: {
+    /** Serves the session whose parts these are; the answer lets go of it. */
+    serve(parts: PreviousAccountParts): () => void
+    /** Finds the account and saves it for the feed and the bell; undefined while there is none. */
+    locate(wallet: ObsidionWallet): Promise<string | undefined>
+    /** The account once the PXE can read its events; undefined while there is none. */
+    registeredAddress(wallet: ObsidionWallet): Promise<string | undefined>
+    /** Records the deposits it was paid, claiming nothing; answers whether the scan read all. */
+    readHistory(wallet: ObsidionWallet): Promise<boolean>
+  }
 }
 
 export interface SessionDeps {
@@ -249,7 +278,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const accountRecord = signIn ? createAccountRecord({ db }) : null
   const contacts = signIn ? createContacts({ db }) : null
   const backupRotations = signIn ? createBackupRotations({ db }) : null
-  const previousAccountWatches = signIn ? createPreviousAccountWatches({ db }) : null
   const savingsMoves = createSavingsMoves({ db })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
@@ -295,12 +323,12 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications(db),
+    savedPreviousAccount: createSavedPreviousAccount(db),
     milestones: createMilestones({ catchUp: deps.catchUp }),
     teeSigner,
     accountRecord,
     contacts,
     backupRotations,
-    previousAccountWatches,
     savingsMoves,
     receiveCodes,
     xmtpCursors,
@@ -377,6 +405,8 @@ export function openSession(deps: SessionDeps) {
     unresolvedSends: core.unresolvedSends,
     /** The account this namespace entered; the first render reads it loaded. */
     identity: core.identity,
+    /** A rotated wallet's previous account as last found; the watcher saves it. */
+    savedPreviousAccount: core.savedPreviousAccount,
     ...features.services,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
@@ -395,8 +425,6 @@ export function openSession(deps: SessionDeps) {
     contacts: core.contacts,
     /** The account's pending backup passkey rotations; a visitor has none. */
     backupRotations: core.backupRotations,
-    /** The watches over the one-key accounts a rotation left; a visitor has none. */
-    previousAccountWatches: core.previousAccountWatches,
     /** The account's Savings moves; a visitor's stays empty. */
     savingsMoves: core.savingsMoves,
     /** The account's Receive codes; a visitor has none. */

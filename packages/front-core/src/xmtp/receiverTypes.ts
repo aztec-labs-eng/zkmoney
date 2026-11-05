@@ -51,6 +51,8 @@ export type NewIncomingTokenTx = {
   from: string
   senderL2Address: string
   to: string
+  /** The L2 address the transfer went to. */
+  recipientL2Address?: string
   token: TokenInTxService
   timestamp: number
   memo?: string
