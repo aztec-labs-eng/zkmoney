@@ -605,6 +605,55 @@ describe("Windows Hello on Chrome on Windows 11's row", () => {
     await expect(run).rejects.toThrow(named("DeviceBoundPasskeyError"))
   })
 
+  it("refuses an id-less answer in its name, retrying without it, before any follow-up", async () => {
+    const refused = {
+      name: "LaptopPasskeyRefusedError",
+      kind: "windows-hello",
+      managers: ["gpm", "1password"],
+      appleRefusedHere: false,
+    }
+    for (const aaguid of [undefined, ZERO_AAGUID]) {
+      // The measured shape, no key material and no backup flag, would otherwise ask a follow-up.
+      const bare = hello({ aaguid, prfAtCreate: false })
+      await expect(bare.run).rejects.toMatchObject(refused)
+      expect(bare.ceremony.assertRequests).toHaveLength(0)
+      await expect(hello({ aaguid }).run).rejects.toMatchObject(refused)
+      // A row without Windows Hello keeps the generic refusal.
+      const without = create(
+        "laptop",
+        { route: "local", aaguid, backupEligible: false },
+        { localCreation: { managers: ["1password"] } },
+      )
+      await expect(without.run).rejects.toMatchObject({
+        name: "LaptopPasskeyRefusedError",
+        kind: "unnamed",
+        managers: ["1password"],
+      })
+    }
+    // Another device's id-less answer is still off-route, and a key is still a key.
+    const phone = create(
+      "laptop",
+      { route: "cross-device", aaguid: ZERO_AAGUID, transports: ["hybrid", "internal"] },
+      { localCreation: row },
+    )
+    await expect(phone.run).rejects.toMatchObject({
+      name: "LaptopPasskeyRefusedError",
+      kind: "not-local",
+    })
+    const key = create(
+      "laptop",
+      {
+        route: "cross-device",
+        manager: "security-key",
+        aaguid: ZERO_AAGUID,
+        transports: ["usb"],
+        backupEligible: false,
+      },
+      { localCreation: row },
+    )
+    expect((await key.run).securityKey).toBe(true)
+  })
+
   it("keeps the key-material gate, naming the row's other managers", async () => {
     const { ceremony, run } = hello({ prfAtCreate: false, prfAtAssert: false })
     const others = new NoPrfError({ manager: "windows_hello", localManagers: ["gpm", "1password"] })
