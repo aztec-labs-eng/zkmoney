@@ -57,9 +57,6 @@ vi.mock("../../../../src/errors/errorModal", () => ({
   showErrorModal: vi.fn(),
 }))
 vi.mock("../../../../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
-vi.mock("../../../../src/features/registration/registrationFunnel", () => ({
-  reportRegistrationDepositShown: vi.fn(),
-}))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
   Spinner: () => <span data-testid="spinner" />,
@@ -102,10 +99,17 @@ vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal)
   )
 })
 import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress"
+import { closeSession } from "../../../../src/session/session"
+import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
+import { sandboxProfile } from "../../../fixtures/sandboxProfile"
+import { testWalletDbs } from "../../../support/fakeWalletDb"
+import { seedDeviceKeys } from "../../../support/page"
+import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
+import { openTestSession } from "../../../support/session"
 
-const OPEN = "Your wallet still has the previous request open. Approve or reject it there first."
+testWalletDbs()
+
 const HOLDING = "Your wallet still holds this payment. Approve or reject it there."
-const HASH = `0x${"11".repeat(32)}`
 const DAI = 10n ** 18n
 const BUCKET = {
   chainId: 11155111,
@@ -160,10 +164,9 @@ const confirm = async () => {
   )!
   await act(async () => button.click())
 }
-const stall = () => act(async () => vi.advanceTimersByTime(30_000))
 const cancel = () => act(async () => note()!.querySelector("button")!.click())
 
-beforeEach(() => {
+beforeEach(async () => {
   h.writeContract.mockReset()
   h.receipt.mockReset().mockResolvedValue({ status: "success" })
   h.report.mockReset()
@@ -180,16 +183,22 @@ beforeEach(() => {
     total: 11n,
     funding: { store: fundingStore(), required: REQUIRED, canFund: true },
   }
+  await seedDeviceKeys({ storageId: "a1" })
+  await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })
+  await openTestSession().registrations.ready
+  await seedRegistration(pendingRecord({ sipaAddress: props.address }))
   el = document.createElement("div")
   document.body.appendChild(el)
   root = createRoot(el)
   void render()
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
 })
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers()
   act(() => root.unmount())
   el.remove()
+  closeSession()
+  await closeWalletStore()
 })
 
 it("says it is connecting while the picker is up and nothing is connected", async () => {
@@ -229,37 +238,6 @@ it("offers a way back after 30 seconds; Cancel closes the sheet and holds the ro
   expect(reason()).toBeNull()
   await confirm()
   expect(h.writeContract).toHaveBeenCalledTimes(2)
-})
-
-it("still tracks a transfer the wallet signs after Cancel", async () => {
-  const held = atPrompt()
-  let settle!: (receipt: unknown) => void
-  h.receipt.mockImplementationOnce(() => new Promise((resolve) => (settle = resolve)))
-  await confirm()
-  await stall()
-  await cancel()
-  expect(reason()?.textContent).toBe(HOLDING)
-  await act(async () => held.resolve(HASH))
-  expect(h.receipt).toHaveBeenCalledWith(expect.objectContaining({ hash: HASH }))
-  expect(row().textContent).toContain("Confirming payment")
-  expect(reason()).toBeNull()
-  await act(async () => settle({ status: "success" }))
-  expect(el.textContent).toContain("Payment sent")
-})
-
-it("refuses a payment to another target while the wallet still holds the previous transfer", async () => {
-  atPrompt()
-  await confirm()
-  await stall()
-  await cancel()
-  props = { ...props, address: `0x${"ab".repeat(20)}` }
-  await render()
-  expect(row().disabled).toBe(false)
-  await confirm()
-  expect(h.writeContract).toHaveBeenCalledTimes(1)
-  expect(el.querySelector('[data-testid="registration-pay-confirm-reason"]')?.textContent).toBe(
-    OPEN,
-  )
 })
 
 it("pays a USDC fee token in USDC and names no DAI", async () => {

@@ -11,7 +11,6 @@ import {
   maximumSendForCapacity,
   unresolvedSendState,
   useStore,
-  WalletError,
   type AddressRoute,
   type UnresolvedSend,
   useContractServiceContext,
@@ -1016,13 +1015,10 @@ function DepositScreenBody({
           onSendFailed={() => setSent(undefined)}
           onFeeChanged={reloadFacts}
           onApproving={(submission) =>
-            holds
-              .apply({ type: "held", send: { address: shown.address, at: Date.now(), submission } })
-              .catch((err: unknown) => {
-                // Another send's hold refuses it, and shows; a hold not saved refuses it too.
-                if (err instanceof WalletError && err.code === "deposit.sendHeld") throw err
-                throw new WalletError("deposit.holdUnsaved", undefined, { cause: err })
-              })
+            holds.apply({
+              type: "held",
+              send: { address: shown.address, at: Date.now(), submission },
+            })
           }
           onNotApproved={(submission) =>
             // Its hold can land after the refusal; nothing was sent, so it goes.
