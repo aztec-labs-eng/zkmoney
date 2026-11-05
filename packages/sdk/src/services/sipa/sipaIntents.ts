@@ -28,6 +28,7 @@ import {
   encodeRegistrationProofs,
   readForwardingTableRow,
   readSIPAImplementation,
+  SIPAAbi,
   SIPAFactoryAbi,
   SipaIntent as OxideSipaIntent,
   type DomainAuthArg,
@@ -175,6 +176,36 @@ export async function readSipaCloneImplementation(
     functionName: "cloneImplementation",
     args: [clone],
   })) as Address
+}
+
+/** The arguments a deployed clone was cloned with, as the clone reports them. */
+export interface SipaCloneArgs {
+  intentHash: Hex
+  recoveryCommitment: Hex
+  forwardingTable: Address
+  resweepable: boolean
+}
+
+/** Reads a deployed clone's arguments from the clone. */
+export async function readSipaCloneArgs(
+  publicClient: PublicClient,
+  clone: Address,
+): Promise<SipaCloneArgs> {
+  const read = (
+    functionName: "intentHash" | "recoveryCommitment" | "forwardingTable" | "resweepable",
+  ) => publicClient.readContract({ address: clone, abi: SIPAAbi, functionName })
+  const [intentHash, recoveryCommitment, forwardingTable, resweepable] = await Promise.all([
+    read("intentHash"),
+    read("recoveryCommitment"),
+    read("forwardingTable"),
+    read("resweepable"),
+  ])
+  return {
+    intentHash: intentHash as Hex,
+    recoveryCommitment: recoveryCommitment as Hex,
+    forwardingTable: forwardingTable as Address,
+    resweepable: resweepable as boolean,
+  }
 }
 
 /**

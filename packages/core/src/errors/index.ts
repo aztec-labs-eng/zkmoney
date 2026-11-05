@@ -11,6 +11,8 @@ export type ErrorCode =
   | "withdrawal.dropped"
   | "withdrawal.inactiveTab"
   | "withdrawal.failed"
+  | "operation.running"
+  | "operation.sent"
   | "sponsorship.paused"
   | "sponsorship.feesTooHigh"
   | "sponsorship.allowanceExhausted"

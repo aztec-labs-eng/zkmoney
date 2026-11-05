@@ -102,16 +102,12 @@ import { PreBootLayer } from "../../../src/ui/PreBootLayer"
 import { PaylinkVisitorScreen } from "../../../src/features/paylink/PaylinkVisitorScreen"
 import { ShellRoot } from "../../../src/ui/AppShell/AppShell"
 import { openTestSession } from "../../support/session"
-import {
-  __resetPreBootTapsForTests,
-  applyPreBootNavigation,
-  peekPreBootCreate,
-  PreBootRouterBridge,
-} from "../../../src/ui/preBootTaps"
+import { createPreBoot, PreBootRouterBridge, type PreBoot } from "../../../src/session/preBoot"
 
 let host: HTMLDivElement
 let container: HTMLDivElement
 let root: Root
+let preBoot: PreBoot
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -119,6 +115,7 @@ beforeEach(() => {
   container = document.createElement("div")
   document.body.append(host, container)
   root = createRoot(container)
+  preBoot = createPreBoot()
   h.fresh = true
   h.shown = false
   h.apy = { settled: true, apy: 0.045 }
@@ -130,14 +127,13 @@ afterEach(() => {
   act(() => root.unmount())
   host.remove()
   container.remove()
-  __resetPreBootTapsForTests()
   window.history.replaceState(null, "", "/")
   sessionStorage.clear()
 })
 
 async function mountAt(url: string) {
   window.history.replaceState(null, "", url)
-  await act(async () => root.render(<PreBootLayer />))
+  await act(async () => root.render(<PreBootLayer preBoot={preBoot} />))
 }
 
 const button = (label: string, within: ParentNode = host) =>
@@ -207,18 +203,18 @@ describe("the landing before the wallet is up", () => {
     await mountAt("/")
     expect(host.textContent).toContain("Create Account")
     h.shown = true
-    await act(async () => root.render(<PreBootLayer key="again" />))
+    await act(async () => root.render(<PreBootLayer key="again" preBoot={preBoot} />))
     expect(host.childNodes.length).toBe(0)
   })
 
   it("holds Create Account busy for the wallet, and Cancel lets it go", async () => {
     await mountAt("/")
     await act(async () => button("Create Account")!.click())
-    expect(peekPreBootCreate()).toBe(true)
+    expect(preBoot.taps.get().create).toBe(true)
     expect(button("Cancel")).toBeDefined()
     expect(host.textContent).not.toContain("I already have an account")
     await act(async () => button("Cancel")!.click())
-    expect(peekPreBootCreate()).toBe(false)
+    expect(preBoot.taps.get().create).toBe(false)
     expect(host.textContent).toContain("I already have an account")
   })
 
@@ -228,7 +224,7 @@ describe("the landing before the wallet is up", () => {
     // The boot screen shows while the wallet starts on the route.
     expect(host.childNodes.length).toBe(0)
     expect(window.location.pathname).toBe("/")
-    applyPreBootNavigation()
+    preBoot.applyNavigation()
     expect(window.location.pathname).toBe("/enter")
   })
 
@@ -236,7 +232,7 @@ describe("the landing before the wallet is up", () => {
     await mountAt("/claim")
     await act(async () => host.querySelector<HTMLAnchorElement>("a.ww-brand")!.click())
     expect(host.textContent).toContain("Create Account")
-    applyPreBootNavigation()
+    preBoot.applyNavigation()
     expect(window.location.pathname).toBe("/")
   })
 
@@ -248,7 +244,7 @@ describe("the landing before the wallet is up", () => {
       await act(async () =>
         appRoot.render(
           <MemoryRouter initialEntries={["/claim"]}>
-            <PreBootRouterBridge />
+            <PreBootRouterBridge preBoot={preBoot} />
             <LocationProbe />
           </MemoryRouter>,
         ),
@@ -345,17 +341,17 @@ describe("a payment link before the wallet is up", () => {
     await mountAt("/link#frag")
     await act(async () => button("Log in")!.click())
     expect(host.childNodes.length).toBe(0)
-    applyPreBootNavigation()
+    preBoot.applyNavigation()
     expect(window.location.pathname).toBe("/enter")
     // The sign-in knows which link it claims.
     expect(sessionStorage.getItem("obsidion.pending-claim")).toBe("frag")
 
-    __resetPreBootTapsForTests()
+    preBoot = createPreBoot()
     act(() => root.unmount())
     root = createRoot(container)
     await mountAt("/link#frag")
     await act(async () => host.querySelector<HTMLAnchorElement>("a.ww-brand")!.click())
-    applyPreBootNavigation()
+    preBoot.applyNavigation()
     expect(window.location.pathname).toBe("/")
   })
 })

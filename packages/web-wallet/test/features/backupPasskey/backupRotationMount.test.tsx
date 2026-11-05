@@ -3,6 +3,8 @@ import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
+import { testPage } from "../../support/page"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 
 const boot = vi.hoisted(() => ({
   status: "booting" as "booting" | "ready",
@@ -31,7 +33,7 @@ import {
 
 /** The one-key account the test records' change was built over. */
 const ONE_KEY = word(10)
-const { closeSession, handOffAccount } = await import("../../../src/session/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(() => openTestSession({ wallet: { tag: "wallet" } }).milestones.mark("firstBalance"))
 afterEach(closeSession)
@@ -85,10 +87,10 @@ describe("BackupRotationMount", () => {
     await render()
     await flush(3)
     expect(buildBackupFlowDeps).toHaveBeenCalledWith({
+      session: expect.objectContaining({ backupRotations: boot.made.store }),
       wallet: { tag: "wallet" },
       owner: OWNER,
-      switchAccount: handOffAccount,
-      rotations: boot.made.store,
+      switchAccount: expect.any(Function),
     })
     expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "sweep" })
 
@@ -107,6 +109,13 @@ describe("BackupRotationMount", () => {
     await flush(5)
     expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "approval" })
     expect(deps.move.send).not.toHaveBeenCalled()
+    // Its re-root commits its two-key account, then hands it to the page's committed session.
+    const reRooted = { tag: "two-key" } as never
+    await writeDeviceKeys(testPage().database, { storageId: "two-key" })
+    vi.mocked(buildBackupFlowDeps).mock.calls[0][0].switchAccount!(reRooted)
+    const committed = openTestSession()
+    expect(committed.namespace.id).toBe("two-key")
+    expect(committed.account!.get()).toEqual({ status: "ready", value: reRooted })
   })
 
   it("publishes once under StrictMode, where the mount's effect runs twice", async () => {

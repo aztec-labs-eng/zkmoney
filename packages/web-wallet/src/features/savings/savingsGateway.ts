@@ -10,7 +10,6 @@ import {
   TokenService,
   nextOperationId,
   registerBroadcaster,
-  type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
   type RegisteredTeeSigner,
@@ -62,14 +61,15 @@ import {
   sharesBurnLimitProblem,
   withdrawalLimitRefusal,
 } from "../limits/withdrawalLimit"
-import { claimSponsorContext } from "../registration/claimSponsorship"
+import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { runOperation, type OperationHandle } from "../operations/operations"
 import {
   noteSponsoredMine,
-  ownSwapRecoverer,
+  sessionSwapRecoverer,
   runBurn,
   withdrawalOptions,
+  type BurnSession,
   type RescanToken,
 } from "../withdraw/withdrawGateway"
 import {
@@ -80,7 +80,7 @@ import {
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 import { l2TokenService } from "../token/l2TokenService"
-import { session } from "../../session/session"
+import { accountKitOf, type AccountKit, type Session } from "../../session/session"
 
 const savingsAvailable = createExternalState(false)
 
@@ -228,23 +228,23 @@ async function knownSkyExecutors(
 export const useSavingsAvailable = (): boolean =>
   useSyncExternalStore(savingsAvailable.subscribe, savingsAvailable.get)
 
+/** The session's token service is Main's: the source of a move in, and what claims a move out. */
 export interface SavingsDeps {
-  wallet: ObsidionWallet
-  account: ObsidionAccount
-  contractService: ContractService
-  /** Main's token service: the source of a move in, and what claims a move out. */
-  tokenService: TokenService
   /** The network the wallet's balance store scopes its balances to. */
   network: string
   /** Reads the balances again: a claim moves them with no `Transfer` event. */
   refreshBalance(): Promise<void>
-  /** The session's Savings moves. */
-  moves: SavingsMoves
+  /** The session the moves run in. */
+  session: BurnSession &
+    ClaimSponsorDeps["session"] &
+    Pick<Session, "auth" | "savingsMoves" | "contractService" | "account" | "token" | "page">
 }
 
 export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | null> {
   const tuple = await getSavingsTuple(getConfig())
-  return tuple ? createSavingsSource(deps, tuple) : null
+  return tuple
+    ? createSavingsSource({ ...deps, ...(await accountKitOf(deps.session)) }, tuple)
+    : null
 }
 
 /** How long one price read answers for; Home and the move sheet read together. */
@@ -323,10 +323,13 @@ export async function savingsFinalizeDeployment(
   return { tuple, signer: await connectSavingsSigner(tuple) }
 }
 
-export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): SavingsSource {
+export function createSavingsSource(
+  deps: SavingsDeps & AccountKit,
+  savings: OxideEnvTuple,
+): SavingsSource {
   const config = getConfig()
   const client = l1PublicClient(config)
-  const { moves } = deps
+  const { savingsMoves: moves } = deps.session
   const sky = once<SkySavings>(async () => {
     const found = await getSkySavings(config)
     if (!found || !sameAddress(found.deployments.savings.portal, savings.portal)) {
@@ -404,7 +407,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     const priced = await quote(direction, amount)
     // Fees that rose since the review stop the move; the sheet shows the new figures to confirm.
     if (confirmed && priced.net < confirmed.net) throw new SavingsQuoteChangedError(priced)
-    const recoverer = await ownSwapRecoverer(main)
+    const recoverer = await sessionSwapRecoverer(deps.session, main)
     const broadcaster = await registerBroadcaster(
       deps.wallet,
       deps.contractService,
@@ -444,7 +447,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     let seeded: WithdrawalRecord | undefined
     const { record, result } = await runBurn({
       op,
-      wallet: deps.wallet,
+      session: deps.session,
       record: {
         recipient: build.escrow,
         recipientProvenance: "saved-recipient",
@@ -485,7 +488,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         )
       },
     }).catch(async (err: unknown) => {
-      await dropMoveWithSeed(moves, session().withdrawals, seeded?.localId)
+      await dropMoveWithSeed(moves, deps.session.withdrawals, seeded?.localId)
       throw err
     })
     const move = (await moves.get(record.localId)) ?? (await moves.put(moveOf(record)))
@@ -505,6 +508,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
           )
         : undefined
     return runOperation(
+      deps.session,
       {
         operationId: nextOperationId("withdraw"),
         flow: "savings",
@@ -530,7 +534,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
 
   let waitingForKey = false
   const settle = async () => {
-    const masterSecret = await session().auth.getSecretKey()
+    const masterSecret = await deps.session.auth.getSecretKey()
     if (!masterSecret) {
       // Locked: the pass runs again on the next tick once the key is back.
       if (!waitingForKey) console.info("[savingsGateway] settle pass waits for the unlocked key")
@@ -545,7 +549,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       fromBlock: BigInt(tuple.deployedAtBlock ?? 0),
       claimer,
     })
-    const withdrawals = session().withdrawals
+    const withdrawals = deps.session.withdrawals
     await withdrawals.ready
     await settleSavingsMoves(
       moves,

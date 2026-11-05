@@ -15,7 +15,8 @@ const AFTER: After = { firstBalance: true }
 export function BackupRotationMount(): null {
   const obsidionWallet = useResource(useSession().wallet)
   const booted = usePxeBoot().bootStatus === "ready"
-  const { milestones, identity, backupRotations } = useSession()
+  const session = useSession()
+  const { milestones, identity, backupRotations } = session
   const ready = useAfter(milestones, AFTER)
   useEffect(() => {
     if (!booted || !ready || !obsidionWallet || !backupRotations) return
@@ -24,15 +25,15 @@ export function BackupRotationMount(): null {
       store: backupRotations,
       deps: (owner) =>
         buildBackupFlowDeps({
+          session,
           wallet: obsidionWallet,
           owner: owner as Address,
-          switchAccount: handOffAccount,
-          rotations: backupRotations,
+          switchAccount: (account) => handOffAccount(session, account),
         }),
       owns: (record) => ownsRotation(record, identity.get().value?.address),
       report: warnFailure,
     })
     return () => driver.stop()
-  }, [booted, ready, obsidionWallet, identity, backupRotations])
+  }, [booted, ready, obsidionWallet, identity, backupRotations, session])
   return null
 }

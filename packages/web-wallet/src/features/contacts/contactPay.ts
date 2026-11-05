@@ -7,13 +7,7 @@
  */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  type ContractService,
-  nextOperationId,
-  type ObsidionAccount,
-  type ObsidionWallet,
-  type TokenService,
-} from "@obsidion/sdk"
+import { nextOperationId } from "@obsidion/sdk"
 import {
   RequestBroadcaster,
   trackSubmission,
@@ -25,7 +19,8 @@ import {
 import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
 import { runOperation, type OperationHandle } from "../operations/operations"
-import { session } from "../../session/session"
+import { accountKitOf, type AccountKit, type Session } from "../../session/session"
+import { accountContacts } from "../../session/contacts"
 import {
   getXmtpSender,
   getXmtpUiState,
@@ -39,13 +34,7 @@ import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
-export interface ContactPayDeps {
-  wallet: ObsidionWallet
-  account: ObsidionAccount
-  tokenService: TokenService
-  contractService: ContractService
-  contacts: Pick<Contacts, "addEntry" | "addOrMergeContact" | "approveAutoAdded" | "removeEntry">
-}
+type ContactPayKit = AccountKit & { session: Session; contacts: Contacts }
 
 /** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
 export class RecipientNotUpgradedError extends Error {
@@ -86,7 +75,7 @@ async function resolveContact(tag: string) {
  * settled. The chat draws them as a spinner, one tick, two ticks.
  */
 export function sendToContact(
-  deps: ContactPayDeps,
+  session: Session,
   args: {
     tag: string
     senderTag: string
@@ -108,15 +97,16 @@ export function sendToContact(
   // operation that is this send's record (there is no txHash until the wallet reaches Mining).
   const operationId = nextOperationId("send")
   return runOperation(
+    session,
     { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
-    (op) => sendToContactFlow(op, deps, args, onStage),
+    (op) => sendToContactFlow(op, session, args, onStage),
     (r) => r.txHash,
   )
 }
 
 async function sendToContactFlow(
   op: OperationHandle,
-  deps: ContactPayDeps,
+  session: Session,
   args: {
     tag: string
     senderTag: string
@@ -130,6 +120,7 @@ async function sendToContactFlow(
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
   onStage("resolving")
+  const deps = { ...(await accountKitOf(session)), session, contacts: accountContacts(session) }
   const resolved = await resolveContact(args.tag)
   // The tag must still name the account the request was made for, or the funds go to its new one.
   if (
@@ -155,7 +146,7 @@ async function sendToContactFlow(
 
 async function sendResolved(
   op: OperationHandle,
-  deps: ContactPayDeps,
+  deps: ContactPayKit,
   args: Parameters<typeof sendToContactFlow>[2],
   l2Address: string,
   onStage: (stage: PayStage) => void,
@@ -222,7 +213,7 @@ async function sendResolved(
   } finally {
     submission.stop()
   }
-  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+  if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   const txHash = result.txHash
   onStage("submitting")
@@ -234,7 +225,7 @@ async function sendResolved(
 
 /** Announce a payment request over XMTP and persist the outgoing row on delivery. */
 export async function requestFromContact(
-  deps: Pick<ContactPayDeps, "tokenService" | "wallet">,
+  session: Session,
   args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
 ): Promise<void> {
   const xmtp = getXmtpSender()
@@ -242,7 +233,8 @@ export async function requestFromContact(
     throw new WalletError(xmtpUnavailableCode(getXmtpUiState()))
   }
   const resolved = await resolveContact(args.tag)
-  const token = await deps.tokenService.fetchTokenInformation()
+  const { tokenService, wallet } = await accountKitOf(session)
+  const token = await tokenService.fetchTokenInformation()
   // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
   const requestId = Fr.random().toString()
   const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
@@ -254,7 +246,7 @@ export async function requestFromContact(
     amountAtomic,
     token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
     // The wire value a receiver compares: another network's packet is dropped.
-    networkId: deps.wallet.networkId,
+    networkId: wallet.networkId,
     note: args.note,
   })
   if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
@@ -262,7 +254,7 @@ export async function requestFromContact(
     throw new WalletError("request.undelivered", status.reason, { data: { reason: status.reason } })
   }
 
-  await session().requests.add({
+  await session.requests.add({
     id: requestId,
     contactTag: args.tag,
     amount: Number(args.amountDisplay),
@@ -275,7 +267,7 @@ export async function requestFromContact(
     tokenAddress: token.address,
     amountAtomic,
     tokenDecimals: token.decimals,
-    networkId: deps.wallet.networkId,
+    networkId: wallet.networkId,
   })
 }
 
@@ -288,7 +280,7 @@ export type ContactPayRequest = {
 type RunContactPayArgs =
   | {
       mode: "send"
-      deps: ContactPayDeps
+      session: Session
       tag: string
       senderTag: string
       amountDisplay: string
@@ -298,7 +290,7 @@ type RunContactPayArgs =
     }
   | {
       mode: "request"
-      deps: Pick<ContactPayDeps, "tokenService" | "wallet">
+      session: Session
       tag: string
       senderTag: string
       amountDisplay: string
@@ -312,7 +304,7 @@ export async function runContactPay(
 ): Promise<{ txHash?: string }> {
   if (args.mode === "send") {
     const { txHash } = await sendToContact(
-      args.deps,
+      args.session,
       {
         tag: args.tag,
         senderTag: args.senderTag,
@@ -327,7 +319,7 @@ export async function runContactPay(
     return { txHash }
   }
   onStage("submitting")
-  await requestFromContact(args.deps, {
+  await requestFromContact(args.session, {
     tag: args.tag,
     requesterTag: args.senderTag,
     amountDisplay: args.amountDisplay,

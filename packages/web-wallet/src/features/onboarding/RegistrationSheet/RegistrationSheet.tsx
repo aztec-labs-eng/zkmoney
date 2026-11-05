@@ -348,6 +348,7 @@ function RegistrationSheetPayment({
             token={token}
             chainId={chainId}
             total={remaining ?? total}
+            ask={total}
             heldToken={remaining !== undefined ? receivedToken : undefined}
             terms={remaining === undefined ? terms : undefined}
             overLimit={overLimit}

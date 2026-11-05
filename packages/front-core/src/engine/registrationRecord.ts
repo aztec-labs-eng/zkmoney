@@ -62,6 +62,10 @@ export interface PendingRegistrationRecord {
   sweptAt?: number
   /** The deploy-and-sweep tx that registered the name. */
   sweepTxHash?: Hex
+  /** This wallet's transfer to the SIPA, saved before its receipt; gone once it fails. */
+  submittedFunding?: SubmittedTx
+  /** This wallet's manual sweep, saved before its receipt; gone once it fails. */
+  submittedSweep?: SubmittedTx
   /** The recovered deposit that bought wallet entry: on the refunded record once its funded stamp
    *  is gone, and on the addresses that replaced it. */
   refundedEntry?: { sipaAddress: string; recoveryTxHash: Hex; amount: string }
@@ -87,6 +91,15 @@ export interface PendingRegistrationRecord {
   notice?: { recovery?: true; acknowledged?: true }
   /** The quote ran out with the deposit still owed. */
   lapsedAt?: number
+}
+
+/** A transaction this wallet sent, with its sender and nonce when the node reported them. */
+export interface SubmittedTx {
+  txHash: Hex
+  /** When it was sent. */
+  at: number
+  from?: Hex
+  nonce?: number
 }
 
 /** Past either bound the registration reads as escalated: the pending step leads with its retry. */

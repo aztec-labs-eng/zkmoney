@@ -4,7 +4,7 @@ import { Modal } from "../../ui/Modal"
 import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
 import { useDepositTokens } from "../sipa/loadDepositFacts"
 import type { SipaCapacityKey } from "@obsidion/front-core"
-import { session } from "../../session/session"
+import { useSession } from "../../session/session"
 import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
 import { sourceFromSipaKey } from "./capacitySources"
 import { useAboutLimitsCapacity, type CapacitySource } from "./useAboutLimitsCapacity"
@@ -143,9 +143,10 @@ export function PendingLimitsLink({
   settlementSymbol?: string
   detail?: ReactNode
 }) {
+  const session = useSession()
   const capacity = sourceFromSipaKey(
     capacityKey,
-    () => void session().sipaProcessingObserver?.retry(sipaAddress),
+    () => void session.sipaProcessingObserver?.retry(sipaAddress),
   )
   return (
     <LimitsInfoButton

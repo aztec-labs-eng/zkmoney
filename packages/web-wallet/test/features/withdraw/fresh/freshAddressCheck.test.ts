@@ -21,7 +21,7 @@ vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => h.cl
 const { checkFreshAddress, useFreshAddressVerdict } = await import(
   "../../../../src/features/withdraw/freshAddressCheck"
 )
-const { closeSession, session } = await import("../../../../src/session/session")
+const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 beforeEach(() => void openTestSession({ contacts: { all: h.getEntries } }))
 afterEach(closeSession)
@@ -155,7 +155,7 @@ describe("useFreshAddressVerdict", () => {
   })
 
   it("checks after the debounce through the store and the contacts", async () => {
-    await session().withdrawals.create({
+    await openTestSession().withdrawals.create({
       ...rec({ localId: "w1", startTime: 1 }),
       networkId: "0xnet",
     })

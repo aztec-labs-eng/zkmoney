@@ -117,22 +117,32 @@ vi.mock("../../../src/session/session", async () => {
   entered.store = core.memoryStore<IdentityView>({ value: null, loaded: true, failed: false })
   const operations = core.createOperations({ db: core.openDatabase(core.memoryBackend()) })
   stored.balances = core.createBalanceStore({ db: core.openDatabase(core.memoryBackend()) })
-  // The page's wallet, the account, the token and the balances, read at each render.
+  // Stable, like the session's; the page's wallet, the account, the token and the balances are
+  // read at each render.
+  const session = {
+    identity: entered.store,
+    operations,
+    page: { proving: core.createProvingGate() },
+    notifications: bell,
+    milestones,
+    get wallet() {
+      return core.fixed("wallet", h.aztec.obsidionWallet)
+    },
+    get account() {
+      return core.fixed("account", h.account.obsidionAccount)
+    },
+    get token() {
+      return core.fixed("token", h.asset.current.tokenService)
+    },
+    get balances() {
+      return balancesOf(h.balance)
+    },
+    balanceStore: stored.balances,
+    registrations,
+  }
   return {
-    session: () => ({ identity: entered.store, operations }),
     openedSession: core.memoryStore({ operations }).readonly,
-    useSession: () => ({
-      identity: entered.store,
-      operations,
-      notifications: bell,
-      milestones,
-      wallet: core.fixed("wallet", h.aztec.obsidionWallet),
-      account: core.fixed("account", h.account.obsidionAccount),
-      token: core.fixed("token", h.asset.current.tokenService),
-      balances: balancesOf(h.balance),
-      balanceStore: stored.balances,
-      registrations,
-    }),
+    useSession: () => session,
   }
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => {
@@ -2965,12 +2975,12 @@ describe("MigrationDetectionMount — one L1 scan per mount", () => {
     await render()
     expect(h.probe).toHaveBeenCalledTimes(1)
     expect(h.reconcile).toHaveBeenCalledTimes(2)
-    expect(h.reconcile.mock.calls.every(([, spent]) => spent === undefined)).toBe(true)
+    expect(h.reconcile.mock.calls.every(([, , spent]) => spent === undefined)).toBe(true)
     withTokenService()
     await render()
     expect(h.probe).toHaveBeenCalledTimes(1)
     expect(h.reconcile).toHaveBeenCalledTimes(3)
-    expect(h.reconcile.mock.calls[2]![1]).toBeTypeOf("function")
+    expect(h.reconcile.mock.calls[2]![2]).toBeTypeOf("function")
   })
 
   it("reconciles with the spent check again after a scan that was in flight when it arrived", async () => {
@@ -2991,7 +3001,7 @@ describe("MigrationDetectionMount — one L1 scan per mount", () => {
     })
     expect(h.probe).toHaveBeenCalledTimes(1)
     expect(h.reconcile).toHaveBeenCalledTimes(3)
-    expect(h.reconcile.mock.calls[2]![1]).toBeTypeOf("function")
+    expect(h.reconcile.mock.calls[2]![2]).toBeTypeOf("function")
   })
 })
 

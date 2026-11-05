@@ -34,7 +34,7 @@ import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { wallClock } from "../../lib/clock"
-import { useSession } from "../../session/session"
+import { useSession, type Session } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../registration/registrationResume"
@@ -95,10 +95,11 @@ export function chainFacts(
 
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
+  session: Pick<Session, "auth">,
   wallet: ObsidionWallet,
   contractService: ContractService,
 ): Promise<ChainReads & { token: string }> {
-  const keys = await unlockedSessionKeys(wallet)
+  const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new Error("wallet locked")
   const config = getConfig()
   const client = l1PublicClient(config)
@@ -208,6 +209,7 @@ export function useBackupEntryFacts(
   const [run, setRun] = useState(0)
   const withdrawals = useWithdrawals()
   const holdings = useOldVersionHoldings()
+  const { auth } = useSession()
   const identity = useStore(useSession().identity, (s) => s.value?.address)
   const upgrade = useUpgradeLock(identity).state
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
@@ -218,7 +220,7 @@ export function useBackupEntryFacts(
     if (!active || !wallet || !contractService || !synced) return
     let stale = false
     setChain("checking")
-    readChainReads(wallet, contractService).then(
+    readChainReads({ auth }, wallet, contractService).then(
       (facts) => {
         if (!stale) setChain(facts)
       },
@@ -230,7 +232,7 @@ export function useBackupEntryFacts(
     return () => {
       stale = true
     }
-  }, [active, wallet, contractService, synced, run])
+  }, [active, auth, wallet, contractService, synced, run])
   const sweep = useSession().paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)

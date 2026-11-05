@@ -29,6 +29,7 @@ import {
   getRetiredRollupSources,
   l1MulticallClient,
 } from "../../config/oxideTuple"
+import { proverBackend } from "../../platform/noirProver"
 import { withSourceSigner } from "../../platform/sourceGeneration"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
@@ -53,10 +54,13 @@ export const webMetadataMigrationKey = (
   `metadata-migration/${current.portal.toLowerCase()}/${historic.portal.toLowerCase()}/${account.getAddress()}`
 
 /** `accountRecordStale` with this session's key and the pinned deployment. */
-export async function webAccountRecordStale(account: ObsidionAccount): Promise<boolean> {
+export async function webAccountRecordStale(
+  session: Pick<Session, "auth">,
+  account: ObsidionAccount,
+) {
   const config = getConfig()
   const [keys, current, metadataCurrent] = await Promise.all([
-    collectOnboardingKeys(account),
+    collectOnboardingKeys(session, account),
     getOxideTuple(config),
     getFeeTokenBridgeTuple(config),
   ])
@@ -77,7 +81,7 @@ export async function createWebMetadataMigration(params: {
   deposits: Pick<SipaDeposits, "get">
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys" | "signMetadataChallenge">
   /** The session the run is for; the run records old-version holdings in its balance store. */
-  own: Pick<Session, "device" | "namespace" | "balanceStore">
+  own: Session
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined
   contractService: ContractService
@@ -95,7 +99,7 @@ export async function createWebMetadataMigration(params: {
   const config = getConfig()
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = l1MulticallClient(config)
-  const keys = await collectOnboardingKeys(params.account)
+  const keys = await collectOnboardingKeys(params, params.account)
   const { own } = params
   const storageId = own.namespace.id
   const balances = own.balanceStore
@@ -304,6 +308,7 @@ export async function createWebMetadataMigration(params: {
           await usableRoute(context.destination.portal, context.destination.operationExecutor)
         ).deployment,
         wrapRefundSigner: savedRefundSigner,
+        startProver: proverBackend,
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,
         depositDescriptors,

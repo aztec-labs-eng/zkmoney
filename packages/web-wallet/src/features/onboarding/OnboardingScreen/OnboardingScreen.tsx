@@ -1,5 +1,5 @@
 import { ModalFrame } from "../../../ui/Modal"
-import { useEffect, useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address } from "viem"
 import {
@@ -17,20 +17,15 @@ import { errorMessage } from "../../../errors/catalog"
 import { useHoldEndpoints } from "../../../ui/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
-import { PHONE_CREATION, useCeremonyGate } from "../../identity/ceremonyGate"
+import { openCreationProbe, useCeremonyGate } from "../../identity/ceremonyGate"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
-import {
-  currentDevicePosture,
-  currentOpenInBrowserHref,
-  type LaptopCreation,
-  type PhoneReach,
-} from "@obsidion/passkey-web"
+import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passkey-web"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
-import { peekTicketSignup, updateTicketSignup } from "../../paylink/claimStash"
+import { peekTicketSignup } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { isTicketSignupCreating } from "../../paylink/ticketSignupAccount"
@@ -88,8 +83,6 @@ import {
   quotedRegistrationKind,
   registrationQuote,
   reservedUntil,
-  commitRegistrationProverTip,
-  feeField,
   scheduleForRecord,
   signedSchedule,
   signedWithoutSchedule,
@@ -98,7 +91,6 @@ import {
 } from "../../registration/registrationTerms"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { pendingEntry } from "../../registration/registrationTasks"
-import { bestEffort } from "@obsidion/core/errors"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./OnboardingScreen.copy"
@@ -156,20 +148,8 @@ const NOTE_TEXT = {
 function TicketSheet(
   props: Omit<Parameters<typeof PhoneSteps>[0], "reach" | "creation" | "loading">,
 ) {
-  const [probed, setProbed] = useState<{ reach: PhoneReach; creation: LaptopCreation }>()
   const { auth } = useSession()
-  useEffect(() => {
-    let live = true
-    void Promise.all([
-      bestEffort("unknown", auth.probePhoneReach()).then((reach): PhoneReach => reach ?? "unknown"),
-      auth.probeLaptopCreation().catch(() => PHONE_CREATION),
-    ]).then(([reach, creation]) => {
-      if (live) setProbed({ reach, creation })
-    })
-    return () => {
-      live = false
-    }
-  }, [auth])
+  const probed = useStore(useScreenFlow(undefined, () => openCreationProbe(auth)).answers)
   return (
     <PhoneSteps
       {...props}
@@ -218,7 +198,7 @@ export function OnboardingScreen({
   const next = useNextRoute()
   const config = getConfig()
   const rendered = useSession()
-  const { signup, pastUser, device } = rendered
+  const { pastUser, device } = rendered
   const obsidionWallet = useResource(rendered.wallet)
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
   // The paylink's hooks below fill in the ticket signup's hold and speed.
@@ -237,17 +217,13 @@ export function OnboardingScreen({
     boundGrantOwner: (location as { boundGrantOwner?: string } | null)?.boundGrantOwner,
   }
   const flow = useScreenFlow(inputs, (live) =>
-    openSignupFlow({ own: rendered, mock: rendered.onboardingMock?.() }, live),
+    openSignupFlow({ session: rendered, mock: rendered.onboardingMock?.() }, live),
   )
   const { fromPaylink, freshStart, mock, resuming } = flow
   const s = useStore(flow.state)
   const { step, handle } = s
   const busy = s.busy > 0
-  // A route grant keeps the link here; the flow's check drops one that is spent.
-  useStore(signup.state)
-  const routeGrantToken = routeHandle ? signup.grantToken(routeHandle) : undefined
-  const routeGrant =
-    routeHandle && routeGrantToken ? { handle: routeHandle, token: routeGrantToken } : undefined
+  const tagField = useStore(flow.tagField)
   const boundGrant = (tag: string) =>
     flow.enterGo(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)
   const pastUserVerified = useStore(pastUser.state, (p) => p.verified)
@@ -367,7 +343,6 @@ export function OnboardingScreen({
       }
     : undefined
   const ticketWithdrawalFee = useActiveWithdrawalFee(!mock && ticketStash !== null)
-  // Before the terms exist the stash holds the tip, and the terms take it once signed.
   const ticketSpeed = useRegistrationSpeed({
     active: !mock && ticketStash !== null,
     node: obsidionWallet?.node,
@@ -375,13 +350,6 @@ export function OnboardingScreen({
     schedule: ticketSchedule,
     withdrawalFee: ticketWithdrawalFee,
     initialSpeed: ticketStash?.speed ?? terms?.speed,
-    onCommit: (tip, speed, fee) => {
-      updateTicketSignup(tabStash, { proverTip: tip.toString(), speed, ...feeField(fee) })
-      return record
-        ? commitRegistrationProverTip(rendered.registrations, record, tip, speed, fee)
-        : undefined
-    },
-    commitKey: terms && record ? `${record.account}:${record.tag}` : undefined,
   })
   inputs.ticketSpeed = ticketSpeed
   // Before the passkey the split is Standard's until the tip quote answers: the quote refines it,
@@ -911,11 +879,11 @@ export function OnboardingScreen({
             senderTag: ticketStash?.senderTag,
             paid: ticketStash?.paid,
           }}
-          initialHandle={handle || undefined}
+          tagField={tagField}
+          onType={flow.typeTag}
           busy={s.inviteBusy}
           notice={inviteNotice}
           resuming={resuming || flow.leftoverTag !== undefined}
-          grant={routeGrant}
           boundGrantOwner={flow.boundGrantOwner()}
           onBoundGrant={boundGrant}
           split={ticketRows}
@@ -1188,12 +1156,11 @@ export function OnboardingScreen({
         />
       ) : (
         <InvitationStep
-          initialHandle={routeHandle ?? flow.openRecord?.tag ?? undefined}
+          tagField={tagField}
+          onType={flow.typeTag}
           busy={s.inviteBusy}
           header={inviteHeader}
           notice={step === "invite" ? inviteNotice : undefined}
-          checkAvailability={step === "invite"}
-          grant={routeGrant}
           resuming={resuming}
           boundGrantOwner={flow.boundGrantOwner()}
           onBoundGrant={boundGrant}

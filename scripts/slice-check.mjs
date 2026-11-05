@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
+import { sessionCalls } from "./sessionAccessor.mjs"
 import {
   directUses,
   isWalletSource,
@@ -353,6 +354,15 @@ for (const [file, text] of readTree("HEAD", isWalletSource)) {
 const storeFlag = "--write-store-baseline"
 for (const entry of unlisted(STORE_BASELINE, storage, writeStoreBaseline, storeFlag, true))
   hits.push(entry)
+
+// Reads of the current session: wallet code that calls `openedSession.get()` outside React gets
+// whichever session is current, not the one it runs in. Tests may read it to see which is current.
+for (const [file, text] of readTree("HEAD", (f) =>
+  /^packages\/web-wallet\/(src|scripts)\/.*\.tsx?$/.test(f),
+)) {
+  const n = sessionCalls(text)
+  if (n > 0) hits.push(`${file} session-accessor ${n} reads of the current session`)
+}
 
 for (const hit of hits) console.log(hit)
 console.log(hits.length === 0 ? "slice-check: no hits" : `slice-check: ${hits.length} hit(s)`)

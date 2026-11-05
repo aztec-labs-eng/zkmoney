@@ -237,7 +237,6 @@ beforeEach(() => {
   resetPreviousAccountWatcherForTests()
   saved = createSavedPreviousAccount(openDatabase(memoryBackend()))
   offSaved = saved.address.subscribe(() => {})
-  getPreviousAccountWatcher().serve({ saved, pipeline: h.pipeline, savings })
   h.balance = 0n
   h.txStatus = TxStatus.PENDING
   h.signGate = undefined
@@ -266,7 +265,8 @@ beforeEach(() => {
   h.unlocked = undefined
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
   h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
-  openTestSession({ auth: fakeAuth() })
+  const session = openTestSession({ auth: fakeAuth() })
+  getPreviousAccountWatcher().serve({ session, saved, pipeline: h.pipeline, savings })
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
     fetchTokenInformation: vi.fn(async () => ({ decimals: 18 })),
@@ -656,7 +656,12 @@ describe("moving", () => {
       },
     )
     expect(h.sponsor).toHaveBeenCalledWith(
-      { wallet: pxe.wallet, account: pxe.previousAccount, contractService: { contracts: true } },
+      {
+        session: expect.objectContaining({ auth: h.auth }),
+        wallet: pxe.wallet,
+        account: pxe.previousAccount,
+        contractService: { contracts: true },
+      },
       "registered",
     )
     expect(h.tokenService.setTeeSigner).toHaveBeenCalled()

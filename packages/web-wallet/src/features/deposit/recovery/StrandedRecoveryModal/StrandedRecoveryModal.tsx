@@ -27,7 +27,8 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string>()
   const [found, setFound] = useState<Awaited<ReturnType<typeof readStrandedToken>>>()
-  const networkId = useResource(useSession().wallet)?.networkId
+  const session = useSession()
+  const networkId = useResource(session.wallet)?.networkId
 
   if (found && "frozen" in found)
     return <FrozenDepositRefundModal found={found} onClose={onClose} />
@@ -50,7 +51,13 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
     setError(undefined)
     try {
       setFound(
-        await readStrandedToken(sipa as Address, token as Address, networkId, previousVersion),
+        await readStrandedToken(
+          session,
+          sipa as Address,
+          token as Address,
+          networkId,
+          previousVersion,
+        ),
       )
     } catch (e) {
       setError(errorMessage(e))
