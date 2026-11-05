@@ -14,6 +14,7 @@ import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
 import { checkCounts } from "./countBaseline.mjs"
 import { effectState, isEffectScope } from "./effectState.mjs"
 import { isModuleScope, moduleDecls } from "./moduleState.mjs"
+import { isSingletonScope, singletonReads } from "./pageSingletons.mjs"
 import { sessionCalls } from "./sessionAccessor.mjs"
 import {
   directUses,
@@ -391,6 +392,15 @@ for (const [file, text] of readTree("HEAD", isEffectScope)) {
 const EFFECT_BASELINE = "scripts/effect-state-baseline.txt"
 for (const hit of checkCounts(EFFECT_BASELINE, effectCounts, "--write-effect-baseline"))
   hits.push(`effect-state ${hit}`)
+
+// Page singletons (preamble "Engine"): each file's reads ratchet down (countBaseline.mjs).
+const singletonCounts = new Map()
+for (const [file, text] of readTree("HEAD", isSingletonScope))
+  for (const [accessor, n] of Object.entries(singletonReads(text, file)))
+    singletonCounts.set(`${file} ${accessor}`, n)
+const SINGLETON_BASELINE = "scripts/page-singleton-baseline.txt"
+for (const hit of checkCounts(SINGLETON_BASELINE, singletonCounts, "--write-singleton-baseline"))
+  hits.push(`page-singleton ${hit}`)
 
 for (const hit of hits) console.log(hit)
 console.log(hits.length === 0 ? "slice-check: no hits" : `slice-check: ${hits.length} hit(s)`)
