@@ -65,11 +65,9 @@ export async function replayMoves(deps: ReplayDeps, signal?: AbortSignal): Promi
       const found = moveOf(ready, bridge, burn)
       if (!found) continue
       const { holding, direction } = found
+      // `moveOf` matched the bridges the burn left and entered, which fix the tokens it moved.
       const route = await routes.read(holding, deps.adapters)
-      const { deployment } = route
-      if (!same(deployment.executor, burn.executor) || !same(deployment.held.token, burn.held)) {
-        continue
-      }
+      if (!same(route.deployment.executor, burn.executor)) continue
       const commitment = await routes.commitment(account.salts(nonce).recipient, account.address)
       // Another account's move: its deposit opens to a secret this one does not hold.
       if (commitment.toLowerCase() !== burn.recipientCommitment.toLowerCase()) continue

@@ -1,7 +1,8 @@
 /**
  * A second device holds no record of the account's moves. Its `movesReplay` rebuilds them from
  * the burns' recovery events and claims their deposits, so it reads the balances the first device
- * reads. Needs `pnpm sandbox:up`; run with `pnpm test:holdings`.
+ * reads, for every holding the sandbox profile lists as ready. Needs `pnpm sandbox:up`; run with
+ * `pnpm test:holdings`.
  */
 import { describe, expect, it, vi } from "vitest"
 import { waitForMoveState } from "@obsidion/front-core/moves"
@@ -15,15 +16,17 @@ const AMOUNT = parseUnits("20", 18)
 
 const alias = `replay-${Date.now()}`
 await createAccount(alias, false)
+const listing = await openMovesSession(alias)
+const ready = listing.moves.list().filter((p) => p.availability === "ready")
+await listing.close()
+if (ready.length === 0) throw new Error("the sandbox profile lists no ready holding")
 
-describe("a fresh device", () => {
+describe.each(ready.map((p) => [p.featureId] as const))("a fresh device, %s", (featureId) => {
   it(
-    "replays the account's moves and reports the full base balance",
+    "replays the account's moves and reports the full balance",
     async () => {
       const first = await openMovesSession(alias)
       const { moves } = first
-      const featureId = moves.list().find((p) => p.availability === "ready")?.featureId
-      if (!featureId) throw new Error("the sandbox profile lists no ready holding")
       let held: { base: bigint; amount: bigint }
       try {
         // The funding claim leaves a note only its own claim finds; moving it all spends it.
@@ -39,7 +42,7 @@ describe("a fresh device", () => {
         await first.close()
       }
 
-      const fresh = await openMovesSession(alias, undefined, `fresh-${Date.now()}`)
+      const fresh = await openMovesSession(alias, undefined, `fresh-${featureId}-${Date.now()}`)
       try {
         await vi.waitFor(
           async () => {
@@ -48,7 +51,9 @@ describe("a fresh device", () => {
               base: held.base,
               amount: held.amount,
             })
-            const replayed = fresh.moves.records.get().records
+            const replayed = fresh.moves.records
+              .get()
+              .records.filter((m) => m.featureId === featureId)
             expect(
               replayed.map((m) => [m.direction, m.phase, m.replayedFrom !== undefined]),
             ).toEqual([

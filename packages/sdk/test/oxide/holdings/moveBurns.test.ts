@@ -9,27 +9,34 @@ import {
   assembleRecoveryData,
   chunkRecoveryData,
 } from "@oxide/oxide-lib/withdrawal_recovery_data.js"
-import { getAddress, type Hex } from "viem"
+import { getAddress } from "viem"
+import type { Hex } from "viem"
+import { uniswapV3Conversion } from "../../../src/oxide/holdings/conversions/uniswapV3.js"
 import { readMoveBurn } from "../../../src/oxide/holdings/moveBurns.js"
-import { buildMove, type MoveDirection } from "../../../src/oxide/holdings/moveRoute.js"
+import { buildMove } from "../../../src/oxide/holdings/moveRoute.js"
+import type { MoveDirection } from "../../../src/oxide/holdings/moveRoute.js"
 import type { BoundConversion } from "../../../src/oxide/holdings/conversion.js"
 import type { HoldingDeployment } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import {
   DAI_USDS,
+  DAI_VAULT,
+  ETH_HOLDING,
   EXECUTOR,
+  FEATURE,
+  HELD_PORTAL,
   MAIN_PORTAL,
   NONE,
-  HELD_PORTAL,
   USDS_VAULT,
-  VAULT,
-  DAI_VAULT,
+  WETH_TOKEN,
   routeOf,
+  uniswapChain,
 } from "./holdingFixtures.js"
 
 const COMMITMENT = `0x00${"ab".repeat(31)}` as Hex
 const NONCE = `0x${"3e".repeat(32)}` as Hex
 const AMOUNT = 10n ** 24n
+const SWAPS = await uniswapV3Conversion.bind(uniswapChain(), FEATURE, 1n, ETH_HOLDING)
 
 /** A move's burn as a fresh device reads it back from the account's recovery events. */
 function recovered(
@@ -58,8 +65,10 @@ describe("readMoveBurn", () => {
   it.each([
     { deployment: DAI_VAULT, conversion: NONE, direction: "in" as const, to: HELD_PORTAL },
     { deployment: USDS_VAULT, conversion: DAI_USDS, direction: "out" as const, to: MAIN_PORTAL },
+    { deployment: WETH_TOKEN, conversion: SWAPS, direction: "in" as const, to: HELD_PORTAL },
+    { deployment: WETH_TOKEN, conversion: SWAPS, direction: "out" as const, to: MAIN_PORTAL },
   ])(
-    "reads a $direction move back from its recovery data",
+    "reads a $deployment.kind $direction move back from its recovery data",
     ({ deployment, conversion, direction, to }) => {
       const { read, calls, payloadBytes } = recovered(deployment, conversion, direction)
       expect(readMoveBurn(read)).toEqual({
@@ -68,7 +77,6 @@ describe("readMoveBurn", () => {
         nonce: NONCE,
         calls,
         payloadBytes,
-        held: getAddress(VAULT),
         destination: getAddress(to),
         recipientCommitment: COMMITMENT,
       })

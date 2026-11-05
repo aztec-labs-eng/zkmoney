@@ -42,14 +42,15 @@ export interface MoveBurn {
   nonce: Hex
   calls: MoveStep[]
   payloadBytes: number
-  /** The held token the route enters or leaves through its terms step. */
-  held: Address
   /** The portal the route deposits into, and what that deposit commits to. */
   destination: Address
   recipientCommitment: Hex
 }
 
-/** The move a recovered burn made; undefined for any other burn, or a route no move builds. */
+/**
+ * The move a recovered burn made: a burn whose memo carries a move nonce and whose route ends in a
+ * portal deposit. Undefined for any other burn.
+ */
 export function readMoveBurn(
   recovered: Pick<RecoveredWithdrawal, "finalizationData" | "memo">,
 ): Omit<MoveBurn, "txHash" | "timestampMs"> | undefined {
@@ -65,9 +66,8 @@ export function readMoveBurn(
   } catch {
     return undefined
   }
-  const termsStep = calls.find((c) => c.call === "erc4626Deposit" || c.call === "erc4626Redeem")
   const deposit = calls.at(-1)
-  if (!termsStep || deposit?.call !== "portalDeposit") return undefined
+  if (deposit?.call !== "portalDeposit") return undefined
   const [portal, , recipientCommitment] = deposit.args as [Address, bigint, Hex]
   return {
     executor: getAddress(executor.toString()),
@@ -75,7 +75,6 @@ export function readMoveBurn(
     nonce,
     calls: calls.map(({ target, call }) => ({ target, call })),
     payloadBytes: userPayload.length,
-    held: getAddress(termsStep.args[0] as Address),
     destination: getAddress(portal),
     recipientCommitment,
   }

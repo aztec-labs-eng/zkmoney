@@ -12,16 +12,13 @@ import { holdingCatalog } from "../../../src/engine/holdings"
 import {
   DAI_PORTAL,
   deposited,
-  ETH_VAULT,
   ETH_VAULT_PORTAL,
   ETH_YIELD_DEPLOYMENT,
   ETH_YIELD_LISTING,
   EXECUTOR,
   harness,
   PSM_PORTAL,
-  VAULT,
   VAULT_PORTAL,
-  WETH,
   WETH_LISTING,
   WETH_PORTAL,
 } from "./fixtures"
@@ -41,7 +38,6 @@ const burn = (byte: string, over: Partial<MoveBurn> = {}): MoveBurn => ({
     { target: EXECUTOR, call: "portalDeposit" },
   ],
   payloadBytes: 800,
-  held: VAULT,
   destination: VAULT_PORTAL,
   recipientCommitment: COMMITMENT,
   ...over,
@@ -98,7 +94,6 @@ describe("replayMoves", () => {
     h.account.burns.set(DAI_PORTAL, [
       burn("04", { destination: PSM_PORTAL }),
       burn("05", { executor: `0x${"e9".repeat(20)}` }),
-      burn("06", { held: `0x${"b9".repeat(20)}` }),
       burn("07", { recipientCommitment: `0x${"0d".repeat(32)}` }),
     ])
 
@@ -111,8 +106,8 @@ describe("replayMoves", () => {
     const catalog = holdingCatalog(ETH_YIELD_DEPLOYMENT, { portal: DAI_PORTAL }, listings)
     const h = harness(undefined, undefined, catalog)
     h.account.burns.set(WETH_PORTAL, [
-      burn("09", { held: ETH_VAULT, destination: ETH_VAULT_PORTAL }),
-      burn("0a", { held: WETH, destination: DAI_PORTAL }),
+      burn("09", { destination: ETH_VAULT_PORTAL }),
+      burn("0a", { destination: DAI_PORTAL }),
     ])
 
     expect(await replayMoves(h.deps)).toBe(2)
