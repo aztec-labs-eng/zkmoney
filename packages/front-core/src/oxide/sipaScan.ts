@@ -1735,9 +1735,13 @@ async function scanOne(due: DueScan): Promise<void> {
       result.recoverable += 1
     } else if (paidAgain) {
       // The record keeps its claim until it can owe the broadcast again: the two commit together.
-      if (deps.republishes === false) return
+      // Its re-read point does not wait, since the cursor moves on regardless.
+      const held = () => {
+        if (scanned.rescanFrom) observe(deps, sipaAddress, { rescanFrom: scanned.rescanFrom })
+      }
+      if (deps.republishes === false) return held()
       const sinceBlock = await republishFrom(run)
-      if (sinceBlock === undefined) return
+      if (sinceBlock === undefined) return held()
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned, ...reopened })
       // This owe is the interval's ask: a payment dated an hour back is not overdue next pass.
       deps.store.apply(sipaAddress, { type: "republishDue", at: run.now })
