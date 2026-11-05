@@ -6,25 +6,19 @@ import prettier from "eslint-plugin-prettier"
 import reactHooks from "eslint-plugin-react-hooks"
 import tseslint from "typescript-eslint"
 
-// A rejection handler swallows when its body is empty, or when it takes no error and only yields a
-// value. `(e) => e` hands the error on.
+// A rejection handler swallows when its body is empty, or when it only yields a value without
+// reading its error (local/no-swallow). `(e) => e` hands the error on.
 const HANDLERS = [
   "CallExpression[callee.property.name='catch'] > :matches(ArrowFunctionExpression, FunctionExpression)",
   "CallExpression[callee.property.name='then'] > :matches(ArrowFunctionExpression, FunctionExpression):nth-child(2)",
 ]
 const SWALLOWED = "Do not swallow errors."
-// A handler with no parameter, or one named `_…`, ignores the error.
-const IGNORED = ":matches([params.length=0], [params.0.name=/^_/])"
-const VALUE = "/^(Literal|Identifier|MemberExpression|ObjectExpression|ArrayExpression|TemplateLiteral)$/"
+const VALUE = /^(Literal|Identifier|MemberExpression|ObjectExpression|ArrayExpression|TemplateLiteral)$/
 const NO_SWALLOW = [
-  ...HANDLERS.flatMap((handler) =>
-    [
-      "[body.type='BlockStatement'][body.body.length=0]",
-      `${IGNORED}[body.type=${VALUE}]`,
-      `${IGNORED}[body.type='UnaryExpression'][body.argument.type='Literal']`,
-      `${IGNORED}[body.body.length=1][body.body.0.type='ReturnStatement'][body.body.0.argument.type=${VALUE}]`,
-    ].map((shape) => ({ selector: `${handler}${shape}`, message: SWALLOWED })),
-  ),
+  ...HANDLERS.map((handler) => ({
+    selector: `${handler}[body.type='BlockStatement'][body.body.length=0]`,
+    message: SWALLOWED,
+  })),
   // `no-empty` lets a comment fill a catch.
   {
     selector: "CatchClause > BlockStatement.body[body.length=0]",
@@ -219,7 +213,8 @@ const local = {
           for (const comment of context.sourceCode.getAllComments()) {
             const [head, reason = ""] = comment.value.trim().split(/\s--+\s/, 2)
             const report = (messageId) => context.report({ loc: comment.loc, messageId })
-            if (/^eslint\s+[\w@/-]+\s*:/.test(head)) report("inline")
+            // No comment reconfigures a rule, quoted or not.
+            if (/^eslint\s/.test(head)) report("inline")
             const disable = /^eslint-disable(-next-line|-line)?(?:\s+(\S.*))?$/s.exec(head)
             if (!disable) continue
             if (!disable[1]) report("range")
@@ -228,6 +223,32 @@ const local = {
           }
         },
       }),
+    },
+    // A rejection handler that only yields a value and never reads its error.
+    "no-swallow": {
+      meta: { type: "problem", schema: [], messages: { swallowed: SWALLOWED } },
+      create: (context) => {
+        const isValue = (n) =>
+          n && (VALUE.test(n.type) || (n.type === "UnaryExpression" && n.argument.type === "Literal"))
+        const yieldsValue = ({ body }) =>
+          body.type === "BlockStatement"
+            ? body.body.length === 1 && body.body[0].type === "ReturnStatement" && isValue(body.body[0].argument)
+            : isValue(body)
+        const check = (fn) => {
+          if (!/^(ArrowFunctionExpression|FunctionExpression)$/.test(fn?.type ?? "") || !yieldsValue(fn)) return
+          const reads = context.sourceCode
+            .getDeclaredVariables(fn)
+            .some((v) => v.defs.some((d) => d.type === "Parameter") && v.references.length > 0)
+          if (!reads) context.report({ node: fn, messageId: "swallowed" })
+        }
+        return {
+          CallExpression(node) {
+            const name = node.callee.type === "MemberExpression" ? node.callee.property.name : undefined
+            if (name === "catch") check(node.arguments[0])
+            else if (name === "then") check(node.arguments[1])
+          },
+        }
+      },
     },
     // Each read of a page-wide accessor, through any import of its module.
     "page-singleton": {
@@ -341,9 +362,10 @@ export function migrated({
     {
       files: all,
       extends: [js.configs.recommended, ...tseslint.configs.recommended],
-      plugins: { prettier },
+      plugins: { prettier, local },
       rules: {
         "prettier/prettier": "error",
+        "local/no-swallow": "error",
         "no-empty": ["error", { allowEmptyCatch: false }],
         "no-restricted-syntax": ["error", ...NO_SWALLOW, ...NO_HOOK_REEXPORT],
         // tsc's noUnused* checks miss tests outside a tsconfig; a rest sibling names what it drops.

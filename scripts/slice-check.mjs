@@ -85,7 +85,12 @@ const RULES = [
     match: /\b(setInterval|setTimeout)\(|\bpace\.(every|after|wait)\(/,
   },
   // Lint's tagged-disable rule cannot see a bare `eslint-disable`, which silences it too.
-  { name: "untagged-disable", applies: () => true, match: /eslint-disable(?![^\n]*--\s*ZKM-\d+)/ },
+  {
+    name: "untagged-disable",
+    applies: () => true,
+    js: true,
+    match: /eslint-disable(?![^\n]*--\s*ZKM-\d+)/,
+  },
 ]
 const IGNORE = /\/\/\s*slice-check-ignore\b(:\s*(\S.*))?/
 
@@ -153,7 +158,7 @@ for (const row of diff.split("\n")) {
   if (!row.startsWith("-") || row.startsWith("--- ")) flushRemoved()
   if (row.startsWith("--- ")) oldFile = row.slice(4).replace(/^a\//, "")
   else if (row.startsWith("+++ "))
-    file = /\.tsx?$/.test(row) ? row.slice(4).replace(/^b\//, "") : null
+    file = /\.(tsx?|m?js)$/.test(row) ? row.slice(4).replace(/^b\//, "") : null
   else if (row.startsWith("@@")) line = Number(/\+(\d+)/.exec(row)[1])
   else if (row.startsWith("-")) {
     linesOf(removedLines, oldFile).add(row.slice(1).trim())
@@ -191,6 +196,7 @@ for (const [i, { file, line, text }] of added.entries()) {
   if (ignore) continue
   const next = added[i + 1]?.file === file ? added[i + 1].text : undefined
   for (const rule of RULES) {
+    if (!rule.js && !/\.tsx?$/.test(file)) continue
     if (rule.applies(file) && rule.match.test(text) && !rule.edit?.(file, text, next))
       hits.push(`${file}:${line} ${rule.name} ${text.trim()}`)
   }
