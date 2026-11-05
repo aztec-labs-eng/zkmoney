@@ -120,14 +120,14 @@ The L1 and node proxies (`/svc/l1`, `/svc/node`) dial each group with its own SO
 
 - **Groups.** With Tor on, the wallet sends each L1 RPC request to its isolation group: `shared`, `account`, `deposit:<address>`, `withdrawal:<id>`, or `once:<random id>` for a client made without a group. With Tor off, it sends L1 RPC direct, as the hosted wallet does.
 - **Upstream.** The RPC URL goes in the `X-Obsidion-L1-Upstream` header. It must be an https URL, plain http on loopback (the sandbox), or `default`, which means the bundle's `VITE_L1_RPC_URL` (`bakedL1RpcUrl` in the build metadata).
-- **Node service.** For `node`, the node URL goes in `X-Obsidion-Node-Upstream` (there is no `default`). Node groups can have one more level (`leaf:<tree>:<bucket>`), and `X-Api-Key` also goes upstream.
+- **Node service.** For `node`, the wallet posts to `POST /svc/node` with the group in the `X-Obsidion-Node-Group` header, not the path, because Aztec's fetch errors include the URL and a group can name a tx or a tag. The node URL goes in `X-Obsidion-Node-Upstream` (there is no `default`). Node groups can have one more level (`leaf:<tree>:<bucket>`), and `X-Api-Key` also goes upstream.
 - **Connections.** Each (service, group) pair gets its own keep-alive agent, so two groups never share a connection. The proxy keeps at most 256 agents and evicts the least recently used idle one. An agent closes after 10 minutes, or after 2 minutes idle. Each agent also numbers JSON-RPC ids on its own, so the upstream cannot link groups by the page's ids.
 - **Tor.** With Tor on, each agent connects to the SOCKS port with `<service>/<group>` as its username and `<launch password>#<agent number>` as its password, so Tor gives each agent its own circuit. Requests get 503 while Tor is not connected.
 - **Retries.** Some upstreams block some Tor exits. An answer of 403 or 429, or a failure before any answer, closes the group's agent and resends the request on a new circuit, at most twice. The page gets the last answer.
 - **Direct connections.** Only plain http on loopback is dialed directly, so an https local RPC works only with Tor off.
 - **Limits.** Requests and answers are capped at 5 MB, and each exchange at 60 s (then 504); for `node`, 64 MB and 120 s.
 - **Headers.** Only `content-type`, `accept` and `origin` go upstream, plus `accept-encoding: identity`. Only `content-type` comes back, plus `Cache-Control: no-store`. An encoded answer answers 502, since the proxy must read it to restore the page's ids.
-- **Redirects.** An upstream redirect answers 502, and the wallet fetches with `redirect: "error"`.
+- **Redirects.** An upstream redirect answers 502, and the wallet's L1 fetch uses `redirect: "error"`.
 - **Logs.** Group names and upstream URLs are never logged.
 
 The bridge lists `l1-proxy` in `capabilities`, plus `tor` when the setting is on, and carries `tor.state`.

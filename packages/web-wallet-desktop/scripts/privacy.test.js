@@ -199,9 +199,18 @@ test("after three refused circuits the page gets the 403; an answer already begu
 
 test("node groups get their own SOCKS usernames, apart from an L1 group of the same name", async () => {
   const { upstream, socks, port } = await torOn()
-  const node = (group, upstreamUrl = `${upstream.url}/node`) =>
-    post(port, `/svc/node/${group}`, {
-      headers: { "X-Obsidion-Node-Upstream": upstreamUrl, "X-Api-Key": "k" },
+  const node = (
+    group,
+    upstreamUrl = `${upstream.url}/node`,
+    { path = "/svc/node", ...extra } = {},
+  ) =>
+    post(port, path, {
+      headers: {
+        "X-Obsidion-Node-Upstream": upstreamUrl,
+        "X-Api-Key": "k",
+        ...(group === undefined ? {} : { "X-Obsidion-Node-Group": group }),
+        ...extra,
+      },
     })
   const groups = ["shared", "tx:0xab12", "leaf:note-hash:3", "leaf:nullifier:3", "block:5"]
 
@@ -217,12 +226,28 @@ test("node groups get their own SOCKS usernames, apart from an L1 group of the s
   for (const request of upstream.seen.requests.filter((r) => r.path === "/node")) {
     assert.equal(request.headers["x-api-key"], "k")
     assert.equal(request.headers["x-obsidion-node-upstream"], undefined)
+    assert.equal(request.headers["x-obsidion-node-group"], undefined)
   }
-  for (const group of ["", "Shared", "leaf:a:b:c", `tx:${"x".repeat(81)}`]) {
+  const requests = upstream.seen.requests.length
+  for (const group of [undefined, "", "Shared", "leaf:a:b:c", `tx:${"x".repeat(81)}`]) {
     assert.equal((await node(group)).status, 400, group)
   }
+  // The group never rides in the path.
+  assert.equal((await node("shared", undefined, { path: "/svc/node/shared" })).status, 400)
+  assert.equal((await node(undefined, undefined, { path: "/svc/node/shared" })).status, 400)
   assert.equal((await node("shared", "http://node.example.invalid")).status, 400)
   assert.equal((await node("shared", "default")).status, 502)
+  assert.equal((await node("shared", undefined, { "Sec-Fetch-Site": "cross-site" })).status, 403)
+  assert.equal(upstream.seen.requests.length, requests)
+})
+
+test("refuses node requests while Tor is down", async () => {
+  const { upstream, port } = await torOn({ torUp: () => false })
+  const answer = await post(port, "/svc/node", {
+    headers: { "X-Obsidion-Node-Upstream": `${upstream.url}/node`, "X-Obsidion-Node-Group": "a" },
+  })
+  assert.equal(answer.status, 503)
+  assert.equal(upstream.seen.requests.length, 0)
 })
 
 // The launcher's own requests under Tor: the configured proxies and the profile probe.

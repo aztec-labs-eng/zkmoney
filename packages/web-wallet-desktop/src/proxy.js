@@ -111,7 +111,8 @@ const RESPONSE_HEADERS = ["content-type"]
 
 /**
  * A service's upstream policy: the header that names the upstream and the pattern a group must
- * match. With a `defaultUpstream`, the header value `default` stands for it. `bodyLimit` and
+ * match. With a `defaultUpstream`, the header value `default` stands for it. With a `groupHeader`,
+ * the group comes from that header on `POST /svc/<service>`, not from the path. `bodyLimit` and
  * `deadlineMs` replace the proxy's defaults.
  */
 const L1_SERVICE = {
@@ -120,10 +121,12 @@ const L1_SERVICE = {
   requestHeaders: REQUEST_HEADERS,
 }
 
-// Node groups nest one level deeper: `leaf:<tree>:<bucket>`. The node's API key rides as `x-api-key`.
-// A tx with its proof, or logs with their effects, can outgrow L1's cap and deadline.
+// Node groups nest one level deeper: `leaf:<tree>:<bucket>`, and ride in a header, since a node
+// client's errors carry its URL and a group can name a tx or a tag. The node's API key rides as
+// `x-api-key`. A tx with its proof, or logs with their effects, can outgrow L1's cap and deadline.
 const NODE_SERVICE = {
   upstreamHeader: "x-obsidion-node-upstream",
+  groupHeader: "x-obsidion-node-group",
   groupPattern: /^[a-z]+(?::[A-Za-z0-9_-]{1,80}){0,2}$/,
   requestHeaders: [...REQUEST_HEADERS, "x-api-key"],
   bodyLimit: 64 * 1024 * 1024,
@@ -389,26 +392,32 @@ function createServiceProxy({
     return entry
   }
 
+  // A `groupHeader` service owns its whole subtree but takes only its bare path.
   const route = (pathname) => {
     if (!pathname.startsWith(SERVICE_PREFIX)) return null
     const rest = pathname.slice(SERVICE_PREFIX.length)
     const slash = rest.indexOf("/")
-    const name = rest.slice(0, slash)
-    if (slash < 1 || !Object.hasOwn(services, name)) return null
-    return { name, policy: services[name], group: rest.slice(slash + 1) }
+    const name = slash < 0 ? rest : rest.slice(0, slash)
+    if (!Object.hasOwn(services, name)) return null
+    const policy = services[name]
+    if (slash < 0 && !policy.groupHeader) return null
+    return { name, policy, pathGroup: slash < 0 ? null : rest.slice(slash + 1) }
   }
 
   const handle = (request, response, pathname) => {
     const target = route(pathname)
     if (!target) return false
-    const { name, policy, group } = target
+    const { name, policy, pathGroup } = target
+    const group = policy.groupHeader
+      ? pathGroup === null && request.headers[policy.groupHeader]
+      : pathGroup
     const limit = policy.bodyLimit ?? bodyLimit
     if (request.method !== "POST") {
       response.writeHead(405, { "Allow": "POST", "Cache-Control": "no-store" })
       response.end()
       return true
     }
-    if (!policy.groupPattern.test(group)) {
+    if (typeof group !== "string" || !policy.groupPattern.test(group)) {
       sendText(response, 400, "Bad isolation group")
       return true
     }

@@ -320,7 +320,7 @@ async function start() {
     injectEndpoints: () => injectedEndpoints(endpointState.endpoints),
     // `recheck`: this launcher asks the wallet page to approve each send (see l1SubmitBridge.js).
     // `l1-proxy`: L1 RPC goes through /svc/l1/<group>. `node-proxy`: Aztec node RPC can go through
-    // /svc/node/<group>. `tor`: the Tor setting is on.
+    // /svc/node. `tor`: the Tor setting is on.
     injectBridge: () => ({
       l1SubmitPath: L1_SUBMIT_PATH,
       settingsPath: SETTINGS_PATH,

@@ -6,14 +6,19 @@ import { walletNode } from "../../src/platform/aztecNode"
 const NODE = "https://node.test"
 const ORIGIN = "https://zk.money"
 
-let posts: { url: string; upstream: string | null }[]
+let posts: { url: string; upstream: string | null; group: string | null }[]
 
 beforeEach(() => {
   posts = []
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init: RequestInit) => {
-      posts.push({ url, upstream: new Headers(init.headers).get("X-Obsidion-Node-Upstream") })
+      const headers = new Headers(init.headers)
+      posts.push({
+        url,
+        upstream: headers.get("X-Obsidion-Node-Upstream"),
+        group: headers.get("X-Obsidion-Node-Group"),
+      })
       const batch = JSON.parse(String(init.body)) as { id: number }[]
       return Promise.resolve(
         Response.json(batch.map(({ id }) => ({ jsonrpc: "2.0", id, result: 3 }))),
@@ -34,13 +39,13 @@ function desktop(capabilities: string[]) {
 }
 
 describe("walletNode", () => {
-  it("with Tor on, sends each group to /svc/node/<group> with the node in a header", async () => {
+  it("with Tor on, posts to /svc/node with the node and the group in headers, not the URL", async () => {
     desktop(["l1-proxy", "node-proxy", "tor"])
     const node = walletNode(NODE)
 
     await node.getBlockNumber()
 
-    expect(posts).toEqual([{ url: `${ORIGIN}/svc/node/shared`, upstream: NODE }])
+    expect(posts).toEqual([{ url: `${ORIGIN}/svc/node`, upstream: NODE, group: "shared" }])
   })
 
   it("with Tor off, without the node proxy, or in a browser build, is one plain client", async () => {
@@ -52,6 +57,6 @@ describe("walletNode", () => {
     vi.stubEnv("VITE_DESKTOP_BUILD", "")
     await walletNode(NODE).getBlockNumber()
 
-    expect(posts).toEqual(Array(3).fill({ url: NODE, upstream: null }))
+    expect(posts).toEqual(Array(3).fill({ url: NODE, upstream: null, group: null }))
   })
 })
