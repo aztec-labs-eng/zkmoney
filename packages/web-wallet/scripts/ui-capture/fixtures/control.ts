@@ -42,7 +42,7 @@ let operationSequence = 0
  * panel rows render as in production. `operation` marks it proving and sent along the way.
  */
 export function inOperation<T>(
-  session: Pick<Session, "operations">,
+  session: Pick<Session, "operations" | "page">,
   flow: OperationFlow,
   summary: string,
   run: (op: OperationHandle) => Promise<T>,
@@ -50,7 +50,7 @@ export function inOperation<T>(
 ): Promise<T> {
   const operationId = `capture-op-${++operationSequence}`
   return runOperation(
-    session.operations,
+    session,
     { operationId, flow, summary },
     async (op) => {
       current = { operationId, operations: session.operations }

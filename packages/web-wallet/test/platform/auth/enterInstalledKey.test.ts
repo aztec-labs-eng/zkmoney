@@ -85,8 +85,8 @@ const signInDeps = {
     return accounts
   },
   get session() {
-    const { device, page } = openTestSession()
-    return { auth: h.service as never, device, page }
+    const { device, sessions } = openTestSession()
+    return { auth: h.service as never, device, sessions }
   },
 }
 const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")

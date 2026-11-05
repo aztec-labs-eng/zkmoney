@@ -26,7 +26,6 @@ import {
   PAY_IO,
   type PayInputs,
 } from "../../../../src/features/onboarding/steps/DepositAddress/registrationPayFlow"
-import { clearWalletPrompt } from "../../../../src/features/deposit/walletPrompt"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../../src/errors/errorModal"
 import { closeSession, type Session } from "../../../../src/session/session"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
@@ -92,7 +91,6 @@ const atPrompt = () => {
 }
 
 const io = {
-  prompt: PAY_IO.prompt,
   chain: () => node.client,
   balance: async (owner: Address, token: Address) => {
     balances(owner)
@@ -139,7 +137,6 @@ const openPage = async () => {
 const reload = async () => {
   closeSession()
   await closeWalletStore()
-  clearWalletPrompt()
   await openPage()
   return open()
 }
@@ -187,7 +184,6 @@ beforeEach(async () => {
   await seedRegistration(pendingRecord({ sipaAddress: inputs.address }))
 })
 afterEach(async () => {
-  clearWalletPrompt()
   closeSession()
   await closeWalletStore()
   vi.restoreAllMocks()

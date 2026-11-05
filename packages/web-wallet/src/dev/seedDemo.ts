@@ -93,7 +93,7 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
     secretKey: Fr.fromHexString(DEMO_MSK_HEX),
     authProvider: new EcdsaK256AlphaAuthProvider(Buffer.from(DEMO_SIGNING_KEY_HEX, "hex")),
   }
-  const session = { auth: page.auth, device: page.device, page: pageSessionDeps(page) }
+  const session = { auth: page.auth, device: page.device, sessions: pageSessionDeps(page) }
   const committed = await commitSecret(session, unlocked, () => true)
   if (!committed) throw new WalletError("wallet.notReady", "the demo commit did not land")
   await new WebPasskeyIdentityMap(page.database, rpId).upsert({

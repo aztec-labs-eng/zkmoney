@@ -1,9 +1,12 @@
 /**
  * The wait on a connected wallet's signing prompt. The request cannot be withdrawn once sent, so a
  * stalled sheet offers a way back to its form while the wallet keeps the request open, and refuses
- * a second request until the wallet answers the first.
+ * a second request until the wallet answers the first. The page holds the one request: a sheet that
+ * closes and reopens while the wallet still holds it sees the same request.
  */
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useState } from "react"
+import { memoryStore, useStore, type ReadonlyStore } from "@obsidion/front-core"
+import { useSession } from "./session"
 
 export const WALLET_PROMPT_STALL_MS = 30_000
 
@@ -34,101 +37,58 @@ export function useWalletPromptStall(waiting: boolean, ms = WALLET_PROMPT_STALL_
 
 export type WalletPromptToken = number
 
-export interface WalletPrompt {
-  /** Opens the sheet's one request; throws `WalletPromptOpenError` while the previous one is open. */
-  begin: () => WalletPromptToken
-  /** The wallet answered. A token `begin` never issued is ignored. */
-  settle: (token?: WalletPromptToken) => void
-  /** The sheet stops waiting; the request stays open in the wallet until it answers. */
-  cancel: () => void
-  /** Whether the sheet left before this request's outcome arrived. */
-  cancelled: (token?: WalletPromptToken) => boolean
-  /** A request is begun and not yet answered. */
-  open: boolean
-  /** The refusal for a new request while the wallet holds one the sheet stopped waiting on. */
-  openElsewhere: string | undefined
-}
-
 type OpenRequest = { token: WalletPromptToken; abandoned: boolean }
 
-// The one request a connected wallet holds for this page, shared by every sheet: a sheet that closes
-// and reopens while the wallet still holds it sees the same request.
-let current: OpenRequest | undefined
-let issued = 0
-const listeners = new Set<() => void>()
-const subscribe = (listener: () => void) => {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-const set = (next: OpenRequest | undefined) => {
-  current = next
-  listeners.forEach((listener) => listener())
-}
-
-/** Forgets the open request. Tests use it between cases; in the app only the wallet's answer settles one. */
-export function clearWalletPrompt(): void {
-  set(undefined)
+/** The page's one wallet request. */
+export interface WalletPrompt {
+  /** The request begun and not yet answered. */
+  readonly request: ReadonlyStore<OpenRequest | undefined>
+  /** Opens the sheet's one request; throws `WalletPromptOpenError` while another is open. */
+  begin(): WalletPromptToken
+  /** The wallet answered. A token `begin` never issued is ignored. */
+  settle(token?: WalletPromptToken): void
+  /** The sheet stops waiting; the request stays open in the wallet until it answers. */
+  cancel(): void
+  /** Whether the sheet left before this request's outcome arrived. */
+  cancelled(token?: WalletPromptToken): boolean
+  /** The refusal for a new request while the wallet holds one the sheet stopped waiting on. */
+  openElsewhere(): string | undefined
 }
 
-/** The page's one wallet request, for a flow that runs outside React. */
-export const walletPrompt = {
-  begin(): WalletPromptToken {
-    if (current) throw new WalletPromptOpenError()
-    const token = ++issued
-    set({ token, abandoned: false })
-    return token
-  },
-  settle(token?: WalletPromptToken): void {
-    if (token === undefined || current?.token !== token) return
-    set(undefined)
-  },
-  cancel(): void {
-    if (current) set({ ...current, abandoned: true })
-  },
-  cancelled: (token?: WalletPromptToken): boolean =>
-    token !== undefined && current?.token === token && current.abandoned,
-  openElsewhere: (): string | undefined => (current?.abandoned ? OPEN_MESSAGE : undefined),
-}
-
-/** The page's one in-flight wallet request, as a sheet sees it. */
-export function useWalletPrompt(): WalletPrompt {
-  const request = useSyncExternalStore(
-    subscribe,
-    () => current,
-    () => undefined,
-  )
+export function createWalletPrompt(): WalletPrompt {
+  const request = memoryStore<OpenRequest | undefined>(undefined)
+  let issued = 0
   return {
-    begin: walletPrompt.begin,
-    settle: walletPrompt.settle,
-    cancel: walletPrompt.cancel,
-    cancelled: walletPrompt.cancelled,
-    open: request !== undefined,
-    openElsewhere: request?.abandoned ? OPEN_MESSAGE : undefined,
+    request: request.readonly,
+    begin() {
+      if (request.get()) throw new WalletPromptOpenError()
+      const token = ++issued
+      request.set({ token, abandoned: false })
+      return token
+    },
+    settle(token) {
+      if (token !== undefined && request.get()?.token === token) request.set(undefined)
+    },
+    cancel() {
+      const open = request.get()
+      if (open) request.set({ ...open, abandoned: true })
+    },
+    cancelled(token) {
+      const open = request.get()
+      return token !== undefined && open?.token === token && open.abandoned
+    },
+    openElsewhere: () => (request.get()?.abandoned ? OPEN_MESSAGE : undefined),
   }
 }
 
-/** The stall note under a sheet's wallet stage, with the way back to its form. */
-export function WalletPromptNote({
-  walletName,
-  onCancel,
-}: {
-  walletName?: string | null
-  onCancel?: () => void
-}) {
-  return (
-    <p className="ww-sheet__note" role="status" data-testid="wallet-prompt-stall">
-      Still waiting for {walletName ?? "your wallet"}. Open it to approve the request, or cancel and
-      try again.
-      {onCancel && (
-        <>
-          {" "}
-          <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={onCancel}>
-            Cancel
-          </button>
-        </>
-      )}
-    </p>
-  )
+/** The page's wallet request as a sheet sees it. */
+export function useWalletPrompt() {
+  const prompt = useSession().page.walletPrompt
+  const open = useStore(prompt.request)
+  return {
+    ...prompt,
+    /** A request is begun and not yet answered. */
+    open: open !== undefined,
+    openElsewhere: open?.abandoned ? OPEN_MESSAGE : undefined,
+  }
 }

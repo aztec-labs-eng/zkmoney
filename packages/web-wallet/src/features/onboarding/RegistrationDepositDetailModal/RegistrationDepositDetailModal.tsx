@@ -40,10 +40,10 @@ import type { L1ExitStage } from "../../sipa/l1ExitChannels"
 import {
   useWalletPrompt,
   useWalletPromptStall,
-  WalletPromptNote,
   WalletPromptOpenError,
-  type WalletPromptToken,
-} from "../../deposit/walletPrompt"
+} from "../../../session/walletPrompt"
+import type { WalletPromptToken } from "../../../session/walletPrompt"
+import { WalletPromptNote } from "../../deposit/WalletPromptNote/WalletPromptNote"
 import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"

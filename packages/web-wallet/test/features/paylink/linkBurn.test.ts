@@ -23,8 +23,7 @@ const fragment = encodePaylinkInline({
   escrowTagSecret: Grumpkin.generator,
 })
 const hash = `0x${"ab".repeat(32)}`
-const operations = () =>
-  switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).operations
+const opened = () => switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
 
 /** A burn that proves until `release`, then sends `hash` and leaves the record to the chain. */
 function burn() {
@@ -44,13 +43,13 @@ function burn() {
 afterEach(closeSession)
 
 it("refuses an L1 claim of a link while its cash-out burns", async () => {
-  const ops = operations()
+  const session = opened()
   const first = burn()
   const second = burn()
-  const cashOut = runLinkBurn(ops, fragment, "Cash-out to Ethereum", first.run)
-  await expect(runLinkBurn(ops, fragment, "Paylink to Ethereum", second.run)).rejects.toMatchObject(
-    { code: "operation.running" },
-  )
+  const cashOut = runLinkBurn(session, fragment, "Cash-out to Ethereum", first.run)
+  await expect(
+    runLinkBurn(session, fragment, "Paylink to Ethereum", second.run),
+  ).rejects.toMatchObject({ code: "operation.running" })
   first.release()
   await expect(cashOut).resolves.toBe(hash)
   expect(first.sends).toEqual([hash])
@@ -60,16 +59,18 @@ it("refuses an L1 claim of a link while its cash-out burns", async () => {
 it("refuses a burn of a link whose hash was saved, after the stores reopen", async () => {
   const first = burn()
   first.release()
-  await runLinkBurn(operations(), fragment, "Cash-out to Ethereum", first.run)
+  await runLinkBurn(opened(), fragment, "Cash-out to Ethereum", first.run)
   closeSession()
-  const ops = operations()
-  const [held] = await loadRecords(ops.view)
+  const session = opened()
+  const [held] = await loadRecords(session.operations.view)
   const retry = burn()
   retry.release()
-  await expect(runLinkBurn(ops, fragment, "Paylink to Ethereum", retry.run)).rejects.toMatchObject({
+  await expect(
+    runLinkBurn(session, fragment, "Paylink to Ethereum", retry.run),
+  ).rejects.toMatchObject({
     code: "operation.sent",
   })
   expect(retry.sends).toEqual([])
-  expect(await loadRecords(ops.view)).toEqual([held])
+  expect(await loadRecords(session.operations.view)).toEqual([held])
   expect(held).toMatchObject({ state: "sent", txHash: hash, summary: "Cash-out to Ethereum" })
 })

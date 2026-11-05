@@ -115,7 +115,8 @@ export function OldVersionWithdrawScreen() {
   const [sent, setSent] = useState<FrozenExitSent>()
   const [done, setDone] = useState<FrozenExitDone>()
   const [view, setView] = useState<"choose" | "destination" | "zk-review" | "review">("choose")
-  const { savingsMoves, operations } = useSession()
+  const session = useSession()
+  const { savingsMoves } = session
   const [zk] = useState(() => zkMoneyExit(savingsMoves))
   const [route, setRoute] = useState<"zk-money" | "wallet">("zk-money")
   const [typed, setTyped] = useState("")
@@ -216,7 +217,7 @@ export function OldVersionWithdrawScreen() {
     setZkStage("preparing")
     try {
       const result = await runOperation(
-        operations,
+        session,
         { operationId: crypto.randomUUID(), flow: "withdraw", summary: "Withdraw old version" },
         () => zk.run(opened.current, to, setZkStage, sourceUsd),
       )
@@ -242,7 +243,7 @@ export function OldVersionWithdrawScreen() {
     let moved = false
     try {
       await runOperation(
-        operations,
+        session,
         { operationId: crypto.randomUUID(), flow: "withdraw", summary: "Withdraw old version" },
         async () => {
           const channel = bridgeMode

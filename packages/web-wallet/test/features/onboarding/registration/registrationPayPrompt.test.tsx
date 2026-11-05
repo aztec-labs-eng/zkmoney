@@ -6,10 +6,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { clearWalletPrompt } from "../../../../src/features/deposit/walletPrompt"
 
-// The wallet-request slot is page-wide; forget what a case left open.
-afterEach(clearWalletPrompt)
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({

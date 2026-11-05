@@ -84,10 +84,8 @@ describe("handOffAccount", () => {
 
     expect(session.namespace.id).toBe("account-a")
     await signedInAccount(session).save(account("0xa"))
-    await runOperation(
-      session.operations,
-      { operationId: "op-1", flow: "send", summary: "$1" },
-      () => Promise.resolve(),
+    await runOperation(session, { operationId: "op-1", flow: "send", summary: "$1" }, () =>
+      Promise.resolve(),
     )
     expect((await session.operations.get("op-1"))?.state).toBe("settled")
     expect(await session.accountRecord!.get()).toMatchObject({ completeAddress: "0xa" })

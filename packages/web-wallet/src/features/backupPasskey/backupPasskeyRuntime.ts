@@ -630,7 +630,7 @@ export async function buildBackupFlowDeps(input: {
         withdrawalExecutorFee(envTuple),
       ])
       const { result } = await runOperation(
-        session.operations,
+        session,
         {
           operationId: nextOperationId("withdraw"),
           flow: "withdraw",

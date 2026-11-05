@@ -33,7 +33,7 @@ import {
 } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { shortRequestUrl } from "../shortLinks"
-import { useSession } from "../../session/session"
+import { useSession, type Session } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
@@ -116,7 +116,7 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
 
 /** Publish a code as an operation the bell lists; resolves once the chain includes it. */
 async function publishCode(
-  operations: Operations,
+  session: Pick<Session, "operations" | "page">,
   deps: ClaimSponsorDeps,
   requestId: string,
   key: LinkKey,
@@ -125,8 +125,9 @@ async function publishCode(
 ): Promise<void> {
   const operationId = requestLinkOperationId(requestId)
   const summary = `Request for ${amount > 0 ? requestAmountLabel(amount) : "any amount"}`
+  const { operations } = session
   try {
-    await runOperation(operations, { operationId, flow: "request-link", summary }, async (op) => {
+    await runOperation(session, { operationId, flow: "request-link", summary }, async (op) => {
       // No screen waits on it, so the bell reports how it ends.
       await operations.apply(operationId, { type: "handedOff", at: Date.now() })
       await announceCode(deps, key, bytes, op)
@@ -190,7 +191,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     if (!current || current.status === "publishing" || current.status === "ready") return
     current.status = "publishing"
     changed()
-    void publishCode(session.operations, deps, requestId, current.key, bytes, code.amount).then(
+    void publishCode(session, deps, requestId, current.key, bytes, code.amount).then(
       () => {
         current.status = "ready"
         changed()

@@ -29,7 +29,7 @@ it("keeps a visitor's burn in the visitor's session after a sign-in makes anothe
   const account = handOffAccount(visitor, {} as never)
   let mine!: () => void
   const burning = runOperation(
-    visitor.operations,
+    visitor,
     { operationId: "op-burn", flow: "withdraw", summary: "25 DAI" },
     (op) =>
       runBurn({
