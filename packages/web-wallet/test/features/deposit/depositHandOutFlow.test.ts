@@ -217,6 +217,7 @@ describe("the fake address source", () => {
     primeOxideTuple(getConfig(), TUPLE)
     const keys = memoryStore<ResourceState<SipaKeys>>({ status: "pending" })
     return createSipaAddresses({
+      page: { config: getConfig(), chain: { oxideTuple: async () => TUPLE } } as never,
       store: createSipaDeposits({ db: openDatabase(memoryBackend()), account: true }),
       wallet: fixed("wallet", {} as never),
       keys: { ...keys.readonly, name: "sipaKeys", demand() {}, retry() {}, close() {} },

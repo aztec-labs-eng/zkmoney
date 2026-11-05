@@ -220,7 +220,7 @@ describe("DepositScreen limits in the address sheet", () => {
 
     it("says the USDC row credits USDC, prices its fee in USDC and names no DAI", async () => {
       demo.rows = true
-      loadDepositDisplayFacts.mockImplementation(async (token?: { settlesIn: string }) =>
+      loadDepositDisplayFacts.mockImplementation(async (_page, token?: { settlesIn: string }) =>
         token?.settlesIn === ROW_USDC ? usdcFacts : FACTS,
       )
       await render()
@@ -235,6 +235,7 @@ describe("DepositScreen limits in the address sheet", () => {
       expect(credit).toContain("USDC")
       // The quote, the cap and the capacity bucket are the USDC row's.
       expect(loadDepositDisplayFacts).toHaveBeenLastCalledWith(
+        expect.anything(),
         expect.objectContaining({ settlesIn: ROW_USDC }),
         "deposit",
       )

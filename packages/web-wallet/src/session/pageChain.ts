@@ -7,6 +7,7 @@ import type {
 import type { SkySavings } from "@obsidion/front-core"
 import type { OxideTokenImmutables, PortalDomain, RegisteredTeeSigner } from "@obsidion/sdk"
 import type { Address } from "viem"
+import type { WebWalletConfig } from "../config/env"
 import type { oxideEnvFor } from "../config/oxideTuple"
 
 /**
@@ -56,4 +57,10 @@ export interface PageChain {
   skySavings(): Promise<SkySavings | undefined>
   /** The Savings bridge; undefined where the pinned deployment has none. */
   savingsTuple(): Promise<OxideEnvTuple | undefined>
+}
+
+/** What a page-wide read takes: the page's config and its memoized reads. */
+export interface PageFacts {
+  config: WebWalletConfig
+  chain: PageChain
 }

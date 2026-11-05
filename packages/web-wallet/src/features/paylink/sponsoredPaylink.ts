@@ -1,4 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
+import type { PageFacts } from "../../session/pageChain"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -120,7 +121,7 @@ import {
   noteSubscribed,
 } from "../registration/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
-import { resolveTagViaRegistry, type RegistryPage } from "../contacts/registryResolution"
+import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { runLinkBurn } from "./linkBurn"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
@@ -1875,7 +1876,7 @@ function statusService(deps: ViewLinkDeps): PaylinkService {
  * fails drops it.
  */
 async function verifiedSenderTag(
-  page: RegistryPage,
+  page: PageFacts,
   tag?: string,
   from?: string,
 ): Promise<string | undefined> {

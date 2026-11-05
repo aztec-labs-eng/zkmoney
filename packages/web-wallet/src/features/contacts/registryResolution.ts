@@ -13,13 +13,10 @@ import {
 
 import { isDemoMode } from "../../dev/demoFlag"
 import { l1PublicClient } from "../../config/oxideTuple"
-import type { Session } from "../../session/session"
-
-/** The page facts a resolution reads. */
-export type RegistryPage = Pick<Session["page"], "config" | "chain">
+import type { PageFacts } from "../../session/pageChain"
 
 async function resolve(
-  { config, chain }: RegistryPage,
+  { config, chain }: PageFacts,
   tag: string,
   cached: boolean,
   signIn = false,
@@ -41,19 +38,19 @@ async function resolve(
 }
 
 /** Type-ahead resolution over the cached manifest tuple. */
-export const resolveTagViaRegistry = (page: RegistryPage, tag: string) => resolve(page, tag, true)
+export const resolveTagViaRegistry = (page: PageFacts, tag: string) => resolve(page, tag, true)
 
 /** Commit-time resolution: fresh manifest fetch. */
-export const resolveTagForCommit = (page: RegistryPage, tag: string) => resolve(page, tag, false)
+export const resolveTagForCommit = (page: PageFacts, tag: string) => resolve(page, tag, false)
 
 /**
  * Sign-in's type-ahead resolution: a tag still bound to one of the profile's retired rollups also
  * resolves, since sign-in admits its account until it migrates. Never for a payment.
  */
-export const resolveSignInTag = (page: RegistryPage, tag: string) => resolve(page, tag, true, true)
+export const resolveSignInTag = (page: PageFacts, tag: string) => resolve(page, tag, true, true)
 
 /** {@link resolveSignInTag} over a fresh manifest. */
-export const resolveSignInTagForCommit = (page: RegistryPage, tag: string) =>
+export const resolveSignInTagForCommit = (page: PageFacts, tag: string) =>
   resolve(page, tag, false, true)
 
 /**
@@ -62,7 +59,7 @@ export const resolveSignInTagForCommit = (page: RegistryPage, tag: string) =>
  * handshake core fails open. Reads a fresh manifest — never the type-ahead cache.
  */
 export async function verifyTag(
-  page: RegistryPage,
+  page: PageFacts,
   tag: string,
 ): Promise<{ l2Address?: string; xmtpAddress?: string } | null> {
   try {

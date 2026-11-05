@@ -3,6 +3,7 @@
  * account, and the reading of a pinned sign-in that no anchor named. Nothing here decides who
  * enters; `enterWithPasskey`'s anchors do.
  */
+import type { PageFacts } from "../../session/pageChain"
 import {
   MAX_PASSKEY_CANDIDATES,
   answeringKey,
@@ -13,7 +14,7 @@ import {
 } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { resolveSignInTagForCommit, type RegistryPage } from "../contacts/registryResolution"
+import { resolveSignInTagForCommit } from "../contacts/registryResolution"
 import type { EnterResult } from "./oxideOnboarding"
 
 export type PasskeyByTagLookup =
@@ -31,11 +32,7 @@ export type PasskeyByTagLookup =
   | { kind: "inconclusive"; tag: string; account: Address }
   | Exclude<PasskeyCredentialsByTag, { kind: "resolved" }>
 
-const readByTag = (
-  page: RegistryPage,
-  tag: string,
-  resolveTag: typeof resolveSignInTagForCommit,
-) => {
+const readByTag = (page: PageFacts, tag: string, resolveTag: typeof resolveSignInTagForCommit) => {
   const l1 = createOxideL1Reader(l1PublicClient(page.config))
   return readPasskeyCredentialsByTag(tag, {
     resolveTag: (t) => resolveTag(page, t),
@@ -50,7 +47,7 @@ const readByTag = (
  */
 export async function lookupPasskeyByTag(
   tag: string,
-  options: { page: RegistryPage; resolveTag?: typeof resolveSignInTagForCommit },
+  options: { page: PageFacts; resolveTag?: typeof resolveSignInTagForCommit },
 ): Promise<PasskeyByTagLookup> {
   const read = await readByTag(options.page, tag, options.resolveTag ?? resolveSignInTagForCommit)
   if (read.kind !== "resolved") return read
@@ -105,7 +102,7 @@ export type MissDiagnosis =
 export async function diagnoseMiss(
   evidence: MissEvidence,
   tag: string,
-  page: RegistryPage,
+  page: PageFacts,
 ): Promise<MissDiagnosis> {
   const read = await readByTag(page, tag, resolveSignInTagForCommit)
   if (read.kind === "unreadable") return read.complete ? "unreadable" : "INCONCLUSIVE"

@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react"
+import type { PageFacts } from "../../session/pageChain"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
-import { resolveTagViaRegistry, type RegistryPage } from "./registryResolution"
+import { resolveTagViaRegistry } from "./registryResolution"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1628
 const resolutions = new Map<string, Promise<RegistryTagResolution | undefined>>()
 
 /** Shares a read still running; each list visit reads again. A failed read gives undefined. */
-export function resolve(page: RegistryPage, tag: string): Promise<RegistryTagResolution | undefined> {
+export function resolve(page: PageFacts, tag: string): Promise<RegistryTagResolution | undefined> {
   let read = resolutions.get(tag)
   if (!read) {
     read = resolveTagViaRegistry(page, tag)

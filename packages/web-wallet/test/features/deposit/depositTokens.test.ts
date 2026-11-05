@@ -16,6 +16,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
   getConfig: () => config.current,
 }))
 
+const { createPageChain } = await import("../../../src/app/pageChain")
 const { loadDepositDisplayFacts, loadDepositTokens, recoveryProbeTokens, sipaFundingTokens } =
   await import("../../../src/features/sipa/loadDepositFacts")
 
@@ -186,17 +187,18 @@ describe("loadDepositTokens", () => {
   })
 
   it("quotes each picked token on its own row", async () => {
-    serve(
+    const served = serve(
       manifest([bridge("test", TEST, TEST_PORTAL, "a1"), bridge("usd2", USD2, USD2_PORTAL, "b2")]),
     )
+    const page = { config: served, chain: createPageChain(served) }
 
-    await expect(loadDepositDisplayFacts({ settlesIn: USD2 })).resolves.toEqual({
+    await expect(loadDepositDisplayFacts(page, { settlesIn: USD2 })).resolves.toEqual({
       fee: "0.000007",
       token: USD2,
       sweepFeeAtomic: 7n,
       txAmountCap: 200n,
     })
-    await expect(loadDepositDisplayFacts()).resolves.toMatchObject({
+    await expect(loadDepositDisplayFacts(page)).resolves.toMatchObject({
       token: TEST,
       txAmountCap: 100n,
     })

@@ -462,10 +462,10 @@ export function sessionTasks(session: Core) {
       ? accountWork(signIn, account, token, contacts, balanceStore)
       : null
   const sipaKeys = account
-    ? sipaKeysResource(wallet, account, () => deps.auth.getSecretKey())
+    ? sipaKeysResource(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
-  const sipaDiscovery = sipaDiscoveryResource(wallet)
-  const resolverDeployments = sipaKeys && resolverDeploymentsResource(sipaKeys)
+  const sipaDiscovery = sipaDiscoveryResource(deps.page, wallet, session.contractService)
+  const resolverDeployments = sipaKeys && resolverDeploymentsResource(deps.page, sipaKeys)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const pipeline =
     work && account && token && contacts && sipaKeys && resolverDeployments
@@ -487,6 +487,7 @@ export function sessionTasks(session: Core) {
           upgrades: session.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
           wakeBroadcasts,
+          page: deps.page,
         })
       : null
   const previous = signIn?.previousAccount
@@ -504,6 +505,7 @@ export function sessionTasks(session: Core) {
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
+      page: deps.page,
       store: sipaDeposits,
       wallet,
       keys: sipaKeys,
@@ -697,11 +699,12 @@ export function sessionTasks(session: Core) {
           deposits: sipaDeposits,
           wakeBroadcasts,
           tuple: () => session.page.chain.oxideTuple(),
+          config,
           publicClient: l1PublicClient(config),
           pace: deps.pace,
           tokenMetadata: (token) => tokenMetadata(config, token),
-          displayFacts: loadDepositDisplayFacts,
-          balance: readL1DepositTokenBalance,
+          displayFacts: (token) => loadDepositDisplayFacts(session.page, token),
+          balance: (account, token) => readL1DepositTokenBalance(account, token, session.page),
           l1Clients: (chainId, from) => getL1Clients(page.wagmi, chainId, from),
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })

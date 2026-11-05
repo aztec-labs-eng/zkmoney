@@ -98,6 +98,7 @@ describe("recordShown", () => {
     const timestamp = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
     const store = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
     const addresses = createSipaAddresses({
+      page: { config: getConfig(), chain: { oxideTuple: async () => TUPLE } } as never,
       store,
       wallet: fixed("wallet", {
         node: { getBlock: async () => ({ header: { globalVariables: { timestamp } } }) },

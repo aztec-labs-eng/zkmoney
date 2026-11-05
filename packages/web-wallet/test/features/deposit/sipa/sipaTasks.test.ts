@@ -57,6 +57,7 @@ function start() {
     refreshBalance: async () => {},
     wakeBroadcasts: () => {},
     upgrades: { directBatches: async () => [] },
+    page: {} as never,
   })
   const runtime = startRuntime([pipeline.check, pipeline.scan], {
     db,

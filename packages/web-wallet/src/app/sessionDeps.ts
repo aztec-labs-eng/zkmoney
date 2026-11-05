@@ -62,6 +62,7 @@ import {
   switchSession,
   type PageSessionDeps,
   type PageSessions,
+  type SessionDeps,
 } from "../session/session"
 import { sessionTasks } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
@@ -125,6 +126,8 @@ export interface Page extends PageSessions {
   teeSignerSource: TeeSignerSource
   wagmi: Config
   contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
+  /** Why an account's deposits wait for their sweeps; a test page has none. */
+  sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
   onboardingMock?: () => OnboardingMock | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
@@ -219,6 +222,7 @@ export function openPage(
       }
       return service
     },
+    sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,
   }
   const sessions = pageSessionDeps(page)
@@ -251,7 +255,7 @@ export const pageSessionDeps =
       rollup: page.rollup,
       ...(namespace.id
         ? {
-            sipaProcessingObserver,
+            sipaProcessingObserver: page.sipaProcessingObserver,
             signIn: {
               storageId: namespace.id,
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),

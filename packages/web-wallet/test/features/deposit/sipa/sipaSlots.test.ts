@@ -124,6 +124,7 @@ describe("the unpublished slot cap", () => {
     // The derivation's first L2 read: past the cap, the derivation is under way.
     const getBlock = vi.fn(() => new Promise<never>(() => {}))
     const addresses = createSipaAddresses({
+      page: { config: getConfig(), chain: { oxideTuple: async () => TUPLE } } as never,
       store,
       wallet: fixed("wallet", { node: { getBlock } } as never),
       keys: fixed("keys", { recipient: { toString: () => USER } } as never),

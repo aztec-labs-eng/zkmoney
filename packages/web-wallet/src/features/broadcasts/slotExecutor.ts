@@ -184,7 +184,7 @@ async function broadcastSipa(
   const publicClient = l1PublicClient(config)
   // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const contractService = ContractService.getInstance()
-  const derived = slot && (await deriveSipa(wallet, tuple, keys, slot.day, slot.nonce))
+  const derived = slot && (await deriveSipa(config, wallet, tuple, keys, slot.day, slot.nonce))
   // The user already holds the address and may have shared it. Broadcasting anything else strands
   // whatever they were sent.
   const inputs: SipaPublishInputs | null =
