@@ -461,6 +461,26 @@ export function l1MulticallClient(config: WebWalletConfig): PublicClient {
 }
 
 /**
+ * The client for reads that each name one deposit, note or commitment. The Desktop build sends each
+ * request in a group of its own, with no Multicall3, after a random delay of up to 1 s; other builds
+ * fold contract reads into Multicall3 calls.
+ */
+export function l1ApartClient(config: WebWalletConfig): PublicClient {
+  if (!groupsIsolated()) return l1MulticallClient(config)
+  return createPublicClient({
+    chain: config.l1Chain,
+    transport: (params) => {
+      const base = l1Transport(config)(params)
+      const request: typeof base.request = async (args, options) => {
+        await new Promise((resolve) => setTimeout(resolve, Math.random() * 1_000))
+        return l1Transport(config)(params).request(args, options)
+      }
+      return { ...base, request }
+    },
+  }) as PublicClient
+}
+
+/**
  * The L2 address a registration asks oxide's NamePortal to report the claimed name to: this
  * deployment's ClaimFPC, whose registration rail consumes that message. It is committed into the
  * registration intent, so it is also part of the derived SIPA address — every path that re-derives

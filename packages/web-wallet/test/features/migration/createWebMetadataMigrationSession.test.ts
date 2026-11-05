@@ -28,6 +28,7 @@ vi.mock("@obsidion/sdk", () => ({
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({}),
+  l1ApartClient: () => ({}),
   getFeeTokenBridgeTuple: async () => ({ portal: `0x${"ab".repeat(20)}` }),
 }))
 vi.mock("../../../src/session/account", async (importOriginal) => ({

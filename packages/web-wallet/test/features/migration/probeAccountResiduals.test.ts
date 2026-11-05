@@ -71,16 +71,20 @@ vi.mock("@obsidion/sdk", async (original) => ({
   migrationRouteFor: h.route,
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => h.config }))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  l1MulticallClient: () => ({
+vi.mock("../../../src/config/oxideTuple", () => {
+  const client = () => ({
     getBlockNumber: async () => 1n,
     getBlock: h.getBlock,
     readContract: vi.fn(),
-  }),
-  getOtherManifestSources: h.otherSources,
-  getOxideDeployment: h.deployment,
-  invalidateOxideDeployment: h.invalidate,
-}))
+  })
+  return {
+    l1MulticallClient: client,
+    l1ApartClient: client,
+    getOtherManifestSources: h.otherSources,
+    getOxideDeployment: h.deployment,
+    invalidateOxideDeployment: h.invalidate,
+  }
+})
 vi.mock("../../../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: h.savingsTuple,
 }))
@@ -428,9 +432,9 @@ describe("probeAccountResiduals — another Aztec generation", () => {
 
     it("fails, rather than reads a source as waiting, when the manifest can't be read", async () => {
       h.deployment.mockRejectedValue(new Error("fetch failed"))
-      await expect(probeAccountResiduals(session, wallet, account, undefined)).rejects.toBeInstanceOf(
-        ManifestUnavailableError,
-      )
+      await expect(
+        probeAccountResiduals(session, wallet, account, undefined),
+      ).rejects.toBeInstanceOf(ManifestUnavailableError)
       expect(h.recordPending).not.toHaveBeenCalled()
     })
   })
@@ -568,10 +572,12 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         kind: "generation",
         session: { ...migration, rollupAddress: "0xv5rollup", history },
       })
-      h.importOnce.mockImplementation(async (_session, _storageId, from?: { read(): Promise<unknown> }) => {
-        await from?.read()
-        return null
-      })
+      h.importOnce.mockImplementation(
+        async (_session, _storageId, from?: { read(): Promise<unknown> }) => {
+          await from?.read()
+          return null
+        },
+      )
       await probeAccountResiduals(session, wallet, account, undefined)
       await vi.waitFor(() => expect(history).toHaveBeenCalled())
       expect(history.mock.calls[0]![0]).toMatchObject({ deployments: [v5, v5Savings] })

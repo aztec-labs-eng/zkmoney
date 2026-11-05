@@ -44,6 +44,7 @@ vi.mock("../../../src/config/env", () => ({
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({ getBlockNumber: async () => 9n }),
+  l1ApartClient: () => ({ getBlockNumber: async () => 9n }),
   getRetiredRollupSources: async () => [historic],
   getFeeTokenBridgeTuple: () => h.feeBridge(),
   getOxideDeployment: () => h.deployment(),

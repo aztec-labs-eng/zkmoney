@@ -27,6 +27,7 @@ import {
   getOxideDeployment,
   getOxideTuple,
   getRetiredRollupSources,
+  l1ApartClient,
   l1MulticallClient,
 } from "../../config/oxideTuple"
 import { proverBackend } from "../../platform/noirProver"
@@ -97,8 +98,7 @@ export async function createWebMetadataMigration(params: {
   extraDeposits?: FrozenDepositDescriptor[]
 }) {
   const config = getConfig()
-  // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
-  const client = l1MulticallClient(config)
+  const client = l1ApartClient(config)
   const keys = await collectOnboardingKeys(params, params.account)
   const { own } = params
   const storageId = own.namespace.id

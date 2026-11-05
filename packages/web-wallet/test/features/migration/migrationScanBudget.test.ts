@@ -226,6 +226,8 @@ vi.mock("../../../src/config/env", () => ({
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => (h.active.current as CountingClient).client,
   l1MulticallClient: () => (h.active.current as CountingClient).client,
+  l1ApartClient: () => (h.active.current as CountingClient).client,
+  sipaReadsApart: () => ({}),
   getOtherManifestSources: async () => [],
 }))
 vi.mock("../../../src/features/savings/savingsGateway", () => ({

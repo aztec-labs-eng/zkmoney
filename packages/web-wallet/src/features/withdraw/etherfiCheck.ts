@@ -12,6 +12,7 @@ import { createPublicClient, http, parseAbi, type Address, type PublicClient } f
 import { mainnet, optimism } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
 import { getConfig, l1Fetch } from "../../config/env"
+import { groupsIsolated } from "../../config/isolation"
 import { l1PublicClient } from "../../config/oxideTuple"
 
 /** ether.fi's factory: TopUpSourceFactory on Ethereum mainnet, EtherFiSafeFactory on Optimism. */
@@ -92,6 +93,10 @@ export function confirmNotEtherfi(
 export const PUBLIC_MAINNET_RPC_URL = "https://ethereum-rpc.publicnode.com"
 export const PUBLIC_OPTIMISM_RPC_URL = "https://optimism-rpc.publicnode.com"
 
+/** The Desktop build's group fetch sets the timeout, which viem's would cut short under Tor. */
+const transport = (url: string) =>
+  http(url, groupsIsolated() ? { timeout: 0, fetchFn: l1Fetch() } : { timeout: 15_000 })
+
 /**
  * The mainnet client to ask: the wallet's own L1 client on mainnet, else a mainnet RPC of its own,
  * since a testnet or sandbox build's L1 client points at another chain.
@@ -101,19 +106,13 @@ export function etherfiFactoryClient(): Reader {
   const config = getConfig()
   if (config.network === Network.MAINNET) return l1PublicClient(config)
   const url = import.meta.env.VITE_ETHEREUM_MAINNET_RPC_URL || PUBLIC_MAINNET_RPC_URL
-  return createPublicClient({
-    chain: mainnet,
-    transport: http(url, { timeout: 15_000, fetchFn: l1Fetch() }),
-  })
+  return createPublicClient({ chain: mainnet, transport: transport(url) })
 }
 
 /** `VITE_OPTIMISM_RPC_URL` names the Optimism RPC; the public one stands in otherwise. */
 export function etherfiOptimismClient(): Reader {
   const url = import.meta.env.VITE_OPTIMISM_RPC_URL || PUBLIC_OPTIMISM_RPC_URL
-  return createPublicClient({
-    chain: optimism,
-    transport: http(url, { timeout: 15_000, fetchFn: l1Fetch() }),
-  })
+  return createPublicClient({ chain: optimism, transport: transport(url) })
 }
 
 const liveDeps = (): EtherfiCheckDeps => ({

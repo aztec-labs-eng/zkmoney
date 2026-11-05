@@ -29,6 +29,7 @@ import {
   getOtherManifestSources,
   getOxideDeployment,
   invalidateOxideDeployment,
+  l1ApartClient,
   l1MulticallClient,
 } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -170,6 +171,7 @@ export async function probeAccountResiduals(
     )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = l1MulticallClient(config)
+  const apart = l1ApartClient(config)
   const storageId = session.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
   const otherSources = await getOtherManifestSources(config).catch((error) => {
@@ -256,7 +258,7 @@ export async function probeAccountResiduals(
           chain,
           tuple,
           sourceTuples: listed,
-          publicClient,
+          publicClient: apart,
           masterSecret: msk,
           scanHead,
           onUnverified: (move) => unverified.add(move.nonce.toLowerCase()),
@@ -266,7 +268,7 @@ export async function probeAccountResiduals(
       const paylinkRows = () => sourceLinkRows({ tuple, current, own: session })
       if (chain.kind === "pxe") {
         const summary = await frozenSourceSummary({
-          client: publicClient,
+          client: apart,
           ...chain,
           tuple,
           depositDescriptors: allDescriptors,

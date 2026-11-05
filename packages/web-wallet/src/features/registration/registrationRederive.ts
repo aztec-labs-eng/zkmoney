@@ -8,6 +8,7 @@ import type { Address, Hex } from "viem"
 import { REGISTRATION_SIGNED_FEES } from "@obsidion/core/constants"
 import {
   composeWireNameHash,
+  createOxideL1Reader,
   deriveBootstrapKey,
   deriveRegistrationAddress,
   legacyRegistrationSalt,
@@ -15,7 +16,8 @@ import {
 } from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { WebWalletConfig } from "../../config/env"
-import { l1MulticallClient, oxideEnvFor } from "../../config/oxideTuple"
+import { groupsIsolated } from "../../config/isolation"
+import { l1MulticallClient, l1PublicClient, oxideEnvFor } from "../../config/oxideTuple"
 import { registrationAddressDeps } from "./registrationDeps"
 
 /** What every registration address of one wallet and name derives from. */
@@ -46,8 +48,14 @@ export async function registrationCandidates(
     deposits,
     l1MulticallClient(config),
   )
+  // The Desktop build keeps the account's address out of the candidates' multicall, which commits to
+  // the name.
+  const accountReader = groupsIsolated() ? createOxideL1Reader(l1PublicClient(config)) : deps.l1
   const [owner, scheduleFee, { resolver }] = await Promise.all([
-    deps.l1.predictAccountAddress(deps.env.factory, deriveBootstrapKey(secret).address as Address),
+    accountReader.predictAccountAddress(
+      deps.env.factory,
+      deriveBootstrapKey(secret).address as Address,
+    ),
     deps.scheduleFee(),
     oxideEnvFor(config),
   ])
