@@ -1,6 +1,8 @@
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import { OxidePortalAbi } from "@oxide/l1-contracts"
-import { erc4626Abi, type Address, type PublicClient } from "viem"
+import { erc4626Abi } from "viem"
+import type { Address, PublicClient } from "viem"
+import { bestEffort } from "../../../engine/errors"
 import { SHARE, apyFromSsr } from "./savingsMath"
 import type { SavingsPrice } from "./types"
 
@@ -36,9 +38,10 @@ export async function readSavingsApy(
   vault: Address,
   { l1ChainId }: { l1ChainId?: number } = {},
 ): Promise<number | undefined> {
-  const ssr = await client
-    .readContract({ address: vault, abi: ssrAbi, functionName: "ssr" })
-    .catch(() => undefined)
+  const ssr = await bestEffort(
+    "holding.yieldUnread",
+    client.readContract({ address: vault, abi: ssrAbi, functionName: "ssr" }),
+  )
   if (ssr !== undefined) return apyFromSsr(ssr)
   return l1ChainId !== undefined && l1ChainId !== L1_CHAIN_ID.MAINNET ? TEST_SAVINGS_APY : undefined
 }

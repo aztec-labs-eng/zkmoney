@@ -17,6 +17,7 @@ export default migrated({
     "src/oxide/registrationRefunds.ts",
     "src/core/services/holdings/*.ts",
     "src/core/services/moves/*.ts",
+    "src/core/services/savings/savingsRate.ts",
     "src/core/services/bridge/runWithdrawalBurn.ts",
   ],
   react: [
