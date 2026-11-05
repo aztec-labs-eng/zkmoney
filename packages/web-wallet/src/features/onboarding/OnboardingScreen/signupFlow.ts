@@ -734,7 +734,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       signup.setChosenTag(undefined)
     } catch (err) {
       if (ran !== op || isGateCancelled(err) || signal.aborted) return
-      // The original error is shown below.
+      // An unreadable attempt leaves the original error, shown below.
       if (fromPaylink)
         bestEffortSync(
           () => dispatch({ type: "ticketAttempt", attempt: readTicketAttempt() }),
@@ -1476,7 +1476,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       dispatch({ type: "ticketAttempt", attempt: null })
       return true
     } catch (err) {
-      // Show the restart error.
+      // An unreadable attempt keeps the saved one, and the restart error shows.
       const attempt = bestEffortSync(readTicketAttempt, s().ticketAttempt)
       fastRefusals = 0
       dispatch({ type: "ticketAttempt", attempt, error: err })

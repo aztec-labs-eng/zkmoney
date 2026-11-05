@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { WalletError } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   requestLinkOperationId,
@@ -105,7 +106,8 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
     const check = () => {
       const record = view.get().records.find((r) => r.operationId === operationId)
       if (record?.state === "settled") resolve()
-      else if (!record || record.state === "failed") reject(new Error(record?.error ?? "dropped"))
+      else if (!record || record.state === "failed")
+        reject(new WalletError("tx.failed", record?.error ?? "dropped"))
       else return
       off()
     }

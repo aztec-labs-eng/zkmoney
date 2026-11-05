@@ -75,7 +75,10 @@ export async function probeNameAvailability(
   let timer: ReturnType<typeof setTimeout> | undefined
   // The client's read retries would stretch the per-request timeout to several seconds.
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Name availability timed out")), TIMEOUT_MS)
+    timer = setTimeout(
+      () => reject(new WalletError("timeout", "Name availability timed out")),
+      TIMEOUT_MS,
+    )
   })
   try {
     const { status, blocked, grantValid, grantBound } = await Promise.race([

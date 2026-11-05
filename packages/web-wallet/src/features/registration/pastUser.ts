@@ -83,7 +83,7 @@ export function createPastUser(stash: typeof tabStash, wagmi: Config, auth: WebA
   })
   const patch = (next: Partial<ReturnType<typeof state.get>>) =>
     state.set({ ...state.get(), ...next })
-  // The page keeps the check.
+  // Without tab storage the page keeps the check.
   const tryStash = (write: () => void) => bestEffortSync(write, undefined)
   /** `owner`'s check as the tab remembers it: only a passed one survives a reload. */
   const recall = (owner: string | undefined): PastUserState => {

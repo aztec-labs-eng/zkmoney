@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
 import { bestEffort, useResource, useStore } from "@obsidion/front-core"
@@ -281,7 +282,7 @@ export function ClaimLinkSheet({
                 quote,
                 proverTip,
               )
-            : Promise.reject(new Error(copy.loading))
+            : Promise.reject(new WalletError("invariant", copy.loading))
         }
         node={wallet?.node}
       />

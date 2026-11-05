@@ -34,7 +34,7 @@ export function inboundInvite(now = Date.now()): string | undefined {
 }
 
 function forget(): void {
-  // Nothing kept.
+  // Without storage there is nothing to forget.
   bestEffortSync(() => deviceStorage.removeItem(STORAGE_KEY), undefined)
 }
 

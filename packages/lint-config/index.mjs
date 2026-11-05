@@ -34,10 +34,17 @@ const NO_SWALLOW = [
 const THROWN = 'Throw WalletError(code) instead of new Error("…")'
 const BUILTIN_ERRORS =
   "/^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError|DOMException)$/"
+// A throw, or a rejection through `Promise.reject` or a `reject` callback.
 const NO_THROW = [
-  { selector: `ThrowStatement > NewExpression[callee.name=${BUILTIN_ERRORS}]`, message: THROWN },
-  { selector: `ThrowStatement > CallExpression[callee.name=${BUILTIN_ERRORS}]`, message: THROWN },
-]
+  "ThrowStatement",
+  "CallExpression[callee.name='reject']",
+  "CallExpression[callee.property.name='reject']",
+].flatMap((site) =>
+  ["NewExpression", "CallExpression"].map((made) => ({
+    selector: `${site} > ${made}[callee.name=${BUILTIN_ERRORS}]`,
+    message: THROWN,
+  })),
+)
 const NO_MODULE_MOCKS = {
   selector: "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock)$/]",
   message: "Inject an in-memory fake of the public interface instead of mocking modules.",
@@ -46,8 +53,13 @@ const NO_MODULE_MOCKS = {
 const MATCHER =
   "CallExpression[callee.property.name=/^(toBe|toEqual|toStrictEqual|toContain|toContainEqual|toMatch|toMatchObject|toThrow|toThrowError|toHaveProperty|toHaveTextContent)$/]" +
   ":not([callee.object.property.name='not'])"
+// `expect.objectContaining(…)` and its kin; `expect.not.…` is negated.
+const ASYMMETRIC =
+  "CallExpression[callee.object.name='expect'][callee.property.name=/^(objectContaining|arrayContaining|stringContaining|stringMatching)$/]"
 const copy = (target) => ({
-  selector: `${MATCHER} > ${target}, ${MATCHER} > :matches(ObjectExpression, ArrayExpression) ${target}`,
+  selector: [MATCHER, ASYMMETRIC]
+    .flatMap((m) => [`${m} > ${target}`, `${m} > :matches(ObjectExpression, ArrayExpression) ${target}`])
+    .join(", "),
   message: "Assert copy through the constant or error that owns it, not a literal.",
 })
 // Prose is a literal with a space, or one capitalized word ("Sent").

@@ -91,7 +91,7 @@ export async function trackBackupPasskeyAdd<T>(
   })
   const observe: CeremonyObserver = (event) => {
     if (event.phase !== "created") return
-    // The add reports with what the browser said, if anything.
+    // Unreadable facts leave the add with what the browser said, if anything.
     facts = bestEffortSync(() => backupCreationFacts(event.result), facts)
   }
   let result: T

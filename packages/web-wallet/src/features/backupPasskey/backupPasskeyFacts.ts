@@ -76,7 +76,7 @@ export function chainFacts(
   const { funding, shape, cap, others = [], refunds = [] } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
-  // No plan over this balance and cap; the entry says so.
+  // A throw means no plan over this balance and cap; the entry says so.
   const moves = bestEffortSync<number | undefined>(
     () => moveCount([{ shape: withNotes(shape, refunds), cap }, ...others]),
     undefined,

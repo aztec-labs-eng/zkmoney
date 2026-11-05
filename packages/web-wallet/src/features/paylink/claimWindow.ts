@@ -125,7 +125,7 @@ export function useClaimCountdown(
   useEffect(() => {
     if (!node) return
     let live = true
-    // No grid: the label steps with each block.
+    // Without L1 constants there is no grid, and the label steps with each block.
     void bestEffort(
       "unknown",
       Promise.resolve()
