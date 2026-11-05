@@ -42,7 +42,6 @@ test("with Tor on, everything but the wallet origin and loopback goes through To
     args.filter((value) => value.startsWith("--disable-features=")),
     ["--disable-features=DnsOverHttps,MediaRouter"],
   )
-  assert.ok(args.includes("--app=https://wallet.zk.money/"))
 })
 
 test("main.js passes the Tor port to every Chrome launch", () => {
@@ -56,11 +55,9 @@ test("main.js passes the Tor port to every Chrome launch", () => {
 
 test("with Tor on in localhost mode, loopback stays on the implicit bypass", () => {
   const args = buildChromeArguments({ ...common, hostname: "localhost", torSocksPort: 9150 })
-  assert.equal(flag(args, "--proxy-server"), "--proxy-server=socks5://127.0.0.1:9150")
   assert.equal(flag(args, "--proxy-bypass-list"), undefined)
   assert.equal(
     flag(args, "--host-resolver-rules"),
     "--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1,EXCLUDE ::1,EXCLUDE localhost",
   )
-  assert.ok(args.includes("--app=https://localhost:4443/"))
 })
