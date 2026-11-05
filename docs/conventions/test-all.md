@@ -138,7 +138,8 @@ would rewrite.
   one (`otherRollup`), and the others never see it. The metadata settlement suite's relayer is a
   child process, so that suite's node and L1 also listen on local ports (`LIGHT_NODE_HTTP`).
 - **The L1 sim** (`@obsidion/l1-sim`) is an `@ethereumjs/vm` chain behind an EIP-1193 provider or
-  a local JSON-RPC URL. It mines each transaction as it arrives and answers anvil's cheat codes.
+  a local JSON-RPC URL. It mines each transaction as it arrives, or with automine off pools it for
+  the next mine as anvil does, and answers anvil's cheat codes.
 - **The E2E world** (`packages/tooling/sandbox-env/scripts/e2e-world`) is the sandbox's services
   (enclave, config service, account service on PGlite, resolver, relayer, fixture coordinator)
   around a light node, all in the Playwright worker at placeholder origins (`*.e2e.invalid`).

@@ -1,4 +1,5 @@
 import type { Block } from "@ethereumjs/block"
+import type { TypedTransaction } from "@ethereumjs/tx"
 import { bytesToHex } from "@ethereumjs/util"
 import {
   type BlockOverrides,
@@ -89,7 +90,11 @@ export function createL1Provider(chain: L1Chain): L1Provider {
     eth_getBalance: async ([address, tag]) =>
       hex(await chain.getBalance(address as Hex, blockNumberOf(tag))),
     eth_getTransactionCount: async ([address, tag]) =>
-      hex(await chain.getNonce(address as Hex, blockNumberOf(tag))),
+      hex(
+        tag === "pending"
+          ? await chain.pendingNonce(address as Hex)
+          : await chain.getNonce(address as Hex, blockNumberOf(tag)),
+      ),
     eth_getCode: ([address, tag]) => chain.getCode(address as Hex, blockNumberOf(tag)),
     eth_getStorageAt: ([address, slot, tag]) =>
       chain.getStorageAt(address as Hex, BigInt(slot as string), blockNumberOf(tag)),
@@ -111,7 +116,9 @@ export function createL1Provider(chain: L1Chain): L1Provider {
     },
     eth_getTransactionByHash: ([hash]) => {
       const found = chain.txObject(hash as Hex)
-      return found ? formatTx(chain, found.mined) : null
+      if (found) return formatTx(chain, found.mined)
+      const pending = chain.pendingTx(hash as Hex)
+      return pending ? formatPendingTx(pending) : null
     },
     eth_getTransactionReceipt: ([hash]) => {
       const mined = chain.minedTx(hash as Hex)
@@ -166,6 +173,7 @@ export function createL1Provider(chain: L1Chain): L1Provider {
         from: r.from as Hex,
         nonce: big(r.nonce),
         maxFeePerGas: big(r.maxFeePerGas),
+        maxPriorityFeePerGas: big(r.maxPriorityFeePerGas),
       })
     },
     eth_simulateV1: async ([payload, tag]) =>
@@ -187,8 +195,12 @@ export function createL1Provider(chain: L1Chain): L1Provider {
         await chain.mineEmpty()
       }
     },
-    anvil_getAutomine: () => true,
-    anvil_setAutomine: () => null,
+    anvil_getAutomine: () => chain.automine,
+    anvil_setAutomine: ([on]) => {
+      chain.automine = Boolean(on)
+      return null
+    },
+    anvil_dropTransaction: ([hash]) => chain.dropTransaction(hash as Hex),
     anvil_getIntervalMining: () => 0,
     anvil_setIntervalMining: () => null,
     anvil_setBlockTimestampInterval: ([seconds]) =>
@@ -211,6 +223,8 @@ export function createL1Provider(chain: L1Chain): L1Provider {
     ["anvil_impersonateAccount", "hardhat_impersonateAccount"],
     ["anvil_stopImpersonatingAccount", "hardhat_stopImpersonatingAccount"],
     ["anvil_mine", "hardhat_mine"],
+    ["anvil_setAutomine", "evm_setAutomine"],
+    ["anvil_dropTransaction", "hardhat_dropTransaction"],
   ])
     handlers[hardhat] = handlers[anvil]
 
@@ -398,6 +412,23 @@ function formatTx(chain: L1Chain, mined: MinedTx) {
     blockHash: bytesToHex(block.hash()),
     blockNumber: hex(mined.blockNumber),
     transactionIndex: hex(mined.index),
+  }
+}
+
+function formatPendingTx(tx: TypedTransaction) {
+  const json = tx.toJSON() as Record<string, unknown>
+  return {
+    ...json,
+    type: hex(tx.type),
+    hash: bytesToHex(tx.hash()),
+    from: tx.getSenderAddress().toString(),
+    to: tx.to ? tx.to.toString() : null,
+    gas: json.gasLimit,
+    input: json.data,
+    gasPrice: json.maxFeePerGas ?? json.gasPrice,
+    blockHash: null,
+    blockNumber: null,
+    transactionIndex: null,
   }
 }
 

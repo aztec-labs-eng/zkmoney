@@ -1,10 +1,10 @@
 // @vitest-environment node
 /**
- * The fake node the registration-payment suites run on, held to anvil: the same sends, mines,
- * drops and replacements answer the same reads on both.
+ * The fake node the registration-payment suites run on, held to the L1 sim with automine off, as
+ * anvil runs it: the same sends, mines, drops and replacements answer the same reads on both.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { startAnvil } from "@aztec-labs/ethereum/test"
+import { startL1Sim } from "@obsidion/l1-sim"
 import {
   createPublicClient,
   createTestClient,
@@ -42,11 +42,11 @@ interface Node {
 }
 
 let stop: () => Promise<void>
-let anvil: Node
+let l1: Node
 let fake: Node
 
 beforeAll(async () => {
-  const started = await startAnvil({ port: 0 })
+  const started = await startL1Sim({ hardfork: "osaka" })
   stop = started.stop
   const transport = http(started.rpcUrl)
   const chain = createPublicClient({ chain: foundry, transport, cacheTime: 0, pollingInterval: 50 })
@@ -68,7 +68,7 @@ beforeAll(async () => {
   await test.setAutomine(false)
   // Each send pays more than the last, so one at a pending nonce replaces it.
   let fee = 10n
-  anvil = {
+  l1 = {
     client: chain as unknown as TransferNodeClient,
     token,
     send: (s) =>
@@ -105,8 +105,8 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(() => stop?.())
 
-describe.each(["anvil", "the fake"] as const)("%s", (name) => {
-  const node = () => (name === "anvil" ? anvil : fake)
+describe.each(["the L1 sim", "the fake"] as const)("%s", (name) => {
+  const node = () => (name === "the L1 sim" ? l1 : fake)
   const count = () => node().client.getTransactionCount({ address: FROM, blockTag: "latest" })
 
   it("knows a sent transfer's sender and nonce, with no receipt and its nonce unpassed", async () => {

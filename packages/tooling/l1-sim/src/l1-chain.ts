@@ -167,8 +167,9 @@ export interface L1Snapshot {
 /**
  * An Ethereum chain in process: EthereumJS executes, a {@link JournalStore}
  * holds state as per-block diffs over a source, and every transaction is mined
- * into its own block as it arrives (anvil's automine, without a pool). What
- * an RPC node adds beyond that (a server, gas markets, a mempool) is left out;
+ * into its own block as it arrives (anvil's automine), or with automine off
+ * waits in a pool for the next mine, as anvil's does. What an RPC node adds
+ * beyond that (a server, gas markets) is left out;
  * {@link createL1Provider} puts an EIP-1193 `request` in front of it.
  */
 export class L1Chain {
@@ -182,8 +183,10 @@ export class L1Chain {
   private readonly txs = new Map<string, MinedTx>()
   private readonly txsByBlock: Hex[][] = []
   private readonly impersonated = new Set<string>()
-  /** Transactions waiting for their sender's earlier nonces, by sender and nonce (see submit). */
+  /** Transactions not yet mined, by sender and nonce: ahead of their sender's nonce, or sent with automine off. */
   private readonly waiting = new Map<Hex, Map<bigint, TypedTransaction>>()
+  /** Off, a transaction waits in the pool for the next mine (anvil's evm_setAutomine). */
+  automine = true
   /** See {@link L1ChainOptions.slotsInAnEpoch}. */
   slotsInAnEpoch = 32
   private readonly blockListeners = new Set<() => void>()
@@ -325,6 +328,30 @@ export class L1Chain {
     return { tx, mined }
   }
 
+  /** A transaction in the pool, not yet mined. */
+  pendingTx(hash: Hex): TypedTransaction | undefined {
+    const wanted = hash.toLowerCase()
+    for (const byNonce of this.waiting.values())
+      for (const tx of byNonce.values()) if (bytesToHex(tx.hash()) === wanted) return tx
+    return undefined
+  }
+
+  /** Removes a pooled transaction, as anvil_dropTransaction: its hash, or null when the pool does not hold it. */
+  dropTransaction(hash: Hex): Hex | null {
+    const tx = this.pendingTx(hash)
+    if (!tx) return null
+    this.waiting.get(tx.getSenderAddress().toString() as Hex)?.delete(tx.nonce)
+    return bytesToHex(tx.hash()) as Hex
+  }
+
+  /** The nonce after the sender's pooled transactions that follow on from its head nonce ('pending'). */
+  async pendingNonce(address: Hex): Promise<bigint> {
+    const waiting = this.waiting.get(address.toLowerCase() as Hex)
+    let nonce = await this.getNonce(address, this.store.head)
+    while (waiting?.has(nonce)) nonce++
+    return nonce
+  }
+
   /** A read view: the head plus pending writes (cheat codes) for the head, else sealed state at `block`. */
   view(block: number): JournalStateManager {
     return this.state.viewAt(block, block >= this.store.head)
@@ -405,9 +432,13 @@ export class L1Chain {
    */
   private async submit(tx: TypedTransaction, from: string): Promise<Hex> {
     const sender = from.toLowerCase() as Hex
-    if (tx.nonce > (await this.getNonce(sender, this.store.head))) {
+    const nonce = await this.getNonce(sender, this.store.head)
+    if (!this.automine && tx.nonce < nonce) throw rpcError(-32003, "nonce too low")
+    if (!this.automine || tx.nonce > nonce) {
       let waiting = this.waiting.get(sender)
       if (!waiting) this.waiting.set(sender, (waiting = new Map()))
+      const held = waiting.get(tx.nonce)
+      if (held && !outbids(tx, held)) throw rpcError(-32003, "replacement transaction underpriced")
       waiting.set(tx.nonce, tx)
       return bytesToHex(tx.hash()) as Hex
     }
@@ -427,7 +458,12 @@ export class L1Chain {
    * eth_sendTransaction for unlocked accounts.
    */
   async sendTransaction(
-    request: CallRequest & { from: Hex; nonce?: bigint; maxFeePerGas?: bigint },
+    request: CallRequest & {
+      from: Hex
+      nonce?: bigint
+      maxFeePerGas?: bigint
+      maxPriorityFeePerGas?: bigint
+    },
   ): Promise<Hex> {
     const from = request.from.toLowerCase() as Hex
     const nonce = request.nonce ?? (await this.getNonce(from, this.store.head))
@@ -443,7 +479,7 @@ export class L1Chain {
       data: request.data ?? request.input ?? "0x",
       gasLimit,
       maxFeePerGas: request.maxFeePerGas ?? baseFee * 2n + 1_000_000_000n,
-      maxPriorityFeePerGas: 1_000_000_000n,
+      maxPriorityFeePerGas: request.maxPriorityFeePerGas ?? 1_000_000_000n,
     }
     const keyIndex = this.devAddresses().findIndex((address) => address.toLowerCase() === from)
     if (keyIndex >= 0) {
@@ -478,9 +514,18 @@ export class L1Chain {
     else this.impersonated.delete(address.toLowerCase())
   }
 
-  /** Mines an empty block (sealing any pending cheat-code writes). */
+  /**
+   * Mines a block (sealing any pending cheat-code writes) of each sender's pooled transactions that follow on from
+   * its nonce; with automine on, the pool holds none that do, so the block is empty.
+   */
   async mineEmpty(): Promise<void> {
-    await this.mine([])
+    const ready: TypedTransaction[] = []
+    for (const [sender, waiting] of this.waiting)
+      for (let nonce = await this.getNonce(sender, this.store.head); waiting.has(nonce); nonce++) {
+        ready.push(waiting.get(nonce)!)
+        waiting.delete(nonce)
+      }
+    await this.mine(ready)
   }
 
   private nextTimestamp(): bigint {
@@ -889,4 +934,14 @@ function revertReason(data: Hex): string | undefined {
   const length = Number(BigInt(`0x${body.slice(64, 128)}`))
   const bytes = body.slice(128, 128 + length * 2)
   return Buffer.from(bytes, "hex").toString("utf8")
+}
+
+/** As geth's pool: a resend at a pooled nonce replaces it only when it raises both fees by at least 10%. */
+function outbids(next: TypedTransaction, held: TypedTransaction): boolean {
+  const fees = (tx: TypedTransaction): [bigint, bigint] =>
+    "maxFeePerGas" in tx
+      ? [tx.maxFeePerGas, (tx as { maxPriorityFeePerGas: bigint }).maxPriorityFeePerGas]
+      : [(tx as { gasPrice: bigint }).gasPrice, (tx as { gasPrice: bigint }).gasPrice]
+  const [[fee, tip], [heldFee, heldTip]] = [fees(next), fees(held)]
+  return fee * 10n >= heldFee * 11n && tip * 10n >= heldTip * 11n
 }
