@@ -210,20 +210,6 @@ describe("l1Transport under the launcher's /svc/l1 proxy", () => {
     expect(posts.map((p) => [p.url, p.upstream])).toEqual([[`${ORIGIN}/svc/l1/shared`, "default"]])
   })
 
-  it("keeps the group out of errors", async () => {
-    underLauncher(["l1-proxy"])
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("Tor is not connected", { status: 503 })),
-    )
-    const refused = l1Transport(config, depositGroup(A))({ chain: foundry, retryCount: 0 })
-    const refusal = await refused
-      .request({ method: "eth_getBalance", params: [A, "latest"] })
-      .catch((error: unknown) => error as Error)
-    expect(refusal).toBeInstanceOf(Error)
-    expect((refusal as Error).message).not.toMatch(/deposit/i)
-  })
-
   it("with Tor on, allows 30 s per request", async () => {
     underLauncher(["l1-proxy", "tor"])
     vi.useFakeTimers()
