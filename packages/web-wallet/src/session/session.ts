@@ -255,6 +255,11 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   })
   const nameClaims = createNameClaims({ db })
   const transfers = createTransfers({ db })
+  const operations = createOperations({
+    db,
+    legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+    transfers,
+  })
   const zkJwtProofs = createZkJwtProofs({ db })
   /** The account's address as this browser's passkey map records it, at the session's open. */
   const opened = () => {
@@ -308,11 +313,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     wallet,
     contractService,
     transfers,
-    operations: createOperations({
-      db,
-      legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
-      transfers,
-    }),
+    operations,
     paylinks: createPaylinks({ db, transfers }),
     withdrawals,
     sipaDeposits,
@@ -345,6 +346,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     withdrawalTracker: withdrawalTracker({
       wallet,
       store: withdrawals,
+      operations,
       rails: deps.withdrawalRails,
     }),
     wake,

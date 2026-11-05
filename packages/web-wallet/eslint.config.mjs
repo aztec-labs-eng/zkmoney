@@ -55,6 +55,7 @@ export default migrated({
     "src/features/paylink/paylinkTasks.ts",
     "src/features/paylink/ticketClaim.ts",
     "src/features/paylink/ticketSpent.ts",
+    "src/features/paylink/linkBurn.ts",
     "src/features/requests/unresolvedPayment.ts",
     "src/features/requests/useNonContactRequests.ts",
     "src/features/savings/savingsTasks.ts",
