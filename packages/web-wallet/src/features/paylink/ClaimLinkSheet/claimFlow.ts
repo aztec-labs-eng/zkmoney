@@ -30,6 +30,7 @@ import {
   claimLinkToL1,
   claimSponsoredLink,
   emitLinkOpened,
+  readyPaylinkDeps,
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "../sponsoredPaylink"
@@ -164,7 +165,7 @@ async function runClaim(
       link.flavor === "email"
         ? await obtainEmailClaimProof(
             own,
-            deps.account.getAddress(),
+            (await readyPaylinkDeps(deps)).account.getAddress(),
             {
               paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
               email: link.email,
@@ -295,9 +296,9 @@ export function openClaimFlow(
     const burns = session.withdrawals.list.get()
     const address = account()?.getAddress().toString()
     if (!shown || !burns.hydrated || address === undefined) return
-    const continuation = ticketSignupContinuation(fragment, address, burns.records)
+    const continuation = ticketSignupContinuation(session, fragment, address, burns.records)
     if (continuation === null) {
-      if (!ticketSignupSpent(fragment, burns.records)) return
+      if (!ticketSignupSpent(session, fragment, burns.records)) return
       clearClaimStash(tabStash, fragment)
       return live().onDone()
     }
@@ -307,7 +308,7 @@ export function openClaimFlow(
     const { activation, record } = continuation
     if (closed && activation.state !== "submitted" && !released.has(record.sipaAddress)) {
       released.add(record.sipaAddress)
-      io.release(record)
+      io.release(session, record)
     }
   }
 
@@ -402,7 +403,8 @@ export function openClaimFlow(
       // Read again at the tap: the terms can lapse, and the burn go out elsewhere, after the render.
       if (
         ticket &&
-        ticketSignupContinuation(fragment, address, burns.records)?.activation.state !== "ready"
+        ticketSignupContinuation(session, fragment, address, burns.records)?.activation.state !==
+          "ready"
       )
         return false
       const deps = live().claimDeps

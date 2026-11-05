@@ -227,6 +227,15 @@ export function sessionTasks(
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake, contacts, balanceStore } = session
   const stops: Array<() => void> = []
+  const registrationPayloads: RegistrationPayloads = new Map()
+  /** This page sends the address's broadcast itself: the task leaves it until released. */
+  const holdBroadcast = (address: string): (() => void) => {
+    const release = broadcasts.hold(address)
+    return () => {
+      release()
+      void wake(broadcasts.task)
+    }
+  }
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
@@ -343,15 +352,15 @@ export function sessionTasks(
       ticketClaim(
         { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
         {
+          ...session,
           auth: deps.auth,
-          zkJwtProofs: session.zkJwtProofs,
+          database: deps.database,
+          device: deps.device,
+          namespace,
           claims: page.claims,
-          withdrawals,
-          registrations: session.registrations,
-          operations: session.operations,
-          backupRotations: session.backupRotations,
-          owedClaims: session.owedClaims,
-          burnDurations: session.burnDurations,
+          signup: page.signup,
+          registrationPayloads,
+          holdBroadcast,
         },
       ),
     ]
@@ -471,7 +480,6 @@ export function sessionTasks(
       wake,
     })
   const { onIdle, ...broadcasting } = deps.broadcasts
-  const registrationPayloads: RegistrationPayloads = new Map()
   const registrationBroadcasts = {
     registrationPayloads,
     sipaDeposits,
@@ -603,14 +611,7 @@ export function sessionTasks(
       claims: page.claims,
       onboardingMock: page.onboardingMock,
       demoDepositAddress: page.demoDepositAddress,
-      /** This page sends the address's broadcast itself: the task leaves it until released. */
-      holdBroadcast(address: string) {
-        const release = broadcasts.hold(address)
-        return () => {
-          release()
-          void wake(broadcasts.task)
-        }
-      },
+      holdBroadcast,
       /**
        * Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on
        * this tab publishes the address itself, so it only keeps the fresh payload for that claim.

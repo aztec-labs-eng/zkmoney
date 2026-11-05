@@ -6,7 +6,7 @@ import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { PaymentLink } from "./types"
 import { useSession } from "../../session/session"
 
-/** PXE + contracts + enclave, before an account exists to sign with. */
+/** The paylink deps once the PXE, contracts and enclave are up, before an account signs. */
 export type PaylinkKit = Omit<SponsoredPaylinkDeps, "account">
 
 /**
@@ -19,35 +19,12 @@ export function usePaylinkKit(): PaylinkKit | undefined {
   const rollupAddress = obsidionWallet?.networkId
   const tokenService = useResource(session.token)
   const teeSigner = useResource(session.teeSigner)
-  const { owedClaims, burnDurations } = session
-  const contacts = session.contacts ?? undefined
   const { contractService } = useContractServiceContext()
+  const ready = !!(obsidionWallet && tokenService && teeSigner && contractService && rollupAddress)
+  // A rebuilt resource gives new deps, so whatever read them reads again.
   return useMemo(
-    () =>
-      obsidionWallet && tokenService && teeSigner && contractService && rollupAddress
-        ? {
-            wallet: obsidionWallet,
-            tokenService,
-            contractService,
-            teeSigner,
-            rollupAddress,
-            contacts,
-            owedClaims,
-            burnDurations,
-            session,
-          }
-        : undefined,
-    [
-      obsidionWallet,
-      tokenService,
-      teeSigner,
-      contractService,
-      rollupAddress,
-      contacts,
-      owedClaims,
-      burnDurations,
-      session,
-    ],
+    () => (ready ? { rollupAddress, session } : undefined),
+    [ready, rollupAddress, session, obsidionWallet, tokenService, teeSigner, contractService],
   )
 }
 
@@ -58,10 +35,7 @@ export function usePaylinkKit(): PaylinkKit | undefined {
 export function usePaylinkDeps(): SponsoredPaylinkDeps | undefined {
   const kit = usePaylinkKit()
   const obsidionAccount = useResource(useSession().account)
-  return useMemo(
-    () => (kit && obsidionAccount ? { ...kit, account: obsidionAccount } : undefined),
-    [kit, obsidionAccount],
-  )
+  return useMemo(() => (kit && obsidionAccount ? { ...kit } : undefined), [kit, obsidionAccount])
 }
 
 /**
@@ -73,14 +47,11 @@ export function useLinkExitDeps(): PaylinkExitDeps | undefined {
   const obsidionWallet = useResource(session.wallet)
   const rollupAddress = obsidionWallet?.networkId
   const teeSigner = useResource(session.teeSigner)
-  const { owedClaims } = session
   const { contractService } = useContractServiceContext()
+  const ready = !!(obsidionWallet && teeSigner && contractService)
   return useMemo(
-    () =>
-      obsidionWallet && teeSigner && contractService
-        ? { wallet: obsidionWallet, contractService, teeSigner, rollupAddress, owedClaims, session }
-        : undefined,
-    [obsidionWallet, teeSigner, contractService, rollupAddress, owedClaims, session],
+    () => (ready ? { rollupAddress, session } : undefined),
+    [ready, rollupAddress, session],
   )
 }
 
@@ -106,14 +77,10 @@ export function useLinkVoucher(
   retry: () => void
 } {
   const deps = useLinkExitDeps()
-  const obsidionWallet = useResource(useSession().wallet)
-  const { contractService } = useContractServiceContext()
+  const session = useSession()
   // Checking funding requires neither an account nor the signer used for the eventual burn.
-  const readDeps = useMemo(
-    () =>
-      obsidionWallet && contractService ? { wallet: obsidionWallet, contractService } : undefined,
-    [obsidionWallet, contractService],
-  )
+  const wallet = useResource(session.wallet)
+  const { contractService } = useContractServiceContext()
   const [uses, setUses] = useState<number>()
   const [error, setError] = useState<string>()
   const [attempt, setAttempt] = useState(0)
@@ -134,9 +101,9 @@ export function useLinkVoucher(
       setError("We couldn't check Ethereum withdrawal availability. Please try again.")
     }
     // The deadline bounds the chain read, not the wallet boot that precedes it.
-    if (!readDeps) return
+    if (!wallet || !contractService) return
     const timer = setTimeout(fail, VOUCHER_ANSWER_MS)
-    void linkVoucherUses(readDeps, fragment, token.current).then(
+    void linkVoucherUses(session, fragment, token.current).then(
       (n) => {
         if (stale) return
         clearTimeout(timer)
@@ -151,7 +118,7 @@ export function useLinkVoucher(
       stale = true
       clearTimeout(timer)
     }
-  }, [eligible, enabled, readDeps, fragment, attempt])
+  }, [eligible, enabled, wallet, contractService, session, fragment, attempt])
   return { uses: eligible ? uses : 0, deps, error: eligible ? error : undefined, retry }
 }
 

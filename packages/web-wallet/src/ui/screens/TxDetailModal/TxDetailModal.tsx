@@ -98,7 +98,9 @@ export function TxDetailModal({
   const pathname = useLocation().pathname
   const deps = usePaylinkDeps()
   const session = useSession()
-  const networkId = useResource(session.wallet)?.networkId
+  const wallet = useResource(session.wallet)
+  const account = useResource(session.account)
+  const networkId = wallet?.networkId
   const checking = useStore(session.paylinkSweep.checking)
   const linkTabLine = useTabLine(row.paylinkRow?.operationId)
   const pauseForMove = useBalanceMovingPause()
@@ -107,7 +109,7 @@ export function TxDetailModal({
   const linkStatus = row.paylinkStatus
   // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
   // them while the sheet is open, and stays withheld until the tip has been read.
-  const chainNow = usePolledChainSeconds(deps?.wallet.node)
+  const chainNow = usePolledChainSeconds(deps && wallet?.node)
   const ops = useStore(session.operations.view).records
   // Captured at the tap: the sheet follows its row, and a refund scrubs that row's link as it
   // lands, so the recovery modal must not depend on what the row carries afterwards.
@@ -135,7 +137,7 @@ export function TxDetailModal({
             ? creatorLinkAction(row.paylinkRow, row.status, {
                 nowSec: chainNow,
                 liveStatus: linkStatus,
-                account: deps?.account.getAddress().toString(),
+                account: deps && account?.getAddress().toString(),
               })
             : null,
         refundStatus: row.refundStatus,

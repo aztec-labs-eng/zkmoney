@@ -24,7 +24,7 @@ const record = pendingRecord()
 const activation = (
   terms: RegistrationTerms | null,
   burns: { recipient: string; phase: string }[] = [],
-) => ticketActivation(record, terms, burns, NOW)
+) => ticketActivation(openTestSession(), record, terms, burns, NOW)
 
 const tab = new Map<string, string>()
 vi.stubGlobal("sessionStorage", {
