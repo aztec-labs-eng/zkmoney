@@ -376,10 +376,10 @@ export function sessionTasks(session: Core) {
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
-      savingsLookup({ wallet, account, scan, lookup: savingsRescanToken }),
+      savingsLookup({ wallet, account, scan, lookup: savingsRescanToken(session.page.config) }),
       savingsMovesReplay({ wallet, account, token, savings }, milestones, {
         rescan,
-        savingsToken: savingsRescanToken,
+        savingsToken: savingsRescanToken(session.page.config),
       }),
       oldVersionWithdrawalTask({
         wallet,

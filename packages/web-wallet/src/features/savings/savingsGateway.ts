@@ -48,7 +48,7 @@ import {
 import { useSyncExternalStore } from "react"
 import { formatUnits, type Address, type Hex } from "viem"
 import { usdAtomicFloor } from "../../ui/format"
-import { getConfig, type WebWalletConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   getManifestDeployments,
@@ -173,26 +173,26 @@ export const liveSavingsApy = (config: WebWalletConfig): Resource<LiveApy> =>
  * A burn through a Sky executor the manifest knows is a move out; any other is a plain withdrawal.
  * Undefined where the pinned deployment has no Savings.
  */
-export async function savingsRescanToken(
-  wallet: ObsidionWallet,
-  account: ObsidionAccount,
-): Promise<(RescanToken & { tokenService: TokenService }) | undefined> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const tuple = await getSavingsTuple(config)
-  if (!tuple) return undefined
-  const [tokenService, skyExecutors] = await Promise.all([
-    l2TokenService(wallet, account, tuple.l2Token),
-    knownSkyExecutors(config),
-  ])
-  return {
-    tokenService,
-    tuple,
-    executorKind: (executor) =>
-      skyExecutors.executors.has(executor.toLowerCase()) ? "sky" : "plain",
-    ...(skyExecutors.complete ? {} : { partial: true }),
+export const savingsRescanToken =
+  (config: WebWalletConfig) =>
+  async (
+    wallet: ObsidionWallet,
+    account: ObsidionAccount,
+  ): Promise<(RescanToken & { tokenService: TokenService }) | undefined> => {
+    const tuple = await getSavingsTuple(config)
+    if (!tuple) return undefined
+    const [tokenService, skyExecutors] = await Promise.all([
+      l2TokenService(wallet, account, tuple.l2Token),
+      knownSkyExecutors(config),
+    ])
+    return {
+      tokenService,
+      tuple,
+      executorKind: (executor) =>
+        skyExecutors.executors.has(executor.toLowerCase()) ? "sky" : "plain",
+      ...(skyExecutors.complete ? {} : { partial: true }),
+    }
   }
-}
 
 /**
  * The Sky executors a Savings burn may name: today's, and each one a Sky feature of the manifest lists. A failed read of
