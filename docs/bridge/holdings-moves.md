@@ -15,7 +15,7 @@ Oxide lists each holding as a feature of the deployment with project `position`,
 ## Stores
 
 - **`holdings`** (`createHoldings`): the session's holdings, one store per kind, each derived from the catalog and the balances. A holding holds a balance when the account's L2 token for it is above zero.
-- **`moves`** (`createMoveStore`): one persistent record per move under `acct/moves`, indexed by holding and by open or settled. Every change goes through `moveTransition`.
+- **`moves`** (`createMoveStore`): one persistent record per move under `acct/moves`, indexed by holding and by open or settled. Every change goes through `moveTransition`. The record's shape is the engine's, not the sdk's: of a quote it keeps what the route kept, the relayer tip, and each step's expected output and floor, and of a terms read the two limits. Version 2 of the store keeps exactly these fields of each version-1 record, which held the sdk's quote and limits whole; moves carry over rather than empty, because the chain gives no quote back and the replay rebuilds only open moves.
 
 `selectMoveState` (`engine/moveState.ts`) derives what a move shows from its record and its burn's withdrawal record: proving, submitting, pending, delayed (the vault is illiquid or full, or the relayer dropped the release), done or failed. A delayed move is never failed.
 
