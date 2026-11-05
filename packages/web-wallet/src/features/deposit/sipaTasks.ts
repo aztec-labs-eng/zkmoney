@@ -55,7 +55,6 @@ import type { PageFacts } from "../../session/pageChain"
 import { fireEvent } from "../../lib/analytics"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
-import { txAmountCap } from "../token/oxideToken"
 import {
   pinnedToken,
   railRows,
@@ -215,7 +214,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
         (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
-      txAmountCap: (row: SipaRow) => txAmountCap(publicClient, row.portal),
+      txAmountCap: (row: SipaRow) => deps.page.chain.txAmountCap(row.portal, publicClient),
     }
   }
 

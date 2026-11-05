@@ -416,7 +416,7 @@ function AccountlessRequest({
           const page = { config, chain }
           const payee = standing ? resolveTagForCommit(page, packet.requesterTag) : undefined
           const resolve = () =>
-            Promise.all([tupleRead, loadDepositTokens(config)]).then(([tuple, accepted]) =>
+            Promise.all([tupleRead, loadDepositTokens(page)]).then(([tuple, accepted]) =>
               resolveAccountlessRequest(packet, {
                 tuple,
                 publicClient,

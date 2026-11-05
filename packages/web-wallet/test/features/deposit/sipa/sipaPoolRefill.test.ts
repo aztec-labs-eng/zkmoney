@@ -12,7 +12,6 @@ import {
   startRuntime,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { primeOxideTuple } from "../../../../src/config/oxideTuple"
 import {
   createSipaAddresses,
   sipaPoolDeployment,
@@ -32,7 +31,6 @@ afterEach(() => stop?.())
 
 describe("sipaPool", () => {
   it("refills as soon as a hand-out takes the pooled address, not on its next tick", async () => {
-    primeOxideTuple(defaultConfig, TUPLE)
     const pooled: SipaDeposit = {
       sipaAddress: POOLED,
       recipientL2Address: ACCOUNT,

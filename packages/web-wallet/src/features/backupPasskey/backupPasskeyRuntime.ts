@@ -55,7 +55,7 @@ import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import type { WebWalletConfig } from "../../config/env"
+import type { PageChain } from "../../session/pageChain"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
@@ -78,7 +78,6 @@ import {
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
 import { l2TokenService } from "../token/l2TokenService"
-import { teeSignerOfToken } from "../token/oxideToken"
 import {
   currentDeployment,
   noteSponsoredMine,
@@ -128,14 +127,14 @@ export function sweepFunding(live: FundingAmount, saved: string | undefined): bi
 
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
 export async function sponsoredTokenService(
-  config: WebWalletConfig,
+  chain: PageChain,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   token: string,
 ) {
   const [service, signer] = await Promise.all([
     l2TokenService(wallet, account, token),
-    teeSignerOfToken(config, token),
+    chain.teeSignerOfToken(token),
   ])
   service.setTeeSigner(signer)
   return service
@@ -349,7 +348,7 @@ export async function buildBackupFlowDeps(input: {
     const predicts = (factory: Address) =>
       sameHex(predictAccountAddressLocally(factory, bootstrap), owner)
     if (predicts(env.env.factory)) return env.env.factory
-    const generations = await loadOxideGenerations(wallet, contractService, config)
+    const generations = await loadOxideGenerations(wallet, contractService, session.page)
     const found = generationFactories(generations).find(predicts)
     if (!found) throw new Error("no account factory predicts the account from this wallet's keys")
     return found
@@ -390,7 +389,7 @@ export async function buildBackupFlowDeps(input: {
     const account = await oneKeyAccount((await signedChange()).source)
     const [tokenService, teeSigner] = await Promise.all([
       l2TokenService(wallet, account, l2Token),
-      teeSignerOfToken(config, l2Token),
+      chain.teeSignerOfToken(l2Token),
     ])
     tokenService.setTeeSigner(teeSigner)
     return {
@@ -621,7 +620,7 @@ export async function buildBackupFlowDeps(input: {
       const sipa = record.rotation?.sipa
       if (!plan || !sipa) throw new Error("nothing signed to fund")
       const amount = BigInt(plan.fundingAmount)
-      const tokenService = await sponsoredTokenService(config, wallet, keys.account, l2Token)
+      const tokenService = await sponsoredTokenService(chain, wallet, keys.account, l2Token)
       const [token, sponsor, deployment, withdrawalFee] = await Promise.all([
         tokenService.fetchTokenInformation(),
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
@@ -735,7 +734,7 @@ export async function buildBackupFlowDeps(input: {
           const { source, destination } = await signedChange()
           const acting = await oneKeyAccount(source)
           const [tokenService, sponsor] = await Promise.all([
-            sponsoredTokenService(config, wallet, acting, token),
+            sponsoredTokenService(chain, wallet, acting, token),
             claimSponsorContext({ ...sponsorDeps, account: acting }, RAIL_REGISTERED),
           ])
           await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {

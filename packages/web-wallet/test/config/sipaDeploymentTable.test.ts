@@ -10,7 +10,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readDeploymentTable: h.readDeploymentTable,
 }))
 
-const { getSipaDeploymentTable } = await import("../../src/config/oxideTuple")
+const { createPageChain } = await import("../../src/app/pageChain")
 
 const MANIFEST_URL = "https://oxide.example/sipa-table.json"
 const address = (byte: string) => `0x${byte.repeat(20)}`
@@ -55,9 +55,9 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-describe("getSipaDeploymentTable", () => {
+describe("sipaDeploymentTable", () => {
   it("reads an earlier table over the pinned bridges, then every other bridge the manifest lists", async () => {
-    await getSipaDeploymentTable(config, EARLIER_TABLE)
+    await createPageChain(config).sipaDeploymentTable(EARLIER_TABLE)
 
     const [, read] = h.readDeploymentTable.mock.calls[0] as [unknown, OxideDeployment]
     expect(read.forwardingTable).toBe(EARLIER_TABLE)

@@ -9,46 +9,32 @@ const SAVINGS = { portal: `0x${"bb".repeat(20)}`, l2Token: `0x${"2b".repeat(32)}
 const MAIN = { portal: `0x${"aa".repeat(20)}` }
 const SKY_EXECUTOR = `0x${"5e".repeat(20)}`
 const OLDER_SKY_EXECUTOR = `0x${"0e".repeat(20)}`
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  resolveSkySavings: async () => ({
-    deployments: { main: MAIN, savings: SAVINGS, skyExecutor: SKY_EXECUTOR },
-    factory: {},
-  }),
-}))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideDeployment: async () => ({ deployment: {} }),
-  getOxideTuple: async () => MAIN,
-  getManifestDeployments: async () =>
-    h.manifestDown
-      ? Promise.reject(new Error("manifest down"))
-      : [
-          {
-            features: [
-              {
-                project: "sky",
-                bridges: {},
-                contracts: { skyWithdrawalExecutor: OLDER_SKY_EXECUTOR },
-              },
-              {
-                project: "swap",
-                bridges: {},
-                contracts: { skyWithdrawalExecutor: `0x${"77".repeat(20)}` },
-              },
-            ],
-          },
-        ],
-  l1PublicClient: () => ({}),
-  oxideProfileKey: () => "profile",
-  ASSET_TUPLE_TIMEOUT_MS: 20_000,
-}))
+const DEPLOYMENTS = [
+  {
+    features: [
+      { project: "sky", bridges: {}, contracts: { skyWithdrawalExecutor: OLDER_SKY_EXECUTOR } },
+      {
+        project: "swap",
+        bridges: {},
+        contracts: { skyWithdrawalExecutor: `0x${"77".repeat(20)}` },
+      },
+    ],
+  },
+]
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { savingsRescanToken } from "../../../src/features/savings/savingsGateway"
-import type { WebWalletConfig } from "../../../src/config/env"
+import type { PageFacts } from "../../../src/session/pageChain"
 
 const rescanToken = savingsRescanToken({
-  oxideProfile: { manifestUrl: "http://manifest.test", portal: MAIN.portal },
-} as WebWalletConfig)
+  chain: {
+    savingsTuple: async () => SAVINGS,
+    skySavings: async () => ({
+      deployments: { main: MAIN, savings: SAVINGS, skyExecutor: SKY_EXECUTOR },
+    }),
+    manifestDeployments: async () =>
+      h.manifestDown ? Promise.reject(new Error("manifest down")) : DEPLOYMENTS,
+  },
+} as unknown as PageFacts)
 
 const account = (address: string) =>
   ({ getAddress: () => ({ toString: () => address }) } as unknown as ObsidionAccount)

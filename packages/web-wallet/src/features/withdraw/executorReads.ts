@@ -6,21 +6,7 @@ import {
 } from "@obsidion/sdk"
 import { readSkyFactoryPortals, type SkyFactoryPortals } from "@obsidion/front-core"
 import { getAddress, type Address, type PublicClient } from "viem"
-
-/** One read per key for the page; a failed read is dropped. */
-function readOnce<T>(
-  cache: Map<string, Promise<T>>,
-  key: string,
-  read: () => Promise<T>,
-): Promise<T> {
-  let value = cache.get(key)
-  if (!value) {
-    value = read()
-    value.catch(() => cache.delete(key))
-    cache.set(key, value)
-  }
-  return value
-}
+import { readOnce } from "../../lib/once"
 
 /** The page's reads of executor and escrow-factory immutables, each read once. */
 export function withdrawalReads(client: () => PublicClient) {

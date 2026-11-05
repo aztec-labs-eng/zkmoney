@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
 
 const DAI = "0x00000000000000000000000000000000000000d1"
@@ -43,67 +43,60 @@ const sky = (roles: Record<string, string>) => ({
   },
 })
 
-const state = vi.hoisted(() => ({ manifest: undefined as unknown, url: 0, hang: false }))
+const state = vi.hoisted(() => ({ manifest: undefined as unknown, hang: false }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   ASSET_TUPLE_TIMEOUT_MS: 20_000,
-  oxideProfileKey: (config: { oxideProfile: { manifestUrl: string; portal: string } }) =>
-    `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`,
-  getOxideDeployment: async () =>
-    state.hang
-      ? new Promise(() => {})
-      : pinnedOxideDeployment(state.manifest, { portal: MAIN_PORTAL }),
-  getOxideTuple: async () =>
-    pinnedOxideDeployment(state.manifest, { portal: MAIN_PORTAL }).pinned.tuple,
   l1PublicClient: () => ({
     readContract: async () => {
       throw new Error("no L1 read expected")
     },
   }),
 }))
-import { getSavingsTuple, moveSummary } from "../../../src/features/savings/savingsGateway"
-import type { WebWalletConfig } from "../../../src/config/env"
+import {
+  moveSummary,
+  readSkySavings,
+  savingsTuple,
+} from "../../../src/features/savings/savingsGateway"
+import type { PageFacts } from "../../../src/session/pageChain"
 
-// A fresh manifest URL per test, so each reads its own manifest.
-const config = () =>
-  ({
-    oxideProfile: { manifestUrl: `http://manifest.test/${state.url}.json`, portal: MAIN_PORTAL },
-  } as WebWalletConfig)
+const pinned = () => pinnedOxideDeployment(state.manifest, { portal: MAIN_PORTAL })
+const page = {
+  chain: {
+    oxideDeployment: async () => (state.hang ? new Promise(() => {}) : pinned()),
+    oxideTuple: async () => pinned().pinned.tuple,
+  },
+} as unknown as PageFacts
+const savingsTupleRead = () => savingsTuple({ skySavings: () => readSkySavings(page) })
 
-beforeEach(() => {
-  state.url += 1
-})
-
-describe("getSavingsTuple", () => {
+describe("savingsTuple", () => {
   it("is the sUSDS bridge the pinned deployment's Sky feature binds", async () => {
     state.manifest = manifest(sky({ sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" }))
-    await expect(getSavingsTuple(config())).resolves.toMatchObject({ portal: SKY_PORTAL })
+    await expect(savingsTupleRead()).resolves.toMatchObject({ portal: SKY_PORTAL })
   })
 
   it("is nothing where the deployment names no Sky savings", async () => {
     state.manifest = manifest()
-    await expect(getSavingsTuple(config())).resolves.toBeUndefined()
+    await expect(savingsTupleRead()).resolves.toBeUndefined()
   })
 
   it("is nothing where the feature pairs Savings with another bridge than Main", async () => {
     state.manifest = manifest(sky({ sUsds: "brg-susds-sandbox", dai: "brg-susds-sandbox" }))
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    await expect(getSavingsTuple(config())).resolves.toBeUndefined()
+    await expect(savingsTupleRead()).resolves.toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("not the pinned portal"))
     warn.mockRestore()
   })
 })
 
-describe("getSkySavings", () => {
-  it("gives up on a stalled read, and reads again on the next call", async () => {
+describe("readSkySavings", () => {
+  it("gives up on a stalled read", async () => {
     vi.useFakeTimers()
     try {
       state.manifest = manifest(sky({ sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" }))
       state.hang = true
-      const stalled = expect(getSavingsTuple(config())).rejects.toMatchObject({ code: "timeout" })
+      const stalled = expect(readSkySavings(page)).rejects.toMatchObject({ code: "timeout" })
       await vi.advanceTimersByTimeAsync(20_000)
       await stalled
-      state.hang = false
-      await expect(getSavingsTuple(config())).resolves.toMatchObject({ portal: SKY_PORTAL })
     } finally {
       state.hang = false
       vi.useRealTimers()

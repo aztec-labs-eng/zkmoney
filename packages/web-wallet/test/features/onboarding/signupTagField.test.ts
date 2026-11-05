@@ -1,9 +1,8 @@
 // @vitest-environment node
 /** The signup's tag field: what is typed, and the probe its step runs, over a real session. */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { composeWireNameHash } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import {
   openSignupFlow,
   type SignupInputs,
@@ -12,7 +11,6 @@ import { stashTicketSignup } from "../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { defaultConfig } from "../../support/page"
 
 const ENS = "obsidion.eth"
 const DEBOUNCE = 350
@@ -21,9 +19,7 @@ const DEBOUNCE = 350
 let answers: Record<string, string>
 let probes: { tag: string; grantToken?: string }[]
 
-beforeAll(async () => {
-  primeOxideTuple(defaultConfig, { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple)
-})
+const primed = { tuple: { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple }
 beforeEach(() => {
   vi.useFakeTimers()
   const tab = new Map<string, string>()
@@ -65,7 +61,7 @@ let ended: AbortController | undefined
 
 /** A flow over the test session; the screen's inputs patched by `over`. */
 async function open(over: Partial<SignupInputs> = {}, grant?: { handle: string; token: string }) {
-  const session = openTestSession({ wallet: { networkId: "0xnet" }, contractService: {} })
+  const session = openTestSession({ wallet: { networkId: "0xnet" }, contractService: {}, primed })
   await session.registrations.ready
   if (grant) session.signup.stashDrawnGrant(grant.handle, grant.token)
   const inputs: SignupInputs = {

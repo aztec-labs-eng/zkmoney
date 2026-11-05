@@ -26,7 +26,7 @@ const liveDeps = {
   contractService: {},
   teeSigner: { live: true },
   rollupAddress: "0xrollup",
-  session: { page: { config: {} } },
+  session: { page: { config: {}, chain: { reads: true } } },
 } as unknown as SponsoredPaylinkDeps
 const row = (tokenAddress?: string) => ({ tokenAddress } as never)
 
@@ -39,7 +39,7 @@ describe("refundDepsForRow", () => {
     const out = await refundDepsForRow(liveDeps, row(HISTORIC))
     expect(h.findHistoricTuple).toHaveBeenCalledWith({}, HISTORIC)
     expect(h.historicTokenContext).toHaveBeenCalledWith(
-      {},
+      liveDeps.session.page.chain,
       liveDeps.wallet,
       liveDeps.account,
       tuple,

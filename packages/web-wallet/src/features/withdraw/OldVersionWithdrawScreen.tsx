@@ -11,7 +11,8 @@ import { WALLET_TOKEN_SYMBOL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/consta
 import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { tokenAtomicFloor, usdAtomicFloor } from "../../ui/format"
@@ -89,9 +90,8 @@ async function scanSources(config: WebWalletConfig, sources: readonly Withdrawab
 }
 
 /** The own-wallet route's gas, in USD: every refund it sends, at the withdrawal subsidy's model. */
-async function refundGasUsd(config: WebWalletConfig, reads: readonly SourceRead[]) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const subsidy = (await getOxideTuple(config)).withdrawalSubsidy
+async function refundGasUsd({ config, chain }: PageFacts, reads: readonly SourceRead[]) {
+  const subsidy = (await chain.oxideTuple()).withdrawalSubsidy
   if (!subsidy) return undefined
   const kinds = reads.flatMap(({ read }) => planFrozenSelfRefunds(read).map((batch) => batch.kind))
   if (!kinds.length) return undefined
@@ -163,7 +163,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
             showReportableError(e, "withdraw:zk-money-fee")
           })
         // The estimate is optional: without it the screens name the gas without a figure.
-        refundGasUsd(config, reads)
+        refundGasUsd(session.page, reads)
           .then((usd) => live && setGasUsd(usd))
           .catch((e) => console.warn("withdraw: gas estimate failed", e))
       })

@@ -614,7 +614,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
           : { strictTag: strict, chooser: chooseAll || route().chooser, restoreCache: false }
         result = await begun.run(
           (scope) =>
-            io.enterWithPasskey(wallet, config, tag || undefined, {
+            io.enterWithPasskey(wallet, session.page, tag || undefined, {
               signIn: { session, accounts: () => signedInAccount(session) },
               contractService,
               ...(grantToken ? { grantToken } : {}),

@@ -9,8 +9,8 @@ import {
   useStore,
   type Resource,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 import { readRegistrationSchedule } from "./registrationTerms"
 import { reportShortAsk } from "./registrationAsk"
@@ -23,14 +23,13 @@ export interface PricingReads {
   schedule(): Promise<RegistrationSchedule>
 }
 
-export const chainPricing = (config: () => WebWalletConfig): PricingReads => ({
+export const chainPricing = (page: () => PageFacts): PricingReads => ({
   sweepFee: async () =>
     readDepositFee(
-      l1PublicClient(config()),
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      deploymentSipaRoute(await getOxideTuple(config()), OxideSipaIntent.Registration),
+      l1PublicClient(page().config),
+      deploymentSipaRoute(await page().chain.oxideTuple(), OxideSipaIntent.Registration),
     ),
-  schedule: () => readRegistrationSchedule(config()),
+  schedule: () => readRegistrationSchedule(page()),
 })
 
 export interface RegistrationPricing {

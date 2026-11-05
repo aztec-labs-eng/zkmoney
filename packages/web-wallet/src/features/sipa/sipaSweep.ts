@@ -421,7 +421,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
     ? await recordedSweepRow(config.l1ChainId, token, (t) =>
         tokenMetadata(config, t).then((m) => m.decimals),
       )
-    : sweepRowOf(await loadDepositTokens(config, sipaIntentName(route.intent)), token)
+    : sweepRowOf(await loadDepositTokens(opts.session.page, sipaIntentName(route.intent)), token)
   if (!row) {
     throw record.tokenSymbol
       ? new SweepRefusedError("sweep.noRoute", { symbol: record.tokenSymbol })

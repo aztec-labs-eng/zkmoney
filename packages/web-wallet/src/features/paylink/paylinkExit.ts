@@ -185,7 +185,7 @@ async function cashOutLinkFlow(
   }
   const tokenAddress = note.tokenAddress
   const [signer, token] = await Promise.all([
-    historicTeeSigner(deps.session.page.config, tuple),
+    historicTeeSigner(deps.session.page.chain, tuple),
     deps.session.page.chain.tokenImmutablesOf(tuple.l2Token),
   ])
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.

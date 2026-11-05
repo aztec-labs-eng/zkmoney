@@ -1,6 +1,5 @@
 import { seedDemo as actual } from "../../../src/dev/seedDemo"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
-import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { installFakeEthereum } from "../../../src/dev/fakeEthereum"
 import { installL1RpcStub } from "../../../src/dev/fakeL1Rpc"
@@ -15,13 +14,18 @@ import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtu
 import { saveIdentity } from "../../../src/session/account"
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario, boot) => {
-  const seeded = await actual(scenario, boot)
+  const tuple = { ...DEMO_OXIDE_TUPLE, l2Token: TOKEN, swapEscrowFactoryV2: SIPA }
+  const seeded = await actual(
+    scenario,
+    boot,
+    fixtureState() ? { tuple, deployment: DEMO_OXIDE_DEPLOYMENT } : undefined,
+  )
   if (seeded) captureOn(seeded)
   if (!seeded || !isDemoMode() || !fixtureState()) return seeded
   const session = captureSession()
   const { config } = boot
-  if (scenario === "onboarding") installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
-  primeOxideTuple(config, { ...DEMO_OXIDE_TUPLE, l2Token: TOKEN, swapEscrowFactoryV2: SIPA })
+  if (scenario === "onboarding")
+    installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
   if (registration) await seedRegistration(session, registration)

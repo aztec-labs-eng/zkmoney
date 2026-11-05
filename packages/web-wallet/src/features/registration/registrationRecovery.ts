@@ -23,17 +23,17 @@ export function registrationRecovery(
     registrations: own.registrations,
     sipaDeposits: own.sipaDeposits,
     l1: () => l1PublicClient(config),
-    fundingTokens: (fee) => sipaFundingTokens(config, fee, "registration"),
+    fundingTokens: (fee) => sipaFundingTokens(own.page, fee, "registration"),
     // The listed decimals when the table reads, the token's own otherwise: a failed table read
     // must not leave a confirmed refund unsized.
     decimalsOf: async (token) => {
-      const listed = await bestEffort("unknown", loadDepositTokens(config, "registration"))
+      const listed = await bestEffort("unknown", loadDepositTokens(own.page, "registration"))
       const row = listed?.options.find((t) => t.address.toLowerCase() === token.toLowerCase())
       return row?.decimals ?? (await tokenMetadata(config, token)).decimals
     },
     admissionFloor,
     entryFor: refundedEntry,
-    heal: (networkId) => healRegistrationDeposits(own, config, networkId),
+    heal: (networkId) => healRegistrationDeposits(own, own.page, networkId),
   })
 }
 

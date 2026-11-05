@@ -98,7 +98,9 @@ const IDENTITY = { account: OXIDE_ACCOUNT, nameHash: NAME_HASH, generations: [] 
 const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_TUPLE) =>
   ({
     wallet,
-    config: { network: "sandbox", l1ChainId: L1_CHAIN_ID, oxideProfile: { portal: PORTAL } },
+    page: {
+      config: { network: "sandbox", l1ChainId: L1_CHAIN_ID, oxideProfile: { portal: PORTAL } },
+    },
     identity,
     generation: { fpcAddress: FPC.toString(), namePortal: tuple.namePortal },
   } as never)

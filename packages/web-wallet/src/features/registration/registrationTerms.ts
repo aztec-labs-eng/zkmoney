@@ -2,7 +2,8 @@ import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import {
   latestRegistration,
@@ -248,12 +249,8 @@ const REGISTRY_CONTROLLER_ABI = parseAbi([
  * of truth — a manifest pin can be absent or stale, and staging proved both. A pre-split registry
  * does not answer the call and holds the immutables itself.
  */
-export async function scheduleSource(
-  config: WebWalletConfig,
-  client: PublicClient,
-): Promise<Address> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const registry = requireTupleField(await getOxideTuple(config), "registry") as Address
+export async function scheduleSource({ chain }: PageFacts, client: PublicClient): Promise<Address> {
+  const registry = requireTupleField(await chain.oxideTuple(), "registry") as Address
   const controller = await bestEffort(
     "unknown",
     client.readContract({
@@ -279,12 +276,9 @@ const BENEFICIARY_ABI = parseAbi([
  * id's address when the chain has it, else the newest allowlisted one; with none the registration
  * cannot be priced.
  */
-export async function resolveBeneficiary(
-  config: WebWalletConfig,
-  preferred: number,
-): Promise<Address> {
-  const client = l1PublicClient(config)
-  const source = await scheduleSource(config, client)
+export async function resolveBeneficiary(page: PageFacts, preferred: number): Promise<Address> {
+  const client = l1PublicClient(page.config)
+  const source = await scheduleSource(page, client)
   const read = (fn: "beneficiaries" | "nextBeneficiaryId", args?: readonly [bigint]) =>
     client.readContract({
       address: source,
@@ -303,11 +297,9 @@ export async function resolveBeneficiary(
 }
 
 /** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. */
-export async function readRegistrationSchedule(
-  config: WebWalletConfig,
-): Promise<RegistrationSchedule> {
-  const client = l1PublicClient(config)
-  const address = await scheduleSource(config, client)
+export async function readRegistrationSchedule(page: PageFacts): Promise<RegistrationSchedule> {
+  const client = l1PublicClient(page.config)
+  const address = await scheduleSource(page, client)
   const [min, fee] = await Promise.all([
     client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_MIN" }),
     client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_FEE" }),

@@ -48,7 +48,7 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
-import type { WebWalletConfig } from "../../../config/env"
+import type { PageFacts } from "../../../session/pageChain"
 import { l1PublicClient, requireTupleField } from "../../../config/oxideTuple"
 import {
   healRegistrationDeposits,
@@ -292,7 +292,7 @@ export async function recoverDeposit(
   return await recoverSipaDeposit(record, {
     channel,
     chainId: config.l1ChainId,
-    tokens: await recoveryProbeTokens(config, token),
+    tokens: await recoveryProbeTokens(opts.session.page, token),
     readBalance: (sipa, token) =>
       publicClient.readContract({
         address: token,
@@ -458,11 +458,11 @@ export async function readStrandedToken(
   // registration record, else re-derived from the master secret and the wallet's name.
   const ok = () => true
   const failed = () => false
-  const healed = await healRegistrationDeposits(session, config, networkId).then(ok, failed)
+  const healed = await healRegistrationDeposits(session, session.page, networkId).then(ok, failed)
   let record = await stored()
   const rederived =
     record !== null ||
-    (await rederiveRegistrationDeposit(session, config, networkId, sipa).then(ok, failed))
+    (await rederiveRegistrationDeposit(session, session.page, networkId, sipa).then(ok, failed))
   if (!record) record = await stored()
   // A locked account cannot search: its addresses read as unchecked, not as no deposit.
   const ownSlots = session.sipaKeys?.get().status === "ready" ? session.sipaAddresses : null
@@ -523,7 +523,7 @@ export async function readStrandedToken(
  */
 async function rederiveRegistrationDeposit(
   own: RegistrationSeedStores,
-  config: WebWalletConfig,
+  page: PageFacts,
   networkId: string,
   sipa: Address,
 ) {
@@ -532,7 +532,7 @@ async function rederiveRegistrationDeposit(
   if (!identity?.handle || !secret) return
   const l2Address = identity.address as Hex
   const c = await registrationCandidates(
-    config,
+    page,
     networkId,
     secret,
     identity.handle,

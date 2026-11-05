@@ -12,10 +12,10 @@ import type {
   WithdrawalExecutor,
   WithdrawalExecutorKind,
 } from "@obsidion/sdk"
-import type { Address } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import type { webBroadcasterArtifact } from "../config/classArtifacts"
 import type { WebWalletConfig } from "../config/env"
-import type { oxideEnvFor } from "../config/oxideTuple"
+import type { OxideEnv } from "../config/oxideTuple"
 
 /**
  * The page's memoized manifest and chain reads, built once per page over its config: every session
@@ -45,13 +45,13 @@ export interface PageChain {
   /** The manifest tuple of `portal`. */
   portalTuple(portal: string, expectedGitSha?: string): Promise<OxideEnvTuple>
   /** The oxide env every onboarding rail builds. */
-  oxideEnv(): ReturnType<typeof oxideEnvFor>
+  oxideEnv(): Promise<OxideEnv>
   /** The immutables of the token `portal` binds. */
   tokenImmutables(portal: Address): Promise<OxideTokenImmutables>
   /** The published immutables of `token`, checked against its portal. */
   tokenImmutablesOf(token: string): Promise<OxideTokenImmutables>
-  /** The portal's `TX_AMOUNT_CAP()`. */
-  txAmountCap(portal: Address): Promise<bigint>
+  /** The portal's `TX_AMOUNT_CAP()`, read through `client` when the caller has one. */
+  txAmountCap(portal: Address, client?: PublicClient): Promise<bigint>
   /** The pinned deployment's `TX_AMOUNT_CAP()`. */
   currentTxAmountCap(): Promise<bigint>
   /** The domain withdrawal messages of `portal` hash under. */
@@ -66,6 +66,8 @@ export interface PageChain {
   skyFactoryPortalsAt(factory: Address): Promise<SkyFactoryPortals>
   /** The co-signer of `token`'s deployment. */
   teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
+  /** The co-signer of `fleet` for `portal`'s domain: one per fleet and domain. */
+  connectFleetSigner(fleet: string, portal: Hex): Promise<RegisteredTeeSigner>
   /** Sky savings on the pinned deployment; undefined where it names none. */
   skySavings(): Promise<SkySavings | undefined>
   /** The Savings bridge; undefined where the pinned deployment has none. */

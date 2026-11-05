@@ -477,7 +477,7 @@ async function moveDeps(
     dust: await dustOf(previous, account, token),
     send: async (amount, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
-        sponsoredTokenService(session.page.config, wallet, account, token.l2Token),
+        sponsoredTokenService(session.page.chain, wallet, account, token.l2Token),
         claimSponsorContext({ session, wallet, account, contractService }, RAIL_REGISTERED),
       ])
       if (signal.aborted) throw new WalletError("aborted", "the move was stopped")
@@ -515,7 +515,7 @@ async function namedOnL1(
   l2Address: string,
 ): Promise<boolean> {
   const contractService = await readyValue(session.contractService)
-  const generations = await loadOxideGenerations(wallet, contractService, session.page.config)
+  const generations = await loadOxideGenerations(wallet, contractService, session.page)
   const outcome = await resolveOxideIdentity(
     { ...generations, admissibleRollupVersions: new Set([generations.rollupVersion]) },
     deriveBootstrapKey(secretKey).address,

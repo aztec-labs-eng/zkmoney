@@ -62,7 +62,7 @@ import {
   type Withdrawals,
 } from "@obsidion/front-core"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
@@ -74,7 +74,7 @@ import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorFee } from "./withdrawalFee"
-import type { PageChain } from "../../session/pageChain"
+import type { PageFacts, PageChain } from "../../session/pageChain"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
 /** Progress stages the modal's proving view renders. */
@@ -105,9 +105,8 @@ let rails: { tuple: OxideEnvTuple; value: TrackerRails | null } | undefined
  * The tracker's L1 readers over the manifest tuple, built once per tuple; null when the tuple
  * lacks the oxide-rails coordinates, where withdrawals are unavailable.
  */
-export async function withdrawalRails(config: WebWalletConfig): Promise<TrackerRails | null> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(config)
+export async function withdrawalRails({ config, chain }: PageFacts): Promise<TrackerRails | null> {
+  const tuple = await chain.oxideTuple()
   if (rails?.tuple === tuple) return rails.value
   const wiring = resolveWithdrawalWiring(tuple)
   const publicClient = l1Client(config) as unknown as ConstructorParameters<
@@ -156,7 +155,7 @@ export interface RescanDeps extends Pick<WithdrawalRescanDeps, "keep"> {
   /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
   strict?: boolean
   readExecutor: PageChain["withdrawalExecutorAt"]
-  config: WebWalletConfig
+  chain: PageChain
 }
 
 /**
@@ -246,7 +245,7 @@ async function rescanToken(
   const rebuilt = await rebuildWithdrawals({
     source: createWithdrawEventSource({
       wallet,
-      portal: await portalDomainOfToken(deps.config, deployment.l2Token),
+      portal: await portalDomainOfToken(deps.chain, deployment.l2Token),
       accountAddress: owner,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>

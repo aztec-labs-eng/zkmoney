@@ -433,16 +433,16 @@ describe("an account the previous factory holds, after the factory roll", () => 
     await rolledOver()
     const options = { signIn: signInDeps, contractService: {} as never, gate, tiers: [] }
 
-    expect(await enterWithPasskey(wallet, config, undefined, options)).toMatchObject({
+    expect(await enterWithPasskey(wallet, page, undefined, options)).toMatchObject({
       entered: false,
       reason: "confirm",
     })
     expect(
-      await enterWithPasskey(wallet, config, undefined, { ...options, named: "alice" }),
+      await enterWithPasskey(wallet, page, undefined, { ...options, named: "alice" }),
     ).toMatchObject({ entered: true, handle: "alice", address: ADDR })
     // A carried name is checked against the claim like any other.
     expect(
-      await enterWithPasskey(wallet, config, undefined, { ...options, named: "bob" }),
+      await enterWithPasskey(wallet, page, undefined, { ...options, named: "bob" }),
     ).toMatchObject({ entered: false, reason: "confirm" })
   })
 

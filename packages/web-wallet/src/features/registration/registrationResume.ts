@@ -5,8 +5,8 @@ import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
 import { WalletError } from "@obsidion/core/errors"
 import type { PendingRegistrationRecord, SipaDeposits } from "@obsidion/front-core"
 
-import type { WebWalletConfig } from "../../config/env"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
+import { requireTupleField } from "../../config/oxideTuple"
 import type { Session } from "../../session/session"
 import type { OnboardingKeys } from "../../session/account"
 
@@ -35,15 +35,14 @@ export async function unlockedSessionKeys(
 export async function registrationBroadcastSeen(
   deposits: Pick<SipaDeposits, "get">,
   record: PendingRegistrationRecord,
-  config: WebWalletConfig,
+  { chain }: PageFacts,
   wallet: ObsidionWallet,
   sinceBlock?: number,
 ): Promise<boolean> {
   const salt = (await deposits.get(record.sipaAddress))?.messageSecret
   if (!salt)
     throw new WalletError("unknown", `registration deposit ${record.sipaAddress} is not seeded`)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(config)
+  const tuple = await chain.oxideTuple()
   const events = await fetchSipaEvents(
     wallet,
     AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),

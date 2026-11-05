@@ -25,17 +25,12 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import {
-  getOtherManifestSources,
-  getOxideDeployment,
-  l1MulticallClient,
-} from "../../config/oxideTuple"
+import { l1MulticallClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { PageChain } from "../../session/pageChain"
 import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { latestChainSeconds } from "../paylink/chainTime"
-import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
 import { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
@@ -156,7 +151,7 @@ export async function probeAccountResiduals(
   /** The chain tip was unreadable, so no paylink was judged against its claim window. */
   chainTimeUnknown: boolean
 } | null> {
-  const { config } = session.page
+  const { config, chain: pageChain } = session.page
   // A previous generation whose profile boot could not read is missing from the config, so its
   // sources would read as no history too. Only a reload reads its profile again.
   const unread = config.sourceRollupIssues ?? []
@@ -172,12 +167,10 @@ export async function probeAccountResiduals(
   const publicClient = l1MulticallClient(config)
   const storageId = session.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const otherSources = await getOtherManifestSources(config).catch((error) => {
+  const otherSources = await pageChain.otherManifestSources().catch((error) => {
     throw new ManifestUnavailableError(error)
   })
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const savings = await getSavingsTuple(config).catch((error) => {
+  const savings = await pageChain.savingsTuple().catch((error) => {
     console.warn("[migration] the Savings deployment failed to load:", error)
     return undefined
   })
@@ -394,7 +387,7 @@ export async function probeAccountResiduals(
   let pinned: Promise<Parameters<typeof hasMigrationRoute>[0]> | undefined
   const pinnedDeployment = () =>
     (pinned ??= Promise.resolve()
-      .then(() => getOxideDeployment(config)) // eslint-disable-line local/page-singleton -- ZKM-1778
+      .then(() => pageChain.oxideDeployment())
       .then(({ deployment }) => deployment)
       .catch((error) => {
         throw new ManifestUnavailableError(error)
