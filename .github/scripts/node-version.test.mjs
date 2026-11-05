@@ -36,3 +36,11 @@ test("every engines.node names the .nvmrc major", () => {
     if (node) assert.equal(node, `${major}.x`, path)
   }
 })
+
+test("no workflow sets a Node.js version of its own", () => {
+  for (const path of tracked(".github/*.yml", "public-export/overlay/.github/*.yml")) {
+    for (const line of read(path).split("\n")) {
+      assert.doesNotMatch(line, /\bnode-version:\s*(?!\$\{\{)\S/, path)
+    }
+  }
+})
