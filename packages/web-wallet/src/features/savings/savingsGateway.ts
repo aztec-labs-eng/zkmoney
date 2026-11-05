@@ -50,7 +50,6 @@ import {
   getManifestDeployments,
   getOxideDeployment,
   getOxideTuple,
-  getPortalTuple,
   l1PublicClient,
   oxideProfileKey,
 } from "../../config/oxideTuple"
@@ -251,8 +250,7 @@ export interface SavingsDeps {
 }
 
 export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | null> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getSavingsTuple(getConfig())
+  const tuple = await deps.session.page.chain.savingsTuple()
   return tuple
     ? createSavingsSource({ ...deps, ...(await accountKitOf(deps.session)) }, tuple)
     : null
@@ -320,16 +318,15 @@ export async function connectSavingsSigner(savings: OxideEnvTuple): Promise<Regi
 
 /** What finalizing a move out's burn by hand runs on: the Savings deployment and its co-signer. */
 export async function savingsFinalizeDeployment(
+  { page: { chain } }: Pick<Session, "page">,
   burn: Pick<WithdrawalRecord, "deployment">,
 ): Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const current = await getSavingsTuple(config)
+  const current = await chain.savingsTuple()
   // The burn's own deployment, which an older move keeps after Savings moves to a new portal.
   const portal = burn.deployment?.portal
   const tuple =
     portal && portal.toLowerCase() !== current?.portal.toLowerCase()
-      ? await getPortalTuple(config, portal) // eslint-disable-line local/page-singleton -- ZKM-1778
+      ? await chain.portalTuple(portal)
       : current
   if (!tuple) throw new Error("Savings isn't available on this network.")
   return { tuple, signer: await connectSavingsSigner(tuple) }
@@ -339,12 +336,11 @@ export function createSavingsSource(
   deps: SavingsDeps & AccountKit,
   savings: OxideEnvTuple,
 ): SavingsSource {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const client = l1PublicClient(config)
   const { savingsMoves: moves } = deps.session
+  const { config, chain } = deps.session.page
+  const client = l1PublicClient(config)
   const sky = once<SkySavings>(async () => {
-    const found = await getSkySavings(config)
+    const found = await chain.skySavings()
     if (!found || !sameAddress(found.deployments.savings.portal, savings.portal)) {
       throw new Error("Savings isn't available on this network.")
     }
@@ -588,8 +584,7 @@ export function createSavingsSource(
           // A read that fails or stalls fails this move's search; the pass settles the others.
           const bridges = await skyBridgesOfFactory(
             client,
-            // eslint-disable-next-line local/page-singleton -- ZKM-1778
-            await getManifestDeployments(config),
+            await chain.manifestDeployments(),
             move.factory,
           )
           if (!bridges)

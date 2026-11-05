@@ -4,6 +4,7 @@ import type {
   OxideDeploymentTable,
   PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
+import type { SkySavings } from "@obsidion/front-core"
 import type { OxideTokenImmutables, PortalDomain, RegisteredTeeSigner } from "@obsidion/sdk"
 import type { Address } from "viem"
 import type { oxideEnvFor } from "../config/oxideTuple"
@@ -51,4 +52,8 @@ export interface PageChain {
   bridgeOfToken(token: string): Promise<OxideEnvTuple>
   /** The co-signer of `token`'s deployment. */
   teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
+  /** Sky savings on the pinned deployment; undefined where it names none. */
+  skySavings(): Promise<SkySavings | undefined>
+  /** The Savings bridge; undefined where the pinned deployment has none. */
+  savingsTuple(): Promise<OxideEnvTuple | undefined>
 }

@@ -751,7 +751,7 @@ export function ActivityDetailHost({
             record={sheet.record}
             deployment={
               sheet.savings && obsidionWallet
-                ? () => savingsFinalizeDeployment(sheet.record)
+                ? () => savingsFinalizeDeployment(session, sheet.record)
                 : undefined
             }
             onClose={close}

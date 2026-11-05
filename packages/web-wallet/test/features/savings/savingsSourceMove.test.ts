@@ -300,14 +300,14 @@ describe("createSavingsSource move", () => {
     const old = { ...TUPLE, portal: `0x${"0d".repeat(20)}`, l2Token: `0x${"0e".repeat(32)}` }
     h.loadTuple.mockResolvedValue(old)
     h.signerLoad.mockResolvedValue({ id: "tee" })
-    const older = await savingsFinalizeDeployment({
+    const older = await savingsFinalizeDeployment(session as never, {
       deployment: { portal: old.portal as `0x${string}`, l2Token: old.l2Token },
     })
     expect(h.loadTuple).toHaveBeenCalledWith(expect.objectContaining({ portal: old.portal }))
     expect(older.tuple).toBe(old)
     expect(h.signerToken).toHaveBeenLastCalledWith(old.l2Token)
     h.loadTuple.mockClear()
-    const current = await savingsFinalizeDeployment({})
+    const current = await savingsFinalizeDeployment(session as never, {})
     expect(current.tuple).toBe(TUPLE)
     expect(h.loadTuple).not.toHaveBeenCalled()
   })
