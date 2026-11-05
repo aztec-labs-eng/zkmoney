@@ -80,4 +80,19 @@ export function mountMetrics(doc: Document) {
     const cta = link?.dataset.cta
     if (cta) ping("marketing_cta_clicked", { cta })
   })
+  if (typeof IntersectionObserver === "undefined") return
+  // Once per section per page load, when half of it is on screen or it fills half the screen.
+  const seen = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const screen = entry.rootBounds?.height ?? window.innerHeight
+        if (entry.intersectionRatio < 0.5 && entry.intersectionRect.height < screen / 2) continue
+        const el = entry.target as HTMLElement
+        seen.unobserve(el)
+        ping("marketing_section_viewed", { section: el.dataset.section! })
+      }
+    },
+    { threshold: Array.from({ length: 11 }, (_, i) => i / 10) },
+  )
+  doc.querySelectorAll<HTMLElement>("[data-section]").forEach((el) => seen.observe(el))
 }

@@ -98,6 +98,10 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "deposit_self_swept",
   "deposit_recovered",
   "paylink_landing_view",
+  "marketing_landing_view",
+  "marketing_cta_clicked",
+  "marketing_film_opened",
+  "marketing_section_viewed",
   // Campaign crossing + registration deposit (ULT-777).
   "registration_terms_accepted",
   "registration_deposit_shown",
@@ -180,6 +184,8 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "choice",
   "claim_status",
   "code",
+  "cta",
+  "section",
   "custody_to_confirmed_ms",
   "deposit_intent",
   "duration_ms",
@@ -3098,6 +3104,42 @@ from (
           ],
           { breakdown: ["stage"] },
         ),
+      },
+    ],
+  },
+  {
+    name: "Marketing site",
+    description:
+      "zk.money page views, outbound clicks, film opens and sections reached (docs/analytics/dashboards.md, Marketing site). The page sends no identifier and asks no consent: every panel counts events, never people.",
+    insights: [
+      {
+        name: "Page views by source",
+        description:
+          "zk.money page loads by where the visit came from: a known utm_source, else the referrer's site, in the wallet's source values. Loads, not visitors: a reload counts again.",
+        query: trends([ev("marketing_landing_view", { label: "Page views" })], {
+          breakdown: ["source"],
+        }),
+      },
+      {
+        name: "Clicks by call to action",
+        description:
+          "Clicks on the page's wallet, docs, desktop and GitHub links, by the link's place on the page. The wallet reports the arrival under the visit's original source, not as zk.money.",
+        query: trends([ev("marketing_cta_clicked", { label: "Clicks" })], {
+          breakdown: ["cta"],
+        }),
+      },
+      {
+        name: "Film opens",
+        description: 'Opens of the "Watch with sound" film dialog.',
+        query: trends([ev("marketing_film_opened", { label: "Film opens" })]),
+      },
+      {
+        name: "Sections reached",
+        description:
+          "Page loads that showed each section, top to bottom: how far down the page visitors get. A section counts once per load, when half of it is on screen or it fills half the screen.",
+        query: trends([ev("marketing_section_viewed", { label: "Sections reached" })], {
+          breakdown: ["section"],
+        }),
       },
     ],
   },

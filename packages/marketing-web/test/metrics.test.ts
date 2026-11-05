@@ -19,7 +19,31 @@ const FORWARDED_CTAS = new Set([
   "footer_wallet",
   "footer_desktop",
   "faq_desktop",
+  "faq_limits",
+  "passkeys_docs",
+  "how_docs",
+  "how_trust",
+  "footer_get_started",
+  "footer_docs",
+  "footer_privacy",
+  "footer_trust",
+  "footer_privacy_policy",
+  "footer_terms",
   "github",
+])
+
+/** zkmoney-api's FORWARDED_PROPS `section` enum. */
+const FORWARDED_SECTIONS = new Set([
+  "demo",
+  "tags",
+  "paylinks",
+  "savings",
+  "private",
+  "passkeys",
+  "how",
+  "faq",
+  "closing",
+  "footer",
 ])
 
 describe("ingest", () => {
@@ -74,11 +98,32 @@ describe("call to action tags", () => {
     for (const el of tagged) expect(FORWARDED_CTAS.has(el.dataset.cta!), el.dataset.cta).toBe(true)
   })
 
-  it("tags every link to the wallet", () => {
-    for (const a of document.querySelectorAll<HTMLAnchorElement>(
-      'a[href^="https://wallet.zk.money"]',
-    )) {
+  it("tags every link that leaves the page", () => {
+    for (const a of document.querySelectorAll<HTMLAnchorElement>('a[href^="https://"]')) {
+      if (a.closest("head")) continue
       expect(a.dataset.cta, a.outerHTML).toBeTruthy()
     }
+  })
+
+  it("gives every link its own tag, so a click names one place on the page", () => {
+    const values = tagged.map((el) => el.dataset.cta!)
+    const shared = new Set(["github"])
+    for (const v of values)
+      if (!shared.has(v))
+        expect(
+          values.filter((x) => x === v),
+          v,
+        ).toHaveLength(1)
+  })
+})
+
+describe("section tags", () => {
+  it("uses only values the API forwards, once each", () => {
+    const sections = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-section]"),
+      (el) => el.dataset.section!,
+    )
+    expect(new Set(sections)).toEqual(FORWARDED_SECTIONS)
+    expect(sections).toHaveLength(FORWARDED_SECTIONS.size)
   })
 })
