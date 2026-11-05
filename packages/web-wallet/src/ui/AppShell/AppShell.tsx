@@ -188,7 +188,7 @@ export function SidebarLayout({
     unlocked &&
     !!identity?.handle &&
     !tagPending &&
-    !!enteredIdentity(identityView, passkeyMap) &&
+    !!enteredIdentity(identityView, passkeyMap, session.page.config.rpId) &&
     getDesktopL1Bridge() === null
   const scanShare = useScanShare({
     routeKey: location.key,
@@ -203,6 +203,7 @@ export function SidebarLayout({
       const currentIdentity = enteredIdentity(
         session.identity.get(),
         session.device.get().passkeyMap,
+        session.page.config.rpId,
       )
       if (
         !currentIdentity?.handle ||

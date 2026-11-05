@@ -41,7 +41,7 @@ import {
   requireTupleField,
 } from "../../config/oxideTuple"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { getConfig, type WebWalletConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { useSession, type Session, type SessionDeps } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
@@ -131,8 +131,9 @@ export async function resolveLocalTag(
 export interface WebDetectionDeps extends OxideResumeDeps {
   publicClient: PublicClient
   nameClaims: NameClaimCache
-  /** The page's database, where the passkey's tag is remembered, and its device keys. */
+  /** The page's database and rpId, where the passkey's tag is remembered, and its device keys. */
   database: Session["database"]
+  rpId: string
   device: Session["device"]
   identity: Session["identity"]
   signup: DetectionStores["signup"]
@@ -187,6 +188,7 @@ export async function buildWebDetectionDeps(
     close: (record, event) => closeRegistration(session, record, event),
     nameClaims: session.nameClaims,
     database: session.database,
+    rpId: config.rpId,
     device: session.device,
     identity,
     signup: session.signup,
@@ -318,20 +320,17 @@ export function cacheConfirmedNameClaim(
 function settleConfirmedTag(
   {
     database,
+    rpId,
     device,
     identity,
     signup,
-  }: Pick<WebDetectionDeps, "database" | "device" | "identity" | "signup">,
+  }: Pick<WebDetectionDeps, "database" | "rpId" | "device" | "identity" | "signup">,
   record: PendingRegistrationRecord,
 ): void {
   if (!isIdentityRecord(identity.get().value, record)) return
   const { credentialId } = device.get()
   if (credentialId) {
-    void bestEffort(
-      "unknown",
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      rememberUsertag(database, getConfig().rpId, credentialId, record.tag),
-    )
+    void bestEffort("unknown", rememberUsertag(database, rpId, credentialId, record.tag))
   }
   signup.clearGrant(record.tag)
 }

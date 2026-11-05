@@ -2,7 +2,6 @@ import { useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { useStore } from "@obsidion/front-core"
 import { currentDevicePosture, PHONE_STEPS_COPY } from "@obsidion/passkey-web"
-import { getConfig } from "../../../config/env"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
@@ -68,10 +67,8 @@ export function EnterAppScreen() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const nextRoute = useNextRoute()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
   const opened = useSession()
-  const { device } = opened
+  const { device, page } = opened
   // The screen's own buttons are the tap before the first prompt; only the second prompt holds.
   const {
     gate,
@@ -191,7 +188,7 @@ export function EnterAppScreen() {
   const backdrop = (
     <CreateWalletStep
       busy={false}
-      returning={hasOpeningBreadcrumb(device.get().passkeyMap, config.rpId)}
+      returning={hasOpeningBreadcrumb(device.get().passkeyMap, page.config.rpId)}
       onCreate={() => {}}
       onLogIn={() => {}}
       onCancel={() => {}}
@@ -209,7 +206,8 @@ export function EnterAppScreen() {
   // An app's built-in browser is told before the first prompt, in place of the screen. The
   // remembered-account rows are not the test: a nameless account, or one the screen hides, is
   // still a passkey that worked here.
-  const inAppMode = start && !confirming ? walletInAppUpFront(device.get(), config.rpId) : undefined
+  const inAppMode =
+    start && !confirming ? walletInAppUpFront(device.get(), page.config.rpId) : undefined
   if (inAppMode) {
     return (
       <InvitationChrome landing>

@@ -9,7 +9,6 @@ import {
   type ResourceState,
 } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import { getConfig } from "../../../config/env"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
@@ -209,8 +208,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   if (accountExists === false || toEnter) return <Navigate to="/enter" replace />
   if (
     accountExists &&
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    (!credentialId || !hasRecordFor(passkeyMap, getConfig().rpId, credentialId))
+    (!credentialId || !hasRecordFor(passkeyMap, session.page.config.rpId, credentialId))
   ) {
     return <Navigate to="/enter" replace />
   }
@@ -329,7 +327,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   // On a card that leads with the phone, the credential that returned the wrong key is hidden there.
   const avoid = refusal?.macPhone ? failed : undefined
   const { cards, others } = credentialId
-    ? sessionKeys(passkeyMap, getConfig().rpId, credentialId, failed) // eslint-disable-line local/page-singleton -- ZKM-1778
+    ? sessionKeys(passkeyMap, session.page.config.rpId, credentialId, failed)
     : { cards: undefined, others: [] }
   const exits = (
     <>

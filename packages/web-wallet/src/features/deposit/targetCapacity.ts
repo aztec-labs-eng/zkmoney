@@ -122,7 +122,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     if (!id) return
     let stale = false
     const load: Promise<Omit<Resolved, "id">> = id.startsWith("active|")
-      ? activeCapacityKey(activeToken).then((key) => ({ key }))
+      ? activeCapacityKey(page, activeToken).then((key) => ({ key }))
       : sipaPortalTerms(config, route!, record?.tokenAddress).then((read) => ({
           terms: read,
           key: portalCapacityKey({
@@ -143,11 +143,11 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     return () => {
       stale = true
     }
-  }, [id, route, activeToken, attempt, config])
+  }, [id, route, activeToken, attempt, config, page])
 
   const current = resolved?.id === id ? resolved : undefined
   const key = current?.key
-  const store = useMemo(() => (key ? depositCapacityStore(key) : undefined), [key])
+  const store = useMemo(() => (key ? depositCapacityStore(page, key) : undefined), [key, page])
   const state: PortalCapacityState | undefined = useSyncExternalStore(
     store ? store.subscribe : noSubscribe,
     store ? store.getState : noState,

@@ -25,7 +25,6 @@ import {
   TopNavIconButton,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
 import {
   AddressRow,
   CopyableValue,
@@ -323,8 +322,7 @@ function PayAtAddress({
     terms?: DepositTerms
   }
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { network } = getConfig()
+  const { network } = useSession().page.config
   const decimals = tokenDecimalsForNetwork(network)
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? pay.tokenSymbol
   const overLimit = registrationOverLimit({

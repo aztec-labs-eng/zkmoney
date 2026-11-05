@@ -59,7 +59,7 @@ import { redeemGoldenTicketForLink } from "./goldenTicket"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { getConfig, type WebWalletConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import {
   AmbiguousPasskeyError,
   type PasskeyRequestScope,
@@ -576,8 +576,7 @@ export const claimChosenName =
       session,
       tag,
       keys,
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      getConfig(),
+      session.page.config,
       wallet,
       undefined,
       earned,

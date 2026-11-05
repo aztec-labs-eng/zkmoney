@@ -15,7 +15,6 @@ const portal = vi.hoisted(() => ({
   portal: "0xabcdef0123456789abcdef0123456789abcdef01",
   token: "0x2222222222222222222222222222222222222222",
 }))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => config }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({
     getChainId: async () => portal.chainId,
@@ -81,7 +80,9 @@ afterEach(() => {
 describe("capacityStore before boot", () => {
   it("reads the node with the configured API key", async () => {
     const { depositCapacityStore } = await load()
-    expect((await depositCapacityStore(portal as never).retry()).status).toBe("fresh")
+    expect((await depositCapacityStore({ config } as never, portal as never).retry()).status).toBe(
+      "fresh",
+    )
     expect(node.requests.flatMap((request) => request.methods)).toEqual(
       expect.arrayContaining(["aztec_getChainId", "aztec_getSyncedL1Timestamp"]),
     )
@@ -92,7 +93,7 @@ describe("capacityStore before boot", () => {
 
   it("recovers on Retry after a node read that never answers", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    const store = (await load()).depositCapacityStore(portal as never)
+    const store = (await load()).depositCapacityStore({ config } as never, portal as never)
     node.silent = true
     const stalled = store.retry()
     await vi.advanceTimersByTimeAsync(store.policy.readTimeoutMs)

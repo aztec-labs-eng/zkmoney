@@ -97,7 +97,7 @@ afterEach(closeSession)
 /** A new read of the active bucket, as the store's poll or Check again would make. */
 const reread = async () => {
   await act(async () => {
-    await depositCapacityStore(FAKE_ACTIVE_KEY).retry()
+    await depositCapacityStore({} as never, FAKE_ACTIVE_KEY).retry()
   })
   for (let i = 0; i < 3; i++) await act(async () => {})
 }

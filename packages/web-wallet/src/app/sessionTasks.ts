@@ -547,7 +547,7 @@ export function sessionTasks(session: Core) {
       const { storageId, msk } = deps.device.get()
       return storageId === namespace.id && msk !== null
     },
-    save: (identity) => saveIdentity(deps, identity),
+    save: (identity) => saveIdentity(deps.page, identity),
   })
   const seeding = { ...registrationBroadcasts, config: () => session.page.config }
   const recovery = registrationRecovery(seeding)

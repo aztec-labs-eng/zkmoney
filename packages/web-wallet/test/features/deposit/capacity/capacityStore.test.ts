@@ -4,6 +4,7 @@
  * the active deployment's key taken from the manifest tuple.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import type { PageFacts } from "../../../../src/session/pageChain"
 
 const CHAIN = 11155111
 const PORTAL = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01"
@@ -55,35 +56,37 @@ const client = vi.hoisted(() => ({
     }[functionName]
   },
 }))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => config }))
 const tuple = vi.hoisted(() => ({
   fail: false,
   chainId: "11155111" as string | undefined,
   underlying: undefined as string | undefined,
 }))
-vi.mock("../../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => client,
-  getOxideTuple: async () => {
-    if (tuple.fail) throw new Error("manifest fetch failed")
-    return { chainId: tuple.chainId, portal: PORTAL, token: TOKEN, underlying: tuple.underlying }
-  },
-  getOxideDeployment: async () => ({
-    deployment: {
-      bridges: [
-        {
-          underlying: TOKEN,
-          portal: PORTAL,
-          tuple: { chainId: tuple.chainId, portal: PORTAL, token: TOKEN },
-        },
-        {
-          underlying: ROW_TOKEN,
-          portal: OTHER_PORTAL,
-          tuple: { chainId: tuple.chainId, portal: OTHER_PORTAL, token: ROW_TOKEN },
-        },
-      ],
+vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => client }))
+const page: PageFacts = {
+  config,
+  chain: {
+    oxideTuple: async () => {
+      if (tuple.fail) throw new Error("manifest fetch failed")
+      return { chainId: tuple.chainId, portal: PORTAL, token: TOKEN, underlying: tuple.underlying }
     },
-  }),
-}))
+    oxideDeployment: async () => ({
+      deployment: {
+        bridges: [
+          {
+            underlying: TOKEN,
+            portal: PORTAL,
+            tuple: { chainId: tuple.chainId, portal: PORTAL, token: TOKEN },
+          },
+          {
+            underlying: ROW_TOKEN,
+            portal: OTHER_PORTAL,
+            tuple: { chainId: tuple.chainId, portal: OTHER_PORTAL, token: ROW_TOKEN },
+          },
+        ],
+      },
+    }),
+  },
+} as never
 
 const load = () => import("../../../../src/features/deposit/capacityStore")
 const key = (portal: string, chainId = CHAIN) => ({ chainId, portal, token: TOKEN } as never)
@@ -105,15 +108,15 @@ beforeEach(() => {
 describe("capacityStore", () => {
   it("gives every consumer the same store for a bucket, whatever the address casing", async () => {
     const { depositCapacityStore } = await load()
-    const store = depositCapacityStore(key(PORTAL))
-    expect(depositCapacityStore(key(PORTAL.toLowerCase()))).toBe(store)
-    expect(depositCapacityStore(key(OTHER_PORTAL))).not.toBe(store)
+    const store = depositCapacityStore(page, key(PORTAL))
+    expect(depositCapacityStore(page, key(PORTAL.toLowerCase()))).toBe(store)
+    expect(depositCapacityStore(page, key(OTHER_PORTAL))).not.toBe(store)
     expect(store.key).toEqual({ chainId: CHAIN, portal: PORTAL.toLowerCase(), token: TOKEN })
   })
 
   it("reads an explicit original portal through the configured client", async () => {
     const { depositCapacityStore } = await load()
-    const state = await depositCapacityStore(key(OTHER_PORTAL)).refresh()
+    const state = await depositCapacityStore(page, key(OTHER_PORTAL)).refresh()
     expect(state.status).toBe("fresh")
     expect(state.status === "fresh" && state.snapshot.availableAtomic).toBe(40n)
     expect(new Set(reads.map((r) => r.address.toLowerCase()))).toEqual(
@@ -125,7 +128,7 @@ describe("capacityStore", () => {
     const { PortalCapacityReferenceError } = await import("@obsidion/front-core")
     const { depositCapacityStore } = await load()
     // The node reference follows another L1 chain than the key, so the read never starts.
-    const state = await depositCapacityStore(key(PORTAL, 1)).refresh()
+    const state = await depositCapacityStore(page, key(PORTAL, 1)).refresh()
     expect(state.status).toBe("unavailable")
     expect(state.status === "unavailable" && state.error).toBeInstanceOf(
       PortalCapacityReferenceError,
@@ -136,14 +139,14 @@ describe("capacityStore", () => {
     // Without a reference (sandbox), the reader itself refuses the other chain.
     vi.resetModules()
     config.network = "sandbox"
-    const sandbox = await (await load()).depositCapacityStore(key(PORTAL, 1)).refresh()
+    const sandbox = await (await load()).depositCapacityStore(page, key(PORTAL, 1)).refresh()
     expect(sandbox).toMatchObject({ status: "unsupported", reason: "chain-mismatch" })
     expect(reads).toEqual([])
   })
 
   it("keys new funding by the active deployment's portal and token", async () => {
     const { activeCapacityKey } = await load()
-    await expect(activeCapacityKey()).resolves.toEqual({
+    await expect(activeCapacityKey(page)).resolves.toEqual({
       chainId: CHAIN,
       portal: PORTAL.toLowerCase(),
       token: TOKEN,
@@ -153,36 +156,36 @@ describe("capacityStore", () => {
   it("keys the pinned bridge by its row token where the user's token differs", async () => {
     const { activeCapacityKey } = await load()
     tuple.underlying = ROW_TOKEN
-    await expect(activeCapacityKey()).resolves.toMatchObject({ token: ROW_TOKEN })
+    await expect(activeCapacityKey(page)).resolves.toMatchObject({ token: ROW_TOKEN })
   })
 
   it("keys new funding of a row by that row's portal and token", async () => {
     const { activeCapacityKey } = await load()
-    await expect(activeCapacityKey(ROW_TOKEN)).resolves.toEqual({
+    await expect(activeCapacityKey(page, ROW_TOKEN)).resolves.toEqual({
       chainId: CHAIN,
       portal: OTHER_PORTAL.toLowerCase(),
       token: ROW_TOKEN,
     })
-    await expect(activeCapacityKey(`0x${"44".repeat(20)}`)).rejects.toThrow(/no bridge/)
+    await expect(activeCapacityKey(page, `0x${"44".repeat(20)}`)).rejects.toThrow(/no bridge/)
   })
 
   it("rejects the active key when the manifest cannot be loaded or has no chain, and recovers on the next call", async () => {
     const { activeCapacityKey } = await load()
     tuple.fail = true
-    await expect(activeCapacityKey()).rejects.toThrow("manifest fetch failed")
+    await expect(activeCapacityKey(page)).rejects.toThrow("manifest fetch failed")
     tuple.fail = false
     tuple.chainId = undefined
-    await expect(activeCapacityKey()).rejects.toThrow(/invalid chainId/)
+    await expect(activeCapacityKey(page)).rejects.toThrow(/invalid chainId/)
     tuple.chainId = String(CHAIN)
-    await expect(activeCapacityKey()).resolves.toMatchObject({ chainId: CHAIN })
+    await expect(activeCapacityKey(page)).resolves.toMatchObject({ chainId: CHAIN })
   })
 
   it("turns the head-age checks off only on the sandbox", async () => {
-    const live = (await load()).depositCapacityStore(key(PORTAL))
+    const live = (await load()).depositCapacityStore(page, key(PORTAL))
     expect(live.policy.maxHeadAgeMs).toBe(60_000)
     vi.resetModules()
     config.network = "sandbox"
-    const sandbox = (await load()).depositCapacityStore(key(PORTAL))
+    const sandbox = (await load()).depositCapacityStore(page, key(PORTAL))
     expect(sandbox.policy.maxHeadAgeMs).toBe(Infinity)
   })
 
@@ -191,7 +194,7 @@ describe("capacityStore", () => {
     const { createNode } = await import("@obsidion/sdk")
     setActiveGenerationNode(undefined)
     const { depositCapacityStore } = await load()
-    const store = depositCapacityStore(key(PORTAL))
+    const store = depositCapacityStore(page, key(PORTAL))
     expect((await store.retry()).status).toBe("fresh")
     expect(createNode).toHaveBeenCalledWith(config.nodeUrl, config.nodeApiKey)
     const preBoot = nodes.preBoot as ReturnType<typeof makeNode>

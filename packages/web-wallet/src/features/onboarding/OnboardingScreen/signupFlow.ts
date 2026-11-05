@@ -32,7 +32,6 @@ import {
   type SheetReopen,
   type SignUpChoice,
 } from "@obsidion/passkey-web"
-import { getConfig } from "../../../config/env"
 import { oxideEnvFor } from "../../../config/oxideTuple"
 import { errorMessage } from "../../../errors/catalog"
 import { showReportableError } from "../../../errors/errorModal"
@@ -218,7 +217,10 @@ function linkDeposit(marker: TicketSignupStash | null): LinkDeposit | undefined 
 }
 
 /** Dev preview only: a claim and record the deposit panel renders, never written anywhere. */
-function previewOf(mock: OnboardingMock | null): {
+function previewOf(
+  mock: OnboardingMock | null,
+  l1ChainId: number,
+): {
   claim: NameClaimResponse | undefined
   record: PendingRegistrationRecord | null
 } {
@@ -245,8 +247,7 @@ function previewOf(mock: OnboardingMock | null): {
       tag: mock.handle,
       nameHash: `0x${"11".repeat(32)}` as Hex,
       l2Address: `0x${"22".repeat(32)}` as Hex,
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      l1ChainId: getConfig().l1ChainId,
+      l1ChainId,
       sipaAddress: `0x${"0".repeat(38)}c3`,
       fee: "0",
       beneficiary: `0x${"0".repeat(38)}b5`,
@@ -265,8 +266,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   // What the signup is decides at open; the rest is read as it acts.
   const inputs = live()
   const { draftTag, routeHandle, params } = inputs
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = deps.session.page
   const { signup, pastUser, claims } = deps.session
   /** The session commands run under: the screen's, then whatever each hand-off returns. */
   let session = deps.session
@@ -289,7 +289,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const recoveryVisit = params.get("recovery") === "1"
   const entryCohort = routeHandle ? "link" : "direct"
   const mock = deps.mock ?? null
-  const preview = previewOf(mock)
+  const preview = previewOf(mock, config.l1ChainId)
   const openRecord = ticketFragment
     ? ticketSignupRegistration(
         session,
@@ -356,7 +356,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const typed = memoryStore(
     normalizeTag(fromPaylink ? s().handle : routeHandle ?? openRecord?.tag ?? "") ?? "",
   )
-  const tagInput = tagField(typed, { signup, routeHandle }, state, ({ step }) =>
+  const tagInput = tagField(deps.session.page, typed, { signup, routeHandle }, state, ({ step }) =>
     step === "invite" ? !draftTag && !freshStart : step === "tag",
   )
   /** A return to the tag step shows the tag the signup holds, as the step's first showing does. */
@@ -589,7 +589,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       const linked = await stashedLinkOpen()
       if (signal.aborted) return
       if (linked) return toLinkSignup(linked)
-      const { tag, grantToken } = await io.drawTag()
+      const { tag, grantToken } = await io.drawTag(session.page)
       if (signal.aborted) return
       io.fireOnboarding("onboarding_tag_drawn")
       signup.stashDrawnGrant(tag, grantToken)
@@ -612,7 +612,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     draw = restart(draw)
     const { signal } = draw
     try {
-      const { tag, grantToken } = await io.drawTag()
+      const { tag, grantToken } = await io.drawTag(session.page)
       if (signal.aborted) return
       io.fireOnboarding("onboarding_tag_drawn", { shuffle: true })
       signup.stashDrawnGrant(tag, grantToken)
@@ -648,7 +648,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const free = verified !== undefined && verified.tag === undefined
     if (free) {
       try {
-        signup.stashDrawnGrant(name, await grantPastUser(verified, name))
+        signup.stashDrawnGrant(name, await grantPastUser(session.page, verified, name))
       } catch (err) {
         // A spent proof never earns a grant: the pick falls back to the paid price.
         if (!(err instanceof PastUserAlreadyUsedError)) throw err
@@ -729,7 +729,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       // The account is entered: Home stops hosting the signup and opens on it.
       if (
         live().draftTag &&
-        enteredIdentity(session.identity.get(), session.device.get().passkeyMap)
+        enteredIdentity(session.identity.get(), session.device.get().passkeyMap, config.rpId)
       )
         signup.setDrawnOffer(undefined)
       signup.setTagDraft("")
@@ -1045,7 +1045,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     }
     const confirmed = rec?.phase === "confirmed"
     try {
-      await saveIdentity(session, {
+      await saveIdentity(session.page, {
         handle: tag,
         address,
         claimedAt: Date.now(),
@@ -1064,7 +1064,10 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     if (s().created === address) markNewAccountHere(address)
     if (confirmed) signup.clearGrant(tag)
     // A deposit cannot recreate missing passkey metadata: the account is recovered on /enter.
-    if (!live && !enteredIdentity(session.identity.get(), session.device.get().passkeyMap))
+    if (
+      !live &&
+      !enteredIdentity(session.identity.get(), session.device.get().passkeyMap, config.rpId)
+    )
       go(`/enter?handle=${encodeURIComponent(tag)}`)
     else enterWallet()
   }
@@ -1546,7 +1549,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const exit = selectPendingExit({
       record: rec,
       identityTag: identity.value?.handle,
-      entered: !!enteredIdentity(identity, device.passkeyMap),
+      entered: !!enteredIdentity(identity, device.passkeyMap, config.rpId),
       admitted: hasDepositAdmission(session.sipaDeposits, rec),
       refunded: rec.replaced?.refunded === true,
       keysHeld: !!keys && !recovered,
@@ -1625,7 +1628,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       ) {
         void bestEffort(
           "unknown",
-          io.grantIsCurrent(routeHandle, grant).then((current) => {
+          io.grantIsCurrent(session.page, routeHandle, grant).then((current) => {
             if (signal.aborted) return
             if (current) signup.scopeGrant(routeHandle, grant)
             else signup.clearGrant(routeHandle, grant)

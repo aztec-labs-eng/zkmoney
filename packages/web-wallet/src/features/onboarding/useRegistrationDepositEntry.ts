@@ -11,7 +11,6 @@ import {
   registrationAt,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
 import type { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useFundingTransfer } from "../registration/registrationFunding"
 import { useSession, type Session } from "../../session/session"
@@ -121,9 +120,8 @@ export interface RegistrationDepositEntry {
  * confirms until the SIPA rail's own deposit row takes over.
  */
 export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
   const session = useSession()
+  const { config } = session.page
   useStore(session.registrations.view)
   useStore(session.sipaDeposits.view)
   useStore(session.identity)

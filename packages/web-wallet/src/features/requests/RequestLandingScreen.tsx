@@ -176,7 +176,11 @@ function FullRequestLanding({
   // A signed-in payer who chose the Ethereum route on the send sheet comes back here for it.
   const forceExternal = (location.state as { external?: boolean } | null)?.external === true
   const session = useSession()
-  const entered = enteredIdentity(useStore(session.identity), useStore(session.device).passkeyMap)
+  const entered = enteredIdentity(
+    useStore(session.identity),
+    useStore(session.device).passkeyMap,
+    session.page.config.rpId,
+  )
   const standing = !fragment && pathTag !== undefined
   const packet = useMemo(() => {
     // The link is untrusted input and its tag derives the payee's deposit address, which a

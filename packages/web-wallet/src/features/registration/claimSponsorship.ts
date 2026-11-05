@@ -44,7 +44,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { getConfig, type WebWalletConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { collectOnboardingKeys, type OnboardingKeys } from "../../session/account"
 import { buildClaimSubscribeWitness } from "./registrationDeps"
@@ -178,8 +178,7 @@ export async function claimSponsorContext(
   opts: ClaimSponsorRailOptions = {},
 ): Promise<ClaimSponsorContext> {
   const { sponsor, rail } = await claimSponsorRail(deps, railName, opts)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = deps.session.page
   if (opts.tuple && rail.gate !== "registration") {
     throw new WalletError(
       "config.invalid",

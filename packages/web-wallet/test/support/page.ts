@@ -98,7 +98,7 @@ export function testPage(auth?: unknown, config: WebWalletConfig = seededConfig)
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, testWagmi, pageAuth),
+    pastUser: createPastUser(tabStash, testWagmi, pageAuth, config),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),

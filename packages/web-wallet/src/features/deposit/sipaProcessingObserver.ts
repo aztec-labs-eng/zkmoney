@@ -25,7 +25,7 @@ export function sipaProcessingObserver(
   let client: ReturnType<typeof l1PublicClient> | undefined
   return createSipaProcessingObserver({
     deposits,
-    capacity: depositCapacityStore,
+    capacity: (key) => depositCapacityStore({ config }, key),
     readTerms: async (route) =>
       readSipaPortalTerms((client ??= l1PublicClient(config)), {
         ...route,

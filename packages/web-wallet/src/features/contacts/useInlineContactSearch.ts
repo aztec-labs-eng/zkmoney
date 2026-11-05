@@ -129,7 +129,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
     setAnswer(null)
     if (missedTag === null) return
     let live = true
-    void probeNameAvailability(missedTag).then(({ status }) => {
+    void probeNameAvailability(session.page, missedTag).then(({ status }) => {
       if (live) {
         setAnswer({
           tag: missedTag,
@@ -140,7 +140,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
     return () => {
       live = false
     }
-  }, [missedTag])
+  }, [missedTag, session.page])
   const held = answer !== null && answer.tag === missedTag ? answer.reserved : null
 
   return {

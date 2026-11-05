@@ -111,7 +111,8 @@ function FullLinkView({ fragment }: { fragment: string }) {
   // Pinned to this mount: the signup wizard writing an identity must not unmount itself.
   const { identity, device } = session
   const [visitor] = useState(
-    () => enteredIdentity(identity.get(), device.get().passkeyMap) === null,
+    () =>
+      enteredIdentity(identity.get(), device.get().passkeyMap, session.page.config.rpId) === null,
   )
   const handoff = !visitor && decoded !== null
 

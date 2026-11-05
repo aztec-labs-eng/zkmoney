@@ -702,7 +702,10 @@ export async function buildBackupFlowDeps(input: {
             })
             const identity = session.identity.get().value
             if (identity)
-              await saveIdentity(session, { ...identity, address: account.getAddress().toString() })
+              await saveIdentity(session.page, {
+                ...identity,
+                address: account.getAddress().toString(),
+              })
             // New on this version: nothing older to upgrade.
             markCreatedHere(account.getAddress().toString())
           },

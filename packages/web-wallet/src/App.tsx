@@ -185,7 +185,11 @@ export function WalletEntryGate() {
   const session = useSession()
   const draft = useStore(session.signup.state, (s) => s.drawnOffer)
   const device = useStore(session.device)
-  const entered = enteredIdentity(useStore(session.identity), device.passkeyMap)
+  const entered = enteredIdentity(
+    useStore(session.identity),
+    device.passkeyMap,
+    session.page.config.rpId,
+  )
   const leaving = useStore(session.leaving)
   if (entered === null && !draft && !leaving)
     return (
@@ -211,7 +215,7 @@ function WalletGate() {
   const session = useSession()
   const draft = useStore(session.signup.state, (s) => s.drawnOffer)
   const { passkeyMap } = useStore(session.device)
-  const entered = enteredIdentity(useStore(session.identity), passkeyMap)
+  const entered = enteredIdentity(useStore(session.identity), passkeyMap, session.page.config.rpId)
   if (entered === null && draft) return <DraftHome tag={draft} />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect. While the

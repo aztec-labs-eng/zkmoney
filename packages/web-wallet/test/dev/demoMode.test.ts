@@ -185,9 +185,9 @@ describe("explorer links", () => {
 async function entered() {
   const { enteredIdentity } = await import("../../src/session/account")
   const { openTestSession } = await import("../support/session")
-  const { identity, device } = openTestSession()
+  const { identity, device, page } = openTestSession()
   await identity.ready
-  return enteredIdentity(identity.get(), device.get().passkeyMap)
+  return enteredIdentity(identity.get(), device.get().passkeyMap, page.config.rpId)
 }
 
 /** An entered identity in the open wallet database, as a real wallet saves it, and its reader. */
