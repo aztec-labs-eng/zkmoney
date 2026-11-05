@@ -140,33 +140,33 @@ receives, but not what is in them.
 ## <span id="using-tor"></span>Using Tor
 
 The app can send the wallet's traffic through the Tor network, so the services it talks to do not
-see your IP address. Tor is optional and off unless you turn it on. Without it, the app connects the
-way the website does.
-
-To turn it on, open the settings page (see above), tick **Send the wallet's traffic through Tor**
-under **Tor**, and click **Save & relaunch wallet**. The app restarts with Tor. A **Tor** marker on
-the wallet's home screen shows it is on.
+see your IP address. Tor is off unless you turn it on: tick **Send the wallet's traffic through
+Tor** on the settings page (see above) and click **Save & relaunch wallet**. The app restarts, and
+a **Tor** marker on the home screen shows it is on.
 
 With Tor on:
 
-- **Ethereum RPC requests are kept apart.** Each deposit address, each withdrawal and your Ethereum
-  account get a Tor circuit and a connection of their own, so the RPC provider cannot link them to
-  each other by IP address or connection.
-- **Everything else goes through Tor on one shared circuit**: the Aztec node, the enclave, zk.money's
-  services and WalletConnect. They do not see your IP address, but the Aztec node can still link the
-  requests it gets to each other.
-- **The app is slower.** It waits for Tor to connect before it opens the wallet, and every request
-  takes longer.
-- **There is no fallback.** If Tor cannot connect, the wallet's requests fail rather than going out
-  directly. If Tor does not connect at startup, the app offers to try again, to turn Tor off and
-  relaunch without it, or to quit.
+- **Each deposit address, each withdrawal and your Ethereum account** reach the Ethereum RPC on a
+  Tor circuit and connection of their own, so the provider cannot link them by IP address.
+- **Everything else**, the Aztec node, the enclave, zk.money's services and WalletConnect, shares
+  one Tor circuit. None of them sees your IP address, but the Aztec node can still link its
+  requests to each other.
+- **The app is slower**, and it waits for Tor to connect before it opens the wallet.
+- **Nothing falls back to a direct connection.** If Tor cannot connect at startup, the app offers
+  to retry, to turn Tor off and relaunch, or to quit.
 
 Tor does not cover:
 
-- **Sends from your Ethereum wallet.** They open in your regular browser, outside the app and
-  outside Tor, and that wallet's own RPC sees the deposit addresses you fund from it.
-- **A personal API key.** A key in a custom Ethereum RPC address, or a custom Aztec node's API key,
-  identifies you to its provider on every request, Tor or not.
+- **Sends from your Ethereum wallet.** They open in your regular browser, outside Tor, and that
+  wallet's own RPC sees the deposit addresses you fund from it.
+- **A personal API key** in a custom Ethereum RPC address or Aztec node key. It identifies you to
+  its provider on every request.
+- **Links to your earlier sessions.** The app uses the same browser profile with Tor on and off, so
+  cookies, cache and the WalletConnect and XMTP identities carry over.
+- **Your device's settings.** A browser policy set by your organization, or an extension you
+  installed, can override the app's proxy.
+- **Link-local addresses** (169.254.0.0/16 and fe80::/10), which the browser always connects to
+  directly.
 
 ## Troubleshooting the desktop app
 
