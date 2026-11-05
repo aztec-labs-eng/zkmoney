@@ -14,7 +14,7 @@ import {
   type WithdrawalGroup,
 } from "../core/services/bridge/withdrawalGroups"
 import { isWithdrawalDelayed } from "../core/services/bridge/withdrawalPhases"
-import type { ActivityCsvSources, SavingsCsvSources } from "../core/services/activity/activityCsv"
+import type { ActivityCsvSources } from "../core/services/activity/activityCsv"
 import { depositAmounts } from "../core/services/deposits/depositAmounts"
 import { sipaReasonShown, type SipaProcessingState } from "../core/services/deposits/sipaProcessing"
 import { sipaCredits } from "../core/services/deposits/sipaCredits"
@@ -36,10 +36,7 @@ import {
 } from "../core/services/paylink/creatorLinkAction"
 import { paylinkRowView, type PaylinkRowView } from "../core/services/paylink/paylinkRowView"
 import { paylinkStatusFor, type PaylinkStatusKind } from "../core/services/paylink/paylinkStatus"
-import { savingsLedger, type SavingsLedger } from "../core/services/savings/savingsBasis"
-import type { SavingsMoveRecord } from "../core/services/savings/types"
 import { savingsValue } from "../core/services/savings/savingsMath"
-import { savingsMoveOfWithdrawal } from "../oxide/savingsMoves"
 import {
   resolveContactByCounterparty,
   resolveContactForTx,
@@ -57,7 +54,6 @@ import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
   bridgeItemTime,
   depositExitOffer,
-  isSavingsMoveSettled,
   migrationAmounts,
   neverCreditsL2,
   registrationFor,
@@ -101,7 +97,6 @@ export interface FeedSources {
     recipients: ReadonlySet<string>
     loaded: boolean
   }
-  moves: Loaded<SavingsMoveRecord>
   /** Vault moves; each shows as its own row, never as its burn's withdrawal. */
   positionMoves: Loaded<PositionMoveRecord>
   /** "Withdraw to Ethereum" runs from old versions. */
@@ -183,7 +178,6 @@ export type FeedItem = Base &
         exit?: { record: WithdrawalRecord; exit: WithdrawalExit }
         unsent: boolean
       }
-    | { kind: "savingsMove"; move: SavingsMoveRecord; burn: WithdrawalRecord }
     | { kind: "positionMove"; move: PositionMoveRecord; burn: WithdrawalRecord }
     | {
         kind: "withdrawal"
@@ -212,11 +206,6 @@ export type FeedItem = Base &
     | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
   )
 
-export interface SavingsItem extends Base {
-  move: SavingsMoveRecord
-  burn?: WithdrawalRecord
-}
-
 /** A vault move on the Savings account's list: `in` moves into the vault. */
 export interface PositionMoveItem extends Base {
   move: PositionMoveRecord
@@ -241,11 +230,9 @@ export interface Feed {
   arriving: ArrivingFunds
   /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
   upgradesLoaded: boolean
-  savings: { items: SavingsItem[]; hydrated: boolean; ledger?: SavingsLedger }
   positions: { items: PositionMoveItem[]; hydrated: boolean }
   /** The exports' records; the view adds the Main token's metadata once it is read. */
   csv: Omit<ActivityCsvSources, "walletToken">
-  savingsCsv: Omit<SavingsCsvSources, "walletToken">
 }
 
 const lower = (value: string) => value.toLowerCase()
@@ -520,7 +507,6 @@ function withdrawalItem(
   record: WithdrawalRecord,
   sources: FeedSources,
   ctx: FeedContext,
-  moves: readonly SavingsMoveRecord[],
   positionMoves: ReadonlyMap<string, PositionMoveRecord>,
 ): FeedItem {
   const base = { id: record.localId, ts: bridgeItemTime({ kind: "bridge.withdrawal", record }) }
@@ -532,20 +518,6 @@ function withdrawalItem(
       direction: vaultMove.direction === "in" ? "out" : "in",
       pending: !isPositionMoveSettled(vaultMove) && record.phase !== "failed",
       move: vaultMove,
-      burn: record,
-    }
-  }
-  if (record.skyMove) {
-    const move = moves.find((m) => m.withdrawalLocalId === record.localId) ?? {
-      ...savingsMoveOfWithdrawal(record)!,
-      startTime: record.startTime,
-    }
-    return {
-      ...base,
-      kind: "savingsMove",
-      direction: move.direction === "in" ? "out" : "in",
-      pending: !isSavingsMoveSettled(move, record),
-      move,
       burn: record,
     }
   }
@@ -668,16 +640,12 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
 /**
  * Funds each balance is owed but does not hold yet, at what will land, so a balance never drops
  * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net,
- * Savings' at the share price. A migration or a Savings move counts once its burn has left the
- * source, at its quote, then at its deposit once the escrow has run, until its destination's
- * balance is read after this device stored the claim. A move rebuilt from
- * a rescan has no quote and counts only from its deposit. An upgrade's own deposits never count:
- * the upgrade lock holds Home's figure until the balance holds them.
+ * Savings' at the share price. A migration counts once its burn has left the source. An upgrade's
+ * own deposits never count: the upgrade lock holds Home's figure until the balance holds them.
  */
 export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
   burns: readonly WithdrawalRecord[]
-  moves: readonly SavingsMoveRecord[]
   sharePrice?: bigint
   savingsToken?: string
   /** A deposit is held until its row can be placed: the balance rises late, never drops. */
@@ -688,7 +656,7 @@ export function arrivingFunds(input: {
   oldVersions?: ArrivingFunds
   previousAccount?: string
 }): ArrivingFunds {
-  const { deposits, burns, moves, sharePrice, balanceReadAt = {} } = input
+  const { deposits, burns, sharePrice, balanceReadAt = {} } = input
   const upgrades = input.upgradeRecipients ?? new Set<string>()
   let main = input.oldVersions?.main ?? 0n
   let savings = input.oldVersions?.savings ?? 0n
@@ -729,26 +697,6 @@ export function arrivingFunds(input: {
       continue
     main += migrationAmounts(burn)?.netAtomic ?? 0n
   }
-  const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
-  for (const move of moves) {
-    const burn = burnById.get(move.withdrawalLocalId)
-    const into = move.direction === "in"
-    const storedAt = move.deposit?.claimed ? move.deposit.storedAt : undefined
-    const unread =
-      storedAt !== undefined && (balanceReadAt[into ? "savings" : "main"] ?? 0) < storedAt
-    if (!left(burn) || (isSavingsMoveSettled(move, burn) && !unread)) continue
-    const landed = move.deposit && BigInt(move.deposit.amount)
-    const figure =
-      landed !== undefined && (!into || sharePrice !== undefined)
-        ? into
-          ? savingsValue(landed, sharePrice!)
-          : landed
-        : move.net === undefined
-        ? 0n
-        : BigInt(move.net)
-    if (into) savings += figure
-    else main += figure
-  }
   for (const tx of input.rows) {
     const inbound = tx.action === PaylinkActionEnum.CLAIM || tx.action === "faucet"
     if (tx.status !== "pending" || !inbound || !("token" in tx) || !tx.token) continue
@@ -768,7 +716,6 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const bridge = bridgeOf(sources)
   const deposits = sources.deposits.records
   const withdrawals = sources.withdrawals.records
-  const moves = sources.moves.records
   const vaultMoves = new Map(sources.positionMoves.records.map((m) => [m.id, m] as const))
   const groups = withdrawalGroupsOf(withdrawals)
   const upgradeRuns = upgradeRunsOf(bridge)
@@ -808,10 +755,11 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     ),
     ...groupItems(groups, now),
     ...bridge.flatMap((item): FeedItem[] => {
+      // A Sky escrow move's burn is no withdrawal the user made.
       if (item.kind === "bridge.withdrawal")
-        return item.record.groupId
+        return item.record.groupId || item.record.skyMove
           ? []
-          : [withdrawalItem(item.record, sources, ctx, moves, vaultMoves)]
+          : [withdrawalItem(item.record, sources, ctx, vaultMoves)]
       if (item.kind === "bridge.sipaDeposit") return depositItems(item, sources, ctx, hide)
       return []
     }),
@@ -831,16 +779,6 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     .sort((a, b) => b.ts - a.ts)
 
   const burns = new Map(withdrawals.map((record) => [record.localId, record] as const))
-  const savingsItems = moves.map(
-    (move): SavingsItem => ({
-      id: move.withdrawalLocalId,
-      ts: move.startTime,
-      direction: move.direction,
-      pending: !isSavingsMoveSettled(move, burns.get(move.withdrawalLocalId)),
-      move,
-      burn: burns.get(move.withdrawalLocalId),
-    }),
-  )
   const positionItems = sources.positionMoves.records.map(
     (move): PositionMoveItem => ({
       id: move.id,
@@ -871,7 +809,6 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     arriving: arrivingFunds({
       deposits,
       burns: withdrawals,
-      moves,
       sharePrice: ctx.sharePrice,
       savingsToken: ctx.savingsToken,
       savingsUnknown: ctx.savingsUnknown,
@@ -882,14 +819,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       previousAccount: ctx.previousAccount,
     }),
     upgradesLoaded: sources.upgrades.loaded,
-    savings: {
-      items: savingsItems,
-      hydrated: sources.moves.hydrated,
-      ledger: sources.moves.hydrated ? savingsLedger([...moves], burns) : undefined,
-    },
     positions: { items: positionItems, hydrated: sources.positionMoves.hydrated },
     csv: { transactions: rows, items: bridge, requests: sources.requests },
-    savingsCsv: { moves, burns },
   }
 }
 

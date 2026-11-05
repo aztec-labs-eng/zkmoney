@@ -2,24 +2,16 @@
 // profile's allowlist. The manifest says what exists; the profile says what shows, in what order.
 
 import {
-  featureBridge,
   multiStepFeature,
   positionFeatures,
   type MultiStepFeature,
   type OxideBridge,
   type OxideDeployment,
-  type OxideFeature,
   type PositionConversion,
   type PositionFeature,
   type PositionKind,
 } from "@obsidion/core/oxide"
 import type { Failure } from "@obsidion/core/errors"
-import {
-  SKY_PROJECT,
-  SKY_ROLES,
-  featureSkySavings,
-  type SkySavings,
-} from "../core/services/savings/savingsDeployment"
 import type { BalanceRecords } from "./balances"
 import { derived, type ReadonlyStore } from "./store"
 
@@ -59,18 +51,13 @@ interface PositionBase {
   exitOnly: boolean
 }
 
-/**
- * `sky` is Sky Savings, on its own feature: a move burns into one of `factory`'s escrows. The others
- * are `position` features, whose moves route through the deployment's `multi_step` executor.
- */
-export type Position =
-  | (PositionBase & { kind: "sky"; sky: SkySavings; factory: string })
-  | (PositionBase & {
-      kind: PositionKind
-      conversion: PositionConversion
-      /** Set on every vault: core rejects a vault position without one. */
-      executor: MultiStepFeature | undefined
-    })
+/** A `position` feature, whose moves route through the deployment's `multi_step` executor. */
+export type Position = PositionBase & {
+  kind: PositionKind
+  conversion: PositionConversion
+  /** Set on every vault: core rejects a vault position without one. */
+  executor: MultiStepFeature | undefined
+}
 
 export interface PositionConfigError extends Failure {
   featureId: string
@@ -94,23 +81,6 @@ export interface PositionsRegistry {
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-function skyPosition(deployment: OxideDeployment, feature: OxideFeature): Position | undefined {
-  const sky = featureSkySavings(deployment, feature)
-  const main = featureBridge(deployment, feature, SKY_ROLES.main)
-  const position = featureBridge(deployment, feature, SKY_ROLES.savings)
-  if (!sky || !main || !position) return undefined
-  const { id: featureId } = feature
-  return {
-    kind: "sky",
-    featureId,
-    main,
-    position,
-    factory: sky.factory.address,
-    sky,
-    exitOnly: false,
-  }
-}
-
 const featurePosition = (
   { id, ...feature }: PositionFeature,
   executor: MultiStepFeature | undefined,
@@ -128,10 +98,7 @@ export function deploymentPositions(
   const { executor } = multiStepFeature(deployment)
   return (deployment.features ?? []).flatMap((feature) => {
     const listed = read.get(feature.id)
-    const position =
-      feature.project === SKY_PROJECT
-        ? skyPosition(deployment, feature)
-        : listed && featurePosition(listed, executor)
+    const position = listed && featurePosition(listed, executor)
     return position && sameAddress(position.main.portal, pinned.portal) ? [position] : []
   })
 }

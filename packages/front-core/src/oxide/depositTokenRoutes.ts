@@ -1,6 +1,8 @@
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { depositPayoutTokenFor, depositTokensFor } from "@oxide/l1-contracts"
 import {
+  POSITION_PROJECT,
+  POSITION_ROLES,
   feeTokenRow,
   sipaIntentRow,
   type OxideBridge,
@@ -11,7 +13,6 @@ import {
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { Address } from "viem"
-import { SKY_PROJECT, SKY_ROLES } from "../core/services/savings/savingsDeployment"
 
 /** A token a SIPA of the pinned table accepts, and the row its sweep settles on. */
 export interface DepositTokenRoute {
@@ -59,7 +60,7 @@ export function depositTokenRoutes(
 export interface ProductRow {
   row: OxideTableRow
   feature: OxideFeature
-  /** The role the feature binds the row's bridge in, e.g. Sky's `sUsds`. */
+  /** The role the feature binds the row's bridge in, e.g. a position's `position`. */
   role: string
 }
 
@@ -71,8 +72,11 @@ export interface DepositRows {
   product: ProductRow[]
 }
 
-/** The role a known feature binds Main's bridge in. */
-const MAIN_ROLES: Readonly<Record<string, string>> = { [SKY_PROJECT]: SKY_ROLES.main }
+/** The role a known feature binds Main's bridge in. A retired Sky feature binds DAI as `dai`. */
+const MAIN_ROLES: Readonly<Record<string, string>> = {
+  [POSITION_PROJECT]: POSITION_ROLES.main,
+  sky: "dai",
+}
 
 /** The first feature that binds `bridge` in a role other than Main's. */
 function productBinding(
@@ -91,7 +95,7 @@ function productBinding(
 
 /**
  * Splits the table's rows into Main's and products'. A row is a product's when a feature binds its bridge in a role
- * other than Main's (Sky binds DAI as `dai`), unless it is the fee token's row, which is Main's whatever binds it. So a
+ * other than Main's (a position binds DAI as `main`), unless it is the fee token's row, which is Main's whatever binds it. So a
  * new plain row is offered with no release, and a new feature-bound row stays hidden until its product surfaces it.
  */
 export function depositRows(table: OxideDeploymentTable): DepositRows {

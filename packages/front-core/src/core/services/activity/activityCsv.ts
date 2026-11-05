@@ -17,8 +17,6 @@ import type { ActivityItem } from "../../../engine/feedRules"
 import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts } from "../bridge/withdrawalAmounts"
 import type { SipaDeposit, SIPASweep } from "../../../engine/sipaDeposits"
-import { savingsMoveBasis } from "../savings/savingsBasis"
-import type { SavingsMoveRecord } from "../savings/types"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
 
 export const ACTIVITY_CSV_COLUMNS = [
@@ -88,13 +86,6 @@ export interface ActivityCsvSources {
   transactions: readonly Transaction[]
   items: readonly ActivityItem[]
   requests: readonly PaymentRequest[]
-}
-
-export interface SavingsCsvSources {
-  walletToken: ActivityCsvToken
-  moves: readonly SavingsMoveRecord[]
-  /** The moves' burns by local id. */
-  burns: ReadonlyMap<string, WithdrawalRecord>
 }
 
 /** Only settled transactions moved funds; pending ones may still fail. */
@@ -276,57 +267,8 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
   return [...txRows, ...itemRows].sort((a, b) => a.timestampMs - b.timestampMs)
 }
 
-/**
- * The Savings account's rows: each move as that side sees it, in the wallet token, once its deposit
- * is claimed where the funds land. In: what the vault took, the figure the earnings basis counts,
- * or the burn's gross when nothing was read. Out: what landed on Main, with the rest of what the
- * vault paid as the fee.
- */
-export function buildSavingsCsvRows({
-  walletToken: { symbol, decimals },
-  moves,
-  burns,
-}: SavingsCsvSources): ActivityCsvRow[] {
-  return moves
-    .flatMap((move): ActivityCsvRow[] => {
-      if (!move.deposit?.claimed) return []
-      const burn = burns.get(move.withdrawalLocalId)
-      const landed = BigInt(move.deposit.amount)
-      const paid = move.vault ? BigInt(move.vault.assets) : undefined
-      const hashes = {
-        aztecTxHash: burn?.l2TxHash,
-        ethereumTxHash: move.vault?.txHash ?? move.deposit.txHash,
-      }
-      if (move.direction === "in") {
-        const took = savingsMoveBasis(move, burn) ?? BigInt(move.amount)
-        return [
-          {
-            timestampMs: move.deposit.at ?? move.endTime ?? move.startTime,
-            type: "Savings deposit",
-            received: money(took, decimals, symbol),
-            ...hashes,
-          },
-        ]
-      }
-      return [
-        {
-          timestampMs: burn?.minedAt ?? move.startTime,
-          type: "Savings withdrawal",
-          sent: money(landed, decimals, symbol),
-          fee: paid === undefined ? undefined : money(paid - landed, decimals, symbol),
-          ...hashes,
-        },
-      ]
-    })
-    .sort((a, b) => a.timestampMs - b.timestampMs)
-}
-
 export function activityCsv(sources: ActivityCsvSources): string {
   return csvFile(buildActivityCsvRows(sources))
-}
-
-export function savingsCsv(sources: SavingsCsvSources): string {
-  return csvFile(buildSavingsCsvRows(sources))
 }
 
 function csvFile(rows: readonly ActivityCsvRow[]): string {
@@ -355,12 +297,8 @@ function csvFile(rows: readonly ActivityCsvRow[]): string {
   return lines.map((line) => line.join(",")).join("\r\n") + "\r\n"
 }
 
-export function activityCsvFileName(
-  now: Date = new Date(),
-  account: "main" | "savings" = "main",
-): string {
-  const feed = account === "savings" ? "savings-activity" : "activity"
-  return `zkmoney-${feed}-${now.toISOString().slice(0, 10)}.csv`
+export function activityCsvFileName(now: Date = new Date()): string {
+  return `zkmoney-activity-${now.toISOString().slice(0, 10)}.csv`
 }
 
 /** Quotes as RFC 4180 needs, and stops a spreadsheet reading text as a formula. */

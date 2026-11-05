@@ -1462,8 +1462,6 @@ export async function deployLocalOxideSandbox(params: {
           client: extendedClient,
           owner,
           dai: token as Address,
-          daiPortal: portalContract.address.toString() as Address,
-          priceFeed,
           deployPortal: deployBridgePortal,
           ...((await onMainnetFork(publicClient)) ? { mainnet: MAINNET_SKY } : {}),
         })
@@ -1609,7 +1607,6 @@ export async function deployLocalOxideSandbox(params: {
       fee: { paymentMethod },
     })
 
-    // The Sky executor serves the sUSDS Portal beside it, as a feature.
     const peripheryOf = (portal: string) =>
       deployBridgePeriphery(extendedClient, {
         portal,
@@ -1644,14 +1641,6 @@ export async function deployLocalOxideSandbox(params: {
               ...vaultBridges,
             ],
             features: {
-              sky: {
-                project: "sky",
-                bridges: { sUsds: SKY_ROW, dai: DAI_ROW },
-                contracts: {
-                  skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
-                  skyEscrowFactory: sky.skyEscrowFactory,
-                },
-              },
               multistep: {
                 project: "multi_step",
                 bridges: {},
