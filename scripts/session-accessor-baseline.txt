@@ -10,11 +10,6 @@ session-accessor packages/web-wallet/scripts/ui-capture/fixtures/scanner.ts 2  #
 session-accessor packages/web-wallet/scripts/ui-capture/fixtures/seed.ts 2  # ZKM-1687
 session-accessor packages/web-wallet/scripts/ui-capture/fixtures/withdraw.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/dev/seedDemo.ts 6  # ZKM-1687
-session-accessor packages/web-wallet/src/features/backupPasskey/backupPasskeyRuntime.ts 6  # ZKM-1687
-session-accessor packages/web-wallet/src/features/backupPasskey/previousAccountWatcher.ts 8  # ZKM-1687
-session-accessor packages/web-wallet/src/features/backupPasskey/rotationPublish.ts 4  # ZKM-1687
-session-accessor packages/web-wallet/src/features/broadcasts/rotationBroadcastExecutor.ts 1  # ZKM-1687
-session-accessor packages/web-wallet/src/features/broadcasts/slotExecutor.ts 4  # ZKM-1687
 session-accessor packages/web-wallet/src/features/contacts/contactPay.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/features/contacts/requestActions.ts 4  # ZKM-1687
 session-accessor packages/web-wallet/src/features/contacts/unsavedContact.ts 1  # ZKM-1687
