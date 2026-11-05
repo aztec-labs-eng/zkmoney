@@ -131,8 +131,18 @@ function sendText(response, statusCode, text) {
   response.end(text)
 }
 
+// Connects to `options`' host and port through SOCKS5. Tor resolves the hostname itself.
+function dialSocks(socks, options) {
+  return SocksClient.createConnection({
+    proxy: socks,
+    command: "connect",
+    destination: { host: options.host, port: Number(options.port) },
+    timeout: DEADLINE_MS,
+  }).then(({ socket }) => socket)
+}
+
 // An https.Agent whose sockets reach the upstream through SOCKS5 with these credentials. Tor gives
-// each username its own circuit (IsolateSOCKSAuth) and resolves the hostname itself.
+// each username its own circuit (IsolateSOCKSAuth).
 class SocksHttpsAgent extends https.Agent {
   constructor({ socksPort, userId, password, ...options }) {
     super(options)
@@ -140,25 +150,17 @@ class SocksHttpsAgent extends https.Agent {
   }
 
   createConnection(options, callback) {
-    SocksClient.createConnection({
-      proxy: this.socks,
-      command: "connect",
-      destination: { host: options.host, port: Number(options.port) },
-      timeout: DEADLINE_MS,
-    }).then(
-      ({ socket }) => {
-        let tlsSocket
-        try {
-          tlsSocket = super.createConnection({ ...options, socket })
-        } catch (error) {
-          socket.destroy()
-          callback(error)
-          return
-        }
-        callback(null, tlsSocket)
-      },
-      (error) => callback(error),
-    )
+    dialSocks(this.socks, options).then((socket) => {
+      let tlsSocket
+      try {
+        tlsSocket = super.createConnection({ ...options, socket })
+      } catch (error) {
+        socket.destroy()
+        callback(error)
+        return
+      }
+      callback(null, tlsSocket)
+    }, callback)
   }
 }
 
