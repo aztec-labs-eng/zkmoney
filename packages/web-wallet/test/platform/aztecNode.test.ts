@@ -34,7 +34,7 @@ function desktop(capabilities: string[]) {
 }
 
 describe("walletNode", () => {
-  it("with Tor on, sends each group to the launcher's /svc/node with the node in a header", async () => {
+  it("with Tor on, sends each group to /svc/node/<group> with the node in a header", async () => {
     desktop(["l1-proxy", "node-proxy", "tor"])
     const node = walletNode(NODE)
 
@@ -43,21 +43,15 @@ describe("walletNode", () => {
     expect(posts).toEqual([{ url: `${ORIGIN}/svc/node/shared`, upstream: NODE }])
   })
 
-  it("with Tor off, is one plain client to the node", async () => {
+  it("with Tor off, without the node proxy, or in a browser build, is one plain client", async () => {
     desktop(["l1-proxy", "node-proxy"])
     await walletNode(NODE).getBlockNumber()
-
-    expect(posts).toEqual([{ url: NODE, upstream: null }])
-  })
-
-  it("under a launcher without the node proxy, or in a browser build, talks to the node", async () => {
     desktop(["l1-proxy", "tor"])
     await walletNode(NODE).getBlockNumber()
-    vi.unstubAllEnvs()
     desktop(["l1-proxy", "node-proxy", "tor"])
     vi.stubEnv("VITE_DESKTOP_BUILD", "")
     await walletNode(NODE).getBlockNumber()
 
-    expect(posts.map((p) => p.url)).toEqual([NODE, NODE])
+    expect(posts).toEqual(Array(3).fill({ url: NODE, upstream: null }))
   })
 })

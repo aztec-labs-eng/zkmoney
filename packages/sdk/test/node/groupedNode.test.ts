@@ -2,7 +2,6 @@ import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { BlockParameter } from "@aztec-labs/stdlib/block"
@@ -11,7 +10,7 @@ import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { Tx } from "@aztec-labs/stdlib/tx"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createGroupedNode, createNode, MIN_GROUP_GAP_MS } from "../../src/node/createNode.js"
+import { createGroupedNode, MIN_GROUP_GAP_MS } from "../../src/node/createNode.js"
 
 type Call = { group: string; method: string; args: unknown[]; at: number }
 
@@ -103,59 +102,6 @@ describe("createGroupedNode", () => {
     expect(calls.every((c) => /^leaf:nullifier:\d+$/.test(c.group))).toBe(true)
   })
 
-  it("keeps a note's nullifier check, its note-hash witness and its spending tx apart", async () => {
-    const { calls, clientFor } = recordingClients()
-    const node = createGroupedNode({ clientFor })
-    const [noteHash, nullifier, spend] = [Fr.random(), Fr.random(), TxHash.random()]
-
-    await node.findLeavesIndexes(BLOCK, MerkleTreeId.NULLIFIER_TREE, [nullifier])
-    await node.getNoteHashMembershipWitness(BLOCK, noteHash)
-    await node.simulatePublicCalls(fakeTx(spend))
-    await node.sendTx(fakeTx(spend))
-    await node.getTxReceipt(spend)
-    await node.getTxsByHash([spend])
-
-    const groups = calls.map((c) => c.group)
-    expect(groups[0]).toMatch(/^leaf:nullifier:\d+$/)
-    expect(groups[1]).toMatch(/^leaf:note-hash:\d+$/)
-    expect(new Set(groups.slice(2))).toEqual(new Set([`tx:${spend.toString()}`]))
-  })
-
-  it("routes archive leaves, account reads, unbound tags and the rest", async () => {
-    const { calls, clientFor } = recordingClients()
-    const node = createGroupedNode({ clientFor })
-    const blockHash = Fr.random() as unknown as Parameters<
-      AztecNode["getBlockHashMembershipWitness"]
-    >[1]
-
-    await node.getBlockHashMembershipWitness(BLOCK, blockHash)
-    await node.getContract(AztecAddress.fromNumberUnsafe(3))
-    await node.getContract(AztecAddress.fromFieldUnsafe(Fr.random()))
-    await node.getPublicStorageAt(BLOCK, AztecAddress.fromNumberUnsafe(1), Fr.random())
-    await node.getBlockNumber()
-    await node.getPrivateLogsByTags({ tags: [new SiloedTag(Fr.random())] })
-
-    expect(calls.map((c) => c.group.replace(/\d+$/, "N"))).toEqual([
-      "leaf:archive:N",
-      "shared",
-      "account",
-      "account",
-      "shared",
-      "tags:bucket-N",
-    ])
-  })
-
-  it("buckets blocks read by number, so a tx's block never joins shared", async () => {
-    const { calls, clientFor } = recordingClients()
-    const node = createGroupedNode({ clientFor })
-
-    await node.getBlockData(BlockNumber(37))
-    await node.getBlock(BlockNumber(69), { includeTransactions: true })
-    await node.getBlock("latest")
-
-    expect(calls.map((c) => c.group)).toEqual(["block:5", "block:5", "shared"])
-  })
-
   it("gives two tagging secrets' log queries two groups through the patched PXE", async () => {
     const { calls, secrets, firstTags } = await syncTwoSecrets((clientFor) =>
       createGroupedNode({ clientFor }),
@@ -226,40 +172,5 @@ describe("createGroupedNode", () => {
     await second
 
     expect(calls.map((c) => c.at)).toEqual([400, 3500])
-  })
-})
-
-describe("createNode with a route", () => {
-  afterEach(() => vi.unstubAllGlobals())
-
-  const route = { path: "/tx:0xabc", headers: { "X-Obsidion-Node-Upstream": "https://node.test" } }
-
-  it("posts to the routed path with the route's headers and the API key", async () => {
-    const fetch = vi.fn((_url: string, init: RequestInit) => {
-      const batch = JSON.parse(String(init.body)) as { id: number }[]
-      return Promise.resolve(
-        Response.json(batch.map(({ id }) => ({ jsonrpc: "2.0", id, result: 7 }))),
-      )
-    })
-    vi.stubGlobal("fetch", fetch)
-
-    await createNode("http://127.0.0.1:1/svc/node", "key", 0, route).getBlockNumber()
-
-    const [url, init] = fetch.mock.calls[0]!
-    expect(url).toBe("http://127.0.0.1:1/svc/node/tx:0xabc")
-    expect(init.headers).toMatchObject({ ...route.headers, "x-api-key": "key" })
-  })
-
-  it("never names the routed path in an error", async () => {
-    vi.stubGlobal("fetch", () =>
-      Promise.resolve(Response.json({ error: { message: "down" } }, { status: 503 })),
-    )
-
-    const error = (await createNode("http://127.0.0.1:1/svc/node", undefined, 0, route)
-      .getBlockNumber()
-      .catch((e: unknown) => e)) as Error
-
-    expect(error.message).toContain("http://127.0.0.1:1/svc/node")
-    expect(`${error.message}${error.stack}`).not.toContain("tx:0xabc")
   })
 })

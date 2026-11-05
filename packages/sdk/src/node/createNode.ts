@@ -1,6 +1,7 @@
 import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
-import { defaultFetch } from "@aztec-labs/foundation/json-rpc/client"
+import { jsonStringify } from "@aztec-labs/foundation/json-rpc"
+import { defaultFetch, type JsonRpcFetch } from "@aztec-labs/foundation/json-rpc/client"
 import { isProtocolContract } from "@aztec-labs/protocol-contracts"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
@@ -71,41 +72,44 @@ function withNodeMemo(node: AztecNode): AztecNode {
  * A node behind an API gateway rejects unauthenticated JSON-RPC with 403; the key rides every
  * request as {@link AZTEC_API_KEY_HEADER}, injected by wrapping the client's fetch. Passing no
  * key produces a plain unauthenticated client, which is what an open node (sandbox) wants.
+ * `fetchFn` replaces the global `fetch`, such as a wallet's per-group fetch.
  */
 export function createNode(
   url: string,
   apiKey?: string,
   batchWindowMS?: number,
-  route?: NodeRoute,
+  fetchFn?: typeof fetch,
 ): AztecNode {
   const keyHeader: Record<string, string> = apiKey ? { [AZTEC_API_KEY_HEADER]: apiKey } : {}
-  const fetch: typeof defaultFetch | undefined =
-    apiKey || route
-      ? async (host, body, extraHeaders = {}, noRetry = false) => {
-          const headers = { ...extraHeaders, ...route?.headers, ...keyHeader }
-          try {
-            return await defaultFetch(`${host}${route?.path ?? ""}`, body, headers, noRetry)
-          } catch (error) {
-            throw route?.path ? withoutText(error, route.path) : error
-          }
-        }
-      : undefined
+  const rpcFetch: JsonRpcFetch | undefined = fetchFn
+    ? jsonRpcOver(fetchFn, keyHeader)
+    : apiKey
+    ? (host, body, extraHeaders = {}, noRetry = false) =>
+        defaultFetch(host, body, { ...extraHeaders, ...keyHeader }, noRetry)
+    : undefined
 
-  return withNodeMemo(createAztecNodeClient(url, { fetch, batchWindowMS }))
+  return withNodeMemo(createAztecNodeClient(url, { fetch: rpcFetch, batchWindowMS }))
 }
 
-/** A suffix every request's URL gets, and headers it carries. Errors name the URL without it. */
-export interface NodeRoute {
-  path: string
-  headers: Record<string, string>
-}
-
-function withoutText(error: unknown, text: string): unknown {
-  if (error instanceof Error) {
-    error.message = error.message.replaceAll(text, "")
-    if (error.stack) error.stack = error.stack.replaceAll(text, "")
+/** The node client's JSON-RPC exchange over `fetchFn`. */
+function jsonRpcOver(fetchFn: typeof fetch, headers: Record<string, string>): JsonRpcFetch {
+  return async (host, body, extraHeaders = {}) => {
+    const answer = await fetchFn(host, {
+      method: "POST",
+      body: jsonStringify(body),
+      headers: { "content-type": "application/json", ...extraHeaders, ...headers },
+    })
+    const text = await answer.text()
+    let response: { error?: { message?: string } } | undefined
+    try {
+      response = JSON.parse(text) as typeof response
+    } catch {
+      throw new Error(`Error ${answer.status} from ${host}: not JSON`)
+    }
+    if (!answer.ok)
+      throw new Error(`Error ${answer.status} from ${host}: ${response?.error?.message ?? text}`)
+    return { response, headers: answer.headers }
   }
-  return error
 }
 
 /** A node whose log queries can be bound to one isolation group. */
@@ -120,7 +124,7 @@ export interface GroupedAztecNode extends AztecNode {
 export interface GroupedNodeOptions {
   /** A client whose requests travel as `group` alone, so its batches never mix groups. */
   clientFor: (group: string) => AztecNode
-  /** Leaf buckets per tree. */
+  /** Leaf and block buckets. */
   bucketCount?: number
   /**
    * A group's first request after it has been idle this long starts at a random free slot within
@@ -164,16 +168,27 @@ type GroupClient = {
   idleAt: number
   ready: Promise<void> | undefined
 }
+type Method = (...args: unknown[]) => Promise<unknown>
+/** Each single-group method's group, from its arguments. */
+type GroupTable = {
+  [M in keyof AztecNode]?: AztecNode[M] extends (...args: infer A) => unknown
+    ? (...args: A) => string
+    : never
+}
+
+/**
+ * Sent at once: the active-tab gate checks just before a send, and the PXE's block sync reads
+ * blocks.
+ */
+const UNDELAYED = new Set<string>(["sendTx", "getBlock", "getBlockData"])
 
 /**
  * An `AztecNode` that sends each call through the client of the isolation group its method and
- * arguments name, so a node behind per-group circuits cannot join a user's transactions,
- * counterparties and notes. A transaction's calls go to `tx:<hash>`; each queried leaf to
- * `leaf:<tree>:<bucket>` (block hashes to the archive tree's), with a bucket space per tree so a
- * note hash and its nullifier never share one; public storage and non-protocol instances to
- * `account`; blocks named by number to `block:<n mod buckets>`; tag queries to the group `forGroup`
- * binds, else `tags:bucket-<n>` per tag; everything else to `shared`. Per-leaf and per-tag calls are split and
- * their answers put back in order. Errors never name a group.
+ * arguments name (the table below), so a node behind per-group circuits cannot join a user's
+ * transactions, counterparties and notes. Leaf buckets have a space per tree, so a note hash and
+ * its nullifier never share one. Tag queries go to the group `forGroup` binds, else
+ * `tags:bucket-<n>` per tag; unlisted methods go to `shared`. Per-hash, per-leaf and per-tag calls
+ * are split and their answers put back in order.
  */
 export function createGroupedNode({
   clientFor,
@@ -260,94 +275,59 @@ export function createGroupedNode({
 
   const leafGroup = (tree: MerkleTreeId, value: Named) =>
     `leaf:${TREE_NAMES[tree]}:${bucketOf(value.toString(), bucketCount)}`
-  const txGroup = (txHash: Named) => `tx:${txHash.toString()}`
-  const blockGroup = (block: unknown) =>
-    typeof block === "number" ? `block:${block % bucketCount}` : SHARED_NODE_GROUP
+  const leaf = (tree: MerkleTreeId) => (_block: unknown, value: Named) => leafGroup(tree, value)
+  const tx = (txHash: Named) => `tx:${txHash.toString()}`
+  const ofTx = (sent: { getTxHash(): Named }) => tx(sent.getTxHash())
+  // A block named by number may be a user's tx's block.
+  const block = (number: unknown) =>
+    typeof number === "number" ? `block:${number % bucketCount}` : SHARED_NODE_GROUP
+  const account = () => ACCOUNT_NODE_GROUP
   const tagValue = (entry: TagEntry) => ("tag" in entry ? entry.tag : entry).toString()
+
+  const groupOf: GroupTable = {
+    simulatePublicCalls: ofTx,
+    isValidTx: ofTx,
+    sendTx: ofTx,
+    getTxReceipt: tx,
+    getTxEffect: tx,
+    getTxByHash: tx,
+    getTxEffectMembershipWitness: tx,
+    getL2ToL1MembershipWitness: tx,
+    getNullifierMembershipWitness: leaf(MerkleTreeId.NULLIFIER_TREE),
+    getLowNullifierMembershipWitness: leaf(MerkleTreeId.NULLIFIER_TREE),
+    getNoteHashMembershipWitness: leaf(MerkleTreeId.NOTE_HASH_TREE),
+    getL1ToL2MessageMembershipWitness: leaf(MerkleTreeId.L1_TO_L2_MESSAGE_TREE),
+    getL1ToL2MessageIndex: (message) => leafGroup(MerkleTreeId.L1_TO_L2_MESSAGE_TREE, message),
+    getBlockHashMembershipWitness: leaf(MerkleTreeId.ARCHIVE),
+    getBlockHashMembershipWitnessAtArchive: leaf(MerkleTreeId.ARCHIVE),
+    getBlock: block,
+    getBlockData: block,
+    // A protocol contract names no user; any other instance may be the user's own.
+    getContract: (address) =>
+      isProtocolContract(address) ? SHARED_NODE_GROUP : ACCOUNT_NODE_GROUP,
+    getPublicStorageAt: account,
+    getPublicDataWitness: account,
+  }
 
   const build = (tagGroup: string | undefined): GroupedAztecNode => {
     const tagsGroupOf = (entry: TagEntry) =>
       tagGroup ?? `tags:bucket-${bucketOf(tagValue(entry), bucketCount)}`
 
-    const routes: Partial<AztecNode> & Pick<GroupedAztecNode, "forGroup"> = {
+    const splits: Partial<AztecNode> & Pick<GroupedAztecNode, "forGroup"> = {
       forGroup: (group) => build(group),
-
-      simulatePublicCalls: (tx, ...rest) =>
-        send(txGroup(tx.getTxHash()), (n) => n.simulatePublicCalls(tx, ...rest)),
-      isValidTx: (tx, options) => send(txGroup(tx.getTxHash()), (n) => n.isValidTx(tx, options)),
-      // Not delayed: the active-tab gate checks just before the send.
-      sendTx: (tx) => send(txGroup(tx.getTxHash()), (n) => n.sendTx(tx), { jitter: false }),
-      getTxReceipt: (txHash, options) =>
-        send(txGroup(txHash), (n) => n.getTxReceipt(txHash, options)),
-      getTxEffect: (txHash) => send(txGroup(txHash), (n) => n.getTxEffect(txHash)),
-      getTxByHash: (txHash, options) =>
-        send(txGroup(txHash), (n) => n.getTxByHash(txHash, options)),
       // One call per hash: the node answers only the hashes it knows, so answers do not line up.
       getTxsByHash: async (txHashes, options) =>
         (
           await Promise.all(
-            txHashes.map((txHash) =>
-              send(txGroup(txHash), (n) => n.getTxsByHash([txHash], options)),
-            ),
+            txHashes.map((txHash) => send(tx(txHash), (n) => n.getTxsByHash([txHash], options))),
           )
         ).flat(),
-      getTxEffectMembershipWitness: (txHash) =>
-        send(txGroup(txHash), (n) => n.getTxEffectMembershipWitness(txHash)),
-      getL2ToL1MembershipWitness: (txHash, ...rest) =>
-        send(txGroup(txHash), (n) => n.getL2ToL1MembershipWitness(txHash, ...rest)),
-
       findLeavesIndexes: (block, treeId, leafValues) =>
         split(
           leafValues,
           (value) => leafGroup(treeId, value),
           (n, subset) => n.findLeavesIndexes(block, treeId, subset),
         ),
-      getNullifierMembershipWitness: (block, nullifier) =>
-        send(leafGroup(MerkleTreeId.NULLIFIER_TREE, nullifier), (n) =>
-          n.getNullifierMembershipWitness(block, nullifier),
-        ),
-      getLowNullifierMembershipWitness: (block, nullifier) =>
-        send(leafGroup(MerkleTreeId.NULLIFIER_TREE, nullifier), (n) =>
-          n.getLowNullifierMembershipWitness(block, nullifier),
-        ),
-      getNoteHashMembershipWitness: (block, noteHash) =>
-        send(leafGroup(MerkleTreeId.NOTE_HASH_TREE, noteHash), (n) =>
-          n.getNoteHashMembershipWitness(block, noteHash),
-        ),
-      getL1ToL2MessageMembershipWitness: (block, message) =>
-        send(leafGroup(MerkleTreeId.L1_TO_L2_MESSAGE_TREE, message), (n) =>
-          n.getL1ToL2MessageMembershipWitness(block, message),
-        ),
-      getL1ToL2MessageIndex: (message) =>
-        send(leafGroup(MerkleTreeId.L1_TO_L2_MESSAGE_TREE, message), (n) =>
-          n.getL1ToL2MessageIndex(message),
-        ),
-
-      getBlockHashMembershipWitness: (block, blockHash) =>
-        send(leafGroup(MerkleTreeId.ARCHIVE, blockHash), (n) =>
-          n.getBlockHashMembershipWitness(block, blockHash),
-        ),
-      getBlockHashMembershipWitnessAtArchive: (reference, blockHash) =>
-        send(leafGroup(MerkleTreeId.ARCHIVE, blockHash), (n) =>
-          n.getBlockHashMembershipWitnessAtArchive(reference, blockHash),
-        ),
-
-      // A block named by number may be a user's tx's block. Not delayed: the PXE's sync reads them.
-      getBlock: (block, options) =>
-        send(blockGroup(block), (n) => n.getBlock(block, options), { jitter: false }),
-      getBlockData: (block) =>
-        send(blockGroup(block), (n) => n.getBlockData(block), { jitter: false }),
-
-      // A protocol contract names no user; any other instance may be the user's own.
-      getContract: (address, block) =>
-        send(isProtocolContract(address) ? SHARED_NODE_GROUP : ACCOUNT_NODE_GROUP, (n) =>
-          n.getContract(address, block),
-        ),
-      getPublicStorageAt: (block, contract, slot) =>
-        send(ACCOUNT_NODE_GROUP, (n) => n.getPublicStorageAt(block, contract, slot)),
-      getPublicDataWitness: (block, leafSlot) =>
-        send(ACCOUNT_NODE_GROUP, (n) => n.getPublicDataWitness(block, leafSlot)),
-
       getPrivateLogsByTags: (query) =>
         split(query.tags, tagsGroupOf, (n, tags) => n.getPrivateLogsByTags({ ...query, tags })),
       getPublicLogsByTags: (query) =>
@@ -356,7 +336,15 @@ export function createGroupedNode({
 
     return new Proxy(shared, {
       get(target, property) {
-        if (Object.hasOwn(routes, property)) return routes[property as keyof typeof routes]
+        if (Object.hasOwn(splits, property)) return splits[property as keyof typeof splits]
+        const route = groupOf[property as keyof GroupTable] as
+          | ((...args: unknown[]) => string)
+          | undefined
+        if (route)
+          return (...args: unknown[]) =>
+            send(route(...args), (n) => (n[property as keyof AztecNode] as Method).apply(n, args), {
+              jitter: !UNDELAYED.has(property as string),
+            })
         const value = Reflect.get(target, property)
         return typeof value === "function" ? value.bind(target) : value
       },
