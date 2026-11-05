@@ -1148,6 +1148,7 @@ button.btn--ghost:hover {
   );
 }
 .eyebrow--left {
+  width: fit-content;
   padding: 0;
 }
 .faq__title {
