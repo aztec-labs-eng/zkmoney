@@ -39,9 +39,3 @@ export function useNetworkReady(): boolean {
   }, [node])
   return useSyncExternalStore(ready.subscribe, ready.get)
 }
-
-/** For tests. */
-export const __resetNetworkReady = () => {
-  ready.set(false)
-  polling = false
-}

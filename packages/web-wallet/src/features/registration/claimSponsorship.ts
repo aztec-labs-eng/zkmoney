@@ -337,19 +337,6 @@ async function recoverNameClaim(
   })
 }
 
-/**
- * The subscribe leg for this batch, or undefined when the account already holds this rail's
- * subscription (or holds no witness the rail's gate accepts). Requires the unlocked wallet: both
- * gates' witnesses carry a binding signature derived from the MSK, minted fresh here — no extra
- * user assertion, the flow's own covers the batch.
- */
-export async function subscribeContext(
-  deps: SponsorLegDeps,
-): Promise<ClaimSubscribeContext | undefined> {
-  if (!(await needsSubscription(deps))) return undefined
-  return subscribeLeg(deps)
-}
-
 /** The leg for an account read as holding no note. */
 async function subscribeLeg(deps: SponsorLegDeps): Promise<ClaimSubscribeContext | undefined> {
   const keys = await collectOnboardingKeys(deps.session, deps.account)

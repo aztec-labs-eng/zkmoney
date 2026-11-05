@@ -474,5 +474,3 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     },
   }
 }
-
-export type SipaPipeline = ReturnType<typeof sipaPipeline>

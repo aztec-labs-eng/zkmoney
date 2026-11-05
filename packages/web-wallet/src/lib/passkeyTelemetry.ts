@@ -45,12 +45,7 @@ const walletTracker = () =>
  * signup flow opened identifier-free and holds every other one behind the analytics answer.
  * A mismatched passkey reads the same on every path.
  */
-export let passkeyTelemetry = walletTracker()
-
-/** Test-only seam: the tracker a fresh page load would hold, with none of its counts or dedupes. */
-export function __resetPasskeyTelemetryForTests(): void {
-  passkeyTelemetry = walletTracker()
-}
+export const passkeyTelemetry = walletTracker()
 
 const SIGNING_FLOWS: readonly PasskeyFlow[] = [
   "send",
