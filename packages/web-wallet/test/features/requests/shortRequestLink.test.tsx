@@ -35,7 +35,6 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: () => {}
 vi.mock("../../../src/features/requests/requestLinkCreation", () => ({
   requestLinkOrigin: () => "https://wallet.zk.money",
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "mainnet" }) }))
 
 const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { useShortRequestLink } = await import("../../../src/features/requests/shortRequestLink")

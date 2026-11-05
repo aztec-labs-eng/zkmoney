@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
@@ -66,7 +66,6 @@ vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
-import { seedBootConfig } from "../../support/seedBootConfig"
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
@@ -78,8 +77,6 @@ beforeEach(
 afterEach(closeSession)
 
 describe("DepositScreen — funding click held across the wallet picker", () => {
-  beforeAll(seedBootConfig)
-
   let container: HTMLDivElement
   let root: Root
 

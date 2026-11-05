@@ -38,10 +38,6 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
 }))
 
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ rpId: "localhost" }),
-}))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: h.fireEvent, failureCode: () => "err" }))
 
 vi.mock("@obsidion/web-ds", () => ({

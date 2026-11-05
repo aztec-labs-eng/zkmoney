@@ -61,7 +61,6 @@ vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   }),
   generationFactories: () => [FACTORY],
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ rpId: "localhost" }) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({
     accountFactory: `0x${"11".repeat(20)}`,

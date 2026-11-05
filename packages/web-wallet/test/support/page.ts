@@ -17,7 +17,7 @@ import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import { createPageChain } from "../../src/app/pageChain"
-import { getConfig, type WebWalletConfig } from "../../src/config/env"
+import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
@@ -36,6 +36,7 @@ type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
 /** `test/setup.ts` reloads its device keys before each test. */
 const TEST_PAGE = Symbol.for("zk.money/test-page")
+const TEST_CONFIG = Symbol.for("zk.money/test-config")
 
 /** A suite that never opens the wallet store loads no device keys. */
 const unopened = () => undefined
@@ -80,13 +81,11 @@ export const testWagmi = createConfig({
   storage: null,
 })
 
-/** The suite's seeded boot config, read on each use: a suite seeds it after building its page. */
-const seededConfig = new Proxy({} as WebWalletConfig, {
-  get: (_, key) => getConfig()[key as keyof WebWalletConfig],
-})
+/** The sandbox config `test/setup.ts` resolves for each suite. */
+export const defaultConfig = (globalThis as { [TEST_CONFIG]?: WebWalletConfig })[TEST_CONFIG]!
 
 /** A visible page over the test's wallet database, with `auth` and `config` in place of its own. */
-export function testPage(auth?: unknown, config: WebWalletConfig = seededConfig): Page {
+export function testPage(auth?: unknown, config: WebWalletConfig = defaultConfig): Page {
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   const page: Page = {
     ...testCore(),

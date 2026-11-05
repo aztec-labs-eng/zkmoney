@@ -15,8 +15,13 @@ export const seedBootConfig = () => seedBootConfigWith({})
 export const sandboxBoot = () =>
   seed(sandboxProfile(), "http://localhost:8083/profiles/sandbox.json")
 
-/** The sandbox profile's config, as a page booted on it holds it. */
-export const sandboxConfig = async () => (await sandboxBoot()).config
+/** The sandbox profile's config, as a page booted on it holds it, `env` over its own. */
+export const sandboxConfig = async (env: Record<string, string> = {}) =>
+  (await seed(sandboxProfile(), "http://localhost:8083/profiles/sandbox.json", env)).config
+
+/** The testnet profile's config: its L1 has a public explorer. */
+export const testnetConfig = async () =>
+  (await seed(testnetProfile(), "https://cdn.zk.money/profiles/v5/current.json")).config
 
 async function seed(
   profile: { profileId: string; network: string },

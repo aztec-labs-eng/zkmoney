@@ -32,9 +32,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useSavingsPosition: () => ({ position: { sharePrice: 105n * 10n ** 16n } }),
 }))
-vi.mock("../../../../src/config/env", () => ({
-  getConfig: () => ({ l1ChainId: 1, l1Chain: { name: "Ethereum" } }),
-}))
 vi.mock("../../../../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ withdrawalSubsidy: "0xsubsidy" }),
   l1PublicClient: () => ({}),

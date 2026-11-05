@@ -42,12 +42,11 @@ function fragmentFor(over: Partial<RequestInlinePacket> = {}): string {
   })
 }
 
-const { resolve, tagLookup, portal, nodeIsDefault, fireEvent } = vi.hoisted(() => ({
+const { resolve, tagLookup, portal, fireEvent } = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   resolve: vi.fn(),
   tagLookup: vi.fn(),
   portal: vi.fn(),
-  nodeIsDefault: { value: true },
 }))
 
 vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
@@ -59,22 +58,7 @@ vi.mock("../../../src/features/contacts/registryResolution", () => ({
 }))
 vi.mock("../../../src/config/env", async () => {
   const { http } = await import("viem")
-  const { foundry } = await import("viem/chains")
   return {
-    getConfig: () => ({
-      rpId: "localhost",
-      network: "sandbox",
-      nodeUrl: "http://127.0.0.1:8080",
-      l1ChainId: CHAIN_ID,
-      l1Chain: foundry,
-      oxideProfile: { portal: PORTAL },
-      profileRollupVersion: "1",
-      endpoints: {
-        node: { isDefault: nodeIsDefault.value },
-        l1Rpc: { isDefault: true },
-        enclave: { isDefault: true },
-      },
-    }),
     l1Transport: () => http("http://127.0.0.1:8545"),
   }
 })
@@ -119,6 +103,12 @@ const { RequestLandingScreen } = await import("../../../src/features/requests/Re
 const { L1IdentityUnavailableError } = await import("@obsidion/front-core")
 
 const { openTestSession } = await import("../../support/session")
+const { defaultConfig } = await import("../../support/page")
+const config = {
+  ...defaultConfig,
+  oxideProfile: { ...defaultConfig.oxideProfile, portal: PORTAL },
+  profileRollupVersion: "1",
+}
 /** The node's answer, agreeing with the portal; only the default node's L1-outage fallback boots on it. */
 const getNodeInfo = vi.fn(async () => ({
   l1ChainId: CHAIN_ID,
@@ -178,8 +168,8 @@ describe("RequestLandingScreen accountless landing", () => {
     })
     await setIdentity(null)
     // The identity gate reads the passkey map from the open session's device keys.
-    openTestSession()
-    nodeIsDefault.value = true
+    openTestSession({ config })
+    config.endpoints = defaultConfig.endpoints
     getNodeInfo.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -260,7 +250,10 @@ describe("RequestLandingScreen accountless landing", () => {
 
   it("never takes a custom node's word when L1 gives no answer", async () => {
     await seedOnboarded({}, "localhost")
-    nodeIsDefault.value = false
+    config.endpoints = {
+      ...defaultConfig.endpoints,
+      node: { source: "settings", isDefault: false },
+    }
     portal.mockRejectedValue(
       new L1IdentityUnavailableError({ call: "ROLLUP", cause: new TypeError("Failed to fetch") }),
     )

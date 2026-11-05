@@ -57,7 +57,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   resolveOxideIdentity: h.resolveOxideIdentity,
   deriveBootstrapKey: () => ({ address: `0x${"b0".repeat(20)}` }),
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({ kind: "generations" }),

@@ -16,10 +16,6 @@ vi.mock("../../../src/features/registration/openRegistration", async (importOrig
 vi.mock("../../../src/features/registration/sponsoredRailReadiness", () => ({
   useSponsoredRailPending: () => false,
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
-}))
 vi.mock("../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
@@ -42,6 +38,7 @@ const record = (over: Partial<BackupRotationRecord>) => signedRecord(over)
 const moving = () => record({ phase: "rerooted", reroot: { switched: true } })
 
 const { openTestSession } = await import("../../support/session")
+const { defaultConfig } = await import("../../support/page")
 const { closeSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
@@ -50,8 +47,8 @@ describe("sponsored spends during a backup passkey's balance move", () => {
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
-    await checkUpgradeLock({ oxideProfile: { portal: "0x" + "11".repeat(20) } } as never, TWO_KEY)
-    await checkUpgradeLock({ oxideProfile: { portal: "0x" + "11".repeat(20) } } as never, ONE_KEY)
+    await checkUpgradeLock(defaultConfig, TWO_KEY)
+    await checkUpgradeLock(defaultConfig, ONE_KEY)
     localStorage.clear()
     rotations = testRotations()
     openTestSession({ backupRotations: rotations })

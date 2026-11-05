@@ -50,7 +50,6 @@ vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
 }))
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
   l1Transport: () => ({}),
 }))
 const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>

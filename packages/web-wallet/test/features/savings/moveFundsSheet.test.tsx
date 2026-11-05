@@ -64,7 +64,6 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: (
 vi.mock("../../../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: async () => undefined,
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/features/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
   sharesBurnLimitProblem: (shares: bigint, cap?: bigint) =>

@@ -35,7 +35,6 @@ const L1 = { l1: true }
 
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox", l1ChainId: 11155111 }),
   l1Transport: () => ({}),
 }))
 // The portal alone resolves no withdrawal wiring, so the record carries no deployment and the chain

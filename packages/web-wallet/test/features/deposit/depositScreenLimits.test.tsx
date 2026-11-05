@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
@@ -76,7 +76,6 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const noClaim = () => async () => {}
 const { setIdentity } = await import("../../support/identity")
-import { seedBootConfig } from "../../support/seedBootConfig"
 import * as copy from "../../../src/features/limits/limitsCopy"
 import { ROW_USDC } from "../../support/depositTokens"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
@@ -99,8 +98,6 @@ beforeEach(
 afterEach(closeSession)
 
 describe("DepositScreen limits in the address sheet", () => {
-  beforeAll(seedBootConfig)
-
   let container: HTMLDivElement
   let root: Root
 

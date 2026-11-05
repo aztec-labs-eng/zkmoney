@@ -1,14 +1,19 @@
 // Vitest setup (vitest.config.ts `setupFiles`): the React 19 act() environment flag,
 // previously re-declared per test file.
-import { beforeEach } from "vitest"
-import { activateTab } from "../src/platform/storage/activeTab"
-import {
-  __setWalletDbBackendForTests,
-  closeWalletStore,
-  openWalletStore,
-} from "../src/platform/storage/walletStorage"
+import { beforeEach, vi } from "vitest"
 import { sandboxProfile } from "./fixtures/sandboxProfile"
+import { sandboxConfig } from "./support/seedBootConfig"
 import { testWalletDbs } from "./support/fakeWalletDb"
+
+// The config a test page holds when its suite passes none (`support/page.ts`). Resolving it loads
+// the config's module graph; the reset drops that graph, so a suite's mocks reach every module.
+;(globalThis as { [key: symbol]: unknown })[Symbol.for("zk.money/test-config")] =
+  await sandboxConfig()
+vi.resetModules()
+const { activateTab } = await import("../src/platform/storage/activeTab")
+const { __setWalletDbBackendForTests, closeWalletStore, openWalletStore } = await import(
+  "../src/platform/storage/walletStorage"
+)
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

@@ -12,13 +12,12 @@ import {
   startRuntime,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { getConfig } from "../../../../src/config/env"
 import { primeOxideTuple } from "../../../../src/config/oxideTuple"
 import {
   createSipaAddresses,
   sipaPoolDeployment,
 } from "../../../../src/features/deposit/sipaAddresses"
-import { seedBootConfig } from "../../../support/seedBootConfig"
+import { defaultConfig } from "../../../support/page"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const POOLED = "0x00000000000000000000000000000000000000c1"
@@ -33,8 +32,7 @@ afterEach(() => stop?.())
 
 describe("sipaPool", () => {
   it("refills as soon as a hand-out takes the pooled address, not on its next tick", async () => {
-    await seedBootConfig()
-    primeOxideTuple(getConfig(), TUPLE)
+    primeOxideTuple(defaultConfig, TUPLE)
     const pooled: SipaDeposit = {
       sipaAddress: POOLED,
       recipientL2Address: ACCOUNT,
@@ -71,7 +69,7 @@ describe("sipaPool", () => {
     // The fill's first L2 read: it shows the refill started, and holds it there.
     const getBlock = vi.fn(() => new Promise<never>(() => {}))
     const addresses = createSipaAddresses({
-      page: { config: getConfig(), chain: { oxideTuple: async () => TUPLE } } as never,
+      page: { config: defaultConfig, chain: { oxideTuple: async () => TUPLE } } as never,
       store,
       wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
       keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),

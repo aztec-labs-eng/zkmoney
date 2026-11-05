@@ -20,13 +20,6 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   getOxideTuple: async () => CURRENT_TUPLE,
 }))
-// The wallet boots from a config profile, so getConfig() throws until one resolves. This suite is
-// about registration ordering and never reads a config field, so it stubs the accessor rather than
-// standing up a profile fetch.
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox" }),
-}))
 const { registrationGateWitness } = vi.hoisted(() => ({ registrationGateWitness: vi.fn() }))
 vi.mock("../../../src/features/registration/registrationRail", () => ({ registrationGateWitness }))
 const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => ({

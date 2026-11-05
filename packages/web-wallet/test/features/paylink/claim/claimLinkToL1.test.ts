@@ -59,7 +59,6 @@ let escrowAmount = parseUnits("120", 18)
 
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111, network: "sandbox" }),
   l1Transport: () => ({}),
 }))
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped; swap tests

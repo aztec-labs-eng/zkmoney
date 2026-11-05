@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import { LEGACY_IDENTITY_KEY } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { enteredIdentity } from "../../src/session/account"
@@ -12,7 +12,6 @@ import {
 import { bootWaitsForDemand } from "../../src/ui/PxeBoot"
 import { testWalletDbs } from "../support/fakeWalletDb"
 import { seedDeviceKeys, testCore, testPage } from "../support/page"
-import { seedBootConfig } from "../support/seedBootConfig"
 
 const ADDRESS = `0x${"1d".repeat(32)}`
 const LEGACY = { handle: "taga", address: ADDRESS, claimedAt: 1 }
@@ -45,8 +44,6 @@ function holdIdentityOpen(fail = false) {
 }
 
 const follow = () => followSavedSession(testCore().device, pageSessionDeps(testPage()))
-
-beforeAll(seedBootConfig)
 afterEach(closeSession)
 
 describe("the session's identity", () => {

@@ -7,7 +7,7 @@ import {
 } from "../../src/features/onboarding/EnterAppScreen/signInFlow"
 import type { GateResult } from "../../src/features/identity/ceremonyGate"
 import type { Session } from "../../src/session/session"
-import { seedDeviceKeys } from "./page"
+import { defaultConfig, seedDeviceKeys } from "./page"
 import { openTestSession } from "./session"
 
 export const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -95,12 +95,16 @@ const LAPTOP: GateResult = {
   signal: new AbortController().signal,
 }
 
-/** The flow as `/enter?<search>` opens it, over a ready wallet unless `wallet` is given. */
+/**
+ * The flow as `/enter?<search>` opens it, over a ready wallet unless `wallet` is given, against a
+ * live account service.
+ */
 export async function openSignIn(
   search = "",
   options: { start?: boolean; next?: string; wallet?: unknown } = {},
 ) {
   const session = openTestSession({
+    config: { ...defaultConfig, accountServiceTestMode: false },
     wallet: options.wallet ?? { networkId: "0xnet" },
     contractService: {},
     auth: { recoverFromCache: vi.fn(async () => undefined), recordsStale: () => false },

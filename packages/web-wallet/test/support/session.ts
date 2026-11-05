@@ -7,7 +7,7 @@ import type { WebWalletConfig } from "../../src/config/env"
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {
   auth?: unknown
-  /** The page's config; the suite's seeded one otherwise. */
+  /** The page's config; the sandbox default otherwise. */
   config?: WebWalletConfig
   wallet?: unknown
   contractService?: unknown
