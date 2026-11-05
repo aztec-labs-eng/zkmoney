@@ -80,7 +80,7 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 | `desktop-deps` | the desktop app's own `npm ci` | its lockfile |
 | `contracts` | the compiled contracts | `.github/scripts/noir-cache.mjs`'s keys |
 | `web-deps` | `pnpm build:web-deps`, the oxide packages included | its closure's sources |
-| `app-builds` | the other web apps' production builds: auth-web, desktop-download-web, paylink-web, web-bench, web-faucet; nothing reads them | their sources and `web-deps`' |
+| `app-builds` | the other web apps' production builds: auth-web, desktop-download-web, marketing-web, paylink-web, web-bench, web-faucet; nothing reads them | their sources and `web-deps`' |
 | `e2e-runtime` | `@oxide/noir-contracts.js`, the resolver and relayer runtimes | every package but the wallet |
 | `e2e-world` | the world snapshot each E2E test restores | every package but the wallet |
 | `wallet-dist` | the wallet built against the world | the world's inputs and the wallet |

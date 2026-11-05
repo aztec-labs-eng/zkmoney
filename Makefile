@@ -81,7 +81,8 @@ contracts: deps
 web-deps: contracts
 	$(call build,$@,web_deps)
 
-# The other web apps' production builds: auth-web, desktop-download-web, paylink-web, web-bench and web-faucet.
+# The other web apps' production builds: auth-web, desktop-download-web, marketing-web, paylink-web, web-bench and
+# web-faucet.
 app-builds: web-deps
 	$(call build,$@,app_builds)
 
