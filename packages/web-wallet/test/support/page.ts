@@ -36,6 +36,7 @@ import { rollupMigrationStores } from "../../src/features/migration/rollupMigrat
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
+import { chainClocks } from "../../src/features/paylink/chainClock"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -101,6 +102,7 @@ export function testPage(
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
   const wallet = createPageWallet()
+  const pace = createPace()
   const page: Page = {
     ...testCore(),
     config,
@@ -108,7 +110,7 @@ export function testPage(
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible: memoryStore(true).readonly,
-    pace: createPace(),
+    pace,
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
@@ -139,6 +141,11 @@ export function testPage(
     ),
     capacity: capacityRegistry(config, wallet.wallet),
     activeTab: { attempts: 0 },
+    tokenServices: new WeakMap(),
+    chainClock: chainClocks(pace),
+    speedupEstimators: new WeakMap(),
+    savingsMoveTiming: {},
+    fpcRefuel: {},
   }
   return page
 }

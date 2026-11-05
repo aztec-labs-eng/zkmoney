@@ -248,7 +248,7 @@ export class PreviousAccountWatcher {
     if (!previous) return true
     const account = await this.registered(previous)
     const claims = await life.parts.pipeline?.passFor(previous.address, (l2Token) =>
-      l2TokenService(wallet, account, l2Token),
+      l2TokenService(life.parts.session.page, wallet, account, l2Token),
     )
     await this.read(life, previous, account)
     if (life === this.life) this.patch({ claimsIncomplete: !claims?.completed })
@@ -351,7 +351,12 @@ export class PreviousAccountWatcher {
       (
         await tokensOf(previous)
       ).map(async (token): Promise<PreviousHolding> => {
-        const service = await l2TokenService(previous.wallet, account, token.l2Token)
+        const service = await l2TokenService(
+          previous.session.page,
+          previous.wallet,
+          account,
+          token.l2Token,
+        )
         const [amount, dust] = await Promise.all([
           service.getBalance(),
           dustOf(previous, account, token),
@@ -421,8 +426,8 @@ function dustOf(previous: Previous, account: ObsidionAccount, token: HeldToken):
   const key = token.l2Token.toLowerCase()
   let dust = previous.dust.get(key)
   if (!dust) {
-    dust = l2TokenService(previous.wallet, account, token.l2Token).then(async (service) =>
-      dustFloor((await service.fetchTokenInformation()).decimals),
+    dust = l2TokenService(previous.session.page, previous.wallet, account, token.l2Token).then(
+      async (service) => dustFloor((await service.fetchTokenInformation()).decimals),
     )
     dust.catch(() => previous.dust.delete(key))
     previous.dust.set(key, dust)
@@ -477,7 +482,7 @@ async function moveDeps(
     dust: await dustOf(previous, account, token),
     send: async (amount, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
-        sponsoredTokenService(session.page.chain, wallet, account, token.l2Token),
+        sponsoredTokenService(session.page, wallet, account, token.l2Token),
         claimSponsorContext({ session, wallet, account, contractService }, RAIL_REGISTERED),
       ])
       if (signal.aborted) throw new WalletError("aborted", "the move was stopped")

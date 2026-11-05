@@ -201,6 +201,7 @@ describe("loadFasterWithdrawal", () => {
       {
         config: { network: "mainnet", l1ChainId: 1 },
         chain: { oxideTuple: fixed("oxideTuple", { proverSubsidy: PROVER_SUBSIDY }) },
+        speedupEstimators: new WeakMap(),
       } as never,
     )
 

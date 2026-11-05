@@ -76,6 +76,11 @@ import { pagePace } from "../platform/pagePace"
 import { createPageWallet, type PageWallet } from "../platform/wallet"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
+import type { TokenServices } from "../features/token/l2TokenService"
+import { chainClocks, type ChainClock } from "../features/paylink/chainClock"
+import type { SpeedupEstimators } from "../features/withdraw/useFasterWithdrawal"
+import type { SavingsMoveTimingLoad } from "../features/savings/savingsMoveTiming"
+import type { FpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
 import { createPageChain, type PrimedReads } from "./pageChain"
@@ -136,6 +141,12 @@ export interface Page extends PageSessions, PageWallet {
   contractService: Resource<ContractService>
   capacity: PortalCapacityRegistry
   activeTab: ActiveTabHold
+  tokenServices: TokenServices
+  /** The chain seconds the page's views gate on, one clock per node. */
+  chainClock: ChainClock
+  speedupEstimators: SpeedupEstimators
+  savingsMoveTiming: SavingsMoveTimingLoad
+  fpcRefuel: FpcRefuel
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
@@ -207,6 +218,7 @@ export function openPage(
   })
   const wagmi = wagmiConfig(config)
   const noirWasm = pageNoirWasm()
+  const pace = pagePace()
   const page: Page = {
     config,
     chain,
@@ -214,7 +226,7 @@ export function openPage(
     ...core,
     auth,
     visible: documentVisible,
-    pace: pagePace(),
+    pace,
     leaving: memoryStore(false),
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
     activeSince: memoryStore(performance.timeOrigin),
@@ -246,6 +258,11 @@ export function openPage(
     contractService,
     capacity: capacityRegistry(config, wallet.wallet),
     activeTab: { attempts: 0 },
+    tokenServices: new WeakMap(),
+    chainClock: chainClocks(pace),
+    speedupEstimators: new WeakMap(),
+    savingsMoveTiming: {},
+    fpcRefuel: {},
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,
   }
