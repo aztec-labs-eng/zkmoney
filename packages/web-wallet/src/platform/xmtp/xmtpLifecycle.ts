@@ -8,6 +8,7 @@
  * the capability probe (browser genuinely can't run the client).
  */
 
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { RequestBroadcaster, type ErrorCode, type IXmtpSender } from "@obsidion/front-core"
 import words from "../../errors/catalog.copy"
 import { createExternalState } from "../../lib/externalState"
@@ -205,7 +206,8 @@ export class XmtpLifecycle {
     let pending: Promise<XmtpClientHandle> | undefined
     try {
       const key = await this.deps.deriveDbKey()
-      if (key.length !== 32) throw new Error(`xmtp db key must be 32 bytes, got ${key.length}`)
+      if (key.length !== 32)
+        throw new WalletError("invariant", `xmtp db key must be 32 bytes, got ${key.length}`)
       if (this.stopped) return
       pending = this.deps.createClient(key, construction.signal)
       this.client = await withTimeout(
@@ -218,7 +220,11 @@ export class XmtpLifecycle {
       construction.abort()
       this.deps.log?.("[XmtpLifecycle] client construction failed", err)
       // A timed-out construction may still settle; close it so the single OPFS connection is freed.
-      void pending?.then((c) => c.close()).catch(() => {})
+      if (pending)
+        void bestEffort(
+          "unknown",
+          pending.then((c) => c.close()),
+        )
       this.errored = true
       if (!this.stopped) this.setState("error")
       return

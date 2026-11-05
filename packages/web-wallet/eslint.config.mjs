@@ -296,6 +296,8 @@ export default migrated({
     "src/platform/noirProver.ts",
     "src/platform/storage/activeTab.ts",
     "src/platform/storage/rollupStorage.ts",
+    "src/features/scan/cameraSession.ts",
+    "src/platform/xmtp/xmtpLifecycle.ts",
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
