@@ -71,7 +71,8 @@ per run.
 
 The `CI3` workflow (`.github/workflows/ci3.yml`) runs the same commands through
 [CI3](https://github.com/aztec-labs-eng/ci3), a submodule at `ci3/`, on one EC2 spot instance in
-CI3's devbox image. `.github/ci3.sh` skips a tree that already passed, then `ci.sh fast` starts the
+CI3's devbox image, of 64 vCPUs or else 32 (`CPUS` in `ci.sh`): a run keeps few of CI3's default 192
+busy, as its wall time is the build chain's and its slowest tests'. `.github/ci3.sh` skips a tree that already passed, then `ci.sh fast` starts the
 instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's test engine at once.
 
 | Target | Builds | Cached by |
