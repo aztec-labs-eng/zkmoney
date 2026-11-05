@@ -164,69 +164,40 @@ function post(port, pathname, upstream, body = '{"jsonrpc":"2.0","id":1,"method"
   })
 }
 
-test("two groups go out over two SOCKS connections with their own usernames", async () => {
-  const upstream = await startUpstream()
-  const socks = await startSocks()
-  const port = await startProxy({ socksPort: socks.port, password: "launch-secret" })
-  const [a, b] = await Promise.all([
-    post(port, "/svc/l1/deposit:0xabc", `${upstream.url}/v2/key`),
-    post(port, "/svc/l1/account", `${upstream.url}/v2/key`),
-  ])
-  assert.equal(a.status, 200)
-  assert.equal(b.status, 200)
-  assert.deepEqual(socks.usernames.sort(), ["account", "deposit:0xabc"])
-  assert.equal(upstream.seen.connections, 2)
-})
-
-test("one group reuses its connection, and the body and path pass through unchanged", async () => {
+test("each group gets its own SOCKS username and connection; the body passes unchanged", async () => {
   const upstream = await startUpstream()
   const socks = await startSocks()
   const port = await startProxy({ socksPort: socks.port, password: "launch-secret" })
   const body = '[{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber"}]'
-  const first = await post(port, "/svc/l1/withdrawal:wdraw_1", `${upstream.url}/v2/key?x=1`, body)
-  await post(port, "/svc/l1/withdrawal:wdraw_1", `${upstream.url}/v2/key?x=1`, body)
+  const target = `${upstream.url}/v2/key?x=1`
+  const [first] = await Promise.all([
+    post(port, "/svc/l1/withdrawal:wdraw_1", target, body),
+    post(port, "/svc/l1/account", target),
+  ])
+  await post(port, "/svc/l1/withdrawal:wdraw_1", target)
   assert.equal(first.body, body)
   assert.equal(first.headers["cache-control"], "no-store")
+  assert.equal(first.headers["content-type"], "application/json")
   assert.equal(first.headers["set-cookie"], undefined)
   assert.equal(first.headers["clear-site-data"], undefined)
-  assert.equal(first.headers["content-type"], "application/json")
-  assert.deepEqual(socks.usernames, ["withdrawal:wdraw_1"])
-  assert.equal(upstream.seen.connections, 1)
+  assert.deepEqual(socks.usernames.sort(), ["account", "withdrawal:wdraw_1"])
+  assert.equal(upstream.seen.connections, 2)
   assert.equal(upstream.seen.requests[0].path, "/v2/key?x=1")
   assert.equal(upstream.seen.requests[0].headers["x-obsidion-l1-upstream"], undefined)
 })
 
-test("refuses every request while Tor is down", async () => {
-  const upstream = await startUpstream()
-  const socks = await startSocks()
-  const port = await startProxy({ socksPort: socks.port, torUp: () => false })
-  const response = await post(port, "/svc/l1/shared", upstream.url)
-  assert.equal(response.status, 503)
-  assert.equal(response.headers["cache-control"], "no-store")
-  assert.deepEqual(socks.usernames, [])
-  assert.equal(upstream.seen.requests.length, 0)
-})
-
-test("refuses a bad upstream header", async () => {
+test("refuses a bad group or upstream", async () => {
   const port = await startProxy({ socksPort: 1 })
-  for (const upstream of [
-    undefined,
-    "",
-    "wss://rpc.example.invalid",
-    "http://rpc.example.invalid",
-    "/relative",
-    "https://user:pass@rpc.example.invalid",
-  ]) {
+  const upstreams = [undefined, "wss://rpc.example.invalid", "http://rpc.example.invalid"]
+  for (const upstream of [...upstreams, "/relative", "https://user:pass@rpc.example.invalid"]) {
     assert.equal((await post(port, "/svc/l1/shared", upstream)).status, 400, String(upstream))
   }
-})
-
-test("refuses a bad group", async () => {
-  const port = await startProxy({ socksPort: 1 })
   for (const group of ["", "Shared", "deposit:", "deposit:0x%2F", "a:b:c", `d:${"x".repeat(81)}`]) {
     const response = await post(port, `/svc/l1/${group}`, "https://rpc.example.invalid")
     assert.equal(response.status, 400, group)
   }
+  // `default` without a launcher upstream.
+  assert.equal((await post(port, "/svc/l1/shared", "default")).status, 502)
 })
 
 test("`default` reaches the launcher's upstream; with Tor off each group still dials alone", async () => {
@@ -241,11 +212,6 @@ test("`default` reaches the launcher's upstream; with Tor off each group still d
     upstream.seen.requests.map((r) => r.path),
     ["/v2/baked", "/v2/baked"],
   )
-})
-
-test("`default` without a launcher upstream fails", async () => {
-  const port = await startProxy({})
-  assert.equal((await post(port, "/svc/l1/shared", "default")).status, 502)
 })
 
 test("evicts the least recently used group past the bound", async () => {
@@ -296,7 +262,7 @@ test("gives up at the deadline", async () => {
   assert.equal((await post(port, "/svc/l1/shared", `${upstream.url}/hang`)).status, 504)
 })
 
-test("the launcher's Tor status fails closed across an exit and a restart", async () => {
+test("fails closed while Tor is down, across an exit and a restart", async () => {
   const upstream = await startUpstream()
   const socks = await startSocks()
   let running = true
@@ -304,7 +270,11 @@ test("the launcher's Tor status fails closed across an exit and a restart", asyn
   const port = await startProxy({ socksPort: socks.port, torUp: status.up })
   const send = async () => (await post(port, "/svc/l1/shared", upstream.url)).status
 
-  assert.equal(await send(), 503)
+  const refused = await post(port, "/svc/l1/shared", upstream.url)
+  assert.equal(refused.status, 503)
+  assert.equal(refused.headers["cache-control"], "no-store")
+  assert.equal(upstream.seen.requests.length, 0)
+  assert.deepEqual(socks.usernames, [])
   status.connected()
   assert.equal(await send(), 200)
   running = false

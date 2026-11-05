@@ -725,19 +725,12 @@ function groupTransport(
   const base = http(url, {
     timeout: timeoutMs,
     batch: true,
-    fetchFn: timedFetch(
-      timeoutMs,
-      proxy ? (input, init) => fetch(`${String(input)}${proxy.path}`, init) : undefined,
-    ),
+    fetchFn: timedFetch(timeoutMs, proxy?.path),
     // A redirect would leave the launcher's path, so it fails instead.
-    ...(proxy
-      ? {
-          fetchOptions: {
-            headers: { "X-Obsidion-L1-Upstream": proxy.upstream },
-            redirect: "error" as const,
-          },
-        }
-      : {}),
+    fetchOptions: proxy && {
+      headers: { "X-Obsidion-L1-Upstream": proxy.upstream },
+      redirect: "error",
+    },
   })
   return (params) => {
     const transport = base(params)
@@ -753,16 +746,13 @@ function groupTransport(
 }
 
 /** `fetch` that fails with viem's `TimeoutError` once `ms` pass. */
-function timedFetch(
-  ms: number,
-  send: typeof fetch = (input, init) => fetch(input, init),
-): typeof fetch {
+function timedFetch(ms: number, pathSuffix?: string): typeof fetch {
   return async (input, init) => {
     const timeout = new AbortController()
     const timer = setTimeout(() => timeout.abort(), ms)
     const signal = init?.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal
     try {
-      return await send(input, { ...init, signal })
+      return await fetch(pathSuffix ? `${String(input)}${pathSuffix}` : input, { ...init, signal })
     } catch (err) {
       if (!timeout.signal.aborted || init?.signal?.aborted) throw err
       const url = input instanceof Request ? input.url : String(input)
