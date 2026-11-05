@@ -28,6 +28,7 @@ export type OperationFlow =
   | "migration"
   | "migration-arrival"
   | "savings"
+  | "invest"
 
 /** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
 export function isFlowCancelled(err: unknown): boolean {

@@ -31,6 +31,7 @@ export type WalletAction =
   | "link"
   | "requests"
   | "savings"
+  | "invest"
   | "claim"
 
 /**
@@ -90,6 +91,7 @@ const NEEDS: Record<WalletAction, { name?: true; claim?: true; rail?: true; spon
   receive: { claim: true },
   requests: { claim: true },
   savings: { sponsor: true },
+  invest: { sponsor: true },
   claim: { sponsor: true },
 }
 

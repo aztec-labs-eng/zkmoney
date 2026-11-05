@@ -44,6 +44,7 @@ const ACTIONS: Action[] = [
   "link",
   "requests",
   "savings",
+  "invest",
   "claim",
 ]
 
@@ -137,7 +138,7 @@ describe("whether an action may start", () => {
       expect(actionVerdict(action, { ...ready, railPending: undefined })).toBe("checking")
       expect(actionVerdict(action, { ...ready, railPending: true })).toBe("registering")
     }
-    for (const action of ["deposit", "receive", "requests", "savings", "claim"] as const)
+    for (const action of ["deposit", "receive", "requests", "savings", "invest", "claim"] as const)
       expect(actionVerdict(action, { ...ready, railPending: true })).toBe("open")
   })
 
@@ -152,7 +153,7 @@ describe("whether an action may start", () => {
 
   it("pauses only the actions that spend through the sponsor while a balance moves", () => {
     const moving = { ...ready, moving: true }
-    for (const action of ["send", "withdraw", "link", "savings", "claim"] as const) {
+    for (const action of ["send", "withdraw", "link", "savings", "invest", "claim"] as const) {
       expect(actionVerdict(action, moving)).toBe("moving")
       expect(actionVerdict(action, { ...moving, demo: true })).toBe("open")
     }
