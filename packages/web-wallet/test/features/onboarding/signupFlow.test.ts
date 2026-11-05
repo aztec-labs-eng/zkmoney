@@ -1,5 +1,5 @@
 // The signup flow over a real session: its passkey attempts, its lifecycle and its exits.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { fixed } from "@obsidion/front-core"
 
 import {
@@ -24,6 +24,9 @@ import {
   type HeldRequest,
 } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
+import { peekTicketSignup, stashTicketSignup } from "../../../src/features/paylink/claimStash"
+import { tabStash } from "../../../src/platform/storage/tabStash"
+import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import type { PaylinkKit } from "../../../src/features/paylink/usePaylinkDeps"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { openTestSession } from "../../support/session"
@@ -60,6 +63,7 @@ afterEach(() => {
 async function open(
   drawTag = vi.fn(async () => ({ tag: "drawn", grantToken: "g" })),
   draftTag?: string,
+  over: Partial<SignupInputs> = {},
 ) {
   const session = openTestSession({
     wallet: { networkId: "0xnet" },
@@ -94,6 +98,7 @@ async function open(
     ticketSignup: false,
     pathname: "/claim",
     params: new URLSearchParams(),
+    ...over,
   }
   const flow = openSignupFlow({ session, io: io as never }, () => inputs)
   /** A rerender: a new inputs object, as the screen makes each render. */
@@ -374,6 +379,68 @@ describe("the pending step's exits", () => {
     expect(flow.state.get().claimLeft).toBe(false)
     await flow.settlePendingPaylink()
     expect(io.claimLink).toHaveBeenCalledTimes(1)
+  })
+
+  it("commits the speed a ticket signup's create tap goes ahead on, and none before it", async () => {
+    // The tag step warms the claim's prover and deployment: no service answers here.
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }))
+    onTestFinished(() => void vi.unstubAllGlobals())
+    stashTicketSignup(tabStash, { fragment: "frag", schedule: { fee: "1", minDeposit: "2" } })
+    const decided = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n }
+    const settle = vi.fn(() => decided)
+    const { flow } = await open(undefined, undefined, {
+      ticketSignup: true,
+      ticketSpeed: { decision: decided, settle },
+    })
+    expect(peekTicketSignup(tabStash)?.proverTip).toBeUndefined()
+    flow.leaveTerms(false)
+    expect(settle).toHaveBeenCalledOnce()
+    expect(peekTicketSignup(tabStash)).toMatchObject({
+      proverTip: "40",
+      speed: "faster",
+      withdrawalFee: "7",
+    })
+  })
+
+  it("saves the shown speed to the terms before the tapped claim burns", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    const record = pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } })
+    await seedRegistration(record)
+    const { flow, io, rerender, session } = await open()
+    Object.defineProperty(session, "account", {
+      value: fixed("account", { getAddress: () => "0xa" }),
+    })
+    const decision = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n }
+    rerender({
+      paylinkKit: { kit: true } as unknown as PaylinkKit,
+      ticketSpeed: { decision, settle: () => decision },
+    })
+    let burned: unknown
+    io.claimLink.mockImplementationOnce(async () => {
+      burned = loadRegistrationTerms(session.registrations, record.account, record.tag)
+    })
+    await flow.settlePendingPaylink()
+    expect(burned).toMatchObject({ proverTip: "40", speed: "faster", withdrawalFee: "7" })
+  })
+
+  it("claims nothing when the tapped speed cannot be saved", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    await seedRegistration(pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } }))
+    const { flow, io, rerender, session } = await open()
+    Object.defineProperty(session, "account", {
+      value: fixed("account", { getAddress: () => "0xa" }),
+    })
+    const decision = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n }
+    rerender({
+      paylinkKit: { kit: true } as unknown as PaylinkKit,
+      ticketSpeed: { decision, settle: () => decision },
+    })
+    testWalletDbs().onApply = () => {
+      throw new Error("disk full")
+    }
+    await flow.settlePendingPaylink()
+    testWalletDbs().onApply = undefined
+    expect(io.claimLink).not.toHaveBeenCalled()
   })
 
   it("steers a failed record back to the invitation", async () => {

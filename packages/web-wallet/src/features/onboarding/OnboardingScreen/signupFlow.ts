@@ -68,13 +68,14 @@ import {
   peekClaimStash,
   peekTicketSignup,
   RECEIVE_TO_ACCOUNT,
+  updateTicketSignup,
   type TicketSignupStash,
 } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof } from "../../paylink/emailClaim"
 import { linkIdentity } from "../../paylink/linkIdentity"
 import { openStashedLink } from "../../paylink/linkStatus"
-import type { RegistrationSpeed } from "../../paylink/registrationProverTip"
+import type { RegistrationSpeed, SpeedDecision } from "../../paylink/registrationProverTip"
 import {
   claimSponsoredLink,
   viewLink,
@@ -98,6 +99,8 @@ import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameA
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import {
+  commitRegistrationProverTip,
+  feeField,
   loadRegistrationTerms,
   rememberReissuedClaim,
   wireTermsFundTicket,
@@ -185,7 +188,7 @@ export interface SignupInputs {
   gate: { gate: CeremonyGate; cancel(): void; dismiss(): void }
   /** The ticket signup's hold and speed, from the paylink's hooks. */
   ticketHeld: boolean
-  ticketSpeed?: RegistrationSpeed
+  ticketSpeed?: Pick<RegistrationSpeed, "decision" | "settle">
   embedded: boolean
   draftTag?: string
   ticketSignup: boolean
@@ -773,6 +776,16 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     if (current && !steerAfterNameRefusal(err)) dispatch({ type: "claimFailed", error: err })
   }
 
+  /** A tap's speed: the stash keeps it until the terms take it, then the terms. */
+  const commitTicketSpeed = async (decided: SpeedDecision | undefined) => {
+    if (!decided) return
+    const { tip, speed, withdrawalFee } = decided
+    updateTicketSignup(tabStash, { proverTip: tip.toString(), speed, ...feeField(withdrawalFee) })
+    const rec = record()
+    if (rec)
+      await commitRegistrationProverTip(session.registrations, rec, tip, speed, withdrawalFee)
+  }
+
   /**
    * A new ticket signup creates a passkey; an interrupted one recovers only its bound account.
    * Ordinary signup reuses a nameless identity's account, or the account of a key this tab still
@@ -788,7 +801,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       reopen = undefined
       return
     }
-    if (fromPaylink) live().ticketSpeed?.settle()
+    if (fromPaylink) void bestEffort("unknown", commitTicketSpeed(live().ticketSpeed?.settle()))
     const identity = session.identity.get().value
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     const { handle } = s()
@@ -928,6 +941,8 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   ) => {
     const wallet = valueOf(session.wallet)
     if (!wallet) throw new WalletError("wallet.notReady")
+    // A tap after the create tap (a device at the gate, a claim after a refusal) burns what it showed.
+    if (fromPaylink) await commitTicketSpeed(live().ticketSpeed?.decision)
     const ticketMarker = fromPaylink ? peekTicketSignup(tabStash) : null
     const elapsed = lapTimer()
     const lap = lapTimer()
@@ -1295,7 +1310,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           const keyed = s().keys || (signer && !fromPaylink) || claimRunning()
           if (!keyed && !(await recoverKeys(rec, s().recovered))) return
           dispatch({ type: "busyStage", stage: "claiming" })
-          await live().ticketSpeed?.saved()
+          await commitTicketSpeed(live().ticketSpeed?.decision)
           // Home's claim of this link runs: the screen shows it, as Home does, and starts none.
           if (claimRunning()) {
             const { signal } = op

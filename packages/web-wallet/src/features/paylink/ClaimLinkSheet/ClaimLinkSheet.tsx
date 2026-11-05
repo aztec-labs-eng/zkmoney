@@ -1,7 +1,6 @@
-import { useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { useResource, useStore } from "@obsidion/front-core"
+import { bestEffort, useResource, useStore } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { getConfig } from "../../../config/env"
 import { fmt } from "../../../lib/fmt"
@@ -165,10 +164,6 @@ export function ClaimLinkSheet({
     schedule: reviewSchedule,
     withdrawalFee: liveFee,
     initialSpeed: reviewTerms?.speed,
-    onCommit: (tip, speed, fee) =>
-      reviewRecord &&
-      commitRegistrationProverTip(session.registrations, reviewRecord, tip, speed, fee),
-    commitKey: reviewRecord && `${reviewRecord.account}:${reviewRecord.tag}`,
   })
 
   // The registration this link may fund: its split, shown before the claim, with the speed choice
@@ -176,16 +171,12 @@ export function ClaimLinkSheet({
   const voucher = useLinkVoucher(unfunded ? link : null)
   const fundSchedule = unfunded?.schedule
   const fundFee = useActiveWithdrawalFee(!!unfunded)
-  const fundTip = useRef<{ tip: bigint; speed: "standard" | "faster"; fee?: bigint }>(undefined)
   const fundSpeed = useRegistrationSpeed({
     active: !!unfunded && voucher.uses !== 0,
     node: wallet?.node,
     noteAmount: paylinkAmount,
     schedule: fundSchedule,
     withdrawalFee: fundFee,
-    onCommit: (tip, speed, fee) => {
-      fundTip.current = { tip, speed, fee }
-    },
   })
   // The review is chosen, and priced, only once the voucher and the sweep fee answered.
   const fundQuote =
@@ -229,16 +220,16 @@ export function ClaimLinkSheet({
       : null
   inputs.funding = linkFunding ? { fragment, state: linkFunding, amount: paylinkAmount } : null
   const fundAndClaim = () => {
-    if (!unfunded || fundQuote?.covers !== true || !voucher.uses) return
-    fundSpeed.settle()
-    const committed = fundTip.current ?? { tip: 0n, speed: "standard" as const }
+    const shown = fundSpeed.decision
+    if (!unfunded || fundQuote?.covers !== true || !voucher.uses || !shown) return
+    const { tip, speed, withdrawalFee } = shown
     const bound = bindLinkDeposit(
       session,
       unfunded.record,
       { fragment, amount: paylinkAmount, senderTag: link?.senderTag },
-      committed.tip,
-      committed.speed,
-      committed.fee,
+      tip,
+      speed,
+      withdrawalFee,
     )
     flow.claim(true, bound ?? Promise.resolve(), false)
   }
@@ -252,8 +243,24 @@ export function ClaimLinkSheet({
       : offeredWait
       ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
       : undefined
+  // The tap commits the speed the review shows; the claim burns it once saved.
   const onClaim = () =>
-    guard("claim", () => void flow.claim(continuation !== null, reviewSpeed.saved()))
+    guard("claim", () => {
+      const shown = reviewSpeed.decision
+      const saved =
+        reviewRecord && shown
+          ? commitRegistrationProverTip(
+              session.registrations,
+              reviewRecord,
+              shown.tip,
+              shown.speed,
+              shown.withdrawalFee,
+            )
+          : Promise.resolve()
+      // A claim that does not start leaves the save on its own.
+      void bestEffort("unknown", saved)
+      void flow.claim(continuation !== null, saved)
+    })
   if (!link) return null
   if (s.l1Open)
     return (
