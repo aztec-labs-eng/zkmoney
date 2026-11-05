@@ -172,6 +172,10 @@ const render = (
         }),
         spot: memoryStore(undefined),
       },
+      yieldValues: memoryStore({
+        holdings: state.savings ? [{ featureId: "fea-vault-sky", exitOnly: false }] : [],
+        hydrated: true,
+      }),
     })
     root.render(
       <MemoryRouter initialEntries={[path]}>
