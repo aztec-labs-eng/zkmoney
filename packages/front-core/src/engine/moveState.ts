@@ -29,16 +29,22 @@ export type MoveStateKind = MoveState["kind"]
 
 const PENDING: MoveState = { kind: "pending" }
 
-/** `withdrawal` is the burn's record, once the withdrawals store loaded. */
+/**
+ * `withdrawal` is the burn's record, once the withdrawals store loaded it. A replayed move has
+ * none: its burn was made on another device.
+ */
 export function selectMoveState(
   move: Pick<MoveRecord, "phase" | "direction" | "quote" | "observed" | "failure">,
-  withdrawal: Pick<WithdrawalRecord, "phase" | "l2TxHash" | "minedAt" | "startTime" | "failure">,
+  withdrawal:
+    | Pick<WithdrawalRecord, "phase" | "l2TxHash" | "minedAt" | "startTime" | "failure">
+    | undefined,
   now: number,
 ): MoveState {
   if (move.phase === "claimed") return { kind: "done" }
   if (move.phase === "failed") return { kind: "failed", failure: move.failure }
   // Released: the destination deposit's claim follows.
   if (move.phase !== "burning" && move.phase !== "burned") return PENDING
+  if (!withdrawal) return move.phase === "burning" ? { kind: "proving" } : PENDING
   if (withdrawal.phase === "failed") return { kind: "failed", failure: withdrawal.failure }
   if (withdrawal.phase === "submitting") {
     return withdrawal.l2TxHash ? { kind: "submitting" } : { kind: "proving" }

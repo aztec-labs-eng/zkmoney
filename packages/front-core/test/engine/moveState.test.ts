@@ -64,6 +64,17 @@ describe("selectMoveState", () => {
     })
   })
 
+  it.each([
+    ["burning", "proving"],
+    ["burned", "pending"],
+    ["released", "pending"],
+    ["depositSeen", "pending"],
+    ["claimed", "done"],
+    ["failed", "failed"],
+  ] as const)("reads a %s move with no burn record as %s", (phase, kind) => {
+    expect(selectMoveState(move({ phase }), undefined, MINED).kind).toBe(kind)
+  })
+
   it("reads the move's own terminal phases over its burn", () => {
     expect(selectMoveState(move({ phase: "claimed" }), burn("done"), MINED).kind).toBe("done")
     expect(selectMoveState(move({ phase: "depositSeen" }), burn("done"), MINED).kind).toBe(

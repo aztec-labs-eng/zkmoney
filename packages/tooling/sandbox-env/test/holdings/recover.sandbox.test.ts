@@ -66,7 +66,7 @@ it(
 function stateOf(id: string) {
   const move = moves.records.get().records.find((m) => m.id === id)
   const withdrawal = moves.withdrawals.get().records.find((w) => w.localId === id)
-  return move && withdrawal ? selectMoveState(move, withdrawal, Date.now()) : undefined
+  return move ? selectMoveState(move, withdrawal, Date.now()) : undefined
 }
 
 async function waitDone(id: string) {

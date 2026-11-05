@@ -1,13 +1,14 @@
 import { ActivityListRow } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
+import { selectMoveState } from "@obsidion/front-core/moves"
 import type { MoveRecord } from "@obsidion/front-core/moves"
 import { fmt } from "../../../lib/fmt"
 import { wallClock } from "../../../lib/clock"
 import { useSession } from "../../../session/session"
 import { rowTimestamp, usdAtomicFloor } from "../../../ui/format"
 import type { SavingsAccount } from "../AccountSwitcher"
-import { moveHolding, moveStateOf, moveStatus, moveUsd } from "../moveView"
+import { moveHolding, moveStatus, moveUsd } from "../moveView"
 import copy from "./MoveRow.copy"
 import styles from "./MoveRow.module.css"
 
@@ -39,7 +40,7 @@ export function MoveRow({
         time: rowTimestamp(move.startTime),
       })}
       amount={amount}
-      statusLabel={moveStatus(move, moveStateOf(move, burn, now))}
+      statusLabel={moveStatus(move, selectMoveState(move, burn, now))}
       avatarIcon="earn"
       className={styles.row}
       onClick={onOpen}

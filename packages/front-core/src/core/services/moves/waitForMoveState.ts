@@ -19,7 +19,7 @@ export function waitForMoveState(
     const check = () => {
       const move = moves.records.get().records.find((r) => r.id === id)
       const withdrawal = moves.withdrawals.get().records.find((r) => r.localId === id)
-      if (!move || !withdrawal) return
+      if (!move) return
       const state = selectMoveState(move, withdrawal, now())
       if (state.kind === kind || state.kind === "done" || state.kind === "failed") resolve(state)
     }

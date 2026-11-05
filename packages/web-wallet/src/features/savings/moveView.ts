@@ -1,20 +1,12 @@
 /** How a move reads on a row and its sheet: its state, figure and the holding it names. */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { savingsMoveLabel } from "@obsidion/front-core"
-import type { SavingsDirection, WithdrawalRecord } from "@obsidion/front-core"
+import type { SavingsDirection } from "@obsidion/front-core"
 import { sharesUsd, toUsd } from "@obsidion/front-core/holdings"
 import type { HoldingFigure, YieldValues } from "@obsidion/front-core/holdings"
-import { selectMoveState } from "@obsidion/front-core/moves"
 import type { MoveRecord, MoveState } from "@obsidion/front-core/moves"
 import type { StatusLabel } from "@obsidion/web-ds"
 import { usdAtomicFloor } from "../../ui/format"
-
-/** The move's state; proving until its burn's record is loaded. */
-export const moveStateOf = (
-  move: MoveRecord,
-  burn: WithdrawalRecord | undefined,
-  now: number,
-): MoveState => (burn ? selectMoveState(move, burn, now) : { kind: "proving" })
 
 /** The relayer gave up on the release: only the executor's recovery returns the funds. */
 export const needsRecovery = (state: MoveState): boolean =>

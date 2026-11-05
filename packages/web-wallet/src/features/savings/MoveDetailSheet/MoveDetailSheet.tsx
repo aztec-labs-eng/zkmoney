@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { WalletError, savingsMoveLabel, useResource, useStore } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
+import { selectMoveState } from "@obsidion/front-core/moves"
 import type { MoveRecord } from "@obsidion/front-core/moves"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { StatusBadgeStyle } from "@obsidion/web-ds"
@@ -17,7 +18,7 @@ import { DepositFact } from "../../../ui/screens/DepositFact"
 import { DepositHashFact } from "../../../ui/screens/DepositHashFact"
 import { DepositStatusValue } from "../../../ui/screens/DepositStatusValue"
 import { TabLine } from "../../operations/TabLine"
-import { moveHolding, needsRecovery, moveStateOf, moveUsd } from "../moveView"
+import { moveHolding, needsRecovery, moveUsd } from "../moveView"
 import { recoverMove } from "../movesSession"
 import copy from "./MoveDetailSheet.copy"
 import styles from "./MoveDetailSheet.module.css"
@@ -39,7 +40,7 @@ export function MoveDetailSheet({
   const now = useStore(wallClock)
   const holding = moveHolding(useStore(useSession().yieldValues), move)
   const [unavailable, setUnavailable] = useState(false)
-  const state = moveStateOf(move, burn, now)
+  const state = selectMoveState(move, burn, now)
   const into = move.direction === "in"
   const from = into ? copy.main : copy.savings
   const to = into ? copy.savings : copy.main

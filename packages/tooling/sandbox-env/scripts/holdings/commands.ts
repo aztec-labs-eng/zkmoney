@@ -325,7 +325,7 @@ const tagOfFeature = (opened: Opened, featureId: string) =>
 
 async function printMove(opened: Opened, product: Product, move: MoveRecord): Promise<void> {
   const withdrawal = withdrawalOf(opened, move.id)
-  const state = withdrawal ? selectMoveState(move, withdrawal, Date.now()) : undefined
+  const state = selectMoveState(move, withdrawal, Date.now())
   const { quote } = move
   const tag = tagOfFeature(opened, move.featureId)
   const units = tag ? await holdingUnits(opened, tag) : undefined
@@ -360,7 +360,7 @@ async function printMove(opened: Opened, product: Product, move: MoveRecord): Pr
   if (move.deposit) log(`  deposit       ${amountIn(move.deposit.amount, into ? share : base)}`)
   log(`  phase         ${move.phase}`)
   log(`  state         ${JSON.stringify(state)}`)
-  if (state && state.kind !== "done" && state.kind !== "failed") {
+  if (state.kind !== "done" && state.kind !== "failed") {
     log(`still settling: \`pnpm ${product} moves --account ${alias}\` picks it up`)
   }
 }
