@@ -62,12 +62,7 @@ import {
   type Withdrawals,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
-import {
-  groupsIsolated,
-  SHARED,
-  withdrawalGroup,
-  type IsolationGroup,
-} from "../../config/isolation"
+import { groupsIsolated, withdrawalGroup, type IsolationGroup } from "../../config/isolation"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
@@ -89,7 +84,7 @@ export type WithdrawStage = "building" | "proving" | "submitting"
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
   Partial<Pick<SwapSimulation, "gasOut">>
 
-function l1Client(config: WebWalletConfig, group: IsolationGroup) {
+function l1Client(config: WebWalletConfig, group?: IsolationGroup) {
   return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config, group) })
 }
 
@@ -119,7 +114,7 @@ export async function withdrawalRails(config: WebWalletConfig): Promise<TrackerR
     rails = { tuple, value: null }
     return null
   }
-  const over = (group: IsolationGroup): TrackerRails => {
+  const over = (group?: IsolationGroup): TrackerRails => {
     const publicClient = l1Client(config, group) as unknown as ConstructorParameters<
       typeof L1WithdrawalFinalizationReader
     >[0]
@@ -144,7 +139,7 @@ export async function withdrawalRails(config: WebWalletConfig): Promise<TrackerR
     if (!own) perRecord.set(localId, (own = over(withdrawalGroup(localId))))
     return own
   }
-  const value: TrackerRails = { ...over(SHARED), ...(groupsIsolated() && { forRecord }) }
+  const value: TrackerRails = { ...over(), ...(groupsIsolated() && { forRecord }) }
   rails = { tuple, value }
   return value
 }

@@ -14,6 +14,7 @@ import {
   type TokenTransfer,
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
+import type { Spread } from "../engine/spread"
 
 /** One SIPA address to observe. */
 export interface SipaSubject {
@@ -212,6 +213,38 @@ export async function observeSipas(
     balances ? holdings.map((a) => [a.toLowerCase(), balances.get(a.toLowerCase())!]) : [],
   )
   return { observed: out, strays, held, chainTime: holdingsRead?.timestamp }
+}
+
+/**
+ * {@link observeSipas} with no read naming two SIPAs that share no commitment: the SIPAs of one
+ * commitment are read together in the client `clientFor` gives the first of them, each holding is
+ * read alone, and `spread` starts the sets.
+ */
+export async function observeSipasApart(
+  clientFor: (address: Address) => PublicClient,
+  spread: Spread,
+  params: Parameters<typeof observeSipas>[1],
+): ReturnType<typeof observeSipas> {
+  const byCommitment = new Map<string, SipaSubject[]>()
+  for (const s of params.subjects) {
+    const key = s.commitment.toLowerCase()
+    byCommitment.set(key, [...(byCommitment.get(key) ?? []), s])
+  }
+  const sets = [
+    ...[...byCommitment.values()].map((subjects) => ({ subjects, holdings: [] })),
+    ...(params.holdings ?? []).map((address) => ({ subjects: [], holdings: [address] })),
+  ]
+  const parts: Awaited<ReturnType<typeof observeSipas>>[] = []
+  await spread(sets, async (set) => {
+    const anchor = set.subjects[0]?.address ?? set.holdings[0]!
+    parts.push(await observeSipas(clientFor(anchor), { ...params, ...set }))
+  })
+  return {
+    observed: new Map(parts.flatMap((part) => [...part.observed])),
+    strays: parts.flatMap((part) => part.strays),
+    held: new Map(parts.flatMap((part) => [...part.held])),
+    chainTime: parts.find((part) => part.chainTime !== undefined)?.chainTime,
+  }
 }
 
 /** Every address's balances and the head's timestamp in one read; undefined when it failed. */

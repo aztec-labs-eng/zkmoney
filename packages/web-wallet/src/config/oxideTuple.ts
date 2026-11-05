@@ -136,7 +136,7 @@ export function getDeploymentTable(
     Date.now() - tableCached.at > DEPLOYMENT_TABLE_TTL_MS
   ) {
     const table = getOxideDeployment(config).then(({ deployment }) =>
-      readDeploymentTable(l1PublicClient(config), deployment),
+      readDeploymentTable(l1PublicClient(config, SHARED), deployment),
     )
     tableCached = { key, at: Date.now(), table }
     table.catch(() => {
@@ -163,7 +163,7 @@ export async function getSipaDeploymentTable(
   const others = (await getManifestBridges(config))
     .filter(({ portal }) => !pinnedPortals.has(portal.toLowerCase()))
     .map(bridgeOfTuple)
-  return readDeploymentTable(l1PublicClient(config), {
+  return readDeploymentTable(l1PublicClient(config, SHARED), {
     ...deployment,
     forwardingTable,
     bridges: [...deployment.bridges, ...others],
@@ -393,7 +393,7 @@ async function withRegistryController(
     return tuple
   }
   try {
-    const controller = await l1PublicClient(config).readContract({
+    const controller = await l1PublicClient(config, SHARED).readContract({
       address: tuple.registry as Address,
       abi: REGISTRY_CONTROLLER_ABI,
       functionName: "registrationController",
@@ -423,13 +423,8 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
   return value
 }
 
-/** One L1 public client over the configured chain + RPC, in the shared group. */
-export function l1PublicClient(config: WebWalletConfig): PublicClient {
-  return l1GroupClient(config, SHARED)
-}
-
-/** An L1 public client whose requests travel in `group`. */
-export function l1GroupClient(config: WebWalletConfig, group: IsolationGroup): PublicClient {
+/** One L1 public client over the configured chain + RPC, in `group` (`l1Transport`). */
+export function l1PublicClient(config: WebWalletConfig, group?: IsolationGroup): PublicClient {
   return createPublicClient({
     chain: config.l1Chain,
     transport: l1Transport(config, group),
@@ -444,7 +439,7 @@ export function l1MulticallClient(config: WebWalletConfig): PublicClient {
   }
   return createPublicClient({
     chain,
-    transport: l1Transport(config, SHARED),
+    transport: l1Transport(config),
     // viem's default 1 KiB of calldata per batch holds six predictSIPA reads.
     batch: { multicall: { wait: 50, batchSize: 16_384 } },
   }) as PublicClient

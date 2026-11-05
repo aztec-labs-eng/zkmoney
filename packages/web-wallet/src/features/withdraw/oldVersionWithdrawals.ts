@@ -16,7 +16,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { withdrawalGroup } from "../../config/isolation"
-import { l1GroupClient } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 let store: OldVersionWithdrawalStorage | undefined
@@ -61,7 +61,7 @@ const LOG_RANGE = 10_000n
 
 /** The portal's L1 transaction that ran a refund of `ids`, from `fromBlock` on. */
 async function refundTx(recordId: string, portal: Address, ids: string[], fromBlock: bigint) {
-  const client = l1GroupClient(getConfig(), withdrawalGroup(recordId))
+  const client = l1PublicClient(getConfig(), withdrawalGroup(recordId))
   const head = await client.getBlockNumber()
   for (let start = fromBlock; start <= head; start += LOG_RANGE) {
     const end = start + LOG_RANGE - 1n < head ? start + LOG_RANGE - 1n : head

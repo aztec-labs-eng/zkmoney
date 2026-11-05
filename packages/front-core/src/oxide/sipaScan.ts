@@ -56,6 +56,7 @@ import {
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 import { bestEffort, WalletError } from "../engine/errors"
+import { allAtOnce, type Spread } from "../engine/spread"
 
 import { SipaIntent } from "@oxide/l1-contracts"
 import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
@@ -86,7 +87,12 @@ import {
   sweptFunding,
   type SipaFundingToken,
 } from "./sipaFunding"
-import { observeSipas, type ObservedSweep, type ObservedSipa } from "./sipaObservation"
+import {
+  observeSipas,
+  observeSipasApart,
+  type ObservedSweep,
+  type ObservedSipa,
+} from "./sipaObservation"
 import {
   resolverPaymentFields,
   selfDeployment,
@@ -171,6 +177,12 @@ export type RegistrationScheduleAnswer = RegistrationSchedule | "unsweepable" | 
 
 export interface SipaScanDeps {
   publicClient: PublicClient
+  /**
+   * The client for reads that name one SIPA. With it, each SIPA (with the SIPAs that share its
+   * commitment) is observed on its own, started by `spread`; without it, all in one pass.
+   */
+  clientFor?: (sipa: Address) => PublicClient
+  spread?: Spread
   /** Reads the recipient's `SIPA` events off the token. */
   wallet: Pick<Wallet, "getPrivateEvents">
   /**
@@ -421,7 +433,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   const vouchedClone = async (clone: Address) => {
     for (const factory of factories) {
       const intent = sipaRecordIntentOf(
-        await readSipaIntent(deps.publicClient, factory as Address, clone),
+        await readSipaIntent(sipaClient(deps, clone), factory as Address, clone),
       )
       if (intent !== null) return { intent, sipaFactory: factory as Address }
     }
@@ -429,7 +441,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   }
   const cloneImplementation = async (clone: Address) => {
     const implementation = await readSipaCloneImplementation(
-      deps.publicClient,
+      sipaClient(deps, clone),
       tuple.sipaFactory as Address,
       clone,
     )
@@ -572,7 +584,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
         ? await deps.selfCandidates(self, deps.store.list(), salts)
         : []
     const candidates = [...(deps.resolverCandidates ?? []), ...own]
-    const { observed, strays, held, chainTime } = await observeSipas(deps.publicClient, {
+    const observation = {
       portals,
       holdings: candidates.map((c) => c.sipaAddress),
       tokens: [...new Set(fundingTokens.map((t) => t.address.toLowerCase()))] as Address[],
@@ -590,7 +602,10 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
           ...(plan.owner?.direct ? { direct: true } : {}),
         })),
       ),
-    })
+    }
+    const { observed, strays, held, chainTime } = deps.clientFor
+      ? await observeSipasApart(deps.clientFor, deps.spread ?? allAtOnce, observation)
+      : await observeSipas(deps.publicClient, observation)
 
     live()
     if (chainTime !== undefined) result.chainTime = Number(chainTime) * 1000
@@ -812,6 +827,8 @@ type PassDeps = Omit<SipaScanDeps, "store"> & {
   saved: SipaScanDeps["store"]
 }
 
+const sipaClient = (deps: PassDeps, sipa: Address) => deps.clientFor?.(sipa) ?? deps.publicClient
+
 /** The record at `address`, this recipient's or another account's. */
 async function recordAnywhere(deps: PassDeps, address: string): Promise<SipaDeposit | null> {
   return deps.store.get(address) ?? (await deps.saved.get(address)) ?? null
@@ -915,8 +932,8 @@ async function cloneOrigin(
 ): Promise<SipaDeposit["origin"]> {
   if (!plan.accountProtocol) return undefined
   const [implementation, args] = await Promise.all([
-    readSipaCloneImplementation(deps.publicClient, sipaFactory, clone),
-    readSipaCloneArgs(deps.publicClient, clone),
+    readSipaCloneImplementation(sipaClient(deps, clone), sipaFactory, clone),
+    readSipaCloneArgs(sipaClient(deps, clone), clone),
   ])
   if (args.recoveryCommitment.toLowerCase() !== plan.recoveryCommitment!.toString().toLowerCase())
     return undefined
@@ -1716,13 +1733,16 @@ async function scanOne(due: DueScan): Promise<void> {
     // `sweepable` covers the per-transaction window alone. The portal meters a global rate-limited
     // cap besides, which this sync does not read (`createSipaProcessingObserver` explains it), so a
     // balance inside the window can still be refused. An unpriced row's routes have no window.
-    const { token: fundedWith, status: funding } = await readSipaFunding(deps.publicClient, {
-      sipa: sipaAddress,
-      routes,
-      accepted,
-      decided: schedule !== null,
-      balances: observed.balances,
-    })
+    const { token: fundedWith, status: funding } = await readSipaFunding(
+      sipaClient(deps, sipaAddress),
+      {
+        sipa: sipaAddress,
+        routes,
+        accepted,
+        decided: schedule !== null,
+        balances: observed.balances,
+      },
+    )
     const fundedRow = sipaRowByFunding(rows, fundedWith.address)
     const priced = !!fundedRow && pricedRows.has(fundedRow)
     // The floor cannot be priced: an unread immutable would floor it at zero and make dust look
@@ -1809,7 +1829,7 @@ async function scanOne(due: DueScan): Promise<void> {
       const eth = swept
         ? 0n
         : observed.balances.get(NATIVE_ETH.address) ??
-          (await deps.publicClient.getBalance({ address: sipaAddress }))
+          (await sipaClient(deps, sipaAddress).getBalance({ address: sipaAddress }))
       if (eth > 0n) {
         observe(deps, sipaAddress, {
           phase: "recoverable",
