@@ -391,7 +391,7 @@ describe("the pending step's exits", () => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }))
     onTestFinished(() => void vi.unstubAllGlobals())
     stashTicketSignup(tabStash, { fragment: "frag", schedule: { fee: "1", minDeposit: "2" } })
-    const decided = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n }
+    const decided = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
     const { flow, rerender } = await open(undefined, undefined, {
       ticketSignup: true,
       ticketSpeed: { decision: decided, settle: () => decided },
@@ -405,7 +405,7 @@ describe("the pending step's exits", () => {
     })
 
     // A tap ahead of the quote settles on Standard.
-    const standard = { tip: 0n, speed: "standard" as const, withdrawalFee: 7n }
+    const standard = { tip: 0n, speed: "standard" as const, withdrawalFee: 7n, picks: 0 }
     const settle = vi.fn(() => standard)
     rerender({ ticketSpeed: { decision: undefined, settle } })
     flow.leaveTerms(false)
@@ -421,7 +421,7 @@ describe("the pending step's exits", () => {
     Object.defineProperty(session, "account", {
       value: fixed("account", { getAddress: () => "0xa" }),
     })
-    const decision = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n }
+    const decision = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
     rerender({
       paylinkKit: { kit: true } as unknown as PaylinkKit,
       ticketSpeed: { decision, settle: () => decision },
@@ -439,8 +439,8 @@ describe("the pending step's exits", () => {
     const record = pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } })
     await seedRegistration(record)
     const { flow, io, rerender, session } = await open()
-    const seen = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n }
-    const later = { tip: 90n, speed: "faster" as const, withdrawalFee: 7n }
+    const seen = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
+    const later = { tip: 90n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
     // No account in the session: the claim tap recovers the keys with a passkey first.
     const kit = { kit: true } as unknown as PaylinkKit
     rerender({ paylinkKit: kit, ticketSpeed: { decision: seen, settle: () => seen } })
@@ -465,7 +465,7 @@ describe("the pending step's exits", () => {
     Object.defineProperty(session, "account", {
       value: fixed("account", { getAddress: () => "0xa" }),
     })
-    const decision = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n }
+    const decision = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
     rerender({
       paylinkKit: { kit: true } as unknown as PaylinkKit,
       ticketSpeed: { decision, settle: () => decision },

@@ -4,6 +4,7 @@
  * user's tap commits the decision a surface shows, and the claim burns what was committed. A tap
  * before the quote answers commits Standard.
  */
+import { useState } from "react"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { goldenTicketCoverage, type WithdrawalSpeedupNode } from "@obsidion/front-core"
 import {
@@ -25,14 +26,16 @@ export interface SpeedDecision {
   tip: bigint
   speed: WithdrawalSpeed
   withdrawalFee?: bigint
+  /** How many speeds the user had picked when this decision showed. */
+  picks: number
 }
 
 /**
  * The decision once a ceremony gate resolves. A gate can resolve with no tap, after its own probes,
- * so only a speed the user switched while it was open replaces the one the tap noted.
+ * so only a speed the user picked while it was open replaces the one the tap noted.
  */
 export const afterGate = (noted: SpeedDecision | undefined, shown: SpeedDecision | undefined) =>
-  shown && shown.speed !== noted?.speed ? shown : noted
+  shown && shown.picks !== noted?.picks ? shown : noted
 
 export interface RegistrationSpeed {
   choice: SpeedChoice
@@ -81,13 +84,23 @@ export function useRegistrationSpeed({
       ? goldenTicketCoverage(noteAmount, schedule, offer.proverTip, withdrawalFee).covers
       : undefined
   const outcome = useSpeedOutcome(choice, covers, REGISTRATION_TIP_BLOCKED_COPY)
+  const [picks, setPicks] = useState(0)
   const unread = !schedule || choice.loading || (offer !== undefined && noteAmount === undefined)
   const tip = active && !unread ? outcome.proverTip : undefined
-  const decision = tip === undefined ? undefined : { tip, speed: choice.speed, withdrawalFee }
+  const decision =
+    tip === undefined ? undefined : { tip, speed: choice.speed, withdrawalFee, picks }
   const settle = (): SpeedDecision | undefined => {
     if (decision || !active) return decision
     choice.setSpeed("standard")
-    return { tip: 0n, speed: "standard", withdrawalFee }
+    return { tip: 0n, speed: "standard", withdrawalFee, picks }
   }
-  return { choice, outcome, proverTip: tip, decision, settle }
+  // The picker's changes count as the user's; the fallback to Standard does not.
+  const picked = {
+    ...choice,
+    setSpeed(speed: WithdrawalSpeed) {
+      setPicks((n) => n + 1)
+      choice.setSpeed(speed)
+    },
+  }
+  return { choice: picked, outcome, proverTip: tip, decision, settle }
 }
