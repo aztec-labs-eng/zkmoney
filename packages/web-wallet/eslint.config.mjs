@@ -63,6 +63,7 @@ export default migrated({
     "src/features/withdraw/withdrawalFailure.ts",
     "src/lib/clock.ts",
     "src/lib/fmt.ts",
+    "src/lib/date.ts",
     "src/platform/auth/WebAlphaAuthService.ts",
     "src/platform/auth/discardIncompatiblePasskeyState.ts",
     "src/platform/auth/useAuthenticator.ts",
