@@ -46,7 +46,8 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
-import { DEPOSIT_SCAN } from "../../config/isolation"
+import { SHARED, depositGroup, groupsIsolated } from "../../config/isolation"
+import { spreadOver } from "../../lib/jitter"
 import { getOxideTuple, l1GroupClient, requireTupleField } from "../../config/oxideTuple"
 import { fireEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -190,9 +191,16 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     recipient: AztecAddress,
     inputs: Awaited<ReturnType<typeof railInputs>>,
   ) => {
-    const publicClient = l1GroupClient(inputs.config, DEPOSIT_SCAN)
+    const publicClient = l1GroupClient(inputs.config, SHARED)
     return {
       publicClient,
+      // The Desktop build reads each deposit address in its group, spread over the watch cadence.
+      ...(groupsIsolated()
+        ? {
+            clientFor: (sipa: Address) => l1GroupClient(inputs.config, depositGroup(sipa)),
+            spread: spreadOver(WATCH_MS),
+          }
+        : {}),
       wallet,
       node: wallet.node,
       masterNullifierHidingKey: keys.nullifierHidingKey,

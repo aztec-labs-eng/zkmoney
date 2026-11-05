@@ -8,14 +8,10 @@ export type IsolationGroup =
   | `deposit:${string}`
   | `withdrawal:${string}`
   | typeof ACCOUNT
-  | typeof DEPOSIT_SCAN
   | typeof SHARED
 
 /** Data that names no user: portal immutables, deployment tables, chain id, gas price. */
 export const SHARED = "shared"
-
-/** The deposit scan, whose log and balance reads name every tracked deposit address at once. */
-export const DEPOSIT_SCAN = "deposits"
 
 const ACCOUNT = "account"
 
