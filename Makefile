@@ -11,17 +11,21 @@
 #
 # The graph. Keep this diagram in step with the targets below whenever you change one:
 #
-#   deps ─┬─ contracts ── web-deps ─┬─ unit-tests (also waits for desktop-deps)
-#         │                         ├─ app-builds
-#         │                         └─ e2e-runtime ─┬─ chain-tests
-#         │                                         ├─ e2e-world ── wallet-dist ── e2e-tests
-#         │                                         └─ v5-deps ── v5-tests (full only)
+#   deps ─┬─ oxide-build ─┬─ web-deps ─┬─ unit-tests (also waits for desktop-deps)
+#         │               │            └─ app-builds
+#         ├─ contracts ───┴─ e2e-runtime ─┬─ chain-tests (also waits for web-deps)
+#         │                               ├─ e2e-world (also waits for web-deps) ── wallet-dist ── e2e-tests
+#         │                               └─ v5-tests (full only; also waits for web-deps and v5-deps)
+#         ├─ v5-deps
 #         └─ desktop-deps
+#
+# oxide-build (the vendored oxide packages, rebuilt only when the pin moves) and contracts are what e2e-runtime builds
+# from, so it never waits on the workspace's own builds (web-deps).
 #
 # Each output has one target, and only that target writes it: a later step or a test reads what the targets before it
 # built and never rebuilds or deletes it.
 #
-# The Aztec toolchain is no target: contracts, web-deps and e2e-runtime install it only to compile what their cache
+# The Aztec toolchain is no target: contracts, oxide-build and e2e-runtime install it only to compile what their cache
 # lacks, and v5-deps for the local network its suite starts.
 
 SHELL := /bin/bash
@@ -60,7 +64,7 @@ fast: unit-tests chain-tests e2e-tests app-builds
 
 full: fast v5-tests
 
-build: web-deps desktop-deps e2e-runtime e2e-world wallet-dist app-builds
+build: oxide-build web-deps desktop-deps e2e-runtime e2e-world wallet-dist app-builds
 
 #==============================================================================
 # BUILD STEPS
@@ -78,7 +82,10 @@ contracts: deps
 	$(call build,$@,contracts)
 
 # The web wallet's dependency closure, pnpm build:web-deps.
-web-deps: contracts
+oxide-build: deps
+	$(call build,$@,oxide_build)
+
+web-deps: contracts oxide-build
 	$(call build,$@,web_deps)
 
 # The other web apps' production builds: auth-web, desktop-download-web, marketing-web, paylink-web, web-bench and
@@ -87,11 +94,11 @@ app-builds: web-deps
 	$(call build,$@,app_builds)
 
 # @oxide/noir-contracts.js and the resolver's and relayer's runtime copies.
-e2e-runtime: web-deps
+e2e-runtime: contracts oxide-build
 	$(call build,$@,e2e_runtime)
 
 # The snapshot every E2E test restores.
-e2e-world: e2e-runtime
+e2e-world: web-deps e2e-runtime
 	$(call build,$@,e2e_world)
 
 # The web wallet built against the world's placeholder profile.
@@ -99,7 +106,7 @@ wallet-dist: e2e-world
 	$(call build,$@,wallet_dist)
 
 # The v5 migration suite's v5 bundle and Oxide's pinned v5 source runner, fetched with the tokens its container lacks.
-v5-deps: e2e-runtime
+v5-deps: deps
 	$(call build,$@,v5_deps)
 
 #==============================================================================
@@ -111,7 +118,7 @@ unit-tests: web-deps desktop-deps
 	$(call test,$@,unit)
 
 # The suites on a light node or an L1 sim; the metadata settlement suite starts the relayer runtime.
-chain-tests: e2e-runtime
+chain-tests: web-deps e2e-runtime
 	$(call test,$@,chain)
 
 # The web wallet E2E tests, each in its own world.
@@ -119,8 +126,9 @@ e2e-tests: wallet-dist
 	$(call test,$@,e2e)
 
 # The v5 migration suite, on a local network in a container of its own.
-v5-tests: v5-deps
+v5-tests: web-deps e2e-runtime v5-deps
 	$(call test,$@,v5)
 
-.PHONY: fast full build deps desktop-deps contracts web-deps app-builds e2e-runtime e2e-world wallet-dist v5-deps \
+.PHONY: fast full build deps desktop-deps contracts oxide-build web-deps app-builds e2e-runtime e2e-world wallet-dist \
+	v5-deps \
 	unit-tests chain-tests e2e-tests v5-tests

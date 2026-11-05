@@ -74,11 +74,13 @@ not_inputs=('!^.*\.(test|spec)\.[cm]?[jt]sx?$' '!^.*\.md$')
 # light node, changes no package's dist. The E2E world's steps still read it.
 not_built=('!^packages/([^/]+/)?[^/]+/test/')
 
-# The packages pnpm build:web-deps builds, from its own --filter arguments: the web wallet's dependency closure.
+# pnpm build:web-deps's own --filter arguments: the web wallet's dependency closure.
+function web_deps_filters {
+  node -p 'require("./package.json").scripts["build:web-deps"]' | grep -o -- "--filter '[^']*'" | tr -d "'"
+}
+# The packages pnpm build:web-deps builds.
 function web_deps_dirs {
-  local filters
-  filters=$(node -p 'require("./package.json").scripts["build:web-deps"]' | grep -o -- "--filter '[^']*'" | tr -d "'")
-  pnpm $filters list --depth -1 --json | node -e '
+  pnpm $(web_deps_filters) list --depth -1 --json | node -e '
     const root = process.cwd() + "/"
     for (const p of JSON.parse(require("fs").readFileSync(0, "utf8"))) console.log(p.path.replace(root, ""))'
 }
@@ -88,6 +90,10 @@ function web_deps_patterns {
   for d in $(web_deps_dirs); do echo "^$d/"; done
   printf '%s\n' "${not_inputs[@]}" "${not_built[@]}"
 }
+# What packages/oxide-build builds the vendored oxide packages from: the pin, its own script and the export manifest.
+function oxide_build_patterns {
+  printf '%s\n' "${roots[@]}" '^packages/oxide-build/' '^EXPORT-MANIFEST\.json$' "${not_inputs[@]}"
+}
 # The E2E world reads every package but the web wallet's own (generate.ts runs the sandbox's services and deploys).
 function e2e_world_patterns {
   printf '%s\n' "${roots[@]}" '^packages/' '!^packages/web-wallet(-desktop)?/' "${not_inputs[@]}"
@@ -95,7 +101,7 @@ function e2e_world_patterns {
 # What e2e-runtime builds from (scripts/e2e-world/prepare.sh): the vendored oxide tree, the contract artifacts, and the
 # resolver's and relayer's own build scripts. A change elsewhere in packages/ reuses it.
 function e2e_runtime_patterns {
-  printf '%s\n' "${roots[@]}" '^packages/contracts/' \
+  printf '%s\n' "${roots[@]}" '^packages/contracts/' '^packages/oxide-build/' \
     '^packages/tooling/sandbox-env/(package\.json|scripts/e2e-world/prepare\.sh|resolver-service/|oxide-relayer/)' \
     "${not_inputs[@]}" "${not_built[@]}"
 }
@@ -112,8 +118,10 @@ function hash_of {
 # Each build step's hash, taken once by build_and_test before any test runs: a test that writes a file under a
 # pattern (a regenerated fixture) would otherwise change a later step's hash, which CI3 refuses mid-run.
 function export_build_hashes {
-  export WEB_DEPS_HASH E2E_RUNTIME_HASH E2E_HASH WALLET_DIST_HASH DESKTOP_DEPS_HASH V5_DEPS_HASH APP_BUILDS_HASH
+  export OXIDE_BUILD_HASH WEB_DEPS_HASH E2E_RUNTIME_HASH E2E_HASH WALLET_DIST_HASH DESKTOP_DEPS_HASH V5_DEPS_HASH \
+    APP_BUILDS_HASH
   DESKTOP_DEPS_HASH=$(hash_of desktop_deps_patterns)
+  OXIDE_BUILD_HASH=$(hash_of oxide_build_patterns)
   WEB_DEPS_HASH=$(hash_of web_deps_patterns)
   E2E_RUNTIME_HASH=$(hash_of e2e_runtime_patterns)
   E2E_HASH=$(hash_of e2e_world_patterns)
@@ -203,11 +211,10 @@ function contracts {
   cache_upload "$key.tar.gz" .noir-store
 }
 
-# The web wallet's dependency closure (pnpm build:web-deps): each package's dist, and the vendored oxide packages'
-# outputs (packages/oxide-build), as .github/actions/build-dist-chain caches them.
-function web_deps_outputs {
+# The vendored oxide packages the workspace imports (packages/oxide-build): the L1 contracts and their ABIs, each
+# package's dest, and the frozen-source refund circuits. They change only with the pin, so most runs restore them.
+function oxide_build_outputs {
   local d
-  for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
   echo vendor/oxide/l1-contracts/node_modules vendor/oxide/dist/l1_contracts
   echo vendor/oxide/yarn-project/l1-contracts/src/abis
   for d in oxide-lib-tee oxide-lib resolver-lib tee-enclave l1-contracts refund-proof oxide-client experiments \
@@ -218,11 +225,23 @@ function web_deps_outputs {
     [ -d "vendor/oxide/noir-projects/$d/target" ] && echo "vendor/oxide/noir-projects/$d/target"
   done
 }
-function build_web_deps {
+function build_oxide_build {
   # The frozen-source refund circuits compiled, as a release builds them, not stubbed: the two-rollup migration suite
   # proves with them.
   toolchain
-  OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps
+  OXIDE_REFUND_CIRCUITS=required pnpm --filter @obsidion/oxide-build build
+}
+function oxide_build {
+  cached oxide-build "${OXIDE_BUILD_HASH:-$(hash_of oxide_build_patterns)}" build_oxide_build oxide_build_outputs
+}
+
+# The web wallet's dependency closure (pnpm build:web-deps) but oxide-build, a target of its own: each package's dist.
+function web_deps_outputs {
+  local d
+  for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
+}
+function build_web_deps {
+  pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build
 }
 function web_deps {
   cached web-deps "${WEB_DEPS_HASH:-$(hash_of web_deps_patterns)}" build_web_deps web_deps_outputs
