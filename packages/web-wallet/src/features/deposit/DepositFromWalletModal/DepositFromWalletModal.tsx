@@ -1,5 +1,5 @@
 import { Modal } from "../../../ui/Modal"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
 import { errorMessage } from "../../../errors/catalog"
@@ -184,8 +184,11 @@ export function DepositFromWalletModal({
     pace: useSession().page.pace,
   })
   // A later read supersedes the balance a rejected transfer reported.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => setShortfall(undefined), [balance])
+  const [read, setRead] = useState(balance)
+  if (read !== balance) {
+    setRead(balance)
+    setShortfall(undefined)
+  }
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const prompt = useWalletPrompt()
   const session = useSession()
