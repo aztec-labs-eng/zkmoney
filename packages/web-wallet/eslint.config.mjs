@@ -276,6 +276,12 @@ export default migrated({
     "src/ui/keyboardInset.ts",
     "src/ui/usePhoneLayout.ts",
     "src/ui/usePickerDismiss.ts",
+    "src/features/allowance/sponsorshipError.ts",
+    "src/features/contacts/contactsView.ts",
+    "src/features/requests/shareView.ts",
+    "src/features/scan/scanPayload.ts",
+    "src/features/scan/useQrCamera.ts",
+    "src/features/scan/useScanShare.ts",
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
