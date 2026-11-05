@@ -192,6 +192,7 @@ export function rotationExecutor(
       })
       if (subscribe) noteSubscribed({ session, account: keys.account }, fpcAddress, railId)
       maybeRefuelFpc({
+        session,
         wallet,
         contractService,
         fpc: { address: fpcAddress, artifact: fpcArtifact },

@@ -490,6 +490,7 @@ async function moveDeps(
         signal,
       })
       maybeRefuelFpc({
+        session,
         wallet,
         contractService,
         fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },

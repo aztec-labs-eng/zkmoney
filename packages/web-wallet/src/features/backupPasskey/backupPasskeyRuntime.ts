@@ -749,6 +749,7 @@ export async function buildBackupFlowDeps(input: {
             onTxHash,
           })
           maybeRefuelFpc({
+            session,
             wallet,
             contractService,
             fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },

@@ -698,7 +698,8 @@ export async function runSponsoredBurn(
 
 /** A sponsored burn mined: the subscription and the FPC's fuel are noted; nothing after the mine fails the burn. */
 export function noteSponsoredMine(
-  deps: Parameters<typeof noteSubscribed>[0] & Pick<AccountKit, "wallet" | "contractService">,
+  deps: Parameters<typeof noteSubscribed>[0] &
+    Pick<AccountKit, "wallet" | "contractService"> & { session: Pick<Session, "page"> },
   sponsor: Awaited<ReturnType<typeof claimSponsorContext>>,
   what: string,
 ): void {

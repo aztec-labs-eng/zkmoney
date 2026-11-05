@@ -173,7 +173,7 @@ async function broadcastSipa(
   record: SipaDeposit,
   slot: { day: number; nonce: number } | undefined,
   opts: {
-    session: Pick<SlotSession, "sipaDiscovery" | "subscriptionChecks">
+    session: Pick<SlotSession, "sipaDiscovery" | "subscriptionChecks" | "page">
     sponsor: ClaimSponsorContext
     operationId?: string
     onTxHash?: (txHash: string) => Promise<void>
@@ -272,7 +272,12 @@ async function broadcastSipa(
     ...(opts.onTxHash ? { onTxHash: opts.onTxHash } : {}),
   })
   if (subscribe) noteSubscribed({ ...opts, account: keys.account }, fpcAddress, railId)
-  maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
+  maybeRefuelFpc({
+    session: opts.session,
+    wallet,
+    contractService,
+    fpc: { address: fpcAddress, artifact: fpcArtifact },
+  })
   return receipt.txHash.toString()
 }
 
