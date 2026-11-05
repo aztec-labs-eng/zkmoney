@@ -2,13 +2,11 @@
 // Checks the lines a refactor slice adds against the preamble rules that lint does not cover
 // (docs/proposals/web-wallet-refactor-preamble.md). Usage:
 //   node scripts/slice-check.mjs [base] [--write-layout-baseline] [--write-store-baseline]
-//     [--write-session-baseline]
 // A line ending in `// slice-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The base must be an ancestor of HEAD: a stale or missing base would count its own commits as added.
 // The layout check reads the web wallet's imports at HEAD and fails on each one the baseline does not
 // list; `--write-layout-baseline` rewrites the baseline from HEAD. The storage check does the
-// same for legacy stores and banned browser storage, but `--write-store-baseline` only prunes; so
-// does `--write-session-baseline` for the reads of the current session.
+// same for legacy stores and banned browser storage, but `--write-store-baseline` only prunes.
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
@@ -357,32 +355,14 @@ const storeFlag = "--write-store-baseline"
 for (const entry of unlisted(STORE_BASELINE, storage, writeStoreBaseline, storeFlag, true))
   hits.push(entry)
 
-// Reads of the current session (ZKM-1687): code that calls `session()` or `openedSession.get()`
-// gets whichever session is current, not the one it runs in. The session baseline lists each wallet
-// file that reads one with its count; a file over its count fails. `--write-session-baseline`
-// lowers the counts to HEAD's and drops the files that read none.
-const SESSION_BASELINE = "scripts/session-accessor-baseline.txt"
-const sessionRows = readFileSync(SESSION_BASELINE, "utf8").split("\n").filter(Boolean)
-const allowed = new Map(
-  sessionRows.map((row) => {
-    const [, file, n] = /^session-accessor (\S+) (\d+)/.exec(row) ?? []
-    return [file, Number(n)]
-  }),
-)
-const reads = new Map()
-for (const [file, text] of readTree("HEAD", (f) => /^packages\/web-wallet\/.*\.tsx?$/.test(f))) {
+// Reads of the current session: wallet code that calls `openedSession.get()` outside React gets
+// whichever session is current, not the one it runs in. Tests may read it to see which is current.
+for (const [file, text] of readTree("HEAD", (f) =>
+  /^packages\/web-wallet\/(src|scripts)\/.*\.tsx?$/.test(f),
+)) {
   const n = sessionCalls(text)
-  if (n > 0) reads.set(file, n)
-  if (n > (allowed.get(file) ?? 0))
-    hits.push(`${file} session-accessor ${n} reads, baseline allows ${allowed.get(file) ?? 0}`)
+  if (n > 0) hits.push(`${file} session-accessor ${n} reads of the current session`)
 }
-if (process.argv.includes("--write-session-baseline")) {
-  const kept = [...allowed]
-    .filter(([file]) => reads.has(file))
-    .map(([file, n]) => `session-accessor ${file} ${Math.min(n, reads.get(file))}  # ZKM-1687`)
-  writeFileSync(SESSION_BASELINE, kept.sort().join("\n") + (kept.length ? "\n" : ""))
-} else if ([...allowed].some(([file, n]) => (reads.get(file) ?? 0) < n))
-  console.log(`slice-check: ${SESSION_BASELINE} allows more than HEAD reads; lower it with --write-session-baseline`)
 
 for (const hit of hits) console.log(hit)
 console.log(hits.length === 0 ? "slice-check: no hits" : `slice-check: ${hits.length} hit(s)`)

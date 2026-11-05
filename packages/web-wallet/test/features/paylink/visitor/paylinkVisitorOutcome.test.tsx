@@ -93,8 +93,8 @@ import {
   activeNamespace,
   closeSession,
   switchSession,
-  session,
 } from "../../../../src/session/session"
+import { openTestSession } from "../../../support/session"
 import { pageSessionDeps } from "../../../../src/app/sessionDeps"
 
 const recipient = "0x2222222222222222222222222222222222222222"
@@ -116,7 +116,7 @@ let link: PaymentLink
 let resolveCashOut: (record: WithdrawalRecord) => void
 const publish = async (records: WithdrawalRecord[]) => {
   for (const record of records)
-    await session().withdrawals.create({ ...record, networkId: "0xnet" })
+    await openTestSession().withdrawals.create({ ...record, networkId: "0xnet" })
 }
 // Exact first: "Claim" is also a prefix of the "Claim to an Ethereum wallet" option.
 const button = (label: string) => {

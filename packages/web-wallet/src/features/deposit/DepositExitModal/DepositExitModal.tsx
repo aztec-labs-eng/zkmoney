@@ -133,7 +133,6 @@ export function DepositExitModal({
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const session = useSession()
-  const { auth } = session
   const obsidionWallet = useResource(session.wallet)
   const { copied, copy: copyLink } = useCopy()
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ. The
@@ -268,7 +267,7 @@ export function DepositExitModal({
       const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
-          { auth, accounts: () => signedInAccount(session) },
+          { session, accounts: () => signedInAccount(session) },
           reg.l2Address,
           undefined,
           gate,

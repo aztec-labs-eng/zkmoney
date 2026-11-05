@@ -78,19 +78,14 @@ const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 const { submitFreshAddressWithdrawal } = await import(
   "../../../../src/features/withdraw/freshAddressGateway"
 )
-const {
-  activeNamespace,
-  closeSession,
-  switchSession,
-  session: currentSession,
-} = await import("../../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(
   () =>
     void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
 )
 afterEach(closeSession)
-const withdrawals = () => currentSession().withdrawals
+const withdrawals = () => openTestSession().withdrawals
 
 type ExitOpts = {
   useRawAmount?: boolean

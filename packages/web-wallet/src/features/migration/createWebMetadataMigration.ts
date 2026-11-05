@@ -80,7 +80,7 @@ export async function createWebMetadataMigration(params: {
   deposits: Pick<SipaDeposits, "get">
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys" | "signMetadataChallenge">
   /** The session the run is for; the run records old-version holdings in its balance store. */
-  own: Pick<Session, "device" | "namespace" | "balanceStore">
+  own: Session
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined
   contractService: ContractService

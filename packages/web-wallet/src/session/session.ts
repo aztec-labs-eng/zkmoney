@@ -629,21 +629,21 @@ export async function followSavedSession(
   current.set(next)
 }
 
-function opened(open: Session | null): Session {
-  if (!open) throw new WalletError("unknown", "no session is open")
-  return open
-}
+/** What a commit takes from the session it starts in: the page's auth, pointers and session deps. */
+export type CommitScope = Pick<Session, "auth" | "device" | "page">
 
-export const session = (): Session => opened(current.get())
-
-/** Commits a sign-in's secret, and hands back the session the commit made current. */
+/**
+ * Commits a sign-in's secret, and hands back the committed namespace's session: the commit waits
+ * for the page to follow its pointers, so that is the session it made current.
+ */
 export async function commitSecret(
-  auth: WebAlphaAuthService,
+  session: CommitScope,
   input: CommitSecretInput,
   stillOwns: () => boolean,
 ): Promise<{ generation: number; session: Session } | false> {
-  const generation = await auth.commitSecret(input, stillOwns)
-  return generation === false ? false : { generation, session: opened(current.get()) }
+  const generation = await session.auth.commitSecret(input, stillOwns)
+  if (generation === false) return false
+  return { generation, session: switchSession(activeNamespace(session.device), session.page) }
 }
 
 /** The open session's account record; none for a visitor or before a session opens. */
@@ -665,7 +665,12 @@ export function signedInAccount(session: Session): AccountRecord {
   return record
 }
 
-export const useSession = (): Session => opened(useStore(current.readonly))
+/** The open session; a view renders only once boot opens one. */
+export function useSession(): Session {
+  const open = useStore(current.readonly)
+  if (!open) throw new WalletError("unknown", "no session is open")
+  return open
+}
 
 export type ChainSession = Pick<Session, "wallet" | "contractService">
 

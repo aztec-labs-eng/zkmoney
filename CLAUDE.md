@@ -279,7 +279,9 @@ moves the code it converts into it:
 - `app/` composes the page: `sessionDeps.ts` gives a session the page's deps, and `sessionTasks.ts`
   builds its feature tasks, services and views.
 - `session/` holds `openSession` and the shared state over it (the account identity, the L1
-  wallet). It imports no feature.
+  wallet). It imports no feature. A flow takes the session it runs in from whoever starts it: a
+  view's `useSession()`, or the session `sessionTasks.ts` builds a task in. Nothing outside React
+  reads the current session.
 - `platform/` holds the browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP). It
   imports only `platform/`.
 - `features/<x>/` holds one domain each, and a feature imports only the features ranked below it.

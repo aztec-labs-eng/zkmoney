@@ -401,7 +401,6 @@ export function ManualSweepAction({
 }) {
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const session = useSession()
-  const { auth } = session
   const obsidionWallet = useResource(session.wallet)
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
@@ -475,7 +474,7 @@ export function ManualSweepAction({
       const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
-          { auth, accounts: () => signedInAccount(session) },
+          { session, accounts: () => signedInAccount(session) },
           record.l2Address,
           undefined,
           gate,

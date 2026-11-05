@@ -94,9 +94,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { useBackupEntryFacts } = await import(
   "../../../src/features/backupPasskey/backupPasskeyFacts"
 )
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, closeSession, switchSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 /** A link the account made on another device, as the rescan rebuilds it. */
@@ -173,8 +172,8 @@ const remount = () => act(async () => root.render(<Probe key={++mounts} />))
 const links = () => (typeof facts === "object" ? facts.links : facts)
 const sync = () =>
   act(async () => {
-    session().milestones.mark("firstBalance")
-    session().milestones.mark("movesReplayed")
+    openTestSession().milestones.mark("firstBalance")
+    openTestSession().milestones.mark("movesReplayed")
   })
 
 beforeEach(() => setIdentity({ address: ONE_KEY }))
@@ -187,7 +186,7 @@ describe("the backup entry's open paylinks on a fresh device", () => {
     expect(facts).toBe("checking")
 
     await act(async () => {
-      await session().transfers.importHistoricRows([rebuilt])
+      await openTestSession().transfers.importHistoricRows([rebuilt])
       markPaylinksRescanned(true)
     })
     await settle()
@@ -200,7 +199,7 @@ describe("the backup entry's open paylinks on a fresh device", () => {
     expect(links()).toBe(0)
 
     await act(async () => {
-      await session().transfers.importHistoricRows([rebuilt])
+      await openTestSession().transfers.importHistoricRows([rebuilt])
     })
     await settle()
     expect(links()).toBe(1)
@@ -242,7 +241,7 @@ describe("the backup entry's chain read", () => {
   it("counts a link's refund into Main Account's move, and holds on a create in flight", async () => {
     await sync()
     await act(async () => {
-      await session().transfers.importHistoricRows([
+      await openTestSession().transfers.importHistoricRows([
         { ...rebuilt, amountAtomic: (3n * DAI).toString() },
       ])
       markPaylinksRescanned(true)
@@ -254,7 +253,7 @@ describe("the backup entry's chain read", () => {
 
     await act(async () => {
       // A create in flight: its link is filed, its operation not yet sent.
-      const { operations, paylinks } = session()
+      const { operations, paylinks } = openTestSession()
       await operations.begin({ operationId: "create-1", flow: "paylink-create", summary: "$1" })
       const draft = recordOf({ ...rebuilt, payToEmailSecret: `0x${"66".repeat(32)}` })
       await paylinks.put({
@@ -272,7 +271,7 @@ describe("the backup entry's chain read", () => {
     await sync()
     await act(async () => {
       // Its cancel window has all but closed, well before its expiry.
-      await session().transfers.importHistoricRows([
+      await openTestSession().transfers.importHistoricRows([
         { ...rebuilt, refundableUntil: NOW + 10, untilClaimable: NOW + 60 },
       ])
       markPaylinksRescanned(true)
@@ -312,7 +311,7 @@ describe("the backup entry's Savings moves", () => {
 
   it("reads unreadable while the saved Savings moves do not read", async () => {
     const damaged = new Map([["@obsidion/savings/moves", "{"]])
-    Object.assign(session(), {
+    Object.assign(openTestSession(), {
       savingsMoves: createSavingsMoves({ db: openDatabase(memoryBackend(damaged)) }),
     })
     await remount()

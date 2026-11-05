@@ -131,9 +131,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { cashOutLink } = await import("../../../../src/features/paylink/paylinkExit")
 const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
-const { activeNamespace, closeSession, switchSession, session } = await import(
+const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
 )
+const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 /** The flow's own owed claims, apart from the session's: the claim lands in what the deps carry. */
 let claims: OwedClaims
@@ -142,7 +143,7 @@ beforeEach(() => {
   switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
 })
 afterEach(closeSession)
-const withdrawals = () => session().withdrawals
+const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(
     withdrawals()
@@ -158,7 +159,7 @@ const fakeWallet = () => ({
 const deps = (compliant = true, wallet = fakeWallet()) =>
   ({
     rollupAddress: `0x${"ab".repeat(20)}`,
-    session: Object.assign(Object.create(session()), {
+    session: Object.assign(Object.create(openTestSession()), {
       owedClaims: claims,
       wallet: fixed("wallet", wallet),
       contractService: fixed("contractService", {
