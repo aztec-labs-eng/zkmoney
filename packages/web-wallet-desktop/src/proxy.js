@@ -111,7 +111,8 @@ const RESPONSE_HEADERS = ["content-type"]
 
 /**
  * A service's upstream policy: the header that names the upstream and the pattern a group must
- * match. With a `defaultUpstream`, the header value `default` stands for it.
+ * match. With a `defaultUpstream`, the header value `default` stands for it. `bodyLimit` and
+ * `deadlineMs` replace the proxy's defaults.
  */
 const L1_SERVICE = {
   upstreamHeader: "x-obsidion-l1-upstream",
@@ -120,10 +121,13 @@ const L1_SERVICE = {
 }
 
 // Node groups nest one level deeper: `leaf:<tree>:<bucket>`. The node's API key rides as `x-api-key`.
+// A tx with its proof, or logs with their effects, can outgrow L1's cap and deadline.
 const NODE_SERVICE = {
   upstreamHeader: "x-obsidion-node-upstream",
   groupPattern: /^[a-z]+(?::[A-Za-z0-9_-]{1,80}){0,2}$/,
   requestHeaders: [...REQUEST_HEADERS, "x-api-key"],
+  bodyLimit: 64 * 1024 * 1024,
+  deadlineMs: 120_000,
 }
 
 // An absolute https URL, or plain http on loopback (the sandbox's anvil). Null when neither.
@@ -398,6 +402,7 @@ function createServiceProxy({
     const target = route(pathname)
     if (!target) return false
     const { name, policy, group } = target
+    const limit = policy.bodyLimit ?? bodyLimit
     if (request.method !== "POST") {
       response.writeHead(405, { "Allow": "POST", "Cache-Control": "no-store" })
       response.end()
@@ -417,7 +422,7 @@ function createServiceProxy({
       sendText(response, 400, "Bad upstream")
       return true
     }
-    if (Number(request.headers["content-length"]) > bodyLimit) {
+    if (Number(request.headers["content-length"]) > limit) {
       sendText(response, 413, "Body too large")
       request.resume()
       return true
@@ -501,7 +506,7 @@ function createServiceProxy({
             upstreamResponse.resume()
             return
           }
-          readCapped(upstreamResponse, bodyLimit, (error, answerBody) => {
+          readCapped(upstreamResponse, limit, (error, answerBody) => {
             if (done) return
             if (error) {
               exchange.destroy()
@@ -531,7 +536,7 @@ function createServiceProxy({
     const deadline = setTimeout(() => {
       finish(504, "Upstream timed out")
       upstream.destroy()
-    }, deadlineMs)
+    }, policy.deadlineMs ?? deadlineMs)
     // The page went away: stop the upstream exchange with it.
     response.on("close", () => {
       if (response.writableFinished) return
@@ -540,7 +545,7 @@ function createServiceProxy({
     })
 
     attempt()
-    readCapped(request, bodyLimit, (error, read) => {
+    readCapped(request, limit, (error, read) => {
       if (error) return fail(error)
       if (done) return
       body = read
