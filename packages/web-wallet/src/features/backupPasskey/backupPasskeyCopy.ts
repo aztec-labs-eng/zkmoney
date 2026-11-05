@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import {
   cancellable,
   fundingLanding,
@@ -293,7 +294,7 @@ export function attentionCopy(
 }
 
 function unknownReason(reason: never): never {
-  throw new Error(`backup add: unknown attention ${String(reason)}`)
+  throw new WalletError("invariant", `backup add: unknown attention ${String(reason)}`)
 }
 
 /** Why sponsored spends wait while a rotation moves the balance: the move pays with the same note. */

@@ -3,6 +3,7 @@
  * the release ETA the withdrawal flow's estimator gives for a burn landing at a given time.
  */
 import { useEffect, useState } from "react"
+import { WalletError } from "@obsidion/core/errors"
 import {
   estimateWithdrawalSpeedup,
   type SavingsMoveEta,
@@ -25,7 +26,7 @@ let loading: Promise<SavingsMoveTiming> | undefined
 type SavingsNode = ObsidionWallet["node"]
 
 async function loadTiming(node: SavingsNode | undefined): Promise<SavingsMoveTiming> {
-  if (!node) throw new Error("Savings timing needs the node")
+  if (!node) throw new WalletError("invariant", "Savings timing needs the node")
   const config = getConfig()
   const estimator = speedupEstimator(config.network, node, l1PublicClient(config))
   const [grid, constants, calibration] = await Promise.all([

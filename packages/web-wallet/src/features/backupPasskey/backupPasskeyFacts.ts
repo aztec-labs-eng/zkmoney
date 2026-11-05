@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { WalletError } from "@obsidion/core/errors"
 import {
   backupLinks,
   FUNDING_STATUS,
@@ -100,7 +101,7 @@ export async function readChainReads(
   contractService: ContractService,
 ): Promise<ChainReads & { token: string }> {
   const keys = await unlockedSessionKeys(session, wallet)
-  if (!keys) throw new Error("wallet locked")
+  if (!keys) throw new WalletError("account.locked", "wallet locked")
   const config = getConfig()
   const client = l1PublicClient(config)
   const envTuple = await getFeeTokenBridgeTuple(config)

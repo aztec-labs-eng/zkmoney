@@ -203,7 +203,7 @@ export function rotationExecutor(
       if (!record || !job.txHash) return
       const receipt = await wallet.node.getTxReceipt(TxHash.fromString(job.txHash))
       if (receipt.blockNumber === undefined || isFailedSubmission(receipt))
-        throw new Error("the broadcast is not in a block")
+        throw new WalletError("unknown", "the broadcast is not in a block")
       await recordPublishLanded(bookkeeping(), record, {
         txHash: job.txHash as Hex,
         l2Block: receipt.blockNumber,

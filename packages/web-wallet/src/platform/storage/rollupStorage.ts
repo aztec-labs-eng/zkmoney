@@ -1,3 +1,5 @@
+import { WalletError } from "@obsidion/core/errors"
+
 /**
  * The active rollup, which names the wallet database, and the `localStorage` side of the wallet:
  * device keys, this browser's rather than a rollup's. `resolveBootConfig` sets the rollup once;
@@ -34,7 +36,8 @@ export function setActiveRollup(version: string): void {
 
 export function activeRollup(): string {
   if (!state.version) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       "rollup partition read before resolveBootConfig() — the wallet boots from a config profile, " +
         "and no partition exists until it has resolved.",
     )
