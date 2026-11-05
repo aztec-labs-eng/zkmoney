@@ -230,7 +230,6 @@ export default migrated({
     "test/features/deposit/walletPromptNote.test.tsx",
     "test/session/walletPrompt.test.tsx",
     "test/features/accountTasks.test.ts",
-    "test/platform/activityStore.test.ts",
     "test/ui/configNotice.test.tsx",
     "test/features/deposit/depositTokensReadIntent.test.tsx",
     "test/ui/fixedCents.test.ts",

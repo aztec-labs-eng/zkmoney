@@ -241,15 +241,16 @@ export function SidebarLayout({
     else if (!unlocked) navigate("/receive")
     else guard("receive", () => navigate("/receive"))
   }, [awaitingActivation, navigate, setNotificationsOpen, guard, unlocked])
+  const openScanShare = scanShare.open
   const openScanner = useCallback<ShellAction>(
     (event) => {
       if (!scannerAvailable) return
       const opener = captureOpener(event?.currentTarget)
       setOpen(false)
       setNotificationsOpen(false)
-      scanShare.open("scan", opener)
+      openScanShare("scan", opener)
     },
-    [scannerAvailable, setNotificationsOpen, scanShare.open],
+    [scannerAvailable, setNotificationsOpen, openScanShare],
   )
   const shellActions = useMemo(
     () => ({ openMenu, openReceive, openScanner, scannerAvailable }),
