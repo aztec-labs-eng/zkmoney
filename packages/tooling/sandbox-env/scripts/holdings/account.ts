@@ -1,6 +1,7 @@
 /**
- * The zk.money account `positions` moves from: an Obsidion account whose keys and PXE store persist
- * under the state dir, so each command reuses it. It pays fees through the sandbox's SponsoredFPC.
+ * The zk.money account the `savings`, `invest` and `holdings` commands move from: an Obsidion
+ * account whose keys and PXE store persist under the state dir, so each command reuses it. It pays
+ * fees through the sandbox's SponsoredFPC.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -32,8 +33,8 @@ import { SANDBOX_ENV_ROOT } from "../sandboxPaths.js"
 export const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
 const NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"
 
-export const POSITIONS_STATE_DIR = resolve(
-  process.env.POSITIONS_STATE_DIR || join(SANDBOX_ENV_ROOT, ".positions"),
+export const HOLDINGS_STATE_DIR = resolve(
+  process.env.HOLDINGS_STATE_DIR || join(SANDBOX_ENV_ROOT, ".holdings"),
 )
 
 /** What `account create` stores. Sandbox keys: the state dir is not a secret store. */
@@ -48,23 +49,23 @@ export interface StoredAccount {
   rollup: string
 }
 
-const accountPath = (alias: string) => join(POSITIONS_STATE_DIR, "accounts", `${alias}.json`)
+const accountPath = (alias: string) => join(HOLDINGS_STATE_DIR, "accounts", `${alias}.json`)
 /** The account's state on one device: its own PXE and database. */
 const onDevice = (alias: string, device?: string) => (device ? `${alias}@${device}` : alias)
 const pxeDir = (alias: string, device?: string) =>
-  join(POSITIONS_STATE_DIR, "pxe", onDevice(alias, device))
+  join(HOLDINGS_STATE_DIR, "pxe", onDevice(alias, device))
 export const dbPath = (alias: string, device?: string) =>
-  join(POSITIONS_STATE_DIR, "db", `${onDevice(alias, device)}.json`)
+  join(HOLDINGS_STATE_DIR, "db", `${onDevice(alias, device)}.json`)
 
 export function readStoredAccount(alias: string): StoredAccount {
   const path = accountPath(alias)
   if (!existsSync(path)) {
-    throw new Error(`no account ${alias}: run \`pnpm positions account create --account ${alias}\``)
+    throw new Error(`no account ${alias}: run \`pnpm holdings account create --account ${alias}\``)
   }
   return JSON.parse(readFileSync(path, "utf8")) as StoredAccount
 }
 
-export interface PositionsSession {
+export interface CliSession {
   node: AztecNode
   l1: PublicClient
   wallet: ObsidionWalletTest
@@ -138,7 +139,7 @@ export async function createAccount(alias: string, replace: boolean): Promise<St
       recoveryKey: generatePrivateKey(),
       rollup: await sandboxRollup(node),
     }
-    mkdirSync(join(POSITIONS_STATE_DIR, "accounts"), { recursive: true })
+    mkdirSync(join(HOLDINGS_STATE_DIR, "accounts"), { recursive: true })
     writeFileSync(accountPath(alias), `${JSON.stringify(stored, null, 2)}\n`, { mode: 0o600 })
     return stored
   } finally {
@@ -151,12 +152,12 @@ export async function openSession(
   alias: string,
   bridges: readonly OxideBridge[],
   device?: string,
-): Promise<PositionsSession> {
+): Promise<CliSession> {
   const stored = readStoredAccount(alias)
   const node = createAztecNodeClient(NODE_URL)
   if ((await sandboxRollup(node)) !== stored.rollup) {
     throw new Error(
-      `account ${alias} is from another sandbox: run \`pnpm positions account create --account ${alias} --replace\``,
+      `account ${alias} is from another sandbox: run \`pnpm holdings account create --account ${alias} --replace\``,
     )
   }
   const l1 = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })

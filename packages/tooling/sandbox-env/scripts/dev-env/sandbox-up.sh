@@ -550,7 +550,7 @@ fi
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 say "generating sandbox config profile"
-(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON" --vaults "$SANDBOX_ENV_DIR/vaults.json") \
+(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON" --holdings "$SANDBOX_ENV_DIR/holdings.json") \
   > "$LOG_DIR/config-profile.log" 2>&1 || {
   echo "sandbox profile generation failed (see $LOG_DIR/config-profile.log)"; exit 1; }
 

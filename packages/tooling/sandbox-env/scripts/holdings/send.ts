@@ -1,5 +1,5 @@
-// A token position sent to an L1 address or a user's SIPA through the Positions service, as the
-// wallet's Invest sheet sends it: swapped into another token position's token, unwrapped, or as it is.
+// A spot holding sent to an L1 address or a user's SIPA through the Moves service, as the wallet's
+// Invest sheet sends it: swapped into another spot holding's token, unwrapped, or as it is.
 import { erc20Abi, formatUnits } from "viem"
 import type { Address } from "viem"
 import { awaitSweep, sipaChain, sipaSees } from "./sipa.js"
@@ -16,7 +16,7 @@ export interface Send {
   featureId: string
   amount: bigint
   recipient: Address
-  /** The token position whose token `recipient` gets. */
+  /** The spot holding whose token `recipient` gets. */
   as: { featureId: string; token: Address }
   native: boolean
   /** Set when `recipient` is a user's SIPA. */
@@ -26,18 +26,18 @@ export interface Send {
 }
 
 /** Sends, then waits up to `waitMs` until the recipient holds it, and a SIPA's sweep takes it. */
-export async function sendPosition(
+export async function sendHolding(
   opened: Opened,
   send: Send,
   units: { source: Unit; out: Unit },
   waitMs: number,
   log: (line: string) => void,
 ): Promise<void> {
-  const { session, positions } = opened
+  const { session, moves } = opened
   const { featureId, amount, recipient, native } = send
-  const to = { recipient, as: send.as.featureId, native }
+  const order = { amount, recipient, as: send.as.featureId, native }
   const shown = (value: bigint, unit: Unit) => `${formatUnits(value, unit.decimals)} ${unit.symbol}`
-  const quote = await positions.quoteSend(featureId, amount, to)
+  const quote = await moves.quoteSend(featureId, order)
   log(`send ${shown(amount, units.source)} to ${recipient}${send.sipa ? " (SIPA)" : ""}`)
   log(`  relayer tip   ${shown(quote.relayerTip, units.source)}`)
   if (quote.path) {
@@ -62,7 +62,7 @@ export async function sendPosition(
           args: [recipient],
         })
   const [before, fromBlock] = await Promise.all([balance(), session.l1.getBlockNumber()])
-  const burned = await positions.send(featureId, amount, to)
+  const burned = await moves.send(featureId, order)
   log(`  L2 burn       ${burned.l2TxHash} (block ${burned.blockNumber ?? "?"})`)
   const deadline = Date.now() + waitMs
   const until = async (done: (now: bigint) => boolean) => {

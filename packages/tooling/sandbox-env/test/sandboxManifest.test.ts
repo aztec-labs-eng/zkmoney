@@ -7,7 +7,7 @@ import {
   migrationSources,
   multiStepFeature,
   pinnedOxideDeployment,
-  positionFeatures,
+  holdingFeatures,
 } from "@obsidion/core/oxide"
 import {
   newestPortal,
@@ -476,7 +476,7 @@ describe("a deployment with two bridges", () => {
     ).toThrow(/takes label sandbox/)
   })
 
-  it("publishes the vault positions, Sky's over its sUSDS bridge, and their multi_step executor", () => {
+  it("publishes the yield holdings, Sky's over its sUSDS bridge, and their multi_step executor", () => {
     const rows = twoRows()
     const VAULT = A("90")
     const VAULT_PORTAL = A("91")
@@ -497,14 +497,14 @@ describe("a deployment with two bridges", () => {
       skyConverterAdapter: A("84"),
     }
     rows.features!.multistep = { project: "multi_step", bridges: {}, contracts, variables: {} }
-    const position = (key: string, conversion: string) => ({
+    const holding = (key: string, conversion: string) => ({
       project: "position",
       bridges: { main: "dai", position: key },
       contracts: {},
       variables: { conversion },
     })
-    rows.features!["vault-svdai"] = position("svdai", "None")
-    rows.features!["vault-sky"] = position("susds", "DaiUsds")
+    rows.features!["vault-svdai"] = holding("svdai", "None")
+    rows.features!["vault-sky"] = holding("susds", "DaiUsds")
     const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(rows, META)))
     expect(doc.deployments[0]!.features).toEqual({
       "fea-sky-sandbox": {
@@ -535,22 +535,24 @@ describe("a deployment with two bridges", () => {
       },
       rejected: [],
     })
-    const { positions, rejected } = positionFeatures(deployment)
+    const { holdings, rejected } = holdingFeatures(deployment)
     expect(rejected).toEqual([])
-    expect(positions).toEqual([
+    expect(holdings).toEqual([
       expect.objectContaining({
         id: "fea-vault-svdai-sandbox",
-        kind: "vault",
+        kind: "yield",
+        terms: "erc4626",
         conversion: "None",
-        main: expect.objectContaining({ portal: L1("1") }),
-        position: expect.objectContaining({ underlying: VAULT, portal: VAULT_PORTAL }),
+        base: expect.objectContaining({ portal: L1("1") }),
+        held: expect.objectContaining({ underlying: VAULT, portal: VAULT_PORTAL }),
       }),
       expect.objectContaining({
         id: "fea-vault-sky-sandbox",
-        kind: "vault",
+        kind: "yield",
+        terms: "erc4626",
         conversion: "DaiUsds",
-        main: expect.objectContaining({ portal: L1("1") }),
-        position: expect.objectContaining({ underlying: A("5d"), portal: A("51") }),
+        base: expect.objectContaining({ portal: L1("1") }),
+        held: expect.objectContaining({ underlying: A("5d"), portal: A("51") }),
       }),
     ])
   })

@@ -1,9 +1,9 @@
-// A token position's native-ETH edge on the fork: ETH in, wrapped and deposited into the WETH
+// A spot holding's native-ETH edge on the fork: ETH in, wrapped and deposited into the WETH
 // portal. `send.ts` is the way out.
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
-import { multiStepFeature, positionFeatures } from "@obsidion/core/oxide"
-import type { OxideBridge, PositionFeature } from "@obsidion/core/oxide"
+import { multiStepFeature, holdingFeatures } from "@obsidion/core/oxide"
+import type { OxideBridge, SpotFeature } from "@obsidion/core/oxide"
 import { assertWrapsNative } from "@obsidion/sdk"
 import { depositThroughPortal } from "@obsidion/sdk/test"
 import { createWalletClient, http, parseAbi, toHex, type Address } from "viem"
@@ -14,16 +14,16 @@ import type { Opened } from "./session.js"
 
 const wethAbi = parseAbi(["function deposit() payable"])
 
-function tokenPosition(opened: Opened, featureId: string): PositionFeature {
-  const position = positionFeatures(opened.deployment).positions.find((p) => p.id === featureId)
-  if (position?.kind !== "token") throw new Error(`${featureId} is no token position`)
-  return position
+function spotHolding(opened: Opened, featureId: string): SpotFeature {
+  const holding = holdingFeatures(opened.deployment).holdings.find((h) => h.id === featureId)
+  if (holding?.kind !== "spot") throw new Error(`${featureId} is no spot holding`)
+  return holding
 }
 
-/** Wraps `amount` of a dev account's ETH, deposits it into the position's portal, and claims it. */
+/** Wraps `amount` of a dev account's ETH, deposits it into the holding's portal, and claims it. */
 export async function fundWithEth(opened: Opened, featureId: string, amount: bigint) {
   const { session } = opened
-  const bridge: OxideBridge = tokenPosition(opened, featureId).position
+  const bridge: OxideBridge = spotHolding(opened, featureId).held
   const token = bridge.underlying as Address
   const { executor: feature } = multiStepFeature(opened.deployment)
   if (!feature) throw new Error("the deployment has no multi_step feature")

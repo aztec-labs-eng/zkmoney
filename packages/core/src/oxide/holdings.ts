@@ -116,9 +116,13 @@ const OF_SEGMENT: ReadonlyMap<string, { kind: "yield"; terms: TermsKind } | { ki
     ["token", { kind: "spot" }],
   ])
 
+/** The key a deployment names a `kind` holding tagged `tag` by, before its label. */
+export const holdingFeatureKey = (kind: HoldingKind, tag: string): string =>
+  `${kind === "yield" ? "vault" : "token"}-${tag}`
+
 /** The feature id a deployment labelled `label` names a `kind` holding tagged `tag` by. */
 export const holdingFeatureId = (kind: HoldingKind, tag: string, label: string): string =>
-  `fea-${kind === "yield" ? "vault" : "token"}-${tag}-${label}`
+  `fea-${holdingFeatureKey(kind, tag)}-${label}`
 
 const SWAP_PATH = /^\d+(:0x[0-9a-fA-F]{40}:\d+)*$/
 const PAIRS = /^0x[0-9a-fA-F]{40}:\d+(,0x[0-9a-fA-F]{40}:\d+)*$/

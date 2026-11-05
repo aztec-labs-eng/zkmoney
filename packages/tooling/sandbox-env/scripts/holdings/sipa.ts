@@ -1,7 +1,7 @@
 // A user's SIPA as a recipient: its address by tag, the forwarding-table row its sweep settles on,
 // a token row's funding from the fork's dev account, and the sweep that follows.
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
-import { positionFeatures } from "@obsidion/core/oxide"
+import { holdingFeatures } from "@obsidion/core/oxide"
 import type { OxideDeployment, OxideTableRow } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { OxideSipaIntent, readDeploymentTable } from "@obsidion/sdk"
@@ -19,7 +19,7 @@ import {
 import type { Address, Hash, PublicClient } from "viem"
 import { mnemonicToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { tokenSweepTip } from "../lib/sandboxVaults.js"
+import { tokenSweepTip } from "../lib/sandboxHoldings.js"
 import { resolveTag } from "../lib/sipaTag.js"
 import { readSandboxManifest, sandboxTuple } from "../sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "../sandboxPaths.js"
@@ -87,38 +87,39 @@ export async function sipaSees(chain: SipaChain, token: Address, symbol: string)
   if (!row) {
     return (
       `stray funds on this pin: the forwarding table has no ${symbol} row, so no sweep moves ` +
-      "it; `pnpm positions sipa-rows` adds one (the table owner's addRow, no Oxide commit)"
+      "it; `pnpm holdings sipa-rows` adds one (the table owner's addRow, no Oxide commit)"
     )
   }
   return `swept into bridge ${bridgeName(row)}; the recipient's wallet claims it after a reload`
 }
 
-/** Adds a Deposit row for each token position's bridge the table lacks, as its owner. */
+/** Adds a Deposit row for each spot holding's bridge the table lacks, as its owner. */
 export async function addTokenSipaRows(chain: SipaChain, log: (line: string) => void) {
   const { l1 } = chain
   const table = await readDeploymentTable(l1, chain.deployment)
   const owner = wallet(TABLE_OWNER)
   const fee = BigInt(process.env.OXIDE_SANDBOX_DEPOSIT_FEE || DEPOSIT_SWEEP_FEE)
-  for (const { id, kind, position, priceFeed } of positionFeatures(chain.deployment).positions) {
-    if (kind !== "token") continue
-    const token = position.underlying as Address
+  for (const holding of holdingFeatures(chain.deployment).holdings) {
+    if (holding.kind !== "spot") continue
+    const { id, held, feed } = holding
+    const token = held.underlying as Address
     if (table.rows.some((r) => isAddressEqual(r.bridge.underlying as Address, token))) {
       log(`${id}: the table has its row`)
       continue
     }
-    const sweepTip = await tokenSweepTip(l1, token, priceFeed as Address | undefined, fee)
+    const sweepTip = await tokenSweepTip(l1, token, feed as Address | undefined, fee)
     const hash = await owner.writeContract({
       address: chain.tuple.forwardingTable as Address,
       abi: ForwardingTableAbi,
       functionName: "addRow",
       args: [
         token,
-        position.portal as Address,
+        held.portal as Address,
         [{ intent: OxideSipaIntent.Deposit, beneficiaryFee: 0n, sweepTip }],
       ],
     })
     await l1.waitForTransactionReceipt({ hash })
-    log(`${id}: added the row for ${token} into ${position.portal}, tip ${sweepTip} (${hash})`)
+    log(`${id}: added the row for ${token} into ${held.portal}, tip ${sweepTip} (${hash})`)
   }
 }
 

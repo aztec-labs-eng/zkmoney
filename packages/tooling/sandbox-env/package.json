@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && scripts/build-contracts.sh",
     "typecheck": "tsc --noEmit",
     "test": "vitest run && node --test test/dev-env/*.test.mjs",
-    "test:positions": "vitest run -c vitest.positions.config.ts",
+    "test:holdings": "vitest run -c vitest.holdings.config.ts",
     "test:native": "node --test test/native/*.test.mjs && forge test --root contracts",
     "deploy:contracts": "pnpm --workspace-root build:service-runtime && tsx scripts/deployContracts.ts",
     "oxide:sandbox:deploy": "node ../../oxide-build/scripts/build-oxide-tee.mjs && scripts/build-contracts.sh && tsx scripts/deploySandboxOxide.ts",
@@ -24,7 +24,9 @@
     "sandbox:fund-oxide": "tsx scripts/fundSandboxOxideDeposit.ts",
     "sandbox:drive-blocks": "tsx scripts/driveSandboxBlocks.ts",
     "transfer:anvil": "tsx scripts/transferAnvil.ts",
-    "positions": "LOG_LEVEL=${LOG_LEVEL:-warn} tsx scripts/positions/cli.ts"
+    "savings": "LOG_LEVEL=${LOG_LEVEL:-warn} tsx scripts/holdings/savings.ts",
+    "invest": "LOG_LEVEL=${LOG_LEVEL:-warn} tsx scripts/holdings/invest.ts",
+    "holdings": "LOG_LEVEL=${LOG_LEVEL:-warn} tsx scripts/holdings/holdings.ts"
   },
   "dependencies": {
     "@aztec-foundation/bb.js": "v6.0.0",

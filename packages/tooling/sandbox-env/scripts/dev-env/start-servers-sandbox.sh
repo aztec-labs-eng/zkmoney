@@ -261,7 +261,7 @@ sleep 1
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 echo "Generating sandbox config profile..."
-(cd "$CONFIG_DIR" && "${PNPM[@]}" generate:sandbox --envelope "$ENVELOPE_PATH" --vaults "$SANDBOX_ENV_DIR/vaults.json")
+(cd "$CONFIG_DIR" && "${PNPM[@]}" generate:sandbox --envelope "$ENVELOPE_PATH" --holdings "$SANDBOX_ENV_DIR/holdings.json")
 (cd "$CONFIG_DIR" && \
   PORT=$CONFIG_PORT \
   CONFIG_SERVICE_PROFILES_DIR="$PROFILE_DIR" \

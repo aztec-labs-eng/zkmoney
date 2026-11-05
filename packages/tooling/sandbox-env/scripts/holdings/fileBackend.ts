@@ -1,8 +1,8 @@
-/** A `DatabaseBackend` kept in one JSON file, so each `positions` command sees the last one's writes. */
+/** A `DatabaseBackend` kept in one JSON file, so each command sees the last one's writes. */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
-import { memoryBackend } from "@obsidion/front-core/positions"
-import type { DatabaseBackend } from "@obsidion/front-core/positions"
+import { memoryBackend } from "@obsidion/front-core/moves"
+import type { DatabaseBackend } from "@obsidion/front-core/moves"
 
 export function fileBackend(path: string): DatabaseBackend {
   const saved = existsSync(path)

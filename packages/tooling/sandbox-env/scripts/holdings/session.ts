@@ -1,6 +1,6 @@
 /**
- * One `positions` command's session: the account's Positions service over a database in the state
- * dir, with the runtime that settles its moves. The service builds routes, tracks burns and derives
+ * One `savings`, `invest` or `holdings` command's session: the account's Moves service over a
+ * database in the state dir, with the runtime that settles its moves. The service builds routes, tracks burns and derives
  * state; this file only gives it the sandbox's account, L1 and blocks.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -8,7 +8,7 @@ import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
 import type { OxideBridge, OxideDeployment } from "@obsidion/core/oxide"
 import {
-  createPositionMoves,
+  createMoveStore,
   createWithdrawals,
   memoryStore,
   openDatabase,
@@ -16,24 +16,17 @@ import {
   startRuntime,
   task,
   withdrawalTracker,
-} from "@obsidion/front-core/positions"
-import type { Runtime } from "@obsidion/front-core/positions"
-import {
-  derivePositionMoveSalts,
-  openPositions,
-  sdkVaultRoutes,
-} from "@obsidion/front-core/positions"
-import type {
-  PositionListing,
-  PositionsAccount,
-  PositionsService,
-} from "@obsidion/front-core/positions"
+} from "@obsidion/front-core/moves"
+import type { Runtime } from "@obsidion/front-core/moves"
+import { deriveMoveSalts, openMoves, sdkMoveRoutes } from "@obsidion/front-core/moves"
+import type { HoldingListing } from "@obsidion/front-core/holdings"
+import type { MovesAccount, MovesService } from "@obsidion/front-core/moves"
 import {
   L1WithdrawalFinalizationReader,
-  VAULT_CONVERSIONS,
+  HOLDING_ADAPTERS,
   nextOperationId,
   readExecutorSubsidy,
-  recoverVaultMoveBurns,
+  recoverMoveBurns,
   waitForSandboxL1ToL2Message,
 } from "@obsidion/sdk"
 import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
@@ -42,21 +35,21 @@ import type { Address, Hex } from "viem"
 import { depositSandboxToken } from "../lib/sandboxTokenDeposit.js"
 import { sandboxPortal } from "../sandboxManifest.js"
 import { dbPath, L1_RPC_URL, openSession, recoveryAddress } from "./account.js"
-import type { PositionsSession } from "./account.js"
+import type { CliSession } from "./account.js"
 import { fileBackend } from "./fileBackend.js"
 
 const CONFIG_SERVICE = process.env.CONFIG_SERVICE_URL ?? "http://localhost:8083"
 const BLOCKS_EVERY_MS = 10_000
 
-export interface SandboxPositions {
+export interface SandboxHoldings {
   deployment: OxideDeployment
   pinned: { portal: string }
-  /** The sandbox profile's `positions`. */
-  listings: readonly PositionListing[]
+  /** The sandbox profile's `holdings`. */
+  listings: readonly HoldingListing[]
 }
 
-/** The sandbox manifest's pinned deployment, and the positions its profile lists. */
-export async function sandboxPositions(): Promise<SandboxPositions> {
+/** The sandbox manifest's pinned deployment, and the holdings its profile lists. */
+export async function sandboxHoldings(): Promise<SandboxHoldings> {
   const manifestUrl = `${CONFIG_SERVICE}/oxide/sandbox.json`
   const [response, profile] = await Promise.all([
     fetch(manifestUrl),
@@ -67,12 +60,12 @@ export async function sandboxPositions(): Promise<SandboxPositions> {
   return {
     deployment: pinnedOxideDeployment(await response.json(), pinned).deployment,
     pinned,
-    listings: resolveVersion(profile).version.positions ?? [],
+    listings: resolveVersion(profile).version.holdings ?? [],
   }
 }
 
 /** The ETH/USD feed the deployment's withdrawal subsidies price with. */
-export async function ethUsdFeed(session: PositionsSession, main: OxideBridge): Promise<Address> {
+export async function ethUsdFeed(session: CliSession, main: OxideBridge): Promise<Address> {
   const executor = main.tuple.plainWithdrawalExecutor as Address
   return session.l1.readContract({
     address: await readExecutorSubsidy(session.l1, executor),
@@ -81,14 +74,14 @@ export async function ethUsdFeed(session: PositionsSession, main: OxideBridge): 
   })
 }
 
-/** The account's L2 side, as the Positions service takes it. */
-export function sandboxAccount(session: PositionsSession): PositionsAccount {
+/** The account's L2 side, as the Moves service takes it. */
+export function sandboxAccount(session: CliSession): MovesAccount {
   const { account, stored, tokenService } = session
   return {
     address: account.getAddress(),
     networkId: session.wallet.networkId,
     recoveryAccount: recoveryAddress(stored),
-    salts: (nonce: Hex) => derivePositionMoveSalts(Fr.fromString(stored.masterSecret), nonce),
+    salts: (nonce: Hex) => deriveMoveSalts(Fr.fromString(stored.masterSecret), nonce),
     balance: async (bridge) => (await tokenService(bridge)).getBalance(),
     burn: (burn, onTxHash) =>
       session.serial(async () => {
@@ -130,18 +123,18 @@ export function sandboxAccount(session: PositionsSession): PositionsAccount {
         session.l1 as never,
         bridge.portal as Address,
       ).getPortalDomain()
-      return recoverVaultMoveBurns({ wallet: session.wallet, portal, owner: account.getAddress() })
+      return recoverMoveBurns({ wallet: session.wallet, portal, owner: account.getAddress() })
     },
   }
 }
 
 export interface Opened {
-  session: PositionsSession
+  session: CliSession
   deployment: OxideDeployment
   /** Main's bridge: the pinned deployment's fee token. */
   main: OxideBridge
-  account: PositionsAccount
-  positions: PositionsService
+  account: MovesAccount
+  moves: MovesService
   runtime: Runtime
   /** Runs one settle pass, after one tracker pass. */
   settle(): Promise<void>
@@ -149,16 +142,16 @@ export interface Opened {
 }
 
 /**
- * The account's positions, with their tasks running until `close`. `wrap` decorates the account the
+ * The account's holdings, with their moves' tasks running until `close`. `wrap` decorates the account the
  * service gets, so a test can act between a move's quote and its burn. `device` opens it as another
  * device would.
  */
-export async function openPositionsSession(
+export async function openMovesSession(
   alias: string,
-  wrap: (account: PositionsAccount) => PositionsAccount = (account) => account,
+  wrap: (account: MovesAccount) => MovesAccount = (account) => account,
   device?: string,
 ): Promise<Opened> {
-  const { deployment, pinned, listings } = await sandboxPositions()
+  const { deployment, pinned, listings } = await sandboxHoldings()
   const main = deployment.bridges.find(
     (b) => b.portal.toLowerCase() === pinned.portal.toLowerCase(),
   )
@@ -166,7 +159,7 @@ export async function openPositionsSession(
   const session = await openSession(alias, deployment.bridges, device)
   const db = openDatabase(fileBackend(dbPath(alias, device)))
   const withdrawals = createWithdrawals({ db })
-  const moves = createPositionMoves({ db })
+  const moves = createMoveStore({ db })
   const wallet = resource("wallet", { from: [], backoff: "manual" }, async () => ({
     node: session.node,
   }))
@@ -182,12 +175,12 @@ export async function openPositionsSession(
     }),
   })
   const account = wrap(sandboxAccount(session))
-  const positions = openPositions({
+  const service = openMoves({
     listings,
-    conversions: VAULT_CONVERSIONS,
+    adapters: HOLDING_ADAPTERS,
     deployment,
     pinned,
-    routes: sdkVaultRoutes(session.l1, { feed: await ethUsdFeed(session, main) }),
+    routes: sdkMoveRoutes(session.l1, { feed: await ethUsdFeed(session, main) }),
     account,
     db,
     moves,
@@ -205,18 +198,18 @@ export async function openPositionsSession(
       if ((await moves.open()).length) await session.advance()
     },
   })
-  const runtime = startRuntime([tracker, ...positions.tasks, blocks], {
+  const runtime = startRuntime([tracker, ...service.tasks, blocks], {
     db,
     milestones: { after: async () => true, reached: () => true },
     visible: memoryStore(true).readonly,
   })
-  const [settleTask] = positions.tasks
+  const [settleTask] = service.tasks
   return {
     session,
     deployment,
     main,
     account,
-    positions,
+    moves: service,
     runtime,
     async settle() {
       await runtime.wake(tracker)

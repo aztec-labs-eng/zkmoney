@@ -1,10 +1,10 @@
 import { defineConfig } from "vitest/config"
 
-// The positions suites move funds through the running sandbox's relayer; not part of `pnpm test`.
+// The holdings suites move funds through the running sandbox's relayer; not part of `pnpm test`.
 export default defineConfig({
   resolve: { conditions: ["source"] },
   test: {
-    include: ["test/positions/**/*.sandbox.test.ts"],
+    include: ["test/holdings/**/*.sandbox.test.ts"],
     environment: "node",
     pool: "forks",
     poolOptions: { forks: { singleFork: true } },

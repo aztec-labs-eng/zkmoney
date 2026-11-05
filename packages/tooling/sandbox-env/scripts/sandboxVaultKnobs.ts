@@ -1,9 +1,9 @@
 /**
- * Turns the sandbox vault's knobs on the running sandbox: make a position's exit illiquid and release it, fill the
- * vault, or raise its share price.
+ * Turns the sandbox vault's knobs on the running sandbox: make a yield holding's exit illiquid and release it,
+ * fill the vault, or raise its share price.
  *
  * Usage: pnpm --filter @obsidion/sandbox-env sandbox:vault [--vault <tag>] <command>
- *   --vault <tag>        a mock vault of vaults.json (default: the first)
+ *   --vault <tag>        a mock vault of holdings.json (default: the first)
  *   status               liquidity, cap, assets and share price
  *   liquidity <DAI|max>  what can leave now; a redeem past it reverts with NotEnoughLiquidity()
  *   cap <DAI|max>        the most the vault holds; at or below its assets, maxDeposit is 0
@@ -11,7 +11,7 @@
  */
 import { readFileSync } from "fs"
 import { parseArgs } from "util"
-import { pinnedOxideDeployment, positionFeatures } from "@obsidion/core/oxide"
+import { holdingFeatureId, holdingFeatures, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   createPublicClient,
   createWalletClient,
@@ -26,7 +26,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { mockVaultArtifact, readSandboxVaults } from "./lib/sandboxVaults.js"
+import { mockVaultArtifact, readSandboxHoldings } from "./lib/sandboxHoldings.js"
 import { sandboxPortal } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
@@ -54,16 +54,16 @@ async function main(): Promise<void> {
     allowPositionals: true,
   })
   const [command, arg] = positionals
-  const mocks = readSandboxVaults().filter(({ share }) => "mock" in share)
+  const mocks = readSandboxHoldings().filter((h) => h.kind === "yield" && "mock" in h.share)
   const vault = values.vault ? mocks.find(({ tag }) => tag === values.vault) : mocks[0]
-  if (!vault) throw new Error(`vaults.json lists no mock vault ${values.vault ?? ""}`)
+  if (!vault) throw new Error(`holdings.json lists no mock vault ${values.vault ?? ""}`)
   const manifest: unknown = JSON.parse(readFileSync(SANDBOX_MANIFEST_PATH, "utf8"))
   const { deployment } = pinnedOxideDeployment(manifest, { portal: sandboxPortal() })
-  const id = `fea-vault-${vault.tag}-${deployment.label}`
-  const position = positionFeatures(deployment).positions.find((p) => p.id === id)
-  if (!position) throw new Error(`the sandbox manifest has no vault position ${id}`)
-  const address = position.position.underlying as Address
-  const dai = position.main.underlying as Address
+  const id = holdingFeatureId("yield", vault.tag, deployment.label)
+  const holding = holdingFeatures(deployment).holdings.find((h) => h.id === id)
+  if (!holding) throw new Error(`the sandbox manifest has no yield holding ${id}`)
+  const address = holding.held.underlying as Address
+  const dai = holding.base.underlying as Address
 
   const account = privateKeyToAccount(OWNER_KEY)
   const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
@@ -101,7 +101,7 @@ async function main(): Promise<void> {
     read("maxDeposit", [address]),
     read("convertToAssets", [10n ** BigInt(decimals)]),
   ])
-  console.log(`${position.id} vault ${address} (portal ${position.position.portal})`)
+  console.log(`${holding.id} vault ${address} (portal ${holding.held.portal})`)
   console.log(`  liquidity   ${shown(liquidity, decimals)} DAI`)
   console.log(
     `  cap         ${shown(cap, decimals)} DAI (maxDeposit ${shown(maxDeposit, decimals)})`,

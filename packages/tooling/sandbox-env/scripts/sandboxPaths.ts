@@ -16,8 +16,8 @@ export const SANDBOX_HISTORIC_MANIFEST_PATH = resolve(
   "generated/oxide/sandbox.historic.json",
 )
 
-/** The sandbox's vault positions, which the deploy and the profile both read. */
-export const SANDBOX_VAULTS_PATH = resolve(SANDBOX_ENV_ROOT, "vaults.json")
+/** The sandbox's holdings, which the deploy and the profile both read. */
+export const SANDBOX_HOLDINGS_PATH = resolve(SANDBOX_ENV_ROOT, "holdings.json")
 
 /** The sandbox operator env: `sandbox-up.sh` generates ADMIN_SECRET_KEY here. */
 export const OPERATOR_ENV_PATH = resolve(SANDBOX_ENV_ROOT, ".env")

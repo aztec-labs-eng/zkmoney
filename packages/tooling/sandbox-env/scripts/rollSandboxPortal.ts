@@ -61,7 +61,7 @@ import {
   SANDBOX_ENVELOPE_PATH,
   SANDBOX_HISTORIC_MANIFEST_PATH,
   SANDBOX_MANIFEST_PATH,
-  SANDBOX_VAULTS_PATH,
+  SANDBOX_HOLDINGS_PATH,
 } from "./sandboxPaths.js"
 
 /** Anvil account #6, which sandbox-up also funds the resolver from. */
@@ -247,8 +247,8 @@ Wait until Home shows the notes, then run this.`)
       "generate:sandbox",
       "--envelope",
       SANDBOX_ENVELOPE_PATH,
-      "--vaults",
-      SANDBOX_VAULTS_PATH,
+      "--holdings",
+      SANDBOX_HOLDINGS_PATH,
       ...(crossRollup ? ["--retire-previous"] : []),
     ],
     { stdio: "inherit", cwd: CONFIG_SERVICE_DIR },

@@ -59,11 +59,12 @@ import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { deployMultiStep } from "./lib/sandboxMultiStep.js"
 import {
-  deployVaultPositions,
-  readSandboxVaults,
+  deployHoldings,
+  holdingFeeds,
+  readSandboxHoldings,
   tokenSipaRows,
   tokenSweepTip,
-} from "./lib/sandboxVaults.js"
+} from "./lib/sandboxHoldings.js"
 import {
   MAINNET_SKY,
   MAINNET_UNISWAP_ROUTER,
@@ -304,7 +305,7 @@ const REQUIRED: RequiredSpec[] = [
 
 export type { OxideSandboxOutputs }
 
-/** The bridge keys. DAI is the fee token's row; the vaults' share bridges have no table row. */
+/** The bridge keys. DAI is the fee token's row; a yield holding's share bridge has no table row. */
 const DAI_ROW = "dai"
 const SKY_ROW = "susds"
 /** The sUSDS row's deposit fee to the beneficiary, in sUSDS units: 0.01 sUSDS. */
@@ -648,17 +649,25 @@ async function configureSandboxDepositSubsidy(
   publicClient: ReturnType<typeof createPublicClient>,
   args: { depositSubsidy: EthAddress; token: Address; priceFeed: EthAddress },
 ): Promise<void> {
-  const subsidy = { address: args.depositSubsidy.toString() as Address, abi: DepositSubsidyAbi } as const
+  const subsidy = {
+    address: args.depositSubsidy.toString() as Address,
+    abi: DepositSubsidyAbi,
+  } as const
   const feed = { address: args.priceFeed.toString() as Address, abi: MockV3AggregatorAbi } as const
-  const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] = await Promise.all([
-    publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_USER_OP_CEILING" }),
-    publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
-    publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
-    publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
-    publicClient.readContract({ ...feed, functionName: "decimals" }),
-    publicClient.readContract({ address: args.token, abi: MintableTokenAbi, functionName: "decimals" }),
-    publicClient.getGasPrice(),
-  ])
+  const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] =
+    await Promise.all([
+      publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_USER_OP_CEILING" }),
+      publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
+      publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
+      publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
+      publicClient.readContract({ ...feed, functionName: "decimals" }),
+      publicClient.readContract({
+        address: args.token,
+        abi: MintableTokenAbi,
+        functionName: "decimals",
+      }),
+      publicClient.getGasPrice(),
+    ])
   const usdPerEth = round[1]
   const pricedGasPrice =
     gasPrice > SANDBOX_SUBSIDY_GAS_PRICE_FLOOR ? gasPrice : SANDBOX_SUBSIDY_GAS_PRICE_FLOOR
@@ -716,13 +725,13 @@ async function etchRelayerPriceFeed(
 
 type ForkFeeds = Map<string, { decimals: number; answer: bigint }>
 
-/** Each vault row's feed answer at the fork block, read before the ETH/USD etch. */
+/** Each spot holding's feed answer at the fork block, read before the ETH/USD etch. */
 async function readForkFeeds(
   publicClient: ReturnType<typeof createPublicClient>,
-  vaults: readonly { priceFeed?: Address }[],
+  holdingFeeds: readonly Address[],
 ): Promise<ForkFeeds> {
   const feeds: ForkFeeds = new Map()
-  for (const feed of new Set(vaults.flatMap((v) => (v.priceFeed ? [v.priceFeed] : [])))) {
+  for (const feed of new Set(holdingFeeds)) {
     const read = { address: feed, abi: MockV3AggregatorAbi } as const
     const [decimals, [, answer]] = await Promise.all([
       publicClient.readContract({ ...read, functionName: "decimals" }),
@@ -746,10 +755,12 @@ async function frozenFeed(
   const read = forkFeeds?.get(feed.toLowerCase())
   if (!read) return feed
   console.log(`Freezing price feed ${feed} at its fork-block answer ${read.answer}...`)
-  const { address } = await deployL1Contract(client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
-    read.decimals,
-    read.answer,
-  ])
+  const { address } = await deployL1Contract(
+    client,
+    MockV3AggregatorAbi,
+    MockV3AggregatorBytecode,
+    [read.decimals, read.answer],
+  )
   return address.toString() as Address
 }
 
@@ -1449,7 +1460,7 @@ export async function deployLocalOxideSandbox(params: {
     const { portal: portalContract, l2Token } = await deployPortal(token)
 
     const forkFeeds = (await onMainnetFork(publicClient))
-      ? await readForkFeeds(publicClient, readSandboxVaults())
+      ? await readForkFeeds(publicClient, holdingFeeds(readSandboxHoldings()))
       : undefined
     const priceFeed = await deployMockPriceFeed(extendedClient)
     await etchRelayerPriceFeed(publicClient, priceFeed)
@@ -1475,14 +1486,14 @@ export async function deployLocalOxideSandbox(params: {
           ? { mainnet: { uniswapRouter: MAINNET_UNISWAP_ROUTER, weth: MAINNET_WETH } }
           : {}),
       }))
-    // A vault position's moves route through the multi_step executor.
-    const vaults = multiStep
-      ? await deployVaultPositions({
+    // A holding's moves route through the multi_step executor.
+    const holdings = multiStep
+      ? await deployHoldings({
           client: extendedClient,
           owner,
           main: { key: DAI_ROW, token: token as Address },
           bridgeKeys: [SKY_ROW],
-          vaults: readSandboxVaults(),
+          holdings: readSandboxHoldings(),
           deployPortal: deployBridgePortal,
           priceFeed: (feed) => frozenFeed(extendedClient, feed, forkFeeds),
         })
@@ -1490,7 +1501,7 @@ export async function deployLocalOxideSandbox(params: {
 
     const depositFee = BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE)))
     const tokenRows = await Promise.all(
-      tokenSipaRows(vaults).map(async ({ priceFeed, ...row }) => ({
+      tokenSipaRows(holdings).map(async ({ priceFeed, ...row }) => ({
         ...row,
         intents: [
           {
@@ -1550,15 +1561,12 @@ export async function deployLocalOxideSandbox(params: {
         ...tokenRows,
       ],
     })
-    const {
-      depositSIPAImplementation,
-      registrationSIPAImplementation,
-      userOpSIPAImplementation,
-    } = await deploySIPAImplementations(walletClient, publicClient, {
-      sipaFactory: shared.sipaFactory as Address,
-      forwardingTable,
-      nameRegistry: shared.registry as Address,
-    })
+    const { depositSIPAImplementation, registrationSIPAImplementation, userOpSIPAImplementation } =
+      await deploySIPAImplementations(walletClient, publicClient, {
+        sipaFactory: shared.sipaFactory as Address,
+        forwardingTable,
+        nameRegistry: shared.registry as Address,
+      })
     // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
     // manifest entry at boot.
     const operationExecutor = await deployOperationExecutor(extendedClient)
@@ -1615,17 +1623,17 @@ export async function deployLocalOxideSandbox(params: {
         priceFeed,
         sipaFactory: EthAddress.fromString(shared.sipaFactory),
       })
-    const vaultBridges: SandboxBridgeOutputs[] = []
-    for (const { bridge } of vaults) {
+    const holdingBridges: SandboxBridgeOutputs[] = []
+    for (const { bridge } of holdings) {
       if (!bridge) continue
       const portal = EthAddress.fromString(bridge.portal)
-      vaultBridges.push({
+      holdingBridges.push({
         ...bridge,
         proverSubsidy: (await deployProverSubsidy(extendedClient, owner, portal)).toString(),
         ...(await peripheryOf(bridge.portal)),
       })
     }
-    const positionOutputs: Pick<OxideSandboxOutputs, "bridges" | "features"> =
+    const holdingOutputs: Pick<OxideSandboxOutputs, "bridges" | "features"> =
       sky && multiStep
         ? {
             bridges: [
@@ -1638,7 +1646,7 @@ export async function deployLocalOxideSandbox(params: {
                 proverSubsidy: sky.proverSubsidy,
                 ...(await peripheryOf(sky.portal)),
               },
-              ...vaultBridges,
+              ...holdingBridges,
             ],
             features: {
               multistep: {
@@ -1647,14 +1655,14 @@ export async function deployLocalOxideSandbox(params: {
                 contracts: { ...multiStep },
                 variables: {},
               },
-              ...Object.fromEntries(vaults.map(({ key, feature }) => [key, feature])),
+              ...Object.fromEntries(holdings.map(({ key, feature }) => [key, feature])),
             },
           }
         : {}
 
     return {
       bridgeKey: DAI_ROW,
-      ...positionOutputs,
+      ...holdingOutputs,
       token: shared.token,
       registry: shared.registry,
       accountMetadataRegistry,
