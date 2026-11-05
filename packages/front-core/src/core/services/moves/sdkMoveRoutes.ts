@@ -9,7 +9,7 @@ import {
   readTokenPrice,
   wrapsNative,
 } from "@obsidion/sdk"
-import type { EthUsdSource } from "@obsidion/sdk"
+import type { EthUsdSource, HoldingRoute } from "@obsidion/sdk"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { erc20Abi } from "viem"
 import type { Hex, PublicClient } from "viem"
@@ -38,11 +38,21 @@ export function sdkMoveRoutes(l1: MovesL1, eth: EthUsdSource): MoveRoutes {
       ? (await readTokenPrice(l1, { kind: "feed", feed: price.feed as Hex, decimals: 18 }))
           .usdPerToken
       : 10n ** 18n
+  // A route binds only facts fixed by the deployment, so each holding's is read once per service.
+  const bound = new Map<string, Promise<HoldingRoute>>()
   return {
-    async read(holding, adapters) {
-      const chainId = BigInt(await l1.getChainId())
-      const args = { chainId, executor: holding.executor, holding: asFeature(holding) }
-      return readHoldingRoute(l1, adapters, args)
+    read(holding, adapters) {
+      let route = bound.get(holding.featureId)
+      if (!route) {
+        route = (async () => {
+          const chainId = BigInt(await l1.getChainId())
+          const args = { chainId, executor: holding.executor, holding: asFeature(holding) }
+          return readHoldingRoute(l1, adapters, args)
+        })()
+        bound.set(holding.featureId, route)
+        route.catch(() => bound.delete(holding.featureId))
+      }
+      return route
     },
     quote: (route, direction, amount, options) =>
       quoteMove(l1, route, { direction, amount, eth, ...options }),
