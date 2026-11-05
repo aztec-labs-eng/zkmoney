@@ -640,7 +640,7 @@ export async function buildBackupFlowDeps(input: {
         (op) =>
           runBurn({
             op,
-            wallet,
+            session,
             localId: funding.localId,
             record: {
               intent: "backup",

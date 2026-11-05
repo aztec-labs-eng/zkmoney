@@ -273,16 +273,9 @@ export function WithdrawFreshModal({
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
-      // The confirm CTA gates on `ready`, so the four context values are present here.
+      // The confirm CTA gates on `ready`, so the session's resources are ready here.
       const record = await submitFreshAddressWithdrawal(
-        {
-          wallet: obsidionWallet!,
-          account: obsidionAccount!,
-          tokenService: tokenService!,
-          contractService: contractService!,
-          screener,
-          session,
-        },
+        { screener, session },
         {
           recipient,
           recipientAlias: walletName,

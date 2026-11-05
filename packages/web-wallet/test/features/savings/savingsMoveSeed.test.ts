@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
+import { openTestSession } from "../../support/session"
 import type { SavingsMoveRecord, SavingsMoves, WithdrawalRecord } from "@obsidion/front-core"
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -25,16 +26,20 @@ const fakeAuth = () => ({ getSecretKey: async () => undefined })
 const { runBurn } = await import("../../../src/features/withdraw/withdrawGateway")
 const { dropMoveWithSeed } = await import("../../../src/features/savings/savingsGateway")
 const { savingsMoveStatus } = await import("../../../src/features/savings/SavingsMoveRow")
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/session/session"
-)
+const {
+  activeNamespace,
+  closeSession,
+  switchSession,
+  session: currentSession,
+} = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+type Session = import("../../../src/session/session").Session
 beforeEach(
   () =>
     void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
 )
 afterEach(closeSession)
-const withdrawals = () => session().withdrawals
+const withdrawals = () => currentSession().withdrawals
 
 const ESCROW = "0x00000000000000000000000000000000000000ee" as const
 const seed = (): Omit<WithdrawalRecord, "localId" | "operationId"> => ({
@@ -71,8 +76,10 @@ describe("a Savings move's row during its burn", () => {
   const op = { operationId: "op-1", leaveToChain: vi.fn() } as never
   const wallet = { networkId: "0xnet", node: {} } as never
   let moves: SavingsMoves
+  let session: Session
   beforeEach(async () => {
-    moves = session().savingsMoves
+    session = openTestSession({ wallet })
+    moves = session.savingsMoves
     await moves.ready
   })
   afterEach(() => vi.restoreAllMocks())
@@ -82,7 +89,7 @@ describe("a Savings move's row during its burn", () => {
     return {
       run: runBurn({
         op,
-        wallet,
+        session,
         record: seed(),
         onSeeded: async (record) => {
           seeded = record

@@ -350,6 +350,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       rails: deps.withdrawalRails,
     }),
     wake,
+    auth: deps.auth,
   }
 }
 
@@ -363,11 +364,8 @@ type Views = ReturnType<SessionFeatures["views"]>
  * built over satisfies.
  */
 export interface Session
-  extends Omit<Core, "deps" | "ended" | "rollup" | "sipaProcessingObserver" | "withdrawalTracker">,
-    Pick<
-      SessionDeps,
-      "namespace" | "page" | "database" | "auth" | "device" | "sessionLock" | "leaving"
-    > {
+  extends Omit<Core, "deps" | "ended" | "rollup" | "sipaProcessingObserver">,
+    Pick<SessionDeps, "namespace" | "page" | "database" | "device" | "sessionLock" | "leaving"> {
   readonly network: Network
   readonly sipaProcessingObserver: SipaProcessingObserver | undefined
   tasks: Pick<Core, "withdrawalTracker"> & SessionFeatures["named"]
@@ -448,6 +446,7 @@ export function openSession(deps: SessionDeps): Session {
     contractService,
     /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
     tasks,
+    withdrawalTracker: tracker,
     wake: (task: Task) => runtime.wake(task),
     /** The signed-in account's record; null for a visitor. */
     accountRecord,
@@ -678,6 +677,19 @@ export const chainOf = async (session: ChainSession) => ({
   contractService: await readyValue(session.contractService),
 })
 export type Chain = Awaited<ReturnType<typeof chainOf>>
+
+/** An account session's wallet, contracts, account and token, once each is ready. */
+export async function accountKitOf(session: ChainSession & Pick<Session, "account" | "token">) {
+  if (!session.account || !session.token)
+    throw new WalletError("wallet.notReady", "no account session")
+  const chain = await chainOf(session)
+  return {
+    ...chain,
+    account: await readyValue(session.account),
+    tokenService: await readyValue(session.token),
+  }
+}
+export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 
 /** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useAssetDemand(ready: boolean): void {

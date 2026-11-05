@@ -49,6 +49,7 @@ import {
   currentDeployment,
   planSwapLeg,
   runBurn,
+  type BurnSession,
   swapRecordFields,
   withdrawalOptions,
   type SwapCommit,
@@ -62,7 +63,7 @@ import { chainOf, type Chain, type ChainSession, type Session } from "../../sess
 export interface PaylinkExitDeps {
   /** Active network's rollup address, a `paylinkPh` input; without it the claim is not reported. */
   rollupAddress?: string
-  session: ChainSession & Pick<Session, "operations" | "withdrawals" | "owedClaims">
+  session: ChainSession & BurnSession & Pick<Session, "owedClaims">
 }
 
 /** The voucher rail's sponsor context plus the link's escrow, registered in this PXE. */
@@ -159,7 +160,7 @@ export async function planCashOutSwap(
   const { params, note, tuple } = await readPaylinkSource(chain, fragment)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   const recoverer = { account: recipient, secret: params.secret }
-  return planSwapLeg(chain.wallet, receiveAsset, recipient, amount, quote, recoverer, tuple)
+  return planSwapLeg(async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
 }
 
 async function cashOutLinkFlow(
@@ -184,7 +185,10 @@ async function cashOutLinkFlow(
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
 
-  const { params, note, tuple, ...voucher } = await voucherDeps(await chainOf(deps.session), fragment)
+  const { params, note, tuple, ...voucher } = await voucherDeps(
+    await chainOf(deps.session),
+    fragment,
+  )
   const { amount } = note
   const decimals = tokenDecimalsForNetwork(network)
   assertWithinWithdrawalLimit(
@@ -205,7 +209,8 @@ async function cashOutLinkFlow(
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns escrow recovery.
   const swap =
-    planned ?? (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote))
+    planned ??
+    (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote))
   assertPaylinkSwapSource(swap, tuple)
   const withdrawal = withdrawalOptions(tuple, swap)
 
@@ -223,7 +228,7 @@ async function cashOutLinkFlow(
   }
   const { record, result } = await runBurn({
     op,
-    wallet: voucher.wallet,
+    session: deps.session,
     // The voucher's one-use allowance never renews, so the account-allowance copy does not apply.
     reportContext: "paylink:claim",
     record: {
