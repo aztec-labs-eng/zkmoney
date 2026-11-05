@@ -224,6 +224,7 @@ export async function observeSipasApart(
   clientFor: (address: Address) => PublicClient,
   spread: Spread,
   params: Parameters<typeof observeSipas>[1],
+  signal?: AbortSignal,
 ): ReturnType<typeof observeSipas> {
   const byCommitment = new Map<string, SipaSubject[]>()
   for (const s of params.subjects) {
@@ -235,10 +236,14 @@ export async function observeSipasApart(
     ...(params.holdings ?? []).map((address) => ({ subjects: [], holdings: [address] })),
   ]
   const parts: Awaited<ReturnType<typeof observeSipas>>[] = []
-  await spread(sets, async (set) => {
-    const anchor = set.subjects[0]?.address ?? set.holdings[0]!
-    parts.push(await observeSipas(clientFor(anchor), { ...params, ...set }))
-  })
+  await spread(
+    sets,
+    async (set) => {
+      const anchor = set.subjects[0]?.address ?? set.holdings[0]!
+      parts.push(await observeSipas(clientFor(anchor), { ...params, ...set }))
+    },
+    signal,
+  )
   return {
     observed: new Map(parts.flatMap((part) => [...part.observed])),
     strays: parts.flatMap((part) => part.strays),

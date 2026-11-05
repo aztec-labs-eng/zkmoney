@@ -13,6 +13,7 @@ import { MULTICALL3_ADDRESS, readDeploymentTable } from "@obsidion/sdk"
 import {
   WalletError,
   deploymentScanRange,
+  type SipaScanDeps,
   fetchSignupResolverRecord,
   loadOxideManifestTuple,
   oxideEnvFromTuple,
@@ -27,8 +28,9 @@ import {
   pinnedEntryPolicy,
   type OxideDeployment,
 } from "@obsidion/core/oxide"
-import { l1Transport, type WebWalletConfig } from "./env"
-import { SHARED, type IsolationGroup } from "./isolation"
+import { getConfig, l1Transport, type WebWalletConfig } from "./env"
+import { depositGroup, groupsIsolated, SHARED, type IsolationGroup } from "./isolation"
+import { spreadOver } from "../lib/jitter"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
 
@@ -429,6 +431,19 @@ export function l1PublicClient(config: WebWalletConfig, group?: IsolationGroup):
     chain: config.l1Chain,
     transport: l1Transport(config, group),
   }) as PublicClient
+}
+
+/** The Desktop build's per-SIPA reads: each address in its own group, started over `windowMs`. */
+export function sipaReadsApart(
+  config?: WebWalletConfig,
+  windowMs = 5_000,
+): Pick<SipaScanDeps, "clientFor" | "spread"> {
+  if (!groupsIsolated()) return {}
+  const c = config ?? getConfig()
+  return {
+    clientFor: (sipa) => l1PublicClient(c, depositGroup(sipa)),
+    spread: spreadOver(windowMs),
+  }
 }
 
 /** An L1 client that folds the contract reads it is handed within 50 ms into one Multicall3 call. */

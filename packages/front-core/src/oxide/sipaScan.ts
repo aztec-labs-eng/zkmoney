@@ -176,10 +176,11 @@ export interface SipaFundingWalletDetected {
 export type RegistrationScheduleAnswer = RegistrationSchedule | "unsweepable" | null | undefined
 
 export interface SipaScanDeps {
+  /** Reads every SIPA's, unless `clientFor` is given; then only reads that name no SIPA. */
   publicClient: PublicClient
   /**
    * The client for reads that name one SIPA. With it, each SIPA (with the SIPAs that share its
-   * commitment) is observed on its own, started by `spread`; without it, all in one pass.
+   * commitment) is read on its own, started by `spread`; without it, all in one pass.
    */
   clientFor?: (sipa: Address) => PublicClient
   spread?: Spread
@@ -302,9 +303,19 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   const live = () => stopIfAborted(callerDeps.signal, "sipaScan")
   live()
   const startRecords = await callerDeps.store.byRecipient(recipient)
+  const clientFor = callerDeps.clientFor
+  const clients = new Map<string, PublicClient>()
   const deps: PassDeps = {
     ...callerDeps,
     publicClient: passClient(callerDeps.publicClient),
+    clientFor:
+      clientFor &&
+      ((sipa) => {
+        const key = sipa.toLowerCase()
+        let client = clients.get(key)
+        if (!client) clients.set(key, (client = passClient(clientFor(sipa))))
+        return client
+      }),
     store: workingSet(startRecords),
     saved: callerDeps.store,
   }
@@ -604,7 +615,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       ),
     }
     const { observed, strays, held, chainTime } = deps.clientFor
-      ? await observeSipasApart(deps.clientFor, deps.spread ?? allAtOnce, observation)
+      ? await observeSipasApart(deps.clientFor, deps.spread ?? allAtOnce, observation, deps.signal)
       : await observeSipas(deps.publicClient, observation)
 
     live()
@@ -651,8 +662,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       if (scans) due.push(...scans)
       else run.record(markForRescan(deps, plan.addresses[0]!, window.fromBlock))
     }
-    await prefetchSweepReads(deps, due)
-    for (const scan of due) {
+    const scanDue = async (scan: DueScan) => {
       live()
       try {
         await scanOne(scan)
@@ -661,6 +671,19 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
         run.record(markForRescan(deps, scan.sipaAddress, scan.fromBlock))
         logger.warn(`[sipaScan] ${scan.sipaAddress} failed (will retry next pass):`, err)
       }
+    }
+    if (deps.spread) {
+      await deps.spread(
+        due,
+        async (scan) => {
+          await prefetchSweepReads(deps, [scan])
+          await scanDue(scan)
+        },
+        deps.signal,
+      )
+    } else {
+      await prefetchSweepReads(deps, due)
+      for (const scan of due) await scanDue(scan)
     }
     await markSpent(deps, run.pending)
     live()
@@ -867,14 +890,15 @@ async function adoptStrays(
       plan,
     ]),
   )
-  await Promise.all(
-    strays.map(async (deposit) => {
+  await (deps.spread ?? allAtOnce)(
+    strays,
+    async (deposit) => {
       const plan = byCommitment.get(deposit.recipientCommitment.toLowerCase())
       if (!plan) return
       try {
         // Any contract can emit the log: the clone is the first emitter the factory vouches for.
         for (const sipa of await readSweepEmitters(
-          deps.publicClient,
+          sipaClient(deps, plan.addresses[0]!),
           deposit.txHash,
           deposit.index,
         )) {
@@ -916,7 +940,8 @@ async function adoptStrays(
         rereadFrom(run, plan.addresses[0]!, deposit.blockNumber)
         logger.warn(`[sipaScan] could not track the SIPA behind deposit ${deposit.index}:`, err)
       }
-    }),
+    },
+    deps.signal,
   )
 }
 
@@ -1154,15 +1179,14 @@ async function prefetchSweepReads(deps: PassDeps, due: readonly DueScan[]): Prom
     due.flatMap((scan) => {
       const claimed = new Set(scan.record?.claimedInboxIndexes ?? [])
       const firstFunding = scan.observed.inflows?.[0]?.blockNumber
+      const client = sipaClient(deps, scan.sipaAddress)
       return [
         ...(firstFunding === undefined
           ? []
-          : [bestEffort("unknown", readBlockTimeMs(deps.publicClient, firstFunding))]),
+          : [bestEffort("unknown", readBlockTimeMs(client, firstFunding))]),
         ...sweepsOf(scan)
           .filter((s) => !claimed.has(s.index.toString()))
-          .map((sweep) =>
-            bestEffort("unknown", readBlockTimeMs(deps.publicClient, sweep.blockNumber)),
-          ),
+          .map((sweep) => bestEffort("unknown", readBlockTimeMs(client, sweep.blockNumber))),
       ]
     }),
   )
@@ -1660,7 +1684,9 @@ async function scanOne(due: DueScan): Promise<void> {
   // A deposit is dated by its L1 funding transfer; a replayed one with none read, by its sweep.
   const datedBy = fundingBlock ?? (discovered ? sweeps[0]?.blockNumber : undefined)
   const startTime =
-    datedBy === undefined ? undefined : await readBlockTimeMs(deps.publicClient, datedBy)
+    datedBy === undefined
+      ? undefined
+      : await readBlockTimeMs(sipaClient(deps, sipaAddress), datedBy)
   if (startTime !== undefined) observe(deps, sipaAddress, { startTime })
 
   // What the address holds now in tokens its intent settles, swept or not: what the registration
@@ -1779,7 +1805,9 @@ async function scanOne(due: DueScan): Promise<void> {
     // A new payment to a claimed address: the claimed one stays in the ledger, and the record's
     // own fields describe the new one, with no sweep yet. It is dated by its L1 transfer, the
     // latest into the address, or by now when none was read.
-    const paidAt = paidAgain ? await latestInflowTime(deps.publicClient, observed) : undefined
+    const paidAt = paidAgain
+      ? await latestInflowTime(sipaClient(deps, sipaAddress), observed)
+      : undefined
     const reopened = paidAgain
       ? {
           startTime: paidAt ?? run.now,
@@ -1883,7 +1911,7 @@ async function scanOne(due: DueScan): Promise<void> {
     // The sweep's block dates its ledger entry. A replayed deposit also settles there, whether this
     // device claims it or an earlier one did; a deposit already on record settles when its claim
     // lands.
-    const sweptAt = await readBlockTimeMs(deps.publicClient, sweep.blockNumber)
+    const sweptAt = await readBlockTimeMs(sipaClient(deps, sipaAddress), sweep.blockNumber)
     const row = sipaSweepRow(deps.tuple, deps.rows, sweep, intent)
     // What the sweep took out of the SIPA: which token, since a re-used address can be funded again
     // in another one and attribution names only its first funding, and how much, every funding

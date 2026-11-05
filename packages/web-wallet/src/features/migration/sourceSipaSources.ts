@@ -28,6 +28,7 @@ import {
 import type { Address, Hex, PublicClient } from "viem"
 import { getWebBroadcasterArtifact } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
+import { sipaReadsApart } from "../../config/oxideTuple"
 import type { SourceChain } from "./historicTokenContext"
 
 export interface SourceSipaScan {
@@ -198,6 +199,7 @@ export async function sweptDepositsOf(
   return scanSweptDeposits(
     {
       publicClient: o.publicClient,
+      ...sipaReadsApart(),
       portal: o.tuple.portal as Address,
       token: o.tuple.token as Address,
       fromBlock: range.fromBlock,

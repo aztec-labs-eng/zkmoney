@@ -32,6 +32,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import type { Address, PublicClient } from "viem"
+import { sipaReadsApart } from "../../config/oxideTuple"
 
 /** In-flight withdrawals. Informational: their burns are already done, migration leaves them alone. */
 export function countPendingWithdrawals(records: readonly WithdrawalRecord[]): number {
@@ -179,6 +180,7 @@ export async function probeHistoricResiduals(
         const range = await deps.sipaDiscovery!.scanRange(tuple)
         return {
           publicClient: deps.publicClient,
+          ...sipaReadsApart(),
           portal: tuple.portal as Address,
           token: tuple.token as Address,
           fromBlock: range.fromBlock,

@@ -35,19 +35,28 @@ describe("observeSipasApart", () => {
         }),
       }) as PublicClient
     const started: unknown[][] = []
-    const spread: Spread = async (items, run) => {
+    const signal = new AbortController().signal
+    let spreadSignal: AbortSignal | undefined
+    const spread: Spread = async (items, run, s) => {
       started.push([...items])
+      spreadSignal = s
       for (const item of items) await run(item)
     }
 
-    const out = await observeSipasApart(clientFor, spread, {
-      portals: [PORTAL],
-      tokens: [TOKEN],
-      head: 9n,
-      subjects: [subject(A, "1"), subject(B, "1"), subject(C, "2")],
-      holdings: [H],
-    })
+    const out = await observeSipasApart(
+      clientFor,
+      spread,
+      {
+        portals: [PORTAL],
+        tokens: [TOKEN],
+        head: 9n,
+        subjects: [subject(A, "1"), subject(B, "1"), subject(C, "2")],
+        holdings: [H],
+      },
+      signal,
+    )
 
+    expect(spreadSignal).toBe(signal)
     expect(started).toEqual([[expect.anything(), expect.anything(), expect.anything()]])
     expect(named).toEqual(
       new Map([
