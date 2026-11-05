@@ -131,14 +131,8 @@ jobs:
       - name: Build core for repository checks
         run: pnpm build:core
 
-      - name: Manifest factory tests
-        run: node --test .github/scripts/check-manifest-factory.test.mjs
-
-      - name: Seed-envelope tests
-        run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
-
-      - name: Dist-cache key tests
-        run: node --test .github/scripts/dist-cache-keys.test.mjs
+      - name: CI script tests
+        run: node --test ".github/scripts/*.test.mjs"
 
       - name: App-tier edge and proxy tests
         run: node --test "iac/modules/app-tier/**/*.test.mjs"
