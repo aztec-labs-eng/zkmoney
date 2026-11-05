@@ -11,7 +11,7 @@ import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { Tx } from "@aztec-labs/stdlib/tx"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createGroupedNode, createNode } from "../../src/node/createNode.js"
+import { createGroupedNode, createNode, MIN_GROUP_GAP_MS } from "../../src/node/createNode.js"
 
 type Call = { group: string; method: string; args: unknown[]; at: number }
 
@@ -179,44 +179,43 @@ describe("createGroupedNode", () => {
     expect(calls.some((c) => firstTags.every((tag) => c.tags.includes(tag)))).toBe(true)
   })
 
-  it("jitters a group's first request only, never shared or sendTx", async () => {
-    vi.useFakeTimers()
+  it("starts a sync's groups over the window, the gap apart, never delaying shared or sendTx", async () => {
+    vi.useFakeTimers({ now: 0 })
     const { calls, clientFor } = recordingClients()
-    const draws = [0.1, 0.9, 0.5]
-    const node = createGroupedNode({ clientFor, jitterMs: 1000, random: () => draws.shift() ?? 0 })
-    const start = Date.now()
+    const node = createGroupedNode({ clientFor, jitterMs: 2000 })
+    const hashes = Array.from({ length: 12 }, () => TxHash.random())
 
-    const sync = Promise.all([
+    await Promise.all([
       node.getBlockNumber(),
-      node.getNoteHashMembershipWitness(BLOCK, new Fr(1)),
-      node.getPublicStorageAt(BLOCK, AztecAddress.fromNumberUnsafe(1), new Fr(2)),
-      node.getTxReceipt(TxHash.random()),
       node.sendTx(fakeTx(TxHash.random())),
+      ...hashes.map((hash) => node.getTxReceipt(hash)),
+      vi.advanceTimersByTimeAsync(2600),
     ])
-    await vi.advanceTimersByTimeAsync(1000)
-    await sync
 
-    const delays = Object.fromEntries(calls.map((c) => [c.method, c.at - start]))
-    expect(delays).toEqual({
-      getBlockNumber: 0,
-      getNoteHashMembershipWitness: 100,
-      getPublicStorageAt: 900,
-      getTxReceipt: 500,
-      sendTx: 0,
-    })
+    expect(calls.slice(0, 2).map((c) => [c.method, c.at])).toEqual([
+      ["getBlockNumber", 0],
+      ["sendTx", 0],
+    ])
+    const starts = calls
+      .slice(2)
+      .map((c) => c.at)
+      .sort((a, b) => a - b)
+    starts
+      .slice(1)
+      .forEach((at, i) => expect(at - starts[i]!).toBeGreaterThanOrEqual(MIN_GROUP_GAP_MS))
+    expect(starts.slice(0, 10).every((at) => at < 2000)).toBe(true)
 
     // A second call inside the group's burst is not delayed again.
-    const again = node.getPublicStorageAt(BLOCK, AztecAddress.fromNumberUnsafe(1), new Fr(3))
+    const again = node.getTxReceipt(calls.at(-1)!.args[0] as TxHash)
     await vi.advanceTimersByTimeAsync(0)
     await again
-    expect(calls.at(-1)!.at - start).toBe(1000)
+    expect(calls.at(-1)!.at).toBe(2600)
   })
 
   it("does not delay a group's next request again after a slow answer", async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ now: 0 })
     const { calls, clientFor } = recordingClients(3000)
     const node = createGroupedNode({ clientFor, jitterMs: 1000, random: () => 0.5 })
-    const start = Date.now()
     const read = () => node.getPublicStorageAt(BLOCK, AztecAddress.fromNumberUnsafe(1), new Fr(2))
 
     const first = read()
@@ -226,7 +225,7 @@ describe("createGroupedNode", () => {
     await vi.advanceTimersByTimeAsync(3000)
     await second
 
-    expect(calls.map((c) => c.at - start)).toEqual([500, 3500])
+    expect(calls.map((c) => c.at)).toEqual([400, 3500])
   })
 })
 
