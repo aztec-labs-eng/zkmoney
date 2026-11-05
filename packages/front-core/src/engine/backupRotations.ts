@@ -182,8 +182,9 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
 }
 
 /**
- * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the add-passkey
- * clone when no sweep has, and the account whose signature, with the salt, the clone accepts.
+ * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the
+ * add-passkey clone when no sweep has, and the account whose signature, with the salt, the clone
+ * accepts.
  */
 export function rotationDepositOrigin(
   rotation: Pick<BackupRotationStored, "owner" | "deployArgs">,

@@ -132,8 +132,9 @@ export interface SipaDeposit {
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
   /**
-   * Set when the SIPA is not a plain deposit — the intent its address commits to. `add-passkey` is a
-   * backup passkey rotation's funding, paid to the SIPA that runs the account's user operation.
+   * Set when the SIPA is not a plain deposit — the intent its address commits to. `add-passkey`
+   * is a backup passkey rotation's funding, paid to the SIPA that runs the account's user
+   * operation.
    */
   intent?: "registration" | "add-passkey"
   /**

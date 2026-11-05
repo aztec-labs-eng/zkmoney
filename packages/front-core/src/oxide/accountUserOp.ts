@@ -1,9 +1,9 @@
 /**
  * Signs a backup rotation's user operation with the session's root passkey, once the intent is
  * exactly the account change the wallet expects. The SIPA builds the operation from the intent and
- * its own registry and portal, so each intent field is compared with what the composition built from
- * its own reads, and the operation hash is recomputed over the composition's targets and never taken
- * from a record.
+ * its own registry and portal, so each intent field is compared with what the composition built
+ * from its own reads, and the operation hash is recomputed over the composition's targets and never
+ * taken from a record.
  */
 import { p256 } from "@noble/curves/p256"
 import {
@@ -27,6 +27,7 @@ import {
   type WebAuthnAuthArg,
 } from "@oxide/l1-contracts"
 import { toHex, type Address, type Hex, type PublicClient } from "viem"
+import { WalletError } from "../engine/errors"
 import type { AccountPasskey } from "./accountSignature"
 
 const P256_HALF_N = p256.CURVE.n / 2n
@@ -44,14 +45,6 @@ export interface ExpectedUserOp {
   recipient: Hex
 }
 
-/** The operation is not the expected change; nothing was signed. */
-export class UserOpMismatchError extends Error {
-  constructor(readonly field: string) {
-    super(`The account change is not the one expected: ${field}`)
-    this.name = "UserOpMismatchError"
-  }
-}
-
 /** The session's passkey is installed on the account but is not its first one. */
 export class RootPasskeyRequiredError extends Error {
   constructor() {
@@ -63,7 +56,7 @@ export class RootPasskeyRequiredError extends Error {
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const sameKey = (a: R1PublicKeyArg, b: R1PublicKeyArg) =>
   BigInt(a.qx) === BigInt(b.qx) && BigInt(a.qy) === BigInt(b.qy)
-const mismatch = (field: string) => new UserOpMismatchError(field)
+const mismatch = (field: string) => new WalletError("backupPasskey.changeMismatch", field)
 
 /** Refuses an intent unless it is exactly the expected change. Reads nothing. */
 export function checkAddPasskeyIntent(intent: AddPasskeyIntent, expected: ExpectedUserOp): void {

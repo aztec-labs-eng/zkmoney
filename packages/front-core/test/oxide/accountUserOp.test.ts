@@ -24,9 +24,10 @@ import {
   checkAddPasskeyIntent,
   RootPasskeyRequiredError,
   signAccountUserOp,
-  UserOpMismatchError,
   type ExpectedUserOp,
 } from "../../src/oxide/accountUserOp"
+
+const MISMATCH = expect.objectContaining({ code: "backupPasskey.changeMismatch" })
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`
 const OWNER = addr(0xa1)
@@ -192,26 +193,24 @@ describe("checkAddPasskeyIntent", () => {
     ["another key", (i) => ({ ...i, key: A.key })],
     ["other metadata", (i) => ({ ...i, metadata: i.metadata.replace(/3/g, "4") as Hex })],
   ])("refuses %s", (_, edit) => {
-    expect(() => checkAddPasskeyIntent(edit(rotation.intent), expected)).toThrow(
-      UserOpMismatchError,
-    )
+    expect(() => checkAddPasskeyIntent(edit(rotation.intent), expected)).toThrow(MISMATCH)
   })
 
   it("refuses an install that carries the envelope without the credential id behind it", async () => {
     const bare = await build(ADD.envelope)
-    expect(() => checkAddPasskeyIntent(bare.intent, expected)).toThrow(UserOpMismatchError)
+    expect(() => checkAddPasskeyIntent(bare.intent, expected)).toThrow(MISMATCH)
   })
 
   it("refuses another recipient or record field", () => {
     expect(() =>
       checkAddPasskeyIntent(rotation.intent, { ...expected, recipient: `0x00${"7c".repeat(31)}` }),
-    ).toThrow("the record update")
+    ).toThrow(MISMATCH)
     expect(() =>
       checkAddPasskeyIntent(rotation.intent, {
         ...expected,
         record: { ...RECORD, rollupVersion: 5n },
       }),
-    ).toThrow("the record update")
+    ).toThrow(MISMATCH)
   })
 })
 
@@ -239,7 +238,7 @@ describe("signAccountUserOp", () => {
   it("refuses before any prompt when the nonce moved", async () => {
     const d = deps({ nonce: 8n, keys: installed(A) })
     const sign = vi.spyOn(d.passkey, "sign")
-    await expect(signAccountUserOp(d, rotation, expected)).rejects.toThrow("the nonce")
+    await expect(signAccountUserOp(d, rotation, expected)).rejects.toThrow(MISMATCH)
     expect(sign).not.toHaveBeenCalled()
   })
 
@@ -248,7 +247,7 @@ describe("signAccountUserOp", () => {
     const sign = vi.spyOn(d.passkey, "sign")
     await expect(
       signAccountUserOp(d, rotation, { ...expected, add: { ...ADD, pubkey: A.key } }),
-    ).rejects.toThrow("the key add")
+    ).rejects.toThrow(MISMATCH)
     expect(sign).not.toHaveBeenCalled()
   })
 
@@ -259,7 +258,7 @@ describe("signAccountUserOp", () => {
     const d = deps({ nonce: 7n, keys: installed(A) })
     const sign = vi.spyOn(d.passkey, "sign")
     await expect(signAccountUserOp(d, rotation, { ...expected, ...other })).rejects.toThrow(
-      "the operation hash",
+      MISMATCH,
     )
     expect(sign).not.toHaveBeenCalled()
   })
@@ -271,7 +270,7 @@ describe("signAccountUserOp", () => {
         { ...rotation, userOpHash: `0x${"00".repeat(32)}` },
         expected,
       ),
-    ).rejects.toThrow("the operation hash")
+    ).rejects.toThrow(MISMATCH)
   })
 
   it("refuses an account with no key installed", async () => {
