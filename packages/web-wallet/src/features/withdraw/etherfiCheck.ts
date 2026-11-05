@@ -12,7 +12,7 @@ import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"
 import { mainnet, optimism } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
-import type { WebWalletConfig } from "../../config/env"
+import { l1Fetch, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { useSession } from "../../session/session"
 
@@ -102,13 +102,19 @@ export const PUBLIC_OPTIMISM_RPC_URL = "https://optimism-rpc.publicnode.com"
 export function etherfiFactoryClient(config: WebWalletConfig): Reader {
   if (config.network === Network.MAINNET) return l1PublicClient(config)
   const url = import.meta.env.VITE_ETHEREUM_MAINNET_RPC_URL || PUBLIC_MAINNET_RPC_URL
-  return createPublicClient({ chain: mainnet, transport: http(url, { timeout: 15_000 }) })
+  return createPublicClient({
+    chain: mainnet,
+    transport: http(url, { timeout: 15_000, fetchFn: l1Fetch() }),
+  })
 }
 
 /** `VITE_OPTIMISM_RPC_URL` names the Optimism RPC; the public one stands in otherwise. */
 export function etherfiOptimismClient(): Reader {
   const url = import.meta.env.VITE_OPTIMISM_RPC_URL || PUBLIC_OPTIMISM_RPC_URL
-  return createPublicClient({ chain: optimism, transport: http(url, { timeout: 15_000 }) })
+  return createPublicClient({
+    chain: optimism,
+    transport: http(url, { timeout: 15_000, fetchFn: l1Fetch() }),
+  })
 }
 
 const liveDeps = (config: WebWalletConfig): EtherfiCheckDeps => ({
