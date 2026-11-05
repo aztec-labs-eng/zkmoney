@@ -7,6 +7,7 @@
  */
 import { p256 } from "@noble/curves/p256"
 import {
+  ADD_PASSKEY_GAS_LIMITS,
   backupKeyEntry,
   RootKeyNotInstalledError,
   rotationUserOpHash,
@@ -20,7 +21,6 @@ import {
   encodeR1UserOpSignature,
   getAccountNonce,
   getAuthKeys,
-  packU128LimbsToBytes32,
   type AddPasskeyIntent,
   type R1PublicKeyArg,
   type UserRecordArg,
@@ -28,13 +28,6 @@ import {
 } from "@oxide/l1-contracts"
 import { toHex, type Address, type Hex, type PublicClient } from "viem"
 import type { AccountPasskey } from "./accountSignature"
-
-/**
- * The gas oxide's add-passkey builder declares: the only limits the wallet signs. Copied from the
- * builder's private constants; the exception is recorded in docs/account/secret-key.md.
- */
-export const ROTATION_VERIFICATION_GAS = 400_000n
-export const ROTATION_CALL_GAS = 400_000n
 
 const P256_HALF_N = p256.CURVE.n / 2n
 
@@ -76,8 +69,8 @@ const mismatch = (field: string) => new UserOpMismatchError(field)
 export function checkAddPasskeyIntent(intent: AddPasskeyIntent, expected: ExpectedUserOp): void {
   if (!same(intent.owner, expected.owner)) throw mismatch("the owner")
   if (intent.rollupVersion !== expected.rollupVersion) throw mismatch("the rollup version")
-  const gas = packU128LimbsToBytes32(ROTATION_VERIFICATION_GAS, ROTATION_CALL_GAS)
-  if (BigInt(intent.accountGasLimits) !== BigInt(gas)) throw mismatch("the gas limits")
+  if (BigInt(intent.accountGasLimits) !== BigInt(ADD_PASSKEY_GAS_LIMITS))
+    throw mismatch("the gas limits")
   const newRecord: UserRecordArg = { ...expected.record, l2Address: expected.recipient }
   if (!sameUserRecord(intent.record, newRecord)) throw mismatch("the record update")
   if (BigInt(intent.namePortalRecipient) !== BigInt(expected.recipient)) {

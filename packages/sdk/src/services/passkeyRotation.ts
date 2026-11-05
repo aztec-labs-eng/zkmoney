@@ -666,8 +666,7 @@ export async function verifyPersistedRotation(
   }
   if (!sameKey(intent.key, record.add.pubkey)) return corrupt("the key")
   if (!sameHex(intent.metadata, backupKeyEntry(record.add).metadata)) return corrupt("the metadata")
-  const gasLimits = packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, ADD_PASSKEY_CALL_GAS)
-  if (!sameWord(intent.accountGasLimits, gasLimits)) return corrupt("the gas limits")
+  if (!sameWord(intent.accountGasLimits, ADD_PASSKEY_GAS_LIMITS)) return corrupt("the gas limits")
 
   const userOpHash = rotationUserOpHash(client, intent, tuple)
   const check = verifyWebAuthnUserOpSignature(record.signature, rootKey.key, userOpHash)
@@ -689,6 +688,12 @@ export async function verifyPersistedRotation(
     keyIndex: BigInt(keyIndex),
   }
 }
+
+/** The gas limits oxide's add-passkey builder declares, packed: the only limits the wallet signs or verifies. */
+export const ADD_PASSKEY_GAS_LIMITS: Hex = packU128LimbsToBytes32(
+  USER_OP_VERIFICATION_GAS,
+  ADD_PASSKEY_CALL_GAS,
+)
 
 /** The clone's immutable targets: the registry the record is written to and the portal it notifies. */
 export interface RotationTargets {

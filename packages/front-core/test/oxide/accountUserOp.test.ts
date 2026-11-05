@@ -23,8 +23,6 @@ import { beforeAll, describe, expect, it, vi } from "vitest"
 import {
   checkAddPasskeyIntent,
   RootPasskeyRequiredError,
-  ROTATION_CALL_GAS,
-  ROTATION_VERIFICATION_GAS,
   signAccountUserOp,
   UserOpMismatchError,
   type ExpectedUserOp,
@@ -155,11 +153,8 @@ beforeAll(async () => {
 })
 
 describe("checkAddPasskeyIntent", () => {
-  it("accepts the intent oxide's builder produces, gas included", () => {
+  it("accepts the intent oxide's builder produces", () => {
     expect(() => checkAddPasskeyIntent(rotation.intent, expected)).not.toThrow()
-    expect(rotation.intent.accountGasLimits).toBe(
-      packU128LimbsToBytes32(ROTATION_VERIFICATION_GAS, ROTATION_CALL_GAS),
-    )
   })
 
   it("hashes the intent over the expected targets as oxide's builder did", () => {
