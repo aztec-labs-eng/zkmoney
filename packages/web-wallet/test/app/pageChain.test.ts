@@ -194,6 +194,8 @@ describe("createPageChain", () => {
       oxideEnv: reads.oxideEnv,
       tokenImmutables: reads.tokenImmutables(PORTAL),
       tokenImmutablesOf: reads.tokenImmutablesOf(FEE_TOKEN),
+      sipaPortalTerms: reads.sipaPortalTerms({ forwardingTable: PORTAL, intent: 0 }, undefined),
+      tokenMetadata: reads.tokenMetadata(FEE_TOKEN),
       txAmountCap: reads.txAmountCap(PORTAL),
       currentTxAmountCap: reads.currentTxAmountCap,
       portalDomain: reads.portalDomain(PORTAL),

@@ -1,7 +1,7 @@
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../session/pageChain"
 import { useCallback, useEffect, useState } from "react"
-import { erc20Abi, formatUnits, type Address } from "viem"
+import { formatUnits, type Address } from "viem"
 import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
 import {
   bridgeByToken,
@@ -56,29 +56,9 @@ export function settlementOf(tokens: DepositTokens, token: DepositTokenOption): 
   return tokens.options.find((t) => sameAddress(t.address, token.settlesIn)) ?? tokens.settlement
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const metadata = new Map<string, Promise<{ symbol: string; decimals: number }>>()
-
-/** A token's ERC-20 symbol and decimals, read once per token: both are immutable. */
-export function tokenMetadata(
-  config: WebWalletConfig,
-  token: Address,
-): Promise<{ symbol: string; decimals: number }> {
-  const key = `${config.l1ChainId}:${token.toLowerCase()}`
-  let read = metadata.get(key)
-  if (!read) {
-    const client = l1PublicClient(config)
-    read = Promise.all([
-      client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
-      client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
-    ]).then(([symbol, decimals]) => ({ symbol, decimals }))
-    metadata.set(key, read)
-    void bestEffort("unknown", read).then((value) => {
-      if (value === undefined && metadata.get(key) === read) metadata.delete(key)
-    })
-  }
-  return read
-}
+/** A token's ERC-20 symbol and decimals, off the page's read. */
+export const tokenMetadata = ({ chain }: Pick<PageFacts, "chain">, token: Address) =>
+  readyValue(chain.tokenMetadata(token))
 
 /** The chain whose SIPA swap rule applies. A dev demo shows the mainnet shape on any chain. */
 function swapChainId(config: WebWalletConfig): bigint {
@@ -112,7 +92,7 @@ export async function loadDepositTokens(
   const ordered = [...routes].sort((a, b) => rank(a.row) - rank(b.row))
   const options = await Promise.all(
     ordered.map(async (route): Promise<DepositTokenOption> => {
-      const read = await tokenMetadata(config, route.token)
+      const read = await tokenMetadata({ chain }, route.token)
       const named = route.swapped
         ? undefined
         : config.assets.find((asset) => sameAddress(asset.portal, route.row.bridge.portal))
@@ -239,7 +219,7 @@ export async function sipaFundingTokens(
   const tokens = await loadDepositTokens(page, intent)
   if (typeof head !== "string") return fundingTokensFrom(tokens, head)
   const listed = tokens.options.find((t) => sameAddress(t.address, head))
-  const decimals = listed?.decimals ?? (await tokenMetadata(page.config, head)).decimals
+  const decimals = listed?.decimals ?? (await tokenMetadata(page, head)).decimals
   return fundingTokensFrom(tokens, { address: head, symbol: listed?.symbol ?? "", decimals })
 }
 
@@ -263,7 +243,7 @@ export async function recoveryProbeTokens(
         if (!options.some((t) => sameAddress(t.address, option.address))) options.push(option)
   }
   const listed = options.find((t) => sameAddress(t.address, head))
-  const decimals = listed?.decimals ?? (await tokenMetadata(page.config, head)).decimals
+  const decimals = listed?.decimals ?? (await tokenMetadata(page, head)).decimals
   return fundingTokensFrom({ options }, { address: head, symbol: listed?.symbol ?? "", decimals })
 }
 
@@ -300,7 +280,7 @@ export async function loadDepositDisplayFacts(
       token: settlesIn,
       intent: sipaIntentOf(intent),
     }),
-    tokenMetadata(config, settlesIn),
+    tokenMetadata({ chain }, settlesIn),
   ])
   if (!sameAddress(terms.portal, bridge.portal)) {
     throw new WalletError(

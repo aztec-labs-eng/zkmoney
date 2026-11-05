@@ -8,6 +8,7 @@ import type {
   EnsClient,
   Resource,
   SkyFactoryPortals,
+  SipaRecordRoute,
   SkySavings,
   TrackerRails,
 } from "@obsidion/front-core"
@@ -15,6 +16,7 @@ import type {
   OxideTokenImmutables,
   PortalDomain,
   RegisteredTeeSigner,
+  SipaPortalTerms,
   SwapOnWithdrawSimulator,
   WithdrawalExecutor,
   WithdrawalExecutorKind,
@@ -61,6 +63,13 @@ export interface PageChain {
   tokenImmutables(portal: Address): Resource<OxideTokenImmutables>
   /** The published immutables of `token`, checked against its portal. */
   tokenImmutablesOf(token: string): Resource<OxideTokenImmutables>
+  /**
+   * The terms of the row a recorded SIPA's funds settle on: the row of `token`, the token they are
+   * in, or the intent's settlement row while none is recorded.
+   */
+  sipaPortalTerms(route: SipaRecordRoute, token: string | undefined): Resource<SipaPortalTerms>
+  /** `token`'s ERC-20 symbol and decimals, both immutable. */
+  tokenMetadata(token: Address): Resource<{ symbol: string; decimals: number }>
   /** The portal's `TX_AMOUNT_CAP()`, read through `client` when the caller has one. */
   txAmountCap(portal: Address, client?: PublicClient): Resource<bigint>
   /** The pinned deployment's `TX_AMOUNT_CAP()`. */

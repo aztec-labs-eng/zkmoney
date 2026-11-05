@@ -66,7 +66,10 @@ export async function findFrozenDeposit(
       },
     ])
     if (!descriptors.length) continue
-    const { symbol, decimals } = await tokenMetadata(config, bridgeUnderlying(tuple) as Address)
+    const { symbol, decimals } = await tokenMetadata(
+      session.page,
+      bridgeUnderlying(tuple) as Address,
+    )
     return {
       source: {
         source: tuple,

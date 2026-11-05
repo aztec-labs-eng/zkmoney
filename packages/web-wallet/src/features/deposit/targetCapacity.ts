@@ -5,11 +5,11 @@
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { formatUnits } from "viem"
-import { readSipaPortalTerms, type SipaPortalTerms } from "@obsidion/sdk"
+import type { SipaPortalTerms } from "@obsidion/sdk"
 import {
   evaluateCapacityEligibility,
   portalCapacityKey,
-  sipaIntentName,
+  readyValue,
   sipaRecordRoute,
   sipaRequiredCredit,
   sipaRouteKey,
@@ -22,10 +22,7 @@ import {
   type SipaDeposit,
   type SipaRecordRoute,
 } from "@obsidion/front-core"
-import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { loadDepositTokens, settlementToken } from "../sipa/loadDepositFacts"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
 
 export type CapacityTarget =
@@ -61,37 +58,9 @@ const UNPROVEN: CapacityEligibility = {
   detail: "The portal this address forwards to can't be confirmed.",
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const terms = new Map<string, Promise<SipaPortalTerms>>()
-
 /** A recorded SIPA's row: its route, and the token its funds are in, which names the row they settle on. */
 const recordedRowKey = (route: SipaRecordRoute, token: string | undefined) =>
   `${sipaRouteKey(route)}|${token?.toLowerCase() ?? ""}`
-
-/**
- * The terms of the row a recorded SIPA's funds settle on: the row of the token they are in, or the intent's
- * settlement row while no token is recorded. One read per row serves every surface for the session; a failed read is
- * dropped.
- */
-export function sipaPortalTerms(
-  page: PageFacts,
-  route: SipaRecordRoute,
-  token: string | undefined,
-): Promise<SipaPortalTerms> {
-  const id = recordedRowKey(route, token)
-  let read = terms.get(id)
-  if (!read) {
-    read = loadDepositTokens(page, sipaIntentName(route.intent)).then((tokens) =>
-      readSipaPortalTerms(l1PublicClient(page.config), {
-        ...route,
-        token: settlementToken(tokens, token) ?? tokens.settlement.address,
-      }),
-    )
-    read.catch(() => terms.delete(id))
-    terms.set(id, read)
-  }
-  return read
-}
 
 const noSubscribe = () => () => {}
 const noState = () => undefined
@@ -123,7 +92,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     let stale = false
     const load: Promise<Omit<Resolved, "id">> = id.startsWith("active|")
       ? activeCapacityKey(page, activeToken).then((key) => ({ key }))
-      : sipaPortalTerms(page, route!, record?.tokenAddress).then((read) => ({
+      : readyValue(page.chain.sipaPortalTerms(route!, record?.tokenAddress)).then((read) => ({
           terms: read,
           key: portalCapacityKey({
             chainId: config.l1ChainId,

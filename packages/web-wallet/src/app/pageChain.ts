@@ -1,4 +1,4 @@
-import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
+import { createPublicClient, erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   bridgeOfTuple,
@@ -8,8 +8,9 @@ import {
   loadRetiredRollupSources,
   type PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
-import { readDeploymentTable } from "@obsidion/sdk"
+import { readDeploymentTable, readSipaPortalTerms } from "@obsidion/sdk"
 import {
+  resource,
   fetchSignupResolverRecord,
   fixed,
   fleetSignerConnector,
@@ -17,7 +18,9 @@ import {
   ON_DEMAND,
   loadOxideManifestTuple,
   readyValue,
-  resource,
+  sipaIntentName,
+  sipaRouteKey,
+  type SipaRecordRoute,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
@@ -43,6 +46,7 @@ import { withTimeout } from "../lib/withTimeout"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const savings = () => import("../features/savings/savingsGateway")
+const depositFacts = () => import("../features/sipa/loadDepositFacts")
 
 /** What a page's reads start from in place of the manifest: the demo's fixtures. */
 export interface PrimedReads {
@@ -125,6 +129,17 @@ export function createPageChain(
     readWithRetry(() => portalContract(publicClient ?? client(), portal).getTxAmountCap()),
   )
   const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
+  const portalTerms = keyedResource(
+    "sipaPortalTerms",
+    async (_row: string, route: SipaRecordRoute, token: string | undefined) => {
+      const { loadDepositTokens, settlementToken } = await depositFacts()
+      const tokens = await loadDepositTokens({ config, chain: reads }, sipaIntentName(route.intent))
+      return readSipaPortalTerms(client(), {
+        ...route,
+        token: settlementToken(tokens, token) ?? tokens.settlement.address,
+      })
+    },
+  )
 
   const reads: PageChain = {
     oxideTuple: tuple,
@@ -230,6 +245,16 @@ export function createPageChain(
       },
       { keep: 0 },
     ),
+    sipaPortalTerms: (route, token) =>
+      portalTerms(`${sipaRouteKey(route)}|${token?.toLowerCase() ?? ""}`, route, token),
+    tokenMetadata: keyedResource("tokenMetadata", async (token: Address) => {
+      const publicClient = client()
+      const [symbol, decimals] = await Promise.all([
+        publicClient.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
+        publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+      ])
+      return { symbol, decimals }
+    }),
     txAmountCap,
     currentTxAmountCap: resource("currentTxAmountCap", ON_DEMAND, async () =>
       readyValue(txAmountCap(requireTupleField(await readyValue(tuple), "portal") as Address)),

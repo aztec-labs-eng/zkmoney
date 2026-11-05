@@ -29,7 +29,7 @@ export function registrationRecovery(
     decimalsOf: async (token) => {
       const listed = await bestEffort("unknown", loadDepositTokens(own.page, "registration"))
       const row = listed?.options.find((t) => t.address.toLowerCase() === token.toLowerCase())
-      return row?.decimals ?? (await tokenMetadata(config, token)).decimals
+      return row?.decimals ?? (await tokenMetadata(own.page, token)).decimals
     },
     admissionFloor,
     entryFor: refundedEntry,

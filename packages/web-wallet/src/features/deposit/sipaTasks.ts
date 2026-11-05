@@ -142,7 +142,7 @@ export interface SipaPipelineDeps {
 async function railInputs(page: PageFacts, store: SipaDeposits, networkId: string) {
   const { config } = page
   const tuple = await readyValue(page.chain.oxideTuple)
-  const [meta, rows] = await Promise.all([pinnedToken(config, tuple), railRows(page)])
+  const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
   // Every sweep recorded before rows was claimed through the pinned bridge.
   await store.stampSweepRows(networkId, {
     portal: requireTupleField(tuple, "portal") as Address,

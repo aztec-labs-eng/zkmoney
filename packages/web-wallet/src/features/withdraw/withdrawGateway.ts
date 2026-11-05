@@ -555,9 +555,9 @@ export async function burnContext(deps: WithdrawKit, recipient: Address) {
   const token = await deps.tokenService.fetchTokenInformation()
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
-  const { config, chain } = deps.session.page
+  const { chain } = deps.session.page
   const tuple = await readyValue(chain.oxideTuple)
-  const unit = await tokenMetadata(config, bridgeUnderlying(tuple) as Address)
+  const unit = await tokenMetadata({ chain }, bridgeUnderlying(tuple) as Address)
   return {
     tokenSymbol: unit.symbol,
     tokenDecimals: token.decimals,

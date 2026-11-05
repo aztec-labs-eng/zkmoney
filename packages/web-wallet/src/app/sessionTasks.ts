@@ -362,7 +362,7 @@ export function sessionTasks(session: Core) {
     const rescanDeps: RescanDeps = {
       store: withdrawals,
       deployment: () => readyValue(session.page.chain.oxideTuple),
-      l1Symbol: (token) => tokenMetadata(session.page.config, token).then((m) => m.symbol),
+      l1Symbol: (token) => tokenMetadata(session.page, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: session.page.chain.withdrawalExecutorAt,
       chain: session.page.chain,
@@ -703,7 +703,7 @@ export function sessionTasks(session: Core) {
           config,
           publicClient: l1PublicClient(config),
           pace: deps.pace,
-          tokenMetadata: (token) => tokenMetadata(config, token),
+          tokenMetadata: (token) => tokenMetadata(session.page, token),
           displayFacts: (token) => loadDepositDisplayFacts(session.page, token),
           balance: (account, token) => readL1DepositTokenBalance(account, token, session.page),
           l1Clients: (chainId, from) => getL1Clients(page.wagmi, chainId, from),

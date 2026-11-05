@@ -420,7 +420,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
   const token = record.tokenAddress ?? manifest.token
   const row = recorded
     ? await recordedSweepRow(config.l1ChainId, token, (t) =>
-        tokenMetadata(config, t).then((m) => m.decimals),
+        tokenMetadata(opts.session.page, t).then((m) => m.decimals),
       )
     : sweepRowOf(await loadDepositTokens(opts.session.page, sipaIntentName(route.intent)), token)
   if (!row) {

@@ -48,7 +48,7 @@ export async function readL1DepositTokenBalance(
       functionName: "balanceOf",
       args: [account],
     }),
-    tokenMetadata(config, token),
+    tokenMetadata({ chain }, token),
   ])
   const formatted = formatUnits(raw, decimals)
   return {
