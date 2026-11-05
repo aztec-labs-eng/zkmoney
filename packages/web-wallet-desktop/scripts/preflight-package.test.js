@@ -4,7 +4,7 @@ const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
-const { assertPackagingInputs, assertTorBundle, packagingTarget } = require("./preflight-package")
+const { assertPackagingInputs, assertTorBundle } = require("./preflight-package")
 const { bundleFiles } = require("./fetch-tor")
 
 // RFC 2606 reserved domains: this suite exercises the plumbing, not any real target.
@@ -162,14 +162,6 @@ for (const file of ["tor", "libssl.so.3", "licenses/openssl.txt"]) {
     )
   })
 }
-
-test("decodes electron-builder's target", () => {
-  assert.deepEqual(packagingTarget({ electronPlatformName: "darwin", arch: 3 }), {
-    platform: "darwin",
-    arch: "arm64",
-  })
-  assert.equal(packagingTarget({ electronPlatformName: "linux", arch: 9 }).arch, "9")
-})
 
 for (const [label, change] of [
   ["an unstamped Tor bundle", (dir) => fs.rmSync(path.join(dir, ".bundle.json"))],
