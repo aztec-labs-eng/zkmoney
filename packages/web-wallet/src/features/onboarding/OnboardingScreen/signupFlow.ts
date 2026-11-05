@@ -75,7 +75,11 @@ import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof } from "../../paylink/emailClaim"
 import { linkIdentity } from "../../paylink/linkIdentity"
 import { openStashedLink } from "../../paylink/linkStatus"
-import type { RegistrationSpeed, SpeedDecision } from "../../paylink/registrationProverTip"
+import {
+  afterGate,
+  type RegistrationSpeed,
+  type SpeedDecision,
+} from "../../paylink/registrationProverTip"
 import {
   claimSponsoredLink,
   viewLink,
@@ -889,8 +893,11 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           ...(pick ? { unheld: pick } : {}),
           ...back,
         })
-        // A device picked at the gate is a tap on the split it shows.
-        if (fromPaylink) tapped = live().ticketSpeed?.decision ?? tapped
+        const gated = fromPaylink ? afterGate(tapped, live().ticketSpeed?.decision) : tapped
+        if (gated !== tapped) {
+          tapped = gated
+          void bestEffort("unknown", commitTicketSpeed(gated))
+        }
         // A route means a laptop creation, the only gate that checks for a phone.
         if (route) attempt.notePhoneReach(reach)
         const tried: CreateAttempt = { choice, route, reach, creation }

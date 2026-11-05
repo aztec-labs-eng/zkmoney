@@ -27,6 +27,13 @@ export interface SpeedDecision {
   withdrawalFee?: bigint
 }
 
+/**
+ * The decision once a ceremony gate resolves. A gate can resolve with no tap, after its own probes,
+ * so only a speed the user switched while it was open replaces the one the tap noted.
+ */
+export const afterGate = (noted: SpeedDecision | undefined, shown: SpeedDecision | undefined) =>
+  shown && shown.speed !== noted?.speed ? shown : noted
+
 export interface RegistrationSpeed {
   choice: SpeedChoice
   outcome: SpeedOutcome

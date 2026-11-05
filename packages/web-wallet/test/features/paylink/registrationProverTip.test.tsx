@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { WithdrawalSpeedupEstimate, WithdrawalSpeedupNode } from "@obsidion/front-core"
 import type { ProverTipQuote } from "@obsidion/sdk"
 import {
+  afterGate,
   REGISTRATION_TIP_BLOCKED_COPY,
   useRegistrationSpeed,
   type RegistrationSpeed,
@@ -109,5 +110,19 @@ describe("useRegistrationSpeed", () => {
     expect(seen.decision).toBeUndefined()
     await render({ load: async () => loaded(600), active: false })
     expect(seen.decision).toBeUndefined()
+  })
+})
+
+describe("afterGate", () => {
+  const noted = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n }
+
+  it("keeps the tap's decision through a quote that refreshed while the gate was open", () => {
+    expect(afterGate(noted, { ...noted, tip: 90n })).toBe(noted)
+    expect(afterGate(noted, undefined)).toBe(noted)
+  })
+
+  it("takes the speed the user switched to at the gate", () => {
+    const standard = { tip: 0n, speed: "standard" as const, withdrawalFee: 7n }
+    expect(afterGate(noted, standard)).toBe(standard)
   })
 })
