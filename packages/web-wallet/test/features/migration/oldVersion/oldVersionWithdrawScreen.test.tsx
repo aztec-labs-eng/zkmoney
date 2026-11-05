@@ -33,7 +33,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useSavingsPosition: () => ({ position: { sharePrice: 105n * 10n ** 16n } }),
 }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({ withdrawalSubsidy: "0xsubsidy" }),
   l1PublicClient: () => ({}),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -143,7 +142,7 @@ afterEach(() => {
 const { openTestSession } = await import("../../../support/session")
 const { closeSession } = await import("../../../../src/session/session")
 beforeEach(async () => {
-  openTestSession()
+  openTestSession({ primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never } })
   await setIdentity({ handle: "brave-otter-42" })
 })
 

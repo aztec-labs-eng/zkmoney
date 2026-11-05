@@ -27,7 +27,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => CURRENT_TUPLE,
   l1PublicClient: () => L1_CLIENT,
   rollupScanFloor: async () => 7_000n,
 }))
@@ -231,7 +230,7 @@ describe("the registration message a sponsored subscribe rides on", () => {
 
     const sponsor = await claimSponsorContext(
       {
-        session: selfPayingSession(),
+        session: selfPayingSession({ oxideTuple: async () => CURRENT_TUPLE }),
         wallet: { pxe: {}, node },
         account: { getAddress: () => AztecAddress.fromNumberUnsafe(15) },
         contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },

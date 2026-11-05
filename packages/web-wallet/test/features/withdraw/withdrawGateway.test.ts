@@ -64,6 +64,7 @@ const WIRED_TUPLE = {
   plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
 }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
+const reads = { oxideTuple: async () => mockTuple(), currentTxAmountCap: async () => TX_AMOUNT_CAP }
 // Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
 // thin-manifest tests below assert the message and the rejection rule production actually has.
 // A swap asks the account factory for the wallet's account.
@@ -72,11 +73,9 @@ const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
 )
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => mockTuple(),
   l1PublicClient: () => ({ readContract }),
 }))
 vi.mock("../../../src/features/token/oxideToken", () => ({
-  currentTxAmountCap: async () => TX_AMOUNT_CAP,
   portalDomainOfToken: async () => ({}),
 }))
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
@@ -120,10 +119,11 @@ const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-beforeEach(
-  () =>
-    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
-)
+beforeEach(() => {
+  const page = testPage(fakeAuth())
+  Object.assign(page.chain, reads)
+  void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
+})
 afterEach(closeSession)
 const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
@@ -578,7 +578,7 @@ describe("planSwapLeg", () => {
     readContract.mockClear()
     const secret = { toString: () => `0x${"22".repeat(32)}` }
     const leg = await planSwapLeg(
-      { oxideTuple: async () => mockTuple() } as never,
+      reads as never,
       async () => ({ account: RECIPIENT, secret }),
       "USDC",
       RECIPIENT,

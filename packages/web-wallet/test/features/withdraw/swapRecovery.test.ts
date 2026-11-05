@@ -91,7 +91,6 @@ vi.mock("../../../src/platform/auth/oxideAccountPasskey", () => ({
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({ token: TOKEN }),
   l1PublicClient: () => ({
     kind: "public-client",
     getBlock: async () => ({ timestamp: CHAIN_NOW }),
@@ -176,13 +175,14 @@ beforeEach(async () => {
   h.sendTransaction.mockReset().mockResolvedValue(HASH)
   session = switchSession(
     activeNamespace(testCore().device),
-    pageSessionDeps(testPage(fakeAuth(), { l1ChainId: 11155111 } as never)),
+    pageSessionDeps(testPage(fakeAuth(), { l1ChainId: 11155111 } as never, PRIMED)),
   )
   await session.withdrawals.create({ ...record(), networkId: "0xnet" })
   h.bridgeActive.current = false
 })
 
 const WAGMI = {} as Config
+const PRIMED = { tuple: { token: TOKEN } as never }
 /** The session each test opens. */
 let session: Session
 

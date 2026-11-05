@@ -13,7 +13,6 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideTuple: vi.fn(async () => h.tuple),
   l1PublicClient: () => ({ readContract: vi.fn() }),
   requireTupleField: (tuple: Record<string, string>, key: string) => {
     const value = tuple[key]

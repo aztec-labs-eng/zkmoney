@@ -8,6 +8,7 @@ import type { Hex } from "viem"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
+const primed = { tuple: { token: MANIFEST_TOKEN } as never }
 
 const loadDepositDisplayFacts = vi.hoisted(() => vi.fn())
 const demo = vi.hoisted(() => ({
@@ -68,10 +69,6 @@ vi.mock("../../../src/session/l1Wallet", () => ({
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
 }))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({ token: MANIFEST_TOKEN }),
-}))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const noClaim = () => async () => {}
@@ -92,8 +89,8 @@ const { openTestSession } = await import("../../support/session")
 const { seedDeviceKeys } = await import("../../support/page")
 beforeEach(
   () =>
-    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
-      .ready,
+    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway, primed })
+      .registrations.ready,
 )
 afterEach(closeSession)
 

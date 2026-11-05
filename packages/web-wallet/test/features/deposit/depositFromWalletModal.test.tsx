@@ -98,10 +98,6 @@ const snapshot = (): PortalCapacitySnapshot => ({
   txAmountCapAtomic: TX_AMOUNT_CAP,
 })
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-// About limits reads these for its policy and allowance sections; this suite covers its capacity.
-vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideTuple: () => Promise.reject(new Error("no manifest in this suite")),
-}))
 vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
   mockLoadDepositFacts(importOriginal, () => (rowCap.twoRows ? twoRowTokens() : mainnetTokens())),
 )

@@ -61,7 +61,6 @@ vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOrigin
   ...(await importOriginal<typeof import("../../../src/features/onboarding/findPasskeyByTag")>()),
   lookupPasskeyByTag: h.lookup,
 }))
-vi.mock("../../../src/config/oxideTuple", () => ({ getOxideTuple: h.getOxideTuple }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveSignInTag: vi.fn(),
   resolveSignInTagForCommit: vi.fn(),
@@ -239,6 +238,7 @@ async function openPage() {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
     contractService: () => contractServiceResource({} as never),
   })
+  page.chain.oxideTuple = h.getOxideTuple as never
   const deps = pageSessionDeps(page)
   switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
     ...deps(namespace),

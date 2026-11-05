@@ -11,7 +11,7 @@ import {
   namespaceOf,
   openSession as buildSession,
 } from "../../../src/session/session"
-import { testPage, defaultConfig } from "../../support/page"
+import { testPage } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { seedSipaDeposit } from "../../support/sipaDeposits"
 
@@ -63,7 +63,6 @@ const recordFor = (recipient?: string) =>
   } as Omit<SipaDepositFields, "sipaAddress" | "phase">)
 
 const primed = { tuple: TUPLE }
-
 beforeEach(async () => {
   openTestSession({
     sipaKeys: { recipient: AztecAddress.fromStringUnsafe(SESSION) },
@@ -110,7 +109,7 @@ describe("a deposit address's broadcast", () => {
 
   it("reads the deposits of the session it was built with, not the current one", async () => {
     const other = buildSession(
-      pageSessionDeps(testPage(undefined, defaultConfig, primed))(namespaceOf("other")),
+      pageSessionDeps(testPage(undefined, undefined, primed))(namespaceOf("other")),
     )
     await other.sipaDeposits.adopt({ sipaAddress: sipa(5), phase: "sweeping", ...recordFor() })
     const session = Object.assign(Object.create(other), {

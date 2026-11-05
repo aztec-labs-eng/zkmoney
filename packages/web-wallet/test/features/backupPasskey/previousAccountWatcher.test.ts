@@ -57,10 +57,6 @@ vi.mock("../../../src/features/registration/registrationResume", async (importOr
   >()),
   unlockedSessionKeys: async () => h.unlocked,
 }))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getFeeTokenBridgeTuple: async () => h.feeTuple,
-}))
 vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
   getWebOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
@@ -71,10 +67,6 @@ vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
     h.caps[token === SAVINGS_L2 ? SAVINGS_PORTAL : h.feeTuple.portal!] ?? 10n ** 19n,
 }))
 vi.mock("../../../src/features/token/l2TokenService", () => ({ l2TokenService: h.l2TokenService }))
-vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/token/oxideToken")>()),
-  teeSignerOfToken: async () => ({ signer: true }),
-}))
 vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: h.sponsor,
@@ -261,6 +253,10 @@ beforeEach(() => {
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
   h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
   const session = openTestSession({ auth: fakeAuth(), contractService: { contracts: true } })
+  Object.assign(session.page.chain, {
+    feeTokenBridgeTuple: async () => h.feeTuple,
+    teeSignerOfToken: async () => ({ signer: true }),
+  })
   getPreviousAccountWatcher().serve({ session, saved, pipeline: h.pipeline, savings })
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),

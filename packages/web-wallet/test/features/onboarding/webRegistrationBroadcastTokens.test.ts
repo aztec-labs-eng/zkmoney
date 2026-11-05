@@ -96,8 +96,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => TUPLE,
-  getFeeTokenBridgeTuple: async () => TUPLE,
   l1PublicClient: () => ({}),
 }))
 vi.mock("../../../src/config/classArtifacts", () => ({
@@ -137,10 +135,11 @@ const PAYLOAD = {
   r1Install: {},
 }
 
+const tupleReads = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () => TUPLE }
 const session = (config: object) =>
   ({
     nameClaims: { put: async () => {} },
-    page: { config, chain: { sipaDeploymentTable, broadcasterArtifact } },
+    page: { config, chain: { sipaDeploymentTable, broadcasterArtifact, ...tupleReads } },
   } as never)
 
 function broadcaster(network: Network) {

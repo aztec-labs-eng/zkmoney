@@ -57,11 +57,7 @@ const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
 )
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({ ...SWAP_TUPLE }),
   l1PublicClient: () => ({ readContract }),
-}))
-vi.mock("../../../../src/features/token/oxideToken", () => ({
-  currentTxAmountCap: async () => TX_AMOUNT_CAP,
 }))
 const claimSponsorContext = vi.fn(async () => ({ fpcAddress: {}, policy: {} }))
 vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
@@ -78,10 +74,14 @@ const { submitFreshAddressWithdrawal } = await import(
 )
 const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
-beforeEach(
-  () =>
-    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
-)
+beforeEach(() => {
+  const page = testPage(fakeAuth())
+  Object.assign(page.chain, {
+    oxideTuple: async () => ({ ...SWAP_TUPLE }),
+    currentTxAmountCap: async () => TX_AMOUNT_CAP,
+  })
+  void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
+})
 afterEach(closeSession)
 const withdrawals = () => openTestSession().withdrawals
 

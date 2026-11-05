@@ -51,10 +51,9 @@ vi.mock("../../src/features/actionGate", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/actionGate")>()),
   useActionVerdict: () => "open",
 }))
-// An offline manifest and L1 client, whose portal cap is above every amount here.
+// An offline L1 client, whose portal cap is above every amount here.
 vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({ portal: `0x${"70".repeat(20)}` }),
   l1PublicClient: () => ({ readContract: async () => 10n ** 30n }),
 }))
 vi.mock("../../src/lib/analytics", () => ({
@@ -255,6 +254,7 @@ beforeEach(async () => {
   await contacts.addEntry({ tag: "alice", name: "Alice", address: `0x${"11".repeat(32)}` })
   await contacts.all()
   openTestSession({
+    primed: { tuple: { portal: `0x${"70".repeat(20)}` } as never },
     contacts,
     wallet: {},
     contractService: {},

@@ -42,11 +42,6 @@ const fakeAuth = () => ({
   mismatchVerdict: () => "not-reproduced",
 })
 vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({
-    accountFactory: `0x${"11".repeat(20)}`,
-    registry: `0x${"22".repeat(20)}`,
-    ensDomain: "zkmoney.eth",
-  }),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
@@ -111,7 +106,12 @@ const deriveAccountAddress = vi.fn(async (candidate: Fr, passkeys: readonly stri
     candidate.toString() === msk.toString() && passkeys.includes(PUBKEY) ? ADDR : "0xother",
 }))
 const wallet = { deriveAccountAddress, createObsidionAccount: async () => account } as never
-const config = { rpId: "localhost" } as never
+const oxideTuple = async () => ({
+  accountFactory: `0x${"11".repeat(20)}`,
+  registry: `0x${"22".repeat(20)}`,
+  ensDomain: "zkmoney.eth",
+})
+const page = { config: { rpId: "localhost" }, chain: { oxideTuple } } as never
 const gate = vi.fn(async () => ({
   signal: new AbortController().signal,
   reach: "unknown" as const,
@@ -153,7 +153,7 @@ beforeEach(() => void openTestSession({ auth: fakeAuth() }))
 describe("enterWithPasskey from the session's key", () => {
   it("a zero Registry record is a nameless account, adopted with no ceremony and no gate", async () => {
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    const result = await enterWithPasskey(wallet, config, undefined, {
+    const result = await enterWithPasskey(wallet, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -186,7 +186,7 @@ describe("enterWithPasskey from the session's key", () => {
     const backup = { account: `0x${"11".repeat(20)}`, envelope: `01${"00".repeat(61)}` }
     h.recoverFromCache.mockResolvedValue({ ...held, passkeys, backup })
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    const result = await enterWithPasskey(wallet, config, undefined, {
+    const result = await enterWithPasskey(wallet, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -238,7 +238,7 @@ describe("enterWithPasskey from the session's key", () => {
     h.recoverFromCache.mockResolvedValue({ ...held, pubkey: "cd".repeat(64) })
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     await expect(
-      enterWithPasskey(wallet, config, undefined, {
+      enterWithPasskey(wallet, page, undefined, {
         signIn: signInDeps,
         contractService: {} as never,
         gate,
@@ -253,7 +253,7 @@ describe("enterWithPasskey from the session's key", () => {
   it("the chooser ignores the held key and runs the ceremony behind the gate", async () => {
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, {
+    await enterWithPasskey(wallet, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -271,7 +271,7 @@ describe("enterWithPasskey from the session's key", () => {
     h.rootCredentialId.mockResolvedValue("root-a")
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, {
+    await enterWithPasskey(wallet, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -290,7 +290,7 @@ describe("enterWithPasskey from the session's key", () => {
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, {
+    await enterWithPasskey(wallet, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -318,7 +318,7 @@ describe("enterWithPasskey as the arrival probe", () => {
     async (_p, ua) => {
       vi.stubGlobal("navigator", { userAgent: ua })
       h.recoverFromCache.mockResolvedValue(undefined)
-      const result = await enterWithPasskey(wallet, config, undefined, {
+      const result = await enterWithPasskey(wallet, page, undefined, {
         signIn: signInDeps,
         contractService: {} as never,
         gate,
@@ -337,7 +337,7 @@ describe("enterWithPasskey as the arrival probe", () => {
     vi.stubGlobal("navigator", { userAgent: LAPTOP })
     h.recoverFromCache.mockResolvedValueOnce(held).mockResolvedValueOnce(undefined)
     h.readNameOf.mockResolvedValue(nameless)
-    const result = await enterWithPasskey(wallet, config, undefined, {
+    const result = await enterWithPasskey(wallet, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -353,7 +353,7 @@ describe("enterWithPasskey as the arrival probe", () => {
   it("restoreCache:false asks the cache for the key in memory only; a miss runs the ceremony", async () => {
     vi.stubGlobal("navigator", { userAgent: LAPTOP })
     h.readNameOf.mockResolvedValue(nameless)
-    await enterWithPasskey(wallet, config, undefined, {
+    await enterWithPasskey(wallet, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -367,7 +367,7 @@ describe("enterWithPasskey as the arrival probe", () => {
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(nameless)
-    await enterWithPasskey(wallet, config, undefined, {
+    await enterWithPasskey(wallet, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -382,7 +382,7 @@ describe("enterWithPasskey as the arrival probe", () => {
   it("a failure before the commit is untagged; one after it carries the commit", async () => {
     h.readNameOf.mockRejectedValueOnce(new Error("rpc down"))
     await expect(
-      enterWithPasskey(wallet, config, undefined, {
+      enterWithPasskey(wallet, page, undefined, {
         signIn: signInDeps,
         contractService: {} as never,
         gate,
@@ -395,7 +395,7 @@ describe("enterWithPasskey as the arrival probe", () => {
     h.readNameOf.mockResolvedValue(nameless)
     h.addWebauthnAccount.mockRejectedValueOnce(new Error("disk full"))
     await expect(
-      enterWithPasskey(wallet, config, undefined, {
+      enterWithPasskey(wallet, page, undefined, {
         signIn: signInDeps,
         contractService: {} as never,
         gate,
@@ -418,7 +418,7 @@ describe("an account the previous factory holds, after the factory roll", () => 
   it("the stored session enters the account the previous factory holds, not a new signup", async () => {
     await rolledOver()
 
-    const result = await enterWithPasskey(wallet, config, "alice", {
+    const result = await enterWithPasskey(wallet, page, "alice", {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -451,7 +451,7 @@ describe("an account the previous factory holds, after the factory roll", () => 
     h.recordedL2.mockReturnValue(`0x${"cc".repeat(32)}`)
 
     await expect(
-      enterWithPasskey(wallet, config, "alice", {
+      enterWithPasskey(wallet, page, "alice", {
         signIn: signInDeps,
         contractService: {} as never,
         gate,
@@ -467,7 +467,7 @@ describe("evidence the wallet cannot read is never read as a new user", () => {
     published.catalog = []
 
     await expect(
-      enterWithPasskey(wallet, config, undefined, {
+      enterWithPasskey(wallet, page, undefined, {
         signIn: signInDeps,
         contractService: {} as never,
         gate,
@@ -483,7 +483,7 @@ describe("evidence the wallet cannot read is never read as a new user", () => {
     h.recoverFromCache.mockResolvedValue({ ...held, expectedAddress: undefined })
 
     await expect(
-      enterWithPasskey(wallet, config, undefined, {
+      enterWithPasskey(wallet, page, undefined, {
         signIn: signInDeps,
         contractService: {} as never,
         gate,

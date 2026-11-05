@@ -28,11 +28,6 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({
-    accountFactory: `0x${"11".repeat(20)}`,
-    registry: `0x${"22".repeat(20)}`,
-    ensDomain: "zkmoney.eth",
-  }),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
@@ -99,7 +94,12 @@ const account = {
   getAddress: () => ({ toString: () => ADDR }),
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
 }
-const config = { rpId: "localhost" } as never
+const oxideTuple = async () => ({
+  accountFactory: `0x${"11".repeat(20)}`,
+  registry: `0x${"22".repeat(20)}`,
+  ensDomain: "zkmoney.eth",
+})
+const page = { config: { rpId: "localhost" }, chain: { oxideTuple } } as never
 
 /** A gate that starts one attempt, picks `route`, and lets the approve-again tap through. */
 function gateFor(route?: "this-device" | "phone" | "security-key") {
@@ -199,7 +199,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     namesOnly(created.secretKey)
     installed(created)
     const { gate } = gateFor()
-    const result = await enterWithPasskey(wallet as never, config, undefined, {
+    const result = await enterWithPasskey(wallet as never, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -234,7 +234,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     const { gate } = gateFor()
     const before = held()
     await expect(
-      enterWithPasskey(wallet as never, config, undefined, {
+      enterWithPasskey(wallet as never, page, undefined, {
         signIn: signInDeps,
         contractService: {} as never,
         gate,
@@ -254,7 +254,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       await freshBrowserWithPasskey()
     installed(created)
     const { gate } = gateFor()
-    const result = await enterWithPasskey(wallet as never, config, undefined, {
+    const result = await enterWithPasskey(wallet as never, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -289,7 +289,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       isMskRoot: true,
     })
     const { gate } = gateFor()
-    const result = await enterWithPasskey(wallet as never, config, undefined, {
+    const result = await enterWithPasskey(wallet as never, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -313,7 +313,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       },
     }
     const { gate } = gateFor()
-    const result = await enterWithPasskey(wallet as never, config, undefined, {
+    const result = await enterWithPasskey(wallet as never, page, undefined, {
       signIn: signInDeps,
       contractService: {} as never,
       gate,
@@ -338,7 +338,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       return { ...setup, recorded }
     }
     const signIn = (wallet: unknown, tiers: AnchorTier[]) =>
-      enterWithPasskey(wallet as never, config, undefined, {
+      enterWithPasskey(wallet as never, page, undefined, {
         signIn: signInDeps,
         contractService: {} as never,
         gate: gateFor("phone").gate,
@@ -429,7 +429,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
 
     describe("steered to the phone", () => {
       const phoneSignIn = (wallet: unknown, tiers: AnchorTier[], hints?: object) =>
-        enterWithPasskey(wallet as never, config, undefined, {
+        enterWithPasskey(wallet as never, page, undefined, {
           signIn: signInDeps,
           contractService: {} as never,
           gate: gateFor().gate,

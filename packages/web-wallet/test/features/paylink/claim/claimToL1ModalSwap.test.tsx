@@ -7,7 +7,6 @@ import { openTestSession } from "../../../support/session"
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
 vi.mock("../../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({ swapEscrowFactoryV2: `0x${"11".repeat(20)}` }),
   requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
 }))
 const { EXECUTOR } = vi.hoisted(() => ({ EXECUTOR: `0x${"e8".repeat(20)}` }))
@@ -83,7 +82,7 @@ const button = (text: string) =>
 const click = (text: string) => act(async () => button(text).click())
 
 beforeEach(() => {
-  openTestSession()
+  openTestSession({ primed: { tuple: { swapEscrowFactoryV2: `0x${"11".repeat(20)}` } as never } })
   onConfirm.mockReset()
   planSwap.mockClear()
   verify.mockReset()

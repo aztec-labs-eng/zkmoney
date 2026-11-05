@@ -27,7 +27,6 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({}),
-  getFeeTokenBridgeTuple: async () => ({ portal: `0x${"ab".repeat(20)}` }),
 }))
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
@@ -77,7 +76,10 @@ async function compose(): Promise<Run> {
     deposits: { get: async () => undefined },
     auth: { signMetadataChallenge: h.sign } as never,
     own: {
-      page: { config: { network: "sandbox" } },
+      page: {
+        config: { network: "sandbox" },
+        chain: { feeTokenBridgeTuple: async () => tuple },
+      },
       namespace: { id: "wallet-1" },
       device: testCore().device,
       balanceStore: {},

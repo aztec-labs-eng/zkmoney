@@ -36,11 +36,7 @@ vi.mock("../../../src/features/registration/registrationResume", () => ({
   }),
 }))
 const DAI = 10n ** 18n
-vi.mock("../../../src/features/token/oxideToken", () => ({
-  currentTxAmountCap: async () => 5n * DAI,
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({
-  getFeeTokenBridgeTuple: async () => ({}),
   l1PublicClient: () => ({}),
   requireTupleField: () => "0x",
 }))
@@ -121,6 +117,10 @@ beforeEach(async () => {
   rescanned.set(undefined)
   wake.mockClear()
   const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+  Object.assign(open.page.chain, {
+    currentTxAmountCap: async () => 5n * DAI,
+    feeTokenBridgeTuple: async () => ({}),
+  })
   Object.assign(open, {
     paylinkSweep: {
       rescanned: rescanned.readonly,
