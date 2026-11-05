@@ -37,7 +37,6 @@ import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { Warning } from "../../../ui/Warning"
-import { getConfig } from "../../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   ExecutorFeeNote,
@@ -142,8 +141,7 @@ export function WithdrawFreshModal({
   const left = useRef(false)
 
   const outcome = useProvingOutcome("withdraw")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const network = getConfig().network
+  const network = session.page.config.network
 
   const leave = () => {
     left.current = true

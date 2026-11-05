@@ -8,7 +8,6 @@ import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
 import { lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl } from "../../ui/detailRows"
@@ -82,9 +81,8 @@ export function ManualExitSheet({
   done: ReactNode
   onClose: () => void
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const { pace } = useSession()
+  const { page, pace } = useSession()
+  const { config } = page
   const { copied, copy } = useCopy()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })

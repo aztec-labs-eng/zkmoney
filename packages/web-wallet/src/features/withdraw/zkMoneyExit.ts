@@ -11,7 +11,7 @@ import {
   type SavingsMoves,
 } from "@obsidion/front-core"
 import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { Pace } from "@obsidion/core/cadence"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
@@ -97,7 +97,11 @@ async function settled(moves: SavingsMoves, id: string, pace: Pick<Pace, "wait">
 }
 
 /** `pace`: the page's, which the wait for each refund to settle reads on. */
-export function zkMoneyExit(moves: SavingsMoves, pace: Pick<Pace, "wait">): ZkMoneyExit {
+export function zkMoneyExit(
+  moves: SavingsMoves,
+  config: WebWalletConfig,
+  pace: Pick<Pace, "wait">,
+): ZkMoneyExit {
   return {
     async fee(reads) {
       const quote: ZkMoneyQuote = {
@@ -128,8 +132,7 @@ export function zkMoneyExit(moves: SavingsMoves, pace: Pick<Pace, "wait">): ZkMo
         startTime: Date.now(),
         to,
         feeUsd: "0",
-        // eslint-disable-next-line local/page-singleton -- ZKM-1778
-        fromBlock: String(await l1PublicClient(getConfig()).getBlockNumber()),
+        fromBlock: String(await l1PublicClient(config).getBlockNumber()),
         refunds: [],
         phase: "sending",
       }

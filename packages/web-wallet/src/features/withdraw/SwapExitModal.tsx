@@ -21,7 +21,7 @@ import {
   TextField,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig, l1ChainFor } from "../../config/env"
+import { l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
@@ -96,11 +96,10 @@ export function SwapExitModal({
   pace: Pick<Pace, "foreignMs">
   onClose: () => void
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const session = useSession()
+  const { config } = session.page
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const session = useSession()
   const { copied, copy } = useCopy()
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
   const canExecute = move ? true : reason === "stuck" && record.phase === "swapping"

@@ -22,12 +22,11 @@ vi.mock("@obsidion/sdk", () => ({
       .filter((c) => BigInt(c.amount) >= o.minimumAmount)
       .map((c) => ({ amount: BigInt(c.amount) })),
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
 }))
 // Ethereum is read again at once rather than after a live network's interval.
-const exit = () => zkMoneyExit({} as never, createPace({ maxMs: 0 }))
+const exit = () => zkMoneyExit({} as never, {} as never, createPace({ maxMs: 0 }))
 vi.mock("../../../src/features/withdraw/oldVersionWithdrawals", () => ({
   getOldVersionWithdrawalStore: () => ({
     load: async () => {},

@@ -122,7 +122,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const [view, setView] = useState<"choose" | "destination" | "zk-review" | "review">("choose")
   const session = useSession()
   const { savingsMoves } = session
-  const [zk] = useState(() => zkMoneyExit(savingsMoves, pace))
+  const [zk] = useState(() => zkMoneyExit(savingsMoves, session.page.config, pace))
   const [route, setRoute] = useState<"zk-money" | "wallet">("zk-money")
   const [typed, setTyped] = useState("")
   const [checked, setChecked] = useState(false)

@@ -27,13 +27,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     estimate = estimate
   },
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "mainnet", l1ChainId: 1 }),
-}))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({ proverSubsidy: PROVER_SUBSIDY }),
-  l1PublicClient: () => ({}),
-}))
+vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 
 const { DEFAULT_BURN_LANDING } = await import("../../../src/features/withdraw/burnTiming")
 const { closeSession } = await import("../../../src/session/session")
@@ -203,6 +197,10 @@ describe("loadFasterWithdrawal", () => {
     const result = await loadFasterWithdrawal(
       NODE,
       createBurnDurations({ db: openDatabase(memoryBackend()) }),
+      {
+        config: { network: "mainnet", l1ChainId: 1 },
+        chain: { oxideTuple: async () => ({ proverSubsidy: PROVER_SUBSIDY }) },
+      } as never,
     )
 
     expect(estimate).toHaveBeenCalledWith(DEFAULT_BURN_LANDING)
