@@ -80,7 +80,6 @@ import type {
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
-import { getConfig } from "../config/env"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
@@ -265,8 +264,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const opened = () => {
     const { storageId, passkeyMap, credentialId } = deps.device.get()
     if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    return recordAddress(passkeyMap, getConfig().rpId, credentialId)
+    return recordAddress(passkeyMap, deps.page.config.rpId, credentialId)
   }
   const identity = createIdentity({ db, legacy: deps.database, opened })
   const unresolvedSends = createUnresolvedSends({
@@ -275,8 +273,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     // Older builds kept the hold under the page's root, by network and account.
     legacyKey: () => {
       const address = opened()?.toLowerCase()
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      return address && `webwallet.deposit.unresolved-send.${getConfig().network}.${address}`
+      return address && `webwallet.deposit.unresolved-send.${deps.page.config.network}.${address}`
     },
   })
   let observer: SipaProcessingObserver | undefined

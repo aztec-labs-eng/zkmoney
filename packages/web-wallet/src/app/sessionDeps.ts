@@ -75,6 +75,8 @@ import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage
 import { pagePace } from "../platform/pagePace"
 import { pageWallet } from "../platform/wallet"
 import { wagmiConfig } from "../session/wagmi"
+import type { PageChain } from "../session/pageChain"
+import { createPageChain } from "./pageChain"
 
 const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
@@ -106,6 +108,9 @@ async function seedTokenRow(token: TokenService, rows: PersistentStore<Token>) {
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
 export interface Page extends PageSessions {
+  /** The resolved config ContractService was built from. */
+  config: WebWalletConfig
+  chain: PageChain
   database: Database
   auth: WebAlphaAuthService
   visible: ReadonlyStore<boolean>
@@ -175,6 +180,9 @@ export function openPage(
   const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
   const wagmi = wagmiConfig(config)
   const page: Page = {
+    // ZKM-1778
+    config,
+    chain: createPageChain(config),
     ...core,
     auth,
     visible: documentVisible,
@@ -236,6 +244,9 @@ export const pageSessionDeps =
     // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const wallet = pageWallet()
     return {
+      // ZKM-1778
+      config: page.config,
+      chain: page.chain,
       namespace,
       database: page.database,
       auth: page.auth,

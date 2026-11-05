@@ -15,6 +15,8 @@ import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
+import { createPageChain } from "../../src/app/pageChain"
+import { getConfig, type WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
@@ -76,11 +78,18 @@ export const testWagmi = createConfig({
   storage: null,
 })
 
+/** The suite's seeded boot config, read on each use: a suite seeds it after building its page. */
+const seededConfig = new Proxy({} as WebWalletConfig, {
+  get: (_, key) => getConfig()[key as keyof WebWalletConfig],
+})
+
 /** A visible page over the test's wallet database, with `auth` in place of its own service. */
 export function testPage(auth?: unknown): Page {
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
-  return {
+  const page: Page = {
     ...testCore(),
+    config: seededConfig,
+    chain: createPageChain(seededConfig),
     auth: pageAuth,
     visible: memoryStore(true).readonly,
     pace: createPace(),
@@ -108,6 +117,7 @@ export function testPage(auth?: unknown): Page {
         () => new Promise<never>(() => {}),
       ),
   }
+  return page
 }
 
 /** Saves device keys through the page's database. */

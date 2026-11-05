@@ -88,6 +88,8 @@ export default migrated({
     "src/app/sessionDeps.ts",
     "src/app/sessionTasks.ts",
     "src/app/withdrawReports.ts",
+    "src/app/pageChain.ts",
+    "src/session/pageChain.ts",
     "src/platform/wallet.ts",
     "src/platform/pagePace.ts",
     "src/platform/storage/mapRange.ts",
