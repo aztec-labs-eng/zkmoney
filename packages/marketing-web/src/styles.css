@@ -779,6 +779,16 @@ button.btn--ghost:hover {
 .panel--tag .panel__title {
   margin-top: -12px;
 }
+a.panel--tag {
+  text-decoration: none;
+  transition: border-color 0.2s ease;
+}
+a.panel--tag:hover {
+  border-color: rgba(253, 253, 253, 0.28);
+}
+a.panel--tag:focus-visible {
+  border-radius: 32px;
+}
 .field {
   display: flex;
   flex-direction: column;
@@ -821,6 +831,32 @@ button.btn--ghost:hover {
   color: var(--accent-green);
   font-size: 13px;
   line-height: 18px;
+}
+.field__caret {
+  display: none;
+  width: 1px;
+  height: 18px;
+  margin-left: 1px;
+  vertical-align: middle;
+  background: currentColor;
+  animation: caret-blink 1s steps(1) infinite;
+}
+.is-typing .field__caret {
+  display: inline-block;
+}
+.is-typing .field__ok,
+.is-typing .field__hint {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.is-typing.is-checked .field__ok,
+.is-typing.is-checked .field__hint {
+  opacity: 1;
+}
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
 }
 
 .panel--qr {

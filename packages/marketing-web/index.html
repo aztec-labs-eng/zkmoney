@@ -140,20 +140,26 @@
                 <li>Request funds by tag, and see when they are paid</li>
               </ul>
             </div>
-            <div class="panel panel--tag" aria-hidden="true">
+            <a
+              class="panel panel--tag"
+              href="https://wallet.zk.money"
+              data-cta="tag_card_wallet"
+              aria-label="Open zk.money wallet"
+              data-tag-typer
+            >
               <span class="panel__badge"><img src="/icons/i-user-search.svg" alt="" width="32" height="32" /></span>
               <p class="panel__title panel__title--lg">Choose your zk.money @tag</p>
               <div class="field">
                 <span class="field__label">Your tag</span>
                 <span class="field__input">
-                  <span class="field__value">honktheg00se</span>
+                  <span class="field__value"><span data-tag-text>honktheg00se</span><i class="field__caret"></i></span>
                   <span class="field__ok"><img src="/icons/i-micro-check.svg" alt="" width="16" height="16" /></span>
                   <span class="field__suffix">.zk.money</span>
                 </span>
                 <span class="field__hint">Tag available</span>
               </div>
               <span class="btn btn--primary btn--block">Open wallet</span>
-            </div>
+            </a>
           </div>
         </section>
 

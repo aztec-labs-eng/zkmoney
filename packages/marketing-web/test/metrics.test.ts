@@ -13,6 +13,7 @@ const document = new JSDOM(html).window.document as unknown as Document
 const FORWARDED_CTAS = new Set([
   "nav_wallet",
   "hero_wallet",
+  "tag_card_wallet",
   "closing_wallet",
   "closing_docs",
   "footer_wallet",
