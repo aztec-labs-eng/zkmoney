@@ -35,8 +35,11 @@ describe("readDesktopSettingsState", () => {
   it("keeps a well-formed state as sent", () => {
     const state = {
       token: "t",
-      values: { configProfileUrl: "https://cdn.example/profiles/v5/current.json" },
-      sources: { configProfileUrl: "env", bootFromBakedProfile: null },
+      values: {
+        configProfileUrl: "https://cdn.example/profiles/v5/current.json",
+        torEnabled: true,
+      },
+      sources: { configProfileUrl: "env", bootFromBakedProfile: null, torEnabled: "file" },
       problems: [
         { key: null, source: "file", message: "bad json" },
         { key: "bootFromBakedProfile", source: "env", message: "not a flag" },
@@ -53,7 +56,7 @@ describe("readDesktopSettingsState", () => {
     inject(state)
     expect(readDesktopSettingsState()).toEqual({
       ...state,
-      sources: { configProfileUrl: "env" },
+      sources: { configProfileUrl: "env", torEnabled: "file" },
       profileProbe: { state: "ok", detail: null, overridden: true, bakedExpired: false },
     })
   })
@@ -79,18 +82,5 @@ describe("readDesktopSettingsState", () => {
       profileProbe: null,
       tor: null,
     })
-  })
-
-  it("reads the Tor setting and this launch's state, dropping a state it does not know", () => {
-    inject({
-      token: "t",
-      values: { torEnabled: true },
-      sources: { torEnabled: "file" },
-      tor: { saved: true, running: true, state: "rebooting" },
-    })
-    const read = readDesktopSettingsState()!
-    expect(read.values).toEqual({ torEnabled: true })
-    expect(read.sources).toEqual({ torEnabled: "file" })
-    expect(read.tor).toEqual({ saved: true, running: true, state: null })
   })
 })

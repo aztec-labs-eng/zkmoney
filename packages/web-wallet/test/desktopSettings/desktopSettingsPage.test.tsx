@@ -529,9 +529,7 @@ describe("the route", () => {
     h.walletBootLoaded = true
     return { default: () => <div>wallet boot</div> }
   })
-  vi.mock("../../src/desktopSettings", () => ({
-    default: () => <div>desktop settings screen</div>,
-  }))
+  vi.mock("../../src/desktopSettings", () => ({ default: () => <div>desktop settings screen</div> }))
 
   async function boot(path: string, flag: string) {
     vi.resetModules()

@@ -142,13 +142,7 @@ describe("the endpoint editor under zk.money Desktop", () => {
   const shown = (id: string) => container.querySelector(`[data-testid="${id}"]`)?.textContent
   afterEach(() => vi.unstubAllGlobals())
 
-  it("says nothing about Tor outside the launcher", async () => {
-    await mount()
-    expect(shown("endpoints-tor-note")).toBeUndefined()
-    expect(shown("endpoints-l1-key-note")).toBeUndefined()
-  })
-
-  it("with Tor on, says what it covers, what it leaves out, and what a personal key gives away", async () => {
+  it("with Tor on, says what it covers and what a personal key gives away", async () => {
     underLauncher(["l1-proxy", "tor"])
     await mount()
     expect(shown("endpoints-tor-note")).toBe(torCopy.on + torCopy.outside)

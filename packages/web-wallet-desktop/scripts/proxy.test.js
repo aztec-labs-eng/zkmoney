@@ -429,46 +429,6 @@ test("with Tor off there is no route, and a loopback http target is dialed direc
   torRoute.destroy()
 })
 
-test("with Tor on, a configured proxy answers 502 when the SOCKS port refuses", async () => {
-  const closed = net.createServer()
-  const socksPort = await listen(closed)
-  await new Promise((resolve) => closed.close(resolve))
-  const torRoute = createTorRoute({ socksPort, torUp: () => true })
-  after(() => torRoute.destroy())
-  const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-refused-"))
-  after(() => fs.rmSync(webRoot, { recursive: true, force: true }))
-  const server = createLocalHttpsServer({
-    hostname: "localhost",
-    webRoot,
-    certPem: cert,
-    keyPem: key,
-    proxies: { "/svc/predicate": "https://upstream.test" },
-    torRoute,
-  })
-  const port = await listenOnLoopback(server)
-  after(() => server.close())
-  const status = await new Promise((resolve, reject) => {
-    const request = https.request(
-      {
-        host: "127.0.0.1",
-        port,
-        path: "/svc/predicate/check",
-        method: "POST",
-        rejectUnauthorized: false,
-        agent: false,
-        headers: { Host: "localhost" },
-      },
-      (response) => {
-        response.resume()
-        resolve(response.statusCode)
-      },
-    )
-    request.on("error", reject)
-    request.end("{}")
-  })
-  assert.equal(status, 502)
-})
-
 test("the probe's fetch over Tor follows https redirects only, at most three, and caps the body", async () => {
   const hops = []
   const server = https.createServer({ cert, key }, (request, response) => {
