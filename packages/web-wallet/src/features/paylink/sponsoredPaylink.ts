@@ -121,7 +121,7 @@ import {
 import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
-import { l1ClaimOperationId } from "./linkIdentity"
+import { runLinkBurn } from "./linkBurn"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy, readyValue } from "@obsidion/front-core"
@@ -1438,24 +1438,21 @@ export function claimLinkToL1(
   proverTip = 0n,
 ): Promise<WithdrawalRecord> {
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
-  return runOperation(
-    deps.session.operations,
-    { operationId: l1ClaimOperationId(fragment), flow: "paylink-claim-l1", summary },
-    (op) =>
-      claimLinkToL1Flow(
-        op,
-        deps,
-        fragment,
-        recipient,
-        screener,
-        onStage,
-        recipientAlias,
-        receiveAsset,
-        quote,
-        zkProof,
-        swap,
-        proverTip,
-      ),
+  return runLinkBurn(deps.session.operations, fragment, summary, (op) =>
+    claimLinkToL1Flow(
+      op,
+      deps,
+      fragment,
+      recipient,
+      screener,
+      onStage,
+      recipientAlias,
+      receiveAsset,
+      quote,
+      zkProof,
+      swap,
+      proverTip,
+    ),
   )
 }
 

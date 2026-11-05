@@ -33,14 +33,15 @@ import {
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { getConfig } from "../../config/env"
-import { runOperation, type OperationHandle } from "../operations/operations"
+import type { OperationHandle } from "../operations/operations"
 import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../registration/claimSponsorship"
 import { RAIL_VOUCHER } from "../registration/rails"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
-import { l1ClaimOperationId, linkIdentity } from "./linkIdentity"
+import { linkIdentity } from "./linkIdentity"
+import { runLinkBurn } from "./linkBurn"
 import { historicTeeSigner } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
@@ -124,15 +125,8 @@ export function cashOutLink(
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
   swap?: SwapLeg,
 ): Promise<WithdrawalRecord> {
-  return runOperation(
-    deps.session.operations,
-    {
-      operationId: l1ClaimOperationId(fragment),
-      flow: "paylink-claim-l1",
-      summary: "Cash-out to Ethereum",
-    },
-    (op) =>
-      cashOutLinkFlow(op, deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
+  return runLinkBurn(deps.session.operations, fragment, "Cash-out to Ethereum", (op) =>
+    cashOutLinkFlow(op, deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
   )
 }
 
