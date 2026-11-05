@@ -251,6 +251,8 @@ export default migrated({
     "test/features/onboarding/registration/registrationFundingTokens.test.tsx",
     "test/platform/auth/retiredSession.test.ts",
     "test/features/moves/moveView.test.ts",
+    "test/features/moves/sharesFor.test.ts",
+    "test/support/spotHolding.ts",
     "test/features/savings/savingsArrival.test.ts",
     "test/features/savings/savingsEstimate.test.tsx",
   ],

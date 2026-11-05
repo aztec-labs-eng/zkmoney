@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
 import { openTestSession } from "../../support/session"
+import { spotHoldingSession, WETH, WETH_RISK } from "../../support/spotHolding"
 
 const ONE = 10n ** 18n
 const state = vi.hoisted(() => ({
@@ -152,22 +153,12 @@ vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
-import {
-  MoveFundsSheet,
-  sharesFor,
-} from "../../../src/features/moves/MoveFundsSheet/MoveFundsSheet"
+import { MoveFundsSheet } from "../../../src/features/moves/MoveFundsSheet/MoveFundsSheet"
 import moveCopy from "../../../src/features/moves/MoveFundsSheet/MoveFundsSheet.copy"
 import type { MoveProduct } from "../../../src/features/moves/moveProduct"
 import { investMoves } from "../../../src/features/invest/investMoves"
 import { savingsMoves } from "../../../src/features/savings/savingsMoves"
 import savingsCopy from "../../../src/features/savings/savingsMoves.copy"
-import { memoryStore } from "@obsidion/front-core"
-import type {
-  HoldingsRegistry,
-  HoldingValue,
-  SpotHolding,
-  YieldHolding,
-} from "@obsidion/front-core/holdings"
 import { fireEvent } from "../../../src/lib/analytics"
 import { showReportableError } from "../../../src/errors/errorModal"
 
@@ -415,16 +406,6 @@ describe("MoveFundsSheet", () => {
   })
 })
 
-describe("sharesFor", () => {
-  it("prices dollars in shares at the position's rate, capping at every share", () => {
-    const position = { shares: 100n, value: 105n }
-    expect(sharesFor(position, 21n)).toBe(20n)
-    expect(sharesFor(position, 105n)).toBe(100n)
-    expect(sharesFor(position, 200n)).toBe(100n)
-    expect(sharesFor({ shares: 0n, value: 0n }, 5n)).toBe(0n)
-  })
-})
-
 describe("MoveFundsSheet, the fee to move in", () => {
   const PAYBACK =
     /At 5\.5% APY it takes about (\d+ \w+) to earn back the \$2\.00 fee to move to savings\./
@@ -565,54 +546,24 @@ describe("MoveFundsSheet, confirm step", () => {
 })
 
 describe("MoveFundsSheet, as Invest", () => {
-  const WETH = "fea-multistep-weth"
-  const riskText = "Its price moves with ETH's."
   const service = {
     list: () => [{ featureId: WETH, availability: "ready" }],
-    quote: vi.fn(),
-    add: vi.fn(),
+    quote: vi.fn(async (_id: string, direction: string, amount: bigint) => ({
+      direction,
+      amount: amount + ONE,
+      expectedOut: amount / 2000n,
+      conversionFee: 0n,
+    })),
+    add: vi.fn(() => Promise.reject(new Error("relayer down"))),
   }
   beforeEach(async () => {
     const actual = await vi.importActual<typeof import("../../../src/features/moves/mover")>(
       "../../../src/features/moves/mover",
     )
     real.hook = actual.useMover
-    service.quote.mockImplementation(async (_id: string, direction: string, amount: bigint) => ({
-      direction,
-      amount: amount + ONE,
-      expectedOut: amount / 2000n,
-      conversionFee: 0n,
-    }))
-    service.add.mockRejectedValue(new Error("relayer down"))
-    const ether: HoldingValue = {
-      featureId: WETH,
-      kind: "spot",
-      name: "Ether",
-      exitOnly: false,
-      shares: 0n,
-      usd: 0n,
-      symbol: "ETH",
-      figure: {
-        sharePrice: ONE,
-        shareDecimals: 18,
-        asset: { symbol: "WETH", decimals: 18 },
-        usdPerAsset: 2000n * ONE,
-        native: true,
-        readAt: 1,
-      },
-    }
-    const registry = {
-      holdings: [{ featureId: WETH, held: { portal: "0x01" }, display: { riskText } }],
-      errors: [],
-    } as unknown as HoldingsRegistry<SpotHolding>
     openTestSession({
       balances: liveBalances(() => ({ main: state.balance, live: true })),
-      holdings: {
-        yield: memoryStore<HoldingsRegistry<YieldHolding> | undefined>(undefined).readonly,
-        spot: memoryStore<HoldingsRegistry<SpotHolding> | undefined>(registry).readonly,
-      },
-      spotValues: memoryStore([ether]).readonly,
-      movesService: service,
+      ...spotHoldingSession(service),
     })
   })
   afterEach(() => {
@@ -631,7 +582,7 @@ describe("MoveFundsSheet, as Invest", () => {
     expect(service.quote).toHaveBeenCalledWith(WETH, "in", 10n * ONE, { tipsOnTop: true })
     act(() => button("Review").click())
     expect(host.textContent).toContain(words.governedBy)
-    expect(host.textContent).toContain(riskText)
+    expect(host.textContent).toContain(WETH_RISK)
     accept()
     await act(async () => button("Confirm move").click())
     expect(service.add).toHaveBeenCalledWith(WETH, 11n * ONE)
