@@ -148,7 +148,10 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
     const claimedAt = outcome === "claimed" ? await blockTime(deps, claimBlock!) : undefined
     const refundKind =
       outcome === "refunded"
-        ? refundKindOf(timestamp, await blockTime(deps, payout!.blockNumber))
+        ? refundKindOf(
+            await deps.source.blockTimestampMs(event.blockNumber),
+            await deps.source.blockTimestampMs(payout!.blockNumber),
+          )
         : undefined
     if (deps.signal?.aborted) break
     const paylink = await deps.linkFor(params)
@@ -258,6 +261,8 @@ async function settlePayout(
   const outcome = spentOutcome(funding, payout)
   const writePayoutRow = await writePayout(deps, funding, payout, outcome)
   const at = await blockTime(deps, payout.blockNumber)
+  const refundedAt =
+    outcome === "refunded" ? await deps.source.blockTimestampMs(payout.blockNumber) : undefined
   const epoch = (await deps.links.byHash(funding.txHash))?.reorgEpoch
   return async (w) => {
     const link = await deps.links.byHash(funding.txHash, w)
@@ -268,7 +273,7 @@ async function settlePayout(
           ? {
               type: "refunded",
               refundTxHash: payout.txHash,
-              refundKind: refundKindOf(link.timestamp, at, link.untilClaimable),
+              refundKind: refundKindOf(link.timestamp, refundedAt, link.untilClaimable),
             }
           : { type: "claimed", at, epoch, refundInFlight: false, by: "self" },
         w,
@@ -287,15 +292,18 @@ const SURELY_CANCELLED_MS = Number(PAYLINK_MIN_CLAIM_WINDOW_SECONDS - 3_600n) * 
 /**
  * Which refund paid the creator back: a cancel before the link expired, a reclaim after. A spent
  * link's expiry can no longer be read, but none expires sooner than a day, so a refund sooner than
- * that was a cancel, and a later one stays unnamed.
+ * that was a cancel, and a later one stays unnamed. So does one whose block times the node can't
+ * give: the clock standing in for them would misname it.
  */
 function refundKindOf(
-  fundedAt: number,
-  refundedAt: number,
+  fundedAt: number | undefined,
+  refundedAt: number | undefined,
   untilClaimable?: number,
 ): PaylinkTransaction["refundKind"] {
+  if (refundedAt === undefined) return undefined
   if (untilClaimable !== undefined)
     return refundedAt > untilClaimable * 1_000 ? "reclaim" : "cancel"
+  if (fundedAt === undefined || refundedAt < fundedAt) return undefined
   return refundedAt - fundedAt < SURELY_CANCELLED_MS ? "cancel" : undefined
 }
 

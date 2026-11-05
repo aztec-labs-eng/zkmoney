@@ -281,7 +281,7 @@ describe("a rebuilt refund's kind", () => {
     paylinkCreated: undefined,
     memo: undefined,
   })
-  const atTimes = (deps: ReturnType<typeof makeDeps>["deps"], payoutAt: number) =>
+  const atTimes = (deps: ReturnType<typeof makeDeps>["deps"], payoutAt: number | undefined) =>
     deps.source.blockTimestampMs.mockImplementation(async (b: number) =>
       b === 10 ? 1_000 : b === 12 ? payoutAt : undefined,
     )
@@ -290,6 +290,7 @@ describe("a rebuilt refund's kind", () => {
   it.each([
     ["a cancel within a day of its funding", 1_000 + 22 * HOUR, "cancel"],
     ["unnamed later, with no expiry to read", 1_000 + 30 * HOUR, undefined],
+    ["unnamed with no block time for it", undefined, undefined],
   ])("reads a spent link's refund as %s", async (_, payoutAt, kind) => {
     const { deps, store } = makeDeps([event({}), payout], {
       paylinkClaimBlock: vi.fn(async () => 12),
@@ -304,9 +305,10 @@ describe("a rebuilt refund's kind", () => {
   })
 
   it.each([
-    ["a cancel before", 150_000, "cancel"],
-    ["a reclaim after", 300_000, "reclaim"],
-  ])("reads a refund landing on a row that kept its expiry as %s it", async (_, at, kind) => {
+    ["a cancel before it", 150_000, "cancel"],
+    ["a reclaim after it", 300_000, "reclaim"],
+    ["unnamed with no block time for it", undefined, undefined],
+  ])("reads a refund landing on a row that kept its expiry as %s", async (_, at, kind) => {
     const { deps } = makeDeps([event({})])
     const storage = seededActivity()
     const pass = () =>
@@ -318,9 +320,9 @@ describe("a rebuilt refund's kind", () => {
     atTimes(deps, at)
     await pass()
 
-    expect(await rowsOf(storage)).toContainEqual(
-      expect.objectContaining({ txHash: "0x1", isRefunded: true, refundKind: kind }),
-    )
+    const link = (await rowsOf(storage)).find((r) => r.txHash === "0x1") as PaylinkTransaction
+    expect(link).toMatchObject({ isRefunded: true })
+    expect(link.refundKind).toBe(kind)
   })
 })
 

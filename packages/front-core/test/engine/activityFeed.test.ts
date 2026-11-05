@@ -4,7 +4,7 @@ import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWi
 import type { FeedContext, FeedItem } from "../../src/engine/activityFeed"
 import { selectActivity, selectHome, selectRequests } from "../../src/engine/activityFeed"
 import { resolveRequests } from "../../src/engine/requests"
-import type { SIPADepositPhase } from "../../src/engine/sipaDeposits"
+import type { SIPADepositPhase, SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { OperationRecord } from "../../src/engine/operationTransition"
 import {
   ada,
