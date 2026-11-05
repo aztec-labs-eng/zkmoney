@@ -70,12 +70,25 @@ master=$(aws secretsmanager get-secret-value \
 MASTER_USER=$(echo "$master" | jq -r '.username')
 MASTER_PASS=$(echo "$master" | jq -r '.password')
 
-# Connection string for psql, using the URI form so we don't have to deal with
-# pgpass files. The master DB name is `postgres` by convention.
-master_uri="postgresql://${MASTER_USER}:${MASTER_PASS}@${RDS_ENDPOINT}:${RDS_PORT}/postgres?sslmode=require"
+# psql gets the password through PGPASSWORD and TLS through PGSSLMODE, with -h/-p/-U instead of a
+# postgresql://user:pass@ URI, so the password is not on its command line (readable by any local
+# process via /proc/<pid>/cmdline). `require` encrypts without verifying, as the URI form did.
+# The master DB name is `postgres` by convention.
+psql_db() {
+  local db="$1"; shift
+  PGPASSWORD="$MASTER_PASS" PGSSLMODE=require psql \
+    -h "$RDS_ENDPOINT" -p "$RDS_PORT" -U "$MASTER_USER" -d "$db" \
+    -v ON_ERROR_STOP=1 "$@"
+}
 
-psql_master() {
-  PGPASSWORD="$MASTER_PASS" psql "$master_uri" -v ON_ERROR_STOP=1 "$@"
+psql_master() { psql_db postgres "$@"; }
+
+# Sends the statement on stdin, not as a -c string, so the password is not on psql's command line.
+# No injection risk: passwords are openssl hex and role names come from SERVICES.
+create_login_role() {
+  psql_master <<SQL
+CREATE ROLE "$1" LOGIN PASSWORD '$2';
+SQL
 }
 
 # Used by per-service idempotent role/grant blocks.
@@ -100,9 +113,7 @@ grant_role_on_database() {
   log "granting role ${role} on database ${db}"
   psql_master -c "GRANT CONNECT ON DATABASE \"${db}\" TO \"${role}\""
   # Schema-level grants must run inside the target DB.
-  PGPASSWORD="$MASTER_PASS" psql \
-    "postgresql://${MASTER_USER}:${MASTER_PASS}@${RDS_ENDPOINT}:${RDS_PORT}/${db}?sslmode=require" \
-    -v ON_ERROR_STOP=1 -c "GRANT ALL ON SCHEMA public TO \"${role}\""
+  psql_db "$db" -c "GRANT ALL ON SCHEMA public TO \"${role}\""
 }
 
 # Create the extensions a service's migrations need, AS MASTER. The per-service
@@ -123,9 +134,7 @@ ensure_extensions() {
   esac
   for ext in $exts; do
     log "ensuring extension ${ext} in ${db}"
-    PGPASSWORD="$MASTER_PASS" psql \
-      "postgresql://${MASTER_USER}:${MASTER_PASS}@${RDS_ENDPOINT}:${RDS_PORT}/${db}?sslmode=require" \
-      -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS \"${ext}\""
+    psql_db "$db" -c "CREATE EXTENSION IF NOT EXISTS \"${ext}\""
   done
 }
 
@@ -163,12 +172,19 @@ put_database_url_parameter() {
 
   log "writing ${parameter_name}"
 
+  # The URL embeds the role password: pass it through a 0600 temp file (file://), not the aws
+  # command line.
+  local sf
+  sf=$(mktemp "${TMPDIR:-/tmp}/ssm_dburl.XXXXXX") || return 1
+  chmod 600 "$sf"
+  printf '%s' "$database_url" > "$sf"
   aws ssm put-parameter \
     --region "$AWS_REGION" \
     --name "$parameter_name" \
     --type SecureString \
-    --value "$database_url" \
-    "$overwrite_flag" >/dev/null
+    --value "file://${sf}" \
+    "$overwrite_flag" >/dev/null || { rm -f "$sf"; return 1; }
+  shred -u "$sf" 2>/dev/null || rm -f "$sf"
 }
 
 playground_database_password() {
@@ -214,7 +230,7 @@ for entry in "${SERVICES[@]}"; do
     playground_database_password "$service_dashed"
     if ! role_exists "$pg_name"; then
       log "creating role ${pg_name}"
-      psql_master -c "CREATE ROLE \"${pg_name}\" LOGIN PASSWORD '${new_pass}'"
+      create_login_role "$pg_name" "$new_pass"
     fi
     new_pass=""
   elif role_exists "$pg_name"; then
@@ -223,7 +239,7 @@ for entry in "${SERVICES[@]}"; do
   else
     new_pass=$(openssl rand -hex 32)
     log "creating role ${pg_name}"
-    psql_master -c "CREATE ROLE \"${pg_name}\" LOGIN PASSWORD '${new_pass}'"
+    create_login_role "$pg_name" "$new_pass"
   fi
 
   grant_role_on_database "$pg_name" "$pg_name"

@@ -51,12 +51,31 @@ gen_value() {
     generate:fr) printf '0x00%s' "$(openssl rand -hex 31)" ;;
     generate:password31) openssl rand -base64 48 | tr -d '=+/\n' | head -c 31 ;;
     generate:hex32) openssl rand -hex 32 ;;
-    generate:secp256k1)
-      command -v cast >/dev/null || { echo "cast (foundry) required for secp256k1 keys" >&2; exit 1; }
-      cast wallet new --json | jq -r 'if type=="array" then .[0] else . end | .private_key // .privateKey'
-      ;;
     *) echo "unknown generator '$1'" >&2; exit 1 ;;
   esac
+}
+
+# Prints "<private key> <address>" for a fresh secp256k1 key. The address comes from the same
+# `cast wallet new` output, so the key is never passed back to cast on its command line. Newer
+# Foundry nests the wallet under `data`.
+gen_secp256k1() {
+  command -v cast >/dev/null || { echo "cast (foundry) required for secp256k1 keys" >&2; exit 1; }
+  cast wallet new --json | jq -r '
+    (if type=="array" then .[0] elif has("data") then .data else . end)
+    | (if type=="array" then .[0] else . end)
+    | "\(.private_key // .privateKey) \(.address)"'
+}
+
+# Writes a SecureString. The value goes through a 0600 temp file (the AWS CLI reads file://), so it
+# is not on the aws command line, which any local process can read via /proc/<pid>/cmdline.
+put_secure() {
+  local name="$1" value="$2" sf
+  sf=$(mktemp "${TMPDIR:-/tmp}/ssm_value.XXXXXX") || return 1
+  chmod 600 "$sf"
+  printf '%s' "$value" > "$sf"
+  aws ssm put-parameter --name "${name}" --type SecureString \
+    --value "file://${sf}" --overwrite >/dev/null || { rm -f "$sf"; return 1; }
+  shred -u "$sf" 2>/dev/null || rm -f "$sf"
 }
 
 is_live_value() {
@@ -118,8 +137,10 @@ while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
       fi
       ;;
     generate:secp256k1)
-      value="$(gen_value "${source}")"
-      addr="$(cast wallet address --private-key "${value}")"
+      pair="$(gen_secp256k1)"
+      value="${pair%% *}"; addr="${pair##* }"
+      [[ "${value}" =~ ^0x[0-9a-fA-F]{64}$ && "${addr}" =~ ^0x[0-9a-fA-F]{40}$ ]] ||
+        { echo "cast wallet new returned no key and address for ${path}" >&2; exit 1; }
       printf '%s=%s\n%s_ADDRESS=%s\n' "${path}" "${value}" "${path}" "${addr}" >> "${BACKUP_FILE}"
       echo "  gen   ${name} (address ${addr} — fund it)"
       ;;
@@ -133,8 +154,7 @@ while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
     *) echo "unknown source '${source}' for ${path}" >&2; exit 1 ;;
   esac
 
-  aws ssm put-parameter --name "${name}" --type SecureString \
-    --value "${value}" --overwrite >/dev/null
+  put_secure "${name}" "${value}"
   if [ "${path}" = "${ROTATE_PATH}" ] && [ -n "${current}" ] && [ "${current}" != REPLACE ]; then
     echo "  ROTATED ${name}"
   else
