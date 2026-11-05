@@ -40,7 +40,7 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   PhoneUnreachableError: { title: "Update this browser, or use Chrome", retry: false },
   NoWalletForPasskeyError: { title: "No wallet for this passkey", retry: true },
   RotatedCredentialError: { title: "This passkey's key changed", retry: false },
-  AmbiguousPasskeyError: { title: "Contact support", retry: false },
+  AmbiguousPasskeyError: { title: "Can't tell which wallet to open", retry: false },
 }
 
 export const REFUSAL_FALLBACK: RefusalRow = { title: "Couldn't use this passkey", retry: true }
