@@ -40,22 +40,14 @@ function readPin(root = ROOT) {
   return pin
 }
 
-function bundleFileName(version, target) {
+function bundleUrls(version, target) {
   const name = BUNDLE_NAMES[target]
   if (!name) {
     throw new Error(
       `No Tor bundle for ${target}; supported: ${Object.keys(BUNDLE_NAMES).join(", ")}`,
     )
   }
-  return `tor-expert-bundle-${name}-${version}.tar.gz`
-}
-
-function bundleUrls(version, target) {
-  return MIRRORS.map((base) => `${base}/${version}/${bundleFileName(version, target)}`)
-}
-
-function sha256File(filePath) {
-  return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex")
+  return MIRRORS.map((base) => `${base}/${version}/tor-expert-bundle-${name}-${version}.tar.gz`)
 }
 
 function checkPinnedDigest(expected) {
@@ -66,7 +58,7 @@ function checkPinnedDigest(expected) {
 
 function verifySha256(filePath, expected) {
   checkPinnedDigest(expected)
-  const actual = sha256File(filePath)
+  const actual = crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex")
   if (actual !== expected) {
     throw new Error(
       `SHA-256 mismatch for ${path.basename(filePath)}: expected ${expected}, got ${actual}`,
@@ -178,18 +170,17 @@ function installBundle(extractedDir, outDir, target) {
   // The bundle's macOS signatures are invalid once the dylib path is rewritten, and macOS kills
   // the process. An ad-hoc signature runs it unpackaged; electron-builder re-signs a release.
   if (platform === "darwin" && process.platform === "darwin") {
-    const files = fs.readdirSync(outDir).filter((name) => name === binary || name.endsWith(".dylib"))
+    const files = fs.readdirSync(outDir).filter((f) => f === binary || f.endsWith(".dylib"))
     childProcess.execFileSync("codesign", ["--force", "--sign", "-", ...files], { cwd: outDir })
   }
 }
 
-function stampPath(outDir) {
-  return path.join(outDir, ".bundle.json")
-}
+const STAMP = ".bundle.json"
 
+// Whether outDir holds the bundle fetchTor stamped for this pin.
 function isCurrent(outDir, version, sha256) {
   try {
-    const stamp = JSON.parse(fs.readFileSync(stampPath(outDir), "utf8"))
+    const stamp = JSON.parse(fs.readFileSync(path.join(outDir, STAMP), "utf8"))
     return stamp.version === version && stamp.sha256 === sha256
   } catch {
     return false
@@ -197,7 +188,7 @@ function isCurrent(outDir, version, sha256) {
 }
 
 async function fetchTor(target, { root = ROOT, pin = readPin(root) } = {}) {
-  const fileName = bundleFileName(pin.version, target)
+  const urls = bundleUrls(pin.version, target)
   const expected = pin.sha256[target]
   checkPinnedDigest(expected)
   const outDir = path.join(root, "tor", target)
@@ -207,9 +198,9 @@ async function fetchTor(target, { root = ROOT, pin = readPin(root) } = {}) {
   }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "fetch-tor-"))
   try {
-    const archive = path.join(work, fileName)
+    const archive = path.join(work, path.basename(urls[0]))
     let lastError = null
-    for (const url of bundleUrls(pin.version, target)) {
+    for (const url of urls) {
       try {
         console.log(`fetch-tor: ${url}`)
         await download(url, archive)
@@ -229,7 +220,7 @@ async function fetchTor(target, { root = ROOT, pin = readPin(root) } = {}) {
     })
     installBundle(extracted, outDir, target)
     fs.writeFileSync(
-      stampPath(outDir),
+      path.join(outDir, STAMP),
       JSON.stringify({ version: pin.version, sha256: expected }, null, 2) + "\n",
     )
     console.log(`fetch-tor: ${target} ${pin.version} → ${path.relative(root, outDir)}`)
@@ -239,15 +230,12 @@ async function fetchTor(target, { root = ROOT, pin = readPin(root) } = {}) {
   }
 }
 
-function targetsFrom(args) {
-  if (args.length === 0) return [bundleKey()]
-  if (args.includes("all")) return Object.keys(BUNDLE_NAMES)
-  return args
-}
-
 if (require.main === module) {
+  const args = process.argv.slice(2)
+  let targets = args.length ? args : [bundleKey()]
+  if (args.includes("all")) targets = Object.keys(BUNDLE_NAMES)
   ;(async () => {
-    for (const target of targetsFrom(process.argv.slice(2))) await fetchTor(target)
+    for (const target of targets) await fetchTor(target)
   })().catch((error) => {
     console.error(`fetch-tor: ${error.message}`)
     process.exit(1)
@@ -256,14 +244,12 @@ if (require.main === module) {
 
 module.exports = {
   BUNDLE_NAMES,
-  bundleFileName,
   bundleFiles,
-  download,
   bundleUrls,
+  download,
   fetchTor,
   installBundle,
   isCurrent,
   readPin,
-  targetsFrom,
   verifySha256,
 }
