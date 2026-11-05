@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { errors, expect, test } from "@playwright/test"
 import type { Page } from "@playwright/test"
 import { raceErrorModal } from "../support/browser"
 
@@ -50,5 +50,8 @@ test("reports the error dialog past a hidden match and leaves no call running", 
 
 test("fails when the success text matches twice", async ({ page }) => {
   await page.setContent(`<p>done</p><p hidden>done</p>`)
-  await expect(raceErrorModal(page, "done", 5_000)).rejects.toThrow()
+  const failure = await raceErrorModal(page, "done", 5_000).catch((error: unknown) => error)
+  // The duplicate check, not the wait running out.
+  expect(failure).toBeInstanceOf(Error)
+  expect(failure).not.toBeInstanceOf(errors.TimeoutError)
 })
