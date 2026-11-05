@@ -3,8 +3,8 @@ import { createGroupedNode, createNode } from "@obsidion/sdk"
 import { desktopNodeProxyActive, desktopTorEnabled } from "./desktopBridge"
 
 const NODE_PROXY_PATH = "/svc/node"
-/** Spreads the per-group requests of one block sync. */
-const NODE_JITTER_MS = 2_000
+/** The wallet's node poll interval, over which one sync's per-group requests are spread. */
+const NODE_SPREAD_MS = 5_000
 
 /**
  * The wallet's client for the Aztec node at `url`. With Tor on in the Desktop build, each isolation
@@ -23,6 +23,6 @@ export function walletNode(url: string, apiKey?: string): AztecNode {
         path: `/${group}`,
         headers: { "X-Obsidion-Node-Upstream": url },
       }),
-    jitterMs: NODE_JITTER_MS,
+    jitterMs: NODE_SPREAD_MS,
   })
 }

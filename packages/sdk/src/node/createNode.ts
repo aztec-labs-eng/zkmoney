@@ -123,8 +123,9 @@ export interface GroupedNodeOptions {
   /** Leaf buckets per tree. */
   bucketCount?: number
   /**
-   * A group's first request after it has been idle this long waits a random part of it, spreading
-   * groups. Requests that follow while the group is busy, or within this of its last answer, do not.
+   * A group's first request after it has been idle this long starts at a random free slot within
+   * it, never within {@link MIN_GROUP_GAP_MS} of another group's start. Requests that follow while
+   * the group is busy, or within this of its last answer, are not delayed.
    */
   jitterMs?: number
   random?: () => number
@@ -134,6 +135,8 @@ export const SHARED_NODE_GROUP = "shared"
 export const ACCOUNT_NODE_GROUP = "account"
 export const DEFAULT_LEAF_BUCKETS = 32
 const MAX_GROUP_CLIENTS = 256
+/** The least time between two groups' first requests (R5). */
+export const MIN_GROUP_GAP_MS = 200
 
 const TREE_NAMES: Record<MerkleTreeId, string> = {
   [MerkleTreeId.NULLIFIER_TREE]: "nullifier",
@@ -193,6 +196,20 @@ export function createGroupedNode({
     return client
   }
 
+  // Start slots, in units of the gap, taken by waking groups.
+  const taken = new Set<number>()
+  const slotDelay = () => {
+    const now = Date.now()
+    const first = Math.ceil(now / MIN_GROUP_GAP_MS)
+    const count = Math.max(1, Math.floor(jitterMs / MIN_GROUP_GAP_MS))
+    for (const slot of taken) if (slot < first) taken.delete(slot)
+    const free = Array.from({ length: count }, (_, i) => first + i).filter((s) => !taken.has(s))
+    let slot = free.length ? free[Math.floor(random() * free.length)]! : first + count
+    while (taken.has(slot)) slot++
+    taken.add(slot)
+    return slot * MIN_GROUP_GAP_MS - now
+  }
+
   const send = <T>(
     group: string,
     call: (node: AztecNode) => Promise<T>,
@@ -202,7 +219,7 @@ export function createGroupedNode({
     const client = clientOf(group)
     if (jitterMs <= 0 || !jitter) return call(client.node)
     if (client.inFlight === 0 && Date.now() >= client.idleAt) {
-      const delay = random() * jitterMs
+      const delay = slotDelay()
       client.ready = new Promise((resolve) => setTimeout(resolve, delay))
     }
     client.inFlight++
