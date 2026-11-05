@@ -115,7 +115,8 @@ export function ClaimToL1Modal({
   const txAmountCap = useTxAmountCap()
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
-  const { config, chain } = useSession().page
+  const { page } = useSession()
+  const { config, chain } = page
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const saved = useSavedL1Wallets()
   const [recipient, setRecipient] = useState("")
@@ -195,7 +196,7 @@ export function ClaimToL1Modal({
     setEmailError(undefined)
     try {
       const proof = await obtainEmailL1Proof(
-        config.googleClientId,
+        page,
         caller,
         {
           paylinkType: DEFAULT_CONTRACTS.paylinkEmail,

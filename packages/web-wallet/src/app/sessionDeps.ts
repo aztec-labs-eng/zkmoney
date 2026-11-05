@@ -75,6 +75,8 @@ import { pageWallet } from "../platform/wallet"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
 import { createPageChain, type PrimedReads } from "./pageChain"
+import { initNoirWasm, type NoirWasm } from "../platform/noirProver"
+import { once } from "../lib/once"
 
 const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
@@ -148,6 +150,8 @@ export interface Page extends PageSessions {
   landingRate: Resource<LiveApy>
   /** The taps the pre-boot screen took before the wallet's router was up. */
   preBoot: PreBoot
+  /** The witness wasm every proof on the page waits for: started once, a failed start again. */
+  noirWasm: NoirWasm
   /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
   preparedTicket: PreparedTicket
 }
@@ -188,6 +192,7 @@ export function openPage(
   // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
   const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
   const wagmi = wagmiConfig(config)
+  const noirWasm = once(initNoirWasm)
   const page: Page = {
     config,
     chain,
@@ -210,7 +215,8 @@ export function openPage(
     sponsors: pageSponsors(auth),
     landingRate: liveSavingsApy({ config, chain }),
     preBoot: createPreBoot(),
-    preparedTicket: createPreparedTicket(),
+    noirWasm,
+    preparedTicket: createPreparedTicket(noirWasm),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource: {
       get label() {

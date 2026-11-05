@@ -30,7 +30,7 @@ vi.mock("../../../src/features/paylink/goldenTicketProver", () => ({
 
 const ticket = await import("../../../src/features/onboarding/goldenTicket")
 const { PREPARED_ROOT_MAX_AGE_BLOCKS, prewarmGoldenTicket, redeemGoldenTicketForLink } = ticket
-const prepared = ticket.createPreparedTicket()
+const prepared = ticket.createPreparedTicket(async () => {})
 
 const DAI = 10n ** 18n
 const offer = {

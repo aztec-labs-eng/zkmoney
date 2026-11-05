@@ -15,7 +15,6 @@ import { showReportableError } from "../../errors/errorModal"
 import { enteredIdentity } from "../../session/account"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { BootSplash } from "../../ui/PxeBoot"
-import { warmNoirWasm } from "../../platform/noirProver"
 import { stashClaimLink } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
@@ -128,7 +127,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (handoff || !decoded) return
-    void warmNoirWasm().catch(() => {})
+    void session.page.noirWasm().catch(() => {})
     for (const contract of [DEFAULT_CONTRACTS.oxideToken, DEFAULT_CONTRACTS.claimFpc]) {
       void getHardcodedArtifact(contract).catch(() => {})
     }

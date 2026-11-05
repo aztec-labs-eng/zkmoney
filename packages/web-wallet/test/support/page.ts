@@ -32,6 +32,8 @@ import { TEST_CONFIG } from "./seedBootConfig"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
+import { initNoirWasm } from "../../src/platform/noirProver"
+import { once } from "../../src/lib/once"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -94,6 +96,8 @@ export function testPage(
   primed?: PrimedReads,
 ): Page {
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
+  // Read on a proof's first call: a suite that mocks the prover names no init.
+  const noirWasm = once(() => initNoirWasm())
   const page: Page = {
     ...testCore(),
     config,
@@ -115,7 +119,8 @@ export function testPage(
     sponsors: pageSponsors(pageAuth),
     landingRate: fixed("landingRate", { apy: undefined }),
     preBoot: createPreBoot(),
-    preparedTicket: createPreparedTicket(),
+    noirWasm,
+    preparedTicket: createPreparedTicket(noirWasm),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },

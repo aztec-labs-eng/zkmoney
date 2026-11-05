@@ -24,6 +24,7 @@ import {
   type AccountServiceClient,
 } from "@obsidion/front-core"
 import { proveGoldenTicketInBrowser, warmGoldenTicketProver } from "../paylink/goldenTicketProver"
+import type { NoirWasm } from "../../platform/noirProver"
 import { rememberTicketSpent } from "../paylink/ticketSpent"
 import type { TicketDevice } from "../paylink/ticketSignupAccount"
 
@@ -47,14 +48,18 @@ export interface GoldenTicketRedeemed {
  */
 export const PREPARED_ROOT_MAX_AGE_BLOCKS = 100
 
-/** The page's one prepared witness of a link, bar its owner, read once per wallet and link. */
-export function createPreparedTicket() {
+/**
+ * The page's one prepared witness of a link, bar its owner, read once per wallet and link, and the
+ * witness wasm its proof runs on.
+ */
+export function createPreparedTicket(wasm: NoirWasm) {
   let prepared:
     | { wallet: ObsidionWallet; fragment: string; witness: Promise<PreparedGoldenTicketWitness> }
     | undefined
   const holds = (wallet: ObsidionWallet, fragment: string) =>
     prepared?.wallet === wallet && prepared.fragment === fragment
   return {
+    wasm,
     holds,
     /** A failed read is not kept. */
     read(chain: Chain, fragment: string): Promise<PreparedGoldenTicketWitness> {
@@ -86,7 +91,9 @@ export function prewarmGoldenTicket(
   chain: Chain,
   fragment: string,
 ): void {
-  warmGoldenTicketProver().catch((err) => console.warn("golden ticket prover warm-up failed", err))
+  warmGoldenTicketProver(prepared.wasm).catch((err) =>
+    console.warn("golden ticket prover warm-up failed", err),
+  )
   prepared.read(chain, fragment).catch(() => {})
 }
 
@@ -169,7 +176,7 @@ export async function redeemGoldenTicketForLink(args: {
     return { status: "cannot_cover", amount }
   args.onProving?.()
   try {
-    const { proof } = await proveGoldenTicketInBrowser(ticket.inputs)
+    const { proof } = await proveGoldenTicketInBrowser(ticket.inputs, prepared.wasm)
     await settled
     const { status } = await args.accountService.redeemGoldenTicket({
       proof: `0x${Buffer.from(proof).toString("hex")}`,
