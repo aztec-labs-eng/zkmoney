@@ -26,6 +26,17 @@ const mockSpec = (text, next) => {
   return SPEC.exec(call)?.[1] ?? (call.trim() === "" ? SPEC.exec(next ?? "")?.[1] : undefined)
 }
 
+// JSX text, or a template literal rendered as a JSX child with words outside its `${…}` parts.
+const JSX_TEXT = /(?<![=-])>\s*[A-Za-z][^<{}]*<[/A-Za-z]/
+const JSX_TEMPLATE = /(?<![=$])\{\s*`((?:[^`\\]|\\.)*)`\s*\}/g
+const jsxText = {
+  test: (text) =>
+    JSX_TEXT.test(text) ||
+    [...text.matchAll(JSX_TEMPLATE)].some(([, body]) =>
+      /[A-Za-z]/.test(body.replace(/\$\{[^}]*\}/g, "")),
+    ),
+}
+
 const RULES = [
   { name: "throw-error", applies: (f) => !isTest(f), match: /\bthrow new Error\(/ },
   {
@@ -33,7 +44,7 @@ const RULES = [
     applies: isView,
     match: /set\w+\(.*\.message|^\s*(?!return\b)[^=]*\.message\s*\}?\)?\s*$/,
   },
-  { name: "jsx-text", applies: isComponent, match: /(?<![=-])>\s*[A-Za-z][^<{}]*<[/A-Za-z]/ },
+  { name: "jsx-text", applies: isComponent, match: jsxText },
   {
     name: "jsx-attr-literal",
     applies: isComponent,
