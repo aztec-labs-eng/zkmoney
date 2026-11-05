@@ -45,6 +45,9 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
+import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
+import { savedRotations } from "../features/backupPasskey/backupRotations"
+import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
@@ -122,6 +125,23 @@ const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = 
   hydrated: true,
 }).readonly
 
+const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
+  kind: "none",
+}).readonly
+
+/** Settings → Account history: a visitor has no event. */
+function accountHistory(core: SessionCore): ReadonlyStore<AccountHistory> {
+  if (!core.backupRotations) return NO_HISTORY
+  return derived(
+    [
+      getPreviousAccountWatcher().state,
+      core.savedPreviousAccount.address,
+      core.backupRotations.view,
+    ] as const,
+    (state, saved, rotations) => selectAccountHistory(state, saved, savedRotations(rotations)),
+  )
+}
+
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(core: SessionCore) {
   const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
@@ -169,6 +189,7 @@ function views(core: SessionCore) {
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
+  let history: ReadonlyStore<AccountHistory> | undefined
   return {
     requests,
     reads,
@@ -178,6 +199,10 @@ function views(core: SessionCore) {
     contactActivity: contactActivity(transfers, reads, requests, withdrawals, sipaDeposits),
     bell: bell(sources, notifications),
     sources,
+    /** Only Settings reads it, so it is built on first read. */
+    get accountHistory() {
+      return (history ??= accountHistory(core))
+    },
   }
 }
 

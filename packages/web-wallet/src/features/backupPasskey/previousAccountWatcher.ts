@@ -1,7 +1,7 @@
 /**
  * The page's one owner of a rotated wallet's previous one-key account: it finds the account from
- * the session's record, registers it, runs the check and the move the Passkeys panel asks for, and
- * publishes one state for that panel.
+ * the session's record, registers it, runs the check and the move Settings → Account history asks
+ * for, and publishes one state for that sheet.
  */
 import { WalletError } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -70,7 +70,7 @@ export interface PreviousAccountState {
   signs: boolean
   moving: boolean
   lastResult?: PreviousMoveOutcome
-  /** Spend refusals in a row this session, and the chunk cap the next move takes after one. */
+  /** Spend refusals in a row, and the chunk cap the next move takes after one. */
   refusals: number
   cap?: bigint
 }
@@ -116,11 +116,15 @@ interface Life {
   found: Promise<Previous | undefined>
 }
 
+type Streak = Pick<PreviousAccountState, "refusals" | "cap">
+
 export class PreviousAccountWatcher {
   private readonly store = memoryStore(NONE)
-  /** What the Passkeys panel shows. */
+  /** What Settings → Account history shows. */
   readonly state = this.store.readonly
   private life?: Life
+  /** The streak at the last stop, so a lock doesn't undo the stop after three refusals. */
+  private kept?: Streak & { address: string }
   private parts?: PreviousAccountParts
   /** The check running, joined by a second call; dropped when the session ends. */
   private checkRun?: Promise<void>
@@ -144,6 +148,8 @@ export class PreviousAccountWatcher {
     this.life = undefined
     this.checkRun = undefined
     this.endRun()
+    const { address, refusals, cap } = this.store.get()
+    if (address) this.kept = { address, refusals, cap }
     this.store.set(NONE)
   }
 
@@ -310,9 +316,11 @@ export class PreviousAccountWatcher {
     const key = address.toString()
     await life.parts.saved.save(key)
     if (life === this.life) {
-      const { holdings, claimsIncomplete } =
-        this.state.get().address === key ? this.state.get() : NONE
-      this.patch({ holdings, claimsIncomplete, address: key, signs: previous.signs })
+      const state = this.state.get()
+      const same = state.address === key
+      const { refusals, cap }: Streak = same ? state : this.kept?.address === key ? this.kept : NONE
+      const { holdings, claimsIncomplete } = same ? state : NONE
+      this.patch({ holdings, claimsIncomplete, address: key, signs: previous.signs, refusals, cap })
     }
     return previous
   }
@@ -368,7 +376,7 @@ export class PreviousAccountWatcher {
   ): Promise<PreviousMoveResult> {
     if (!life) throw new WalletError("account.locked", "no unlocked life to move from")
     const previous = await life.found
-    // The panel offers the move only once a check found funds there, on the first passkey.
+    // The sheet offers the move only once a check found funds there, on the first passkey.
     if (!previous) throw new WalletError("invariant", "no previous account to move from")
     if (!previous.signs) throw new WalletError("invariant", "a backup session cannot move it")
     const account = await this.registered(previous)
@@ -386,10 +394,7 @@ export class PreviousAccountWatcher {
 }
 
 /** The refusal streak after a move: a spend refusal halves the next cap, a finished move resets it. */
-function streak(
-  state: PreviousAccountState,
-  outcome: PreviousMoveOutcome,
-): Pick<PreviousAccountState, "refusals" | "cap"> {
+function streak(state: PreviousAccountState, outcome: PreviousMoveOutcome): Streak {
   if (outcome.kind === "done") return { refusals: 0, cap: undefined }
   if (outcome.kind === "refused" && outcome.reason === "spend") {
     return { refusals: state.refusals + 1, cap: outcome.amount / 2n }

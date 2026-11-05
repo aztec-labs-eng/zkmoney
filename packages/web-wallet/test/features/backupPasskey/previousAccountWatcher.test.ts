@@ -750,7 +750,7 @@ describe("moving", () => {
     await vi.waitFor(() => expect(watcher.state.get().lastResult).toEqual({ kind: "done" }))
   })
 
-  it("stops a move before its prompt when the caller's signal aborts", async () => {
+  it("stops a move before its prompt when the caller's signal aborts, and moves on the next call", async () => {
     h.balance = 5n * ONE
     const pxe = fakeWallet()
     signIn(ROOT)
@@ -763,10 +763,15 @@ describe("moving", () => {
     const run = watcher.move({ signal: leave.signal })
     await vi.waitFor(() => expect(h.sponsor).toHaveBeenCalled())
     leave.abort()
+    // A sheet reopened before the stop settles shows the move, not a second Move funds.
+    expect(watcher.state.get().moving).toBe(true)
     sponsor.resolve({ fpcAddress: "fpc", fpcArtifact: {} })
 
     expect(await run).toEqual({ kind: "stopped" })
     expect(h.tokenService.sendTokenSponsored).not.toHaveBeenCalled()
+    expect(watcher.state.get()).toMatchObject({ moving: false, lastResult: { kind: "stopped" } })
+    expect(await watcher.move()).toEqual({ kind: "done" })
+    expect(h.balance).toBe(0n)
   })
 
   it("stops a move inside its send, before the prompt, when the caller's signal aborts", async () => {
@@ -805,7 +810,7 @@ describe("moving", () => {
     expect(h.tokenService.sendTokenSponsored).not.toHaveBeenCalled()
   })
 
-  it("keeps the next move under half a spend-refused chunk, until a move finishes", async () => {
+  it("keeps the next move under half a spend-refused chunk, across a lock, until a move finishes", async () => {
     h.balance = 4n * ONE
     const pxe = fakeWallet()
     signIn(ROOT)
@@ -818,6 +823,10 @@ describe("moving", () => {
     expect(await watcher.move()).toEqual({ kind: "refused", reason: "spend", amount: 4n * ONE })
     expect(watcher.state.get()).toMatchObject({ refusals: 1, cap: 2n * ONE })
 
+    watcher.stop()
+    signIn(ROOT)
+    await watcher.check(pxe.wallet)
+    expect(watcher.state.get()).toMatchObject({ refusals: 1, cap: 2n * ONE })
     h.tokenService.sendTokenSponsored!.mockClear()
     expect(await watcher.move()).toEqual({ kind: "done" })
     const sent = h.tokenService.sendTokenSponsored!.mock.calls.map(([, amount]) => amount)
