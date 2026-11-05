@@ -1,10 +1,10 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import type { BackupRotationRecord } from "@obsidion/front-core"
+import type { BackupRotationRecord, BackupRotations } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
-import { signedRecord, storedRotation, TWO_KEY, word } from "../../support/backupAdd"
+import { signedRecord, storedRotation, testRotations, TWO_KEY, word } from "../../support/backupAdd"
 
 const ONE_KEY = word(10)
 const OTHER = word(0x99)
@@ -34,9 +34,6 @@ const { useActionGuard } = await import("../../../src/features/actionGate")
 const { useBalanceMovingPause } = await import(
   "../../../src/features/backupPasskey/balanceMovingPause"
 )
-const { getBackupRotationStore, resetBackupRotationStoreForTests } = await import(
-  "../../../src/features/backupPasskey/backupRotationStore"
-)
 const { setUpgradeStatus } = await import("../../../src/features/migration/migrationDialog")
 const { checkUpgradeLock } = await import("../../../src/features/migration/upgradeLock")
 type Action = Parameters<typeof ActionGate>[0]["action"]
@@ -54,6 +51,7 @@ const { closeSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
   let root: Root
+  let rotations: BackupRotations
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
@@ -61,8 +59,8 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     await checkUpgradeLock(ONE_KEY)
     await checkUpgradeLock(OTHER)
     localStorage.clear()
-    resetBackupRotationStoreForTests()
-    openTestSession()
+    rotations = testRotations()
+    openTestSession({ backupRotations: rotations })
     await setIdentity({ address: TWO_KEY, handle: "taga" })
     setUpgradeStatus({ state: "none", registration: false })
     showErrorModal.mockReset()
@@ -76,7 +74,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     host.remove()
   })
 
-  const save = (r: BackupRotationRecord) => act(() => getBackupRotationStore().put(r))
+  const save = (r: BackupRotationRecord) => act(() => rotations.put(r))
   const render = async (node: ReactNode) => {
     await act(async () => root.render(node))
   }
@@ -170,6 +168,29 @@ describe("sponsored spends during a backup passkey's balance move", () => {
       expect.objectContaining({ title: "Moving your balance" }),
     )
     act(() => guard("deposit", run))
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it("holds a Savings move's press while the add has yet to switch, and says why", async () => {
+    // A move started now would land for the one-key account after the switch, unclaimed.
+    await save(record({ phase: "funded" }))
+    await setIdentity({ address: ONE_KEY, handle: "taga" })
+    let guard!: ReturnType<typeof useActionGuard>
+    function Probe() {
+      guard = useActionGuard()
+      return null
+    }
+    await render(<Probe />)
+    const run = vi.fn()
+    act(() => guard("savings", run))
+    expect(run).not.toHaveBeenCalled()
+    expect(showErrorModal).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Finish adding your backup passkey" }),
+    )
+    await save(record({ phase: "rerooted", reroot: { switched: true } }))
+    await setIdentity({ address: TWO_KEY, handle: "taga" })
+    await save(record({ phase: "done" }))
+    act(() => guard("savings", run))
     expect(run).toHaveBeenCalledOnce()
   })
 

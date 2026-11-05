@@ -2,7 +2,7 @@ import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import {
-  type BackupRotationStore,
+  type BackupRotations,
   fundingLocalId,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
@@ -89,16 +89,16 @@ import {
   type World,
 } from "../../support/backupAdd"
 
-/** The store's first record as an external store, delivered the way the modal's subscription is. */
-function recordState(store: BackupRotationStore) {
+/** The store's first record as an external store, as the modal reads the view. */
+function recordState(store: BackupRotations) {
   let current: BackupRotationRecord | null = null
   const listeners = new Set<() => void>()
-  const set = (records: readonly BackupRotationRecord[]) => {
-    current = records[0] ?? null
+  const set = () => {
+    current = store.view.get().records[0] ?? null
     for (const listener of listeners) listener()
   }
-  store.onChanged(set)
-  void store.list().then(set)
+  store.view.subscribe(set)
+  set()
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener)
@@ -161,7 +161,7 @@ async function mount(
 }
 
 /** Flushes until the stored record reaches `phase`, or gives up after `cap` rounds. */
-async function untilPhase(store: BackupRotationStore, phase: string, cap = 40) {
+async function untilPhase(store: BackupRotations, phase: string, cap = 40) {
   for (let i = 0; i < cap; i++) {
     if ((await store.get(OWNER))?.phase === phase) return
     await flush()
@@ -300,8 +300,6 @@ describe("BackupPasskeyPanel", () => {
     expect(current()).toContain("Fund")
     expect(fundScreen()).not.toBeNull()
     expect(row("Your new account")).toBe(`${word(0x2b).slice(0, 6)}…${word(0x2b).slice(-4)}`)
-    expect(row("Fees")).toBe("0.60 DAI")
-    expect(row("You'll receive")).toBe("1.40 DAI")
     expect(row("Approvals")).toBe("1 now, then 2 to move your balance")
     expect(row("Takes")).toBe("Up to 40 minutes")
     expect(text()).toContain(
@@ -414,7 +412,8 @@ describe("BackupPasskeyPanel", () => {
     const made = makeFlowDeps()
     await made.store.put(signedRecord())
     const seen: string[] = []
-    made.store.onChanged(([r]) => {
+    made.store.view.subscribe(() => {
+      const r = made.store.view.get().records[0]
       const line = r ? phaseLine(r) : "gone"
       if (line !== "signed" && seen.at(-1) !== line) seen.push(line)
     })

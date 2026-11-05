@@ -3,15 +3,23 @@ import { AUTH_TYPE } from "@obsidion/sdk"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  backupLinks,
   deriveBootstrapKey,
   deriveStealthKey,
+  FUNDING_STATUS,
+  loadRecords,
   observeSipas,
-  planMove,
+  operationIndex,
   pubkeyToR1KeyArg,
   signAccountUserOp,
+  stampWithdrawal,
   unreadDeposits,
+  withNotes,
+  withOperation,
   type BackupRotationRecord,
+  type BackupRotations,
   type OutcomeNode,
+  type PaylinkRecord,
   type RotationFlowDeps,
   type SignInput,
 } from "@obsidion/front-core"
@@ -74,16 +82,23 @@ import { generationFactories, loadOxideGenerations } from "../registration/oxide
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "../operations/operations"
+import {
+  creatorLinkFor,
+  linkRefundable,
+  recoverSponsoredLink,
+  type SponsoredPaylinkDeps,
+} from "../paylink/sponsoredPaylink"
 import { l2TokenService } from "../token/l2TokenService"
-import { currentTxAmountCap, teeSignerOfToken } from "../token/oxideToken"
+import { teeSignerOfToken } from "../token/oxideToken"
 import {
   currentDeployment,
   noteSponsoredMine,
   runBurn,
   withdrawalOptions,
 } from "../withdraw/withdrawGateway"
+import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
+import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
-import { getBackupRotationStore } from "./backupRotationStore"
 import { rerootToPasskeySet } from "./rerootToPasskeySet"
 import {
   publishRotationAddress,
@@ -91,6 +106,7 @@ import {
   seedRotationDeposit,
 } from "./rotationPublish"
 import { session as openedStores, signedInAccount } from "../../session/session"
+import { linkFragmentOf } from "../../ui/screens/activityView"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -163,13 +179,15 @@ async function sessionRootKey(wallet: ObsidionWallet) {
 
 /**
  * The add's dependencies for the signed-in session and the account the record names: the session
- * key is the root key, the auth service creates the passkey, and the page's store keeps the record.
+ * key is the root key, the auth service creates the passkey, and `rotations` keeps the record.
  * Nothing here reads the account's key list. The add attempt is not reported.
  */
 export async function buildBackupAddDeps(input: {
   wallet: ObsidionWallet
   owner: Address
   choice?: BackupAddChoice
+  /** The session's rotations. */
+  rotations: BackupRotations
 }): Promise<BackupAddDeps> {
   const { auth, identity } = openedStores()
   const { keys } = await sessionRootKey(input.wallet)
@@ -185,7 +203,7 @@ export async function buildBackupAddDeps(input: {
         ...(signal ? { signal } : {}),
       }),
     track: trackBackupPasskeyAdd,
-    store: getBackupRotationStore(),
+    store: input.rotations,
   }
 }
 
@@ -243,6 +261,8 @@ export async function buildBackupFlowDeps(input: {
   owner: Address
   /** Hands the page the two-key account once the re-root switched to it. */
   switchAccount?: (account: ObsidionAccount) => void
+  /** The session's rotations. */
+  rotations: BackupRotations
 }): Promise<BackupFlowDeps> {
   const { wallet, owner } = input
   const config = getConfig()
@@ -254,14 +274,13 @@ export async function buildBackupFlowDeps(input: {
   const session = await sessionRootKey(wallet)
   const { keys, rootPubkeyHex } = session
   const envTuple = await getFeeTokenBridgeTuple(config)
-  const [tuple, env, cap] = await Promise.all([
+  const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
     oxideEnvFor(config),
-    currentTxAmountCap(),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
-  const store = getBackupRotationStore()
+  const store = input.rotations
   const contractService = ContractService.getInstance()
 
   const userOpHash = (rotation: Pick<PersistedRotation, "intent">) =>
@@ -360,6 +379,41 @@ export async function buildBackupFlowDeps(input: {
     sipaFactory: tuple.factory,
     accountFactory: await ownerFactory(),
   })
+  /** The paylinks `account` made that the add takes back, from this device's links. */
+  const linksOf = async (account: string) => {
+    const { paylinks, operations } = openedStores()
+    const [links, ops] = await Promise.all([
+      loadRecords(paylinks.view),
+      loadRecords(operations.view),
+    ])
+    const index = operationIndex(ops)
+    return backupLinks(links, (link) => FUNDING_STATUS[withOperation(link, index).funding], {
+      account,
+      network: wallet.networkId,
+      token: l2Token,
+      nowSec: Math.floor(Date.now() / 1000),
+    })
+  }
+  const fragmentOf = (link: PaylinkRecord) => (link.paylink ? linkFragmentOf(link.paylink) : null)
+  /** Paylink calls as the one-key account: only the link's creator can take it back. */
+  const linkDeps = async (): Promise<SponsoredPaylinkDeps> => {
+    const account = await oneKeyAccount((await signedChange()).source)
+    const [tokenService, teeSigner] = await Promise.all([
+      l2TokenService(wallet, account, l2Token),
+      teeSignerOfToken(l2Token),
+    ])
+    tokenService.setTeeSigner(teeSigner)
+    return {
+      wallet,
+      account,
+      tokenService,
+      contractService,
+      teeSigner,
+      rollupAddress: wallet.networkId,
+      owedClaims: own.owedClaims,
+      burnDurations: own.burnDurations,
+    }
+  }
   /** Reads pinned to the finalized block, for the portal's release check. */
   const finalizedClient = {
     ...client,
@@ -469,14 +523,11 @@ export async function buildBackupFlowDeps(input: {
             }
           : undefined
       },
+      // The funding's burn runs as an operation, whose hash commits with the row's.
       stamp: async (localId, txHash) => {
-        const rows = openedStores().withdrawals
-        await rows.ready
-        if (!(await rows.get(localId))) throw new Error(`no withdrawal record ${localId} to stamp`)
-        await rows.apply(localId, {
-          type: "patch",
-          fields: { phase: "submitting", l2TxHash: txHash as Hex },
-        })
+        const own = openedStores()
+        await own.withdrawals.ready
+        await stampWithdrawal(own, localId, txHash)
       },
     },
 
@@ -491,8 +542,7 @@ export async function buildBackupFlowDeps(input: {
         envelope: `0x${envelopeHex}`,
       }
       const recipient = await twoKeyAddress(wallet, session, record.backup.pubkeyHex)
-      const token = await getWebOxideToken(wallet, contractService, l2Token)
-      const [prepared, funding, shape, cap, head] = await Promise.all([
+      const [prepared, funding, balances, head, links] = await Promise.all([
         prepareBackupRotation(client, {
           tuple,
           owner,
@@ -505,11 +555,12 @@ export async function buildBackupFlowDeps(input: {
           recipient,
         }),
         liveFunding(),
-        readSpendShape(wallet, token, keys.account.getAddress()),
-        currentTxAmountCap(),
+        readMoveBalances(wallet, contractService, keys.account.getAddress()),
         client.getBlockNumber(),
+        linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
       ])
       const { rotation } = prepared
+      const refunds = links.map((row) => row.amountAtomic)
       return {
         prepared: {
           owner,
@@ -529,7 +580,11 @@ export async function buildBackupFlowDeps(input: {
           deposited: depositedAmount(funding, funding.amount).toString(),
           credited: funding.credited.toString(),
           approvals: 1,
-          moves: planMove(shape, cap, unreadDeposits(shape)).m,
+          refunds: links.length,
+          // Main Account's token comes first, and the refunds land in it.
+          moves: moveCount(
+            balances.map((b, i) => (i === 0 ? { ...b, shape: withNotes(b.shape, refunds) } : b)),
+          ),
         },
         fromBlock: Number(head),
       }
@@ -572,10 +627,11 @@ export async function buildBackupFlowDeps(input: {
       if (!plan || !sipa) throw new Error("nothing signed to fund")
       const amount = BigInt(plan.fundingAmount)
       const tokenService = await sponsoredTokenService(wallet, keys.account, l2Token)
-      const [token, sponsor, deployment] = await Promise.all([
+      const [token, sponsor, deployment, withdrawalFee] = await Promise.all([
         tokenService.fetchTokenInformation(),
         claimSponsorContext({ wallet, account: keys.account, contractService }, RAIL_REGISTERED),
         currentDeployment(envTuple),
+        withdrawalExecutorFee(envTuple),
       ])
       const { result } = await runOperation(
         {
@@ -595,6 +651,8 @@ export async function buildBackupFlowDeps(input: {
               amount: formatUnits(amount, token.decimals),
               rawAmount: amount.toString(),
               relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+              // What the add's cost is checked against: the release is the gross less these.
+              withdrawalFee: withdrawalFee.toString(),
               tokenSymbol: token.symbol,
               tokenDecimals: token.decimals,
               phase: "submitting",
@@ -665,7 +723,7 @@ export async function buildBackupFlowDeps(input: {
         checkpoint,
       ),
     move: {
-      tokens: async () => [l2Token],
+      tokens: backupMoveTokens,
       shape: async (token) => {
         const { source } = await signedChange()
         return readSpendShape(
@@ -676,7 +734,7 @@ export async function buildBackupFlowDeps(input: {
       },
       // Stored deposits are not enumerated: a balance held in them moves as note-only chunks, then one attempt.
       deposits: async (_token, shape) => unreadDeposits(shape),
-      cap,
+      cap: moveCap,
       // The sponsor refuses a send past the allowance; nothing is read ahead.
       usesLeft: async () => true,
       send: async (token, amount, onTxHash, signal) => {
@@ -698,6 +756,34 @@ export async function buildBackupFlowDeps(input: {
             contractService,
             fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
           })
+        } finally {
+          sending = undefined
+        }
+      },
+      // The link is found by its secret, which a refund and a rebuilt history both keep. A
+      // claimed link is listed while no checkpoint holds its claim, so the flow waits on it.
+      links: async () => {
+        const { open, claimed } = await linksOf((await signedChange()).source)
+        const unsettled = await Promise.all(
+          claimed.map(async (link) => {
+            const fragment = fragmentOf(link)
+            const spend =
+              fragment && (await linkRefundable({ wallet, contractService }, link, fragment))
+            return spend && spend !== "spent" ? fragment : null
+          }),
+        )
+        return [...open.map(fragmentOf), ...unsettled].filter((f): f is string => !!f)
+      },
+      refundable: async (fragment) =>
+        linkRefundable(
+          { wallet, contractService },
+          await creatorLinkFor(openedStores(), fragment),
+          fragment,
+        ),
+      refund: async (fragment, onTxHash, signal) => {
+        sending = signal
+        try {
+          await recoverSponsoredLink(await linkDeps(), fragment, undefined, onTxHash)
         } finally {
           sending = undefined
         }

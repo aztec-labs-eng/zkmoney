@@ -5,7 +5,7 @@
  */
 import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import { readyValue, type SipaDeposit } from "@obsidion/front-core"
+import { readyValue, type SavingsMoves, type SipaDeposit } from "@obsidion/front-core"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { getConfig } from "../../../config/env"
 import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../../config/oxideTuple"
@@ -109,6 +109,7 @@ export const pickFrozenDeposits = (
 
 /** Refunds `found` to `recipient` in a frozen exit's batches. The submitter pays the gas. */
 export async function refundFrozenDeposit(
+  moves: SavingsMoves,
   found: FrozenDeposit,
   recipient: Address,
   channel: L1ExitChannel,
@@ -127,6 +128,7 @@ export async function refundFrozenDeposit(
     // Settings offers any source, so an upgrade may hold it while this runs as a user flow.
     const result = await exit.lockNow(() =>
       runFrozenExit(
+        moves,
         runtime,
         channel,
         (progress) => {

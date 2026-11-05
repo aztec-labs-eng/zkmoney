@@ -15,6 +15,7 @@ import {
   type PublicClient,
   type TransactionReceipt,
 } from "viem"
+import type { Config } from "wagmi"
 import {
   bestEffort,
   claimRefusalReason,
@@ -213,6 +214,7 @@ async function webStealthKey(): Promise<SipaRecoveryDeps["stealthKey"]> {
 }
 
 export interface RecoverDepositOptions {
+  wagmi: Config
   /** Required in bridge mode: where the recovered funds go. */
   destination?: Address
   /** Injected-wallet mode: pins the submitting (and receiving) account to the app's selection. */
@@ -225,7 +227,7 @@ export interface RecoverDepositOptions {
 /** Recover `record` over whichever channel this build has. Resolves to the L1 recovery tx hash. */
 export async function recoverDeposit(
   record: SipaDeposit,
-  opts: RecoverDepositOptions = {},
+  opts: RecoverDepositOptions,
 ): Promise<Hex> {
   const config = getConfig()
   if (record.l1ChainId !== config.l1ChainId) throw new WalletError("recovery.wrongChain")
@@ -263,7 +265,11 @@ export async function recoverDeposit(
       onStage: opts.onStage,
     })
   } else {
-    channel = await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
+    channel = await injectedWalletChannel(config, {
+      wagmi: opts.wagmi,
+      from: opts.from,
+      onStage: opts.onStage,
+    })
   }
 
   const keys = await session().auth.sessionKeys()

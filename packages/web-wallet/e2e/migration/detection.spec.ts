@@ -122,7 +122,7 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
       .poll(
         async () => {
           await mineCreate()
-          const rows = await readAccountRecords<{ kind?: string; status: string }>(page, "activity")
+          const rows = await readAccountRecords<{ kind?: string; status: string }>(page, "transfers")
           return rows.find((row) => row.kind === "paylink-create")?.status
         },
         { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },

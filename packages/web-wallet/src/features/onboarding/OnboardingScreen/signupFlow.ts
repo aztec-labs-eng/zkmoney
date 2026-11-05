@@ -70,11 +70,11 @@ import {
   RECEIVE_TO_ACCOUNT,
   type TicketSignupStash,
 } from "../../paylink/claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof } from "../../paylink/emailClaim"
 import { linkIdentity } from "../../paylink/linkIdentity"
 import { openStashedLink } from "../../paylink/linkStatus"
 import type { RegistrationSpeed } from "../../paylink/registrationProverTip"
-import { endClaim, startClaim } from "../../paylink/runningClaims"
 import {
   claimSponsoredLink,
   viewLink,
@@ -207,6 +207,7 @@ function linkDeposit(marker: TicketSignupStash | null): LinkDeposit | undefined 
     amount: BigInt(marker.amount),
     proverTip: BigInt(marker.proverTip ?? 0),
     ...(marker.speed ? { speed: marker.speed } : {}),
+    ...(marker.withdrawalFee !== undefined ? { withdrawalFee: marker.withdrawalFee } : {}),
     ...(marker.senderTag ? { senderTag: marker.senderTag } : {}),
   }
 }
@@ -259,14 +260,14 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const inputs = live()
   const { draftTag, routeHandle, params } = inputs
   const config = getConfig()
-  const { signup, pastUser } = deps.own
+  const { signup, pastUser, claims } = deps.own
   /** The session commands run under: the screen's, then whatever each hand-off returns. */
   let own = deps.own
 
-  const fromPaylink = inputs.ticketSignup && Boolean(peekTicketSignup()) && !routeHandle
-  const ticketFragment = fromPaylink ? peekTicketSignup()?.fragment : undefined
+  const fromPaylink = inputs.ticketSignup && Boolean(peekTicketSignup(tabStash)) && !routeHandle
+  const ticketFragment = fromPaylink ? peekTicketSignup(tabStash)?.fragment : undefined
   const readTicketAttempt = () =>
-    ticketFragment ? loadTicketSignupAttempt(config.rpId, linkIdentity(ticketFragment)) : null
+    ticketFragment ? loadTicketSignupAttempt(own, config.rpId, linkIdentity(ticketFragment)) : null
   const ticketAttempt = (() => {
     try {
       return readTicketAttempt()
@@ -405,7 +406,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const go = (to: string) =>
     live().navigate(to, { replace: true, ...(live().next ? { state: { next: live().next } } : {}) })
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
-  const intoWallet = () => go(peekClaimStash() ? "/" : live().next ?? "/")
+  const intoWallet = () => go(peekClaimStash(tabStash) ? "/" : live().next ?? "/")
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
     const report = () =>
@@ -512,7 +513,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       if (s().keys) void claimTagStep()
       // On a phone the tag step's claim button is the passkey's button: the welcome step runs it.
       else if (fromPaylink && currentDevicePosture() === "phone" && passkeysSupported())
-        continueSignup()
+        void continueSignup()
     } catch (err) {
       if (signal.aborted) return
       io.fire("action_failed", { action: "unlock_access", code: failureCode(err) })
@@ -632,10 +633,10 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   }
 
   /** Every ticket claim retry must use its durable account binding and loaded account stores. */
-  const resumeTicketWithKeys = (keys: OnboardingKeys, before = own) => {
+  const resumeTicketWithKeys = async (keys: OnboardingKeys, before = own) => {
     if (!fromPaylink || !ticketFragment) return false
     const ticketId = linkIdentity(ticketFragment)
-    const binding = loadTicketSignupAccount(config.rpId, ticketId)
+    const binding = loadTicketSignupAccount(own, config.rpId, ticketId)
     const address = keys.account.getAddress().toString()
     if (!binding || binding.l2Address.toLowerCase() !== address.toLowerCase())
       throw new WalletError("onboarding.signupUnsaved")
@@ -655,7 +656,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       return true
     }
     if (binding.tag !== handle)
-      saveTicketSignupAccount(config.rpId, ticketId, { ...binding, tag: handle })
+      await saveTicketSignupAccount(own, config.rpId, ticketId, { ...binding, tag: handle })
     return false
   }
 
@@ -687,7 +688,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         mode: lastAttempt === CREATE_PASSKEY ? "create" : "enter",
         route: claimRoute,
       })
-      if (resumeTicketWithKeys(keys, before)) return
+      if ((await resumeTicketWithKeys(keys, before)) || ran !== op || signal.aborted) return
       if (reloadIfSessionSwitched(before, address)) return abandonOp()
       dispatch({ type: "claiming" })
       await claimAndApply(keys, claimRoute)
@@ -765,7 +766,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     const { handle } = s()
     return acquireAndClaim(async (signal) => {
-      const ticket = fromPaylink ? peekTicketSignup() : null
+      const ticket = fromPaylink ? peekTicketSignup(tabStash) : null
       if (fromPaylink && !ticket) throw new WalletError("onboarding.linkMissing")
       const ticketId = ticket ? linkIdentity(ticket.fragment) : undefined
       const adopt = async (address: string, hints: Parameters<typeof reusePasskeyAccount>[3]) => {
@@ -774,7 +775,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         return keys
       }
       if (ticketId && !restarting) {
-        const prior = loadTicketSignupAccount(config.rpId, ticketId)
+        const prior = loadTicketSignupAccount(own, config.rpId, ticketId)
         if (prior) {
           // A bound ticket signs in: the sheet's pick and its warning were for a creation.
           unheld = undefined
@@ -787,7 +788,8 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         const cached = await own.auth.recoverFromCache()
         if (!cached?.expectedAddress) return undefined
         // A key a payment link's signup made belongs to that link's signup, named for its tag.
-        if (!fromPaylink && boundToTicketSignup(config.rpId, cached.credentialId)) return undefined
+        if (!fromPaylink && boundToTicketSignup(own, config.rpId, cached.credentialId))
+          return undefined
         return adopt(cached.expectedAddress, { credentialId: cached.credentialId })
       }
       // Resuming continues this session's signup, so its own key goes before any identity.
@@ -841,11 +843,11 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         const tried: CreateAttempt = { choice, route, reach, creation }
         attempted = tried
         if (ticketId && restarting) {
-          restartTicketSignupAccount(config.rpId, ticketId, restarting)
+          await restartTicketSignupAccount(own, config.rpId, ticketId, restarting)
           dispatch({ type: "ticketAttempt", attempt: null })
         }
         const begun = ticketId
-          ? await beginTicketSignupAccount(config.rpId, ticketId, handle)
+          ? await beginTicketSignupAccount(own, config.rpId, ticketId, handle)
           : null
         if (begun) {
           dispatch({ type: "ticketAttempt", attempt: begun })
@@ -872,7 +874,13 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
             ...(begun && ticketId
               ? {
                   onAccountCreated: (created: { credentialId: string; l2Address: string }) =>
-                    completeTicketSignupAccount(config.rpId, ticketId, begun.attemptId, created),
+                    completeTicketSignupAccount(
+                      own,
+                      config.rpId,
+                      ticketId,
+                      begun.attemptId,
+                      created,
+                    ),
                 }
               : {}),
           },
@@ -893,7 +901,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   ) => {
     const wallet = valueOf(own.wallet)
     if (!wallet) throw new WalletError("wallet.notReady")
-    const ticketMarker = fromPaylink ? peekTicketSignup() : null
+    const ticketMarker = fromPaylink ? peekTicketSignup(tabStash) : null
     const elapsed = lapTimer()
     const lap = lapTimer()
     dispatch({ type: "stage" })
@@ -938,17 +946,17 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     dispatch({ type: "claimed", account: outcome.oxideAccount })
     if (outcome.kind === "custody") return enter(s().handle, true)
-    const ticket = fromPaylink ? peekTicketSignup() : null
+    const ticket = fromPaylink ? peekTicketSignup(tabStash) : null
     if (ticket?.paid) {
       // A link that cannot cover the name's own price is claimed on Home as any other.
-      if (!outcome.depositLink) clearTicketSignup()
+      if (!outcome.depositLink) clearTicketSignup(tabStash)
     } else if (ticket && !wireTermsFundTicket(outcome.claim.terms)) {
       if (!outcome.ticketUnavailable) {
         await abandonPendingRegistration(own)
         throw new WalletError("registration.ticketRefused")
       }
       // Tickets paused: the signed price stands, and Home claims the link as any other.
-      clearTicketSignup()
+      clearTicketSignup(tabStash)
       io.fire("paylink_ticket_paused")
       dispatch({ type: "note", note: { kind: "ticketPaused" } })
     }
@@ -1010,7 +1018,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const ran = op
     dispatch({ type: "claiming" })
     try {
-      if (resumeTicketWithKeys(keys)) return
+      if ((await resumeTicketWithKeys(keys)) || ran !== op || ran.signal.aborted) return
       const { handle, route } = s()
       await claimAndApply(keys, handle ? (fromPaylink ? "ticket" : route) : undefined)
     } catch (err) {
@@ -1188,28 +1196,43 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const signer = account ?? (own.account && valueOf(own.account))
     if (!kit || !signer) throw new WalletError("wallet.notReady")
     const paying: SponsoredPaylinkDeps = { ...kit, account: signer }
-    const link = await io.viewLink(paying, fragment)
-    const zkProof =
-      link.flavor === "email"
-        ? await obtainEmailClaimProof(own.auth, paying.account.getAddress(), {
-            paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-            commitment: link.commitment,
-            email: link.email,
-          })
-        : undefined
-    // Home offers no prompt for a link this claim is spending, even once the wizard has gone.
-    startClaim(fragment)
+    // Home offers no prompt for a link this claim is spending, and starts no claim of its own, even
+    // once the wizard has gone.
+    claims.start(fragment)
     try {
+      const link = await io.viewLink(paying, fragment)
+      const zkProof =
+        link.flavor === "email"
+          ? await obtainEmailClaimProof(own, paying.account.getAddress(), {
+              paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+              commitment: link.commitment,
+              email: link.email,
+            })
+          : undefined
       await io.claimLink(paying, fragment, undefined, zkProof, { fundRegistration: true })
     } catch (err) {
       // The node has the batch: offering the link again would spend it twice.
-      if (err instanceof TxInFlightError) clearClaimStash(fragment)
+      if (err instanceof TxInFlightError) clearClaimStash(tabStash, fragment)
       throw err
     } finally {
-      endClaim(fragment)
+      claims.end(fragment)
     }
-    clearClaimStash(fragment)
+    clearClaimStash(tabStash, fragment)
   }
+
+  /** Resolves once no claim of `fragment` runs, or `signal` aborts. */
+  const claimEnded = (fragment: string, signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        if (!signal.aborted && claims.state.get().running.has(fragment)) return
+        stop()
+        signal.removeEventListener("abort", done)
+        resolve()
+      }
+      const stop = claims.state.subscribe(done)
+      signal.addEventListener("abort", done)
+      done()
+    })
 
   /** Enters once the link's claim is sent or lands; a later failure is the bell's to report. */
   const enterPastClaim = (tag: string) => {
@@ -1234,6 +1257,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         note: { kind: "ticketHold", state: ticket.state, tag: rec.tag },
       })
     const fragment = ticket.stash.fragment
+    const claimRunning = () => claims.state.get().running.has(fragment)
     paylinkSettling = true
     dispatch({ type: "claimLeft", left: false })
     return run(
@@ -1241,11 +1265,28 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         try {
           dispatch({ type: "note" })
           const signer = live().paylinkKit && own.account && valueOf(own.account)
-          if (!s().keys && (!signer || fromPaylink) && !(await recoverKeys(rec, s().recovered)))
-            return
+          const keyed = s().keys || (signer && !fromPaylink) || claimRunning()
+          if (!keyed && !(await recoverKeys(rec, s().recovered))) return
           dispatch({ type: "busyStage", stage: "claiming" })
           await live().ticketSpeed?.saved()
-          await consumeStashedPaylink(fragment, s().keys?.account)
+          // Home's claim of this link runs: the screen shows it, as Home does, and starts none.
+          if (claimRunning()) {
+            const { signal } = op
+            await claimEnded(fragment, signal)
+            const after = io.ticketActivation(rec, terms, own.withdrawals.list.get().records)
+            if (signal.aborted || after?.state !== "submitted") {
+              paylinkSettling = false
+              return
+            }
+          } else {
+            // Read again after the waits: Home's own claim may have sent the burn meanwhile.
+            const now = io.ticketActivation(rec, terms, own.withdrawals.list.get().records)?.state
+            if (now === "ready") await consumeStashedPaylink(fragment, s().keys?.account)
+            else if (now !== "submitted") {
+              paylinkSettling = false
+              return
+            }
+          }
           await enterPastClaim(rec.tag)
         } catch (err) {
           paylinkSettling = false
@@ -1355,10 +1396,10 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   }
 
   /** Clears a ticket attempt a closed prompt left; false shows why it could not. */
-  const restartTicketAttempt = (attemptId: string): boolean => {
+  const restartTicketAttempt = async (attemptId: string): Promise<boolean> => {
     if (!ticketFragment) return true
     try {
-      restartTicketSignupAccount(config.rpId, linkIdentity(ticketFragment), attemptId)
+      await restartTicketSignupAccount(own, config.rpId, linkIdentity(ticketFragment), attemptId)
       dispatch({ type: "ticketAttempt", attempt: null })
       return true
     } catch (err) {
@@ -1383,10 +1424,16 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     void createAccountStep()
   }
 
-  const continueSignup = () => {
+  const continueSignup = async () => {
     if (live().ticketHeld) return
     const { ticketAttempt } = s()
-    if (isTicketSignupCreating(ticketAttempt) && !restartTicketAttempt(ticketAttempt.attemptId))
+    const shown = op
+    if (
+      isTicketSignupCreating(ticketAttempt) &&
+      (!(await restartTicketAttempt(ticketAttempt.attemptId)) ||
+        shown !== op ||
+        shown.signal.aborted)
+    )
       return
     unheld = undefined
     leaveTerms(!fromPaylink)
@@ -1515,7 +1562,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       if (fromPaylink && ticketFragment && !mock && (step === "tag" || step === "terms")) {
         const warm = async () => {
           const wallet = await readyValue(own.wallet, signal)
-          if (!peekTicketSignup()?.paid) prewarmGoldenTicket(wallet, ticketFragment)
+          if (!peekTicketSignup(tabStash)?.paid) prewarmGoldenTicket(wallet, ticketFragment)
           await oxideEnvFor(config)
         }
         void bestEffort("unknown", warm())
@@ -1575,10 +1622,17 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     enterPastClaim,
     logOut: () => signOutTo(),
     /** A refusal card's way back to the creation sheet, opened on `openOn`, after another try. */
-    backToSheet(openOn?: SignUpChoice) {
+    async backToSheet(openOn?: SignUpChoice) {
       if (live().ticketHeld) return
       const refused = s().modalRefusal
-      if (refused?.ticketAttemptId && !restartTicketAttempt(refused.ticketAttemptId)) return
+      const shown = op
+      if (
+        refused?.ticketAttemptId &&
+        (!(await restartTicketAttempt(refused.ticketAttemptId)) ||
+          shown !== op ||
+          shown.signal.aborted)
+      )
+        return
       unheld = undefined
       reopen = openOn ? { openOn } : undefined
       void createAccountStep()

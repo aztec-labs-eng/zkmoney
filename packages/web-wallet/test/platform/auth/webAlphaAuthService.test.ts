@@ -23,6 +23,7 @@ import {
   bytesToBase64Url,
   type DevicePosture,
   type LaptopCreation,
+  type LocalManager,
   NoPrfError,
   PhoneRequiredError,
   type PasskeyAssertRequest,
@@ -31,8 +32,8 @@ import {
   type UserAgentInfo,
   parseUserAgent,
 } from "@obsidion/passkey-web"
+import { backupReminderApplies } from "../../../src/features/backupPasskey/backupReminder"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
-import { localRefusalCount, noteLocalRefusal } from "../../../src/platform/auth/localRefusals"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
@@ -45,7 +46,7 @@ import {
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
-import { testPage, pageOver, testCore } from "../../support/page"
+import { testPage, pageOver, testCore, seedDeviceKeys } from "../../support/page"
 
 const deviceDb = testPage().database
 
@@ -476,6 +477,177 @@ describe("WebAlphaAuthService signing steering", () => {
     await signWith(slowProvider)
     await flush()
     expect((await storedEntry(slow, created.credentialId)).inferredTransports).toEqual(PHYSICAL)
+  })
+})
+
+describe("WebAlphaAuthService records the backup flag", () => {
+  const flagOf = async (storage: Database, credentialId: string) =>
+    (await storedEntry(storage, credentialId))?.backupEligible
+  const recordWithout = (
+    service: WebAlphaAuthService,
+    created: Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>,
+  ) =>
+    service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+
+  it("a sign-up records what its creation passed: unset for a key, set for a synced passkey", async () => {
+    const key = laptop(KEY)
+    const made = await key.service.createPasskey("@alice")
+    await record(key.service, made, "0xacct")
+    expect(await flagOf(key.storage, made.credentialId)).toBe(false)
+
+    const synced = phone()
+    const other = await synced.service.createPasskey("@alice")
+    await record(synced.service, other, "0xacct")
+    expect(await flagOf(synced.storage, other.credentialId)).toBe(true)
+  })
+
+  it("a record without it learns it from the next prompt, written before or after", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+
+    const before = openDatabase(memoryBackend())
+    const older = freshOver(ceremony, before)
+    await recordWithout(older, created)
+    expect(await flagOf(before, created.credentialId)).toBeUndefined()
+    await older.recoverPasskey({ credentialId: created.credentialId })
+    await flush()
+    expect(await flagOf(before, created.credentialId)).toBe(false)
+
+    const after = openDatabase(memoryBackend())
+    const fresh = freshOver(ceremony, after)
+    await fresh.recoverPasskey({ credentialId: created.credentialId })
+    await recordWithout(fresh, created)
+    expect(await flagOf(after, created.credentialId)).toBe(false)
+  })
+
+  it("a sign-in record written while the map is busy still carries the prompt's flag", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    const storage = gatedDatabase()
+    const fresh = freshOver(ceremony, storage)
+    let release!: () => void
+    storage.gate = () => new Promise<void>((resolve) => (release = resolve))
+    // Another record's write holds the map, so the prompt's own write waits behind it.
+    const busy = fresh.recordRecoveryMetadata({
+      credentialId: "other",
+      l2Address: "0xother",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    await fresh.recoverPasskey({ credentialId: created.credentialId })
+    const written = recordWithout(fresh, created)
+    storage.gate = undefined
+    release()
+    await Promise.all([busy, written])
+    await flush()
+    expect(await flagOf(storage, created.credentialId)).toBe(false)
+  })
+
+  it("a signature teaches a record without it", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    const storage = openDatabase(memoryBackend())
+    const fresh = freshOver(ceremony, storage)
+    await recordWithout(fresh, created)
+    const provider = fresh.providerFor({
+      credentialId: created.credentialId,
+      pubkeyHex: created.pubkey,
+      passkeys: [created.pubkey],
+    })
+    await signWith(provider)
+    await flush()
+    expect(await flagOf(storage, created.credentialId)).toBe(false)
+  })
+})
+
+describe("a Windows Hello account from Chrome on Windows 11", () => {
+  const ROW: LaptopCreation = {
+    local: true,
+    os: "windows",
+    row: "windowsChrome",
+    managers: ["gpm", "windows_hello", "1password"],
+    withdrawn: [],
+  }
+  const WINDOWS_CHROME_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+  const on = (userAgent: string) => async () => parseUserAgent({ userAgent })
+  /** This computer's own device-bound answer, as Windows Hello gives it. */
+  const HELLO: ServiceOptions = {
+    posture: "laptop",
+    route: "local",
+    aaguid: WINDOWS_HELLO_AAGUID,
+    backupEligible: false,
+    trustsAttachmentLabel: true,
+    userAgent: on(WINDOWS_CHROME_UA),
+  }
+  const signUp = async () => {
+    const made = makeService(HELLO)
+    made.service.useLaptopCreation(ROW)
+    const created = await made.service.createPasskey("@alice", undefined, { route: "this-device" })
+    await record(made.service, created, "0xacct")
+    return { ...made, created }
+  }
+  const browser = (ceremony: PasskeyCeremony, userAgent: string) =>
+    new WebAlphaAuthService({
+      ...pageOver(openDatabase(memoryBackend())),
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+      userAgent: on(userAgent),
+    })
+
+  it("records the backup flag unset, so Home reminds it to add a backup", async () => {
+    const { storage, created } = await signUp()
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    expect(entry?.backupEligible).toBe(false)
+    expect(
+      backupReminderApplies({
+        enabled: true,
+        record: entry,
+        noAddSaved: true,
+        backupOnChain: false,
+        dismissed: false,
+      }),
+    ).toBe(true)
+  })
+
+  it("signs back in with the same secret on Windows: on its record, by tag, and with no record", async () => {
+    const { service, ceremony, created } = await signUp()
+    service.clear()
+    const recovered = await service.recoverPasskey({ credentialId: created.credentialId })
+    expect(recovered.candidates.second?.toString()).toBe(created.secretKey.toString())
+    const adopted = await service.adoptAccountPasskey(accountOf(rootKey(created)))
+    expect(adopted.candidates.second?.toString()).toBe(created.secretKey.toString())
+    const fresh = await browser(ceremony, WINDOWS_CHROME_UA).recoverPasskey({})
+    expect(fresh.candidates.second?.toString()).toBe(created.secretKey.toString())
+  })
+
+  it("is refused at sign-in off Windows, where creation admits no device-bound passkey of its own", async () => {
+    const { ceremony, created } = await signUp()
+    await expect(
+      browser(ceremony, MAC_CHROME_UA).recoverPasskey({ credentialId: created.credentialId }),
+    ).rejects.toMatchObject({ name: "DeviceBoundPasskeyError" })
+  })
+
+  it("is offered only where the build withdraws nothing", async () => {
+    const service = (withdrawnManagers?: readonly LocalManager[]) =>
+      new WebAlphaAuthService({
+        ...pageOver(openDatabase(memoryBackend())),
+        rpId: "localhost",
+        posture: () => "laptop",
+        laptopCreation: async () => ROW,
+        ...(withdrawnManagers ? { withdrawnManagers } : {}),
+      })
+    expect(await service().probeLaptopCreation()).toEqual(ROW)
+    expect(await service(["windows_hello"]).probeLaptopCreation()).toEqual({
+      ...ROW,
+      managers: ["gpm", "1password"],
+    })
   })
 })
 
@@ -1010,8 +1182,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
           },
           credentials: { create },
         })
-      // The count is kept about the browser, and this suite's environment has no localStorage.
-      beforeEach(() => void stubLocalStorage())
+      const refusals = () => testCore().device.get().localRefusals
       afterEach(() => vi.unstubAllGlobals())
 
       it("counts an answer from a manager the row does not admit, before the refusal reaches the caller", async () => {
@@ -1020,35 +1191,33 @@ describe("WebAlphaAuthService.createPasskey", () => {
         await expect(
           service.createPasskey("@alice", undefined, { route: "this-device" }),
         ).rejects.toMatchObject({ name: "UnsupportedProviderError" })
-        expect(localRefusalCount()).toBe(1)
+        await vi.waitFor(() => expect(refusals()).toBe(1))
       })
 
       it("clears the count when the driver accepts the passkey", async () => {
         browser("Google Chrome", async () => null)
-        noteLocalRefusal()
-        noteLocalRefusal()
-        noteLocalRefusal()
+        await seedDeviceKeys({ localRefusals: "3" })
         await held().service.createPasskey("@alice", undefined, { route: "this-device" })
-        expect(localRefusalCount()).toBe(0)
+        await vi.waitFor(() => expect(refusals()).toBe(0))
       })
 
       it("leaves the count alone for a missing key, for the phone route, and with no extension", async () => {
         browser("Google Chrome", async () => null)
-        noteLocalRefusal()
+        await seedDeviceKeys({ localRefusals: "1" })
         const silent = held({ prfAtCreate: false, prfAtAssert: false })
         await expect(
           silent.service.createPasskey("@alice", undefined, { route: "this-device" }),
         ).rejects.toMatchObject({ name: "NoPrfError", manager: "gpm" })
         const byPhone = held({ route: "cross-device" })
         await byPhone.service.createPasskey("@alice", undefined, { route: "phone" })
-        expect(localRefusalCount()).toBe(1)
+        expect(refusals()).toBe(1)
 
         browser("Google Chrome", Object.create)
         const hello = held({ aaguid: WINDOWS_HELLO_AAGUID })
         await expect(
           hello.service.createPasskey("@alice", undefined, { route: "this-device" }),
         ).rejects.toMatchObject({ name: "UnsupportedProviderError" })
-        expect(localRefusalCount()).toBe(1)
+        expect(refusals()).toBe(1)
       })
     })
 

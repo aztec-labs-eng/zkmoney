@@ -28,7 +28,7 @@ vi.mock("../../../src/features/onboarding/OnboardingCard", () => ({
     </div>
   ),
 }))
-vi.mock("../../../src/features/onboarding/steps/PaylinkSignupRows", () => ({
+vi.mock("../../../src/features/onboarding/steps/PaylinkSignupRows/PaylinkSignupRows", () => ({
   PaylinkSignupRows: ({ speed }: { speed?: React.ReactNode }) => <>{speed}</>,
 }))
 vi.mock("../../../src/features/onboarding/steps/SignupStepper", () => ({

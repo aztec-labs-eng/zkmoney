@@ -24,6 +24,6 @@ export TF_CLI_ARGS_init=-lockfile=readonly
 
 terraform fmt -check -diff -recursive iac/
 
-for root in iac/zkmoney-app iac/playground/app iac/playground/shared iac/accounts/dev iac/accounts/staging; do
+for root in iac/zkmoney-app iac/apex iac/playground/app iac/playground/shared iac/accounts/dev iac/accounts/staging; do
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done

@@ -33,7 +33,7 @@ import {
   type SavingsDeployments,
   type SavingsDirection,
   type SavingsMoveRecord,
-  type SavingsMoveStorage,
+  type SavingsMoves,
   type SavingsMoveStage,
   type SavingsPrice,
   type SavingsQuote,
@@ -77,7 +77,6 @@ import {
   skyFactoryPortalsAt,
   withdrawalExecutorAt,
 } from "../withdraw/withdrawalFee"
-import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 import { l2TokenService } from "../token/l2TokenService"
@@ -239,6 +238,8 @@ export interface SavingsDeps {
   network: string
   /** Reads the balances again: a claim moves them with no `Transfer` event. */
   refreshBalance(): Promise<void>
+  /** The session's Savings moves. */
+  moves: SavingsMoves
 }
 
 export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | null> {
@@ -269,7 +270,7 @@ function once<T>(make: () => Promise<T>): () => Promise<T> {
  * the move goes with it. A seed kept as failed keeps its move, whose row reads Failed.
  */
 export async function dropMoveWithSeed(
-  moves: Pick<SavingsMoveStorage, "remove">,
+  moves: Pick<SavingsMoves, "remove">,
   burns: Pick<Withdrawals, "get">,
   localId: string | undefined,
 ): Promise<void> {
@@ -325,7 +326,7 @@ export async function savingsFinalizeDeployment(
 export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): SavingsSource {
   const config = getConfig()
   const client = l1PublicClient(config)
-  const moves = getSavingsMoveStore()
+  const { moves } = deps
   const sky = once<SkySavings>(async () => {
     const found = await getSkySavings(config)
     if (!found || !sameAddress(found.deployments.savings.portal, savings.portal)) {
@@ -487,7 +488,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       await dropMoveWithSeed(moves, session().withdrawals, seeded?.localId)
       throw err
     })
-    const move = moves.get(record.localId) ?? (await moves.put(moveOf(record)))
+    const move = (await moves.get(record.localId)) ?? (await moves.put(moveOf(record)))
     if (!result) return move
     onStage("submitting")
     noteSponsoredMine(deps, sponsor, "move")

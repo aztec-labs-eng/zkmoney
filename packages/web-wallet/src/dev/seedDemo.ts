@@ -8,15 +8,17 @@
  * deterministic inputs at their service boundaries; persistence and payload encoding remain real.
  */
 import SCENARIO_HELP from "./demoScenarios.json"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
-  BalanceStorage,
-  ContactStorage,
-  TokenStorage,
+  WalletError,
+  fundingOf,
   readIdentity,
+  recordOf,
+  type PaylinkTransaction,
   type SipaDeposit,
+  type TokenTransaction,
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -25,9 +27,8 @@ import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
-import { contactsWriteLock } from "../platform/storage/contactsLock"
-import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
-import { deviceStorage } from "../platform/storage/rollupStorage"
+import { writeDeviceKeys } from "../platform/storage/deviceKeys"
+import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, pageSessionDeps, type Page } from "../app/sessionDeps"
 import { activeNamespace, followSavedSession, session, signedInAccount } from "../session/session"
@@ -73,8 +74,6 @@ async function resetWalletStorage(): Promise<void> {
   // session are written directly.
   await walletStorage.commitRemoveUnder(WEB_STORAGE_PREFIX)
   await walletStorage.commitRemoveUnder("webwallet.")
-  // A hidden-balance pref left behind would blank the seeded figure.
-  deviceStorage.removeItem("webwallet.hide-balances")
 }
 
 /**
@@ -106,20 +105,19 @@ async function seedIdentity(page: Page, rpId: string): Promise<void> {
 
 /** Token row + scoped balance record — the pair the balances store reads the home figure from. */
 async function seedBalance(networkType: string, balance: bigint): Promise<void> {
+  const open = session()
   // The fixture has no sync: a balance written once the session's balances start is its read.
-  void session().balances
-  const adapter = new WebStorageAdapter()
-  await TokenStorage.get(adapter).addToken({
+  void open.balances
+  const { balanceStore, tokenRows } = open
+  if (!balanceStore || !tokenRows)
+    throw new WalletError("wallet.notReady", "the demo seeds an account session")
+  await tokenRows.put({
     address: DEMO_L2_TOKEN,
     name: WALLET_TOKEN_SYMBOL,
     symbol: WALLET_TOKEN_SYMBOL,
     decimals: 18,
   })
-  await BalanceStorage.get(adapter).updateBalance(
-    `${networkType}:${DEMO_COMPLETE_ADDRESS}`,
-    DEMO_L2_TOKEN,
-    balance,
-  )
+  await balanceStore.write(`${networkType}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, balance)
 }
 
 async function seedDeposits(records: SipaDeposit[]): Promise<void> {
@@ -137,10 +135,32 @@ async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
   for (const record of records) await store.create({ ...record, networkId: DEMO_NETWORK_ID })
 }
 
-/** Past-dated history, written as the rows themselves so every fixture keeps its own time. */
+/**
+ * Past-dated history, written as the rows themselves so every fixture keeps its own time; a created
+ * link's row files its link and keeps its funding transfer.
+ */
 async function seedTransactions(rows: Transaction[]): Promise<void> {
-  const { activity } = session()
-  for (const row of rows) await activity.insertPending({ ...row, networkId: DEMO_NETWORK_ID })
+  const { transfers, paylinks, operations } = session()
+  for (const tx of rows) {
+    const row = { ...tx, networkId: DEMO_NETWORK_ID }
+    const link = row as PaylinkTransaction
+    if (link.emailPaymentAction === PaylinkActionEnum.PAY && link.payToEmailSecret) {
+      await paylinks.put(recordOf({ ...link, payToEmailSecret: link.payToEmailSecret }))
+      await transfers.record(fundingOf(row))
+    } else if (row.status === "pending" && row.action === "send") {
+      // This device's own send is its operation.
+      const { token, to = "", toTag } = row as TokenTransaction
+      const operationId = row.operationId ?? `demo-${row.txHash}`
+      const payload = { networkId: DEMO_NETWORK_ID, token, amountAtomic: String(row.amountAtomic) }
+      await operations.begin({ operationId, flow: "send", summary: "" }, row.timestamp)
+      await operations.apply(operationId, {
+        type: "transfer",
+        transfer: { kind: "send", payload: { ...payload, to, toTag } },
+      })
+      if (row.txHash) await operations.apply(operationId, { type: "sent", txHash: row.txHash })
+      operations.release(operationId)
+    } else await transfers.record(row)
+  }
 }
 
 async function seedContactsAndRequests(
@@ -148,13 +168,9 @@ async function seedContactsAndRequests(
   networkId: string,
   longContacts = false,
 ): Promise<void> {
-  const adapter = new WebStorageAdapter()
-  // Constructed with the same lock App.tsx passes, so its later `get()` adopts this instance
-  // rather than one that silently lost the cross-tab mutex.
-  const contacts = ContactStorage.get(adapter, contactsWriteLock)
-  await contacts.initialize()
+  const { contacts, requests } = session()
+  if (!contacts) throw new WalletError("wallet.notReady", "the demo seeds an account session")
   await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
-  const { requests } = session()
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
 
@@ -222,6 +238,8 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
 
   await resetWalletStorage()
   await page.device.load()
+  // A hidden-balance pref the load carried in would blank the seeded figure.
+  await writeDeviceKeys(page.database, { hideBalances: "false" })
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
   await followSavedSession(page.device, pageSessionDeps(page))

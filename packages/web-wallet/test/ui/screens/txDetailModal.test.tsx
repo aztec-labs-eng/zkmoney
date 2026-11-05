@@ -6,17 +6,12 @@
 import React, { act } from "react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
-import {
-  clearRefundInFlight,
-  markRefundInFlight,
-  type PaylinkTransaction,
-} from "@obsidion/front-core"
-import { provingProgress } from "@obsidion/proving-progress"
+import type { PaylinkRecord, PaylinkTransaction } from "@obsidion/front-core"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import type { ActivityRowView } from "../../../src/ui/screens/activityView"
-import { TxDetailModal } from "../../../src/ui/screens/TxDetailModal"
-import { getOperationStore } from "../../../src/features/operations/operations"
+import { TxDetailModal } from "../../../src/ui/screens/TxDetailModal/TxDetailModal"
 import { seedBootConfig } from "../../support/seedBootConfig"
+import { testOperations } from "../../support/operations"
 
 const h = vi.hoisted(() => ({
   deps: undefined as unknown,
@@ -240,16 +235,15 @@ describe("TxDetailModal", () => {
       paylink,
       untilClaimable: Math.floor(Date.now() / 1000) + 86_400,
       ...over,
-    } as PaylinkTransaction,
+    } as unknown as PaylinkRecord,
   })
 
   it("pending creator paylink: the banner follows the link's operation, not the row", async () => {
-    const store = getOperationStore()
+    const store = testOperations()
     await store.begin({
       operationId: "op-link",
       flow: "paylink-create",
       summary: "$25",
-      scope: null,
     })
     const pendingLink = linkRow("pending", { operationId: "op-link" })
     await show(<TxDetailModal row={pendingLink} onClose={vi.fn()} />)
@@ -263,10 +257,7 @@ describe("TxDetailModal", () => {
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Paylink")
     expect(value("Status")).toBe("Pending")
 
-    await act(async () => {
-      provingProgress.emitTxHashSaved("op-link", HASH)
-      await new Promise((r) => setTimeout(r, 0))
-    })
+    await act(async () => store.apply("op-link", { type: "sent", txHash: HASH }))
     expect(keep()).toBeNull()
     expect(safe()?.textContent).toContain("Sent. You can close this tab.")
     expect(safe()?.querySelector(".zkm-spinner-icon")).toBeNull()
@@ -274,7 +265,7 @@ describe("TxDetailModal", () => {
     // Settled: the banner leaves with the operation, whatever the row still says.
     await act(async () => {
       store.release("op-link")
-      await store.settle("op-link", HASH)
+      await store.apply("op-link", { type: "settled", txHash: HASH, at: Date.now() })
     })
     expect(keep()).toBeNull()
     expect(safe()).toBeNull()
@@ -296,18 +287,41 @@ describe("TxDetailModal", () => {
     expect(container.querySelectorAll("button:not([aria-label])")).toHaveLength(0)
   })
 
-  it("creator paylink this page is refunding: Cancelling until the refund ends", async () => {
-    const secret = `0x${"66".repeat(32)}`
-    await show(
-      <TxDetailModal row={linkRow("success", { payToEmailSecret: secret })} onClose={vi.fn()} />,
-    )
+  it("creator paylink with a local refund: Cancelling from its begin until it ends", async () => {
+    const store = testOperations()
+    const row = linkRow("success", { id: "link-refunding" })
+    await show(<TxDetailModal row={row} onClose={vi.fn()} />)
     expect(value("Status")).toBe("Unclaimed")
 
-    await act(async () => markRefundInFlight(secret))
+    await act(async () => {
+      await store.begin({
+        operationId: "op-refund",
+        flow: "paylink-reclaim",
+        summary: "$25",
+        kind: "paylink-refund",
+        payload: {
+          networkId: "0xnet",
+          token: {
+            address: "0x1",
+            name: "DAI",
+            symbol: "DAI",
+            decimals: 18,
+            logo: "",
+            amount: 25,
+            price: 1,
+          },
+          amountAtomic: "0",
+          flavor: "direct",
+          linkId: "link-refunding",
+        },
+      })
+    })
     expect(value("Status")).toBe("Cancelling")
     expect(container.textContent).not.toContain("Copy paylink")
 
-    await act(async () => clearRefundInFlight(secret))
+    await act(async () => {
+      await store.apply("op-refund", { type: "failed", error: "refused", at: 1 })
+    })
     expect(value("Status")).toBe("Unclaimed")
     expect(container.textContent).toContain("Copy paylink")
   })
@@ -318,11 +332,10 @@ describe("TxDetailModal", () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
     const onClose = vi.fn()
-    await getOperationStore().begin({
+    await testOperations().begin({
       operationId: "op-copy",
       flow: "paylink-create",
       summary: "$25",
-      scope: null,
     })
     const row = linkRow("pending", { operationId: "op-copy" })
     await show(<TxDetailModal row={row} onClose={onClose} />)
@@ -338,7 +351,7 @@ describe("TxDetailModal", () => {
     await act(async () => copyButton().click())
     expect(onClose).not.toHaveBeenCalled()
     Reflect.deleteProperty(navigator, "clipboard")
-    await getOperationStore().remove("op-copy")
+    await testOperations().remove("op-copy")
   })
 
   it("creator paylink another account made: Copy paylink, and no Cancel link", async () => {

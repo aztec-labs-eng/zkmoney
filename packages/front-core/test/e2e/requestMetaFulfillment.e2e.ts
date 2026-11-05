@@ -10,7 +10,7 @@ import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.
 import type { TokenService } from "../../../sdk/src/index.js"
 
 import { createRequests, type Requests, type StoredRequest } from "../../src/engine/requests"
-import { createActivity, type Activity } from "../../src/engine/activity"
+import { createTransfers, type Transfers } from "../../src/engine/transfers"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
@@ -51,7 +51,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
 
   // B's device state.
   let requests: Requests
-  let transactions: Activity
+  let transactions: Transfers
   /** B's row as screens read it: paid once a receive carrying its id is stored. */
   const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
 
@@ -65,7 +65,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     rawAmount = await tokenService.parseAmount(AMOUNT_HUMAN)
     tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
 
-    transactions = createActivity({ db: openDatabase(memoryBackend()) })
+    transactions = createTransfers({ db: openDatabase(memoryBackend()) })
     const paying = transactions.query("request", {})
     requests = createRequests({
       db: openDatabase(memoryBackend()),

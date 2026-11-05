@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react"
 import { createPortal } from "react-dom"
 import { floorToCents } from "../../../ui/format"
-import { deviceStorage } from "../../../platform/storage/rollupStorage"
+import { savePrefs } from "../../../platform/storage/deviceKeys"
+import { useSession } from "../../../session/session"
 import { senderLine } from "../../paylink/senderLine"
 
 /** `25.00`: a ticket amount floored to cents, so it never shows more than the link pays. */
@@ -90,25 +91,16 @@ export function GoldenTicketArt(props: TicketProps) {
   )
 }
 
-const INTRO_SEEN_KEY = "webwallet.ticket-intro-seen"
 const INTRO_MS = 2800
 
 const matches = (query: string) => typeof matchMedia === "function" && matchMedia(query).matches
-
-function introSeen(): boolean {
-  try {
-    return deviceStorage.getItem(INTRO_SEEN_KEY) === "1"
-  } catch {
-    return false
-  }
-}
 
 /**
  * A narrow screen has no room for the art, so the ticket opens the step once per browser and leaves
  * on its own or on a tap.
  */
 /** Whether the intro opens over the form: on a phone, once per device. */
-export const ticketIntroShows = () => matches("(max-width: 959px)") && !introSeen()
+export const ticketIntroShows = (seen: boolean) => matches("(max-width: 959px)") && !seen
 
 /** The leaving animation's full run; past it the form is handed back whether or not one ran. */
 const LEAVE_FALLBACK_MS = 800
@@ -118,13 +110,16 @@ export function GoldenTicketIntro({
   onGone,
   ...props
 }: Omit<TicketProps, "tag"> & { onGone: () => void }) {
+  const { database, device } = useSession()
   const [state, setState] = useState<"shown" | "leaving" | "gone">(() =>
-    ticketIntroShows() ? "shown" : "gone",
+    ticketIntroShows(device.get().ticketIntroSeen) ? "shown" : "gone",
   )
   const done = useRef(state === "gone")
+  // Seen once it hands the form back: a reload while it covers the form shows it again.
   const gone = () => {
     if (done.current) return
     done.current = true
+    savePrefs(database, { ticketIntroSeen: "true" })
     setState("gone")
     onGone()
   }
@@ -138,11 +133,6 @@ export function GoldenTicketIntro({
       // The animation's end dismisses the intro; a stylesheet that runs none never fires it.
       const timer = setTimeout(gone, LEAVE_FALLBACK_MS)
       return () => clearTimeout(timer)
-    }
-    try {
-      deviceStorage.setItem(INTRO_SEEN_KEY, "1")
-    } catch {
-      // Unsaved: the intro shows again next time.
     }
     const timer = setTimeout(open, INTRO_MS)
     return () => clearTimeout(timer)

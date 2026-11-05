@@ -23,6 +23,7 @@ import {
   type DevicePosture,
   LAPTOP_LOCAL_HINTS,
   type LaptopCreation,
+  type LocalManager,
   LaptopPasskeyRefusedError,
   type PasskeyAssertResult,
   type PasskeyAttachment,
@@ -50,6 +51,7 @@ import {
   isPhysicalOnly,
   preferredSlot,
   recordPasskeyEnvironment,
+  type PasskeyEnvironmentStore,
   recoverPubkeyFromAssertions,
   runPasskeyAssertion,
   runPasskeyCreation,
@@ -70,7 +72,7 @@ import {
   type CachedMsk,
   type SessionLock,
 } from "../storage/activeStorage"
-import type { Device } from "../storage/deviceKeys"
+import { writeDeviceKeys, type Device } from "../storage/deviceKeys"
 import { holdsAccountRecords } from "../storage/WebStorageAdapter"
 import {
   type AlphaAuthProvider,
@@ -86,7 +88,6 @@ import {
 import { countingLocalRefusals } from "./localRefusals"
 import { type RetiredSession, findRetiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
-import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
 import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
 import {
@@ -306,6 +307,8 @@ export type WebAlphaAuthServiceOptions = {
   /** Whether this laptop may create on its own password manager; tests fix it, production reads
    * the browser's claims. */
   laptopCreation?: () => Promise<LaptopCreation>
+  /** Managers this build takes off every laptop row, as a release gate would. */
+  withdrawnManagers?: readonly LocalManager[]
   /**
    * Hears each saved change of the session pointers: a commit, and a rejected cache's removal. A
    * commit returns once what it returns settles.
@@ -338,6 +341,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly database: Database
   /** The page's device keys: the session tuple and the passkey map. */
   readonly device: Device
+  /** The last passkey environment, in the device's keys. */
+  private readonly environment: PasskeyEnvironmentStore
   private readonly withSessionLock: SessionLock
   readonly rpId: string
   private readonly rpName: string
@@ -351,6 +356,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly onSessionSaved: () => Promise<void>
   private readonly probeEnabled: boolean
   private readonly laptopCreation: () => Promise<LaptopCreation>
+  private readonly withdrawnManagers: readonly LocalManager[]
   /** The gate's answer and the sheet's pick, for the next creation only; `createPasskey` consumes both. */
   private heldCreation?: { creation: LaptopCreation; choice?: SignUpChoice }
   /** Apple Passwords gave no key on this page, so a retry stops offering it here. */
@@ -382,6 +388,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
     this.database = options.database
     this.device = options.device
+    this.environment = {
+      last: () => options.device.get().passkeyEnv,
+      save: (record) => writeDeviceKeys(options.database, { passkeyEnv: JSON.stringify(record) }),
+    }
     this.withSessionLock = options.sessionLock
     this.identityMap = new WebPasskeyIdentityMap(options.database, options.rpId)
     this.rpId = options.rpId
@@ -394,6 +404,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
     this.laptopCreation = options.laptopCreation ?? (() => currentLaptopCreation(this.posture()))
+    this.withdrawnManagers = options.withdrawnManagers ?? []
     this.onSessionSaved = options.onSessionSaved ?? (async () => {})
   }
 
@@ -435,6 +446,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /** The passkeys this session created that the driver judged security keys, for their records. */
   private readonly createdSecurityKeys = new Set<string>()
+
+  /**
+   * Each credential's backup flag as this session first read it, at creation or on a prompt, for
+   * a record written later.
+   */
+  private readonly backupFlags = new Map<string, boolean>()
 
   /** Where each credential's passkey answered from this session, and the attempt that saw it. */
   private readonly answers = new Map<string, { where: PasskeyAnswer; owns?: () => boolean }>()
@@ -494,10 +511,29 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Learn from any assertion this credential answered: where a synced passkey answered from, and a
-   * key's transports, are offered to the record. Never awaited by a ceremony: a slow or refused
-   * write costs the hint, not the sign-in. `owns` is the assertion's ownership: a cancelled attempt
-   * teaches nothing, in session or on disk.
+   * Offer the backup flag a prompt reported to a record that has none, which is how an account
+   * created before the flag was recorded, or on another browser, gets one. The session copy is set
+   * before the write, so the record a sign-in writes next carries it however slow the write is.
+   */
+  private async learnBackupFlag(
+    evidence: { credentialId: string; backupEligible?: boolean },
+    owns?: () => boolean,
+  ): Promise<void> {
+    const { credentialId, backupEligible } = evidence
+    if (backupEligible === undefined || (owns && !owns())) return
+    const kept = !this.backupFlags.has(credentialId)
+    if (kept) this.backupFlags.set(credentialId, backupEligible)
+    await this.identityMap
+      .setBackupEligible(credentialId, backupEligible, owns)
+      .catch((err) => console.warn("passkey backup flag not recorded", err))
+    if (kept && owns && !owns()) this.backupFlags.delete(credentialId)
+  }
+
+  /**
+   * Learn from any assertion this credential answered: where a synced passkey answered from, the
+   * backup flag, and a key's transports, are offered to the record. Never awaited by a ceremony: a
+   * slow or refused write costs the hint, not the sign-in. `owns` is the assertion's ownership: a
+   * cancelled attempt teaches nothing, in session or on disk.
    */
   private async learn(
     evidence: {
@@ -507,7 +543,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     },
     owns?: () => boolean,
   ): Promise<void> {
+    // Started first: its session copy is set before anything here awaits.
+    const flag = this.learnBackupFlag(evidence, owns)
     await this.learnAnswer(evidence, owns)
+    await flag
     const transports = impliedKeyTransports(evidence)
     if (!transports) return
     if (owns && !owns()) return
@@ -665,10 +704,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         // Assertions carry no provider id; the creation record does, when this browser made the
         // key. The record waits on Client Hints and never holds the ceremony.
         const known = await this.identityMap.get(result.credentialId)
-        void recordPasskeyEnvironment(
-          { aaguid: known?.prfAaguid, posture },
-          PASSKEY_ENVIRONMENT_KEY,
-        )
+        void recordPasskeyEnvironment({ aaguid: known?.prfAaguid, posture }, this.environment)
       },
     })
   }
@@ -721,8 +757,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * A browser that never answers gets phone creation.
    */
   probeLaptopCreation(): Promise<LaptopCreation> {
+    const gone: readonly LocalManager[] = this.appleRefused
+      ? [...this.withdrawnManagers, "apple"]
+      : this.withdrawnManagers
     const creation = this.laptopCreation().then((c) =>
-      this.appleRefused ? withoutManager(c, "apple") : c,
+      gone.reduce((row, manager) => withoutManager(row, manager), c),
     )
     return answeredInTime(creation, { local: false, chromeTip: false })
   }
@@ -1152,13 +1191,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
               },
               posture,
             },
-            PASSKEY_ENVIRONMENT_KEY,
+            this.environment,
           )
         }
       },
     })
-    const { created, slot, prfOutput, securityKey } = await (localCreation
-      ? countingLocalRefusals(creating)
+    const { created, slot, prfOutput, securityKey, backupEligible } = await (localCreation
+      ? countingLocalRefusals(this.database, creating)
       : creating
     ).catch((err: unknown) => {
       if (err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere) this.appleRefused = true
@@ -1169,6 +1208,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const authProvider = this.buildProvider(created.pubkey, created.credentialId, [pubkey])
     this.createdHandles.set(created.credentialId, bytesToBase64Url(created.userHandle))
     if (securityKey) this.createdSecurityKeys.add(created.credentialId)
+    this.backupFlags.set(created.credentialId, backupEligible)
 
     return {
       authProvider,
@@ -1247,11 +1287,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
   ): Promise<void> {
     const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)
     const securityKey = meta.securityKey || this.createdSecurityKeys.has(meta.credentialId)
+    const backupEligible = meta.backupEligible ?? this.backupFlags.get(meta.credentialId)
     await this.identityMap.upsert(
       {
         ...meta,
         ...(userHandle ? { userHandle } : {}),
         ...(securityKey ? { securityKey: true } : {}),
+        ...(backupEligible !== undefined ? { backupEligible } : {}),
       },
       stillOwns,
     )
@@ -1638,9 +1680,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
         opened: { backup: record.backup, backupFacts: opened.backupFacts },
       })
     }
+    const { osFamily } = await this.userAgent()
     let candidates: RecoverPasskeyResult["candidates"]
     try {
-      candidates = toFrCandidates(candidatesFrom(assertion))
+      candidates = toFrCandidates(candidatesFrom(assertion, osFamily))
     } catch (err) {
       // The observation rides the error so the screen can diagnose the miss.
       throw this.withObservation(err, assertion, steered, record)
@@ -1763,9 +1806,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const passkeys = recorded && strictlyContains(recorded, listed) ? recorded : listed
     const staleSet = recorded && strictlyContains(listed, recorded) ? recorded : undefined
     if (answer.by === "raw" || answer.key.parsed.kind !== "envelope-prefixed") {
+      const { osFamily } = await this.userAgent()
       let candidates: RecoverPasskeyResult["candidates"]
       try {
-        candidates = toFrCandidates(candidatesFrom(assertion))
+        candidates = toFrCandidates(candidatesFrom(assertion, osFamily))
       } catch (err) {
         throw this.withObservation(err, assertion, steered, record)
       }

@@ -88,7 +88,7 @@ const l1 = vi.hoisted(() => ({
 }))
 vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 const walletSend = vi.hoisted(() => ({ props: undefined as Record<string, any> | undefined }))
-vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
+vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: Record<string, any>) => {
     walletSend.props = props
     return <div data-testid="wallet-send" />
@@ -359,6 +359,8 @@ describe("ExternalWalletPayModal limits", () => {
         fixedAmount: "100",
         fee: "0.25",
       })
+      // The modal saves the hold before the wallet's prompt, then reports the send.
+      await act(async () => walletSend.props!.onApproving("browser:1"))
       await act(async () =>
         walletSend.props!.onSent({
           address: SIPA,

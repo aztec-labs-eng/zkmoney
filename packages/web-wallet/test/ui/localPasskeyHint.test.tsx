@@ -11,10 +11,8 @@ import { provingProgress } from "@obsidion/proving-progress"
 import { WebAuthnAlphaAuthProvider } from "@obsidion/sdk"
 import { PayWorking } from "../../src/features/contacts/PayWorking"
 import { OperationHandOff } from "../../src/features/operations/OperationHandOff"
-import { getOperationStore } from "../../src/features/operations/operations"
 import { WebAlphaAuthService } from "../../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../../src/platform/auth/WebPasskeyIdentityMap"
-import { deviceStorage } from "../../src/platform/storage/rollupStorage"
 import {
   LocalPasskeyHint,
   liveHintReaders,
@@ -24,11 +22,11 @@ import {
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
 import { committed, pageOver, testPage } from "../support/page"
 import { openTestSession } from "../support/session"
+import { testOperations } from "../support/operations"
 
 const deviceDb = testPage().database
 
 const RP = "localhost"
-const SHOWN_KEY = "webwallet.local-passkey-hint-shown"
 const LINE = "If your passkey has synced to this computer"
 const hash = `0x${"ab".repeat(32)}`
 
@@ -39,8 +37,12 @@ async function session(answered: "remote" | "local" | null = "remote") {
   if (answered) await map.setAnswered("cred", answered)
   await writeDeviceKeys(deviceDb, { credentialId: "cred" })
 }
-const shown = () => localStorage.getItem(SHOWN_KEY)
-const attempt = () => act(async () => provingProgress.emitSigningStart())
+const shown = () => committed().localPasskeyHintShown
+/** An attempt, and the count it saves. */
+const attempt = async () => {
+  await act(async () => provingProgress.emitSigningStart())
+  await deviceDb.write(async () => {})
+}
 
 type Readers = NonNullable<Parameters<typeof localPasskeyHintApplies>[0]>
 const readers = (over: Partial<Readers> = {}): Readers => ({
@@ -156,7 +158,6 @@ describe("LocalPasskeyHint", () => {
   let root: Root
 
   beforeEach(() => {
-    localStorage.clear()
     openTestSession()
     container = document.createElement("div")
     document.body.append(container)
@@ -180,26 +181,37 @@ describe("LocalPasskeyHint", () => {
     await session()
     await mount()
     expect(container.textContent).toContain(LINE)
-    expect(shown()).toBeNull()
+    expect(shown()).toBe(0)
 
     await attempt()
-    expect(shown()).toBe("1")
+    expect(shown()).toBe(1)
     await attempt()
-    expect(shown()).toBe("2")
+    expect(shown()).toBe(2)
     expect(container.textContent).toContain(LINE)
+  })
+
+  it("counts each of two attempts that start before either count is saved", async () => {
+    await session()
+    await mount()
+    await act(async () => {
+      provingProgress.emitSigningStart()
+      provingProgress.emitSigningStart()
+    })
+    await deviceDb.write(async () => {})
+    expect(shown()).toBe(2)
   })
 
   it("stays through its third attempt, then stops", async () => {
     await session()
-    localStorage.setItem(SHOWN_KEY, "2")
+    await writeDeviceKeys(deviceDb, { localPasskeyHintShown: "2" })
     await mount()
     await attempt()
-    expect(shown()).toBe("3")
+    expect(shown()).toBe(3)
     expect(container.textContent).toContain(LINE)
 
     await attempt()
     expect(container.textContent).toBe("")
-    expect(shown()).toBe("3")
+    expect(shown()).toBe(3)
     await remount()
     expect(container.textContent).toBe("")
   })
@@ -212,8 +224,9 @@ describe("LocalPasskeyHint", () => {
     expect(document.activeElement).toBe(dismiss())
 
     await act(async () => dismiss().click())
+    await deviceDb.write(async () => {})
     expect(container.textContent).toBe("")
-    expect(shown()).toBe("3")
+    expect(shown()).toBe(3)
     await remount()
     expect(container.textContent).toBe("")
   })
@@ -234,25 +247,15 @@ describe("LocalPasskeyHint", () => {
     await mount()
     await attempt()
     expect(container.textContent).toBe("")
-    expect(shown()).toBeNull()
-  })
-
-  it("a store that cannot be read renders nothing", async () => {
-    await session()
-    vi.spyOn(deviceStorage, "getItem").mockImplementation(() => {
-      throw new Error("SecurityError")
-    })
-    await mount()
-    expect(container.textContent).toBe("")
+    expect(shown()).toBe(0)
   })
 
   it("a store that refuses writes never breaks the beat, and dismissal still hides the line", async () => {
     await session()
     await mount()
-    vi.spyOn(deviceStorage, "setItem").mockImplementation(() => {
-      throw new Error("QuotaExceededError")
-    })
-    await attempt()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    vi.spyOn(deviceDb, "write").mockRejectedValue(new Error("QuotaExceededError"))
+    await act(async () => provingProgress.emitSigningStart())
     expect(container.textContent).toContain(LINE)
 
     await act(async () => dismiss().click())
@@ -266,7 +269,6 @@ describe("the working beat", () => {
   let ids: string[]
 
   beforeEach(() => {
-    localStorage.clear()
     openTestSession()
     container = document.createElement("div")
     root = createRoot(container)
@@ -274,13 +276,13 @@ describe("the working beat", () => {
   })
   afterEach(async () => {
     await act(async () => root.unmount())
-    for (const id of ids) await getOperationStore().remove(id)
+    for (const id of ids) await testOperations().remove(id)
   })
 
   async function begin(operationId: string) {
     ids.push(operationId)
     await act(async () => {
-      await getOperationStore().begin({ operationId, flow: "send", summary: "$25", scope: null })
+      await testOperations().begin({ operationId, flow: "send", summary: "$25" })
     })
   }
 
@@ -290,17 +292,17 @@ describe("the working beat", () => {
     await act(async () => root.render(<OperationHandOff onLeave={() => {}} until="sent" />))
     expect(container.textContent).toContain("Preparing transaction")
     expect(container.textContent).toContain(LINE)
-    expect(shown()).toBeNull()
+    expect(shown()).toBe(0)
 
     await attempt()
     expect(container.textContent).toContain("Confirm with passkey")
     expect(container.textContent).toContain(LINE)
-    expect(shown()).toBe("1")
+    expect(shown()).toBe(1)
 
     await act(async () => provingProgress.emitSigningEnd())
     expect(container.textContent).toContain("Proving privately")
     expect(container.textContent).not.toContain(LINE)
-    await act(async () => getOperationStore().markSent("op-a", hash))
+    await act(async () => testOperations().apply("op-a", { type: "sent", txHash: hash }))
   })
 
   it("an attempt that fails and is retried on the same beat counts twice", async () => {
@@ -311,7 +313,7 @@ describe("the working beat", () => {
     await act(async () => provingProgress.emitSigningEnd(undefined, true))
     expect(container.textContent).toContain(LINE)
     await attempt()
-    expect(shown()).toBe("2")
+    expect(shown()).toBe(2)
   })
 
   it("a flow that never prompts shows the line and spends no showing", async () => {
@@ -322,7 +324,7 @@ describe("the working beat", () => {
     expect(container.textContent).toContain(LINE)
     await act(async () => provingProgress.emitStageStart("proving", "op-quiet"))
     expect(onLeave).toHaveBeenCalledOnce()
-    expect(shown()).toBeNull()
+    expect(shown()).toBe(0)
   })
 
   it("a flow's own working render is handed the line", async () => {
