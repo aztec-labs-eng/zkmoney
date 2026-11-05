@@ -68,13 +68,18 @@ import {
   peekClaimStash,
   peekTicketSignup,
   RECEIVE_TO_ACCOUNT,
+  updateTicketSignup,
   type TicketSignupStash,
 } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof } from "../../paylink/emailClaim"
 import { linkIdentity } from "../../paylink/linkIdentity"
 import { openStashedLink } from "../../paylink/linkStatus"
-import type { RegistrationSpeed } from "../../paylink/registrationProverTip"
+import {
+  afterGate,
+  type RegistrationSpeed,
+  type SpeedDecision,
+} from "../../paylink/registrationProverTip"
 import {
   claimSponsoredLink,
   viewLink,
@@ -98,6 +103,8 @@ import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameA
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import {
+  commitRegistrationProverTip,
+  feeField,
   loadRegistrationTerms,
   rememberReissuedClaim,
   wireTermsFundTicket,
@@ -185,7 +192,7 @@ export interface SignupInputs {
   gate: { gate: CeremonyGate; cancel(): void; dismiss(): void }
   /** The ticket signup's hold and speed, from the paylink's hooks. */
   ticketHeld: boolean
-  ticketSpeed?: RegistrationSpeed
+  ticketSpeed?: Pick<RegistrationSpeed, "decision" | "settle">
   embedded: boolean
   draftTag?: string
   ticketSignup: boolean
@@ -773,6 +780,24 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     if (current && !steerAfterNameRefusal(err)) dispatch({ type: "claimFailed", error: err })
   }
 
+  /** The split's decision at the user's last tap; work after the tap never reads a newer quote. */
+  let tapped: SpeedDecision | undefined
+  const onTap =
+    <A extends unknown[], R>(command: (...args: A) => R) =>
+    (...args: A): R => {
+      tapped = live().ticketSpeed?.decision
+      return command(...args)
+    }
+  /** A tap's speed: the stash keeps it until the terms take it, then the terms. */
+  const commitTicketSpeed = async (decided: SpeedDecision | undefined) => {
+    if (!decided) return
+    const { tip, speed, withdrawalFee } = decided
+    updateTicketSignup(tabStash, { proverTip: tip.toString(), speed, ...feeField(withdrawalFee) })
+    const rec = record()
+    if (rec)
+      await commitRegistrationProverTip(session.registrations, rec, tip, speed, withdrawalFee)
+  }
+
   /**
    * A new ticket signup creates a passkey; an interrupted one recovers only its bound account.
    * Ordinary signup reuses a nameless identity's account, or the account of a key this tab still
@@ -788,7 +813,10 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       reopen = undefined
       return
     }
-    if (fromPaylink) live().ticketSpeed?.settle()
+    if (fromPaylink) {
+      tapped ??= live().ticketSpeed?.settle()
+      void bestEffort("unknown", commitTicketSpeed(tapped))
+    }
     const identity = session.identity.get().value
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     const { handle } = s()
@@ -865,6 +893,11 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           ...(pick ? { unheld: pick } : {}),
           ...back,
         })
+        const gated = fromPaylink ? afterGate(tapped, live().ticketSpeed?.decision) : tapped
+        if (gated !== tapped) {
+          tapped = gated
+          void bestEffort("unknown", commitTicketSpeed(gated))
+        }
         // A route means a laptop creation, the only gate that checks for a phone.
         if (route) attempt.notePhoneReach(reach)
         const tried: CreateAttempt = { choice, route, reach, creation }
@@ -928,6 +961,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   ) => {
     const wallet = valueOf(session.wallet)
     if (!wallet) throw new WalletError("wallet.notReady")
+    if (fromPaylink) await commitTicketSpeed(tapped)
     const ticketMarker = fromPaylink ? peekTicketSignup(tabStash) : null
     const elapsed = lapTimer()
     const lap = lapTimer()
@@ -1295,7 +1329,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           const keyed = s().keys || (signer && !fromPaylink) || claimRunning()
           if (!keyed && !(await recoverKeys(rec, s().recovered))) return
           dispatch({ type: "busyStage", stage: "claiming" })
-          await live().ticketSpeed?.saved()
+          await commitTicketSpeed(tapped)
           // Home's claim of this link runs: the screen shows it, as Home does, and starts none.
           if (claimRunning()) {
             const { signal } = op
@@ -1633,15 +1667,15 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       }
     },
     logIn,
-    unlockAccess,
+    unlockAccess: onTap(unlockAccess),
     cancelUnlock,
     createDrawnWallet,
     rerollDrawnTag,
     keepDrawnTag,
-    createChosenAccount,
+    createChosenAccount: onTap(createChosenAccount),
     pickOwnTag,
     picking: (open: boolean) => dispatch({ type: "picking", open }),
-    claimTagStep,
+    claimTagStep: onTap(claimTagStep),
     cancelModalOp,
     /** The X while the passkey runs: stops it as Cancel does, and leaves the sheet too. */
     closeBusySheet(gateOpen: boolean) {
@@ -1661,19 +1695,19 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     },
     intoWallet,
     enterGo: go,
-    retryClaim,
-    settlePendingPaylink,
+    retryClaim: onTap(retryClaim),
+    settlePendingPaylink: onTap(settlePendingPaylink),
     refreshExpiredQuote,
     checkPendingStatus,
     reading: (on: boolean) => dispatch({ type: "reading", on }),
     retryEntry: () => void failedEntry?.(),
-    restartAfterRefund,
-    replaceAtEarnedPrice,
+    restartAfterRefund: onTap(restartAfterRefund),
+    replaceAtEarnedPrice: onTap(replaceAtEarnedPrice),
     enterDepositLater,
     enterPastClaim,
     logOut: () => signOutTo(),
     /** A refusal card's way back to the creation sheet, opened on `openOn`, after another try. */
-    async backToSheet(openOn?: SignUpChoice) {
+    backToSheet: onTap(async (openOn?: SignUpChoice) => {
       if (live().ticketHeld) return
       const refused = s().modalRefusal
       const shown = op
@@ -1687,15 +1721,15 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       unheld = undefined
       reopen = openOn ? { openOn } : undefined
       void createAccountStep()
-    },
-    continueSignup,
-    leaveTerms,
+    }),
+    continueSignup: onTap(continueSignup),
+    leaveTerms: onTap(leaveTerms),
     /** The ticket signup's own sheet took the tap: its pick and warning start the creation. */
-    chooseOnSheet(choice: SignUpChoice, supported: readonly string[], warning?: string) {
+    chooseOnSheet: onTap((choice: SignUpChoice, supported: readonly string[], warning?: string) => {
       unheld = { choice, supported }
       dispatch({ type: "warning", warning })
       leaveTerms(false)
-    },
+    }),
     warn: (warning?: string) => dispatch({ type: "warning", warning }),
     /** The pending step's gate cancel: the running retry stops at its prompt. */
     cancelPendingGate() {

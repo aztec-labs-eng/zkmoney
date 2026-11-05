@@ -25,7 +25,7 @@ import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passke
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
-import { peekTicketSignup, updateTicketSignup } from "../../paylink/claimStash"
+import { peekTicketSignup } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { isTicketSignupCreating } from "../../paylink/ticketSignupAccount"
@@ -83,8 +83,6 @@ import {
   quotedRegistrationKind,
   registrationQuote,
   reservedUntil,
-  commitRegistrationProverTip,
-  feeField,
   scheduleForRecord,
   signedSchedule,
   signedWithoutSchedule,
@@ -345,7 +343,6 @@ export function OnboardingScreen({
       }
     : undefined
   const ticketWithdrawalFee = useActiveWithdrawalFee(!mock && ticketStash !== null)
-  // Before the terms exist the stash holds the tip, and the terms take it once signed.
   const ticketSpeed = useRegistrationSpeed({
     active: !mock && ticketStash !== null,
     node: obsidionWallet?.node,
@@ -353,13 +350,6 @@ export function OnboardingScreen({
     schedule: ticketSchedule,
     withdrawalFee: ticketWithdrawalFee,
     initialSpeed: ticketStash?.speed ?? terms?.speed,
-    onCommit: (tip, speed, fee) => {
-      updateTicketSignup(tabStash, { proverTip: tip.toString(), speed, ...feeField(fee) })
-      return record
-        ? commitRegistrationProverTip(rendered.registrations, record, tip, speed, fee)
-        : undefined
-    },
-    commitKey: terms && record ? `${record.account}:${record.tag}` : undefined,
   })
   inputs.ticketSpeed = ticketSpeed
   // Before the passkey the split is Standard's until the tip quote answers: the quote refines it,
