@@ -342,6 +342,12 @@ describe("POST /events", () => {
         props: { cta: "https://evil.example" },
       })
       await post2({ event: "marketing_film_opened", platform: "marketing-web", app_version: "1" })
+      await post2({
+        event: "marketing_section_viewed",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { section: "faq" },
+      })
       const envelope = { platform: "marketing-web", app_version: "1" }
       expect(capture.mock.calls.map((c) => c[0])).toEqual([
         {
@@ -356,6 +362,11 @@ describe("POST /events", () => {
         },
         { event: "marketing_cta_clicked", distinctId: "anonymous", properties: envelope },
         { event: "marketing_film_opened", distinctId: "anonymous", properties: envelope },
+        {
+          event: "marketing_section_viewed",
+          distinctId: "anonymous",
+          properties: { section: "faq", ...envelope },
+        },
       ])
 
       // The in-app browser card: shown and tapped forward every value of their closed props; a

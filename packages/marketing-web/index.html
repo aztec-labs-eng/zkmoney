@@ -108,7 +108,7 @@
         </div>
       </section>
 
-      <section class="showcase" id="demo">
+      <section class="showcase" id="demo" data-section="demo">
         <figure class="showcase__frame reveal">
           <img
             src="/media/film-still.jpg"
@@ -125,7 +125,7 @@
       </section>
 
       <div class="tone tone--violet" id="features">
-        <section class="feature">
+        <section class="feature" data-section="tags">
           <div class="wrap feature__inner reveal">
             <div class="feature__text">
               <p class="step" aria-hidden="true"><span>01</span><i></i><span>03</span></p>
@@ -157,7 +157,7 @@
           </div>
         </section>
 
-        <section class="feature feature--flip">
+        <section class="feature feature--flip" data-section="paylinks">
           <div class="wrap feature__inner reveal">
             <div class="feature__text">
               <p class="step" aria-hidden="true"><span>02</span><i></i><span>03</span></p>
@@ -189,7 +189,7 @@
           </div>
         </section>
 
-        <section class="feature" id="savings">
+        <section class="feature" id="savings" data-section="savings">
           <div class="wrap feature__inner reveal">
             <div class="feature__text">
               <p class="step" aria-hidden="true"><span>03</span><i></i><span>03</span></p>
@@ -229,7 +229,7 @@
         </section>
       </div>
 
-      <section class="band tone tone--grey" id="private">
+      <section class="band tone tone--grey" id="private" data-section="private">
         <div class="wrap reveal">
           <header class="band__head">
             <p class="eyebrow">Privacy</p>
@@ -258,7 +258,7 @@
         </div>
       </section>
 
-      <section class="band tone tone--blue" id="passkeys">
+      <section class="band tone tone--blue" id="passkeys" data-section="passkeys">
         <div class="wrap reveal">
           <header class="band__head">
             <p class="eyebrow">Passkeys</p>
@@ -275,7 +275,7 @@
                 <h3>Passkeys instead of seed phrases</h3>
                 <p>Your passkey is your account. A synced passkey is your backup. Lose every copy and you lose the wallet.</p>
               </div>
-              <a class="chip" href="https://docs.zk.money/docs/passkeys">About passkeys</a>
+              <a class="chip" data-cta="passkeys_docs" href="https://docs.zk.money/docs/passkeys">About passkeys</a>
             </article>
             <ul class="keys__list">
               <li><span class="badge"><img src="/icons/pk-1.svg" alt="" width="32" height="32" /></span>Keep it in iCloud Keychain, Google Password Manager, 1Password or a YubiKey 5</li>
@@ -286,7 +286,7 @@
         </div>
       </section>
 
-      <section class="band band--how tone tone--grey" id="how">
+      <section class="band band--how tone tone--grey" id="how" data-section="how">
         <div class="wrap reveal">
           <header class="band__head">
             <p class="eyebrow">How it works</p>
@@ -319,14 +319,14 @@
             </article>
           </div>
           <div class="chips">
-            <a class="chip" href="https://docs.zk.money/docs">How it works, in full</a>
-            <a class="chip" href="https://docs.zk.money/docs/trust">Trust model</a>
+            <a class="chip" data-cta="how_docs" href="https://docs.zk.money/docs">How it works, in full</a>
+            <a class="chip" data-cta="how_trust" href="https://docs.zk.money/docs/trust">Trust model</a>
             <a class="chip" data-cta="github" href="https://github.com/aztec-labs-eng/zkmoney-public">Source on GitHub</a>
           </div>
         </div>
       </section>
 
-      <section class="faq-band" id="faq">
+      <section class="faq-band" id="faq" data-section="faq">
         <div class="wrap reveal">
           <p class="eyebrow eyebrow--left">FAQs</p>
           <h2 class="faq__title">Questions, answered.</h2>
@@ -375,7 +375,7 @@
               <p>
                 Every deposit, payment and withdrawal stays below $5,000 at launch, and you can hold as much as
                 you like. Payments inside zk.money cost no gas. Deposits, withdrawals and your tag carry
-                <a href="https://docs.zk.money/docs/limits">small flat fees</a>.
+                <a data-cta="faq_limits" href="https://docs.zk.money/docs/limits">small flat fees</a>.
               </p>
             </details>
             <details class="faq__item">
@@ -405,7 +405,7 @@
         </div>
       </section>
 
-      <section class="cta">
+      <section class="cta" data-section="closing">
         <div class="wrap cta__inner reveal">
           <img class="cta__coin" src="/earn-coin.webp" alt="" width="96" height="96" loading="lazy" />
           <h2 class="cta__title">Your money is<br /><span class="gradient-text">your business</span></h2>
@@ -417,7 +417,7 @@
       </section>
     </main>
 
-    <footer class="footer">
+    <footer class="footer" data-section="footer">
       <div class="footer__inner">
         <div class="footer__brand">
           <a class="nav__brand" href="/" aria-label="zk.money home">
@@ -434,16 +434,16 @@
           </div>
           <div>
             <h4>Learn</h4>
-            <a href="https://docs.zk.money/docs/get-started">Get started</a>
-            <a href="https://docs.zk.money/docs">Docs</a>
-            <a href="https://docs.zk.money/docs/privacy">Privacy model</a>
-            <a href="https://docs.zk.money/docs/trust">Trust model</a>
+            <a data-cta="footer_get_started" href="https://docs.zk.money/docs/get-started">Get started</a>
+            <a data-cta="footer_docs" href="https://docs.zk.money/docs">Docs</a>
+            <a data-cta="footer_privacy" href="https://docs.zk.money/docs/privacy">Privacy model</a>
+            <a data-cta="footer_trust" href="https://docs.zk.money/docs/trust">Trust model</a>
             <a data-cta="github" href="https://github.com/aztec-labs-eng/zkmoney-public">Source on GitHub</a>
           </div>
           <div>
             <h4>Legal</h4>
-            <a href="https://docs.zk.money/privacy-policy">Privacy policy</a>
-            <a href="https://docs.zk.money/terms">Terms</a>
+            <a data-cta="footer_privacy_policy" href="https://docs.zk.money/privacy-policy">Privacy policy</a>
+            <a data-cta="footer_terms" href="https://docs.zk.money/terms">Terms</a>
           </div>
         </nav>
       </div>

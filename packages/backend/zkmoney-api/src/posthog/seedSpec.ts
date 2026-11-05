@@ -101,6 +101,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "marketing_landing_view",
   "marketing_cta_clicked",
   "marketing_film_opened",
+  "marketing_section_viewed",
   // Campaign crossing + registration deposit (ULT-777).
   "registration_terms_accepted",
   "registration_deposit_shown",
@@ -184,6 +185,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "claim_status",
   "code",
   "cta",
+  "section",
   "custody_to_confirmed_ms",
   "deposit_intent",
   "duration_ms",
@@ -3108,7 +3110,7 @@ from (
   {
     name: "Marketing site",
     description:
-      "zk.money page views, outbound clicks and film opens (docs/analytics/dashboards.md, Marketing site). The page sends no identifier and asks no consent: every panel counts events, never people.",
+      "zk.money page views, outbound clicks, film opens and sections reached (docs/analytics/dashboards.md, Marketing site). The page sends no identifier and asks no consent: every panel counts events, never people.",
     insights: [
       {
         name: "Page views by source",
@@ -3130,6 +3132,14 @@ from (
         name: "Film opens",
         description: 'Opens of the "Watch with sound" film dialog.',
         query: trends([ev("marketing_film_opened", { label: "Film opens" })]),
+      },
+      {
+        name: "Sections reached",
+        description:
+          "Page loads that showed each section, top to bottom: how far down the page visitors get. A section counts once per load, when half of it is on screen or it fills half the screen.",
+        query: trends([ev("marketing_section_viewed", { label: "Sections reached" })], {
+          breakdown: ["section"],
+        }),
       },
     ],
   },

@@ -129,6 +129,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "marketing_landing_view",
   "marketing_cta_clicked",
   "marketing_film_opened",
+  "marketing_section_viewed",
   // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
   "campaign_landing_view",
   "campaign_name_checked",
@@ -297,6 +298,16 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "footer_wallet",
     "footer_desktop",
     "faq_desktop",
+    "faq_limits",
+    "passkeys_docs",
+    "how_docs",
+    "how_trust",
+    "footer_get_started",
+    "footer_docs",
+    "footer_privacy",
+    "footer_trust",
+    "footer_privacy_policy",
+    "footer_terms",
     "github",
   ),
   // campaign_phone_help_answer: the one-tap answer to "What happened?".
@@ -528,6 +539,19 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   registration: BOOL,
   // campaign_wallet_handoff: the campaign screen the user left from.
   screen: enumOf("tag_reserved", "granted", "verified", "tag_claimed", "landing", "name_sheet"),
+  // marketing_section_viewed: the page section seen (marketing-web data-section).
+  section: enumOf(
+    "demo",
+    "tags",
+    "paylinks",
+    "savings",
+    "private",
+    "passkeys",
+    "how",
+    "faq",
+    "closing",
+    "footer",
+  ),
   // migration_completed: page loads that saw the upgrade between its start and its end.
   sessions: INT,
   // campaign_phone_help_*: how long the passkey request was open before it closed.
