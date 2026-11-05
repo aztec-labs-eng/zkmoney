@@ -378,15 +378,16 @@ for (const [file, text] of readTree("HEAD", (f) =>
   if (n > 0) hits.push(`${file} session-accessor ${n} reads of the current session`)
 }
 
-// Debt disables (preamble "Lint and format"): each `eslint-disable… -- ZKM-<n>` counts for each
-// issue it names, and no issue's count may rise over the merge base. A base whose lint config has
-// no tagged-disable rule predates the tags, so the counts only print.
+// Debt disables (preamble "Lint and format"): each `eslint-disable… <rules> -- ZKM-<n>` counts
+// once per rule for each issue it names, and no issue's count may rise over the merge base. A base
+// whose lint config has no tagged-disable rule predates the tags, so the counts only print.
 const DISABLE_SCOPE = /^packages\/(core|sdk|front-core|passkey-web|web-wallet|backend\/[\w-]+)\/(src|test)\//
 const tagCounts = (rev) => {
   const counts = new Map()
   for (const text of readTree(rev, (f) => DISABLE_SCOPE.test(f)).values())
-    for (const [, tags] of text.matchAll(/eslint-disable[\w-]*[^\n]*?--([^\n]*)/g))
-      for (const [issue] of tags.matchAll(/ZKM-\d+/g)) counts.set(issue, (counts.get(issue) ?? 0) + 1)
+    for (const [, rules, tags] of text.matchAll(/eslint-disable[\w-]*([^\n]*?)\s--+\s([^\n]*)/g))
+      for (const [issue] of tags.matchAll(/ZKM-\d+/g))
+        counts.set(issue, (counts.get(issue) ?? 0) + Math.max(1, rules.split(",").length))
   return counts
 }
 const tagged = git("show", `${mergeBase}:packages/lint-config/index.mjs`).includes("tagged-disable")

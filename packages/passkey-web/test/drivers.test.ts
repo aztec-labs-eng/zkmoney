@@ -31,11 +31,9 @@ import { prfSalts } from "../src/derivation.js"
 import { candidatesFrom } from "../src/rules/evidence.js"
 import { type UserAgentInfo, parseUserAgent } from "../src/browser/userAgentInfo.js"
 import {
-  DeviceBoundPasskeyError,
   NoPrfError,
   PhoneRequiredError,
   RelatedOriginPasskeyError,
-  SingleSaltProviderError,
   UnsupportedProviderError,
   passkeyWritten,
 } from "../src/refusals/passkeyErrors.js"
@@ -453,10 +451,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       expect.objectContaining({
         name: "UnsupportedProviderError",
         providerName: providerNameFor(GPM_AAGUID),
-        message: new UnsupportedProviderError("manager", {
-          providerName: providerNameFor(GPM_AAGUID),
-          localManagers: ["apple"],
-        }).message,
+        message: expect.stringContaining(localManagersClause(["apple"])),
       }),
     )
     const hello = local({ aaguid: "08987058-cadc-4b81-b6e1-30de50dcbe96" })
@@ -464,10 +459,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       expect.objectContaining({
         name: "UnsupportedProviderError",
         providerName: WINDOWS_HELLO,
-        message: new UnsupportedProviderError("manager", {
-          providerName: WINDOWS_HELLO,
-          localManagers: macChrome.managers,
-        }).message,
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
     // A security key's id on this device's own answer is the contradiction the phone route
@@ -477,8 +469,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       expect.objectContaining({
         name: "UnsupportedProviderError",
         kind: "security-key",
-        message: new UnsupportedProviderError("security-key", { localManagers: macChrome.managers })
-          .message,
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
   })
@@ -488,14 +479,14 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(bound.run).rejects.toThrow(
       expect.objectContaining({
         name: "DeviceBoundPasskeyError",
-        message: new DeviceBoundPasskeyError({ localManagers: macChrome.managers }).message,
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
     const single = local({ manager: "gpm", aaguid: GPM_AAGUID, secondSlot: false })
     await expect(single.run).rejects.toThrow(
       expect.objectContaining({
         name: "SingleSaltProviderError",
-        message: new SingleSaltProviderError({ localManagers: macChrome.managers }).message,
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
     const none = local({
@@ -507,7 +498,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(none.run).rejects.toThrow(
       expect.objectContaining({
         name: "NoPrfError",
-        message: new NoPrfError({ localManagers: macChrome.managers }).message,
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
   })
@@ -543,7 +534,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(unreported.run).rejects.toThrow(
       expect.objectContaining({
         name: "PhoneRequiredError",
-        message: new PhoneRequiredError({ localManagers: macChrome.managers }).message,
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
   })

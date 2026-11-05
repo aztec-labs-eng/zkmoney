@@ -172,11 +172,11 @@ const DEBT_PROPERTIES = [
 ]
 const MODULE = "Module state: keep it in a store the session builds."
 const TOP = ["Program", "Program > ExportNamedDeclaration"]
+const DEFAULT = "Program > ExportDefaultDeclaration"
 const HELD = [
   "NewExpression[callee.name=/^(Map|Set|WeakMap|WeakSet)$/]",
   "CallExpression[callee.name=/^(memoryStore|persistentStore|createExternalState)$/]",
 ]
-const GLOBAL = "Identifier[name='globalThis']"
 const moduleState = (selector) => ({ selector, message: MODULE })
 const DEBT_SYNTAX = [
   ...TOP.map((top) => moduleState(`${top} > VariableDeclaration[kind=/^(let|var)$/][declare!=true]`)),
@@ -186,32 +186,48 @@ const DEBT_SYNTAX = [
       moduleState(`${top} > VariableDeclaration[kind='const'] > VariableDeclarator ${held}:not(:function ${held})`),
     ),
   ),
+  ...HELD.map((held) => moduleState(`${DEFAULT} > ${held}`)),
   moduleState("PropertyDefinition[static=true][readonly!=true]"),
   moduleState("PropertyDefinition[static=true][key.name=/^instances?$/]"),
-  moduleState(`AssignmentExpression > MemberExpression.left[object.name='globalThis']`),
-  moduleState(`AssignmentExpression > MemberExpression.left > TSAsExpression.object:has(${GLOBAL})`),
+  ...HELD.map((held) => moduleState(`PropertyDefinition[static=true] > ${held}.value`)),
+  // `globalThis.x`, `globalThis.a.b` or `(globalThis as T).x`.
+  moduleState("AssignmentExpression > MemberExpression.left:has(Identifier[name='globalThis'])"),
+  // React's default import under another name would hide `X.useEffect`.
+  {
+    selector: "ImportDeclaration[source.value='react'] > ImportDefaultSpecifier[local.name!='React']",
+    message: EFFECT,
+  },
   {
     selector: `ImportExpression[source.value=/\\/(${["env", "oxideTuple", "savingsGateway", "withdrawalFee", "rollupStorage", "wallet", "activeTabSince", "oxideToken"].join("|")})(\\.[jt]sx?)?$/]`,
     message: SINGLETON,
   },
 ]
 
-// Every disable names the issue that removes it.
-const TAGGED = /--\s*ZKM-\d+\b/
+// Every disable turns named rules off for one line and names the issue that removes it.
 const local = {
   rules: {
     "tagged-disable": {
       meta: {
         type: "problem",
         schema: [],
-        messages: { untagged: "Name the issue that removes this disable: `-- ZKM-<n>`." },
+        messages: {
+          untagged: "Name the issue that removes this disable: `-- ZKM-<n>`.",
+          range: "Disable one line, with eslint-disable-next-line.",
+          ruleless: "Name the rules this disable turns off.",
+          inline: "Do not configure rules in a comment.",
+        },
       },
       create: (context) => ({
         Program() {
           for (const comment of context.sourceCode.getAllComments()) {
-            const text = comment.value.trim()
-            if (/^eslint-disable(-next-line|-line)?(\s|$)/.test(text) && !TAGGED.test(text))
-              context.report({ loc: comment.loc, messageId: "untagged" })
+            const [head, reason = ""] = comment.value.trim().split(/\s--+\s/, 2)
+            const report = (messageId) => context.report({ loc: comment.loc, messageId })
+            if (/^eslint\s+[\w@/-]+\s*:/.test(head)) report("inline")
+            const disable = /^eslint-disable(-next-line|-line)?(?:\s+(\S.*))?$/s.exec(head)
+            if (!disable) continue
+            if (!disable[1]) report("range")
+            else if (!disable[2]) report("ruleless")
+            else if (!/^ZKM-\d+\b/.test(reason.trim())) report("untagged")
           }
         },
       }),
