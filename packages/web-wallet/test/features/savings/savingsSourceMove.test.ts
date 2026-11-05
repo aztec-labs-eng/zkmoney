@@ -7,6 +7,7 @@ import { testPage, testCore } from "../../support/page"
 import {
   SkyFactoryMismatchError,
   createSavingsMoves,
+  fixed,
   memoryBackend,
   openDatabase,
   type SavingsQuote,
@@ -114,7 +115,7 @@ vi.mock("../../../src/features/operations/operations", async (importOriginal) =>
 }))
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   noteSponsoredMine: () => {},
-  ownSwapRecoverer: async () => ({ secret: {}, account: {} }),
+  sessionSwapRecoverer: async () => ({ secret: {}, account: {} }),
   runBurn: h.runBurn,
   withdrawalOptions: () => ({}),
 }))
@@ -128,10 +129,11 @@ const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-beforeEach(
-  () =>
-    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
-)
+/** The session each test opens. */
+let session: object
+beforeEach(() => {
+  session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
+})
 afterEach(closeSession)
 
 const quoteOf = (net: bigint): SavingsQuote => ({
@@ -158,8 +160,11 @@ const source = () =>
         fetchTokenInformation: async () => ({ symbol: "DAI" }),
         exitToL1PrivateSponsored: h.exit,
       },
-      moves,
-      session: { operations: {} },
+      // The session's stores, with the test's moves and wallet.
+      session: Object.assign(Object.create(session), {
+        savingsMoves: moves,
+        wallet: fixed("wallet", {}),
+      }),
     } as never,
     TUPLE as never,
   )

@@ -47,7 +47,7 @@ import {
 } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { portalDomain } from "../token/oxideToken"
-import { session } from "../../session/session"
+import type { Session } from "../../session/session"
 
 /** Said whenever the withdrawal turns out to be released already, from either check. */
 const ALREADY_RELEASED =
@@ -184,6 +184,8 @@ export interface SelfFinalizeOptions {
   tuple?: OxideEnvTuple
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  /** The session whose burn this is. */
+  session: Pick<Session, "withdrawals">
 }
 
 /**
@@ -273,7 +275,7 @@ export async function selfFinalize(
     channel,
     build,
     ...ctx,
-    store: session().withdrawals,
+    store: opts.session.withdrawals,
   })
 }
 

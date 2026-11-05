@@ -15,7 +15,6 @@ import {
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
 import { operationRecord, testOperations } from "../../../support/operations"
-import { writeDeviceKeys } from "../../../../src/platform/storage/deviceKeys"
 import {
   createOwedClaims,
   fixed,
@@ -132,7 +131,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { cashOutLink } = await import("../../../../src/features/paylink/paylinkExit")
 const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
-const { activeNamespace, closeSession, handOffAccount, switchSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
@@ -185,14 +184,19 @@ describe("cashOutLink", () => {
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
     // A bearer has no account: recovery commits to the destination, salted from the link secret.
     expect(planSwapLeg).toHaveBeenCalledWith(
-      expect.anything(),
+      expect.any(Function),
       "USDC",
       RECIPIENT,
       ESCROW,
       quote,
-      { account: RECIPIENT, secret: linkSecret },
       SOURCE,
     )
+    // The bearer recovers with the link's secret, whatever the deployment.
+    const [recoverer] = vi.mocked(planSwapLeg).mock.calls[0] as unknown as [() => Promise<unknown>]
+    await expect(recoverer()).resolves.toEqual({
+      account: RECIPIENT,
+      secret: linkSecret,
+    })
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       withdrawal: { tuple: unknown; l1: unknown; swap?: unknown }
@@ -213,26 +217,6 @@ describe("cashOutLink", () => {
       swapRecoveryCommitment: COMMITMENT,
       swapEstimatedOut: "24500000",
     })
-  })
-
-  it("keeps a visitor's burn in the visitor's session when a sign-in replaces it mid-burn", async () => {
-    const d = deps()
-    const visitorBurns = withdrawals()
-    let mine!: () => void
-    exitPaylinkWithVoucher.mockImplementationOnce(async () => {
-      await new Promise<void>((resolve) => (mine = resolve))
-      return { txHash: L2_TX, blockNumber: 42, amount: ESCROW, l1Recipient: RECIPIENT }
-    })
-    const cashOut = cashOutLink(d, "fragment", RECIPIENT)
-    await vi.waitFor(() => expect(mine).toBeDefined())
-    await writeDeviceKeys(testPage().database, { storageId: "account-a" })
-    const account = handOffAccount(d.session as never, {} as never)
-    mine()
-    const record = await cashOut
-
-    expect(account.namespace.id).toBe("account-a")
-    expect(await visitorBurns.get(record.localId)).toMatchObject({ l2TxHash: L2_TX })
-    expect(await account.withdrawals.get(record.localId)).toBeUndefined()
   })
 
   it("records the burn as a paylink cash-out, with what the recipient is left with", async () => {

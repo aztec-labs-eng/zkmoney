@@ -299,19 +299,12 @@ export function sessionTasks(
           milestones,
         }),
     })
-    const savings = savingsResource(
-      [wallet, account, token, contractService],
-      (wallet, account, tokenService, contractService) =>
-        openSavings({
-          wallet,
-          account,
-          tokenService,
-          network: deps.network,
-          contractService,
-          refreshBalance: () => scan.refreshBalance(),
-          moves: session.savingsMoves,
-          session,
-        }),
+    const savings = savingsResource([wallet, account, token, contractService], () =>
+      openSavings({
+        network: deps.network,
+        refreshBalance: () => scan.refreshBalance(),
+        session,
+      }),
     )
     const paylinks = paylinkSweep(
       { wallet, account, token, contractService },

@@ -191,10 +191,13 @@ describe("selfFinalizeWithdrawal", () => {
   })
 })
 
+/** The session whose burns these are. */
+const session = { withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }) }
+
 describe("selfFinalize", () => {
   // A link's burn has no recovery events to build the calldata from.
   it("leaves a paylink claim's burn to the relayer, before asking for the wallet", async () => {
-    const opts = { wagmi: WAGMI }
+    const opts = { session, wagmi: WAGMI }
     await expect(selfFinalize(record({ source: "paylink" }), null, opts)).rejects.toThrow(
       "A relayer releases a link's withdrawal.",
     )
@@ -220,6 +223,7 @@ describe("selfFinalize", () => {
     const executorOf = async (patch: Partial<WithdrawalRecord>) => {
       await expect(
         selfFinalize(record({ withdrawalId: undefined, ...patch }), wallet, {
+          session,
           wagmi: WAGMI,
           from: WALLET,
         }),
@@ -258,7 +262,7 @@ describe("selfFinalize", () => {
         selfFinalize(
           record({ withdrawalId: undefined, deployment: { portal: retired, l2Token: "0x2a" } }),
           wallet,
-          { wagmi: WAGMI, from: WALLET },
+          { session, wagmi: WAGMI, from: WALLET },
         ),
       ).rejects.toThrow("made on an earlier deployment")
       expect(sdk.buildWithdrawFinalizationCall).not.toHaveBeenCalled()
@@ -283,7 +287,7 @@ describe("finalizeChannel", () => {
       config,
       record: record(),
       publicClient: { waitForTransactionReceipt } as never,
-      opts: { wagmi: WAGMI },
+      opts: { session, wagmi: WAGMI },
     })
 
     // The helper page's account is unknown when the calldata is built, so the recipient is tipped.
@@ -307,7 +311,7 @@ describe("finalizeChannel", () => {
       config,
       record: record({ swapOutput: "USDC", swapEscrow: escrow }),
       publicClient: {} as never,
-      opts: { wagmi: WAGMI },
+      opts: { session, wagmi: WAGMI },
     })
     expect(channel.target).toBe(RECIPIENT)
   })

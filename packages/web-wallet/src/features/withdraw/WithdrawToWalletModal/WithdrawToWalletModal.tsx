@@ -252,16 +252,9 @@ export function WithdrawToWalletModal({
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
-      // The confirm CTA gates on `ready`, so the four context values are present here.
+      // The confirm CTA gates on `ready`, so the session's resources are ready here.
       const record = await submitSponsoredWithdrawal(
-        {
-          wallet: obsidionWallet!,
-          account: obsidionAccount!,
-          tokenService: tokenService!,
-          contractService: contractService!,
-          screener,
-          session,
-        },
+        { screener, session },
         recipient,
         formatUnits(burnAtomic, DEFAULT_DECIMALS),
         (s) => {
