@@ -51,7 +51,7 @@ When adding or moving tests:
 - tests live with the package owning the behaviour; a cross-package integration test belongs to the higher-level consumer and declares the lower package as a development dependency;
 - a test that needs Docker, a sandbox, credentials, or network access must run in the matching environment suite and fail clearly when that selected environment is unavailable.
 
-Repository invariants run on every CI run that passes the draft guard, independently of the planner. Changes under `.github/**` never widen package or suite selection; CODEOWNERS review protects that tree. Edit `packages/tooling/ci-planner/ci-plan.mjs` only for a structural file outside a package mapped to its real package owner, an independently managed external system such as Terraform/Electron, or the stable mapping from a graph-owned CI capability to its workflow. Files without a package or explicit external owner add no package tasks or suite selection. An incomplete changed-file inventory must continue to fail open. Any planner semantic change must update `docs/conventions/package-graph.md`, run representative local plans, and include the observed plans in the PR description; a plan JSON contract change must also increment its schema version.
+Repository invariants run on every CI run that passes the draft guard, independently of the planner. Changes under `.github/**` never widen package or suite selection; CODEOWNERS review protects that tree. Edit `packages/tooling/ci-planner/ci-plan.mjs` only for a structural file outside a package mapped to its real package owner, an independently managed external system such as Terraform/Electron, the stable mapping from a graph-owned CI capability to its workflow, or `.nvmrc`, the Node.js version of every CI job, which selects the complete plan. Files without a package or explicit external owner add no package tasks or suite selection. An incomplete changed-file inventory must continue to fail open. Any planner semantic change must update `docs/conventions/package-graph.md`, run representative local plans, and include the observed plans in the PR description; a plan JSON contract change must also increment its schema version.
 
 ## Workflow rule: the web wallet refactor
 
@@ -97,7 +97,7 @@ editor handles soft-wrap. Preserve that style on edits.
 | Layer                | Tech                     | Version            |
 | -------------------- | ------------------------ | ------------------ |
 | Package Manager      | pnpm                     | 9.14.4             |
-| Node.js              | required                 | >= 20.10.0         |
+| Node.js              | required                 | `.nvmrc`           |
 | TypeScript           | strict, ES2022           | 5.7.3              |
 | Backend              | Express.js               | 4.21.2             |
 | L2 Contracts         | Noir (Aztec)             | —                  |
