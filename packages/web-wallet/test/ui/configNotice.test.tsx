@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { startTabBoundOperation } from "../support/operations"
 import { BakedProfileNotice, CustomProfileNotice } from "../../src/ui/ConfigNotice"
+import { formatUtcDate } from "../../src/lib/utcDate"
 import { AppShell } from "../../src/ui/AppShell/AppShell"
 import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
@@ -31,7 +32,7 @@ describe("BakedProfileNotice", () => {
     })
 
     const status = container.querySelector('[role="status"]')
-    expect(status?.textContent).toContain("2026")
+    expect(status?.textContent).toContain(formatUtcDate("2026-08-12T00:00:00.000Z"))
     expect(container.querySelector("a")).toBeNull()
     await act(async () => container.querySelector("button")!.click())
     expect(reload).toHaveBeenCalledTimes(1)

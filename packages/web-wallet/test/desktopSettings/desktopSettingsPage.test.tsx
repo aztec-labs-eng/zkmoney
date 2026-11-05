@@ -31,7 +31,11 @@ const { DesktopSettingsScreen } = await import("../../src/desktopSettings/Deskto
 
 const RECORD = "webwallet.endpoints"
 const SHAPED = "https://cdn.example/profiles/v5/current.json"
-const BAKED = { current: "0.5.1", publishedAt: "2026-08-01T00:00:00.000Z" }
+const BAKED = {
+  current: "0.5.1",
+  publishedAt: "2026-08-01T00:00:00.000Z",
+  expiresAt: "2026-09-30T23:59:59.000Z",
+}
 
 type Reply = { status: number; body?: object } | "no-answer"
 let replies: Record<string, Reply[]>
@@ -113,7 +117,8 @@ describe("the page", () => {
       "Leave blank to use the address built into the app",
     )
     expect(text()).toContain("Bundle built")
-    expect(text()).toContain("version 0.5.1, published Aug 1, 2026")
+    expect(text()).toContain("version 0.5.1, published Aug 1, 2026, expires Sep 30, 2026")
+    expect(text()).toContain("the contracts from Aug 1, 2026.")
     expect(text()).toContain(SHAPED)
     expect(profileUrl().placeholder).toBe(`${SHAPED} (default)`)
   })
