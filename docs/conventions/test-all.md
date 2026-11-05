@@ -88,9 +88,10 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 | `wallet-dist` | the wallet built against the world | the world's inputs and the wallet |
 
 Each step's output is a CI3 cache entry named by a hash of its inputs (`bootstrap.sh`, never a test
-file or a doc); a hit restores it, a miss builds and uploads it. The Aztec toolchain is installed
-only to compile what the `contracts`, `oxide-build` or `e2e-runtime` cache lacks: the zkJWT suites execute the
-cached circuit with `noir_js`.
+file or a doc); a hit restores it, a miss builds and uploads it. No step compiles Noir: `contracts`,
+`oxide-build` and `e2e-runtime` extract the pinned artifacts ([pinned contracts](pinned-contracts.md)), and the zkJWT
+suites execute the pinned circuit with `noir_js`. The Aztec toolchain is installed only for a contract the pins lack
+and for the v5 suite's local network.
 
 Only the target that owns an output writes it, and nothing after it rebuilds or deletes it. A test
 writes nothing another test or step reads: its PXE stores, proofs and reports go to directories of
