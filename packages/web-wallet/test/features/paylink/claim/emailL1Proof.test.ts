@@ -13,9 +13,6 @@ vi.mock("../../../../src/features/paylink/googleRelay", () => ({
   signInWithGoogleIdToken: mocks.login,
 }))
 vi.mock("../../../../src/features/paylink/zkJwtProver", () => ({ WebZkJwtProver: class {} }))
-vi.mock("../../../../src/config/env", () => ({
-  getConfig: () => ({ googleClientId: "google-client" }),
-}))
 vi.mock("../../../../src/platform/storage/MskWebCryptoProvider", () => ({
   MskWebCryptoProvider: class {},
 }))
@@ -80,7 +77,14 @@ describe("email withdrawal caller", () => {
 describe("email withdrawal verification", () => {
   it("opens Google immediately and binds the nonce and prover to the caller without account access", async () => {
     const controller = new AbortController()
-    const result = obtainEmailL1Proof(caller, params, vi.fn(), () => true, controller.signal)
+    const result = obtainEmailL1Proof(
+      "google-client",
+      caller,
+      params,
+      vi.fn(),
+      () => true,
+      controller.signal,
+    )
     expect(mocks.login).toHaveBeenCalledWith(
       "nonce",
       "google-client",
@@ -105,15 +109,15 @@ describe("email withdrawal verification", () => {
       return bundle()
     })
     let active = true
-    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => active)).rejects.toThrow(
-      "Cancelled",
-    )
+    await expect(
+      obtainEmailL1Proof("google-client", caller, params, vi.fn(), () => active),
+    ).rejects.toThrow("Cancelled")
     mocks.generate.mockResolvedValueOnce({
       ...bundle(),
       publicInputs: ["0x01", ...bundle().publicInputs.slice(1)],
     })
-    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
-      /destination/,
-    )
+    await expect(
+      obtainEmailL1Proof("google-client", caller, params, vi.fn(), () => true),
+    ).rejects.toThrow(/destination/)
   })
 })

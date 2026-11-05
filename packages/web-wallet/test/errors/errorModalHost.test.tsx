@@ -75,7 +75,7 @@ describe("the device a report says it came from", () => {
     bindPasskeyEnvironment(() => earlier)
     const errors = await import("../../src/errors/errorModal")
     const { ErrorModalHost: Host } = await import("../../src/errors/ErrorModalHost")
-    act(() => root.render(<Host />))
+    act(() => root.render(<Host network={Network.SANDBOX} />))
     raise = (title) =>
       act(() => errors.showErrorModal({ title, message: "failed", showReport: true }))
     const fake = new FakePasskeyCeremony({

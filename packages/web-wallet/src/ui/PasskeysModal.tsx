@@ -35,7 +35,7 @@ import {
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import { getConfig } from "../config/env"
+import type { WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { useSponsoredAllowance } from "../features/allowance/useSponsoredAllowance"
@@ -114,6 +114,7 @@ export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
 }
 
 async function readAccountKeys(
+  config: WebWalletConfig,
   auth: WebAlphaAuthService,
   device: ReadonlyStore<DeviceState>,
   wallet: ObsidionWallet,
@@ -122,8 +123,6 @@ async function readAccountKeys(
 ): Promise<AccountKeys | "unverified"> {
   const keys = await auth.sessionKeys()
   if (!keys || !address) throw new Error("wallet locked")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
   const generations = await loadOxideGenerations(wallet, contractService, config)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
   const session = (await keys.authProvider.getPubkeys())
@@ -542,8 +541,7 @@ export function PasskeysModal({
   const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
-  const { auth, database, device, identity, backupRotations } = session
-  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const { auth, database, device, identity, backupRotations, page } = session
   const obsidionWallet = useResource(session.wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
   const names = useStore(device, (s) => s.passkeyNames)
@@ -571,6 +569,7 @@ export function PasskeysModal({
     }
     let cancelled = false
     readAccountKeys(
+      page.config,
       auth,
       device,
       obsidionWallet,
@@ -589,7 +588,7 @@ export function PasskeysModal({
     return () => {
       cancelled = true
     }
-  }, [auth, device, identity, contractService, obsidionWallet, reads])
+  }, [page, auth, device, identity, contractService, obsidionWallet, reads])
 
   const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 

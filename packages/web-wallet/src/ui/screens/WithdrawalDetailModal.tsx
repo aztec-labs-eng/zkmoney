@@ -24,7 +24,7 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { getConfig } from "../../config/env"
+import { useSession } from "../../session/session"
 import { costCopy, recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
 import { migrationAmounts } from "@obsidion/front-core"
 import { TabLine } from "../../features/operations/TabLine"
@@ -144,8 +144,7 @@ export function WithdrawalDetailModal({
   onOpenPasskeys?: () => void
   onClose: () => void
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = useSession().page
   const note = recovery ? recoveryCopy.activity.line[recovery.state] : waitingNote(record)
   const recoveryLabel = recovery && recoveryCopy.badge[recovery.state]
   const deposited = recovery?.deposited

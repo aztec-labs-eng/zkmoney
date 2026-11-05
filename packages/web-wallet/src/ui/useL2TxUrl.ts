@@ -1,6 +1,5 @@
 import { l2ExplorerTxEffectsBase, useResource } from "@obsidion/front-core"
 import { useEffect, useState } from "react"
-import { getConfig } from "../config/env"
 import { useSession } from "../session/session"
 import { retiredRollupMajor } from "../platform/sourceGeneration"
 
@@ -10,10 +9,9 @@ import { retiredRollupMajor } from "../platform/sourceGeneration"
  * wrong explorer.
  */
 export function useL2TxUrl(networkId: string | undefined): ((txHash: string) => string) | null {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { network, nodeUrl } = getConfig()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const active = useResource(useSession().wallet)?.networkId
+  const session = useSession()
+  const { network, nodeUrl } = session.page.config
+  const active = useResource(session.wallet)?.networkId
   const current = !networkId || networkId.toLowerCase() === active?.toLowerCase()
   const [resolved, setResolved] = useState<{ networkId: string; major?: string }>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806

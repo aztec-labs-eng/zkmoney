@@ -16,8 +16,8 @@ vi.mock("../../../src/features/paylink/linkIdentity", () => ({
 
 import { seededLink, watchLink } from "../../../src/features/paylink/linkStatus"
 
-const deps = {} as never
 const config = {} as never
+const deps = { session: { page: { config } } } as never
 const unknownTiming = { status: "unclaimed" as const }
 const known = { status: "unclaimed" as const, claimableFrom: 1_800_000_100 }
 

@@ -139,20 +139,21 @@ function createAppServices(
 
 /** The PXE and the contract service are up. Demo mode never boots a PXE, so it has no service. */
 function useBootReady(): boolean {
-  const { bootStatus } = usePxeBoot()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(useSession().contractService)
+  const session = useSession()
+  const { bootStatus } = usePxeBoot(session.page.config)
+  const contractService = useResource(session.contractService)
   return bootStatus === "ready" && (Boolean(contractService) || isDemoMode())
 }
 
 /** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
 export function BootHold() {
-  const { bootStatus, bootError, retryBoot, demandBoot } = usePxeBoot()
+  const { config } = useSession().page
+  const { bootStatus, bootError, retryBoot, demandBoot } = usePxeBoot(config)
   const ready = useBootReady()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(demandBoot, [demandBoot])
   if (bootStatus === "error")
-    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen />
+    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen config={config} />
   if (!ready) return <BootSplash />
   return <Outlet />
 }
@@ -345,7 +346,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                 <ProfilePanel />
               </Suspense>
             )}
-            <PxeBootProvider pxeBoot={activeTab.pxeBoot}>
+            <PxeBootProvider pxeBoot={activeTab.pxeBoot} config={page.config}>
               <AppRouter preBoot={boot.page.preBoot}>
                 <BootDemand />
                 {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
@@ -487,7 +488,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                 </ScanNavigationProvider>
               </AppRouter>
               {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
-              <ErrorModalHost />
+              <ErrorModalHost network={page.config.network} />
             </PxeBootProvider>
           </RainbowKitModalLayer>
         </RainbowKitProvider>

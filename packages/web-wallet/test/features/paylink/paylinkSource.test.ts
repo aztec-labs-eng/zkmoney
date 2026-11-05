@@ -5,8 +5,6 @@ const { active, historic, readNote, findHistoric } = vi.hoisted(() => ({
   readNote: vi.fn(),
   findHistoric: vi.fn(),
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
-vi.mock("../../../src/config/oxideTuple", () => ({ getOxideTuple: async () => active }))
 vi.mock("../../../src/features/migration/historicTokenContext", () => ({
   findHistoricTuple: findHistoric,
 }))
@@ -18,6 +16,8 @@ const { readPaylinkSource, assertPaylinkSwapSource } = await import(
   "../../../src/features/paylink/paylinkSource"
 )
 
+const reads = { oxideTuple: async () => active } as never
+
 beforeEach(() => {
   readNote.mockReset()
   findHistoric.mockReset()
@@ -25,7 +25,7 @@ beforeEach(() => {
 it("uses the escrow token to select its historical deployment", async () => {
   readNote.mockResolvedValue({ tokenAddress: { toString: () => "0xOLDTOKEN" }, amount: 12n })
   findHistoric.mockResolvedValue(historic)
-  const result = await readPaylinkSource({} as never, "fragment")
+  const result = await readPaylinkSource({} as never, "fragment", reads)
   expect(result.tuple).toBe(historic)
   expect(result.note.amount).toBe(12n)
   expect(findHistoric).toHaveBeenCalledWith("0xOLDTOKEN")
@@ -33,7 +33,7 @@ it("uses the escrow token to select its historical deployment", async () => {
 it("refuses a delisted source instead of substituting active services", async () => {
   readNote.mockResolvedValue({ tokenAddress: { toString: () => historic.l2Token } })
   findHistoric.mockResolvedValue(null)
-  await expect(readPaylinkSource({} as never, "fragment")).rejects.toThrow(
+  await expect(readPaylinkSource({} as never, "fragment", reads)).rejects.toThrow(
     "deployment is unavailable",
   )
 })

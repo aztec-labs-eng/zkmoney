@@ -548,7 +548,7 @@ export async function buildBackupFlowDeps(input: {
           recipient,
         }),
         liveFunding(),
-        readMoveBalances(wallet, contractService, keys.account.getAddress()),
+        readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
         client.getBlockNumber(),
         linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
       ])
@@ -715,7 +715,7 @@ export async function buildBackupFlowDeps(input: {
         checkpoint,
       ),
     move: {
-      tokens: backupMoveTokens,
+      tokens: () => backupMoveTokens(chain),
       shape: async (token) => {
         const { source } = await signedChange()
         return readSpendShape(
@@ -726,7 +726,7 @@ export async function buildBackupFlowDeps(input: {
       },
       // Stored deposits are not enumerated: a balance held in them moves as note-only chunks, then one attempt.
       deposits: async (_token, shape) => unreadDeposits(shape),
-      cap: moveCap,
+      cap: (token) => moveCap(chain, token),
       // The sponsor refuses a send past the allowance; nothing is read ahead.
       usesLeft: async () => true,
       send: async (token, amount, onTxHash, signal) => {

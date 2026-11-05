@@ -121,7 +121,7 @@ export function EnterAppScreen() {
         : undefined
     const retryable = flow.retryable(refusal)
     return (
-      <InvitationChrome landing>
+      <InvitationChrome landing config={page.config}>
         <div className={styles.sheet}>
           <IosFloorNotice />
           <PasskeyRefusal
@@ -196,7 +196,7 @@ export function EnterAppScreen() {
   )
   if (gateState.kind === "awaiting-action" && !confirming) {
     return (
-      <InvitationChrome landing>
+      <InvitationChrome landing config={page.config}>
         <div className={styles.sheet}>
           <GateStep state={gateState} onCancel={cancelSignIn} cancelLabel={copy.cancel} />
         </div>
@@ -210,7 +210,7 @@ export function EnterAppScreen() {
     start && !confirming ? walletInAppUpFront(device.get(), page.config.rpId) : undefined
   if (inAppMode) {
     return (
-      <InvitationChrome landing>
+      <InvitationChrome landing config={page.config}>
         <div className={styles.sheet}>
           <InAppBrowserNotice
             mode={inAppMode}
@@ -227,7 +227,7 @@ export function EnterAppScreen() {
     const row = s.row
     const found = s.found
     return (
-      <InvitationChrome bare landing>
+      <InvitationChrome bare landing config={page.config}>
         {backdrop}
         <>
           <ConfirmTagModal
@@ -263,14 +263,16 @@ export function EnterAppScreen() {
             onClose={cancelSignIn}
           />
           {/* Beside the card, not in it: inside the card's form, Enter in a field would sign in. */}
-          {endpointsOpen && <EndpointsModal onClose={() => setEndpointsOpen(false)} />}
+          {endpointsOpen && (
+            <EndpointsModal config={page.config} onClose={() => setEndpointsOpen(false)} />
+          )}
         </>
       </InvitationChrome>
     )
   }
   if (!confirming) {
     return (
-      <InvitationChrome landing>
+      <InvitationChrome landing config={page.config}>
         <div className={styles.sheet}>
           <div className="ww-invite-spinner" data-testid="enter-passkey">
             <IosFloorNotice />
@@ -287,7 +289,7 @@ export function EnterAppScreen() {
     )
   }
   return (
-    <InvitationChrome bare landing>
+    <InvitationChrome bare landing config={page.config}>
       {backdrop}
       <>
         <ConfirmTagModal

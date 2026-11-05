@@ -372,7 +372,7 @@ export function openClaimFlow(
       // Already claiming: the notification row owns it, unless the review was asked for.
       if (running() && !live().requested) return live().onDone()
       shown = true
-      set({ link, seedOnly: readBefore(fragment) })
+      set({ link, seedOnly: readBefore(session.page.config, fragment) })
       const detect = setTimeout(
         () => live().detecting && set({ detectExpired: true }),
         DETECT_BUDGET_MS,

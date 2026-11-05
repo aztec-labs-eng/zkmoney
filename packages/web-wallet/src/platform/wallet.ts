@@ -14,7 +14,7 @@ import {
   type Resource,
 } from "@obsidion/front-core"
 import { ObsidionWallet } from "@obsidion/sdk"
-import { getConfig } from "../config/env"
+import type { WebWalletConfig } from "../config/env"
 import { fireEvent } from "../lib/analytics"
 import { provingDevice } from "../lib/provingDevice"
 import type { PxeBootTarget } from "../ui/PxeBoot"
@@ -80,10 +80,8 @@ function clearDownloadReloads(): void {
 
 /** The wallet pinned to the identity the active tab checked against L1, its waits on `pace`. */
 export const createWallet =
-  (pace: Pace): CreateWallet =>
+  (config: WebWalletConfig, pace: Pace): CreateWallet =>
   (node, { store, identity }, bb) => {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const config = getConfig()
     const pxeConfig = {
       proverEnabled: config.proverEnabled,
       proveTxPerfLogs: true,

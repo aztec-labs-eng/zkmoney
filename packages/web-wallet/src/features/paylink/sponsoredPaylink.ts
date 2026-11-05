@@ -1475,7 +1475,7 @@ export async function planLinkClaimSwap(
   proverTip = 0n,
 ): Promise<SwapLeg | undefined> {
   const chain = await chainOf(session)
-  const { note, tuple } = await readPaylinkSource(chain, fragment)
+  const { note, tuple } = await readPaylinkSource(chain, fragment, session.page.chain)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   return planSwapLeg(
     session.page.chain,
@@ -1505,9 +1505,9 @@ async function claimLinkToL1Flow(
 ): Promise<WithdrawalRecord> {
   const startedAt = Date.now()
   onStage("building")
-  const { config } = input.session.page
+  const { config, chain } = input.session.page
   const liveDeps = await readyPaylinkDeps(input)
-  const { params, note, tuple } = await readPaylinkSource(liveDeps, fragment)
+  const { params, note, tuple } = await readPaylinkSource(liveDeps, fragment, chain)
   const sourceContext = await historicTokenContext(liveDeps.wallet, liveDeps.account, tuple)
   const deps = { ...liveDeps, ...sourceContext }
   const flavor: LinkFlavor =

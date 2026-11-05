@@ -62,11 +62,12 @@ const tuple = vi.hoisted(() => ({
   underlying: undefined as string | undefined,
 }))
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => client }))
+const fetchFailed = new Error()
 const page: PageFacts = {
   config,
   chain: {
     oxideTuple: async () => {
-      if (tuple.fail) throw new Error("manifest fetch failed")
+      if (tuple.fail) throw fetchFailed
       return { chainId: tuple.chainId, portal: PORTAL, token: TOKEN, underlying: tuple.underlying }
     },
     oxideDeployment: async () => ({
@@ -172,7 +173,7 @@ describe("capacityStore", () => {
   it("rejects the active key when the manifest cannot be loaded or has no chain, and recovers on the next call", async () => {
     const { activeCapacityKey } = await load()
     tuple.fail = true
-    await expect(activeCapacityKey(page)).rejects.toThrow("manifest fetch failed")
+    await expect(activeCapacityKey(page)).rejects.toBe(fetchFailed)
     tuple.fail = false
     tuple.chainId = undefined
     await expect(activeCapacityKey(page)).rejects.toThrow(/invalid chainId/)

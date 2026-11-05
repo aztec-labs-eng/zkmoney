@@ -406,7 +406,7 @@ function streak(state: PreviousAccountState, outcome: PreviousMoveOutcome): Stre
 
 /** The tokens a backup add moves, Main's first: the ones the previous account can hold. */
 function tokensOf(previous: Previous): Promise<HeldToken[]> {
-  previous.tokens ??= backupMoveTokens().then(
+  previous.tokens ??= backupMoveTokens(previous.session.page.chain).then(
     (tokens) => tokens.map((l2Token, i) => ({ kind: i === 0 ? "main" : "savings", l2Token })),
     (err: unknown) => {
       previous.tokens = undefined
@@ -473,7 +473,7 @@ async function moveDeps(
         await getWebOxideToken(wallet, contractService, token.l2Token),
         account.getAddress(),
       ),
-    cap: cap ?? (await moveCap(token.l2Token)),
+    cap: cap ?? (await moveCap(session.page.chain, token.l2Token)),
     dust: await dustOf(previous, account, token),
     send: async (amount, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([

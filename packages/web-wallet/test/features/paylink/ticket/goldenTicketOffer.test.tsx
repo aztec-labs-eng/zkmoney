@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const fetchMock = vi.fn()
-await (await import("../../../support/seedBootConfig")).seedBootConfig()
+const config = await (await import("../../../support/seedBootConfig")).sandboxConfig()
 
 const { prefetchGoldenTicketOffer, useGoldenTicketOffer } = await import(
   "../../../../src/features/paylink/goldenTicketOffer"
@@ -14,7 +14,7 @@ const OFFER = { threshold: "3", schedule: { fee: "1", minDeposit: "0" } }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 let retry: () => void
 function Probe() {
-  const read = useGoldenTicketOffer()
+  const read = useGoldenTicketOffer(config)
   retry = read.retry
   return (
     <span data-testid="read">
@@ -70,14 +70,14 @@ describe("useGoldenTicketOffer", () => {
 
   it("starts a later read on the page from scratch, never from the early read another took", async () => {
     fetchMock.mockResolvedValueOnce(response({ goldenTicket: OFFER }))
-    await act(async () => prefetchGoldenTicketOffer())
+    await act(async () => prefetchGoldenTicketOffer(config))
     await mount()
     act(() => root.unmount())
     root = createRoot(container)
 
     const seen: string[] = []
     function Later() {
-      const { offer } = useGoldenTicketOffer()
+      const { offer } = useGoldenTicketOffer(config)
       const shown = offer ? `offer:${offer.threshold}` : "loading"
       if (seen.at(-1) !== shown) seen.push(shown)
       return null

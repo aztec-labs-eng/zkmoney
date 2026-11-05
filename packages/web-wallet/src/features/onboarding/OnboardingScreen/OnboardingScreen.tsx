@@ -1180,8 +1180,9 @@ export function OnboardingScreen({
       </>
     )
   }
+  const landing = freshStart && !draftTag
   return (
-    <InvitationChrome bare={freshStart && !draftTag} landing={freshStart && !draftTag}>
+    <InvitationChrome bare={landing} landing={landing} config={config}>
       {invitation}
       {modals}
     </InvitationChrome>
