@@ -152,6 +152,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "sdk-moves",
+    "runner": "vitest",
+    "path": "test/sandbox/moves.relayer.test.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "sdk-forwarding-table",
     "runner": "vitest",
     "path": "test/sandbox/forwardingTable.relayer.test.ts",
