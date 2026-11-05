@@ -991,7 +991,7 @@ const ENTRY = enumOf("direct", "link", "invite", "ticket")
  * `invite` as a source is an older build's.
  */
 const ATTRIBUTION = {
-  channel: enumOf("paylink", "ticket", "request_link", "pay_page", "invite", "none"),
+  channel: enumOf("paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"),
   source: enumOf(
     "email",
     "x-post",

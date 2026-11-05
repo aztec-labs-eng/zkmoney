@@ -339,6 +339,7 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   "request_link",
   "pay_page",
   "invite",
+  "site",
   "none",
   "x-post",
   "x-ads",
@@ -735,7 +736,7 @@ group by week order by week desc`,
     {
       name: "Accounts by link type",
       description:
-        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, or none.",
+        "Accounts with a new passkey per week, by the link the visit landed on: paylink, ticket (a payment link that paid for the account), request_link, pay_page, invite, site (a link on zk.money's website), or none (no link, or a build from before links were recorded).",
       query: hogql(
         `
 select toStartOfWeek(timestamp) as week,
@@ -744,8 +745,8 @@ select toStartOfWeek(timestamp) as week,
   countIf(channel = 'request_link') as request_link,
   countIf(channel = 'pay_page') as pay_page,
   countIf(channel = 'invite') as invite,
-  countIf(channel = 'none') as none,
-  countIf(channel = 'unknown') as unknown
+  countIf(channel = 'site') as site,
+  countIf(channel in ('none', 'unknown')) as none
 from (${ACQUISITION_ROWS})
 where event = 'onboarding_account_created' and mode = 'create'
 group by week order by week`,
@@ -753,7 +754,7 @@ group by week order by week`,
         {
           display: "stackedBar",
           x: "week",
-          y: ["paylink", "ticket", "request_link", "pay_page", "invite", "none", "unknown"],
+          y: ["paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"],
         },
       ),
     },

@@ -2,8 +2,19 @@ import { currentIsInAppBrowser, currentIsXInAppBrowser } from "@obsidion/passkey
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { tabStash } from "../platform/storage/tabStash"
 
-/** The link a visitor arrived on. `ticket` is a payment link that pays for the account. */
-export const CHANNELS = ["paylink", "ticket", "request_link", "pay_page", "invite", "none"] as const
+/**
+ * The link a visitor arrived on. `ticket` is a payment link that pays for the account; `site` is
+ * a link on zk.money's own website (marketing-web).
+ */
+export const CHANNELS = [
+  "paylink",
+  "ticket",
+  "request_link",
+  "pay_page",
+  "invite",
+  "site",
+  "none",
+] as const
 export type Channel = (typeof CHANNELS)[number]
 
 /** Where the visit came from: a known utm_source, else the referrer's site. */
@@ -57,6 +68,7 @@ function channelOf(url: URL): Channel {
   if (path === "/request" || path === "/r") return "request_link"
   if (path.startsWith("/pay/")) return "pay_page"
   if (url.searchParams.has("invite")) return "invite"
+  if (url.searchParams.get("via") === "site") return "site"
   return "none"
 }
 

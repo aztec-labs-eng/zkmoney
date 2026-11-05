@@ -78,15 +78,15 @@ describe("walletHref", () => {
       "https://zk.money/?utm_source=x-ads&utm_campaign=launch&other=1",
       "https://t.co/abc",
     )
-    expect(href).toBe("https://wallet.zk.money/?utm_source=x-ads&utm_campaign=launch")
+    expect(href).toBe("https://wallet.zk.money/?utm_source=x-ads&utm_campaign=launch&via=site")
   })
 
   it("names the referrer's host when the visit has no utm_source", () => {
     expect(walletHref("https://wallet.zk.money/", "https://zk.money/", "https://t.co/abc")).toBe(
-      "https://wallet.zk.money/?ref=t.co",
+      "https://wallet.zk.money/?ref=t.co&via=site",
     )
     expect(walletHref("https://wallet.zk.money/", "https://zk.money/", "")).toBe(
-      "https://wallet.zk.money/",
+      "https://wallet.zk.money/?via=site",
     )
   })
 })

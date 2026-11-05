@@ -55,3 +55,15 @@ describe("a visit handed out of an app's browser", () => {
     )
   })
 })
+
+it("reads a link from zk.money's website as the site channel, keeping the visit's source", () => {
+  expect(attribution("https://wallet.zk.money/?via=site", "https://zk.money/")).toEqual({
+    channel: "site",
+    source: "direct",
+  })
+  expect(attribution("https://wallet.zk.money/?ref=t.co&via=site", "https://zk.money/")).toEqual({
+    channel: "site",
+    source: "x-post",
+  })
+  expect(attribution("https://wallet.zk.money/?invite=abc&via=site", "").channel).toBe("invite")
+})
