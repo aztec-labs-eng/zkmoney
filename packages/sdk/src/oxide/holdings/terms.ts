@@ -7,7 +7,8 @@ import type {
   YieldFeature,
 } from "@obsidion/core/oxide"
 import type { Step } from "@oxide/l1-contracts/multi_step/index.js"
-import { maxUint256, type Address, type PublicClient } from "viem"
+import { maxUint256 } from "viem"
+import type { Address, PublicClient } from "viem"
 import type { TipTokenPrice } from "../tip/tipQuote.js"
 import type { MoveDirection } from "./moveRoute.js"
 

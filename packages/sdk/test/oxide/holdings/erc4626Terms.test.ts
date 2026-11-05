@@ -4,8 +4,8 @@ import {
   ContractFunctionRevertedError,
   erc4626Abi,
   maxUint256,
-  type PublicClient,
 } from "viem"
+import type { PublicClient } from "viem"
 import { erc4626Reader } from "../../../src/oxide/holdings/terms/erc4626.js"
 import { VAULT } from "./holdingFixtures.js"
 

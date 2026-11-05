@@ -18,14 +18,15 @@ import {
   assembleRecoveryData,
   chunkRecoveryData,
 } from "@oxide/oxide-lib/withdrawal_recovery_data.js"
-import { decodeFunctionData, maxUint256, type Hex } from "viem"
+import { decodeFunctionData, maxUint256 } from "viem"
+import type { Hex } from "viem"
 import {
   assertMoveFits,
   buildMove,
   MOVE_RECOVERY_CHUNKS,
   compileMove,
-  type MoveDirection,
 } from "../../../src/oxide/holdings/moveRoute.js"
+import type { MoveDirection } from "../../../src/oxide/holdings/moveRoute.js"
 import type { BoundConversion } from "../../../src/oxide/holdings/conversion.js"
 import type { HoldingDeployment } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { decodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"

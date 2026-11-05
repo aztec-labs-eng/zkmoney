@@ -1,5 +1,6 @@
 import type { MultiStepFeature, SpotFeature } from "@obsidion/core/oxide"
-import { getAddress, type Address, type Hex, type PublicClient } from "viem"
+import { getAddress } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { daiUsdsConversion } from "../../../src/oxide/holdings/conversions/daiUsds.js"
 import { noConversion } from "../../../src/oxide/holdings/conversions/none.js"
 import {

@@ -11,11 +11,13 @@ import {
   tokenAmount,
   truncateMiddle,
   shortenAddressSm,
-  type BridgeActivityItem,
-  type NotificationAbout,
-  type NotificationEntry,
-  type PaylinkTransaction,
-  type TokenTransaction,
+} from "@obsidion/front-core"
+import type {
+  BridgeActivityItem,
+  NotificationAbout,
+  NotificationEntry,
+  PaylinkTransaction,
+  TokenTransaction,
 } from "@obsidion/front-core"
 import { itemNote } from "../features/migration/residualNotes"
 import { operationText } from "../features/operations/operationEntries"

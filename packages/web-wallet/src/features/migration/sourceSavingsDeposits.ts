@@ -3,8 +3,8 @@ import {
   deploymentScanRange,
   skyRouteDirection,
   refundableSavingsDeposits,
-  type FieldLike,
 } from "@obsidion/front-core"
+import type { FieldLike } from "@obsidion/front-core"
 import { createWithdrawEventSource, readWithdrawalExecutor } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { portalContract } from "../token/oxideToken"

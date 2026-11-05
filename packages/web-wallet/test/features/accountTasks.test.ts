@@ -1,6 +1,7 @@
 // An account's tasks run once their needs are ready, once per session.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fixed, startRuntime, type ContactStorage } from "@obsidion/front-core"
+import { fixed, startRuntime } from "@obsidion/front-core"
+import type { ContactStorage } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { historicImports } from "../../src/features/migration/historicActivityImport"
 import { namespaceOf } from "../../src/session/session"

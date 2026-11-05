@@ -7,7 +7,8 @@ import {
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
 } from "@oxide/oxide-client/l1_operation_quote.js"
-import { parseGwei, type Address, type PublicClient, type StateOverride } from "viem"
+import { parseGwei } from "viem"
+import type { Address, PublicClient, StateOverride } from "viem"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 import {
   RELEASE_GAS_WITHOUT_ROUTE,

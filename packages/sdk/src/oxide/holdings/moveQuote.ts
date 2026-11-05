@@ -5,11 +5,8 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import { MultiStepExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
-import {
-  encodeMultiStepPayload,
-  type CompiledRoute,
-  type MultiStepPayload,
-} from "@oxide/l1-contracts/multi_step/index.js"
+import { encodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
+import type { CompiledRoute, MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
 import { checkedMultiStepRemainder } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
@@ -23,22 +20,16 @@ import {
   keccak256,
   numberToHex,
   slice,
-  type Address,
-  type PublicClient,
 } from "viem"
+import type { Address, PublicClient } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
-import {
-  PAR_TIP_TOKEN,
-  readTipPrices,
-  tipQuote,
-  withTipMargin,
-  type EthUsdSource,
-  type TipTokenPrice,
-} from "../tip/tipQuote.js"
+import { PAR_TIP_TOKEN, readTipPrices, tipQuote, withTipMargin } from "../tip/tipQuote.js"
+import type { EthUsdSource, TipTokenPrice } from "../tip/tipQuote.js"
 import type { ConversionQuote } from "./conversion.js"
 import type { HoldingDeployment, HoldingRoute } from "./holdingDeployment.js"
-import { MOVE_FEE, assertMoveFits, moveEnds, compileMove, type MoveDirection } from "./moveRoute.js"
+import { MOVE_FEE, assertMoveFits, moveEnds, compileMove } from "./moveRoute.js"
+import type { MoveDirection } from "./moveRoute.js"
 
 const BPS = 10_000n
 

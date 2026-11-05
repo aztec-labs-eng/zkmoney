@@ -1,16 +1,13 @@
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { depositPayoutTokenFor, depositTokensFor } from "@oxide/l1-contracts"
-import {
-  HOLDING_PROJECT,
-  HOLDING_ROLES,
-  feeTokenRow,
-  sipaIntentRow,
-  type OxideBridge,
-  type OxideDeployment,
-  type OxideDeploymentTable,
-  type OxideFeature,
-  type OxideTableRow,
-  type SipaIntentName,
+import { HOLDING_PROJECT, HOLDING_ROLES, feeTokenRow, sipaIntentRow } from "@obsidion/core/oxide"
+import type {
+  OxideBridge,
+  OxideDeployment,
+  OxideDeploymentTable,
+  OxideFeature,
+  OxideTableRow,
+  SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { Address } from "viem"
 

@@ -6,7 +6,8 @@ import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import type { Address, Hex } from "viem"
-import { passThroughScreener, ScreeningProvider, type WithdrawalRecord } from "@obsidion/front-core"
+import { passThroughScreener, ScreeningProvider } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
 
 const h = vi.hoisted(() => ({

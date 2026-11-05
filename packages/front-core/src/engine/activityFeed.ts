@@ -61,10 +61,8 @@ import {
   registrationTagForSipa,
   tagPriceOf,
   withdrawalExit,
-  type DepositOffer,
-  type Registrations,
-  type WithdrawalExit,
 } from "./feedRules"
+import type { DepositOffer, Registrations, WithdrawalExit } from "./feedRules"
 import type { Loaded } from "./recordSource"
 import { isMoveSettled } from "./moveTransition"
 import type { MoveRecord } from "./moveTransition"

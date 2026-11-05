@@ -10,10 +10,8 @@ import {
   selectActivity,
   useResource,
   useStore,
-  type ActivityCsvToken,
-  type ActivityFilter,
-  type ActivityPages,
 } from "@obsidion/front-core"
+import type { ActivityCsvToken, ActivityFilter, ActivityPages } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"

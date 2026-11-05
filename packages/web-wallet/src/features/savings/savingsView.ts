@@ -10,7 +10,8 @@ import type {
   YieldValues,
 } from "@obsidion/front-core/holdings"
 import { useSession } from "../../session/session"
-import { useDepositTokens, type DepositTokens } from "../sipa/loadDepositFacts"
+import { useDepositTokens } from "../sipa/loadDepositFacts"
+import type { DepositTokens } from "../sipa/loadDepositFacts"
 
 /** Whether the registry shows a yield holding: what shows the Savings surfaces. */
 export const savingsShown = (registry: HoldingsRegistry<YieldHolding> | undefined): boolean =>

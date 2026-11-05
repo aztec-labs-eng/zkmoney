@@ -12,16 +12,18 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { feeTokenBridge, oxideManifestEntries, pinnedOxideDeployment } from "@obsidion/core/oxide"
 import { OxidePortalContract } from "@oxide/l1-contracts"
-import { parseUnits, type Address } from "viem"
+import { parseUnits } from "viem"
+import type { Address } from "viem"
 import {
   DEFAULT_CONTRACTS,
-  type OxideTokenContract,
   TokenService,
   predictOxideTokenInstanceWithArtifact,
   readOxideTokenImmutables,
 } from "../../src/index.js"
+import type { OxideTokenContract } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import type { OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 
 const L1_RECIPIENT = EthAddress.fromString(`0x${"11".repeat(20)}`)
 

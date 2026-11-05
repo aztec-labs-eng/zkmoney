@@ -1,4 +1,5 @@
-import { atPar, type ConversionAdapter } from "../conversion.js"
+import { atPar } from "../conversion.js"
+import type { ConversionAdapter } from "../conversion.js"
 
 /** A vault whose asset is Main's token. */
 export const noConversion: ConversionAdapter = {

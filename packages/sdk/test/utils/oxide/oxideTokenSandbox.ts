@@ -33,8 +33,6 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
 import {
-  type ContractService,
-  type WithdrawalOptions,
   BroadcasterContract,
   DEFAULT_CONTRACTS,
   getBroadcasterArtifact,
@@ -43,6 +41,7 @@ import {
   TokenService,
   predictOxideTokenInstanceWithArtifact,
 } from "../../../src/index.js"
+import type { ContractService, WithdrawalOptions } from "../../../src/index.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import {

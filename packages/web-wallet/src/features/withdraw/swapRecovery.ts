@@ -16,8 +16,8 @@ import {
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
   swapEscrowTarget,
-  type WithdrawalRecord,
 } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"

@@ -10,7 +10,8 @@
  */
 import { useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
-import { truncateMiddle, type WithdrawalRecord } from "@obsidion/front-core"
+import { truncateMiddle } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ConfirmationSheetDetailRow,

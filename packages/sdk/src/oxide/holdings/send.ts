@@ -9,23 +9,13 @@ import {
 } from "@oxide/oxide-client/l1_operation_quote.js"
 import { WalletError } from "@obsidion/core/errors"
 import { WethAdapterAbi } from "@oxide/l1-contracts/artifacts.js"
-import { erc20Abi, getAddress, isAddressEqual, type Address, type PublicClient } from "viem"
-import {
-  readTipPrices,
-  readTokenPrice,
-  tipQuote,
-  withTipMargin,
-  type EthUsdSource,
-} from "../tip/tipQuote.js"
+import { erc20Abi, getAddress, isAddressEqual } from "viem"
+import type { Address, PublicClient } from "viem"
+import { readTipPrices, readTokenPrice, tipQuote, withTipMargin } from "../tip/tipQuote.js"
+import type { EthUsdSource } from "../tip/tipQuote.js"
 import { readLitePsm } from "./conversions/psm.js"
-import {
-  feedBound,
-  quoteExactInput,
-  reversed,
-  swapHops,
-  type Hop,
-  type Path,
-} from "./conversions/uniswapV3.js"
+import { feedBound, quoteExactInput, reversed, swapHops } from "./conversions/uniswapV3.js"
+import type { Hop, Path } from "./conversions/uniswapV3.js"
 import { requireAdapter } from "./conversion.js"
 import type { HoldingDeployment, HoldingRoute } from "./holdingDeployment.js"
 import {
@@ -34,12 +24,8 @@ import {
   simulateExecutorRoute,
   tipsExceedAmount,
 } from "./moveQuote.js"
-import {
-  buildRouteWithdrawal,
-  type BuiltMove,
-  type MoveArgs,
-  type CompiledMove,
-} from "./moveRoute.js"
+import { buildRouteWithdrawal } from "./moveRoute.js"
+import type { BuiltMove, MoveArgs, CompiledMove } from "./moveRoute.js"
 
 type Client = Pick<
   PublicClient,

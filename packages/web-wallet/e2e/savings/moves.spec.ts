@@ -1,17 +1,11 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test } from "@playwright/test"
+import type { Page } from "@playwright/test"
 import { pacedMiner } from "../support/chain"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import {
-  claimedMoves,
-  listedVaults,
-  storedMoves,
-  sendMove,
-  SURFACES,
-  type Direction,
-  type MoveSurface,
-} from "../support/savings"
+import { claimedMoves, listedVaults, storedMoves, sendMove, SURFACES } from "../support/savings"
+import type { Direction, MoveSurface } from "../support/savings"
 import { depositIntoWallet, navigateTo } from "../support/wallet"
 
 /**

@@ -3,7 +3,8 @@
  * account, one capped batch per transaction, each sent from that account. Nothing is broadcast on L2
  * and no relayer takes part, so the refund carries no tip.
  */
-import { nextFrozenSelfRefund, type FrozenMigrationRuntime } from "@obsidion/sdk"
+import { nextFrozenSelfRefund } from "@obsidion/sdk"
+import type { FrozenMigrationRuntime } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import type { L1ExitChannel } from "../sipa/l1ExitChannels"
 

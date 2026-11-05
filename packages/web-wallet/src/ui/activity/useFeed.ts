@@ -1,15 +1,12 @@
 import { useMemo, useSyncExternalStore } from "react"
-import {
-  selectFeed,
-  useContactsDirectory,
-  useStore,
-  type Feed,
-  type FeedSources,
-  type ReadonlyStore,
-  type RecordSet,
-  type Registrations,
-  type Transaction,
-  useResource,
+import { selectFeed, useContactsDirectory, useStore, useResource } from "@obsidion/front-core"
+import type {
+  Feed,
+  FeedSources,
+  ReadonlyStore,
+  RecordSet,
+  Registrations,
+  Transaction,
 } from "@obsidion/front-core"
 import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"

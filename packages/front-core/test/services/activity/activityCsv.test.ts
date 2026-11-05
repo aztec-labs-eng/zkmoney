@@ -15,8 +15,10 @@ import {
   activityCsv,
   activityCsvFileName,
   buildActivityCsvRows,
-  type ActivityCsvRow,
-  type ActivityCsvSources,
+} from "../../../src/core/services/activity/activityCsv"
+import type {
+  ActivityCsvRow,
+  ActivityCsvSources,
 } from "../../../src/core/services/activity/activityCsv"
 
 const T0 = Date.UTC(2026, 0, 2, 3, 4, 5)

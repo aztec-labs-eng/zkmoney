@@ -1,6 +1,7 @@
 import { SkyConverterAdapterAbi } from "@oxide/l1-contracts/artifacts.js"
 import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
-import { atPar, requireAdapter, type ConversionAdapter } from "../conversion.js"
+import { atPar, requireAdapter } from "../conversion.js"
+import type { ConversionAdapter } from "../conversion.js"
 
 /** A USDS vault from Main's DAI, through Sky's converter, which swaps them 1:1 without a fee. */
 export const daiUsdsConversion: ConversionAdapter = {

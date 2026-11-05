@@ -10,7 +10,8 @@ import {
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { claimedMoves, sendMove, type Direction } from "../support/savings"
+import { claimedMoves, sendMove } from "../support/savings"
+import type { Direction } from "../support/savings"
 import { depositIntoWallet, navigateTo } from "../support/wallet"
 
 /**

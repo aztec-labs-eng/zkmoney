@@ -1,5 +1,6 @@
 /** The sandbox's yield holdings, from the holding and `multi_step` features of the manifest it serves. */
-import { createPublicClient, erc20Abi, http, type Address } from "viem"
+import { createPublicClient, erc20Abi, http } from "viem"
+import type { Address } from "viem"
 import { foundry } from "viem/chains"
 import {
   holdingFeatures,

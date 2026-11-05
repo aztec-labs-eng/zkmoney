@@ -3,7 +3,8 @@
  * reads as unbounded. Needs `pnpm sandbox:up`.
  */
 import { describe, expect, it } from "vitest"
-import { getAddress, maxUint256, toFunctionSelector, type Address } from "viem"
+import { getAddress, maxUint256, toFunctionSelector } from "viem"
+import type { Address } from "viem"
 import { erc4626Reader } from "../../../src/oxide/holdings/terms/erc4626.js"
 import { sandboxYieldHoldings } from "../../utils/relayer/liveMoveSandbox.js"
 

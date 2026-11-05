@@ -1,11 +1,7 @@
 /** Funds an old version still holds that no balance here shows: payment links nobody claimed there. */
 import { PaylinkActionEnum } from "@obsidion/core/constants"
-import {
-  isOtherRollupLink,
-  paylinkStatusIsUnspent,
-  type FeedItem,
-  type PaylinkTransaction,
-} from "@obsidion/front-core"
+import { isOtherRollupLink, paylinkStatusIsUnspent } from "@obsidion/front-core"
+import type { FeedItem, PaylinkTransaction } from "@obsidion/front-core"
 
 export interface OldVersionLeftovers {
   /** What unclaimed payment links hold there, in 18-decimal USD. */

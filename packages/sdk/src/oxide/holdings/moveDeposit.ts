@@ -3,7 +3,8 @@ import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
 import { WalletError } from "@obsidion/core/errors"
 import type { Hex, PublicClient } from "viem"
 import type { HoldingDeployment } from "./holdingDeployment.js"
-import { moveEnds, type MoveDirection } from "./moveRoute.js"
+import { moveEnds } from "./moveRoute.js"
+import type { MoveDirection } from "./moveRoute.js"
 
 export interface MoveDeposit {
   /** What the account claims at the destination, in its token's base units. */

@@ -10,15 +10,8 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
 import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import {
-  createPublicClient,
-  fallback,
-  http,
-  keccak256,
-  toBytes,
-  type Address,
-  type Hex,
-} from "viem"
+import { createPublicClient, fallback, http, keccak256, toBytes } from "viem"
+import type { Address, Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import {
@@ -29,8 +22,8 @@ import {
   loadTeeSigner,
   quoteMove,
   readExecutorSubsidy,
-  type MoveDirection,
 } from "../../src/index.js"
+import type { MoveDirection } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
 import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"

@@ -1,7 +1,8 @@
 /** The rate the landing advertises, read with no account. */
 import { holdingYields } from "@obsidion/front-core/holdings"
 import { useSyncExternalStore } from "react"
-import { erc20Abi, type Address } from "viem"
+import { erc20Abi } from "viem"
+import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"

@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
-import {
-  createHoldings,
-  memoryStore,
-  holdingCatalog,
-  selectHoldings,
-  type BalanceRecords,
-  type HoldingCatalog,
-  type HoldingListing,
-} from "../../src"
+import { createHoldings, memoryStore, holdingCatalog, selectHoldings } from "../../src"
+import type { BalanceRecords, HoldingCatalog, HoldingListing } from "../../src"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const SUSDS = "0x00000000000000000000000000000000000000d2"

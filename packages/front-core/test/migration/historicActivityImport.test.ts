@@ -10,9 +10,8 @@ import {
   TRANSACTIONS_STORAGE_KEY,
   TRANSFER_SCAN_CURSOR_PREFIX,
   transferScanNetworkOf,
-  type RetiredDatabase,
-  type WithdrawalRecord,
 } from "../../src/core"
+import type { RetiredDatabase, WithdrawalRecord } from "../../src/core"
 import { createActivity } from "../../src/engine/activity"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
