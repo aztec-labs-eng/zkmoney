@@ -201,7 +201,6 @@ export interface PageSessions {
  * `app/sessionTasks.ts` adds its builder's result here as `features` and the page as `page`, so
  * `session/` names those types without importing `app/`.
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an augmentation target
 export interface SessionParts {}
 type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 type SessionPage = SessionParts extends { page: infer P } ? P : never

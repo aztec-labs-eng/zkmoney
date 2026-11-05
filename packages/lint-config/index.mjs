@@ -89,6 +89,13 @@ const NO_HOOK_REEXPORT = [
   hookBan(`VariableDeclarator > MemberExpression.init[property.name=${HOOKS}]`),
   hookBan(`VariableDeclarator[init.type='Identifier'] > ObjectPattern.id > Property[key.name=${HOOKS}]`),
 ]
+// Style the preamble does not ask for.
+const STYLE_OFF = Object.fromEntries(
+  ["no-useless-escape", "no-var", "prefer-const", "prefer-rest-params", "prefer-spread"].map((rule) => [
+    rule,
+    "off",
+  ]),
+)
 // The hook ban covers a package's whole source, migrated or not.
 const SOURCE = ["src/**/*.{ts,tsx,js,mjs}"]
 const jsxCopy = (selector) => ({ selector, message: "Render copy from the component's Foo.copy.ts." })
@@ -159,7 +166,14 @@ export function migrated({
         "prettier/prettier": "error",
         "no-empty": ["error", { allowEmptyCatch: false }],
         "no-restricted-syntax": ["error", ...NO_SWALLOW, ...NO_HOOK_REEXPORT],
-        "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+        // tsc's noUnused* checks miss tests outside a tsconfig; a rest sibling names what it drops.
+        "@typescript-eslint/no-unused-vars": [
+          "error",
+          { argsIgnorePattern: "^_", ignoreRestSiblings: true },
+        ],
+        // An empty interface is an augmentation target; `{}` as a type stays banned.
+        "@typescript-eslint/no-empty-object-type": ["error", { allowInterfaces: "always" }],
+        ...STYLE_OFF,
         // `import { type A }` keeps a side-effect import under verbatimModuleSyntax.
         "@typescript-eslint/no-import-type-side-effects": "error",
       },
@@ -200,6 +214,8 @@ export function migrated({
     tests.length > 0 && {
       files: tests,
       rules: {
+        // A test patches a fake onto a real object; production code keeps its types.
+        "@typescript-eslint/no-explicit-any": "off",
         "no-restricted-syntax": [
           "error",
           ...NO_SWALLOW,
