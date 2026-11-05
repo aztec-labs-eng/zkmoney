@@ -26,7 +26,11 @@ const NO_ROTATIONS = memoryStore<RecordSet<BackupRotationRecord>>({
 export const rotationView = (open: Pick<Session, "backupRotations">) =>
   open.backupRotations?.view ?? NO_ROTATIONS
 
-const saved = ({ records, loaded, failed }: RecordSet<BackupRotationRecord>): SavedRotations =>
+export const savedRotations = ({
+  records,
+  loaded,
+  failed,
+}: RecordSet<BackupRotationRecord>): SavedRotations =>
   failed ? "unreadable" : loaded ? records : "loading"
 
 /** The account's rotations, for flows only an account reaches. */
@@ -36,7 +40,8 @@ export function accountRotations(open: Pick<Session, "backupRotations">): Backup
 }
 
 /** Every rotation record of the account, kept current, whatever the settings flag says. */
-export const useBackupRotations = (): SavedRotations => useStore(rotationView(useSession()), saved)
+export const useBackupRotations = (): SavedRotations =>
+  useStore(rotationView(useSession()), savedRotations)
 
 /**
  * The pending rotation, if any: null once a read found none, `loading` before the first read lands

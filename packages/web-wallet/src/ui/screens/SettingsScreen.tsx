@@ -16,6 +16,7 @@ import {
 import { useStore } from "@obsidion/front-core"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
 import { getConfig } from "../../config/env"
+import { backupPasskeySettingsEnabled } from "../../config/features"
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
@@ -34,6 +35,9 @@ import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
 import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
+import { selectHistoryRow } from "../../features/backupPasskey/accountHistory"
+import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
+import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -86,10 +90,12 @@ export function SettingsScreen() {
     | "config"
     | "name"
     | "passkeys"
+    | "history"
   >()
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()
+  const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
   useEffect(() => {
     // Uses change with every sponsored batch, so each visit reads again.
     allowance.refresh()
@@ -192,6 +198,24 @@ export function SettingsScreen() {
               </>
             }
           />
+          {/* Only adding a backup passkey makes an entry. */}
+          {(backupPasskeySettingsEnabled || historyRow !== "none") && (
+            <SettingsRow
+              icon="history-clock"
+              label={historyCopy.title}
+              onClick={() => setModal("history")}
+              trailing={
+                <>
+                  {historyRow === "found" ? (
+                    <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
+                  ) : (
+                    <Trailing>{historyCopy.row[historyRow]}</Trailing>
+                  )}
+                  <RowChevron />
+                </>
+              }
+            />
+          )}
           <SettingsRow
             icon="link"
             label="Network"
@@ -311,6 +335,7 @@ export function SettingsScreen() {
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
       {modal === "passkeys" && <PasskeysSheet onClose={() => setModal(undefined)} />}
+      {modal === "history" && <AccountHistorySheet onClose={() => setModal(undefined)} />}
       {modal === "allowance" && (
         <WalletAboutLimitsSheet
           topic="sponsorship"

@@ -41,7 +41,8 @@
  * Snapshot sources return events and balances from one validated PXE anchor. `onSynced` publishes
  * the snapshot before event attribution/persistence, so their failures cannot withhold a balance.
  * A throwing hook fails the pass and forces a full rescan next pass. The `transferScan` runtime
- * task schedules the passes.
+ * task schedules the account's passes, and `previousAccountScan` a rotated wallet's previous
+ * account's.
  */
 
 import type { TokenInTxService } from "../../../types/tokens"
@@ -125,6 +126,11 @@ export interface TransferScanContext {
    * default endpoint resumes from. Absent on the default endpoint.
    */
   endpointScope?: string
+  /**
+   * The wallet's other account. A transfer between the two only moves the wallet's own funds, so
+   * this scan files none.
+   */
+  ownAccount?: string
 }
 
 export interface TransferEventScannerOptions {
@@ -262,13 +268,14 @@ export class TransferEventScanner {
             readTimeoutMs,
           )
         : {
+            // Sampled before the list, so it never claims blocks the list did not see.
+            anchorBlock: await this.readAnchor(head, signal),
             events: await this.bounded(
               this.opts.source.listIncoming(from, chunkEnd + 1),
               "listIncoming",
               signal,
               readTimeoutMs,
             ),
-            anchorBlock: await this.readAnchor(head, signal),
             balances: undefined,
           }
       synced = true
@@ -392,15 +399,16 @@ export class TransferEventScanner {
     return view.records.find((r) => r.txHash?.toLowerCase() === hash)?.operationId
   }
 
-  /** Self-transfers and events of other accounts are neither. */
+  /** Self-transfers, moves with `ownAccount` and other accounts' events are neither. */
   private direction(
     event: ScannedTransferEvent,
     ctx: TransferScanContext,
   ): "send" | "receive" | undefined {
     const me = ctx.accountAddress.toLowerCase()
+    const own = ctx.ownAccount?.toLowerCase()
     const from = event.from.toLowerCase()
     const to = event.to.toLowerCase()
-    if (from === to) return undefined
+    if (from === to || from === own || to === own) return undefined
     if (to === me) return "receive"
     if (from === me) return "send"
     return undefined
@@ -489,6 +497,7 @@ export class TransferEventScanner {
       from: action === "receive" ? counterparty : ctx.accountTag,
       senderL2Address: event.from,
       to: action === "receive" ? ctx.accountTag : counterparty,
+      recipientL2Address: event.to,
       token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
       timestamp,
       memo: event.memo,
@@ -601,6 +610,7 @@ export function scannedRow(input: NewIncomingTokenTx): OnNetwork<TokenTransactio
     from: input.from,
     to: input.to,
     senderL2Address: input.senderL2Address,
+    recipientL2Address: input.recipientL2Address,
     memo: input.memo,
     networkId: input.networkId,
     blockNumber: input.blockNumber,

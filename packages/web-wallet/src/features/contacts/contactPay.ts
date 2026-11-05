@@ -91,7 +91,8 @@ export function sendToContact(
     tag: string
     senderTag: string
     amountDisplay: string
-    expectedL2Address?: string
+    /** The requester's L2 address, whole from a link or its first bytes from a Receive code. */
+    requesterPin?: string
     note?: string
     /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
@@ -120,7 +121,7 @@ async function sendToContactFlow(
     tag: string
     senderTag: string
     amountDisplay: string
-    expectedL2Address?: string
+    requesterPin?: string
     note?: string
     /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
@@ -130,11 +131,10 @@ async function sendToContactFlow(
 ): Promise<{ txHash: string }> {
   onStage("resolving")
   const resolved = await resolveContact(args.tag)
-  // requesterAddress pin from a v3 request link: the tag must still resolve to
-  // the address the link was minted for, or the funds go to a re-registered tag.
+  // The tag must still name the account the request was made for, or the funds go to its new one.
   if (
-    args.expectedL2Address &&
-    resolved.l2Address.toLowerCase() !== args.expectedL2Address.toLowerCase()
+    args.requesterPin &&
+    !resolved.l2Address.toLowerCase().startsWith(args.requesterPin.toLowerCase())
   ) {
     throw new WalletError("contact.requestMismatch", `@${args.tag}`, { data: { tag: args.tag } })
   }
@@ -282,7 +282,7 @@ export async function requestFromContact(
 export type ContactPayRequest = {
   id: string
   source?: "link"
-  requesterAddress?: string
+  requesterPin?: string
 }
 
 type RunContactPayArgs =
@@ -317,7 +317,7 @@ export async function runContactPay(
         tag: args.tag,
         senderTag: args.senderTag,
         amountDisplay: args.amountDisplay,
-        expectedL2Address: args.request?.requesterAddress,
+        requesterPin: args.request?.requesterPin,
         note: args.note,
         requestId: args.request?.id,
         saveContact: !!args.request && args.saveUnsavedRequester,

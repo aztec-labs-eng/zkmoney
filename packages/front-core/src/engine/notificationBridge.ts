@@ -3,7 +3,13 @@
  * record still in flight, and one entry per record's ending. A registration's deposit and its
  * funding burn are the registration's story; an upgrade's deposits are its run's.
  */
-import { hiddenBehindOwnWithdrawal, type ActivityItem, type BridgeActivityItem } from "./feedRules"
+import {
+  hiddenBehindOwnWithdrawal,
+  isDepositToPrevious,
+  withdrawalIntent,
+  type ActivityItem,
+  type BridgeActivityItem,
+} from "./feedRules"
 import type { WithdrawalPhase, WithdrawalRecord } from "../core/services/bridge/types"
 import {
   isWithdrawalGroupTerminal,
@@ -29,7 +35,6 @@ import {
   type SipaDeposit,
 } from "./sipaDeposits"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
-import { withdrawalIntent } from "./feedRules"
 import type { Loaded } from "./recordSource"
 import type { RecordSet } from "./persistentStore"
 
@@ -99,6 +104,8 @@ export interface BridgeSources {
     loaded: boolean
   }
   processing: ReadonlyMap<string, SipaProcessingState>
+  /** A rotated wallet's previous account. */
+  previousAccount?: string
 }
 
 const DONE = { icon: "checkmark.circle.fill", severity: "success" } as const
@@ -263,7 +270,11 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
         !(
           i.kind === "bridge.withdrawal" && withdrawalIntent(i.record, paid(i.record)) === "backup"
         ) &&
-        !(i.kind === "bridge.sipaDeposit" && i.record.intent === "user-op"),
+        !(i.kind === "bridge.sipaDeposit" && i.record.intent === "user-op") &&
+        // Funds there never reach the balance on their own; Activity keeps their history.
+        !(
+          i.kind === "bridge.sipaDeposit" && isDepositToPrevious(i.record, sources.previousAccount)
+        ),
     )
     .concat(withdrawalGroupsOf(withdrawals).map(groupAsItem))
   const runs = upgradeRunsOf(items)
