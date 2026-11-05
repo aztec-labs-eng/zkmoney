@@ -30,7 +30,7 @@ import { L1_ADDRESS, isAllZeroHex, isWellFormedNonZeroL1Address } from "./addres
 export { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "./l1RpcSimulation.js"
 export { isAllZeroHex } from "./address.js"
 export * from "./deployment.js"
-export * from "./positions.js"
+export * from "./holdings.js"
 
 // L2 (Aztec field) addresses are 32 bytes.
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/

@@ -29,7 +29,7 @@ import type { Address, PublicClient } from "viem"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { PlainWithdrawalContext, WithdrawOperation } from "../../oxide/withdrawal/plainWithdrawal.js"
 import { swapOutputForRoute, type SwapOnWithdrawPlan } from "../../oxide/escrow/swapOnWithdraw.js"
-import { assertRouteOnFeature } from "../../oxide/positions/vaultDeployment.js"
+import { assertRouteOnFeature } from "../../oxide/holdings/holdingDeployment.js"
 import { encodeWithdrawalMemo } from "./withdrawalMemo.js"
 
 export type WithdrawalDeployment = Pick<
@@ -67,7 +67,7 @@ export interface WithdrawalOptions {
     withdrawalFee: bigint
   }
   /**
-   * A vault move, as `buildVaultMove` built it: the burn pays the manifest's `MultiStepExecutor`,
+   * A vault move, as `buildMove` built it: the burn pays the manifest's `MultiStepExecutor`,
    * which `recipient` must name, under a route through the manifest's adapters. Nothing else rides
    * the burn tx. A send's route pays `payee` too.
    */

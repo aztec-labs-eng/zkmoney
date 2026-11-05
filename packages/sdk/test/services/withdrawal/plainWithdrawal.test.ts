@@ -10,8 +10,14 @@ import {
   plainUserPayload,
   type WithdrawalOptions,
 } from "../../../src/services/withdrawal/plainWithdrawal.js"
-import { buildVaultMove } from "../../../src/oxide/positions/vaultRoute.js"
-import { DAI_USDS, EXECUTOR, FEATURE, USDS_VAULT } from "../../oxide/positions/vaultFixtures.js"
+import { buildMove } from "../../../src/oxide/holdings/moveRoute.js"
+import {
+  DAI_USDS,
+  EXECUTOR,
+  FEATURE,
+  USDS_VAULT,
+  routeOf,
+} from "../../oxide/holdings/holdingFixtures.js"
 
 const token = AztecAddress.fromBigIntUnsafe(10n)
 const from = AztecAddress.fromBigIntUnsafe(20n)
@@ -65,8 +71,8 @@ describe("planPayout", () => {
   })
 })
 
-describe("planPayout of a vault move", () => {
-  const { operation } = buildVaultMove(USDS_VAULT, DAI_USDS, {
+describe("planPayout of a move", () => {
+  const { operation } = buildMove(routeOf(USDS_VAULT, DAI_USDS), {
     direction: "in",
     minOut: 1n,
     conversionMinOut: 1n,

@@ -10,7 +10,7 @@ export default defineConfig({
       "test/sandbox/paylinkSwap.relayer.test.ts",
       "test/sandbox/paylinkEmailSwap.relayer.test.ts",
       "test/sandbox/skySavings.relayer.test.ts",
-      "test/sandbox/vaultMoves.relayer.test.ts",
+      "test/sandbox/moves.relayer.test.ts",
       "test/sandbox/forwardingTable.relayer.test.ts",
     ],
     exclude: [],

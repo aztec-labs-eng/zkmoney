@@ -114,26 +114,26 @@ export type ErrorCode =
   | "refund.incomplete"
   | "refund.receiptUnread"
   | "config.invalid"
-  /** The profile lists a position the pinned deployment has no usable feature for. */
-  | "position.unlisted"
-  /** The profile binds a position to another vault or portal than its feature does. */
-  | "position.mismatch"
-  /** The profile lists no position with this feature id. */
-  | "position.unknown"
-  /** A listed position no vault move reaches: not a vault, or its conversion is unimplemented. */
-  | "position.noRoute"
-  /** A held position the profile does not list takes no move in. */
-  | "position.exitOnly"
-  /** A position's rate could not be read; it shows without one. */
-  | "position.yieldUnread"
-  /** The position has no move with this id. */
-  | "position.moveUnknown"
+  /** The profile lists a holding the pinned deployment has no usable feature for. */
+  | "holding.unlisted"
+  /** The profile binds a holding to another token or portal than its feature does. */
+  | "holding.mismatch"
+  /** The profile lists no holding with this feature id. */
+  | "holding.unknown"
+  /** A listed holding no move reaches: it has no executor, or its conversion is unimplemented. */
+  | "holding.noRoute"
+  /** A held holding the profile does not list takes no move in. */
+  | "holding.exitOnly"
+  /** A holding's rate could not be read; it shows without one. */
+  | "holding.yieldUnread"
+  /** A move to L1 as ETH from a holding whose token is not the chain's wrapped native token. */
+  | "holding.notNative"
+  /** The holding has no move with this id. */
+  | "move.unknown"
   /** A move's pending burn needs `MultiStepExecutor.recover`, which oxide has no client for. */
-  | "position.recoveryUnavailable"
+  | "move.recoveryUnavailable"
   /** A move's route takes more recovery data than a sponsored withdrawal is budgeted for. */
-  | "position.routeTooLong"
-  /** A move to L1 as ETH from a position whose token is not the chain's wrapped native token. */
-  | "position.notNative"
+  | "move.routeTooLong"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
