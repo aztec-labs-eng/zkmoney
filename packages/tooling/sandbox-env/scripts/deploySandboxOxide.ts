@@ -585,7 +585,7 @@ const SANDBOX_SUBSIDY_MIN_CREDITED = 10n ** 17n
 const SANDBOX_SUBSIDY_GAS_PRICE_FLOOR = 10n ** 10n
 
 /**
- * Makes the subsidy read as live to the wallet: a relayer profit, a cap at or above its own quote for a user-op
+ * Makes the subsidy read as live to the wallet: a relayer profit, a cap at or above its own quote for an add-passkey
  * sweep with a clone deploy by a relayer new to the token, a credit minimum, and a token balance.
  */
 async function configureSandboxDepositSubsidy(
@@ -1420,7 +1420,7 @@ export async function deployLocalOxideSandbox(params: {
         nameRegistry: shared.registry as Address,
       })
     if (!shared.namePortal) throw new Error("The add-passkey SIPA needs a NamePortal; none in the shared set")
-    const userOpSIPAImplementation = await deployAddPasskeySIPA(walletClient, publicClient, {
+    const addPasskeySIPAImplementation = await deployAddPasskeySIPA(walletClient, publicClient, {
       accountFactory: shared.accountFactory as Address,
       nameRegistry: shared.registry as Address,
       namePortal: shared.namePortal as Address,
@@ -1429,7 +1429,7 @@ export async function deployLocalOxideSandbox(params: {
       walletClient,
       publicClient,
       shared.sipaFactory as Address,
-      userOpSIPAImplementation,
+      addPasskeySIPAImplementation,
     )
     // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
     // manifest entry at boot.
@@ -1452,7 +1452,7 @@ export async function deployLocalOxideSandbox(params: {
       priceFeed,
     })
     console.log(
-      `User-op SIPA implementation ${userOpSIPAImplementation}; DAI deposit subsidy configured and funded`,
+      `Add-passkey SIPA implementation ${addPasskeySIPAImplementation}; DAI deposit subsidy configured and funded`,
     )
     // The deployed bridges' fee by default, paid to the stand-in FPC funder.
     // OXIDE_SANDBOX_WITHDRAWAL_FEE=0 deploys a fee-free executor.

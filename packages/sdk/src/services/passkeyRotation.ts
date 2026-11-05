@@ -70,7 +70,7 @@ import {
 import {
   assertSubsidySweepsSipa,
   readSweepRouteLiveness,
-  readUserOpSIPAImplementation,
+  readAddPasskeySIPAImplementation,
 } from "./sipa/sipaIntents.js"
 
 /** An add-passkey SIPA with the intent, the deploy args and the hash the root key signs. */
@@ -152,7 +152,7 @@ export interface PreparedBackupRotation {
   rotation: RotationIntent
   /** The key set the intent was built against: the root key alone, with its metadata. */
   expectedKeys: AuthKeyEntry[]
-  /** The user-op implementation the SIPA clones: the factory's at prepare time. */
+  /** The add-passkey implementation the SIPA clones: the factory's at prepare time. */
   implementation: Address
   /** The factory `implementation` was read from. */
   sipaFactory: Address
@@ -194,7 +194,7 @@ export class AccountRecordMismatchError extends Error {
   }
 }
 
-/** The forwarding table or the deposit subsidy would not sweep a user-op SIPA of the token. */
+/** The forwarding table or the deposit subsidy would not sweep an add-passkey SIPA of the token. */
 export class RotationRouteNotLiveError extends Error {
   constructor(readonly reason: string) {
     super(`The rotation's sweep route is not live: ${reason}`)
@@ -247,7 +247,7 @@ export async function prepareBackupRotation(
   const [hasRecord, keys, implementation] = await Promise.all([
     hasUserRecord(client, tuple.metadataRegistry, owner),
     getAuthKeys(client, owner),
-    readUserOpSIPAImplementation(client, tuple.factory),
+    readAddPasskeySIPAImplementation(client, tuple.factory),
   ])
   if (!hasRecord) throw new AccountRecordMismatchError(recordExpected, undefined)
   const record = await getUserRecord(client, tuple.metadataRegistry, owner)
@@ -406,7 +406,7 @@ async function readStateAt(
 }
 
 /**
- * Whether the signed operation can still run. `superseded`: the factory now clones another user-op
+ * Whether the signed operation can still run. `superseded`: the factory now clones another add-passkey
  * implementation, and the subsidy deploys only that one, so funding the SIPA would strand the
  * tokens at a clone no sweep creates. `applied` holds at the finalized block; `applied-pending` is
  * applied at the latest block only.
@@ -603,7 +603,7 @@ export async function verifyPersistedRotation(
     return corrupt("the root key's metadata is not the account's")
   }
   if (blessedAs !== OxideSipaIntent.AddPasskey) {
-    return corrupt("the implementation is not a blessed user-op clone")
+    return corrupt("the implementation is not a blessed add-passkey clone")
   }
 
   const [recipient, oneKey] = await Promise.all([

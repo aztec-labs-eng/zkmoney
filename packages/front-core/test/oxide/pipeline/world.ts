@@ -37,7 +37,7 @@ export const FACTORY = "0x239474855dff1eb58dca3ee877d599e3c6bd0bd2" as Address
 export const TABLE = "0x00000000000000000000000000000000000000d1" as Address
 export const DEPOSIT_IMPL = "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4" as Address
 export const REGISTRATION_IMPL = "0x0000000000000000000000000000000000000c02" as Address
-export const USER_OP_IMPL = "0x0000000000000000000000000000000000000c03" as Address
+export const ADD_PASSKEY_IMPL = "0x0000000000000000000000000000000000000c03" as Address
 export const FUNDER = "0x00000000000000000000000000000000000000f1" as Address
 export const L2_TOKEN = `0x0${"12".repeat(31)}2`
 export const SAVINGS_L2_TOKEN = `0x0${"34".repeat(31)}4`
@@ -47,7 +47,7 @@ export const FEE = 10n ** 17n
 export const CAP = 10n ** 24n
 export const DEPOSIT = 1n
 export const REGISTRATION = 2n
-export const USER_OP = 4n
+export const ADD_PASSKEY = 4n
 
 const MSK = new Fr(7n)
 export const RECIPIENT = AztecAddress.fromBigIntUnsafe(0xbeefn)
@@ -71,7 +71,7 @@ export const DAI_ROW: SipaRow = {
   l2Token: L2_TOKEN,
   token: token(DAI, "DAI"),
   swapped: [token(USDC, "USDC", 6)],
-  intents: ["deposit", "registration", "user-op"],
+  intents: ["deposit", "registration", "add-passkey"],
 }
 export const SAVINGS_ROW: SipaRow = {
   portal: SAVINGS_PORTAL,
@@ -91,7 +91,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
     l1.token(t.address, t.symbol, t.decimals)
   l1.implementations.set(1, DEPOSIT_IMPL)
   l1.implementations.set(2, REGISTRATION_IMPL)
-  l1.bless(4, USER_OP_IMPL, 1n)
+  l1.bless(4, ADD_PASSKEY_IMPL, 1n)
   for (const row of rows) {
     l1.caps.set(row.portal.toLowerCase(), CAP)
     for (const t of [row.token, ...row.swapped])

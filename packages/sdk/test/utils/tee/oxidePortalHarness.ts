@@ -164,7 +164,7 @@ export interface DeploymentResultWithNitro {
   /** Blessed on `sipaFactory` for `forwardingTable`. */
   depositSIPAImplementation: Address
   registrationSIPAImplementation: Address
-  userOpSIPAImplementation: Address
+  addPasskeySIPAImplementation: Address
   portal: OxidePortalContract
   /** The L2 token the portal is bound to, and the immutables it was published with. */
   l2Token: AztecAddress
@@ -372,12 +372,17 @@ export async function deploySandboxOxidePortalStack(
       nameRegistry,
     })
   // The implementation only refuses zero addresses: without `registration` the deployer stands in.
-  const userOpSIPAImplementation = await deployAddPasskeySIPA(walletClient, publicClient, {
+  const addPasskeySIPAImplementation = await deployAddPasskeySIPA(walletClient, publicClient, {
     accountFactory: accountFactory ?? account.address,
     nameRegistry,
     namePortal: namePortal ?? account.address,
   })
-  await blessSIPAImplementation(walletClient, publicClient, sipaFactory, userOpSIPAImplementation)
+  await blessSIPAImplementation(
+    walletClient,
+    publicClient,
+    sipaFactory,
+    addPasskeySIPAImplementation,
+  )
   // The executor's own subsidy prices its payout off an ETH/USD feed: 8 decimals, $3000.
   const { address: priceFeed } = await deployL1Contract(
     extendedClient,
@@ -409,7 +414,7 @@ export async function deploySandboxOxidePortalStack(
     forwardingTable,
     depositSIPAImplementation,
     registrationSIPAImplementation,
-    userOpSIPAImplementation,
+    addPasskeySIPAImplementation,
     portal,
     l2Token,
     immutables,

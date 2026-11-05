@@ -343,10 +343,10 @@ describe("prepareBackupRotation", () => {
     expect((refusal as BackupSetConflictError).live).toEqual([{ key: r1Key(C), metadata: "0x" }])
   })
 
-  it("refuses a factory with no user-op implementation", async () => {
+  it("refuses a factory with no add-passkey implementation", async () => {
     const chain = fakeChain()
     chain.state.implementationFor = ZERO
-    await expect(prepareBackupRotation(chain.client, PREPARE)).rejects.toThrow(/user-op/)
+    await expect(prepareBackupRotation(chain.client, PREPARE)).rejects.toThrow(/add-passkey/)
   })
 
   it("carries a credential id up to the cap, and refuses one outside 16..cap before any intent", async () => {
@@ -671,7 +671,7 @@ describe("verifyPersistedRotation", () => {
       "the record's shape",
     )
     expect(await corrupt({ implementation: OTHER_IMPL })).toBe(
-      "the implementation is not a blessed user-op clone",
+      "the implementation is not a blessed add-passkey clone",
     )
     expect(await corrupt({}, { ...TUPLE, rollupVersion: 8n })).toBe(
       "the record built over names another rollup version",

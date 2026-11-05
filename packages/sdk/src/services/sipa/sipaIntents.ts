@@ -99,8 +99,8 @@ export async function readRegistrationSIPAImplementation(
   return requireBlessedImplementation(implementation, "registration")
 }
 
-/** The user-op implementation new SIPAs clone. */
-export async function readUserOpSIPAImplementation(
+/** The add-passkey implementation new SIPAs clone. */
+export async function readAddPasskeySIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
 ): Promise<Address> {
@@ -109,7 +109,7 @@ export async function readUserOpSIPAImplementation(
     sipaFactory,
     OxideSipaIntent.AddPasskey,
   )
-  return requireBlessedImplementation(implementation, "user-op")
+  return requireBlessedImplementation(implementation, "add-passkey")
 }
 
 /**

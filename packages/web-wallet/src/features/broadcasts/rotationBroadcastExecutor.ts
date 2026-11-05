@@ -131,7 +131,13 @@ export function rotationExecutor(
         getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
         registeredBroadcaster(wallet, tuple),
         readSipaDeployed(l1PublicClient(config), sipa),
-        getSipaSweepRoutes(config, tuple, rotation.deployArgs, "user-op", bridgeUnderlying(tuple)),
+        getSipaSweepRoutes(
+          config,
+          tuple,
+          rotation.deployArgs,
+          "add-passkey",
+          bridgeUnderlying(tuple),
+        ),
       ])
       const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
         recipient: AztecAddress.fromStringUnsafe(record.plan.address),

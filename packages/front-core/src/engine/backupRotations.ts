@@ -77,7 +77,7 @@ export interface BackupRotationPlan {
   moves: number
 }
 
-export interface StoredUserOpIntent {
+export interface StoredAddPasskeyIntent {
   rollupVersion: string
   recipientCommitment: Hex
   owner: Address
@@ -122,7 +122,7 @@ export interface StoredDeployArgs {
  */
 export interface BackupRotationStored {
   owner: Address
-  intent: StoredUserOpIntent
+  intent: StoredAddPasskeyIntent
   sharedSecretSalt?: Hex
   nonce: string
   builtOver: StoredUserRecord
@@ -182,7 +182,7 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
 }
 
 /**
- * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the user-op
+ * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the add-passkey
  * clone when no sweep has, and the account whose signature, with the salt, the clone accepts.
  */
 export function rotationDepositOrigin(
@@ -445,7 +445,7 @@ function isPlan(v: unknown): v is BackupRotationPlan {
 const isKey = (v: unknown): v is StoredKey => isObj(v) && isWord(v.qx) && isWord(v.qy)
 const isAuthKey = (v: unknown): v is StoredAuthKey => isObj(v) && isKey(v.key) && isHex(v.metadata)
 
-function isIntent(v: unknown): v is StoredUserOpIntent {
+function isIntent(v: unknown): v is StoredAddPasskeyIntent {
   return (
     isObj(v) &&
     isDecimal(v.rollupVersion) &&

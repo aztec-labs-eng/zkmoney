@@ -31,7 +31,7 @@ Verified against the vendored Oxide contracts at the current pin.
 
 ### Subjects
 
-A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, user-operation addresses and resolver payments. Sources add subjects to the session's deposit store (`session.sipaDeposits`, `engine/sipaDeposits.ts`). They never read L1 themselves. A record changes only through `sipaDepositTransition`, one event per write; the store keeps one key per record under `acct/sipaDeposits` and indexes records by recipient.
+A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, add-passkey addresses and resolver payments. Sources add subjects to the session's deposit store (`session.sipaDeposits`, `engine/sipaDeposits.ts`). They never read L1 themselves. A record changes only through `sipaDepositTransition`, one event per write; the store keeps one key per record under `acct/sipaDeposits` and indexes records by recipient.
 
 Several addresses can share one commitment: a registration and the user operation that may stand behind its event share a salt. A sweep is attributed to an address by the outflow `Transfer` in the same transaction, so the observation never needs to know a flavor up front.
 
@@ -86,7 +86,7 @@ flowchart TD
   end
   E --> P
   R --> P
-  P["plan: per event or record, derive the address and commitment<br/>offline; a non-deposit event also names its user-op candidates"]
+  P["plan: per event or record, derive the address and commitment<br/>offline; a non-deposit event also names its add-passkey candidates"]
   P --> W{"window per SIPA"}
   W -->|no observedFrom| B["backfill: history start → head"]
   W -->|rescanFrom| X["rescan: its missed window → head"]
@@ -101,7 +101,7 @@ flowchart TD
   end
   M["one Multicall3: balances + ETH"] --> A
   O --> A["attribute each deposit to the SIPA that sent tokens in its tx;<br/>outflows with no deposit are recoveries"]
-  A --> Q["finish: resolve intent (user op swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
+  A --> Q["finish: resolve intent (add-passkey swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
   Q -->|sweep| PS["pendingClaim: pendingSweeps keeps the claim inputs"]
   PS --> N["one batched nullifier lookup per row L2 token:<br/>a spent deposit's sweep is marked spent"]
   Q -->|balance, no sweep| FL["sweeping / recoverable by the deposit floor"]
@@ -177,7 +177,7 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | Retired generations: the rail follows the live portal only, and the historic probe counts residuals without acting | Counted, not acted on; a failed read can count as nothing | Phase 4 makes the count one observation per portal and marks a failed or stray read `incomplete`. Acting on residuals stays the upgrade dialog's |
 | An address handed out before the deployment replaced its SIPA contracts in place | Found, priced, published and claimed under its own set | `revisions` names every earlier set: discovery reads an event's address under each one, strays are vouched by any set's factory and filed with their set's origin, and a broadcast deploys through the address's own factory and subsidy. A registration address of an earlier set cannot register: the current controller accepts only its own factory's clones, so it is recovered |
 | An address typed into the stranded-recovery screen with no record | No path | Open |
-| A backup passkey rotation's funded user-op address whose change can no longer run | Recover in the Passkeys panel; the attempt ends `recovered` | The rotation's record carries its `account` origin, so the Settings recovery deploys the clone and the account's passkey signs ([ZKM-1583](https://linear.app/aztec-labs/issue/ZKM-1583)). The activity row offers no exit on it |
+| A backup passkey rotation's funded add-passkey address whose change can no longer run | Recover in the Passkeys panel; the attempt ends `recovered` | The rotation's record carries its `account` origin, so the Settings recovery deploys the clone and the account's passkey signs ([ZKM-1583](https://linear.app/aztec-labs/issue/ZKM-1583)). The activity row offers no exit on it |
 
 An accepted limitation: if the PXE store is lost while the wallet database survives, the rail does not store claimed deposits again, so the balance under-counts until a full reset. A `stored_deposits` utility in Oxide is the fix.
 

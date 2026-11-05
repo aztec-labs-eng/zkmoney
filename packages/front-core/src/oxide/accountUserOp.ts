@@ -73,7 +73,7 @@ const sameKey = (a: R1PublicKeyArg, b: R1PublicKeyArg) =>
 const mismatch = (field: string) => new UserOpMismatchError(field)
 
 /** Refuses an intent unless it is exactly the expected change. Reads nothing. */
-export function checkUserOpIntent(intent: AddPasskeyIntent, expected: ExpectedUserOp): void {
+export function checkAddPasskeyIntent(intent: AddPasskeyIntent, expected: ExpectedUserOp): void {
   if (!same(intent.owner, expected.owner)) throw mismatch("the owner")
   if (intent.rollupVersion !== expected.rollupVersion) throw mismatch("the rollup version")
   const gas = packU128LimbsToBytes32(ROTATION_VERIFICATION_GAS, ROTATION_CALL_GAS)
@@ -112,7 +112,7 @@ export async function signAccountUserOp(
   rotation: Pick<RotationIntent, "intent" | "userOpHash">,
   expected: ExpectedUserOp,
 ): Promise<Hex> {
-  checkUserOpIntent(rotation.intent, expected)
+  checkAddPasskeyIntent(rotation.intent, expected)
   const nonce = await getAccountNonce(deps.client, CANONICAL_ENTRY_POINT_V08, expected.owner)
   if (nonce !== rotation.intent.nonce) throw mismatch("the nonce")
   const keys = await getAuthKeys(deps.client, expected.owner)

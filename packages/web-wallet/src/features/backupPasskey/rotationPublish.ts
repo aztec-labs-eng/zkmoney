@@ -57,7 +57,7 @@ export async function seedRotationDeposit(input: RotationDepositInput): Promise<
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     startTime: Date.now(),
     tokenAddress: input.token,
-    intent: "user-op" as const,
+    intent: "add-passkey" as const,
   }
   return (await deposits.apply(sipa, { type: "rotationSeeded", fields })) ?? fields
 }

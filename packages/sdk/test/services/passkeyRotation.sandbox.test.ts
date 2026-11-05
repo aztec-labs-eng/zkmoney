@@ -99,7 +99,7 @@ import {
 import {
   readBlessedImplementations,
   readSweepRouteLiveness,
-  readUserOpSIPAImplementation,
+  readAddPasskeySIPAImplementation,
 } from "../../src/services/sipa/sipaIntents.js"
 import { deployCanonicalEntryPoint } from "../../src/sandbox/entryPoint.js"
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT } from "../utils/index.js"
@@ -119,7 +119,7 @@ const TIP = ADD_PASSKEY_SWEEP_FEE
 const MIN_CREDITED = ONE_ETH
 const SUBSIDY_CAP = 10_000n * ONE_ETH
 const SUBSIDY_FUNDS = 10_000n * ONE_ETH
-/** The subsidy as the wallet needs it: a profit the user-op fee caps, a cap that never binds, a credit floor. */
+/** The subsidy as the wallet needs it: a profit the add-passkey fee caps, a cap that never binds, a credit floor. */
 const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED }
 /**
  * The gas price the quotes and the priced sweep run at, so the relayer's gas cost is a real number against the
@@ -639,7 +639,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
       one = await rotationFor(account)
 
       expect(one.prepared.expectedKeys).toEqual([{ key: r1Key(account.rootKey), metadata: "0x" }])
-      expect(same(one.prepared.implementation, l1.userOpSIPAImplementation)).toBe(true)
+      expect(same(one.prepared.implementation, l1.addPasskeySIPAImplementation)).toBe(true)
       expect(one.prepared.rotation.intent.nonce).toBe(0n)
       expect(one.prepared.rotation.newRecord.l2Address).toBe(account.twoKey.toString())
 
@@ -1192,7 +1192,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   it(
     "a newer blessing keeps earlier rotations verified and marks unfunded ones superseded; their clone sweeps once deployed by hand",
     async () => {
-      const previous = l1.userOpSIPAImplementation
+      const previous = l1.addPasskeySIPAImplementation
       // Prepared on the implementation about to be superseded, not yet funded.
       const stale = await rotationFor(await namedAccount())
       const next = await deployAddPasskeySIPA(relayerWallet, publicClient, {
@@ -1202,7 +1202,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
       })
       await blessSIPAImplementation(relayerWallet, publicClient, l1.sipaFactory, next)
 
-      expect(same(await readUserOpSIPAImplementation(publicClient, l1.sipaFactory), next)).toBe(
+      expect(same(await readAddPasskeySIPAImplementation(publicClient, l1.sipaFactory), next)).toBe(
         true,
       )
       const blessed = await readBlessedImplementations(

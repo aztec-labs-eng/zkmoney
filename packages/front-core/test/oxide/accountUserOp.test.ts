@@ -21,7 +21,7 @@ import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { slice, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import {
-  checkUserOpIntent,
+  checkAddPasskeyIntent,
   RootPasskeyRequiredError,
   ROTATION_CALL_GAS,
   ROTATION_VERIFICATION_GAS,
@@ -154,9 +154,9 @@ beforeAll(async () => {
   rotation = await build(backupKeyPayload(ADD))
 })
 
-describe("checkUserOpIntent", () => {
+describe("checkAddPasskeyIntent", () => {
   it("accepts the intent oxide's builder produces, gas included", () => {
-    expect(() => checkUserOpIntent(rotation.intent, expected)).not.toThrow()
+    expect(() => checkAddPasskeyIntent(rotation.intent, expected)).not.toThrow()
     expect(rotation.intent.accountGasLimits).toBe(
       packU128LimbsToBytes32(ROTATION_VERIFICATION_GAS, ROTATION_CALL_GAS),
     )
@@ -197,20 +197,25 @@ describe("checkUserOpIntent", () => {
     ["another key", (i) => ({ ...i, key: A.key })],
     ["other metadata", (i) => ({ ...i, metadata: i.metadata.replace(/3/g, "4") as Hex })],
   ])("refuses %s", (_, edit) => {
-    expect(() => checkUserOpIntent(edit(rotation.intent), expected)).toThrow(UserOpMismatchError)
+    expect(() => checkAddPasskeyIntent(edit(rotation.intent), expected)).toThrow(
+      UserOpMismatchError,
+    )
   })
 
   it("refuses an install that carries the envelope without the credential id behind it", async () => {
     const bare = await build(ADD.envelope)
-    expect(() => checkUserOpIntent(bare.intent, expected)).toThrow(UserOpMismatchError)
+    expect(() => checkAddPasskeyIntent(bare.intent, expected)).toThrow(UserOpMismatchError)
   })
 
   it("refuses another recipient or record field", () => {
     expect(() =>
-      checkUserOpIntent(rotation.intent, { ...expected, recipient: `0x00${"7c".repeat(31)}` }),
+      checkAddPasskeyIntent(rotation.intent, { ...expected, recipient: `0x00${"7c".repeat(31)}` }),
     ).toThrow("the record update")
     expect(() =>
-      checkUserOpIntent(rotation.intent, { ...expected, record: { ...RECORD, rollupVersion: 5n } }),
+      checkAddPasskeyIntent(rotation.intent, {
+        ...expected,
+        record: { ...RECORD, rollupVersion: 5n },
+      }),
     ).toThrow("the record update")
   })
 })
