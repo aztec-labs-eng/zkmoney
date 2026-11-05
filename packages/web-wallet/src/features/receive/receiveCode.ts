@@ -28,6 +28,8 @@ export interface CodeDeps {
   codes: ReceiveCodes
   /** The code's id: `<networkId>.<tag>`. */
   id: string
+  /** The account's L2 address now; a code pinned to another one is replaced. */
+  requester?: string
   readyAddress(): Promise<ReadyAddress | null>
   /** Mints and stores the request for the code. */
   mint(
@@ -40,9 +42,18 @@ export interface CodeDeps {
 
 export const receiveCodeId = (networkId: string, tag: string) => `${networkId}.${tag}`
 
-/** Expired, or its address is too old to be swept. */
-export function codeIsStale(code: ReceiveCode, now: number): boolean {
-  if (code.expiresAt <= now) return true
+/**
+ * Minted for another L2 address than the account's now: a backup passkey moves the account to a new
+ * one, payers refuse a code pinned to the old, and its deposit address pays the old account. A code
+ * that records no requester may carry no pin, so it counts as well.
+ */
+function mintedForOtherAccount(code: ReceiveCode, requester?: string): boolean {
+  return !!requester && code.requester?.toLowerCase() !== requester.toLowerCase()
+}
+
+/** Expired, its address is too old to be swept, or minted for another account. */
+export function codeIsStale(code: ReceiveCode, now: number, requester?: string): boolean {
+  if (code.expiresAt <= now || mintedForOtherAccount(code, requester)) return true
   return code.day !== undefined && code.day <= (now - CODE_ADDRESS_MAX_AGE_MS) / DAY_MS
 }
 
@@ -70,6 +81,7 @@ export async function replaceCode(
     address: next.ready?.address,
     day: next.ready?.day,
     expiresAt: minted.row.expiresAt ?? now + CODE_LIFETIME_MS,
+    requester: minted.row.requesterAddress,
   }
   await deps.codes.put(deps.id, code)
   if (previous && !next.previousPaid) await deps.cancel(previous.requestId)
@@ -91,7 +103,7 @@ export async function currentCode(deps: CodeDeps, now: number = Date.now()): Pro
   const code = await deps.codes.get(deps.id)
   // Paid while Receive was closed: its address is spent.
   if (code && (await deps.paid(code))) return nextCode(deps, code, now)
-  const good = code && !codeIsStale(code, now) ? code : null
+  const good = code && !codeIsStale(code, now, deps.requester) ? code : null
   if (good?.address) return good
   const ready = await deps.readyAddress()
   if (good && !ready) return good
@@ -101,7 +113,7 @@ export async function currentCode(deps: CodeDeps, now: number = Date.now()): Pro
 /** The code Receive opens on: an amount or note from an earlier visit is cleared, the address kept. */
 export async function openCode(deps: CodeDeps, now: number = Date.now()): Promise<ReceiveCode> {
   const code = await deps.codes.get(deps.id)
-  if (!code || (code.amount === 0 && !code.note) || codeIsStale(code, now))
+  if (!code || (code.amount === 0 && !code.note) || codeIsStale(code, now, deps.requester))
     return currentCode(deps, now)
   if (await deps.paid(code)) return nextCode(deps, code, now)
   return clearCode(deps, now)
@@ -112,7 +124,7 @@ export function clearCode(deps: CodeDeps, now: number = Date.now()): Promise<Rec
   return setCodeAmount(deps, BLANK_FORM, now)
 }
 
-/** Puts an amount and note on the code, keeping its address. */
+/** Puts an amount and note on the code, keeping its address while it is still the account's. */
 export async function setCodeAmount(
   deps: CodeDeps,
   form: CodeForm,
@@ -120,7 +132,7 @@ export async function setCodeAmount(
 ): Promise<ReceiveCode> {
   const code = await deps.codes.get(deps.id)
   const ready =
-    code?.address && code.day !== undefined
+    code?.address && code.day !== undefined && !mintedForOtherAccount(code, deps.requester)
       ? { address: code.address, day: code.day }
       : await deps.readyAddress()
   return replaceCode(deps, code, { ready, form }, now)

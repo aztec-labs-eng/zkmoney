@@ -15,6 +15,8 @@ export interface ReceiveCode {
   /** Chain epoch day the address was derived on. */
   day?: number
   expiresAt: number
+  /** The L2 address the code pins. */
+  requester?: string
 }
 
 /** A code as saved, by `<networkId>.<tag>`. */

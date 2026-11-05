@@ -154,6 +154,7 @@ export function useReceiveCode(enabled: boolean) {
     return {
       codes: receiveCodes,
       id: receiveCodeId(rollupAddress, tag),
+      requester: identity?.address,
       readyAddress: () =>
         sipaAddresses.readyAddress(CODE_ADDRESS_MAX_AGE_MS).catch((err) => {
           console.warn("[receive] no ready address:", err)
@@ -276,10 +277,10 @@ export function useReceiveCode(enabled: boolean) {
   useEffect(() => {
     if (!code || payment || demo) return
     const timer = setInterval(() => {
-      if (!code.address || codeIsStale(code, Date.now())) refresh()
+      if (!code.address || codeIsStale(code, Date.now(), deps?.requester)) refresh()
     }, POLL_MS)
     return () => clearInterval(timer)
-  }, [code, payment, demo, refresh])
+  }, [code, payment, demo, refresh, deps?.requester])
 
   // Private: a receive carrying the code's request id pays it.
   useEffect(() => {

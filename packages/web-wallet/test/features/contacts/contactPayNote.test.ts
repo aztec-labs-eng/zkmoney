@@ -144,6 +144,41 @@ describe("recipient upgrade check", () => {
   })
 })
 
+describe("request pin", () => {
+  // The registry resolves every tag here to 0xabc.
+  const pay = (requesterPin: string) =>
+    runContactPay(
+      {
+        mode: "send",
+        deps: {
+          tokenService: token as never,
+          account: { makeSpendMetadataResolver: async () => () => {} } as never,
+          wallet: { networkId: "0xnet" } as never,
+          contractService: {} as never,
+          contacts,
+        },
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        request: { id: "0x" + "0c".repeat(32), source: "link", requesterPin },
+      },
+      () => {},
+    )
+
+  it("refuses a send whose @tag no longer names the pinned account, before anything is written", async () => {
+    vi.clearAllMocks()
+    await expect(pay("0xabd")).rejects.toMatchObject({ code: "contact.requestMismatch" })
+    expect(sendOp()).toBeUndefined()
+    expect(h.sendTokenSponsored).not.toHaveBeenCalled()
+  })
+
+  it("pays when the pin is the first bytes of the @tag's address, as a Receive code's is", async () => {
+    vi.clearAllMocks()
+    await pay("0xAB")
+    expect(h.sendTokenSponsored).toHaveBeenCalledOnce()
+  })
+})
+
 describe("contact pay note", () => {
   it("carries a request note onto the announce and the stored row", async () => {
     await runContactPay(

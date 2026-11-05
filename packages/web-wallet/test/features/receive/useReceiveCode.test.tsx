@@ -22,11 +22,15 @@ const contractService = fixed("contractService", {
   getOxideClient: () => null,
 } as unknown as ContractService)
 
+const ACCOUNT = `0x${"1d".repeat(32)}`
+
+/** Minted for the signed-in account, so Receive keeps it. */
 const SAVED: ReceiveCode = {
   requestId: "0xr1",
   url: "https://wallet.zk.money/pay/river#saved",
   amount: 0,
   expiresAt: Date.now() + 86_400_000,
+  requester: ACCOUNT,
 }
 
 /** Codes whose list failed to load, while a read by id still answers. */
@@ -50,7 +54,7 @@ describe("useReceiveCode", () => {
       sipaAddresses: { readyAddress: async () => null },
       receiveCodes: unlistedCodes(),
     })
-    await setIdentity({ handle: "river" })
+    await setIdentity({ handle: "river", address: ACCOUNT })
     let seen: ReturnType<typeof useReceiveCode> | undefined
     const Probe = () => {
       seen = useReceiveCode(true)
