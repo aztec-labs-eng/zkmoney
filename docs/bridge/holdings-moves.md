@@ -37,3 +37,9 @@ The moves run as runtime tasks:
 - **`movesSettle`**, every 10 s: carries each open move through every phase the chain allows. It reads the burn's withdrawal record, searches the destination portal for the deposit by its recipient commitment from the record's `scanFrom` block, and claims it.
 - **`movesReplay`**, once per session after the first balance: rebuilds the moves this device has no record of (`replayMoves`). Each burn's recovery events carry the move's nonce in its memo, and its route ends in a `portalDeposit` into the destination portal, so a fresh device finds every past move from the master secret and chain data, then settles them. It marks the `movesReplayed` milestone.
 - **`holdingsFigures`**, every minute: reads each holding's figure (share or token price, and a yield holding's rate) for the Savings and Invest values.
+
+## What the relayer prices
+
+A move's relayer tip is paid in the token the burn withdraws: the base's token moving in, the held token moving out. The wallet prices a yield holding's token by its vault rate and a spot holding's by its USD feed (`heldTipPrice` in the sdk's `moveQuote.ts`). Oxide's relayer at the vendor pin prices every payout token at one USD per whole token, or at the vault rate of a USD asset (`UsdPeggedPriceOracle`), and relays only what it finds profitable. A spot holding's move out or send is therefore relayed only by a relayer run with `--allow-unprofitable`, as the sandbox's is, until oxide's feed-priced oracle lands and the token is among the relayer's accepted payout tokens. Do not list a spot holding in a production profile before then.
+
+A yield holding on a spot base is parsed and claimed, but a move into it still prices its tip, shows its source balance and words its amount as Main's dollars; the sheet, the rows and the move-in tip take the base's feed before such a holding is listed.
