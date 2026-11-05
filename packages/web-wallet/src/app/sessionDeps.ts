@@ -175,8 +175,7 @@ export function openPage(
       l1RpcUrl: config.l1RpcUrl,
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
-      connect: connectFleetSigner,
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
+      connect: (fleet, portal) => connectFleetSigner(config, fleet, portal),
       oxideClient: () => valueOf(page.contractService(pageWallet()))?.getOxideClient(),
     }))
   // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.

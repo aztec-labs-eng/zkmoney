@@ -64,7 +64,7 @@ import {
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
-import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
+import { portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
@@ -156,6 +156,7 @@ export interface RescanDeps extends Pick<WithdrawalRescanDeps, "keep"> {
   /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
   strict?: boolean
   readExecutor: PageChain["withdrawalExecutorAt"]
+  config: WebWalletConfig
 }
 
 /**
@@ -245,7 +246,7 @@ async function rescanToken(
   const rebuilt = await rebuildWithdrawals({
     source: createWithdrawEventSource({
       wallet,
-      portal: await portalDomainOfToken(deployment.l2Token),
+      portal: await portalDomainOfToken(deps.config, deployment.l2Token),
       accountAddress: owner,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
@@ -564,8 +565,7 @@ async function submitSponsoredWithdrawalFlow(
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
   const { decimals } = await kit.tokenService.fetchTokenInformation()
   const amount = parseUnits(amountDisplay, decimals)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
+  assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap())
   const ctx = await burnContext(kit, recipient)
   const swap = await planSwapLeg(
     deps.session.page.chain,

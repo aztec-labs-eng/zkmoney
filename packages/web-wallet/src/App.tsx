@@ -122,7 +122,7 @@ function createAppServices(
   device: ReadonlyStore<DeviceState>,
   config: WebWalletConfig,
 ) {
-  TokenService.setImmutablesSource(oxideTokenImmutablesOf)
+  TokenService.setImmutablesSource((token) => oxideTokenImmutablesOf(config, token))
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => device.get().analyticsConsent)
   wireTxTimingAnalytics()

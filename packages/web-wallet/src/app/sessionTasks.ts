@@ -365,6 +365,7 @@ export function sessionTasks(session: Core) {
       l1Symbol: (token) => tokenMetadata(session.page.config, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: session.page.chain.withdrawalExecutorAt,
+      config: session.page.config,
     }
     const rescan = rescanWithdrawals(rescanDeps)
     // Sky burns stay out: the Savings settle would try to claim their deposits for the session's

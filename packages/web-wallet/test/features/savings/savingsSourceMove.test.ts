@@ -89,7 +89,7 @@ vi.mock("../../../src/config/oxideTuple", () => ({
 }))
 vi.mock("../../../src/features/token/oxideToken", () => ({
   txAmountCap: async () => TX_AMOUNT_CAP,
-  teeSignerOfToken: (token: string) => {
+  teeSignerOfToken: (_config: unknown, token: string) => {
     h.signerToken(token)
     return h.signerLoad()
   },

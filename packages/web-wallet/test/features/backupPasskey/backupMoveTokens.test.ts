@@ -21,7 +21,7 @@ vi.mock("../../../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: () => h.savings,
 }))
 vi.mock("../../../src/features/token/oxideToken", () => ({
-  bridgeOfToken: async (token: string) => {
+  bridgeOfToken: async (_config: unknown, token: string) => {
     const bridge = [MAIN, SAVINGS].find((b) => b.l2Token === token.toLowerCase())
     if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
     return bridge

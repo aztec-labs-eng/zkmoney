@@ -11,7 +11,7 @@ import { fleetSignerConnector, sharedFleetSigners } from "@obsidion/front-core"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex, PublicClient } from "viem"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import {
   fleetUrl,
   getManifestBridges,
@@ -45,17 +45,18 @@ async function readWithRetry<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-async function readTokenImmutables(client: PublicClient, portal: Address): Promise<OxideTokenImmutables> {
+async function readTokenImmutables(
+  config: WebWalletConfig,
+  portal: Address,
+): Promise<OxideTokenImmutables> {
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
   const bridge =
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    find(await getManifestBridges(getConfig())) ??
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    find(await getManifestBridges(getConfig(), { fresh: true }))
+    find(await getManifestBridges(config)) ??
+    find(await getManifestBridges(config, { fresh: true }))
   const published = bridge?.l2TokenImmutables
   return readWithRetry(async () => {
-    const contract = portalContract(client, portal)
+    const contract = portalContract(l1PublicClient(config), portal)
     if (!published) return await readOxideTokenImmutables(contract)
     const [teeRegistry, maxNoteAmount] = await Promise.all([
       contract.getTeeRegistry(),
@@ -78,13 +79,13 @@ async function readTokenImmutables(client: PublicClient, portal: Address): Promi
 
 /** The immutables of the token `portal` binds. */
 export function tokenImmutables(
-  client: PublicClient,
+  config: WebWalletConfig,
   portal: Address,
 ): Promise<OxideTokenImmutables> {
   const key = portal.toLowerCase()
   let value = immutablesByPortal.get(key)
   if (!value) {
-    const pending = readTokenImmutables(client, portal)
+    const pending = readTokenImmutables(config, portal)
     immutablesByPortal.set(key, pending)
     pending.catch(() => {
       if (immutablesByPortal.get(key) === pending) immutablesByPortal.delete(key)
@@ -110,10 +111,7 @@ export function txAmountCap(client: PublicClient, portal: Address): Promise<bigi
 }
 
 /** The cap of the active deployment, for callers holding neither a client nor the tuple. */
-export async function currentTxAmountCap(): Promise<bigint> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
+export async function currentTxAmountCap(config: WebWalletConfig): Promise<bigint> {
   const tuple = await getOxideTuple(config)
   return txAmountCap(l1PublicClient(config), requireTupleField(tuple, "portal") as Address)
 }
@@ -122,12 +120,11 @@ export async function currentTxAmountCap(): Promise<bigint> {
 const domainByPortal = new Map<string, Promise<PortalDomain>>()
 
 /** The domain withdrawal messages of `portal` hash under, read off L1 once per portal. */
-export function portalDomain(portal: Address): Promise<PortalDomain> {
+export function portalDomain(config: WebWalletConfig, portal: Address): Promise<PortalDomain> {
   const key = portal.toLowerCase()
   let value = domainByPortal.get(key)
   if (!value) {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const pending = portalContract(l1PublicClient(getConfig()), portal).getPortalDomain()
+    const pending = portalContract(l1PublicClient(config), portal).getPortalDomain()
     domainByPortal.set(key, pending)
     pending.catch(() => {
       if (domainByPortal.get(key) === pending) domainByPortal.delete(key)
@@ -138,44 +135,53 @@ export function portalDomain(portal: Address): Promise<PortalDomain> {
 }
 
 /** The manifest bridge that lists `token`. A token the cached list lacks is looked up in a fresh fetch. */
-export async function bridgeOfToken(token: string): Promise<OxideEnvTuple> {
+export async function bridgeOfToken(
+  config: WebWalletConfig,
+  token: string,
+): Promise<OxideEnvTuple> {
   const key = token.toLowerCase()
   const find = (bridges: OxideEnvTuple[]) => bridges.find((t) => t.l2Token.toLowerCase() === key)
   const bridge =
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    find(await getManifestBridges(getConfig())) ??
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    find(await getManifestBridges(getConfig(), { fresh: true }))
+    find(await getManifestBridges(config)) ??
+    find(await getManifestBridges(config, { fresh: true }))
   if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
   return bridge
 }
 
 /** The published immutables of `token`, with its portal's values checked on L1. */
 export async function oxideTokenImmutablesOf(
+  config: WebWalletConfig,
   token: AztecAddress | string,
 ): Promise<OxideTokenImmutables> {
-  const bridge = await bridgeOfToken(token.toString())
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  return tokenImmutables(l1PublicClient(getConfig()), bridge.portal as Address)
+  const bridge = await bridgeOfToken(config, token.toString())
+  return tokenImmutables(config, bridge.portal as Address)
 }
 
 /** The portal `token`'s immutables commit to. */
-export async function portalOfToken(token: AztecAddress | string): Promise<Address> {
-  return (await oxideTokenImmutablesOf(token)).portal.toString() as Address
+export async function portalOfToken(
+  config: WebWalletConfig,
+  token: AztecAddress | string,
+): Promise<Address> {
+  return (await oxideTokenImmutablesOf(config, token)).portal.toString() as Address
 }
 
 /** The domain `token`'s withdrawal messages hash under. */
-export async function portalDomainOfToken(token: AztecAddress | string): Promise<PortalDomain> {
-  return portalDomain(await portalOfToken(token))
+export async function portalDomainOfToken(
+  config: WebWalletConfig,
+  token: AztecAddress | string,
+): Promise<PortalDomain> {
+  return portalDomain(config, await portalOfToken(config, token))
 }
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let fleetSigners: { l1RpcUrl: string; connect: ReturnType<typeof sharedFleetSigners> } | undefined
 
 /** How every flow connects its co-signer: one signer per fleet and portal domain. */
-export function connectFleetSigner(fleet: string, portal: Hex): Promise<RegisteredTeeSigner> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { l1RpcUrl, l1Chain } = getConfig()
+export function connectFleetSigner(
+  { l1RpcUrl, l1Chain }: WebWalletConfig,
+  fleet: string,
+  portal: Hex,
+): Promise<RegisteredTeeSigner> {
   if (fleetSigners?.l1RpcUrl !== l1RpcUrl) {
     fleetSigners = {
       l1RpcUrl,
@@ -186,11 +192,13 @@ export function connectFleetSigner(fleet: string, portal: Hex): Promise<Register
 }
 
 /** The co-signer for `token`: its deployment's fleet, sealing to the domain of the portal its immutables name. */
-export async function teeSignerOfToken(token: AztecAddress | string): Promise<RegisteredTeeSigner> {
+export async function teeSignerOfToken(
+  config: WebWalletConfig,
+  token: AztecAddress | string,
+): Promise<RegisteredTeeSigner> {
   const [bridge, portal] = await Promise.all([
-    bridgeOfToken(token.toString()),
-    portalOfToken(token),
+    bridgeOfToken(config, token.toString()),
+    portalOfToken(config, token),
   ])
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  return connectFleetSigner(fleetUrl(getConfig(), bridge), portal)
+  return connectFleetSigner(config, fleetUrl(config, bridge), portal)
 }

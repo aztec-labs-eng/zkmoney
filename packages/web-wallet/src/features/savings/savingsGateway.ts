@@ -297,9 +297,12 @@ export function moveSummary(
 }
 
 /** The Savings deployment's co-signer, which a burn out of Savings and its release need. */
-export async function connectSavingsSigner(savings: OxideEnvTuple): Promise<RegisteredTeeSigner> {
+export async function connectSavingsSigner(
+  config: WebWalletConfig,
+  savings: OxideEnvTuple,
+): Promise<RegisteredTeeSigner> {
   try {
-    return await teeSignerOfToken(savings.l2Token)
+    return await teeSignerOfToken(config, savings.l2Token)
   } catch (cause) {
     throw new Error("The Savings co-signer isn't reachable. Try again in a moment.", { cause })
   }
@@ -307,7 +310,7 @@ export async function connectSavingsSigner(savings: OxideEnvTuple): Promise<Regi
 
 /** What finalizing a move out's burn by hand runs on: the Savings deployment and its co-signer. */
 export async function savingsFinalizeDeployment(
-  { page: { chain } }: Pick<Session, "page">,
+  { page: { config, chain } }: Pick<Session, "page">,
   burn: Pick<WithdrawalRecord, "deployment">,
 ): Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }> {
   const current = await chain.savingsTuple()
@@ -318,7 +321,7 @@ export async function savingsFinalizeDeployment(
       ? await chain.portalTuple(portal)
       : current
   if (!tuple) throw new Error("Savings isn't available on this network.")
-  return { tuple, signer: await connectSavingsSigner(tuple) }
+  return { tuple, signer: await connectSavingsSigner(config, tuple) }
 }
 
 export function createSavingsSource(
@@ -343,7 +346,9 @@ export function createSavingsSource(
   })
   // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then, and
   // a failed connect is tried again on the next move out.
-  const savingsSigner = once(async () => connectSavingsSigner((await deployments()).savings))
+  const savingsSigner = once(async () =>
+    connectSavingsSigner(config, (await deployments()).savings),
+  )
   const vault = once<Address>(async () =>
     readSavingsVault(client, tupleField((await deployments()).savings, "portal")),
   )

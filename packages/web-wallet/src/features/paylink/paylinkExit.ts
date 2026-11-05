@@ -56,7 +56,7 @@ import {
   type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
-import { oxideTokenImmutablesOf, txAmountCap } from "../token/oxideToken"
+import { txAmountCap } from "../token/oxideToken"
 import { chainOf, type Chain, type ChainSession, type Session } from "../../session/session"
 
 /** What a bearer exit needs beside the session's wallet and contracts: no account. */
@@ -194,7 +194,7 @@ async function cashOutLinkFlow(
   const tokenAddress = note.tokenAddress
   const [signer, token] = await Promise.all([
     historicTeeSigner(tuple),
-    oxideTokenImmutablesOf(tuple.l2Token),
+    deps.session.page.chain.tokenImmutablesOf(tuple.l2Token),
   ])
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns escrow recovery.

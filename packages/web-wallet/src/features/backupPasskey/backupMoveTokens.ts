@@ -31,9 +31,9 @@ export async function backupMoveTokens(): Promise<string[]> {
 
 /** The most one transfer of `token` moves: its own portal's cap. */
 export async function moveCap(token: string): Promise<bigint> {
-  const { portal } = await bridgeOfToken(token)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  return txAmountCap(l1PublicClient(getConfig()), portal as Address)
+  const config = getConfig()
+  const { portal } = await bridgeOfToken(config, token)
+  return txAmountCap(l1PublicClient(config), portal as Address)
 }
 
 /** A balance the add moves, and the most one transfer of it moves. */

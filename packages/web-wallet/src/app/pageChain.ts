@@ -55,14 +55,13 @@ export function createPageChain(config: WebWalletConfig): PageChain {
     portalTuple: (portal, expectedGitSha) => getPortalTuple(config, portal, expectedGitSha),
     // eslint-disable-next-line local/page-singleton -- ZKM-1778
     oxideEnv: () => oxideEnvFor(config),
-    tokenImmutables: (portal) => tokenImmutables(l1PublicClient(config), portal),
-    tokenImmutablesOf: (token) => oxideTokenImmutablesOf(token),
+    tokenImmutables: (portal) => tokenImmutables(config, portal),
+    tokenImmutablesOf: (token) => oxideTokenImmutablesOf(config, token),
     txAmountCap: (portal) => txAmountCap(l1PublicClient(config), portal),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    currentTxAmountCap: () => currentTxAmountCap(),
-    portalDomain: (portal) => portalDomain(portal),
-    bridgeOfToken: (token) => bridgeOfToken(token),
-    teeSignerOfToken: (token) => teeSignerOfToken(token),
+    currentTxAmountCap: () => currentTxAmountCap(config),
+    portalDomain: (portal) => portalDomain(config, portal),
+    bridgeOfToken: (token) => bridgeOfToken(config, token),
+    teeSignerOfToken: (token) => teeSignerOfToken(config, token),
     ...withdrawalReads(() => l1PublicClient(config)),
     // Loaded on first read, so building the reads loads no Savings code.
     skySavings: async () => (await savings()).getSkySavings(config),

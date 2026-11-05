@@ -93,5 +93,5 @@ export async function historicTokenContext(
 }
 
 export function historicTeeSigner(historic: OxideEnvTuple): Promise<RegisteredTeeSigner> {
-  return teeSignerOfToken(historic.l2Token)
+  return teeSignerOfToken(getConfig(), historic.l2Token)
 }
