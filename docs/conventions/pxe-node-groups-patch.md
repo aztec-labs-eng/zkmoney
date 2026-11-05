@@ -14,6 +14,8 @@ title: The node-group patch to @aztec-labs/pxe
 - Recipient sync (`fetchLogsForSecrets`) queries once per secret through `nodeForSecret` when the node has `forGroup`, and keeps the merged query otherwise, so the hosted wallet and Desktop with Tor off are unchanged (R11). Sender sync (`loadAndStoreNewTaggingIndexes`) queries through `nodeForSecret`.
 - `withCache` forwards `forGroup` over the same cache.
 
+Accepted limit: the log queries a contract asks for (`#fetchPrivateLogs` and `#fetchPublicLogs` in `logs/log_service`) name no tagging secret, so they stay on the per-tag `tags:bucket-<n>` groups. Tags in one bucket can be linked to each other.
+
 ## Drift test
 
 pnpm refuses to install a patch that no longer applies. `packages/sdk/test/node/groupedNode.test.ts` runs the installed PXE's `syncTaggedPrivateLogs` and `withCache`: over a grouped node, two secrets must give two `tags:` groups with one secret's tags each; over a plain node, one merged query must carry both.
