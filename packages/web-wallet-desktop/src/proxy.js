@@ -154,12 +154,10 @@ class SocksHttpsAgent extends https.Agent {
 }
 
 /**
- * The `POST /svc/l1/<group>` forwarder. Each group has its own keep-alive agent, so two groups
- * never share a connection or TLS session. With `socksPort` set, the agent dials through Tor with
- * the group as its SOCKS username, so groups never share a circuit, and every request is refused
- * while `torUp()` is false (fail closed). A plain-http upstream, loopback only, is dialed directly:
- * it never leaves the machine, and Tor refuses it. An upstream redirect is refused, so the upstream
- * cannot send the page elsewhere. Returns a handler that answers true when it took the request.
+ * The `POST /svc/l1/<group>` forwarder: one keep-alive agent per group, so groups never share a
+ * connection. With `socksPort`, each agent dials Tor with the group as its SOCKS username (its own
+ * circuit), and requests are refused while `torUp()` is false. Plain http (loopback only) is dialed
+ * directly. Upstream redirects are refused. The handler returns true when it took the request.
  * Group names and upstream URLs are never logged.
  */
 function createIsolatingProxy({

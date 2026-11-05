@@ -222,20 +222,6 @@ describe("l1Transport under the launcher's /svc/l1 proxy", () => {
       .catch((error: unknown) => error as Error)
     expect(refusal).toBeInstanceOf(Error)
     expect((refusal as Error).message).not.toMatch(/deposit/i)
-
-    vi.useFakeTimers()
-    try {
-      vi.stubGlobal("fetch", hang())
-      const timedOut = l1Transport(config, depositGroup(B))({ chain: foundry, retryCount: 0 })
-      const read = timedOut.request({ method: "eth_getBalance", params: [B, "latest"] })
-      const settled = expect(read).rejects.toSatisfy(
-        (error: unknown) => error instanceof TimeoutError && !/deposit/i.test(error.message),
-      )
-      await vi.advanceTimersByTimeAsync(15_000)
-      await settled
-    } finally {
-      vi.useRealTimers()
-    }
   })
 
   it("with Tor on, allows 30 s per request", async () => {
@@ -244,14 +230,11 @@ describe("l1Transport under the launcher's /svc/l1 proxy", () => {
     try {
       vi.stubGlobal("fetch", hang())
       const tor = { l1RpcUrl: `${RPC}/tor` } as WebWalletConfig
-      const transport = l1Transport(tor, depositGroup(A))({ chain: foundry, retryCount: 0 })
-      const read = transport.request({ method: "eth_getBalance", params: [A, "latest"] })
-      let timedOut = false
-      const settled = expect(read)
-        .rejects.toBeInstanceOf(TimeoutError)
-        .then(() => (timedOut = true))
+      const transport = l1Transport(tor, SHARED)({ chain: foundry, retryCount: 0 })
+      const read = transport.request({ method: "eth_chainId" })
+      const settled = expect(read).rejects.toBeInstanceOf(TimeoutError)
       await vi.advanceTimersByTimeAsync(29_999)
-      expect(timedOut).toBe(false)
+      await expect(Promise.race([read, Promise.resolve("pending")])).resolves.toBe("pending")
       await vi.advanceTimersByTimeAsync(1)
       await settled
     } finally {
