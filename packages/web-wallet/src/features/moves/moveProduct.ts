@@ -48,7 +48,7 @@ export interface MoveProduct {
   /** The holdings it shows. */
   kind: HoldingKind
   /** Its moves' operation flow, proving outcome, and analytics action namespace (`<flow>:move`). */
-  flow: Extract<OperationFlow, "savings" | "invest">
+  flow: OperationFlow
   holdings(stores: HoldingStores): ProductHoldings
   copy: MoveProductCopy
 }

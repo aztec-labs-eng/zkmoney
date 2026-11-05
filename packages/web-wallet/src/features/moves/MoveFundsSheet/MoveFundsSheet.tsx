@@ -104,7 +104,7 @@ export function MoveFundsSheet({
   const l1 = direction === "out" && mover.native && toL1
   const recipient = l1 && isAddress(l1Address) ? getAddress(l1Address) : undefined
   const { position, quote, quoteOnTop, move, targets, selected, quoteToL1, moveToL1 } = mover
-  const savingsCap = useTxAmountCap(mover.portal ? { portal: mover.portal } : null)
+  const holdingCap = useTxAmountCap(mover.portal ? { portal: mover.portal } : null)
   const wallet = useStore(useSession().balances.view)
   const [amount, setAmount] = useState(initialAmount)
   const [maxed, setMaxed] = useState(false)
@@ -133,7 +133,7 @@ export function MoveFundsSheet({
   const parsed = parseAmount(amount)
   const valueAtomic =
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
-  const maxShares = position ? sharesBurnMax(position.shares, savingsCap) : undefined
+  const maxShares = position ? sharesBurnMax(position.shares, holdingCap) : undefined
   // MAX moving in stops at Main's withdrawal limit; moving out, at the per-burn share maximum.
   const maxValue =
     direction === "in"
@@ -159,7 +159,7 @@ export function MoveFundsSheet({
       : position
       ? sharesFor(position, valueAtomic)
       : undefined
-  // A move in pays its fee on top, so Savings receives what was typed; MAX has nothing on top.
+  // A move in pays its fee on top, so the holding receives what was typed; MAX has nothing on top.
   const feeOnTop = direction === "in" && !maxed
   const overspent = availableKnown && valueAtomic !== undefined && valueAtomic > available
   // The limit a withdrawal of this burn meets: Main's on the DAI moving in, the per-burn maximum on
@@ -169,7 +169,7 @@ export function MoveFundsSheet({
       ? undefined
       : direction === "in"
       ? withdrawalLimitProblem(burnAtomic, txAmountCap)
-      : sharesBurnLimitProblem(burnAtomic, savingsCap)
+      : sharesBurnLimitProblem(burnAtomic, holdingCap)
   const key =
     burnAtomic === undefined
       ? ""
