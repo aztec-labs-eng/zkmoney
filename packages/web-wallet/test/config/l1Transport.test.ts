@@ -184,6 +184,14 @@ describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
     })
   }
 
+  const hang = () =>
+    vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal!.addEventListener("abort", () => reject(init.signal!.reason)),
+        ),
+    )
+
   it("sends each group, and each client made without one, to its own path, with the RPC in a header", async () => {
     underLauncher(["recheck", "l1-proxy", "tor"])
     await sameTick()
@@ -225,12 +233,11 @@ describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
         fields.push(e.message, e.stack, e.name, ...Object.values(e))
       }
       const text = JSON.stringify(fields)
-      expect(text).toContain("/svc/l1")
+      expect(text).toContain(RPC)
       expect(text).not.toMatch(/deposit/i)
       expect(text.toLowerCase()).not.toContain(A.toLowerCase())
     } finally {
       vi.useRealTimers()
     }
   })
-
 })
