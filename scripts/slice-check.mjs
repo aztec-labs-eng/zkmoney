@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
+import { isModuleScope, moduleDecls } from "./moduleState.mjs"
 import { sessionCalls } from "./sessionAccessor.mjs"
 import {
   directUses,
@@ -363,6 +364,20 @@ for (const [file, text] of readTree("HEAD", (f) =>
   const n = sessionCalls(text)
   if (n > 0) hits.push(`${file} session-accessor ${n} reads of the current session`)
 }
+
+// Module state (preamble "Engine"): each module-level declaration that moduleState.mjs finds in
+// front-core and web-wallet source is an entry, which fails unless the module baseline lists it
+// with its owning issue. `--write-module-baseline` only prunes.
+const MODULE_BASELINE = "scripts/module-state-baseline.txt"
+const moduleFlag = "--write-module-baseline"
+const moduleState = new Set()
+for (const [file, text] of readTree("HEAD", isModuleScope))
+  for (const name of moduleDecls(text, file)) moduleState.add(`module ${file} ${name}`)
+const writeModule = process.argv.includes(moduleFlag)
+for (const entry of unlisted(MODULE_BASELINE, moduleState, writeModule, moduleFlag, true))
+  hits.push(entry)
+for (const row of readFileSync(MODULE_BASELINE, "utf8").split("\n").filter(Boolean))
+  if (!/ {2}# ZKM-\d+$/.test(row)) hits.push(`${MODULE_BASELINE} module-without-owner ${row}`)
 
 for (const hit of hits) console.log(hit)
 console.log(hits.length === 0 ? "slice-check: no hits" : `slice-check: ${hits.length} hit(s)`)
