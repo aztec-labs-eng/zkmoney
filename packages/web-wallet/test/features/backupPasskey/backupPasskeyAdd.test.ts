@@ -58,6 +58,21 @@ describe("starting a backup add", () => {
     expect(await store.get(OWNER)).toBeNull()
   })
 
+  it("an add ended while its record was being written drops that record", async () => {
+    const abort = new AbortController()
+    const { deps, store, backend, outcomes } = makeBackupAddDeps()
+    await store.ready
+    const apply = backend.apply
+    backend.apply = async (ops) => {
+      abort.abort()
+      return apply(ops)
+    }
+    await expect(startBackupAdd(deps, abort.signal)).rejects.toBeInstanceOf(LeftoverPasskeyError)
+    backend.apply = apply
+    expect(await store.get(OWNER)).toBeNull()
+    expect(outcomes).toEqual(["failed"])
+  })
+
   it("zeroes the PRF output and its master key copy once the key is sealed", async () => {
     let handed: Uint8Array | undefined
     const { deps } = makeBackupAddDeps({
