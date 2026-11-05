@@ -5,6 +5,7 @@ import { isZeroAddress } from "../utils/validate"
 import { L1_PLACEHOLDER_NAME, isUserLabel, type Contact, type Contacts } from "./contacts"
 import { lookupEnsName, type GetEnsClient } from "../core/services/ens"
 import { bestEffort, WalletError } from "./errors"
+import { allAtOnce, type Spread } from "./spread"
 
 const UNKNOWN_PROVIDER = "unknown"
 
@@ -92,24 +93,23 @@ const unnamedL1 = (entry: Contact): boolean =>
 /**
  * Names each unlabeled L1 contact (stored as the placeholder, so shown by its address) after its
  * ENS primary name, now and after every change of the book. A label the user typed is never
- * replaced. Returns the unsubscribe.
+ * replaced. `spread` starts the lookups. Returns the unsubscribe.
  */
 export function nameL1ContactsByEns(
   contacts: Pick<Contacts, "view" | "nameUnlabeledL1Contact">,
   getClient: GetEnsClient,
+  spread: Spread = allAtOnce,
 ): () => void {
   const run = () => {
     const { records, loaded } = contacts.view.get()
     if (!loaded) return
     void bestEffort(
       "unknown",
-      Promise.all(
-        records.filter(unnamedL1).map(async ({ address, l1Wallet }) => {
-          const name = await lookupEnsName(getClient, address as Address)
-          if (!name) return
-          await contacts.nameUnlabeledL1Contact({ address, provider: l1Wallet!.provider }, name)
-        }),
-      ),
+      spread(records.filter(unnamedL1), async ({ address, l1Wallet }) => {
+        const name = await lookupEnsName(getClient, address as Address)
+        if (!name) return
+        await contacts.nameUnlabeledL1Contact({ address, provider: l1Wallet!.provider }, name)
+      }),
     )
   }
   run()

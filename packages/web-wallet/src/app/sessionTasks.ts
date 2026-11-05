@@ -279,7 +279,7 @@ export function sessionTasks(session: Core) {
           rows: derived([built.reads.paying], (rows) => rows.records),
           approve: (address) => contacts.approveAutoAdded(address),
         }),
-        nameL1ContactsByEns(contacts, ensClient),
+        nameL1ContactsByEns(contacts, ensClient, spreadOver(10_000)),
       )
     }
     return built
