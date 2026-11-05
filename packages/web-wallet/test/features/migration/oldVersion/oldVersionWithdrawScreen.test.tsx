@@ -28,8 +28,7 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  savingsValue: (shares: bigint) => shares,
-  useSavingsPosition: () => ({}),
+  useSavingsPosition: () => ({ position: { sharePrice: 105n * 10n ** 16n } }),
 }))
 vi.mock("../../../../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 1, l1Chain: { name: "Ethereum" } }),
@@ -67,7 +66,7 @@ vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
   noteOldVersionWithdrawn: vi.fn(),
   openOldVersionExit: async (ws: { savings: boolean; source: { portal: string } }) => {
     if (ws.source.portal === "0xdown") throw new Error("savings node down")
-    return { runtime: { candidates: async () => ({}) }, symbol: "DAI" }
+    return { runtime: { candidates: async () => ({}) }, symbol: ws.savings ? "sUSDS" : "DAI" }
   },
   skipUnrefundableSource: vi.fn(),
   useWithdrawableSources: () => [m.source, ...m.extra],
@@ -86,7 +85,7 @@ vi.mock("../../../../src/features/cutover/networkReady", () => ({
   useNetworkReady: () => m.networkReady,
 }))
 
-const { withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
+const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
   "../../../../src/features/cutover/cutoverCopy"
 )
 const { shortL1Addr } = await import("../../../../src/ui/format")
@@ -110,6 +109,10 @@ const radio = (name: string) =>
 const button = (title: string) =>
   [...document.querySelectorAll("button")].reverse().find((b) => b.textContent?.trim() === title)!
 const text = () => document.body.textContent
+const received = () =>
+  [...document.querySelectorAll(".ww-cutover__row")]
+    .find((row) => row.firstElementChild?.textContent === reviewCopy.receive)!
+    .querySelector(".ww-cutover__row-value")!
 const press = (title: string) => act(async () => button(title).click())
 
 async function render() {
@@ -270,6 +273,43 @@ describe("withdrawing an old version's funds", () => {
     expect(radio("Publicly").textContent).not.toContain("~$")
     m.extra = []
   })
+
+  const SAVINGS = { source: { portal: "0xsavings" }, savings: true, open: async () => ({}) }
+  const BOTH = {
+    moving: { main: 10n * 10n ** 18n, savings: 10n * 10n ** 18n },
+    tips: { main: 35n * 10n ** 16n, savings: 35n * 10n ** 16n },
+  }
+  const PART_CENT = { ...TIPS, moving: { main: 10006n * 10n ** 15n, savings: 0n } }
+  it.each([
+    ["Privately", "Main", [], TIPS, "9.65 DAI"],
+    ["Privately", "Main and Savings", [SAVINGS], BOTH, "9.65 DAI + 9.65 sUSDS"],
+    ["Privately", "part of a cent", [], PART_CENT, "9.65 DAI"],
+    ["Publicly", "Main", [], TIPS, "10 DAI"],
+    ["Publicly", "Main and Savings", [SAVINGS], TIPS, "10 DAI + 10 sUSDS"],
+  ])(
+    "names each token received in the %s review of %s",
+    async (route, _, extra, quote, receive) => {
+      m.zk = { fee: vi.fn(async () => quote), run: vi.fn() }
+      m.extra = extra
+      m.l1 = {
+        connect: vi.fn(),
+        account: ADDRESS,
+        walletName: "Rainbow",
+        wrongChain: false,
+      } as never
+      await render()
+      await act(async () => radio(route).click())
+      await press("Continue")
+      if (route === "Privately") {
+        await type(ADDRESS)
+        await tick()
+        await press("Continue")
+      }
+      expect(received().textContent).toBe(receive)
+      m.extra = []
+      m.l1 = { connect: vi.fn() }
+    },
+  )
 
   it("offers the own wallet route with its gas estimate, and connects a wallet", async () => {
     m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
