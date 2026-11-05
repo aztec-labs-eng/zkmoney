@@ -10,8 +10,9 @@ import {
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type PublicClient } from "viem"
 import { Warning } from "../../ui/Warning"
-import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { PageFacts, PageChain } from "../../session/pageChain"
+import { useSession } from "../../session/session"
 import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import { activeWithdrawalExecutor, withdrawalExecutor } from "./withdrawalFee"
@@ -66,7 +67,7 @@ export interface SwapQuote {
   estimate?: SwapEstimate
 }
 
-export type SimulateSwap = (args: {
+type SwapArgs = {
   output: SwapEscrowOutput
   /** Absent prices the route alone, on a reference amount. */
   amountAtomic?: bigint
@@ -75,7 +76,8 @@ export type SimulateSwap = (args: {
   proverTip?: bigint
   /** DAI the escrow swaps to ETH for the recipient before its route. */
   daiForGas?: bigint
-}) => Promise<SwapQuote>
+}
+export type SimulateSwap = (args: SwapArgs, page: PageFacts) => Promise<SwapQuote>
 
 /** How often a priced route is re-simulated: the relayer's own re-quote cadence. */
 export const SWAP_QUOTE_REFRESH_MS = 30_000
@@ -149,19 +151,18 @@ function routeFee(
  * is always answered: an amount the fee leaves nothing of gets its floor back without an estimate, and
  * no amount at all prices the route on a reference amount.
  */
-const simulateSwap: SimulateSwap = async (args) =>
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  simulateSwapForTuple(args, await getOxideTuple(getConfig()))
+const simulateSwap: SimulateSwap = async (args, page) =>
+  simulateSwapForTuple(args, await page.chain.oxideTuple(), page)
 
 export async function simulateSwapForTuple(
-  args: Parameters<SimulateSwap>[0],
+  args: SwapArgs,
   tuple: OxideEnvTuple,
+  page: PageFacts,
 ): Promise<SwapQuote> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const simulator = swapSimulator(l1PublicClient(getConfig()), tuple)
+  const simulator = swapSimulator(l1PublicClient(page.config), tuple)
   const proverTip = args.proverTip ?? 0n
   const daiForGas = args.daiForGas ?? 0n
-  const executor = await withdrawalExecutor(tuple)
+  const executor = await withdrawalExecutor(page.chain, tuple)
   const withdrawalFee = executor.fee
   const fee = (tip: RelayerTipEstimate): WithdrawalFee => routeFee(proverTip, executor, tip)
   // An amount the withdrawal's fee, its tips and the gas swap consume cannot be simulated; price
@@ -225,7 +226,7 @@ export function useSwapSimulation({
   sourceKey?: string
   simulate?: SimulateSwap
   /** The source executor's fee and beneficiary. */
-  readExecutor?: () => Promise<ExecutorTerms>
+  readExecutor?: (reads: PageChain) => Promise<ExecutorTerms>
   /** Offered on the burn; every route's fee includes it. */
   proverTip?: bigint
   /** DAI the escrow swaps to ETH for the recipient; the route then always rides an escrow. */
@@ -254,17 +255,17 @@ export function useSwapSimulation({
     state: WithdrawalQuoteState
   }>({ key: requestKey, scope, route, state: { status: "idle" } })
   const [executorRead, setExecutorRead] = useState<{ scope: string; executor?: ExecutorTerms }>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  const { page } = useSession()
   useEffect(() => {
     let active = true
-    readExecutor().then(
+    readExecutor(page.chain).then(
       (executor) => active && setExecutorRead({ scope, executor }),
       () => active && setExecutorRead({ scope }),
     )
     return () => {
       active = false
     }
-  }, [readExecutor, scope])
+  }, [page, readExecutor, scope])
   const feeRead = executorRead?.scope === scope ? executorRead : undefined
   const directState = (amount?: bigint): WithdrawalQuoteState =>
     !feeRead
@@ -307,13 +308,16 @@ export function useSwapSimulation({
       if (inFlight) return
       inFlight = true
       try {
-        const quote = await simulate({
-          output: receiveAsset,
-          amountAtomic: amount,
-          recipient,
-          proverTip,
-          ...(daiForGas > 0n ? { daiForGas } : {}),
-        })
+        const quote = await simulate(
+          {
+            output: receiveAsset,
+            amountAtomic: amount,
+            recipient,
+            proverTip,
+            ...(daiForGas > 0n ? { daiForGas } : {}),
+          },
+          page,
+        )
         if (!active) return
         setState({ status: "ready", ...quote })
       } catch {
@@ -336,6 +340,7 @@ export function useSwapSimulation({
     direct,
     feeRead,
     network,
+    page,
     proverTip,
     receiveAsset,
     recipient,

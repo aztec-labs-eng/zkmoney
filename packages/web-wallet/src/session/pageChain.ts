@@ -4,8 +4,14 @@ import type {
   OxideDeploymentTable,
   PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
-import type { SkySavings } from "@obsidion/front-core"
-import type { OxideTokenImmutables, PortalDomain, RegisteredTeeSigner } from "@obsidion/sdk"
+import type { SkyFactoryPortals, SkySavings } from "@obsidion/front-core"
+import type {
+  OxideTokenImmutables,
+  PortalDomain,
+  RegisteredTeeSigner,
+  WithdrawalExecutor,
+  WithdrawalExecutorKind,
+} from "@obsidion/sdk"
 import type { Address } from "viem"
 import type { WebWalletConfig } from "../config/env"
 import type { oxideEnvFor } from "../config/oxideTuple"
@@ -51,6 +57,12 @@ export interface PageChain {
   portalDomain(portal: Address): Promise<PortalDomain>
   /** The manifest bridge that lists `token`. */
   bridgeOfToken(token: string): Promise<OxideEnvTuple>
+  /** The terms of the withdrawal executor at `address`. */
+  withdrawalExecutorAt(address: Address, kind?: WithdrawalExecutorKind): Promise<WithdrawalExecutor>
+  /** The withdrawal subsidy the executor at `address` created. */
+  executorSubsidyAt(address: Address): Promise<Address>
+  /** The portals a Sky escrow factory's escrows deposit into. */
+  skyFactoryPortalsAt(factory: Address): Promise<SkyFactoryPortals>
   /** The co-signer of `token`'s deployment. */
   teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
   /** Sky savings on the pinned deployment; undefined where it names none. */

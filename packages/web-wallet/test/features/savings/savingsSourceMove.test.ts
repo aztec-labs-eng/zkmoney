@@ -12,11 +12,8 @@ import {
   openDatabase,
   type SavingsQuote,
 } from "@obsidion/front-core"
-import {
-  executorSubsidyAt,
-  withdrawalExecutorAt,
-} from "../../../src/features/withdraw/withdrawalFee"
 
+import type { Session } from "../../../src/session/session"
 const h = vi.hoisted(() => ({
   signerLoad: vi.fn(),
   signerToken: vi.fn(),
@@ -81,10 +78,6 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
     oxideProfile: { manifestUrl: "http://manifest.test/sandbox.json" },
   }),
 }))
-vi.mock("../../../src/features/withdraw/withdrawalFee", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/withdraw/withdrawalFee")>()),
-  skyFactoryPortalsAt: h.factoryPortals,
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: async () => TUPLE,
   getOxideDeployment: async () => ({ deployment: {} }),
@@ -130,7 +123,7 @@ const { activeNamespace, closeSession, switchSession } = await import(
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 /** The session each test opens. */
-let session: object
+let session: Session
 beforeEach(() => {
   session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
 })
@@ -164,6 +157,10 @@ const source = () =>
       session: Object.assign(Object.create(session), {
         savingsMoves: moves,
         wallet: fixed("wallet", {}),
+        page: {
+          ...session.page,
+          chain: { ...session.page.chain, skyFactoryPortalsAt: h.factoryPortals },
+        },
       }),
     } as never,
     TUPLE as never,
@@ -183,9 +180,10 @@ describe("createSavingsSource quote", () => {
   it("quotes through the session's cached executor reads", async () => {
     h.quote.mockResolvedValue(quoteOf(90n))
     await source().quote("in", 100n)
+    const { chain } = session.page
     expect(h.quote.mock.calls[0][0].executorReads).toEqual({
-      executor: withdrawalExecutorAt,
-      subsidy: executorSubsidyAt,
+      executor: chain.withdrawalExecutorAt,
+      subsidy: chain.executorSubsidyAt,
     })
   })
 })

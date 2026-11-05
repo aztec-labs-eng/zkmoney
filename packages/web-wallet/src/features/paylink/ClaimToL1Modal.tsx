@@ -17,6 +17,7 @@ import { usdFigure, shortL1Addr } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../../session/l1Wallet"
+import type { PageChain } from "../../session/pageChain"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
@@ -232,11 +233,11 @@ export function ClaimToL1Modal({
     return paylinkTuple(link.tokenAddress)
   }, [link.tokenAddress])
   const simulateSourceSwap = useCallback<SimulateSwap>(
-    async (args) => simulateSwapForTuple(args, await readSource()),
+    async (args, page) => simulateSwapForTuple(args, await readSource(), page),
     [readSource],
   )
   const readSourceExecutor = useCallback(
-    async () => withdrawalExecutor(await readSource()),
+    async (reads: PageChain) => withdrawalExecutor(reads, await readSource()),
     [readSource],
   )
   // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user

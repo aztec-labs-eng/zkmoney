@@ -77,7 +77,7 @@ vi.mock("../../../../src/lib/analytics", async (importOriginal) => ({
 const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
 const COMMITMENT = `0x${"c0".repeat(32)}` as Hex
 const { planSwapLeg, linkSecret } = vi.hoisted(() => ({
-  planSwapLeg: vi.fn(async (_wallet: unknown, receiveAsset: string) =>
+  planSwapLeg: vi.fn(async (_reads: unknown, _recoverer: unknown, receiveAsset: string) =>
     receiveAsset === "DAI"
       ? undefined
       : {
@@ -185,6 +185,7 @@ describe("cashOutLink", () => {
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
     // A bearer has no account: recovery commits to the destination, salted from the link secret.
     expect(planSwapLeg).toHaveBeenCalledWith(
+      expect.anything(),
       expect.any(Function),
       "USDC",
       RECIPIENT,
@@ -193,7 +194,10 @@ describe("cashOutLink", () => {
       SOURCE,
     )
     // The bearer recovers with the link's secret, whatever the deployment.
-    const [recoverer] = vi.mocked(planSwapLeg).mock.calls[0] as unknown as [() => Promise<unknown>]
+    const [, recoverer] = vi.mocked(planSwapLeg).mock.calls[0] as unknown as [
+      unknown,
+      () => Promise<unknown>,
+    ]
     await expect(recoverer()).resolves.toEqual({
       account: RECIPIENT,
       secret: linkSecret,

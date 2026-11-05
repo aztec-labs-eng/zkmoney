@@ -75,11 +75,6 @@ import {
   type BurnSession,
   type RescanToken,
 } from "../withdraw/withdrawGateway"
-import {
-  executorSubsidyAt,
-  skyFactoryPortalsAt,
-  withdrawalExecutorAt,
-} from "../withdraw/withdrawalFee"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 import { l2TokenService } from "../token/l2TokenService"
@@ -378,7 +373,10 @@ export function createSavingsSource(
     client,
     deployments: await deployments(),
     factory: await factory(),
-    executorReads: { executor: withdrawalExecutorAt, subsidy: executorSubsidyAt },
+    executorReads: {
+      executor: chain.withdrawalExecutorAt,
+      subsidy: chain.executorSubsidyAt,
+    },
   })
   const quote = async (direction: SavingsDirection, amount: bigint) => {
     const result = await quoteSavingsMove(await quoteDeps(), direction, amount)
@@ -397,7 +395,11 @@ export function createSavingsSource(
     const { main, savings } = deployed
     // Before anything is signed: the escrow must deposit into the bridges the manifest pairs.
     const { address: factoryAddress } = await factory()
-    assertSkyFactoryPortals(await skyFactoryPortalsAt(factoryAddress), deployed, factoryAddress)
+    assertSkyFactoryPortals(
+      await chain.skyFactoryPortalsAt(factoryAddress),
+      deployed,
+      factoryAddress,
+    )
     const source = direction === "in" ? main : savings
     const sourceToken = direction === "in" ? deps.tokenService : await savingsToken()
     if (direction === "out") sourceToken.setTeeSigner(await savingsSigner())

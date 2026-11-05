@@ -428,8 +428,7 @@ export async function redeemLinkedGoldenTicket(
     device: session,
     prepared: session.page.preparedTicket,
     covers: async (amount, advertised) =>
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
+      linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee(session.page.chain)),
     onProving,
   })
   if (outcome.amount !== undefined)
@@ -511,8 +510,7 @@ export interface LinkDeposit {
 export async function linkCoversDeposit(
   link: LinkDeposit,
   terms: NameClaimResponse["terms"],
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  readWithdrawalFee: () => Promise<bigint> = activeWithdrawalFee,
+  readWithdrawalFee: () => Promise<bigint>,
 ): Promise<boolean> {
   if (!terms || !wireTermsFundLink(terms)) return false
   const withdrawalFee = await bestEffort("unknown", readWithdrawalFee())
@@ -564,8 +562,7 @@ export function claimTag(
     },
     redeemTicket: (onProving) =>
       redeemLinkedGoldenTicket(session, keys, config, wallet, ticket, onProving),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    withdrawalFee: activeWithdrawalFee,
+    withdrawalFee: () => activeWithdrawalFee(session.page.chain),
   }
   const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }
   return claimWith(deps, { ...request, ticket, linkDeposit, route })

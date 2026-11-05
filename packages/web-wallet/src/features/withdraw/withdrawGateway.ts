@@ -73,7 +73,8 @@ import { claimSponsorContext, noteSubscribed } from "../registration/claimSponso
 import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-import { withdrawalExecutorAt, withdrawalExecutorFee } from "./withdrawalFee"
+import { withdrawalExecutorFee } from "./withdrawalFee"
+import type { PageChain } from "../../session/pageChain"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
 /** Progress stages the modal's proving view renders. */
@@ -159,6 +160,7 @@ export interface RescanDeps extends Pick<WithdrawalRescanDeps, "keep"> {
   wake(): void
   /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
   strict?: boolean
+  readExecutor: PageChain["withdrawalExecutorAt"]
 }
 
 /**
@@ -252,7 +254,7 @@ async function rescanToken(
       accountAddress: owner,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
-        withdrawalExecutorAt(address, executorKind(address)).catch((err) => {
+        deps.readExecutor(address, executorKind(address)).catch((err: unknown) => {
           forget()
           throw err
         }),
@@ -462,6 +464,7 @@ export interface SwapRecoverer {
  * Undefined for DAI without a gas swap.
  */
 export async function planSwapLeg(
+  reads: Pick<PageChain, "oxideTuple" | "withdrawalExecutorAt">,
   /** Who can take the escrow back on the deployment the leg uses. */
   recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
   receiveAsset: WithdrawalReceiveAsset,
@@ -476,14 +479,13 @@ export async function planSwapLeg(
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = source ?? (await getOxideTuple(getConfig()))
+  const tuple = source ?? (await reads.oxideTuple())
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
   const nonce = Fr.random().toString() as Hex
   const [{ account, secret }, withdrawalFee] = await Promise.all([
     recoverer(tuple),
-    withdrawalExecutorFee(tuple),
+    withdrawalExecutorFee(reads, tuple),
   ])
   const plan = planSwapOnWithdraw({
     swapEscrowFactoryV2,
@@ -568,6 +570,7 @@ async function submitSponsoredWithdrawalFlow(
   assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
   const ctx = await burnContext(kit, recipient)
   const swap = await planSwapLeg(
+    deps.session.page.chain,
     (tuple) => sessionSwapRecoverer(deps.session, tuple),
     receiveAsset,
     recipient,
@@ -651,7 +654,7 @@ export async function runSponsoredBurn(
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
   const [exit, withdrawalFee] = await Promise.all([
     sponsoredExit(tuple, input),
-    withdrawalExecutorFee(tuple),
+    withdrawalExecutorFee(deps.session.page.chain, tuple),
   ])
 
   const { record, result } = await runBurn({

@@ -1188,7 +1188,7 @@ export async function registrationSlice(
   const proverTip = committedProverTip(terms)
   let withdrawalFee: bigint
   try {
-    withdrawalFee = await withdrawalExecutorFee(tuple)
+    withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple)
   } catch (err) {
     throw unpriced("withdrawal fee", err)
   }
@@ -1466,7 +1466,7 @@ export function claimLinkToL1(
 
 /** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
 export async function planLinkClaimSwap(
-  session: ChainSession & Pick<Session, "auth">,
+  session: ChainSession & Pick<Session, "auth" | "page">,
   fragment: string,
   amount: bigint,
   recipient: Address,
@@ -1478,6 +1478,7 @@ export async function planLinkClaimSwap(
   const { note, tuple } = await readPaylinkSource(chain, fragment)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   return planSwapLeg(
+    session.page.chain,
     (tuple) => sessionSwapRecoverer(session, tuple),
     receiveAsset,
     recipient,
@@ -1523,7 +1524,7 @@ async function claimLinkToL1Flow(
     "link",
     decimals,
   )
-  const withdrawalFee = await withdrawalExecutorFee(tuple)
+  const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple)
   const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
   if (amount <= fee) {
     throw new Error("This link holds too little to cover the withdrawal fee")
