@@ -154,6 +154,8 @@ export default migrated({
     "src/session/wagmi.ts",
     "src/session/walletPrompt.ts",
     "src/session/preBoot.ts",
+    "src/ui/FestiveScene/festiveSeason.ts",
+    "src/ui/FestiveScene/snowman.ts",
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
@@ -220,6 +222,7 @@ export default migrated({
     "src/features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx",
     "src/features/registration/VerifyPastUserModal/VerifyPastUserModal.tsx",
     "src/features/deposit/WalletPromptNote/WalletPromptNote.tsx",
+    "src/ui/FestiveScene/FestiveScene.tsx",
   ],
   tests: [
     "test/app/sessionDeps.test.ts",
@@ -302,5 +305,6 @@ export default migrated({
     "test/platform/auth/retiredSession.test.ts",
     "test/features/backupPasskey/backupReminderLine.test.tsx",
     "test/features/backupPasskey/accountHistory.test.ts",
+    "test/ui/festiveScene.test.ts",
   ],
 })
