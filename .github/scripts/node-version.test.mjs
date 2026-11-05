@@ -1,9 +1,16 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
-const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")
+const root = new URL("../../", import.meta.url)
+const read = (path) => readFileSync(new URL(path, root), "utf8")
+const tracked = (...pathspecs) =>
+  execFileSync("git", ["ls-files", ...pathspecs], { cwd: root, encoding: "utf8" })
+    .split("\n")
+    .filter(Boolean)
 const nvmrc = read(".nvmrc").trim()
+const major = nvmrc.split(".")[0]
 
 test(".nvmrc names an exact Node.js release", () => {
   assert.match(nvmrc, /^\d+\.\d+\.\d+$/)
@@ -20,5 +27,12 @@ test("the backend image runs the .nvmrc release, pinned by digest", () => {
 test("the svc_proxy Lambda runs the .nvmrc major", () => {
   const tf = read("iac/modules/app-tier/modules/web-wallet/main.tf")
   const runtime = tf.match(/^\s*runtime\s*=\s*"(nodejs\S+)"$/m)?.[1]
-  assert.equal(runtime, `nodejs${nvmrc.split(".")[0]}.x`)
+  assert.equal(runtime, `nodejs${major}.x`)
+})
+
+test("every engines.node names the .nvmrc major", () => {
+  for (const path of tracked("*package.json")) {
+    const node = JSON.parse(read(path)).engines?.node
+    if (node) assert.equal(node, `${major}.x`, path)
+  }
 })
