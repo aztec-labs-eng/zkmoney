@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fixed } from "@obsidion/front-core"
 import {
   CLAIM_STASH_KEY,
   peekTicketSignup,
@@ -38,7 +39,7 @@ const keys = {
 
 const config = { accountServiceUrl: "http://127.0.0.1:5060" } as WebWalletConfig
 const wallet = { wallet: true } as never
-const device = { page: {} } as never
+const device = { page: {}, contractService: fixed("contractService", {}) } as never
 const DAI = 10n ** 18n
 const ticket = () =>
   stashTicketSignup(tabStash, {

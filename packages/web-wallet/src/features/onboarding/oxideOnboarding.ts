@@ -42,6 +42,7 @@ import {
   type RegistrationRoute,
   type RegistrationStore,
   type RegistrationTerms,
+  readyValue,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
@@ -409,7 +410,7 @@ export const isRegistrationStage = (stage: SignupStage): stage is OxideRegistrat
  * tab never reaches this signup.
  */
 export async function redeemLinkedGoldenTicket(
-  session: TicketDevice & Pick<Session, "page">,
+  session: TicketDevice & Pick<Session, "page" | "contractService">,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   wallet: ObsidionWallet | undefined,
@@ -420,6 +421,7 @@ export async function redeemLinkedGoldenTicket(
   if (!wallet) throw new WalletError("wallet.notReady")
   const outcome = await redeemGoldenTicketForLink({
     wallet,
+    contractService: await readyValue(session.contractService),
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
@@ -532,6 +534,7 @@ export type ClaimSession = Pick<
   | "database"
   | "device"
   | "page"
+  | "contractService"
 >
 
 /** `claimWith` over this browser's account service, chain reads and ticket. */

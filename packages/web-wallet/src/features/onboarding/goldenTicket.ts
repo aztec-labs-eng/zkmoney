@@ -3,12 +3,13 @@
  * claim quotes the ticket schedule. Unavailable, below-threshold and uncovered leave the ticket
  * unspent; a prove or redeem failure surfaces to the caller instead of quoting a paid deposit.
  */
+import type { Chain } from "../../session/session"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
-  ContractService,
+  type ContractService,
   assertGoldenTicketNoteSettled,
   decodePaylinkInline,
   finishGoldenTicketWitness,
@@ -56,15 +57,11 @@ export function createPreparedTicket() {
   return {
     holds,
     /** A failed read is not kept. */
-    read(wallet: ObsidionWallet, fragment: string): Promise<PreparedGoldenTicketWitness> {
-      if (!prepared || !holds(wallet, fragment)) {
+    read(chain: Chain, fragment: string): Promise<PreparedGoldenTicketWitness> {
+      if (!prepared || !holds(chain.wallet, fragment)) {
         const witness = (async () =>
-          prepareGoldenTicketWitness(
-            // eslint-disable-next-line local/page-singleton -- ZKM-1778
-            { wallet, contractService: ContractService.getInstance() },
-            decodePaylinkInline(fragment),
-          ))()
-        prepared = { wallet, fragment, witness }
+          prepareGoldenTicketWitness(chain, decodePaylinkInline(fragment)))()
+        prepared = { wallet: chain.wallet, fragment, witness }
         witness.catch(() => {
           if (prepared?.witness === witness) prepared = undefined
         })
@@ -86,11 +83,11 @@ export type PreparedTicket = ReturnType<typeof createPreparedTicket>
  */
 export function prewarmGoldenTicket(
   prepared: PreparedTicket,
-  wallet: ObsidionWallet,
+  chain: Chain,
   fragment: string,
 ): void {
   warmGoldenTicketProver().catch((err) => console.warn("golden ticket prover warm-up failed", err))
-  prepared.read(wallet, fragment).catch(() => {})
+  prepared.read(chain, fragment).catch(() => {})
 }
 
 /**
@@ -100,27 +97,22 @@ export function prewarmGoldenTicket(
  */
 async function redeemableWitness(
   prepared: PreparedTicket,
-  wallet: ObsidionWallet,
+  chain: Chain,
   fragment: string,
   head: number,
 ): Promise<{ witness: PreparedGoldenTicketWitness; settled: Promise<void> }> {
-  const early = prepared.holds(wallet, fragment)
-  const reuse = await prepared.read(wallet, fragment).catch(() => undefined)
+  const early = prepared.holds(chain.wallet, fragment)
+  const reuse = await prepared.read(chain, fragment).catch(() => undefined)
   const age = reuse ? head - reuse.blockNumber : -1
   if (reuse && age >= 0 && age <= PREPARED_ROOT_MAX_AGE_BLOCKS) {
     const settled = early
-      ? assertGoldenTicketNoteSettled(
-          // eslint-disable-next-line local/page-singleton -- ZKM-1778
-          { wallet, contractService: ContractService.getInstance() },
-          decodePaylinkInline(fragment),
-          reuse,
-        )
+      ? assertGoldenTicketNoteSettled(chain, decodePaylinkInline(fragment), reuse)
       : Promise.resolve()
     settled.catch(() => {})
     return { witness: reuse, settled }
   }
-  prepared.forget(wallet, fragment)
-  return { witness: await prepared.read(wallet, fragment), settled: Promise.resolve() }
+  prepared.forget(chain.wallet, fragment)
+  return { witness: await prepared.read(chain, fragment), settled: Promise.resolve() }
 }
 
 /**
@@ -132,6 +124,7 @@ async function redeemableWitness(
  */
 export async function redeemGoldenTicketForLink(args: {
   wallet: ObsidionWallet
+  contractService: ContractService
   accountService: AccountServiceClient
   secretKey: Fr
   fragment: string
@@ -159,8 +152,13 @@ export async function redeemGoldenTicketForLink(args: {
     : undefined
   // The passkey MSK determines the bootstrap EOA. The circuit and the redeem POST both name it.
   const ownerHex = deriveBootstrapKey(args.secretKey).address.toLowerCase() as Hex
-  const { prepared, wallet, fragment } = args
-  const { witness, settled } = await redeemableWitness(prepared, wallet, fragment, head)
+  const { prepared, wallet, contractService, fragment } = args
+  const { witness, settled } = await redeemableWitness(
+    prepared,
+    { wallet, contractService },
+    fragment,
+    head,
+  )
   const ticket = finishGoldenTicketWitness(witness, {
     threshold,
     owner: EthAddress.fromString(ownerHex),

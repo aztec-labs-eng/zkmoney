@@ -1641,10 +1641,12 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       const { step } = s()
       if (fromPaylink && ticketFragment && !mock && (step === "tag" || step === "terms")) {
         const warm = async () => {
-          const wallet = await readyValue(session.wallet, signal)
+          const chain = {
+            wallet: await readyValue(session.wallet, signal),
+            contractService: await readyValue(session.contractService, signal),
+          }
           if (!peekTicketSignup(tabStash)?.paid)
-            prewarmGoldenTicket(session.page.preparedTicket, wallet, ticketFragment)
-          // eslint-disable-next-line local/page-singleton -- ZKM-1778
+            prewarmGoldenTicket(session.page.preparedTicket, chain, ticketFragment)
           await oxideEnvFor(config)
         }
         void bestEffort("unknown", warm())
