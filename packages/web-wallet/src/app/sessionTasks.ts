@@ -634,7 +634,7 @@ export function sessionTasks(session: Core) {
       if (claim) {
         const wakeClaim = () => void wake(claim)
         stops.push(
-          onIdle(wakeClaim),
+          page.proving.state.subscribe(() => gate.busy() || wakeClaim()),
           withdrawals.list.subscribe(wakeClaim),
           page.claims.state.subscribe(wakeClaim),
         )
