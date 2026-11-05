@@ -71,6 +71,10 @@ import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
+import {
+  useSponsoredRailPending,
+  useSponsoredRailReadFailed,
+} from "../features/registration/sponsoredRailReadiness"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 import { reloadPage } from "../platform/storage/walletStorage"
@@ -164,7 +168,6 @@ function providerFor(record: AuthenticatorRecord | undefined): string | undefine
 }
 
 const actionLabel: Record<EntryAction, string> = {
-  sponsorship: "Sponsored transactions",
   activity: "Activity",
   migration: "Upgrade",
   savings: "Savings",
@@ -198,6 +201,8 @@ function BackupEntry({
 }) {
   const allowance = useSponsoredAllowance()
   const chain = useBackupEntryFacts(wallet, contractService, keys !== "unverified")
+  const registering = useSponsoredRailPending()
+  const railFailed = useSponsoredRailReadFailed()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   // The row waits for this read, so a device whose own manager cannot hold a backup sees its line
@@ -245,17 +250,27 @@ function BackupEntry({
   const sessionIsRoot = keys === "unverified" || keys.rows.some((row) => row.signsHere)
   let entry: EntryState
   const snapshot = allowance.snapshot
-  const facts = keys === "unverified" ? UNREGISTERED_FACTS : chain.facts
-  if (snapshot.status === "unavailable" || facts === "unreadable") entry = "unreadable"
-  else if (snapshot.status !== "ready" || facts === "checking" || !device) entry = "checking"
+  const verified = keys !== "unverified"
+  const facts = verified ? chain.facts : UNREGISTERED_FACTS
+  // An account not registered yet has no rail to read: its own line names that first.
+  if (snapshot.status === "unavailable" || facts === "unreadable" || (verified && railFailed))
+    entry = "unreadable"
+  else if (
+    snapshot.status !== "ready" ||
+    facts === "checking" ||
+    !device ||
+    (verified && registering === undefined)
+  )
+    entry = "checking"
   else
     entry =
       entryBlock(
         {
           ...facts,
           sessionIsRoot,
-          verified: keys !== "unverified",
-          registered: snapshot.state.kind !== "not-subscribed",
+          verified,
+          registering: registering === true,
+          // An account with no subscription yet can start: the publish, its first batch, subscribes.
           usesLeft: allowanceCovers(snapshot.state, FIXED_USES + facts.links + facts.moves),
         },
         formatDai,
