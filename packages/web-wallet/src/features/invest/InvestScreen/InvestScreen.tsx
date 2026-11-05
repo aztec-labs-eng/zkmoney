@@ -5,8 +5,9 @@ import type { SavingsDirection } from "@obsidion/front-core"
 import type { HoldingValue } from "@obsidion/front-core/holdings"
 import { useSession } from "../../../session/session"
 import { useActionGuard } from "../../actionGate"
-import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
+import { MoveFundsSheet } from "../../moves/MoveFundsSheet/MoveFundsSheet"
 import { tokenAtomic, usdAtomicFloor } from "../../../ui/format"
+import { investMoves } from "../investMoves"
 import copy from "./InvestScreen.copy"
 import styles from "./InvestScreen.module.css"
 
@@ -17,7 +18,7 @@ export function InvestScreen() {
   const holdings = useStore(useSession().spotValues)
   const [sheet, setSheet] = useState<SavingsDirection | null>(null)
   const guard = useActionGuard()
-  const open = (direction: SavingsDirection) => guard("savings", () => setSheet(direction))
+  const open = (direction: SavingsDirection) => guard("invest", () => setSheet(direction))
   return (
     <div className="ww-panel">
       <div className="ww-panel__head">
@@ -56,7 +57,9 @@ export function InvestScreen() {
           />
         </div>
       </div>
-      {sheet && <MoveFundsSheet kind="spot" direction={sheet} onClose={() => setSheet(null)} />}
+      {sheet && (
+        <MoveFundsSheet product={investMoves} direction={sheet} onClose={() => setSheet(null)} />
+      )}
     </div>
   )
 }

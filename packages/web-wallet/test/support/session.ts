@@ -1,6 +1,6 @@
 import { fixed } from "@obsidion/front-core"
-import type { Balances } from "@obsidion/front-core"
-import type { Holdings } from "@obsidion/front-core/holdings"
+import type { Balances, ReadonlyStore } from "@obsidion/front-core"
+import type { Holdings, HoldingValue } from "@obsidion/front-core/holdings"
 import { activeNamespace, switchSession, type Session } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
@@ -16,6 +16,8 @@ export interface SessionValues {
   savings?: unknown
   balances?: Pick<Balances, "view" | "records">
   holdings?: Holdings
+  spotValues?: ReadonlyStore<HoldingValue[]>
+  movesService?: unknown
   sipaProcessingObserver?: unknown
   sipaAddresses?: unknown
   fundDeposit?: unknown
@@ -32,6 +34,7 @@ const PLAIN = new Set([
   "auth",
   "balances",
   "holdings",
+  "spotValues",
   "sipaProcessingObserver",
   "sipaAddresses",
   "fundDeposit",

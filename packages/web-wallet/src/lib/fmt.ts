@@ -15,3 +15,6 @@ export function fmt<T extends string>(template: T, ...[vars]: Vars<T>): string {
     name in values ? String(values[name]) : match,
   )
 }
+
+/** A copy string that holds each placeholder in `P`, for copy a caller passes in. */
+export type Template<P extends string> = `${string}{${P}}${string}`

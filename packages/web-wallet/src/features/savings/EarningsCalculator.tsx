@@ -2,14 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { decimalInput, floorToCents } from "../../ui/format"
+import { apyPercent, decimalInput, floorToCents } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 
 export const CALCULATOR_HORIZONS = [1, 5, 10] as const
 export type CalculatorHorizon = (typeof CALCULATOR_HORIZONS)[number]
-
-/** `5.5%` from a yearly fraction. */
-export const apyPercent = (apy: number) => `${(apy * 100).toFixed(1)}%`
 
 /** A yearly fraction from what a user typed as a percent: `3.8`, `3.8%`, `3,8`; clamped 0–100. */
 export function parseApyPercent(text: string): number {

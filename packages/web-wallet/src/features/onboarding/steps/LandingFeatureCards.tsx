@@ -4,7 +4,7 @@ import savingsArt from "../../../assets/onboarding/landing-savings.webp"
 import withdrawArt from "../../../assets/onboarding/landing-withdraw.webp"
 import chainsArt from "../../../assets/onboarding/landing-withdraw-chains.webp"
 import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
-import { apyPercent } from "../../savings/EarningsCalculator"
+import { apyPercent } from "../../../ui/format"
 import { useLiveSavingsApy } from "../../savings/landingRate"
 
 const CARDS: {

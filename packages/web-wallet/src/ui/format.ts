@@ -140,3 +140,6 @@ export function relativeTimeLabel(ms: number, now = Date.now()): string {
   if (days === 1) return "Yesterday"
   return days < 7 ? `${days}d ago` : formatDateLabel(ms)
 }
+
+/** `5.5%` from a yearly fraction. */
+export const apyPercent = (apy: number) => `${(apy * 100).toFixed(1)}%`

@@ -63,15 +63,13 @@ const mover = vi.hoisted(() => ({
   quoteToL1: vi.fn(),
   moveToL1: vi.fn(),
 }))
-// A test that sets `real.mover` reads its holdings through the real hook.
-const real = vi.hoisted(() => ({ mover: false }))
-vi.mock("../../../src/features/moves/mover", async (importOriginal) => { // slice-check-ignore: unmigrated sheet
-  const actual = await importOriginal<typeof import("../../../src/features/moves/mover")>()
-  return {
-    useMover: (...args: Parameters<typeof actual.useMover>) =>
-      real.mover ? actual.useMover(...args) : mover,
-  }
-})
+type UseMover = typeof import("../../../src/features/moves/mover").useMover
+// A test that sets `real.hook` reads its holdings through the real hook.
+const real = vi.hoisted(() => ({
+  hook: undefined as UseMover | undefined,
+  useMover: (...args: Parameters<UseMover>) => (real.hook ? real.hook(...args) : mover),
+}))
+vi.mock("../../../src/features/moves/mover", () => ({ useMover: real.useMover })) // slice-check-ignore: unmigrated sheet
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/features/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
@@ -574,8 +572,11 @@ describe("MoveFundsSheet, as Invest", () => {
     quote: vi.fn(),
     add: vi.fn(),
   }
-  beforeEach(() => {
-    real.mover = true
+  beforeEach(async () => {
+    const actual = await vi.importActual<typeof import("../../../src/features/moves/mover")>(
+      "../../../src/features/moves/mover",
+    )
+    real.hook = actual.useMover
     service.quote.mockImplementation(async (_id: string, direction: string, amount: bigint) => ({
       direction,
       amount: amount + ONE,
@@ -615,7 +616,7 @@ describe("MoveFundsSheet, as Invest", () => {
     })
   })
   afterEach(() => {
-    real.mover = false
+    real.hook = undefined
   })
 
   it("moves into a spot holding in Invest's words, and reports under the invest flow", async () => {

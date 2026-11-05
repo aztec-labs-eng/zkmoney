@@ -28,8 +28,9 @@ import {
 } from "../../../features/paylink/claimPrompt"
 import { useClaimLinkFlow } from "../../../features/paylink/useClaimLinkFlow"
 import { AccountSwitcher, type SavingsAccount } from "../../../features/savings/AccountSwitcher"
-import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
-import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
+import { EarningsCalculatorSheet } from "../../../features/savings/EarningsCalculator"
+import { MoveFundsSheet } from "../../../features/moves/MoveFundsSheet/MoveFundsSheet"
+import { savingsMoves } from "../../../features/savings/savingsMoves"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { HoldingLines } from "../../../features/savings/HoldingLines/HoldingLines"
@@ -40,7 +41,7 @@ import {
   useSavingsEstimate,
 } from "../../../features/savings/savingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice"
-import { usdAtomicFloor } from "../../format"
+import { apyPercent, usdAtomicFloor } from "../../format"
 import { useHideBalances } from "../../prefs"
 import { BalanceSkeleton } from "../../Skeletons"
 import { customEndpointsLabel } from "../../EndpointsModal"
@@ -629,10 +630,11 @@ function Home() {
 
       {claim.modal}
       {(sheet === "in" || sheet === "out") && (
-        <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
+        <MoveFundsSheet product={savingsMoves} direction={sheet} onClose={() => setSheet(null)} />
       )}
       {sheet !== null && typeof sheet === "object" && (
         <MoveFundsSheet
+          product={savingsMoves}
           direction="in"
           initialAmount={sheet.amount}
           onClose={() => setSheet(null)}

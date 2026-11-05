@@ -22,7 +22,7 @@ import { ensClient } from "../../../lib/ens"
 import { fmt } from "../../../lib/fmt"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"
-import { MoveRow } from "../../../features/savings/MoveRow/MoveRow"
+import { MoveRow } from "../../../features/moves/MoveRow/MoveRow"
 import { paylinkRowShareUrl } from "../../../features/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
@@ -470,7 +470,7 @@ export function SavingsActivityRow({ item }: { item: MoveItem }) {
     <MoveRow
       move={item.move}
       burn={item.burn}
-      perspective="savings"
+      perspective="product"
       onOpen={() => host.open({ kind: "move", id: item.id })}
     />
   )

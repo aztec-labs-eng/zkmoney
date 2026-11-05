@@ -80,7 +80,10 @@ import {
 } from "../features/registration/registrationTasks"
 import type { RailPending } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
-import { moveStoreOf, movesResource } from "../features/savings/movesSession"
+import { investMoves } from "../features/invest/investMoves"
+import type { MoveProduct } from "../features/moves/moveProduct"
+import { moveStoreOf, movesResource } from "../features/moves/movesSession"
+import { savingsMoves } from "../features/savings/savingsMoves"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
@@ -101,6 +104,9 @@ import {
   mergedRows,
   oldVersionWithdrawalRecords,
 } from "../ui/activity/feedSources"
+
+/** The products a move goes through, Savings first: a move of an unknown holding reads as Savings. */
+const MOVE_PRODUCTS: readonly [MoveProduct, ...MoveProduct[]] = [savingsMoves, investMoves]
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
@@ -222,6 +228,7 @@ export function sessionTasks(
         db,
         withdrawals,
         catalog: deps.holdingCatalog,
+        products: MOVE_PRODUCTS,
         wallet,
         account,
         token,
@@ -490,6 +497,8 @@ export function sessionTasks(
       moveStore,
       /** Each holding's price and rate; the figures task writes it. */
       holdingFigures: holdingFigures.readonly,
+      /** The products the move rows and sheets word a move by. */
+      moveProducts: MOVE_PRODUCTS,
     },
     close() {
       for (const stop of stops) stop()
