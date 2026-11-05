@@ -29,6 +29,19 @@ describe("links", () => {
     }
   })
 
+  it("opens off-site links in a new tab and keeps zk.money links in the same one", () => {
+    for (const a of anchors) {
+      const href = a.getAttribute("href")!
+      if (!/^https:/.test(href)) continue
+      const offSite = !new URL(href).hostname.endsWith("zk.money")
+      expect(a.getAttribute("target"), href).toBe(offSite ? "_blank" : null)
+      if (offSite) {
+        expect(a.getAttribute("rel"), href).toContain("noopener")
+        expect(a.querySelector(".sr-only")?.textContent, href).toContain("opens in a new tab")
+      }
+    }
+  })
+
   it("resolves every in-page anchor to an element", () => {
     for (const a of anchors) {
       const href = a.getAttribute("href")!
