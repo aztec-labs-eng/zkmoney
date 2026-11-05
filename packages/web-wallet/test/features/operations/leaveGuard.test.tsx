@@ -20,6 +20,7 @@ async function page() {
   const { runOperation } = await import("../../../src/features/operations/operations")
   const { LeaveGuardMount } = await import("../../../src/features/operations/LeaveGuardMount")
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
+  ;(await import("../../support/operations")).testOperations()
   return { provingProgress, trackSubmission, runOperation, LeaveGuardMount, revokeTab }
 }
 
@@ -27,6 +28,8 @@ let m: Awaited<ReturnType<typeof page>>
 let container: HTMLDivElement
 let root: Root
 let finish: (() => void) | undefined
+/** The running operation's hash save, as its flow's `onTxHash` makes it. */
+let saveHash: ((txHash: string) => Promise<void>) | undefined
 
 beforeEach(async () => {
   m = await page()
@@ -55,7 +58,8 @@ function leave(): boolean {
 async function start(operationId: string, flow: "send" | "withdraw" = "withdraw") {
   let done!: Promise<void>
   await act(async () => {
-    done = m.runOperation({ operationId, flow, summary: "$25" }, () => {
+    done = m.runOperation({ operationId, flow, summary: "$25" }, (op) => {
+      saveHash = op.sent
       const submission = m.trackSubmission(operationId)
       return new Promise<void>((resolve) => {
         finish = () => {
@@ -84,6 +88,7 @@ describe("LeaveGuardMount", () => {
     await start("op-2", "send")
     expect(leave()).toBe(true)
     await act(async () => {
+      await saveHash?.("0x" + "ab".repeat(32))
       m.provingProgress.emitStageStart(ProvingStage.Mining, "op-2", "0x" + "ab".repeat(32))
       await new Promise((r) => setTimeout(r, 0))
     })

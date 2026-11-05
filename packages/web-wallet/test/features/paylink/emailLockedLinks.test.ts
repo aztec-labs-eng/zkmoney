@@ -1,12 +1,14 @@
 // @vitest-environment node
 /** Email-locked links: off unless VITE_EMAIL_LOCKED_LINKS is "true"; while off, refused at decode and at creation. */
 import { describe, expect, it, vi } from "vitest"
+import { openTestSession } from "../../support/session"
 
 const runUserFlow = vi.fn()
 vi.stubGlobal("location", { origin: "https://wallet.test" })
 vi.stubEnv("VITE_EMAIL_LOCKED_LINKS", undefined)
 await (await import("../../support/seedBootConfig")).seedBootConfig()
-vi.mock("../../../src/features/provingGate", () => ({
+vi.mock("../../../src/features/provingGate", async (original) => ({
+  ...(await original<object>()),
   runUserFlow: (...a: unknown[]) => runUserFlow(...a),
 }))
 
@@ -23,6 +25,7 @@ describe("email-locked links", () => {
   })
 
   it("createSponsoredLink refuses an email lock before any work, and lets a direct link through", async () => {
+    openTestSession()
     await expect(
       createSponsoredLink({} as never, "5", vi.fn(), { email: "friend@example.com" }),
     ).rejects.toBeInstanceOf(EmailPaylinkUnsupportedError)

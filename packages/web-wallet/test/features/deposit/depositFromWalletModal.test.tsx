@@ -136,7 +136,7 @@ vi.mock("../../../src/lib/analytics", () => ({
 }))
 
 const { DepositFromWalletModal } = await import(
-  "../../../src/features/deposit/DepositFromWalletModal"
+  "../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal"
 )
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
@@ -647,20 +647,20 @@ describe("DepositFromWalletModal shared capacity", () => {
   it.each([
     [
       "cannot be saved",
-      "UnresolvedSendStorageError",
+      "deposit.holdUnsaved",
       "This browser couldn't save the deposit's progress.",
     ],
     [
       "would replace another send's",
-      "UnresolvedSendHeldError",
+      "deposit.sendHeld",
       "Another deposit from your browser wallet may still be sent.",
     ],
   ] as const)(
     "approves nothing when the hold %s, and returns to the form",
-    async (_case, name, note) => {
-      const errors = await import("../../../src/features/deposit/unresolvedSend")
+    async (_case, code, note) => {
+      const { WalletError } = await import("@obsidion/front-core")
       onApproving.mockImplementation(async () => {
-        throw new errors[name]()
+        throw new WalletError(code)
       })
       await render("0.5")
       await type("2")

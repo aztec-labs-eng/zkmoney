@@ -1,7 +1,7 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, it } from "vitest"
-import { PaylinkSignupRows } from "../../../src/features/onboarding/steps/PaylinkSignupRows"
+import { PaylinkSignupRows } from "../../../src/features/onboarding/steps/PaylinkSignupRows/PaylinkSignupRows"
 
 declare global {
   // eslint-disable-next-line no-var

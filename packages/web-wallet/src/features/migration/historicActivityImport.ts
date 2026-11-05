@@ -8,7 +8,7 @@ import {
   importHistoricActivity,
   importHistoricContacts,
   task,
-  type ContactStorage,
+  type Contacts,
   type HistoricActivityImported,
   type Resource,
   type RetiredDatabase,
@@ -17,7 +17,6 @@ import {
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { session, type SessionDeps } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
-import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()
 
@@ -42,10 +41,10 @@ export function importHistoricActivityOnce(
       readOtherDatabases: from
         ? async (read) => [read(await from.read())]
         : (read) => webStorage.readOtherDatabases(read),
-      transactions: own.activity,
+      transactions: own.transfers,
       sipaDeposits: own.sipaDeposits,
       withdrawals: own.withdrawals,
-      savingsMoves: getSavingsMoveStore(),
+      savingsMoves: own.savingsMoves,
       ownsStorage: () => stillCommitted(own),
       holdSession: own.sessionLock,
     })
@@ -63,11 +62,11 @@ export function importHistoricActivityOnce(
  */
 export function historicImports(
   wallet: Resource<unknown>,
-  { storageId, contacts }: { storageId: string; contacts: ContactStorage },
+  { storageId, contacts }: { storageId: string; contacts: Contacts },
   own: Pick<SessionDeps, "device" | "namespace" | "sessionLock">,
   imports = {
     activity: importHistoricActivityOnce,
-    contacts: (_storageId: string, contacts: ContactStorage) =>
+    contacts: (_storageId: string, contacts: Contacts) =>
       importHistoricContacts({
         storage: webStorage,
         readOtherDatabases: (read) => webStorage.readOtherDatabases(read),

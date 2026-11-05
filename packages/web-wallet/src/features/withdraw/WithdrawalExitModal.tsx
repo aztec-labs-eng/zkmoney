@@ -87,7 +87,7 @@ export function WithdrawalExitModal({
         </>
       }
       buttonTitle="Finalize this withdrawal"
-      run={async ({ from, onHelperOpened, onStage }) => {
+      run={async ({ wagmi, from, onHelperOpened, onStage }) => {
         // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
         // the dev demo, whose stubbed builder needs no wallet at all.
         const own = deployment ? await deployment() : undefined
@@ -102,6 +102,7 @@ export function WithdrawalExitModal({
               }
             : null
         return await selfFinalize(record, wallet, {
+          wagmi,
           tuple: own?.tuple,
           from,
           onHelperOpened,
