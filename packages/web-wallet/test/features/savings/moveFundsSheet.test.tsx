@@ -26,11 +26,6 @@ const state = vi.hoisted(() => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  SavingsFeeError: class SavingsFeeError extends Error {
-    constructor(readonly fee: bigint) {
-      super("fee")
-    }
-  },
   SHARE: 10n ** 18n,
   savingsPaybackYears: (net: bigint, fee: bigint, apy: number) =>
     fee <= 0n
@@ -61,7 +56,6 @@ const mover = vi.hoisted(() => ({
   get position() {
     return state.position
   },
-  deployment: async () => undefined,
   quote: state.quote,
   quoteOnTop: state.quoteOnTop,
   move: state.move,
@@ -236,7 +230,7 @@ describe("MoveFundsSheet", () => {
     expect(host.textContent).toContain("Main Account pays$12.00")
     accept()
     await act(async () => button("Confirm move").click())
-    expect(state.move).toHaveBeenCalledWith("in", 12n * ONE, expect.any(Function))
+    expect(state.move).toHaveBeenCalledWith("in", 12n * ONE)
   })
 
   it("stops a move in whose fee on top would overspend, and says so with the total", async () => {
@@ -368,7 +362,7 @@ describe("MoveFundsSheet", () => {
     act(() => button("Review").click())
     accept()
     await act(async () => button("Confirm move").click())
-    expect(state.move).toHaveBeenCalledWith("in", state.balance, expect.any(Function))
+    expect(state.move).toHaveBeenCalledWith("in", state.balance)
   })
 
   it("refuses more than the balance and swaps direction in place", async () => {
@@ -384,8 +378,9 @@ describe("MoveFundsSheet", () => {
   })
 
   it("says what fee an amount cannot cover", async () => {
-    const { SavingsFeeError } = await import("@obsidion/front-core")
-    state.quote.mockRejectedValue(new SavingsFeeError(3n * ONE))
+    const { WalletError } = await import("@obsidion/front-core")
+    const fee = { data: { fee: "$3.00" } }
+    state.quote.mockRejectedValue(new WalletError("move.tipsExceedAmount", undefined, fee))
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
     type("2")
     await settle()

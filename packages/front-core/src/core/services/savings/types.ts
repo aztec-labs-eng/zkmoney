@@ -1,9 +1,4 @@
-import type { Address } from "viem"
-
 export type SavingsDirection = "in" | "out"
-
-/** Same words as `WithdrawStage`; a sheet's stage line reads them unchanged. */
-export type SavingsMoveStage = "building" | "proving" | "submitting"
 
 export interface SavingsPosition {
   /** Shares held privately, 18 decimals. */
@@ -29,19 +24,8 @@ export interface SavingsQuote {
   amount: bigint
   /** The USD value of `amount`. */
   value: bigint
-  /** What the source's withdrawal executor takes from the burn. */
-  withdrawalFee: bigint
-  /** Who receives `withdrawalFee`. */
-  feeBeneficiary?: Address
   /** What lands, in USD. */
   net: bigint
   /** Every deduction: `value - net`. */
   fee: bigint
-}
-
-/** The amount does not cover the move's fees, which come to `fee`. */
-export class SavingsFeeError extends Error {
-  constructor(readonly fee: bigint) {
-    super("The amount does not cover the move's fees")
-  }
 }

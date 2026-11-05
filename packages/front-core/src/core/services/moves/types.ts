@@ -44,7 +44,7 @@ export interface QuoteOptions {
 
 /** The L1 side of a move: the sdk's route module by default. */
 export interface MoveRoutes {
-  /** Throws `UnsupportedHoldingError` when `adapters` lack the holding's conversion or terms. */
+  /** Throws `holding.unsupported` when `adapters` lack the holding's conversion or terms. */
   read(holding: ReadyHolding, adapters: HoldingAdapters): Promise<HoldingRoute>
   quote(
     route: HoldingRoute,

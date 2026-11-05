@@ -2,23 +2,19 @@
  * What the move sheet moves into or out of: the holdings it can pick from, and the quote and
  * move of the one picked, through the moves engine.
  */
-import { useCallback, useMemo } from "react"
+import { useCallback } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { SavingsFeeError, WalletError, useResource, useStore } from "@obsidion/front-core"
-import type { SavingsDirection, SavingsMoveStage, SavingsQuote } from "@obsidion/front-core"
+import { WalletError, useResource, useStore } from "@obsidion/front-core"
+import type { SavingsDirection, SavingsQuote } from "@obsidion/front-core"
 import { moveQuoteFigures, sharesUsd } from "@obsidion/front-core/holdings"
 import type { HoldingValue } from "@obsidion/front-core/holdings"
 import type { HoldingKind } from "@obsidion/core/oxide"
-import { TipExceedsAmountError } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { useSession } from "../../session/session"
+import { usdAtomic } from "../../ui/format"
 
 /** The review's figures; every one but `amount` in USD base units. */
-export type MoveQuote = Pick<
-  SavingsQuote,
-  "direction" | "amount" | "value" | "net" | "fee" | "withdrawalFee" | "feeBeneficiary"
->
+export type MoveQuote = Pick<SavingsQuote, "direction" | "amount" | "value" | "net" | "fee">
 
 export interface MoveTarget {
   featureId: string
@@ -36,25 +32,20 @@ export interface SavingsMover {
   riskText?: string
   /** What the picked one holds: its shares, and their worth in USD base units. */
   position: { shares: bigint; value: bigint; apy?: number } | null
-  /** The bridge a move out of the picked holding burns on, for its amount cap. */
-  deployment: () => Promise<Pick<OxideEnvTuple, "portal"> | undefined>
+  /** The portal a move out of the picked holding burns on, for its amount cap. */
+  portal?: string
   quote(direction: SavingsDirection, amount: bigint): Promise<MoveQuote>
   /** A move in that lands `amount` in Savings, its tips on top. */
   quoteOnTop(amount: bigint): Promise<MoveQuote>
-  move(
-    direction: SavingsDirection,
-    amount: bigint,
-    onStage: (stage: SavingsMoveStage) => void,
-  ): Promise<void>
+  move(direction: SavingsDirection, amount: bigint): Promise<void>
   /** The picked holding's token is the wrapped native token, which can leave to L1 as ETH. */
   native: boolean
-  /** A move out of `amount` paid to `recipient` on L1 as ETH. */
+  /**
+   * A move out of `amount` paid to `recipient` on L1 as ETH. Throws `move.tipsExceedAmount`, its
+   * `data.fee` the tip in USD, when the tip takes the whole amount.
+   */
   quoteToL1(amount: bigint, recipient: Address): Promise<MoveQuote>
-  moveToL1(
-    amount: bigint,
-    recipient: Address,
-    onStage: (stage: SavingsMoveStage) => void,
-  ): Promise<void>
+  moveToL1(amount: bigint, recipient: Address): Promise<void>
 }
 
 const held = (p: HoldingValue) => (p.shares ?? 0n) > 0n
@@ -84,19 +75,13 @@ export function useSavingsMover(
   const entry = registry?.holdings.find((p) => p.featureId === selected)
   const portal = entry?.held.portal
   const riskText = entry?.display?.riskText
-  const deployment = useMemo(() => async () => portal ? { portal } : undefined, [portal])
   const holding = listed.find((p) => p.featureId === selected)
   const figure = holding?.figure
   const engineQuote = useCallback(
     async (direction: SavingsDirection, amount: bigint, tipsOnTop = false): Promise<MoveQuote> => {
       if (!service || !selected || !figure) throw new WalletError("wallet.notReady")
-      try {
-        const quote = await service.quote(selected, direction, amount, { tipsOnTop })
-        return { ...moveQuoteFigures(quote, figure, DEFAULT_DECIMALS), withdrawalFee: 0n }
-      } catch (err) {
-        if (err instanceof TipExceedsAmountError) throw new SavingsFeeError(err.tips)
-        throw err
-      }
+      const quote = await service.quote(selected, direction, amount, { tipsOnTop })
+      return moveQuoteFigures(quote, figure, DEFAULT_DECIMALS)
     },
     [service, selected, figure],
   )
@@ -104,15 +89,15 @@ export function useSavingsMover(
   const quoteToL1 = useCallback(
     async (amount: bigint, recipient: Address): Promise<MoveQuote> => {
       if (!service || !selected || !figure) throw new WalletError("wallet.notReady")
-      const { relayerTip: tip } = await service.quoteSend(selected, {
-        amount,
-        recipient,
-        native: true,
+      const order = { amount, recipient, native: true }
+      const { relayerTip: tip } = await service.quoteSend(selected, order).catch((err: unknown) => {
+        if (!(err instanceof WalletError && err.code === "move.tipsExceedAmount")) throw err
+        const fee = usdAtomic(sharesUsd(BigInt(err.data?.tips ?? 0), figure))
+        throw new WalletError(err.code, err.detail, { cause: err, data: { fee } })
       })
-      if (tip >= amount) throw new SavingsFeeError(sharesUsd(tip, figure))
       const value = sharesUsd(amount, figure)
       const net = sharesUsd(amount - tip, figure)
-      return { direction: "out", amount, value, net, fee: value - net, withdrawalFee: 0n }
+      return { direction: "out", amount, value, net, fee: value - net }
     },
     [service, selected, figure],
   )
@@ -132,22 +117,19 @@ export function useSavingsMover(
             ...(figure?.apy === undefined ? {} : { apy: figure.apy }),
           }
         : null,
-    deployment,
+    ...(portal ? { portal } : {}),
     quote: engineQuote,
     quoteOnTop,
-    async move(direction, amount, onStage) {
+    async move(direction, amount) {
       if (!service || !selected) throw new WalletError("wallet.notReady")
-      // The route is built and the burn signed inside one call: nothing is left to cancel.
-      onStage("proving")
       await (direction === "in"
         ? service.add(selected, amount)
         : service.withdraw(selected, amount))
     },
     native: !!figure?.native,
     quoteToL1,
-    async moveToL1(amount, recipient, onStage) {
+    async moveToL1(amount, recipient) {
       if (!service || !selected) throw new WalletError("wallet.notReady")
-      onStage("proving")
       await service.send(selected, { amount, recipient, native: true })
     },
   }

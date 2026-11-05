@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { getAddress, isAddress, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { SavingsFeeError, savingsPaybackYears, useStore } from "@obsidion/front-core"
-import type { SavingsDirection, SavingsMoveStage, SavingsPosition } from "@obsidion/front-core"
+import { WalletError, savingsPaybackYears, useStore } from "@obsidion/front-core"
+import type { SavingsDirection, SavingsPosition } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   GradientText,
@@ -35,7 +35,7 @@ import { SavingsTermsAccept } from "../SavingsTerms/SavingsTerms"
 import { useBusyLabel } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { useUserFlowActive } from "../../provingGate"
-import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
+import { FEE_UNAVAILABLE_COPY } from "../../withdraw/withdrawQuote"
 import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
@@ -104,12 +104,11 @@ export function MoveFundsSheet({
   const l1 = direction === "out" && mover.native && toL1
   const recipient = l1 && isAddress(l1Address) ? getAddress(l1Address) : undefined
   const { position, quote, quoteOnTop, move, targets, selected, quoteToL1, moveToL1 } = mover
-  const savingsCap = useTxAmountCap(mover.deployment)
+  const savingsCap = useTxAmountCap(mover.portal ? { portal: mover.portal } : null)
   const wallet = useStore(useSession().balances.view)
   const [amount, setAmount] = useState(initialAmount)
   const [maxed, setMaxed] = useState(false)
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
-  const [stage, setStage] = useState<SavingsMoveStage>("building")
   const [priced, setPriced] = useState<{
     key: string
     quote?: MoveQuote
@@ -119,7 +118,6 @@ export function MoveFundsSheet({
   // A move in needs the terms accepted here, each time; a move out is the user's own funds coming back.
   const [accepted, setAccepted] = useState(false)
   const termsNeeded = direction === "in" && !accepted
-  const cancelled = useRef(false)
   const left = useRef(false)
   const outcome = useProvingOutcome("savings")
   const busy = useUserFlowActive()
@@ -201,13 +199,12 @@ export function MoveFundsSheet({
           },
           (err: unknown) => {
             if (stale) return
-            if (!(err instanceof SavingsFeeError)) console.warn("[savings] quote failed:", err)
+            const notCovered = err instanceof WalletError && err.code === "move.tipsExceedAmount"
             setPriced({
               key,
-              error:
-                err instanceof SavingsFeeError
-                  ? fmt(copy.feeNotCovered, { fee: usdAtomic(err.fee) })
-                  : FEE_UNAVAILABLE_COPY,
+              error: notCovered
+                ? fmt(copy.feeNotCovered, { fee: err.data?.fee ?? "" })
+                : FEE_UNAVAILABLE_COPY,
             })
           },
         )
@@ -262,25 +259,15 @@ export function MoveFundsSheet({
 
   const run = async () => {
     if (!valid || quoted === undefined) return
-    outcome.start("building")
+    // The route is built and the burn signed inside one call: nothing is left to cancel.
+    outcome.start("proving")
     setPhase("working")
-    setStage("building")
-    const cancellation = new Error("Cancelled")
-    cancelled.current = false
     try {
-      const onStage = (next: SavingsMoveStage) => {
-        // Only here: past the proof the burn is away, and a cancel would erase a real move.
-        if (next === "proving" && cancelled.current) throw cancellation
-        outcome.updateStage(next)
-        setStage(next)
-      }
-      await (recipient
-        ? moveToL1(quoted.amount, recipient, onStage)
-        : move(direction, quoted.amount, onStage))
+      await (recipient ? moveToL1(quoted.amount, recipient) : move(direction, quoted.amount))
       outcome.finish()
       if (!left.current) onClose()
     } catch (e) {
-      if (e === cancellation || isPasskeyCancelled(e)) {
+      if (isPasskeyCancelled(e)) {
         outcome.cancel()
         setPhase("confirm")
         return
@@ -456,10 +443,6 @@ export function MoveFundsSheet({
               <span>{copy.l1Fee}</span>
               <b style={{ fontSize: 14 }}>{figure(quoted?.fee)}</b>
             </div>
-            <ProtocolFeeNote
-              fee={quoting ? undefined : quoted?.withdrawalFee}
-              beneficiary={quoted?.feeBeneficiary}
-            />
             <div className="ww-deposit__input ww-sheet__fact">
               {feeOnTop ? (
                 <>
@@ -526,10 +509,6 @@ export function MoveFundsSheet({
               <DepositFact label={copy.l1Fee}>
                 <b>{exact(quoted?.fee)}</b>
               </DepositFact>
-              <ProtocolFeeNote
-                fee={quoting ? undefined : quoted?.withdrawalFee}
-                beneficiary={quoted?.feeBeneficiary}
-              />
               <hr className="ww-divider" />
               {feeOnTop ? (
                 <DepositFact label={fmt(copy.pays, { account: from })}>
@@ -565,18 +544,7 @@ export function MoveFundsSheet({
         </>
       )}
 
-      {phase === "working" && (
-        <OperationHandOff
-          onLeave={leave}
-          onCancel={
-            stage === "building"
-              ? () => {
-                  cancelled.current = true
-                }
-              : undefined
-          }
-        />
-      )}
+      {phase === "working" && <OperationHandOff onLeave={leave} />}
     </Modal>
   )
 }

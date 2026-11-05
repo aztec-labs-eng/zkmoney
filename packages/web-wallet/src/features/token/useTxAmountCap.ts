@@ -7,20 +7,22 @@ import { getDeploymentTable, l1PublicClient } from "../../config/oxideTuple"
 import { currentTxAmountCap, txAmountCap } from "./oxideToken"
 
 /**
- * A deployment's `TX_AMOUNT_CAP()`: `deployment`'s when given, else the active one's. Undefined until it is read; a
- * failed read, or a deployment that resolves to none, stays undefined. Pass a stable `deployment`.
+ * A deployment's `TX_AMOUNT_CAP()`: `deployment`'s when given, the active one's when omitted, and
+ * none for `null`. Undefined until it is read; a failed read stays undefined.
  */
 export function useTxAmountCap(
-  deployment?: () => Promise<Pick<OxideEnvTuple, "portal"> | undefined>,
+  deployment?: Pick<OxideEnvTuple, "portal"> | null,
 ): bigint | undefined {
   const [cap, setCap] = useState<bigint>()
+  const portal = deployment === undefined ? undefined : deployment?.portal ?? null
   useEffect(() => {
     let live = true
-    const read = deployment
-      ? deployment().then((tuple) =>
-          tuple ? txAmountCap(l1PublicClient(getConfig()), tuple.portal as Address) : undefined,
-        )
-      : currentTxAmountCap()
+    const read =
+      portal === undefined
+        ? currentTxAmountCap()
+        : portal === null
+        ? Promise.resolve(undefined)
+        : txAmountCap(l1PublicClient(getConfig()), portal as Address)
     read.then(
       (value) => live && setCap(value),
       () => {},
@@ -28,7 +30,7 @@ export function useTxAmountCap(
     return () => {
       live = false
     }
-  }, [deployment])
+  }, [portal])
   return cap
 }
 
