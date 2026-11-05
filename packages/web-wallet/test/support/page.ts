@@ -83,13 +83,13 @@ const seededConfig = new Proxy({} as WebWalletConfig, {
   get: (_, key) => getConfig()[key as keyof WebWalletConfig],
 })
 
-/** A visible page over the test's wallet database, with `auth` in place of its own service. */
-export function testPage(auth?: unknown): Page {
+/** A visible page over the test's wallet database, with `auth` and `config` in place of its own. */
+export function testPage(auth?: unknown, config: WebWalletConfig = seededConfig): Page {
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   const page: Page = {
     ...testCore(),
-    config: seededConfig,
-    chain: createPageChain(seededConfig),
+    config,
+    chain: createPageChain(config),
     auth: pageAuth,
     visible: memoryStore(true).readonly,
     pace: createPace(),

@@ -270,6 +270,7 @@ beforeEach(async () => {
   openTestSession({
     contacts,
     wallet: {},
+    contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
     teeSigner: {},

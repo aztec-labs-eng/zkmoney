@@ -25,7 +25,6 @@ import {
   type RequiredCredit,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { usdBalance, shortL1Addr, tokenFigure } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
@@ -93,8 +92,7 @@ export function ExternalWalletPayModal({
   // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
   const rowToken = settlementToken(depositTokens, result.token) ?? result.token
   const txAmountCap = useRowTxAmountCap(rowToken)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = useSession().page
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()

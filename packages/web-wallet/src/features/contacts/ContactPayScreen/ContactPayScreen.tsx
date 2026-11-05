@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   exceedsBalance,
-  useContractServiceContext,
   useStore,
   TxInFlightError,
   type Contact,
@@ -94,8 +93,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const session = useSession()
   const balances = session.balances
   const { identity } = session
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
+  const contractService = useResource(session.contractService)
   const balance = useStore(balances.view)
   const main = balance.main
 

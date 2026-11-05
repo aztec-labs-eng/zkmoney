@@ -4,7 +4,6 @@
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
 import { resolveAssetConstants, valueOf } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import type { Session } from "../../session/session"
@@ -16,7 +15,7 @@ export async function resolveXmtpAddress(tag: string): Promise<string | null> {
   return (await verifyTag(tag))?.xmtpAddress ?? null
 }
 
-type RequestSession = Pick<Session, "requests" | "wallet">
+type RequestSession = Pick<Session, "requests" | "wallet" | "network">
 
 export async function declineRequestById(session: RequestSession, id: string): Promise<boolean> {
   const { requests, wallet } = session
@@ -64,9 +63,7 @@ export async function remindRequestById(
   const broadcaster = getRequestBroadcaster()
   const networkId = valueOf(session.wallet)?.networkId
   if (!target || !broadcaster || !requesterTag || !tokenAddress || !networkId) return false
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const walletAsset = resolveAssetConstants(config.network).DAI
+  const walletAsset = resolveAssetConstants(session.network).DAI
   const delivered = await announceOutgoingRequest(target, {
     broadcaster,
     resolveXmtpAddress,

@@ -6,7 +6,6 @@ import {
   requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
-  useContractServiceContext,
   useResource,
 } from "@obsidion/front-core"
 import {
@@ -166,8 +165,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const obsidionAccount = useResource(session.account)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
+  const contractService = useResource(session.contractService)
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
@@ -187,7 +185,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     link = links.get(code.requestId) ?? { key: randomLinkKey(), status: "idle" }
     links.set(code.requestId, link)
   }
-  const url = link ? shortRequestUrl(link.key.seed) : code?.url
+  const url = link ? shortRequestUrl(link.key.seed, session.network) : code?.url
   const status = link?.status ?? "idle"
   const qrUrl = status === "ready" ? url : code?.url
 
@@ -204,7 +202,8 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
         changed()
         // Later shares of this request, from Activity too, use the short link.
         void Promise.resolve()
-          .then(() => session.requests.setShortLink(requestId, shortRequestUrl(current.key.seed)))
+          .then(() => session.requests.setShortLink(requestId, shortRequestUrl(current.key.seed, session.network)),
+          )
           .catch((e: unknown) => console.warn("[request] short link not saved:", e))
       },
       (e: unknown) => {

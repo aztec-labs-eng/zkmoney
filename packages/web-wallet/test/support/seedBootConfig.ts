@@ -7,17 +7,21 @@
 import { sandboxProfile } from "../fixtures/sandboxProfile"
 
 /** Resolve the boot config from an in-process profile, `env` over its own. Safe to call again. */
-export const seedBootConfigWith = (env: Record<string, string>) =>
-  seed(sandboxProfile(), "http://localhost:8083/profiles/sandbox.json", env)
+export const seedBootConfigWith = async (env: Record<string, string>) =>
+  void (await seed(sandboxProfile(), "http://localhost:8083/profiles/sandbox.json", env))
 export const seedBootConfig = () => seedBootConfigWith({})
+
+/** The sandbox profile's config, as a page booted on it holds it. */
+export const sandboxConfig = async () =>
+  (await seed(sandboxProfile(), "http://localhost:8083/profiles/sandbox.json")).config
 
 async function seed(
   profile: { profileId: string; network: string },
   profileUrl: string,
   env: Record<string, string> = {},
-): Promise<void> {
+) {
   const { resolveBootConfig } = await import("../../src/config/env")
-  await resolveBootConfig({
+  return resolveBootConfig({
     env: {
       VITE_NETWORK: profile.network,
       VITE_CONFIG_PROFILE_URL: profileUrl,

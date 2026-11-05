@@ -22,7 +22,7 @@ import {
   normalizeTag,
   type RegistryTagResolution,
   type RequestInlinePacket,
-  useContractServiceContext,
+  useResource,
   useStore,
 } from "@obsidion/front-core"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -35,8 +35,7 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig, l1Transport } from "../../config/env"
-import { getOxideTuple } from "../../config/oxideTuple"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analytics"
 import { usdBalance, usdFigure } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
@@ -107,9 +106,12 @@ function tagWarningCopy(warning: TagWarning, tag: string): string {
  * The rollup the active tab verified before the app mounted. Without one (demo mode) it reads the
  * identity the boot would: L1's, with the default node standing in when L1 gives no answer.
  */
-async function rollupAddressOf(node: AztecNode, identity?: ChainIdentity): Promise<string> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  return (identity ?? (await verifiedIdentity(getConfig(), node))).rollupAddress
+async function rollupAddressOf(
+  config: WebWalletConfig,
+  node: AztecNode,
+  identity?: ChainIdentity,
+): Promise<string> {
+  return (identity ?? (await verifiedIdentity(config, node))).rollupAddress
 }
 
 /** 31 random bytes: a valid field, so it can ride in the transfer's request reference. */
@@ -149,8 +151,7 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
   const navigate = useNavigate()
   const location = useLocation()
   // A browser with no account has no contract service; the bundled class still finds the link.
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const classes = useContractServiceContext().contractService ?? bundledLinkLocator
+  const classes = useResource(useSession().contractService) ?? bundledLinkLocator
   const resolve = useMemo(
     () => () => resolveShortRequest(node, classes, seed),
     [node, classes, seed],
@@ -247,6 +248,7 @@ function SignedInRequest({
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
+  const { config, chain } = useSession().page
   const [problem, setProblem] = useState<PayProblem | null>(null)
   const [error, setError] = useState<string>()
 
@@ -256,9 +258,8 @@ function SignedInRequest({
     ;(async () => {
       try {
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
-          rollupAddressOf(node, chainIdentity),
-          // eslint-disable-next-line local/page-singleton -- ZKM-1778
-          getOxideTuple(getConfig()),
+          rollupAddressOf(config, node, chainIdentity),
+          chain.oxideTuple(),
           standing ? standingProblem(resolveTagForCommit(packet.requesterTag)) : null,
         ])
         if (cancelled) return
@@ -298,7 +299,7 @@ function SignedInRequest({
     return () => {
       cancelled = true
     }
-  }, [packet, standing, navigate])
+  }, [packet, standing, navigate, config, chain])
 
   // The boot screen stays up through the hand-off to the send screen.
   if (!problem && !error) return <BootSplash />
@@ -360,6 +361,7 @@ function AccountlessRequest({
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
+  const { config, chain } = useSession().page
   const here = `${pathname}${hash}`
   const back = useBack("/")
   const { copied, share } = useLinkSharing(
@@ -397,14 +399,11 @@ function AccountlessRequest({
     if (inFlight.current?.packet !== packet || inFlight.current.attempt !== attempt) {
       const result = (async (): Promise<PanelState> => {
         try {
-          // eslint-disable-next-line local/page-singleton -- ZKM-1778
-          const config = getConfig()
           const publicClient = createPublicClient({
             chain: config.l1Chain,
             transport: l1Transport(config),
           }) as PublicClient
-          // eslint-disable-next-line local/page-singleton -- ZKM-1778
-          const tupleRead = getOxideTuple(config)
+          const tupleRead = chain.oxideTuple()
           // A standing packet's one check is its payee, which the resolve pins too, so both start at
           // once. A link's checks come first: an expired link must not reach the CCIP resolver.
           const payee = standing ? resolveTagForCommit(packet.requesterTag) : undefined
@@ -421,7 +420,7 @@ function AccountlessRequest({
           const early = standing ? resolve() : undefined
           early?.catch(() => {})
           const [rollupAddress, tuple, payeeProblem] = await Promise.all([
-            rollupAddressOf(node, chainIdentity),
+            rollupAddressOf(config, node, chainIdentity),
             tupleRead,
             payee ? standingProblem(payee) : null,
           ])
@@ -466,7 +465,7 @@ function AccountlessRequest({
     return () => {
       cancelled = true
     }
-  }, [packet, standing, attempt])
+  }, [packet, standing, attempt, config, chain])
 
   const result = state.kind === "resolved" ? state.result : undefined
   const refused = state.kind === "problem" && refusesRequester(state.problem)

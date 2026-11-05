@@ -416,7 +416,7 @@ export function openSession(deps: SessionDeps): Session {
     leaving: deps.leaving,
     pace: deps.pace,
     get network() {
-      return deps.network
+      return deps.page.config.network
     },
     /** The account's database: a scan cursor kept here saves with the rows. */
     db,
@@ -489,7 +489,7 @@ export function openSession(deps: SessionDeps): Session {
       return (balances ??= createBalances(
         core.balanceStore?.view ?? NO_RECORDS,
         {
-          network: deps.network,
+          network: deps.page.config.network,
           account: accountRecord?.view ?? NOTHING_STORED,
           tokens: core.tokenRows?.view ?? NO_RECORDS,
           activeToken: token

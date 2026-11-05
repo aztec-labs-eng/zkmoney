@@ -171,7 +171,7 @@ export function useReceiveCode(enabled: boolean) {
             tokenDecimals: token.decimals,
             tokenSymbol: token.symbol,
             networkId: rollupAddress,
-            baseUrl: requestLinkOrigin(),
+            baseUrl: requestLinkOrigin(session.network),
             ...args,
           },
           requests,
