@@ -107,6 +107,10 @@ const positionEntry = z.strictObject({
       z.strictObject({ kind: z.literal("sharePrice") }),
     ])
     .optional(),
+  /** What a token position shows as, such as ETH for WETH; its token's symbol when absent. */
+  symbol: assetSymbol.optional(),
+  /** The USD price of the position's asset; without one the asset counts as one USD. */
+  price: z.strictObject({ kind: z.literal("chainlink"), feed: nonZeroL1Address }).optional(),
 })
 
 export type ConfigPositionEntry = z.infer<typeof positionEntry>

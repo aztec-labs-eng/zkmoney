@@ -3,7 +3,7 @@
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import type { VaultConversions, VaultMove } from "@obsidion/sdk"
 import { bytesToHex } from "viem"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import type { Database } from "../../../engine/database"
 import { toFailure, WalletError } from "../../../engine/errors"
 import type { PositionMoves } from "../../../engine/positionMoves"
@@ -11,6 +11,7 @@ import type { PositionDirection, PositionMoveRecord } from "../../../engine/posi
 import { newWithdrawalLocalId } from "../../../engine/withdrawals"
 import type { Withdrawals } from "../../../engine/withdrawals"
 import { runWithdrawalBurn } from "../bridge/runWithdrawalBurn"
+import type { WithdrawalRecord } from "../bridge/types"
 import { readyPosition } from "./listPositions"
 import type { ListedPosition, VaultPosition } from "./listPositions"
 import type { PositionQuote, PositionsAccount, VaultRoute, VaultRoutes } from "./types"
@@ -174,5 +175,88 @@ export async function runPositionMove(
   })
   const record = await moves.get(id)
   if (!record) throw new WalletError("invariant", `position move ${id} was not saved`)
+  return record
+}
+
+/** The relayer tip of {@link runWithdrawalToL1}. */
+export async function quoteWithdrawalToL1(
+  deps: Pick<PositionsDeps, "listed" | "conversions" | "routes">,
+  featureId: string,
+  amount: bigint,
+  recipient: Address,
+): Promise<bigint> {
+  const position = readyPosition(deps.listed, featureId)
+  const route = await deps.routes.read(position, deps.conversions)
+  return deps.routes.quoteToL1(route, position, amount, recipient)
+}
+
+/** Burns `amount` of a wrapped native token position, paid to `recipient` on L1 as ETH. */
+export async function runWithdrawalToL1(
+  deps: PositionsDeps,
+  featureId: string,
+  amount: bigint,
+  recipient: Address,
+): Promise<WithdrawalRecord> {
+  const { routes, account } = deps
+  const position = readyPosition(deps.listed, featureId)
+  if (!(await routes.wrapsNative(position))) throw new WalletError("position.notNative", featureId)
+  const route = await routes.read(position, deps.conversions)
+  const [relayerTip, token] = await Promise.all([
+    routes.quoteToL1(route, position, amount, recipient),
+    routes.token(position.position.underlying as Hex),
+  ])
+  const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
+  const salts = account.salts(nonce)
+  const move = routes.buildToL1(route, position, recipient, {
+    from: account.address,
+    amount,
+    proverTip: 0n,
+    relayerTip,
+    recovery: { salt: salts.recovery, account: account.recoveryAccount },
+    nonce,
+  })
+  const source = position.position
+  const id = newWithdrawalLocalId()
+  const operationId = deps.operationId()
+  await runWithdrawalBurn({
+    store: deps.withdrawals,
+    node: deps.node,
+    networkId: account.networkId,
+    operationId,
+    localId: id,
+    record: {
+      recipient,
+      recipientProvenance: "saved-recipient",
+      amount: amount.toString(),
+      rawAmount: amount.toString(),
+      relayerTip: relayerTip.toString(),
+      tokenSymbol: position.display?.symbol ?? token.symbol,
+      tokenDecimals: token.decimals,
+      deployment: {
+        portal: source.portal as Hex,
+        l2Token: source.l2Token,
+        executor: route.deployment.executor,
+      },
+      phase: "submitting",
+      startTime: (deps.now ?? Date.now)(),
+    },
+    burn: (_withdrawal, onTxHash) =>
+      account.burn(
+        {
+          operationId,
+          source,
+          amount,
+          multiStep: { feature: position.executor, operation: move.operation },
+        },
+        onTxHash,
+      ),
+    isCancelled: () => false,
+    failure: (error) => toFailure(error, "withdrawal.failed"),
+    conflict: (txHash, _earlier, cause) =>
+      new WalletError("tx.failed", `pending transaction ${txHash} spends these notes`, { cause }),
+    wake: deps.wake,
+  })
+  const record = await deps.withdrawals.get(id)
+  if (!record) throw new WalletError("invariant", `withdrawal ${id} was not saved`)
   return record
 }

@@ -1,16 +1,23 @@
 import {
   bindVaultConversion,
+  buildSend,
   buildVaultMove,
   findVaultMoveDeposit,
+  quoteSend,
   quoteVaultMove,
   readVaultLimits,
+  readTokenPrice,
   readVaultRouteDeployment,
   shareReader,
+  wrapsNative,
 } from "@obsidion/sdk"
 import type { EthUsdSource } from "@obsidion/sdk"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { erc20Abi } from "viem"
 import type { Hex, PublicClient } from "viem"
+import type { MultiStepFeature } from "@obsidion/core/oxide"
+import { WalletError } from "../../../engine/errors"
+import type { VaultPosition } from "./listPositions"
 import type { VaultRoutes } from "./types"
 
 export type PositionsL1 = Pick<
@@ -45,9 +52,46 @@ export function sdkVaultRoutes(l1: PositionsL1, eth: EthUsdSource): VaultRoutes 
         ...options,
       }),
     build: (route, args) => buildVaultMove(route.deployment, route.conversion, args),
+    wrapsNative: async (position) =>
+      position.kind === "token" &&
+      !!position.executor &&
+      wrapsNative(l1, position.executor, position.position.underlying as Hex),
+    async quoteToL1(route, position, amount, recipient) {
+      const source = { ...position, id: position.featureId }
+      const target = { position: source, native: true }
+      const quote = await quoteSend(l1, route.deployment, requireExecutor(position), {
+        source,
+        target,
+        amount,
+        recipient,
+        eth,
+      })
+      return quote.relayerTip
+    },
+    buildToL1: (route, position, recipient, args) =>
+      buildSend(
+        route.deployment,
+        requireExecutor(position),
+        {
+          target: { position: { ...position, id: position.featureId }, native: true },
+          recipient,
+          minOut: 0n,
+        },
+        args,
+      ),
     findDeposit: (route, args) => findVaultMoveDeposit(l1, route.deployment, args),
     limits: (route) => readVaultLimits(l1, route.deployment),
     assetsOf: (route, shares) => shareReader(l1, route.deployment).convertToAssets(shares),
+    usdPerAsset: async ({ display }) =>
+      display?.price
+        ? (
+            await readTokenPrice(l1, {
+              kind: "feed",
+              feed: display.price.feed as Hex,
+              decimals: 18,
+            })
+          ).usdPerToken
+        : 10n ** 18n,
     token: async (address) => {
       const read = <F extends "symbol" | "decimals">(functionName: F) =>
         l1.readContract({ address, abi: erc20Abi, functionName })
@@ -58,4 +102,9 @@ export function sdkVaultRoutes(l1: PositionsL1, eth: EthUsdSource): VaultRoutes 
       (await computeRecipientCommitment(secret, recipient)).toString() as Hex,
     head: () => l1.getBlockNumber(),
   }
+}
+
+function requireExecutor(position: VaultPosition): MultiStepFeature {
+  if (!position.executor) throw new WalletError("position.noRoute", position.featureId)
+  return position.executor
 }

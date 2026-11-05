@@ -2,6 +2,8 @@ export default {
   nav: {
     home: "Home",
     savings: "Savings",
+    /** Proposed. */
+    invest: "Invest",
     deposit: "Deposit",
     send: "Send",
     requests: "Requests",

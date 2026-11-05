@@ -7,6 +7,7 @@ import {
   UINT256_EXTRA_CALLDATA_GAS,
   estimateL1OperationFeeValues,
 } from "@oxide/oxide-client/l1_operation_quote.js"
+import { WalletError } from "@obsidion/core/errors"
 import { WethAdapterAbi } from "@oxide/l1-contracts/artifacts.js"
 import { erc20Abi, getAddress, isAddressEqual, type Address, type PublicClient } from "viem"
 import {
@@ -59,18 +60,30 @@ export interface SendTerms {
   minOut: bigint
 }
 
-/** Throws unless the feature's WETH adapter wraps `token`: the chain's wrapped native token. */
+/** Whether the feature's WETH adapter wraps `token`: the chain's wrapped native token. */
+export async function wrapsNative(
+  client: Pick<PublicClient, "readContract">,
+  feature: MultiStepFeature,
+  token: Address,
+): Promise<boolean> {
+  if (!feature.adapters.weth) return false
+  const wrapped = await client.readContract({
+    address: feature.adapters.weth as Address,
+    abi: WethAdapterAbi,
+    functionName: "WETH",
+  })
+  return isAddressEqual(wrapped, token)
+}
+
+/** Throws `position.notNative` unless `token` is the wrapped native token. */
 export async function assertWrapsNative(
   client: Pick<PublicClient, "readContract">,
   feature: MultiStepFeature,
   token: Address,
 ): Promise<void> {
-  const wrapped = await client.readContract({
-    address: requireAdapter(feature, "weth"),
-    abi: WethAdapterAbi,
-    functionName: "WETH",
-  })
-  if (!isAddressEqual(wrapped, token)) throw new Error(`${token} is not the wrapped native token`)
+  if (!(await wrapsNative(client, feature, token))) {
+    throw new WalletError("position.notNative", token)
+  }
 }
 
 const tokenOf = (position: PositionFeature) => getAddress(position.position.underlying)

@@ -14,6 +14,10 @@ export interface PositionFigure {
   sharePrice: bigint
   shareDecimals: number
   asset: { symbol: string; decimals: number }
+  /** USD per whole asset, 18 decimals. */
+  usdPerAsset: bigint
+  /** The position's token is the wrapped native token, which can leave to L1 as ETH. */
+  native?: true
   /** Yearly; absent where the profile names no yield source or the read failed. */
   apy?: number
   readAt: number
@@ -58,7 +62,7 @@ export function positionYields(
 
 /** Reads one position's figure; the rate only where its profile entry names a source. */
 export async function readPositionFigure(
-  routes: Pick<VaultRoutes, "assetsOf" | "token">,
+  routes: Pick<VaultRoutes, "assetsOf" | "token" | "usdPerAsset" | "wrapsNative">,
   yields: PositionYields | undefined,
   position: VaultPosition,
   route: VaultRoute,
@@ -71,8 +75,10 @@ export async function readPositionFigure(
   ])
   const unit = 10n ** BigInt(share.decimals)
   const source = position.display?.yield
-  const [sharePrice, apy] = await Promise.all([
+  const [sharePrice, usdPerAsset, native, apy] = await Promise.all([
     routes.assetsOf(route, unit),
+    routes.usdPerAsset(position),
+    routes.wrapsNative(position),
     source && yields
       ? bestEffort("position.yieldUnread", yields(source, vault.address, unit))
       : undefined,
@@ -81,12 +87,14 @@ export async function readPositionFigure(
     sharePrice,
     shareDecimals: share.decimals,
     asset,
+    usdPerAsset,
+    ...(native ? { native } : {}),
     ...(apy === undefined ? {} : { apy }),
     readAt: now,
   }
 }
 
-/** USD base units, as the Savings figures count them: each position's asset is a dollar token. */
+/** USD base units, as the Savings figures count them. */
 export const USD_DECIMALS = 18
 
 export interface PositionHolding {
@@ -102,6 +110,8 @@ export interface PositionHolding {
   assets?: bigint
   /** `assets` in USD base units. */
   usd?: bigint
+  /** What `assets` show as: the profile's symbol, else the asset's. */
+  symbol?: string
 }
 
 export interface PositionHoldings {
@@ -112,6 +122,8 @@ export interface PositionHoldings {
   total?: bigint
   /** The rate of the total, weighted by value; absent while any held position has none. */
   apy?: number
+  /** The token positions, in the profile's order; they count in neither the total nor the rate. */
+  tokens: PositionHolding[]
 }
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -144,6 +156,7 @@ function holding(
     shares !== undefined && figure
       ? (shares * figure.sharePrice) / 10n ** BigInt(figure.shareDecimals)
       : undefined
+  const symbol = position.display?.symbol ?? figure?.asset.symbol
   return {
     featureId: position.featureId,
     ...(position.display ? { name: position.display.name } : {}),
@@ -151,23 +164,26 @@ function holding(
     ...(shares === undefined ? {} : { shares }),
     ...(entry?.readAt === undefined ? {} : { sharesReadAt: entry.readAt }),
     ...(figure ? { figure } : {}),
-    ...(assets === undefined || !figure
-      ? {}
-      : { assets, usd: toUsd(assets, figure.asset.decimals) }),
+    ...(assets === undefined || !figure ? {} : { assets, usd: assetsUsd(assets, figure) }),
+    ...(symbol === undefined ? {} : { symbol }),
   }
 }
 
-/** The registry's vault positions with what each holds, and their total. */
+/** The registry's vault positions with what each holds and their total, and its token positions. */
 export function selectPositionHoldings(
   registry: PositionsRegistry | undefined,
   balances: BalanceRecords,
   scope: string | null,
   figures: PositionFigures,
 ): PositionHoldings {
-  const vaults = (registry?.positions ?? []).filter((p) => p.kind === "vault")
-  const positions = vaults.map((p) => holding(p, balances, scope, figures[p.featureId]))
+  const ofKind = (kind: Position["kind"]) =>
+    (registry?.positions ?? [])
+      .filter((p) => p.kind === kind)
+      .map((p) => holding(p, balances, scope, figures[p.featureId]))
+  const positions = ofKind("vault")
+  const tokens = ofKind("token")
   const hydrated = !!registry && positions.every((p) => p.usd !== undefined)
-  if (!hydrated) return { positions, hydrated }
+  if (!hydrated) return { positions, hydrated, tokens }
   const total = positions.reduce((sum, p) => sum + p.usd!, 0n)
   const held = positions.filter((p) => p.usd! > 0n)
   const rated = held.every((p) => p.figure?.apy !== undefined)
@@ -178,7 +194,7 @@ export function selectPositionHoldings(
       ? held.reduce((sum, p) => sum + p.figure!.apy! * Number((p.usd! * 10_000n) / total), 0) /
         10_000
       : undefined
-  return { positions, hydrated, total, ...(apy === undefined ? {} : { apy }) }
+  return { positions, hydrated, total, tokens, ...(apy === undefined ? {} : { apy }) }
 }
 
 /** What a move's review shows, in USD base units beside the burn's own `amount`. */
@@ -194,9 +210,13 @@ export interface PositionMoveFigures {
   fee: bigint
 }
 
+/** `assets` at the figure's asset price, in USD base units. */
+export const assetsUsd = (assets: bigint, figure: PositionFigure): bigint =>
+  (toUsd(assets, figure.asset.decimals) * figure.usdPerAsset) / 10n ** 18n
+
 /** `shares` at the figure's share price, in USD base units. */
 export const sharesUsd = (shares: bigint, figure: PositionFigure): bigint =>
-  toUsd((shares * figure.sharePrice) / 10n ** BigInt(figure.shareDecimals), figure.asset.decimals)
+  assetsUsd((shares * figure.sharePrice) / 10n ** BigInt(figure.shareDecimals), figure)
 
 /** A quote's figures: moving in, the shares it buys at today's price; moving out, the asset paid. */
 export function positionQuoteFigures(
@@ -209,6 +229,6 @@ export function positionQuoteFigures(
   const net =
     direction === "in"
       ? sharesUsd(quote.expectedOut, figure)
-      : toUsd(quote.expectedOut - quote.conversionFee, figure.asset.decimals)
+      : assetsUsd(quote.expectedOut - quote.conversionFee, figure)
   return { direction, amount, value, net, fee: value > net ? value - net : 0n }
 }

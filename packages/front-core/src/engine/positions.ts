@@ -38,9 +38,15 @@ export interface PositionListing {
   riskText: string
   exitOnly?: boolean
   yield?: PositionYieldSource
+  price?: { kind: "chainlink"; feed: string }
+  /** What a token position shows as; its token's symbol when absent. */
+  symbol?: string
 }
 
-export type PositionDisplay = Pick<PositionListing, "name" | "curator" | "riskText" | "yield">
+export type PositionDisplay = Pick<
+  PositionListing,
+  "name" | "curator" | "riskText" | "yield" | "price" | "symbol"
+>
 
 interface PositionBase {
   featureId: string
@@ -149,7 +155,7 @@ export function positionCatalog(
   const listed: Position[] = []
   const errors: PositionConfigError[] = []
   for (const listing of listings) {
-    const { featureId, exitOnly, name, curator, riskText, yield: rate } = listing
+    const { featureId, exitOnly, name, curator, riskText, yield: rate, price, symbol } = listing
     const position = all.find((p) => p.featureId === featureId)
     const wrong = position && mismatch(listing, position)
     const why = rejected.find((r) => r.id === featureId)
@@ -166,6 +172,8 @@ export function positionCatalog(
         riskText,
         ...(curator === undefined ? {} : { curator }),
         ...(rate === undefined ? {} : { yield: rate }),
+        ...(price === undefined ? {} : { price }),
+        ...(symbol === undefined ? {} : { symbol }),
       }
       listed.push({ ...position, display, exitOnly: !!exitOnly })
     }

@@ -97,6 +97,7 @@ export interface SandboxVaultName {
   name: string
   riskText: string
   yield?: { kind: "sky-ssr" | "sharePrice" }
+  symbol?: string
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -247,7 +248,9 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   // Each position feature, Sky's route among them, in the vault list's order; the `sky` feature's
   // escrow path is no position.
   const rank = (id: string) =>
-    input.vaults?.findIndex(({ tag }) => id === `fea-vault-${tag}-${deployment.label}`) ?? -1
+    input.vaults?.findIndex(
+      ({ tag, kind = "vault" }) => id === `fea-${kind}-${tag}-${deployment.label}`,
+    ) ?? -1
   const features = [...positionFeatures(deployment).positions].sort(
     (a, b) => rank(a.id) - rank(b.id),
   )
@@ -265,6 +268,11 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       name: named.name,
       riskText: named.riskText,
       ...(named.yield ? { yield: named.yield } : {}),
+      ...(named.symbol ? { symbol: named.symbol } : {}),
+      // The feature's feed: on a fork, the frozen copy the deploy made of the row's.
+      ...(position.priceFeed
+        ? { price: { kind: "chainlink" as const, feed: position.priceFeed } }
+        : {}),
     }
   })
 

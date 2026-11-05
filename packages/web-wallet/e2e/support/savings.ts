@@ -3,6 +3,33 @@ import { readAccountRecords } from "./browser"
 
 export type Direction = "in" | "out"
 
+/** Where a kind of position is moved: Savings holds vaults, Invest holds tokens. */
+export interface MoveSurface {
+  tab: string
+  add: string
+  withdraw: string
+  selector: string
+  /** The list of what each position holds. */
+  holdings: string
+}
+
+export const SURFACES = {
+  vault: {
+    tab: "Savings",
+    add: "Add to Savings",
+    withdraw: "Move to Main Account",
+    selector: "Savings vault",
+    holdings: "Savings by position",
+  },
+  token: {
+    tab: "Invest",
+    add: "Invest funds",
+    withdraw: "Withdraw",
+    selector: "Asset",
+    holdings: "Your assets",
+  },
+} as const satisfies Record<string, MoveSurface>
+
 /** The fields a spec reads off a stored vault move (`acct/positionMoves`). */
 export interface StoredPositionMove {
   id: string
@@ -33,13 +60,14 @@ export async function sendMove(
   direction: Direction,
   typed: string,
   vault?: string,
+  surface: MoveSurface = SURFACES.vault,
 ): Promise<string | null> {
   await page
-    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Main Account" })
+    .getByRole("button", { name: direction === "in" ? surface.add : surface.withdraw })
     .first()
     .click()
   const sheet = page.getByRole("dialog", { name: "Move funds" })
-  const selector = sheet.getByLabel("Savings vault")
+  const selector = sheet.getByLabel(surface.selector)
   if (vault) await selector.selectOption({ label: vault })
   const picked = (await selector.count())
     ? await selector.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.text ?? null)
@@ -59,14 +87,18 @@ export async function sendMove(
 }
 
 /** The options the sheet's selector lists for `direction`, the sheet closed again. */
-export async function listedVaults(page: Page, direction: Direction): Promise<string[]> {
+export async function listedVaults(
+  page: Page,
+  direction: Direction,
+  surface: MoveSurface = SURFACES.vault,
+): Promise<string[]> {
   await page
-    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Main Account" })
+    .getByRole("button", { name: direction === "in" ? surface.add : surface.withdraw })
     .first()
     .click()
   const sheet = page.getByRole("dialog", { name: "Move funds" })
   await expect(sheet).toBeVisible()
-  const selector = sheet.getByLabel("Savings vault")
+  const selector = sheet.getByLabel(surface.selector)
   const names = (await selector.count()) ? await selector.locator("option").allInnerTexts() : []
   await sheet.getByRole("button", { name: "Close" }).click()
   await expect(sheet).toBeHidden()

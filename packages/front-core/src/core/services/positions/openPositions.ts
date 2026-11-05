@@ -11,7 +11,12 @@ import type { ReadonlyStore, Store } from "../../../engine/store"
 import { listPositions, readyPosition } from "./listPositions"
 import { readPositionFigure } from "./positionFigures"
 import type { PositionFigures, PositionYields } from "./positionFigures"
-import { buildPositionMove, runPositionMove } from "./positionMoveFlows"
+import {
+  buildPositionMove,
+  quoteWithdrawalToL1,
+  runPositionMove,
+  runWithdrawalToL1,
+} from "./positionMoveFlows"
 import type { PositionsDeps } from "./positionMoveFlows"
 import {
   POSITIONS_SETTLE_EVERY_MS,
@@ -122,6 +127,10 @@ export function openPositions(open: OpenPositionsDeps): PositionsService {
     withdraw: async (featureId, shares) =>
       runPositionMove(deps, await buildPositionMove(deps, featureId, "out", shares)),
     recover: (featureId, id) => recoverPositionMove(deps, featureId, id),
+    quoteToL1: (featureId, amount, recipient) =>
+      quoteWithdrawalToL1(deps, featureId, amount, recipient),
+    withdrawToL1: (featureId, amount, recipient) =>
+      runWithdrawalToL1(deps, featureId, amount, recipient),
     moves: deps.moves.list,
     withdrawals: deps.withdrawals.list,
     figures: figures.readonly,

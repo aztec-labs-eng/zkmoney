@@ -32,6 +32,7 @@ describe("openPositions figures", () => {
         sharePrice: 2n * 10n ** 18n,
         shareDecimals: 18,
         asset: { symbol: "DAI", decimals: 18 },
+        usdPerAsset: 10n ** 18n,
         apy: 0.05,
         readAt: 1_000,
       },
@@ -68,6 +69,7 @@ const figure = (over: Partial<PositionFigure> = {}): PositionFigure => ({
   sharePrice: 2n * 10n ** 6n,
   shareDecimals: 18,
   asset: { symbol: "USDC", decimals: 6 },
+  usdPerAsset: 10n ** 18n,
   readAt: 1,
   ...over,
 })
@@ -95,11 +97,31 @@ describe("selectPositionHoldings", () => {
     expect(held).toMatchObject({ hydrated: true, total: 6n * 10n ** 18n, apy: 0.04 })
   })
 
-  it("leaves out a token position, which is no savings", () => {
-    const token = { ...psm!, featureId: "fea-token-eth", kind: "token" as const }
+  it("lists a token position apart, valued at its price and shown in its profile symbol", () => {
+    const display = { ...psm!.display!, symbol: "ETH" }
+    const position = { ...psm!.position, l2Token: `0x${"e7".repeat(32)}` }
+    const token = { ...psm!, featureId: "fea-token-eth", kind: "token" as const, display, position }
     const withToken = { ...registry, positions: [...registry.positions, token] }
-    const held = selectPositionHoldings(withToken, balances, "s", {})
+    const eth = figure({
+      sharePrice: 10n ** 18n,
+      asset: { symbol: "WETH", decimals: 18 },
+      usdPerAsset: 2_000n * 10n ** 18n,
+    })
+    const figures = {
+      [mock!.featureId]: figure(),
+      [psm!.featureId]: figure(),
+      [token.featureId]: eth,
+    }
+    const withEth = {
+      ...balances,
+      entries: [...balances.entries, entry(position.l2Token, 10n ** 16n)],
+    }
+    const held = selectPositionHoldings(withToken, withEth, "s", figures)
     expect(held.positions.map((p) => p.featureId)).toEqual(["fea-vault-mock", "fea-vault-psm"])
+    expect(held.total).toBe(6n * 10n ** 18n)
+    expect(held.tokens.map((p) => [p.featureId, p.symbol, p.usd])).toEqual([
+      ["fea-token-eth", "ETH", 20n * 10n ** 18n],
+    ])
   })
 
   it("is not hydrated while a position's balance or figure is unread", () => {

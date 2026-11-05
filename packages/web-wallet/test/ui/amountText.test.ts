@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
-import { amountError, floorToCents, parseAmount } from "../../src/ui/format"
+import { amountError, floorToCents, parseAmount, tokenAtomic } from "../../src/ui/format"
 
 describe("amountError", () => {
   it("says nothing for an empty or acceptable field", () => {
@@ -36,4 +36,14 @@ it("rejects amounts whose cents cannot survive the UI number conversion", () => 
   expect(amountError("9007199254740993")).toBe("Amount is too large")
   expect(amountError("90071992547409.91")).toBe("Amount is too large")
   expect(parseAmount("1000000000.01")).toBe(1000000000.01)
+})
+
+describe("tokenAtomic", () => {
+  it("shows a token amount in its own decimals, cut at eight digits, without trailing zeros", () => {
+    const shown = (atomic: bigint, decimals: number) => tokenAtomic(atomic, decimals, "T").split(" ")
+    expect(shown(10n ** 16n, 18)).toEqual(["0.01", "T"])
+    expect(shown(24_459n, 8)).toEqual(["0.00024459", "T"])
+    expect(shown(8_482_559_788_269_447n, 18)).toEqual(["0.00848255", "T"])
+    expect(shown(0n, 18)).toEqual(["0", "T"])
+  })
 })

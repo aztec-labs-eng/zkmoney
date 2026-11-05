@@ -2,7 +2,7 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { savingsMoveLabel } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-import { selectPositionMoveState, toUsd } from "@obsidion/front-core/positions"
+import { selectPositionMoveState, sharesUsd, toUsd } from "@obsidion/front-core/positions"
 import type {
   PositionFigure,
   PositionHoldings,
@@ -44,8 +44,7 @@ export function positionMoveUsd(
   if (move.direction === "in") return toUsd(move.amount, DEFAULT_DECIMALS)
   if (move.deposit) return toUsd(move.deposit.amount, DEFAULT_DECIMALS)
   if (!figure) return undefined
-  const assets = (move.amount * figure.sharePrice) / 10n ** BigInt(figure.shareDecimals)
-  return toUsd(assets, figure.asset.decimals)
+  return sharesUsd(move.amount, figure)
 }
 
 /** The move's position in the holdings: its name and figure. */

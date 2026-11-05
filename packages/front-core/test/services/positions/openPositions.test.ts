@@ -59,6 +59,18 @@ describe("openPositions", () => {
     expect(quote).toHaveBeenCalledWith(expect.anything(), "in", 100n, { tipsOnTop: true })
   })
 
+  it("pays a wrapped native token position to an L1 address, tracked by its withdrawal alone", async () => {
+    const h = harness()
+    const to = "0x00000000000000000000000000000000000005a1"
+    await expect(open(h).withdrawToL1("fea-vault-mock", 10n, to)).rejects.toMatchObject({
+      code: "position.notNative",
+    })
+    vi.spyOn(h.deps.routes, "wrapsNative").mockResolvedValue(true)
+    const record = await open(h).withdrawToL1("fea-vault-mock", 10n, to)
+    expect(record).toMatchObject({ recipient: to, amount: "10", tokenSymbol: "DAI" })
+    expect(h.deps.moves.list.get().records).toEqual([])
+  })
+
   it("refuses to recover a move it does not hold, and names what recovery needs", async () => {
     const h = harness()
     const positions = open(h)

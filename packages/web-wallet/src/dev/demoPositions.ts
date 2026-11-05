@@ -76,7 +76,14 @@ export const demoPositionFigures = (now: number): PositionFigures =>
   Object.fromEntries(
     fixture.positions.map(({ featureId, figure }) => [
       featureId,
-      { ...figure, sharePrice: BigInt(figure.sharePrice), readAt: now },
+      {
+        ...figure,
+        sharePrice: BigInt(figure.sharePrice),
+        usdPerAsset: BigInt(
+          "usdPerAsset" in figure && figure.usdPerAsset ? figure.usdPerAsset : 10n ** 18n,
+        ),
+        readAt: now,
+      },
     ]),
   )
 

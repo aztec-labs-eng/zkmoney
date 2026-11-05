@@ -105,6 +105,7 @@ const ProfilePanel =
 import { WebSavingsProvider } from "./features/savings/SavingsProvider/SavingsProvider"
 import { ActivityScreen } from "./ui/screens/ActivityScreen/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
+import { InvestScreen } from "./features/invest/InvestScreen/InvestScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
@@ -442,6 +443,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                     <Route element={<WalletGate />}>
                                       <Route index element={<HomeScreen />} />
                                       <Route path="savings" element={<HomeScreen />} />
+                                      <Route path="invest" element={<InvestScreen />} />
                                       <Route path="settings" element={<SettingsScreen />} />
                                       <Route path="activity" element={<ActivityScreen />} />
                                       <Route element={<ActionGate action="receive" />}>

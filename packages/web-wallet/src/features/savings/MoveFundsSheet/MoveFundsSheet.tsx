@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { parseUnits } from "viem"
+import { getAddress, isAddress, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   SavingsFeeError,
@@ -29,6 +29,7 @@ import {
   decimalInput,
   floorToCents,
   parseAmount,
+  shortL1Addr,
   usdAtomic,
   usdAtomicFloor,
   usdFigure,
@@ -58,7 +59,7 @@ import { SavingsQuoteChangedError } from "../quoteChanged"
 import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSavingsMover } from "../savingsMover"
-import type { MoveQuote } from "../savingsMover"
+import type { MoveQuote, MoverKind } from "../savingsMover"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "./MoveFundsSheet.copy"
@@ -108,17 +109,24 @@ export function sharesFor(
 export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
+  kind = "vault",
   onClose,
 }: {
   direction: SavingsDirection
   initialAmount?: string
+  /** Savings moves vault positions; Invest, token positions. */
+  kind?: MoverKind
   onClose: () => void
 }) {
   const txAmountCap = useTxAmountCap()
   const [direction, setDirection] = useState(initialDirection)
   const [picked, setPicked] = useState<string>()
-  const mover = useSavingsMover(direction, picked)
-  const { position, quote, quoteOnTop, move, targets, selected } = mover
+  const mover = useSavingsMover(direction, picked, kind)
+  const [toL1, setToL1] = useState(false)
+  const [l1Address, setL1Address] = useState("")
+  const l1 = direction === "out" && mover.native && toL1
+  const recipient = l1 && isAddress(l1Address) ? getAddress(l1Address) : undefined
+  const { position, quote, quoteOnTop, move, targets, selected, quoteToL1, moveToL1 } = mover
   const savingsCap = useTxAmountCap(mover.deployment)
   const wallet = useStore(useSession().balances.view)
   const [amount, setAmount] = useState(initialAmount)
@@ -144,8 +152,10 @@ export function MoveFundsSheet({
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   const timing = useSavingsMoveTiming()
 
-  const from = direction === "in" ? copy.main : copy.savings
-  const to = direction === "in" ? copy.savings : copy.main
+  const account = kind === "token" ? copy.invest : copy.savings
+  const from = direction === "in" ? copy.main : account
+  const to = direction === "in" ? account : l1 ? copy.l1Address : copy.main
+  const titles = kind === "token" ? copy.titleInvest : copy.title
   const available = direction === "in" ? wallet.main?.atomic ?? 0n : position?.value ?? 0n
   const availableKnown = direction === "in" ? wallet.live : position !== null
   const parsed = parseAmount(amount)
@@ -191,10 +201,12 @@ export function MoveFundsSheet({
   const key =
     burnAtomic === undefined
       ? ""
-      : `${selected ?? ""}:${direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
+      : `${selected ?? ""}:${direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}:${
+          l1 ? recipient ?? "" : "main"
+        }`
 
   useEffect(() => {
-    if (!key || burnAtomic === undefined || burnAtomic <= 0n || overspent) {
+    if (!key || burnAtomic === undefined || burnAtomic <= 0n || overspent || (l1 && !recipient)) {
       setPriced(null)
       setQuoting(false)
       return
@@ -202,6 +214,7 @@ export function MoveFundsSheet({
     let stale = false
     setQuoting(true)
     const priceMove = async () => {
+      if (recipient) return quoteToL1(burnAtomic, recipient)
       if (!feeOnTop) return quote(direction, burnAtomic)
       if (quoteOnTop) return quoteOnTop(burnAtomic)
       // Burn the shortfall on top until the net lands at the typed figure; fees can move between quotes.
@@ -242,7 +255,7 @@ export function MoveFundsSheet({
       stale = true
       clearTimeout(timer)
     }
-  }, [key, direction, burnAtomic, overspent, feeOnTop, quote, quoteOnTop])
+  }, [key, direction, burnAtomic, overspent, feeOnTop, quote, quoteOnTop, l1, recipient, quoteToL1])
 
   const current = priced?.key === key ? priced : null
   const quoted = current?.quote
@@ -277,6 +290,7 @@ export function MoveFundsSheet({
     !feeOverspent &&
     !limitProblem &&
     !grossLimitProblem &&
+    (!l1 || recipient !== undefined) &&
     quoted !== undefined &&
     !quoting
   const figure = (value: bigint | undefined) =>
@@ -293,12 +307,15 @@ export function MoveFundsSheet({
     const cancellation = new Error("Cancelled")
     cancelled.current = false
     try {
-      await move(direction, quoted.amount, (next) => {
+      const onStage = (next: SavingsMoveStage) => {
         // Only here: past the proof the burn is away, and a cancel would erase a real move.
         if (next === "proving" && cancelled.current) throw cancellation
         outcome.updateStage(next)
         setStage(next)
-      })
+      }
+      await (recipient
+        ? moveToL1(quoted.amount, recipient, onStage)
+        : move(direction, quoted.amount, onStage))
       outcome.finish()
       if (!left.current) onClose()
     } catch (e) {
@@ -346,7 +363,7 @@ export function MoveFundsSheet({
             </span>
           )}
           <GradientText size={24} weight={700}>
-            {direction === "in" ? copy.title.in : copy.title.out}
+            {direction === "in" ? titles.in : titles.out}
           </GradientText>
         </>
       )}
@@ -377,7 +394,9 @@ export function MoveFundsSheet({
             </div>
             {targets.length > 1 && (
               <label className="zkm-field">
-                <span className="zkm-field__label">{copy.position}</span>
+                <span className="zkm-field__label">
+                  {kind === "token" ? copy.investPosition : copy.position}
+                </span>
                 <span className={`zkm-field__box ${styles.select}`}>
                   <select
                     value={selected}
@@ -395,6 +414,38 @@ export function MoveFundsSheet({
                   <Icon name="chevron-down" size={16} color="var(--text-primary)" />
                 </span>
               </label>
+            )}
+            {direction === "out" && mover.native && (
+              <label className="zkm-field">
+                <span className="zkm-field__label">{copy.destination}</span>
+                <span className={`zkm-field__box ${styles.select}`}>
+                  <select
+                    value={toL1 ? "l1" : "main"}
+                    onChange={(e) => setToL1(e.target.value === "l1")}
+                  >
+                    <option value="main">{copy.main}</option>
+                    <option value="l1">{copy.l1Destination}</option>
+                  </select>
+                  <Icon name="chevron-down" size={16} color="var(--text-primary)" />
+                </span>
+              </label>
+            )}
+            {l1 && (
+              <label className="zkm-field">
+                <span className="zkm-field__label">{copy.l1Address}</span>
+                <span className="zkm-field__box">
+                  <input
+                    aria-label={copy.l1Address}
+                    placeholder={copy.l1AddressPlaceholder}
+                    spellCheck={false}
+                    value={l1Address}
+                    onChange={(e) => setL1Address(e.target.value.trim())}
+                  />
+                </span>
+              </label>
+            )}
+            {l1 && l1Address !== "" && !recipient && (
+              <span className="ww-pay__error">{copy.l1AddressInvalid}</span>
             )}
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>{copy.amountToMove}</span>
@@ -477,7 +528,7 @@ export function MoveFundsSheet({
                 <Spinner size={12} color="currentColor" /> {copy.gettingFee}
               </p>
             )}
-            {direction === "in" && (
+            {direction === "in" && kind === "vault" && (
               <p className="ww-sheet__note">
                 {position?.apy !== undefined
                   ? fmt(copy.apy, { apy: apyPercent(position.apy) })
@@ -508,10 +559,10 @@ export function MoveFundsSheet({
                 <b>{from}</b>
               </DepositFact>
               <DepositFact label={copy.to}>
-                <b>{to}</b>
+                <b>{recipient ? shortL1Addr(recipient) : to}</b>
               </DepositFact>
               {targets.length > 1 && (
-                <DepositFact label={copy.position}>
+                <DepositFact label={kind === "token" ? copy.investPosition : copy.position}>
                   <b>{targets.find((t) => t.featureId === selected)?.name ?? copy.otherPosition}</b>
                 </DepositFact>
               )}

@@ -1,0 +1,31 @@
+.rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rows li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface-secondary);
+}
+.rows b {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.rows small {
+  grid-column: 2;
+  justify-self: end;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 20px;
+}

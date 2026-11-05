@@ -38,6 +38,7 @@ import {
 import { ensClient } from "../../lib/ens"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
+import { investShown } from "../../features/invest/investView"
 import { savingsShown } from "../../features/savings/savingsView"
 import { UpgradeKeepOpenBanner } from "../../features/migration/UpgradeIntro"
 import { createContext, useContext, useMemo } from "react"
@@ -75,6 +76,7 @@ type NavItem = { label: string; icon: PhoneIconName; path: string }
 const NAV_MAIN: NavItem[] = [
   { label: copy.nav.home, icon: "home", path: "/" },
   { label: copy.nav.savings, icon: "earn", path: "/savings" },
+  { label: copy.nav.invest, icon: "coins", path: "/invest" },
   { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
   { label: copy.nav.send, icon: "send", path: "/send" },
   { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
@@ -84,6 +86,7 @@ const NAV_MAIN: NavItem[] = [
 const NAV_PHONE: NavItem[] = [
   { label: copy.nav.home, icon: "home", path: "/" },
   { label: copy.nav.savings, icon: "earn", path: "/savings" },
+  { label: copy.nav.invest, icon: "coins", path: "/invest" },
   { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
   { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
   { label: copy.nav.send, icon: "send", path: "/send" },
@@ -93,11 +96,13 @@ const NAV_PHONE: NavItem[] = [
 const NAV_SETTINGS: NavItem = { label: copy.nav.settings, icon: "settings", path: "/settings" }
 /** Phone tab bar: Home and the four payment actions, in the menu's order. */
 const NAV_TABS: NavItem[] = NAV_PHONE.filter(
-  ({ path }) => path !== "/activity" && path !== "/savings",
+  ({ path }) => path !== "/activity" && path !== "/savings" && path !== "/invest",
 )
-/** Savings shows only once its deployment is known. */
-const navItems = (items: NavItem[], savings: boolean) =>
-  items.filter((item) => item.path !== "/savings" || savings)
+/** Savings and Invest show only once their positions are known. */
+const navItems = (items: NavItem[], savings: boolean, invest: boolean) =>
+  items.filter(
+    (item) => (item.path !== "/savings" || savings) && (item.path !== "/invest" || invest),
+  )
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
 const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw"])
 /** Nav items that start an action. */
@@ -120,6 +125,7 @@ function activePath(pathname: string): string {
   }
   for (const p of [
     "/savings",
+    "/invest",
     "/activity",
     "/settings",
     "/deposit",
@@ -184,6 +190,7 @@ export function SidebarLayout({
   // above the locked pane.
   const unlocked = !!useResource(useSession().account) || isDemoMode()
   const savings = useStore(session.positions, savingsShown)
+  const invest = useStore(session.positions, investShown)
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =
     enablePhoneScan &&
@@ -385,7 +392,7 @@ export function SidebarLayout({
       </div>
       <hr className="ww-divider" />
       <div className="ww-sidebar__menu">
-        {navItems(phone ? NAV_PHONE : NAV_MAIN, savings).map(navButton)}
+        {navItems(phone ? NAV_PHONE : NAV_MAIN, savings, invest).map(navButton)}
         <hr className="ww-divider" />
         {navButton(NAV_SETTINGS)}
       </div>

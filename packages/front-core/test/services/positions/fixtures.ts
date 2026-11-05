@@ -163,8 +163,20 @@ export function fakeRoutes(l1: ReturnType<typeof fakeL1>): VaultRoutes {
           { target: EXECUTOR, call: "portalDeposit" },
         ],
       } as never),
+    wrapsNative: async () => false,
+    quoteToL1: async () => QUOTE.relayerTip,
+    buildToL1: (_route, _position, _recipient, args) =>
+      ({
+        operation: {
+          executor: EthAddress.fromString(EXECUTOR),
+          amount: args.amount,
+          userPayload: Buffer.from([1, 2, 3]),
+        },
+        calls: [{ target: EXECUTOR, call: "unwrapWeth" }],
+      } as never),
     findDeposit: async () => l1.deposit,
     limits: async () => l1.limits,
+    usdPerAsset: async () => 10n ** 18n,
     assetsOf: async (_route, shares) => shares * 2n,
     token: async () => ({ symbol: "DAI", decimals: 18 }),
     commitment: async () => `0x${"0c".repeat(32)}` as Hex,

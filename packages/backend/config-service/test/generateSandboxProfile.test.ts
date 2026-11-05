@@ -496,6 +496,9 @@ describe("assets", () => {
   it("lists each position feature's share bridge as a vault position, named by the vault list", async () => {
     const VAULT = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     const VAULT_PORTAL = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    const WETH = "0xcccccccccccccccccccccccccccccccccccccccc"
+    const WETH_PORTAL = "0xdddddddddddddddddddddddddddddddddddddddd"
+    const FEED = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
     const adapter = (n: string) => "0x" + n.repeat(40)
     const manifest = twoBridges()
     const [deployment] = manifest.deployments
@@ -503,6 +506,7 @@ describe("assets", () => {
     deployment!.bridges = [
       { ...sky!, bridgeId: "brg-susds-v4" },
       { portal: VAULT_PORTAL, token: VAULT, l2Token: L2("c"), bridgeId: "brg-svdai-v4" },
+      { portal: WETH_PORTAL, token: WETH, l2Token: L2("e"), bridgeId: "brg-weth-v4" },
       { ...dai!, bridgeId: "brg-dai-v4" },
     ] as typeof deployment.bridges
     deployment!.features = {
@@ -529,12 +533,26 @@ describe("assets", () => {
         contracts: {},
         variables: { conversion: "DaiUsds" },
       },
+      "fea-token-eth-v4": {
+        project: "position",
+        bridges: { main: "brg-dai-v4", position: "brg-weth-v4" },
+        contracts: {},
+        variables: { conversion: "UniswapV3", priceFeed: FEED, path: "500" },
+      },
     } as typeof deployment.features
     const vaults = [
       { tag: "svdai", name: "Sandbox Vault", riskText: "Mock risk." },
       { tag: "sky", name: "Sky Savings (route)", riskText: "Sky risk." },
+      {
+        tag: "eth",
+        kind: "token",
+        name: "ETH",
+        symbol: "ETH",
+        riskText: "Price.",
+      },
     ]
-    const symbols = async (t: string) => (t === VAULT ? "svDAI" : readSymbol(t))
+    const symbols = async (t: string) =>
+      t === VAULT ? "svDAI" : t === WETH ? "WETH" : readSymbol(t)
     const version = liveVersion(await build({ manifest, readSymbol: symbols, vaults }))
     expect(version.positions).toEqual([
       expect.objectContaining({
@@ -550,12 +568,19 @@ describe("assets", () => {
         portal: SKY_PORTAL,
         name: "Sky Savings (route)",
       }),
+      expect.objectContaining({
+        featureId: "fea-token-eth-v4",
+        vault: WETH,
+        symbol: "ETH",
+        price: { kind: "chainlink", feed: FEED },
+      }),
     ])
     await expect(build({ manifest, readSymbol: symbols, vaults: vaults.slice(1) })).rejects.toThrow(
       /no vault list entry names fea-vault-svdai-v4/,
     )
     const reordered = await build({ manifest, readSymbol: symbols, vaults: [...vaults].reverse() })
     expect(liveVersion(reordered).positions?.map((p) => p.featureId)).toEqual([
+      "fea-token-eth-v4",
       "fea-vault-sky-v4",
       "fea-vault-svdai-v4",
     ])

@@ -132,6 +132,8 @@ export type ErrorCode =
   | "position.recoveryUnavailable"
   /** A move's route takes more recovery data than a sponsored withdrawal is budgeted for. */
   | "position.routeTooLong"
+  /** A move to L1 as ETH from a position whose token is not the chain's wrapped native token. */
+  | "position.notNative"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

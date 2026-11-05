@@ -3,6 +3,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { MultiStepFeature, OxideBridge, PositionConversion } from "@obsidion/core/oxide"
 import type {
   BoundConversion,
+  SendArgs,
   VaultConversions,
   VaultLimits,
   VaultMove,
@@ -76,6 +77,22 @@ export interface VaultRoutes {
     options?: QuoteOptions,
   ): Promise<VaultMoveQuote>
   build(route: VaultRoute, args: VaultMoveArgs): VaultMove
+  /** Whether the position's token is the chain's wrapped native token, which leaves as ETH. */
+  wrapsNative(position: VaultPosition): Promise<boolean>
+  /** The relayer tip, in the position's token, of `amount` paid to `recipient` as ETH. */
+  quoteToL1(
+    route: VaultRoute,
+    position: VaultPosition,
+    amount: bigint,
+    recipient: Address,
+  ): Promise<bigint>
+  /** The burn that pays `recipient` the position's token as ETH. */
+  buildToL1(
+    route: VaultRoute,
+    position: VaultPosition,
+    recipient: Address,
+    args: SendArgs,
+  ): VaultMove
   findDeposit(
     route: VaultRoute,
     args: Parameters<typeof findVaultMoveDeposit>[2],
@@ -83,6 +100,8 @@ export interface VaultRoutes {
   limits(route: VaultRoute): Promise<VaultLimits>
   /** What `shares` redeem for now. */
   assetsOf(route: VaultRoute, shares: bigint): Promise<bigint>
+  /** USD per whole asset, 18 decimals: the profile's price source, else one USD. */
+  usdPerAsset(position: VaultPosition): Promise<bigint>
   /** The token a move burns. */
   token(address: Address): Promise<{ symbol: string; decimals: number }>
   /** What the route's portal deposit commits to: it opens to `secret` and `recipient`. */
@@ -145,6 +164,13 @@ export interface Positions {
   /** Moves `shares` of the vault back to Main; resolves once the burn is on L2. */
   withdraw(featureId: string, shares: bigint): Promise<PositionMoveRecord>
   recover(featureId: string, id: string, to: Address): Promise<PositionMoveRecord>
+  /** The relayer tip of {@link withdrawToL1}, in the position's token. */
+  quoteToL1(featureId: string, amount: bigint, recipient: Address): Promise<bigint>
+  /**
+   * Pays `amount` of a wrapped native token position to `recipient` on L1 as ETH; resolves once
+   * the burn is on L2. Its withdrawal record tracks it.
+   */
+  withdrawToL1(featureId: string, amount: bigint, recipient: Address): Promise<WithdrawalRecord>
   /** Newest first. */
   readonly moves: ReadonlyStore<Loaded<PositionMoveRecord>>
   /** The burns' records, which the moves' states read. */

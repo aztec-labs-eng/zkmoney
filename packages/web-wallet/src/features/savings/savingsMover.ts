@@ -14,9 +14,10 @@ import {
   useStore,
 } from "@obsidion/front-core"
 import type { SavingsDirection, SavingsMoveStage, SavingsQuote } from "@obsidion/front-core"
-import { positionQuoteFigures } from "@obsidion/front-core/positions"
+import { positionQuoteFigures, sharesUsd } from "@obsidion/front-core/positions"
 import type { PositionHolding } from "@obsidion/front-core/positions"
 import { VaultTipExceedsAmountError } from "@obsidion/sdk"
+import type { Address } from "viem"
 import { useSession } from "../../session/session"
 import { getConfig } from "../../config/env"
 import { getSavingsTuple } from "./savingsGateway"
@@ -54,16 +55,34 @@ export interface SavingsMover {
     amount: bigint,
     onStage: (stage: SavingsMoveStage) => void,
   ): Promise<void>
+  /** The picked position's token is the wrapped native token, which can leave to L1 as ETH. */
+  native: boolean
+  /** A move out of `amount` paid to `recipient` on L1 as ETH. */
+  quoteToL1(amount: bigint, recipient: Address): Promise<MoveQuote>
+  moveToL1(
+    amount: bigint,
+    recipient: Address,
+    onStage: (stage: SavingsMoveStage) => void,
+  ): Promise<void>
 }
+
+/** Savings moves vault positions; Invest moves token positions. */
+export type MoverKind = "vault" | "token"
 
 const escrowDeployment = () => getSavingsTuple(getConfig())
 
+/** Sky's escrow holds no wrapped native token. */
+const noL1 = async (): Promise<never> => {
+  throw new WalletError("position.notNative")
+}
+
 const held = (p: PositionHolding) => (p.shares ?? 0n) > 0n
 
-/** The move sheet's positions for `direction`, and the one `picked`; the first by default. */
+/** The move sheet's positions of `kind` for `direction`, and the one `picked`; the first by default. */
 export function useSavingsMover(
   direction: SavingsDirection,
   picked: string | undefined,
+  kind: MoverKind = "vault",
 ): SavingsMover {
   const session = useSession()
   const escrow = useSavings()
@@ -75,8 +94,9 @@ export function useSavingsMover(
   const unready = new Set(
     service?.list().flatMap((p) => (p.availability === "ready" ? [] : [p.featureId])) ?? [],
   )
+  const listed = kind === "token" ? holdings.tokens : holdings.positions
   const targets = engine
-    ? holdings.positions.filter((p) =>
+    ? listed.filter((p) =>
         direction === "in" ? !p.exitOnly && !unready.has(p.featureId) : held(p),
       )
     : []
@@ -85,7 +105,7 @@ export function useSavingsMover(
   const portal = entry?.position.portal
   const riskText = entry?.display?.riskText
   const deployment = useMemo(() => (portal ? async () => ({ portal }) : escrowDeployment), [portal])
-  const holding = holdings.positions.find((p) => p.featureId === selected)
+  const holding = listed.find((p) => p.featureId === selected)
   const figure = holding?.figure
   const engineQuote = useCallback(
     async (direction: SavingsDirection, amount: bigint, tipsOnTop = false): Promise<MoveQuote> => {
@@ -101,6 +121,17 @@ export function useSavingsMover(
     [service, selected, figure],
   )
   const quoteOnTop = useCallback((amount: bigint) => engineQuote("in", amount, true), [engineQuote])
+  const quoteToL1 = useCallback(
+    async (amount: bigint, recipient: Address): Promise<MoveQuote> => {
+      if (!service || !selected || !figure) throw new WalletError("wallet.notReady")
+      const tip = await service.quoteToL1(selected, amount, recipient)
+      if (tip >= amount) throw new SavingsFeeError(sharesUsd(tip, figure))
+      const value = sharesUsd(amount, figure)
+      const net = sharesUsd(amount - tip, figure)
+      return { direction: "out", amount, value, net, fee: value - net, withdrawalFee: 0n }
+    },
+    [service, selected, figure],
+  )
   if (!engine) {
     return {
       targets: [],
@@ -110,6 +141,9 @@ export function useSavingsMover(
       move: async (direction, amount, onStage) => {
         await escrow.move(direction, amount, onStage)
       },
+      native: false,
+      quoteToL1: noL1,
+      moveToL1: noL1,
     }
   }
   return {
@@ -138,6 +172,13 @@ export function useSavingsMover(
       await (direction === "in"
         ? service.add(selected, amount)
         : service.withdraw(selected, amount))
+    },
+    native: !!figure?.native,
+    quoteToL1,
+    async moveToL1(amount, recipient, onStage) {
+      if (!service || !selected) throw new WalletError("wallet.notReady")
+      onStage("proving")
+      await service.withdrawToL1(selected, amount, recipient)
     },
   }
 }

@@ -41,4 +41,23 @@ export default {
   estimatedTime: "Estimated time",
   keepOpen: "Keep this tab open until the move is sent.",
   confirm: "Confirm move",
+  /** Proposed: the token positions' account, beside Savings. */
+  invest: "Invest",
+  /** Proposed. */
+  titleInvest: {
+    in: "Invest funds",
+    out: "Move to Main Account",
+  },
+  /** Proposed: the selector of the token position a move goes into or out of. */
+  investPosition: "Asset",
+  /** Proposed: where a move out of the wrapped native token goes. */
+  destination: "Send to",
+  /** Proposed. */
+  l1Destination: "An L1 address, as ETH",
+  /** Proposed. */
+  l1Address: "L1 address",
+  /** Proposed. */
+  l1AddressPlaceholder: "0x…",
+  /** Proposed. */
+  l1AddressInvalid: "Enter a valid L1 address",
 } as const

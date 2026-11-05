@@ -10,7 +10,7 @@ import type {
   SavingsItem,
   SavingsPosition,
 } from "@obsidion/front-core"
-import { USD_DECIMALS, toUsd } from "@obsidion/front-core/positions"
+import { USD_DECIMALS, assetsUsd } from "@obsidion/front-core/positions"
 import type { PositionHolding, PositionHoldings } from "@obsidion/front-core/positions"
 import { useSession } from "../../session/session"
 
@@ -51,7 +51,7 @@ export function totalPosition(holdings: PositionHoldings): SavingsPosition | nul
   const lead = read.find((p) => (p.usd ?? 0n) > 0n) ?? read[0]
   const figure = lead?.figure
   const sharePrice = figure
-    ? (toUsd(figure.sharePrice, figure.asset.decimals) * ONE) / 10n ** BigInt(figure.shareDecimals)
+    ? (assetsUsd(figure.sharePrice, figure) * ONE) / 10n ** BigInt(figure.shareDecimals)
     : ONE
   const readAt = Math.min(...read.map((p) => p.figure!.readAt))
   const sharesReadAt = Math.max(0, ...holdings.positions.map((p) => p.sharesReadAt ?? 0))

@@ -84,6 +84,16 @@ export function tokenFigure(display: string, symbol: string): string {
   return `${groupedCents(display) ?? display} ${symbol}`
 }
 
+/** The most fraction digits a token amount shows; the rest are cut, not rounded. */
+const TOKEN_FRACTION_DIGITS = 8
+
+/** `0.01 ETH` / `0.00024459 WBTC` from base units, trailing zeros dropped. */
+export function tokenAtomic(atomic: bigint, decimals: number, symbol: string): string {
+  const [whole, fraction = ""] = formatUnits(atomic, decimals).split(".")
+  const shown = fraction.slice(0, TOKEN_FRACTION_DIGITS).replace(/0+$/, "")
+  return `${whole}${shown ? `.${shown}` : ""} ${symbol}`
+}
+
 /** `$1,234.56` from base units. */
 export function usdAtomic(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
   return usdBalance(formatUnits(atomic, decimals))
