@@ -20,8 +20,11 @@ export interface SessionValues {
   sipaDiscovery?: unknown
   sipaPipeline?: unknown
   accountRecord?: unknown
+  contacts?: unknown
+  backupRotations?: unknown
   sweepFee?: unknown
   registrationSchedule?: unknown
+  receiveCodes?: unknown
 }
 
 /** Values the session holds as they are, not as resources. */
@@ -33,6 +36,9 @@ const PLAIN = new Set([
   "fundDeposit",
   "sipaPipeline",
   "accountRecord",
+  "contacts",
+  "backupRotations",
+  "receiveCodes",
 ])
 
 const isResource = (value: unknown) => typeof value === "object" && !!value && "demand" in value

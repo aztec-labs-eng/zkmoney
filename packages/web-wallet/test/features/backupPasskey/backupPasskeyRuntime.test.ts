@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { BackupRotationStore, deriveBootstrapKey } from "@obsidion/front-core"
+import { deriveBootstrapKey, type BackupRotations } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import {
   encodeUserHandle,
@@ -25,9 +25,9 @@ import {
   addr,
   signedRecord,
   storedRotation,
+  testRotations,
   word,
 } from "../../support/backupAdd"
-import { MemoryStorage } from "../../support/fakePasskeyCeremony"
 import catalogCopy from "../../../src/errors/catalog.copy"
 
 // What the flow's dependencies read off the session and the other services, set per test.
@@ -61,9 +61,6 @@ const SAVINGS_PORTAL = `0x${"5b".repeat(20)}`
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
 const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
 const fakeAuth = () => h.auth
-vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
-  getBackupRotationStore: () => fakes.store,
-}))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   getConfig: () => ({ l1ChainId: 11155111, oxideProfile: { portal: `0x${"0e".repeat(20)}` } }),
@@ -201,8 +198,10 @@ describe("buildBackupAddDeps", () => {
     const observe = () => {}
     const signal = new AbortController().signal
 
-    const picked = await buildBackupAddDeps({ wallet, owner: OWNER, choice: "phone" })
+    const rotations = testRotations()
+    const picked = await buildBackupAddDeps({ wallet, owner: OWNER, choice: "phone", rotations })
     expect(picked.owner).toBe(OWNER)
+    expect(picked.store).toBe(rotations)
     expect(picked.masterKey()).toEqual(new Uint8Array(secret))
     await expect(picked.create(ceremony, observe, signal)).resolves.toBe(creation)
     expect(seen[0]).toEqual({
@@ -214,7 +213,7 @@ describe("buildBackupAddDeps", () => {
       signal,
     })
 
-    const unpicked = await buildBackupAddDeps({ wallet, owner: OWNER })
+    const unpicked = await buildBackupAddDeps({ wallet, owner: OWNER, rotations })
     await unpicked.create(ceremony, observe)
     expect(seen[1]).toEqual({
       driver: runBackupPasskeyCreation,
@@ -311,7 +310,7 @@ describe("the move's send", () => {
       account: { getAddress: () => ({ toString: () => source }) },
       authProvider: {},
     }
-    const store = new BackupRotationStore(new MemoryStorage())
+    const store = testRotations()
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
     const contractService = { contractService: true }
@@ -325,7 +324,11 @@ describe("the move's send", () => {
       node: {},
     } as unknown as ObsidionWallet
     return {
-      deps: await buildBackupFlowDeps({ wallet, owner: RECORD_OWNER }),
+      deps: await buildBackupFlowDeps({
+        wallet,
+        owner: RECORD_OWNER,
+        rotations: fakes.store as BackupRotations,
+      }),
       wallet,
       contractService,
     }
@@ -379,7 +382,7 @@ describe("the move's paylinks", () => {
       account: { getAddress: () => ({ toString: () => source }) },
       authProvider: {},
     }
-    const store = new BackupRotationStore(new MemoryStorage())
+    const store = testRotations()
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
     vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
@@ -390,7 +393,11 @@ describe("the move's paylinks", () => {
       createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
       node: {},
     } as unknown as ObsidionWallet
-    return buildBackupFlowDeps({ wallet, owner: RECORD_OWNER })
+    return buildBackupFlowDeps({
+      wallet,
+      owner: RECORD_OWNER,
+      rotations: fakes.store as BackupRotations,
+    })
   }
 
   it("lists the one-key account's open links, leaving out another account's and a create in flight", async () => {
@@ -491,7 +498,7 @@ describe("the move's tokens", () => {
       account: { getAddress: () => rotation.builtOver.l2Address },
       authProvider: {},
     }
-    const store = new BackupRotationStore(new MemoryStorage())
+    const store = testRotations()
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
     fakes.client = { getBlockNumber: async () => 99n }
@@ -499,7 +506,11 @@ describe("the move's tokens", () => {
     const wallet = {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
     } as unknown as ObsidionWallet
-    return buildBackupFlowDeps({ wallet, owner: RECORD_OWNER })
+    return buildBackupFlowDeps({
+      wallet,
+      owner: RECORD_OWNER,
+      rotations: fakes.store as BackupRotations,
+    })
   }
 
   it("builds while Savings is still being read, then moves both tokens, each under its own cap", async () => {
@@ -564,7 +575,7 @@ describe("the stranded deposit's recovery", () => {
   })
 
   const setup = async (envFactory = ACCOUNT_FACTORY) => {
-    const store = new BackupRotationStore(new MemoryStorage())
+    const store = testRotations()
     await store.put(record)
     const root = storedRotation().expectedKeys[0]!.key
     fakes.store = store
@@ -581,7 +592,11 @@ describe("the stranded deposit's recovery", () => {
     fakes.readStrandedToken.mockReset().mockResolvedValue({ balance: "1.4" })
     fakes.generations.mockReset()
     vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
-    return buildBackupFlowDeps({ wallet: {} as ObsidionWallet, owner })
+    return buildBackupFlowDeps({
+      wallet: {} as ObsidionWallet,
+      owner,
+      rotations: fakes.store as BackupRotations,
+    })
   }
 
   it("reads the latest recovery at the deposit address", async () => {
@@ -658,7 +673,7 @@ describe("the re-root", () => {
       account: { getAddress: () => ({ toString: () => source }) },
       authProvider: {},
     }
-    fakes.store = new BackupRotationStore(new MemoryStorage())
+    fakes.store = testRotations()
     vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
     Object.assign(h.auth, {
       accountRecord: async () => undefined,
@@ -674,7 +689,11 @@ describe("the re-root", () => {
         getCompleteAddress: () => ({ toString: () => `0x${"2b".repeat(288)}` }),
       }),
     } as unknown as ObsidionWallet
-    const deps = await buildBackupFlowDeps({ wallet, owner: RECORD_OWNER })
+    const deps = await buildBackupFlowDeps({
+      wallet,
+      owner: RECORD_OWNER,
+      rotations: fakes.store as BackupRotations,
+    })
 
     await deps.reroot(signedRecord(), async () => {})
 

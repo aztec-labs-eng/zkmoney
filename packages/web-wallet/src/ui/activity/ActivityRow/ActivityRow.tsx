@@ -23,6 +23,7 @@ import {
 } from "@obsidion/front-core"
 import { ensClient } from "../../../lib/ens"
 import { fmt } from "../../../lib/fmt"
+import { recoveryCopy } from "../../../features/backupPasskey/backupPasskeyCopy"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow"
@@ -45,6 +46,7 @@ import {
   upgradeRowStatusLabel,
 } from "../../screens/activityView"
 import copy from "../ActivityRow.copy"
+import { backupFundingTitle, withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 
 type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>
@@ -199,10 +201,10 @@ function TxRow({ item }: { item: RowItem }) {
 
 function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
   const host = useActivityHost()
-  const { record, exit, registrationTag, delayed } = item
-  const migration = record.intent === "migration"
-  // A burn to a backup passkey's deposit address pays for the key.
-  const backup = record.intent === "backup"
+  const { record, intent, exit, registrationTag, delayed, recovery, cost } = item
+  const migration = intent === "migration"
+  // A burn to a backup passkey's deposit address pays for the key; the add has this one row.
+  const backup = intent === "backup"
   const ensName = useEnsName(record.recipient, ensClient)
   const hash = record.l2TxHash
   return (
@@ -211,7 +213,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
         migration
           ? copy.counterparty.upgrade
           : backup
-          ? copy.counterparty.backupPasskey
+          ? backupFundingTitle(item)
           : registrationTag
           ? fmt(copy.counterparty.tag, { tag: registrationTag })
           : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
@@ -223,7 +225,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
             ? copy.badge.leftOldVersion
             : undefined
           : backup
-          ? copy.badge.funding
+          ? undefined
           : registrationTag
           ? copy.badge.registration
           : record.source === "paylink"
@@ -231,8 +233,8 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
           : copy.badge.withdrawal
       }
       timestamp={delayed ? copy.stuck : rowTimestamp(item.ts)}
-      amount={`-${usdFigure(record.amount)}`}
-      statusLabel={phaseLabel(record.phase)}
+      amount={withdrawalHeroAmount(record, cost)}
+      statusLabel={recovery ? recoveryCopy.badge[recovery.state] : phaseLabel(record.phase)}
       avatarIcon="wallet"
       onClick={() => host.open({ kind: "withdrawal", id: record.localId })}
       ariaLabel={copy.aria.withdrawal}
@@ -324,12 +326,16 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           ? fmt(copy.counterparty.tag, { tag: item.tag! })
           : intent === "migration"
           ? copy.counterparty.upgrade
+          : intent === "backup"
+          ? backupFundingTitle(item)
           : copy.counterparty.deposit
       }
       counterpartyBadge={
         intent === "registration"
           ? copy.badge.registration
-          : intent === "migration" && isSettledSipaPhase(record.phase)
+          : (intent === "migration" || intent === "backup") &&
+            !item.stopped &&
+            isSettledSipaPhase(record.phase)
           ? copy.badge.arrived
           : undefined
       }
@@ -446,7 +452,7 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
           timestamp={rowTimestamp(item.ts + 1)}
           amount={`-${usdFigure(formatUnits(item.price, DEFAULT_DECIMALS))}`}
           avatarIcon="at"
-          onClick={() => host.open({ kind: "tag", address: item.record.sipaAddress })}
+          onClick={() => host.open({ kind: "tag", address: depositDetailId(item) })}
           ariaLabel={copy.aria.tagPurchase}
         />
       )

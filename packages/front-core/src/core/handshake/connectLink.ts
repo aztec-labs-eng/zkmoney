@@ -28,7 +28,7 @@ export function qrPayloadDisplayLabel(payload: string): string {
  *     earlier build, kept here so older QRs still resolve.
  *
  * Tag chars match `normalizeTag` upstream (alphanum + `_-`). The result
- * is lowercased for canonical lookup against `ContactStorage`. Returns
+ * is lowercased for canonical lookup against the contact book. Returns
  * `null` for anything unrecognized so the caller can ignore foreign QR
  * codes without crashing.
  */

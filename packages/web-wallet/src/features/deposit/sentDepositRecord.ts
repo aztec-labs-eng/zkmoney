@@ -6,7 +6,7 @@
  * keeps the charged figures over a placeholder's and takes every other field the store holds.
  */
 import type { SipaDeposit } from "@obsidion/front-core"
-import type { SentDeposit } from "./DepositFromWalletModal"
+import type { SentDeposit } from "./DepositFromWalletModal/DepositFromWalletModal"
 import type { DepositDisplayFacts } from "../sipa/loadDepositFacts"
 
 /**

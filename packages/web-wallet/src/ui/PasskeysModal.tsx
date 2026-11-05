@@ -22,6 +22,7 @@ import {
   type ParsedKeyMetadata,
   type ReadonlyStore,
   useResource,
+  useStore,
 } from "@obsidion/front-core"
 import {
   BACKUP_ADD_SHEET_COPY,
@@ -65,19 +66,17 @@ import {
   type BackupFlowDeps,
 } from "../features/backupPasskey/backupPasskeyRuntime"
 import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
-import {
-  rereadBackupRotation,
-  useBackupRotation,
-} from "../features/backupPasskey/backupRotationStore"
+import { accountRotations, useBackupRotation } from "../features/backupPasskey/backupRotations"
 import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import type { DeviceState } from "../platform/storage/deviceKeys"
+import { reloadPage } from "../platform/storage/walletStorage"
 import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
-import { MAX_PASSKEY_NAME, readPasskeyNames, savePasskeyName } from "./passkeyNames"
+import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import { handOffAccount, useSession } from "../session/session"
 
 type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
@@ -212,7 +211,7 @@ function BackupEntry({
       live = false
     }
   }, [])
-  const { auth } = useSession()
+  const { auth, backupRotations } = useSession()
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [reach, setReach] = useState<PhoneReach>()
   const [picked, setPicked] = useState<BackupAddChoice>()
@@ -272,6 +271,7 @@ function BackupEntry({
     try {
       const deps = await buildBackupAddDeps({
         wallet,
+        rotations: accountRotations({ backupRotations }),
         owner: keys.owner,
         ...(option ? { choice: option.id } : {}),
       })
@@ -521,10 +521,10 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const { contractService } = useContractServiceContext()
-  const { auth, device, identity } = useSession()
+  const { auth, database, device, identity, backupRotations } = useSession()
   const obsidionWallet = useResource(useSession().wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
-  const [names, setNames] = useState(readPasskeyNames)
+  const names = useStore(device, (s) => s.passkeyNames)
   const [reads, setReads] = useState(0)
   const pending = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
   // Any account's record stands in only once the key read has failed; while it is out, no record
@@ -580,6 +580,7 @@ export function PasskeysModal({
       wallet: obsidionWallet,
       owner: record.owner as Address,
       switchAccount: handOffAccount,
+      rotations: accountRotations({ backupRotations }),
     }).then(
       (built) => {
         if (stale) return
@@ -594,7 +595,7 @@ export function PasskeysModal({
     return () => {
       stale = true
     }
-  }, [record, obsidionWallet, depsRun])
+  }, [record, obsidionWallet, depsRun, backupRotations])
 
   // A pending record shows whatever the account's key count is, and whether or not the keys could
   // be read, so it can always be finished or dropped. A new add starts only on a one-key account
@@ -652,7 +653,7 @@ export function PasskeysModal({
                   key={row.pubkeyHex}
                   row={row}
                   name={names[row.pubkeyHex]}
-                  onRename={(name) => setNames(savePasskeyName(row.pubkeyHex, name))}
+                  onRename={(name) => savePasskeyName(database, row.pubkeyHex, name)}
                 />
               ))}
             </div>
@@ -700,7 +701,7 @@ export function PasskeysModal({
             <button
               type="button"
               className="zkm-btn-reset ww-deposit__link"
-              onClick={rereadBackupRotation}
+              onClick={() => void reloadPage()}
               data-testid="backup-store-retry"
             >
               {panelCopy.tryAgain}

@@ -1,7 +1,6 @@
-import { useMemo, useSyncExternalStore } from "react"
+import { useMemo } from "react"
 import {
   selectFeed,
-  useContactsDirectory,
   useSavingsPosition,
   useStore,
   type Feed,
@@ -12,7 +11,7 @@ import {
   type Transaction,
   useResource,
 } from "@obsidion/front-core"
-import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
+import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { useSession, type Session } from "../../session/session"
@@ -54,7 +53,7 @@ export function useFeed({
   registrations: Registrations["records"]
   handle?: string
 } {
-  const { contacts, hydrated, failed } = useContactsDirectory()
+  const { contacts, hydrated, failed } = useContactDirectory()
   const session = useSession()
   const records = useStore(session.registrations.view, (view) => view.records)
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
@@ -66,11 +65,7 @@ export function useFeed({
   const savingsToken = savings?.assetAddress
   const savingsUnknown = savings === undefined
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
-  const watcher = getPreviousAccountWatcher()
-  const previousAccount = useSyncExternalStore(
-    watcher.subscribe,
-    () => watcher.getSnapshot().address,
-  )
+  const previousAccount = useStore(session.savedPreviousAccount.address)
   const activeNetworkId = useResource(useSession().wallet)?.networkId
   const regSipa = registration?.sipaAddress
   const regTs = registration?.ts

@@ -1,5 +1,6 @@
 import { currentIsInAppBrowser, currentIsXInAppBrowser } from "@obsidion/passkey-web"
 import { deviceStorage } from "../platform/storage/rollupStorage"
+import { tabStash } from "../platform/storage/tabStash"
 
 /** The link a visitor arrived on. `ticket` is a payment link that pays for the account. */
 export const CHANNELS = ["paylink", "ticket", "request_link", "pay_page", "invite", "none"] as const
@@ -159,10 +160,10 @@ export function markTicketChannel(now = Date.now()): void {
 /** True the first time `name` is asked for in this tab; tabs without storage answer true per page. */
 const askedThisPage = new Set<string>()
 export function firstInTab(name: string): boolean {
-  const key = `zkm.once.${name}`
+  const key = `zkm.once.${name}` as const
   try {
-    if (sessionStorage.getItem(key)) return false
-    sessionStorage.setItem(key, "1")
+    if (tabStash.get(key)) return false
+    tabStash.set(key, "1")
     return true
   } catch {
     if (askedThisPage.has(key)) return false

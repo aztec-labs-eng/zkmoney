@@ -11,12 +11,12 @@ import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import {
   createOperations,
-  OPERATIONS_STORAGE_KEY,
   operationRows,
   operationIndex,
   withOperation,
   type Operations,
 } from "../../src/engine/operations"
+import { OPERATIONS_STORAGE_KEY } from "../../src/storageMigrations/operations"
 import {
   operationTransition,
   type OperationEvent,

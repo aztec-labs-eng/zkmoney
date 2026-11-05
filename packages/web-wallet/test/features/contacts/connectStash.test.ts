@@ -16,6 +16,7 @@ import {
   takeConnectStash,
   type ConnectStash,
 } from "../../../src/features/contacts/connectReceive"
+import { fakeTabStash } from "../../support/tabStash"
 
 /* ----------------------------- fixtures / fakes ---------------------------- */
 
@@ -34,16 +35,6 @@ function packet(overrides: object = {}): string {
     tag: "alice",
     ...overrides,
   })
-}
-
-/** sessionStorage-shaped store. */
-function memoryStore() {
-  const map = new Map<string, string>()
-  return {
-    getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => void map.set(k, v),
-    removeItem: (k: string) => void map.delete(k),
-  }
 }
 
 const loc = (over: object = {}) => ({
@@ -70,7 +61,7 @@ async function previewOf(payload: string, over: object = {}) {
 
 describe("connect stash (AE6)", () => {
   it("captures the fragment pre-gate and is consumed once", () => {
-    const store = memoryStore()
+    const store = fakeTabStash()
     expect(captureConnectStash(loc(), store)).toBe(true)
     expect(hasConnectStash(store)).toBe(true)
 
@@ -83,14 +74,14 @@ describe("connect stash (AE6)", () => {
   })
 
   it("does not capture without a fragment or off the /connect path", () => {
-    const store = memoryStore()
+    const store = fakeTabStash()
     expect(captureConnectStash(loc({ hash: "" }), store)).toBe(false)
     expect(captureConnectStash(loc({ pathname: "/contacts" }), store)).toBe(false)
-    expect(store.getItem(CONNECT_STASH_KEY)).toBeNull()
+    expect(store.get(CONNECT_STASH_KEY)).toBeNull()
   })
 
   it("stashes only the fragment — no host label can be mistaken for the sharer's tag", () => {
-    const store = memoryStore()
+    const store = fakeTabStash()
     captureConnectStash(loc(), store)
     expect(takeConnectStash(store)).toEqual({ hash: `#${packet()}` })
   })
@@ -203,7 +194,7 @@ describe("confirmConnect", () => {
 
   it("dismissal writes no contact and sends no connect-back (AE10)", async () => {
     // The full pre-confirm flow: stash → take → preview. Dismiss = simply never confirming.
-    const store = memoryStore()
+    const store = fakeTabStash()
     captureConnectStash(loc(), store)
     const stash = takeConnectStash(store)!
     await previewOf(stashToPayload(stash))

@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   assertEmail: vi.fn(),
   nonce: vi.fn(() => "nonce"),
 }))
-vi.mock("../../../../src/features/paylink/googleAuth", () => ({
+vi.mock("../../../../src/features/paylink/googleRelay", () => ({
   signInWithGoogleIdToken: mocks.login,
 }))
 vi.mock("../../../../src/features/paylink/zkJwtProver", () => ({ WebZkJwtProver: class {} }))

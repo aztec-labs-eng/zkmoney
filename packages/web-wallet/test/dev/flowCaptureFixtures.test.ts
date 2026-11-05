@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testCore, testPage } from "../support/page"
-import { ContactStorage, operationRows, type IStorageAdapter, type PaylinkTransaction } from "@obsidion/front-core"
+import { operationRows, type PaylinkTransaction } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession, session } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
@@ -12,6 +12,7 @@ import { capturePaylinkRows, claimSponsoredLink, createSponsoredLink } from "../
 import { runContactPay as runCaptureContactPay } from "../../scripts/ui-capture/fixtures/contact-pay"
 import { demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixtures"
 import { EmailPaylinkUnsupportedError, type SponsoredPaylinkDeps } from "../../src/features/paylink/sponsoredPaylink"
+import type { ContactPayDeps } from "../../src/features/contacts/contactPay"
 import { fundDeposit } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
 import { DesktopSendUnresolvedError } from "../../src/platform/desktopBridge"
@@ -25,7 +26,7 @@ vi.mock("../../src/config/env", async (importOriginal) => ({
 
 const deps = {
   account: { getAddress: () => ({ toString: () => `0x${"22".repeat(32)}` }) },
-} as unknown as SponsoredPaylinkDeps
+} as unknown as SponsoredPaylinkDeps & ContactPayDeps
 
 function state(value: string) {
   vi.stubGlobal("location", new URL(`http://localhost/?demo=activity&flowFixture=${value}`))
@@ -60,15 +61,6 @@ describe("capture service boundary contracts", () => {
     })
     state("success")
     events.length = 0
-    const values = new Map<string, string>()
-    const adapter: IStorageAdapter = {
-      getItem: async (key) => values.get(key) ?? null,
-      setItem: async (key, value) => { values.set(key, value) },
-      removeItem: async (key) => { values.delete(key) },
-      clear: async () => { values.clear() },
-    }
-    ContactStorage.resetForTests()
-    ContactStorage.get(adapter)
     provingProgress.on("signing-start", start)
     provingProgress.on("signing-end", end)
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))

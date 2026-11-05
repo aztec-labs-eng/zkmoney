@@ -22,8 +22,9 @@ import type { ClaimToL1Choice } from "../ClaimToL1Modal"
 import { subscribeToChainSeconds } from "../chainTime"
 import { claimWaitSeconds, claimWindowRevertCopy, withExpiry } from "../claimWindow"
 import { clearClaimStash } from "../claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof, type EmailClaimOwner } from "../emailClaim"
-import { GoogleSignInCancelled } from "../googleAuth"
+import { GoogleSignInCancelled } from "../googleRelay"
 import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "../linkStatus"
 import {
   claimLinkToL1,
@@ -179,12 +180,12 @@ async function runClaim(
     })
     // A link that funds the name stays stashed: its review reports the claim and the registration
     // until the funds land.
-    if (!fundRegistration) clearClaimStash(fragment)
+    if (!fundRegistration) clearClaimStash(tabStash, fragment)
     return txHash
   } catch (e) {
     if (e instanceof TxInFlightError) {
       // The node has the claim: a reload must not re-offer Accept for a note this wallet spent.
-      clearClaimStash(fragment)
+      clearClaimStash(tabStash, fragment)
     } else if (!(e instanceof EmailMismatchError) && !cancelled(e)) {
       console.error("paylink claim failed", e)
       fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
@@ -297,7 +298,7 @@ export function openClaimFlow(
     const continuation = ticketSignupContinuation(fragment, address, burns.records)
     if (continuation === null) {
       if (!ticketSignupSpent(fragment, burns.records)) return
-      clearClaimStash(fragment)
+      clearClaimStash(tabStash, fragment)
       return live().onDone()
     }
     const s = state.get()
@@ -356,7 +357,7 @@ export function openClaimFlow(
         link = seededLink(fragment)
       } catch {
         // A fragment that doesn't decode has nothing to prompt for.
-        clearClaimStash(fragment)
+        clearClaimStash(tabStash, fragment)
         live().onDone()
         return
       }
@@ -463,12 +464,12 @@ export function openClaimFlow(
           choice.swap,
           choice.proverTip,
         )
-        .then(() => clearClaimStash(fragment))
+        .then(() => clearClaimStash(tabStash, fragment))
         .finally(finish)
     },
     handOff,
     dismiss() {
-      clearClaimStash(fragment)
+      clearClaimStash(tabStash, fragment)
       live().onDone()
     },
     retryRead: reread,

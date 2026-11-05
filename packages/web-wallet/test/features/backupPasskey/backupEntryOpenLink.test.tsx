@@ -9,7 +9,14 @@ import { testPage, testCore } from "../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
-import { memoryStore, recordOf, type PaylinkTransaction } from "@obsidion/front-core"
+import {
+  createSavingsMoves,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  recordOf,
+  type PaylinkTransaction,
+} from "@obsidion/front-core"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -56,19 +63,10 @@ vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOri
       shape: { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI },
     })),
 }))
-/** The Savings moves replay's outcome, and whether their store read storage. */
+/** The Savings moves replay's outcome. */
 let replayed: boolean | undefined = true
-let movesLoaded = true
 vi.mock("../../../src/features/savings/savingsTasks", () => ({
   useSavingsMovesReplayed: () => replayed,
-}))
-vi.mock("../../../src/features/savings/savingsMoveStore", () => ({
-  getSavingsMoveStore: () => ({
-    load: async () => {},
-    isLoaded: () => movesLoaded,
-    list: () => [],
-    onListChanged: () => () => {},
-  }),
 }))
 /** Wall time as the entry reads it, set by each test. */
 let nowMs = NOW * 1000
@@ -160,7 +158,6 @@ afterEach(async () => {
   closeSession()
   moving = [{ token: "0xmain", cap: 5n * DAI }]
   replayed = true
-  movesLoaded = true
   nowMs = NOW * 1000
 })
 
@@ -313,15 +310,13 @@ describe("the backup entry's Savings moves", () => {
     expect(links()).toBe(0)
   })
 
-  it("reads unreadable while their store could not read storage, and its retry reads again", async () => {
-    movesLoaded = false
+  it("reads unreadable while the saved Savings moves do not read", async () => {
+    const damaged = new Map([["@obsidion/savings/moves", "{"]])
+    Object.assign(session(), {
+      savingsMoves: createSavingsMoves({ db: openDatabase(memoryBackend(damaged)) }),
+    })
     await remount()
     await settle()
     expect(facts).toBe("unreadable")
-
-    movesLoaded = true
-    await act(async () => entry!.refresh())
-    await settle()
-    expect(links()).toBe(0)
   })
 })

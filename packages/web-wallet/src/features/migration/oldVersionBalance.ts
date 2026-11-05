@@ -1,5 +1,5 @@
 /**
- * The DAI value the account holds on retired versions, kept in `BalanceStorage` beside the live balance
+ * The DAI value the account holds on retired versions, kept in the balance store beside the live balance
  * and never in its scope. Home counts it until an upgrade starts; what is left once the account is
  * upgraded is abandoned, unless a later check offers to move it. Everything is keyed by the deployment
  * the profile pins, so a repoint never mixes another deployment's old versions in.
@@ -7,16 +7,15 @@
 import { useMemo, useSyncExternalStore } from "react"
 import {
   balanceScope,
-  BalanceStorage,
-  useCachedRecords,
+  memoryStore,
   useStore,
-  type BalanceRecord,
+  type BalanceEntry,
+  type RecordSet,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { createExternalState } from "../../lib/externalState"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { useSession } from "../../session/session"
 import { useUpgradeLock } from "./upgradeLock"
 
@@ -29,13 +28,19 @@ export const oldVersionScope = (source: string, account: string) =>
 
 /** What `records` hold on old versions for `account`. */
 export function oldVersionRecords(
-  records: readonly BalanceRecord[],
+  records: readonly BalanceEntry[],
   account: string,
-): BalanceRecord[] {
+): BalanceEntry[] {
   return records.filter(
     (r) => r.scope.startsWith(prefix()) && r.scope.endsWith(`:${account.toLowerCase()}`),
   )
 }
+
+const NO_BALANCES = memoryStore<RecordSet<BalanceEntry>>({
+  records: [],
+  loaded: true,
+  failed: false,
+}).readonly
 
 const readKey = (account: string) =>
   `webwallet.oldHoldingsRead/${pinned()}/${account.toLowerCase()}`
@@ -109,7 +114,8 @@ export function useOldVersionHoldings(): {
   recordedSavings: bigint
   pending: boolean
 } {
-  const { records } = useCachedRecords(useMemo(() => BalanceStorage.get(webStorage), []))
+  const session = useSession()
+  const { records, loaded, failed } = useStore(session.balanceStore?.view ?? NO_BALANCES)
   const changed = useSyncExternalStore(changes.subscribe, changes.get)
   const free = useSyncExternalStore(released.subscribe, released.get)
   const scanned = useSyncExternalStore(savingsSources.subscribe, savingsSources.get)
@@ -118,7 +124,7 @@ export function useOldVersionHoldings(): {
     () => scanned ?? (saved === null ? undefined : new Set<string>(JSON.parse(saved))),
     [scanned, saved],
   )
-  const account = useStore(useSession().identity, (s) => s.value?.address)
+  const account = useStore(session.identity, (s) => s.value?.address)
   const lock = useUpgradeLock(account).state
   return useMemo(() => {
     const held = account ? oldVersionRecords(records, account) : []
@@ -126,8 +132,8 @@ export function useOldVersionHoldings(): {
     let recordedSavings = 0n
     for (const r of held) {
       const source = r.scope.slice(prefix().length, r.scope.lastIndexOf(":"))
-      if (sources?.has(source)) recordedSavings += BigInt(r.balance)
-      else recordedMain += BigInt(r.balance)
+      if (sources?.has(source)) recordedSavings += r.atomic
+      else recordedMain += r.atomic
     }
     const recordedTotal = recordedMain + recordedSavings
     // A held lock's figure already counts them.
@@ -145,9 +151,9 @@ export function useOldVersionHoldings(): {
         !!account &&
         !isDemoMode() &&
         !free &&
-        (!oldHoldingsRead(account) || sources === undefined),
+        (!loaded || failed || !oldHoldingsRead(account) || sources === undefined),
     }
     // `changed` re-reads the marks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, account, free, changed, lock, sources])
+  }, [records, loaded, failed, account, free, changed, lock, sources])
 }

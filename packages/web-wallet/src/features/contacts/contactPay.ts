@@ -15,12 +15,12 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import {
-  ContactStorage,
   RequestBroadcaster,
   trackSubmission,
   TxInFlightError,
   resolveAssetConstants,
   WalletError,
+  type Contacts,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
@@ -44,6 +44,7 @@ export interface ContactPayDeps {
   account: ObsidionAccount
   tokenService: TokenService
   contractService: ContractService
+  contacts: Pick<Contacts, "addEntry" | "addOrMergeContact" | "approveAutoAdded" | "removeEntry">
 }
 
 /** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
@@ -90,7 +91,8 @@ export function sendToContact(
     tag: string
     senderTag: string
     amountDisplay: string
-    expectedL2Address?: string
+    /** The requester's L2 address, whole from a link or its first bytes from a Receive code. */
+    requesterPin?: string
     note?: string
     /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
@@ -119,7 +121,7 @@ async function sendToContactFlow(
     tag: string
     senderTag: string
     amountDisplay: string
-    expectedL2Address?: string
+    requesterPin?: string
     note?: string
     /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
@@ -129,11 +131,10 @@ async function sendToContactFlow(
 ): Promise<{ txHash: string }> {
   onStage("resolving")
   const resolved = await resolveContact(args.tag)
-  // requesterAddress pin from a v3 request link: the tag must still resolve to
-  // the address the link was minted for, or the funds go to a re-registered tag.
+  // The tag must still name the account the request was made for, or the funds go to its new one.
   if (
-    args.expectedL2Address &&
-    resolved.l2Address.toLowerCase() !== args.expectedL2Address.toLowerCase()
+    args.requesterPin &&
+    !resolved.l2Address.toLowerCase().startsWith(args.requesterPin.toLowerCase())
   ) {
     throw new WalletError("contact.requestMismatch", `@${args.tag}`, { data: { tag: args.tag } })
   }
@@ -141,13 +142,12 @@ async function sendToContactFlow(
   let added = false
   if (args.saveContact) {
     const unapproved = { ...contact, autoAdded: true }
-    added =
-      (await ContactStorage.get().addOrMergeContact(unapproved).catch(console.warn)) === unapproved
+    added = (await deps.contacts.addOrMergeContact(unapproved).catch(console.warn)) === unapproved
   }
   return sendResolved(op, deps, args, resolved.l2Address, onStage).catch(async (err) => {
     // A send that may still land keeps the row; one that cannot takes back the row it added.
     if (added && !(err instanceof TxInFlightError)) {
-      await ContactStorage.get().removeEntry({ address: contact.address }).catch(console.warn)
+      await deps.contacts.removeEntry({ address: contact.address }).catch(console.warn)
     }
     throw err
   })
@@ -227,8 +227,8 @@ async function sendResolved(
   const txHash = result.txHash
   onStage("submitting")
   // Paying someone makes them a contact whose requests show as a contact's.
-  if (args.saveContact) void ContactStorage.get().addEntry(contact).catch(console.warn)
-  else void ContactStorage.get().approveAutoAdded(l2Address).catch(console.warn)
+  if (args.saveContact) void deps.contacts.addEntry(contact).catch(console.warn)
+  else void deps.contacts.approveAutoAdded(l2Address).catch(console.warn)
   return { txHash }
 }
 
@@ -282,7 +282,7 @@ export async function requestFromContact(
 export type ContactPayRequest = {
   id: string
   source?: "link"
-  requesterAddress?: string
+  requesterPin?: string
 }
 
 type RunContactPayArgs =
@@ -317,7 +317,7 @@ export async function runContactPay(
         tag: args.tag,
         senderTag: args.senderTag,
         amountDisplay: args.amountDisplay,
-        expectedL2Address: args.request?.requesterAddress,
+        requesterPin: args.request?.requesterPin,
         note: args.note,
         requestId: args.request?.id,
         saveContact: !!args.request && args.saveUnsavedRequester,
