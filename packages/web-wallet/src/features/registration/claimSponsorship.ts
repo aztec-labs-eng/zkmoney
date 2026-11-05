@@ -12,6 +12,7 @@
  * local cache is missing; a registration gate takes the NamePortal's L1->L2 message, found by
  * scanning the Inbox (`registrationRail.ts`).
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { Hex } from "viem"
 import {
   createOxideL1Reader,
@@ -40,7 +41,6 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
@@ -195,7 +195,8 @@ export async function claimSponsorContext(
   const { sponsor, rail } = await claimSponsorRail(deps, railName, opts)
   const config = getConfig()
   if (opts.tuple && rail.gate !== "registration") {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       `the ${railName} rail of deployment ${opts.tuple.version} gates on ${rail.gate}, and this ` +
         "wallet can only satisfy that gate on the current deployment",
     )
@@ -494,7 +495,8 @@ async function registrationSponsor(
     (generation) => !pinned || sameFpc(generation.fpcAddress, pinned),
   )
   if (pinned && targets.length === 0) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       `the ClaimFPC at ${pinned} belongs to no generation that holds this account's name, so it ` +
         "cannot sponsor this batch",
     )

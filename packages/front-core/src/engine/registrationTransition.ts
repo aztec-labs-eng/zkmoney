@@ -114,6 +114,7 @@ export const LINK_BINDING = [
   "paylinkBlocked",
   "proverTip",
   "speed",
+  "withdrawalFee",
 ] as const
 
 /**

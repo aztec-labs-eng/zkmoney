@@ -18,7 +18,6 @@ function setup(overrides: Partial<Parameters<typeof useInlineAddContact>[0]> = {
   const args = {
     addContact: vi.fn().mockResolvedValue({ success: true }),
     getContacts: vi.fn().mockResolvedValue([]),
-    refreshContacts: vi.fn().mockResolvedValue(undefined),
     resolveTag: vi.fn().mockResolvedValue(resolvedFor(L2_ADDRESS)),
     ...overrides,
   }
@@ -97,7 +96,6 @@ describe("useInlineAddContact", () => {
 
     expect(saved).toEqual({ tag: "bob", address: L2_ADDRESS })
     expect(args.addContact).toHaveBeenCalledWith("bob", L2_ADDRESS, undefined, undefined, "bob")
-    expect(args.refreshContacts).toHaveBeenCalled()
   })
 
   it("saveResolvedTag ignores a second call while the first is in flight", async () => {

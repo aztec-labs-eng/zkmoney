@@ -13,6 +13,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  */
 
 import { createPublicClient, formatUnits, type Address, type Hex, type PublicClient } from "viem"
+import type { Config } from "wagmi"
 import { registrationFloor } from "@obsidion/core/constants"
 import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
@@ -78,6 +79,7 @@ export async function assertScreened(
 }
 
 export interface ManualRegistrationSweepOptions {
+  wagmi: Config
   /** Recovered account keys — the caller runs the passkey assertion so the prompt has UI context. */
   keys: Pick<OnboardingKeys, "secretKey" | "account">
   /** Bridge mode: the address the deposit fee is paid to. */
@@ -346,7 +348,11 @@ async function registrationSweepChannel(
 ): Promise<L1ExitChannel> {
   const config = getConfig()
   if (!isDesktopL1SubmitActive()) {
-    return await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
+    return await injectedWalletChannel(config, {
+      wagmi: opts.wagmi,
+      from: opts.from,
+      onStage: opts.onStage,
+    })
   }
   if (!opts.destination) {
     throw new WalletError("sweep.tipDestinationMissing")

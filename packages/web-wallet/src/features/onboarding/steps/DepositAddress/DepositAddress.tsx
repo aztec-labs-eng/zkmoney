@@ -33,7 +33,7 @@ import {
   useL1Wallet,
 } from "../../../../session/l1Wallet"
 import { useDepositTokensRead, type DepositTokenOption } from "../../../sipa/loadDepositFacts"
-import { DepositTokensStatus } from "../../../deposit/DepositCoinModal"
+import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
 import {
   capacityHold,
   registrationRequiredCredit,
@@ -378,7 +378,7 @@ function ConnectedWalletPay({
         await runFundingPreflight({ store: funding.store, required: funding.required })
         request = prompt.begin()
         setPayment(key, { state: "sending" })
-        const { walletClient, account, chain } = await getL1Clients(chainId, l1.account!)
+        const { walletClient, account, chain } = await getL1Clients(l1.wagmi, chainId, l1.account!)
         hash = await walletClient.writeContract({
           address: pick.address,
           abi: erc20Abi,

@@ -1,0 +1,14 @@
+<svg preserveAspectRatio="none" overflow="visible" width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="Add Wallet">
+<g id="Vector">
+<use xlink:href="#stroke0_0_40" fill="white"/>
+<mask id="stroke1_0_40" fill="white">
+<use xlink:href="#stroke0_0_40"/>
+</mask>
+<path d="M16.0016 2.66504L29.3366 16L16.0016 29.335L2.66667 16L16.0016 2.66504ZM16.0016 5.99888L26.0028 16.0001L16.0016 26.0014L6.00041 16.0001L16.0016 5.99888ZM22.6691 15.9997L16.0016 9.33226L9.33415 15.9997L16.0016 22.6672L22.6691 15.9997ZM19.3353 15.9999L16.0016 12.6661L12.6679 15.9999L16.0016 19.3336L19.3353 15.9999Z" stroke-width="0.200024" stroke="white" mask="url(#stroke1_0_40)"/>
+</g>
+</g>
+<defs>
+<path id="stroke0_0_40" d="M16.0016 2.66504L29.3366 16L16.0016 29.335L2.66667 16L16.0016 2.66504ZM16.0016 5.99888L26.0028 16.0001L16.0016 26.0014L6.00041 16.0001L16.0016 5.99888ZM22.6691 15.9997L16.0016 9.33226L9.33415 15.9997L16.0016 22.6672L22.6691 15.9997ZM19.3353 15.9999L16.0016 12.6661L12.6679 15.9999L16.0016 19.3336L19.3353 15.9999Z" fill-rule="evenodd" clip-rule="evenodd"/>
+</defs>
+</svg>

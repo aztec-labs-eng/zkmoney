@@ -23,7 +23,6 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 
 | Name | Type | Points to |
 | --- | --- | --- |
-| apex, `www` | A, AAAA alias | The apex distribution (`apex-links.tf`) |
 | `old` | A alias | A CloudFront distribution in the Labs management account |
 | `paylink`, `paylink.test`, `auth`, `docs` | CNAME | Vercel projects |
 | apex, `_dmarc` | TXT | SPF and DMARC for `zk.money` |
@@ -60,15 +59,11 @@ After apply, set `deploy_oidc_role_arn` as secret `AWS_DEPLOY_ROLE_PROD` (env `p
 3. Plan, check that only those records change, and apply.
 4. Check: `dig NS <child>.zk.money +short`.
 
-## Apex short links
+## Apex
 
-`zk.money` and `www.zk.money` are served by the apex distribution in `apex-links.tf`. Its viewer-request function answers every request: `/p`, `/r`, `/connect` and `/pay/<tag>` redirect to the matching `wallet.zk.money` page with only `utm_*` parameters kept, and everything else redirects to `https://wallet.zk.money/`. The origin is a placeholder no request reaches. `node --test iac/accounts/prod/function/apex-links.test.mjs` exercises the function.
+`zk.money` and `www.zk.money`, their alias records and their certificate belong to [`iac/apex`](../../apex). This root keeps the zone.
 
-The certificate covers both names. The apex's validation record is the one the prod tier's `*.zk.money` certificate already publishes (`iac/modules/app-tier/dns.tf`), so only `www`'s is created here.
-
-The names moved here from the Labs management account (`278380418400`), where `E3KTTO4MPL95Y` (`zk.money`, `aztec-connect-prod.zk.money`) and `E28INPZ5UKJP88` (`www.zk.money`) remain, disabled, until they are deleted there.
-
-Staging's apex sits on the wallet distribution and serves short links from its own viewer-request function (`web_wallet_apex_links` in `iac/zkmoney-app/environment.tf`).
+The names moved to this account from the Labs management account (`278380418400`), where `E3KTTO4MPL95Y` (`zk.money`, `aztec-connect-prod.zk.money`) and `E28INPZ5UKJP88` (`www.zk.money`) remain, disabled, until they are deleted there.
 
 ## Alerts
 

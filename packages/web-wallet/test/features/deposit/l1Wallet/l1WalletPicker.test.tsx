@@ -24,13 +24,13 @@ vi.mock("@rainbow-me/rainbowkit", () => ({
 vi.mock("wagmi", () => ({
   useAccount: () => ({ isConnecting: false, isReconnecting: false }),
   useSwitchChain: () => ({ switchChainAsync: vi.fn(), isPending: false }),
+  useConfig: () => ({}),
 }))
 vi.mock("wagmi/actions", () => ({
   getAccount: () => ({}),
   switchChain: vi.fn(),
   disconnect: vi.fn(),
 }))
-vi.mock("../../../../src/session/wagmi", () => ({ wagmiConfig: () => ({}) }))
 
 const { useL1Wallet } = await import("../../../../src/session/l1Wallet")
 
