@@ -124,6 +124,83 @@ describe("earlier SIPA sets", () => {
     expect(starts.every((start) => start >= cursor - 128n)).toBe(true)
   })
 
+  it("leaves the backfill to a discovery pass when a pass without events runs first", async () => {
+    const w = await pipelineWorld()
+    earlierSet(w)
+    const sipa = await earlierAddress(w, 1)
+    w.pay(sipa.address, ONE, DAI, w.l1.head - 600n)
+    w.sweep(sipa, 7n, { block: w.l1.head - 500n })
+    await w.pass()
+    w.l1.head += 1000n
+
+    await w.scan({ ...scan, discover: false })
+    await w.pass(pass)
+
+    expect(await w.get(sipa.address)).toMatchObject({
+      phase: "claimed",
+      origin: { sipaFactory: OLD_FACTORY },
+    })
+  })
+
+  it("leaves an earlier set's stray to discovery, which files it with its origin", async () => {
+    const w = await pipelineWorld()
+    const { factory } = earlierSet(w)
+    const sipa = await earlierAddress(w, 1)
+    factory.intentOf.set(sipa.address.toLowerCase(), 1)
+    await w.pass()
+    w.pay(sipa.address, ONE)
+    w.sweep(sipa, 7n)
+
+    await w.scan({ ...scan, discover: false })
+    expect(await w.get(sipa.address)).toBeUndefined()
+
+    await w.pass(pass)
+    expect(await w.get(sipa.address)).toMatchObject({
+      phase: "claimed",
+      fee: OLD_FEE.toString(),
+      origin: { sipaFactory: OLD_FACTORY, forwardingTable: OLD_TABLE, implementation: OLD_IMPL },
+    })
+  })
+
+  it("files an earlier-set stray beside a funded event with its origin", async () => {
+    const w = await pipelineWorld()
+    const { factory } = earlierSet(w)
+    const sipa = await w.announced(1)
+    w.pay(sipa.address, ONE)
+    w.sweep(sipa, 7n)
+    await w.pass(pass)
+    const earlier = await w.derive(salt(1), {
+      sipaFactory: OLD_FACTORY,
+      forwardingTable: OLD_TABLE,
+      implementation: OLD_IMPL,
+    })
+    factory.intentOf.set(earlier.address.toLowerCase(), 1)
+    w.pay(earlier.address, ONE)
+    w.sweep(earlier, 8n)
+
+    await w.pass(pass)
+
+    expect(await w.get(earlier.address)).toMatchObject({
+      origin: { sipaFactory: OLD_FACTORY, implementation: OLD_IMPL },
+    })
+  })
+
+  it("fills the origin of an earlier-set record filed without one", async () => {
+    const w = await pipelineWorld()
+    earlierSet(w)
+    const sipa = await earlierAddress(w, 1)
+    await w.saved(sipa, { phase: "broadcast", replayed: true })
+    w.pay(sipa.address, ONE)
+    w.sweep(sipa, 7n)
+
+    await w.pass(pass)
+
+    expect(await w.get(sipa.address)).toMatchObject({
+      phase: "claimed",
+      origin: { sipaFactory: OLD_FACTORY, forwardingTable: OLD_TABLE },
+    })
+  })
+
   it("adopts a stray that only the earlier set's factory vouches for", async () => {
     const w = await pipelineWorld()
     const { factory } = earlierSet(w)
