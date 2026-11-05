@@ -109,9 +109,9 @@ this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make
 from the repository root: a package's `scripts/run_test.sh` with a test file or a package script,
 such as `packages/sdk/scripts/run_test.sh test/token/token.sandbox.test.ts` or
 `packages/core/scripts/run_test.sh typecheck`. Each package's script picks the config a file runs
-under and passes any further arguments on; `scripts/run_vitest.sh` holds the flags every vitest file
-runs with, and the root `scripts/run_test.sh` the repository's own checks. `test-all.sh` runs them
-with GNU parallel, slowest kinds first, and writes each command's output and exit code under
+under and passes any further arguments on, and the listing fails for a package with tests but no
+such script. `scripts/run_vitest.sh` holds the flags every vitest file runs with, and the root
+`scripts/run_test.sh` the repository's own checks. `test-all.sh` runs them with GNU parallel, slowest kinds first, and writes each command's output and exit code under
 `.test-all/<run>/`.
 
 | Line | Environment |

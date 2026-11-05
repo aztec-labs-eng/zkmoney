@@ -19,7 +19,7 @@ cd "$ROOT"
 
 node --input-type=module - "$@" <<'EOF'
 import { execFileSync, execFile } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { promisify } from "node:util"
 const run = promisify(execFile)
 const args = process.argv.slice(2)
@@ -60,6 +60,8 @@ await Promise.all(
     .map(async (p) => {
       const dir = rel(p.path)
       const scripts = JSON.parse(readFileSync(`${p.path}/package.json`, "utf8")).scripts ?? {}
+      if ((scripts.typecheck || scripts.test) && !existsSync(`${p.path}/scripts/run_test.sh`))
+        throw new Error(`${dir} has tests but no scripts/run_test.sh to run them (copy packages/paylink-web's)`)
       if (scripts.typecheck) medium.push(runTest(dir, "typecheck"))
       if (!scripts.test) return
       if (/^(CI=true )?vitest run$/.test(scripts.test))
