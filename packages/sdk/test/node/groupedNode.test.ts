@@ -106,6 +106,8 @@ describe("createGroupedNode", () => {
       node.getBlock(blockHash as unknown as BlockParameter),
       node.getBlock("latest"),
       node.getPublicStorageAt(BLOCK, user, value),
+      node.getPublicStorageAt(BLOCK, ProtocolContractAddress.ContractInstanceRegistry, value),
+      node.getPublicDataWitness(BLOCK, value),
       node.getContract(ProtocolContractAddress.FeeJuice),
       node.getContract(user),
       vi.advanceTimersByTimeAsync(2000),
@@ -121,12 +123,16 @@ describe("createGroupedNode", () => {
         ["getBlock", "block:5", true],
         ["getBlock", expect.stringMatching(/^block:\d+$/), true],
         ["getBlock", "shared", false],
-        ["getPublicStorageAt", "account", true],
+        ["getPublicStorageAt", `contract:${user}`, true],
+        ["getPublicStorageAt", leaf("public-data"), true],
+        ["getPublicDataWitness", leaf("public-data"), true],
         ["getContract", "shared", false],
-        ["getContract", "account", true],
+        ["getContract", `contract:${user}`, true],
       ]),
     )
-    expect(calls).toHaveLength(10)
+    expect(calls).toHaveLength(12)
+    const nodeGroup = /^[a-z]+(?::[A-Za-z0-9_-]{1,80}){0,2}$/
+    expect(calls.every((c) => nodeGroup.test(c.group))).toBe(true)
   })
 
   it("restores findLeavesIndexes order across leaf groups", async () => {

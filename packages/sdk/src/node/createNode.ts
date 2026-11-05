@@ -2,6 +2,7 @@ import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { defaultFetch, makeFetch, type JsonRpcFetch } from "@aztec-labs/foundation/json-rpc/client"
 import { isProtocolContract } from "@aztec-labs/protocol-contracts"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
 
@@ -114,7 +115,6 @@ export interface GroupedNodeOptions {
 }
 
 export const SHARED_NODE_GROUP = "shared"
-export const ACCOUNT_NODE_GROUP = "account"
 export const DEFAULT_LEAF_BUCKETS = 32
 const MAX_GROUP_CLIENTS = 256
 /** The least time between two groups' first requests (R5). */
@@ -261,7 +261,10 @@ export function createGroupedNode({
     const named = "hash" in id ? id.hash : "archive" in id ? id.archive : id
     return `block:${bucketOf(String(named), bucketCount)}`
   }
-  const account = () => ACCOUNT_NODE_GROUP
+  // Grouped by contract, not by user, so one contract's reads never join another's. A protocol
+  // contract names no one, but its slots can name a user's contract (the instance registry's).
+  const contract = (address: AztecAddress) =>
+    isProtocolContract(address) ? SHARED_NODE_GROUP : `contract:${address.toString()}`
   const tagValue = (entry: TagEntry) => ("tag" in entry ? entry.tag : entry).toString()
 
   const groupOf: GroupTable = {
@@ -282,11 +285,12 @@ export function createGroupedNode({
     getBlockHashMembershipWitnessAtArchive: leaf(MerkleTreeId.ARCHIVE),
     getBlock: block,
     getBlockData: block,
-    // A protocol contract names no user; any other instance may be the user's own.
-    getContract: (address) =>
-      isProtocolContract(address) ? SHARED_NODE_GROUP : ACCOUNT_NODE_GROUP,
-    getPublicStorageAt: account,
-    getPublicDataWitness: account,
+    getContract: contract,
+    getPublicStorageAt: (_block, address, slot) =>
+      isProtocolContract(address)
+        ? leafGroup(MerkleTreeId.PUBLIC_DATA_TREE, slot)
+        : contract(address),
+    getPublicDataWitness: leaf(MerkleTreeId.PUBLIC_DATA_TREE),
   }
 
   const build = (tagGroup: string | undefined): GroupedAztecNode => {
