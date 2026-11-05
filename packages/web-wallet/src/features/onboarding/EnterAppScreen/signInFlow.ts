@@ -607,8 +607,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
         result = await begun.run(
           (scope) =>
             io.enterWithPasskey(wallet, config, tag || undefined, {
-              auth,
-              accounts: () => signedInAccount(session),
+              signIn: { session, accounts: () => signedInAccount(session) },
               contractService,
               ...(grantToken ? { grantToken } : {}),
               gate: promptGate,

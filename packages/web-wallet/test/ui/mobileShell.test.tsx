@@ -105,7 +105,7 @@ vi.mock("../../src/ui/LogoutBlockedModal", () => ({
 }))
 import { SidebarLayout, useShellActions } from "../../src/ui/AppShell/AppShell"
 import { MobileMenu } from "../../src/ui/MobileMenu"
-import { activeNamespace, closeSession, session, switchSession } from "../../src/session/session"
+import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
@@ -456,7 +456,7 @@ describe("phone shell", () => {
     },
   )
   it("toasts a new ended operation once", async () => {
-    const { operations } = session()
+    const { operations } = openTestSession()
     render()
     await act(async () => {
       await operations.begin({ operationId: "op-toast", flow: "send", summary: "$2 to @bo" })
@@ -474,7 +474,7 @@ describe("phone shell", () => {
     await act(async () => operations.apply("op-toast", { type: "dismissed", at: Date.now() }))
   })
   it("rings the bell for a sent transaction this page no longer runs", async () => {
-    const { operations } = session()
+    const { operations } = openTestSession()
     await act(async () => {
       await operations.begin({ operationId: "op-bell", flow: "send", summary: "$1" })
       await operations.apply("op-bell", { type: "sent", txHash: "0x01" })

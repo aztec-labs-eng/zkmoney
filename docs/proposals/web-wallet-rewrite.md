@@ -775,7 +775,6 @@ What the code still holds that the design above does not. A change that resolves
 | `SipaBroadcast.shownAt` is read only by its own setters | ZKM-1679, in its store migration. |
 | A retired deployment's unshown pool records, and other rollups' legacy `.pool` keys, stay on disk | ZKM-1625. |
 | English `Error`: `observeDeposit` in `backupRotationFlow.ts` | ZKM-1710 (backup rotation). |
-| Tasks and flows read the module-level `session()`, not their own session: among them registration's `unlockedSessionKeys`, `gateWitness`, and the callers outside ZKM-1631 (`cutover/account`, `paylink`, `sipaRecovery`) | ZKM-1687, by slice. `unlockedSessionKeys` goes in ZKM-1710. |
 | `walletStorage` readers outside converted domains: auth's cross-rollup reads (`WebPasskeyIdentityMap.readFromOtherDatabases`, `retiredSession`) and the fenced migration files (`oldVersionBalance`, `upgradeLock`) | ZKM-1625. |
 | Module-level state in registration and onboarding: `resumeTail`, the sponsor resolver and subscription checks, the sponsor-account cache, the reported-quote dedupe, `preBootTaps`, the prover-tip effect and the `TicketSheet` probe | ZKM-1713. |
 | Test files over 600 lines with own-module `vi.mock`: the auth suites, `enterAppScreenPolicy` and backup's. `depositExitSheet` mocks auth and identity | ZKM-1712 (auth), ZKM-1710 (backup) and ZKM-1709 (`depositExitSheet`). |

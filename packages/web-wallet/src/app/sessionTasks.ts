@@ -342,7 +342,11 @@ export function sessionTasks(
             broadcastState(wallet, hash),
           ),
       }),
-      ...historicImports(wallet, { storageId: signIn.storageId, contacts }, deps),
+      ...historicImports(
+        wallet,
+        { storageId: signIn.storageId, contacts },
+        { ...session, namespace, device: deps.device, sessionLock: deps.sessionLock },
+      ),
       paylinks.task,
       ticketClaim(
         { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },

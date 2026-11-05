@@ -13,7 +13,7 @@ import { hasDepositAdmission } from "../../../src/features/registration/admissio
 import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import { registrationRecordForSipa } from "../../../src/features/registration/webRegistration"
 import { setIdentity } from "../../support/identity"
-import { closeSession, session as currentSession, type Session } from "../../../src/session/session"
+import { closeSession, type Session } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
 import { DAI, accountRecords, earnedTerms, nameClaim } from "../../support/registrationFixtures"
@@ -119,7 +119,7 @@ describe("a restart from a refund", () => {
       refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(REFUND) },
       replaced: { sipaAddress: OLD, refunded: true, broadcastSpent: true },
     })
-    expect(hasDepositAdmission(currentSession().sipaDeposits, replacement)).toBe(false)
+    expect(hasDepositAdmission(openTestSession().sipaDeposits, replacement)).toBe(false)
     // A manual sweep needs the claim cached; the spent rail leaves no payload to send.
     expect((await session.nameClaims.get(L2))?.terms?.fee).toBe(String(RANDOM.fee))
     expect(harness.payloads.has(NEW.toLowerCase())).toBe(false)
@@ -204,7 +204,7 @@ describe("a restart from a refund", () => {
     })
     harness.h.derive.mockResolvedValue({ ...DERIVATION, sipaAddress: OLD })
     await holdAtSipa(OLD, 5n * DAI)
-    expect(hasDepositAdmission(currentSession().sipaDeposits, current())).toBe(true)
+    expect(hasDepositAdmission(openTestSession().sipaDeposits, current())).toBe(true)
     await pending(restart())
     expect(current()).toMatchObject({
       sipaAddress: OLD,
@@ -213,7 +213,7 @@ describe("a restart from a refund", () => {
       refundedEntry: { sipaAddress: OLD, amount: String(REFUND) },
     })
     expect(current().replaced).toBeUndefined()
-    expect(loadRegistrationTerms(currentSession().registrations, OWNER, "demo")).toMatchObject({
+    expect(loadRegistrationTerms(openTestSession().registrations, OWNER, "demo")).toMatchObject({
       fee: String(RANDOM.fee),
       minDeposit: String(RANDOM.min),
       feeWaived: true,
@@ -224,7 +224,7 @@ describe("a restart from a refund", () => {
     expect(viewedSipaDeposit(OLD)?.recoveryTxHash).toBeUndefined()
     // Once the rail reads it empty, the resumed registration asks again.
     await holdAtSipa(OLD, 0n)
-    expect(hasDepositAdmission(currentSession().sipaDeposits, current())).toBe(false)
+    expect(hasDepositAdmission(openTestSession().sipaDeposits, current())).toBe(false)
   })
 
   it("leaves the broadcast to the relayer rail when the refunded address never used it", async () => {
@@ -250,7 +250,7 @@ describe("a replacement of an address nothing reached", () => {
     expect(current().refundedEntry).toBeUndefined()
     // The old address was broadcast: the rail's one use is gone, so only a manual sweep finishes.
     expect(current().replaced).toEqual({ sipaAddress: OLD, refunded: false, broadcastSpent: true })
-    const archived = registrationRecordForSipa(currentSession().registrations, OLD)!
+    const archived = registrationRecordForSipa(openTestSession().registrations, OLD)!
     expect(archived).toMatchObject({ fee: String(PAID.fee), phase: "replaced" })
     expect(canManualRegistrationSweep(archived)).toBe(false)
     expect((await session.nameClaims.get(L2))?.terms?.fee).toBe(String(RANDOM.fee))
@@ -275,7 +275,7 @@ it("stamps no waiver for a claim that signed no schedule", async () => {
   const unpriced = nameClaim()
   harness.h.sign.mockResolvedValue(unpriced)
   await pending(claim({ requireEarnedQuote: false }))
-  const terms = loadRegistrationTerms(currentSession().registrations, OWNER, "demo")
+  const terms = loadRegistrationTerms(openTestSession().registrations, OWNER, "demo")
   expect(terms?.deadline).toBe(Number(unpriced.deadline))
   // Absent is "no schedule named a kind", which is not the same as the standard one.
   expect(terms && "feeWaived" in terms).toBe(false)

@@ -12,7 +12,6 @@ import {
   closeSession,
   namespaceOf,
   openSession as buildSession,
-  session as openSession,
 } from "../../../src/session/session"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { testPage } from "../../support/page"
@@ -80,7 +79,7 @@ afterEach(() => closeSession())
 describe("a deposit address's broadcast", () => {
   it("lands by its record's recipient, read from the block a republish names", async () => {
     await seedSipaDeposit({ sipaAddress: sipa(3), phase: "sweeping", ...recordFor(PREVIOUS) })
-    const { sipaDeposits } = openSession()
+    const { sipaDeposits } = openTestSession()
     await sipaDeposits.oweBroadcast(sipa(3), { kind: "deposit", source: { type: "slot" } })
     await sipaDeposits.apply(sipa(3), { type: "broadcastLanded" })
     await sipaDeposits.apply(sipa(3), {

@@ -469,7 +469,7 @@ export async function readStrandedToken(
     (await rederiveRegistrationDeposit(session, config, networkId, sipa).then(ok, failed))
   if (!record) record = await stored()
   if (!record && previousVersion) {
-    await findPreviousVersionDeposit(sipa).catch((error: unknown) => {
+    await findPreviousVersionDeposit(session, sipa).catch((error: unknown) => {
       console.warn("[sipaRecovery] previous version lookup failed:", error)
       throw new WalletError("recovery.previousVersionUnreadable")
     })
@@ -498,7 +498,7 @@ export async function readStrandedToken(
       throw new WalletError("recovery.notErc20")
     })
   if (balance === 0n) {
-    const frozen = previousVersion ? await findFrozenDeposit(record) : null
+    const frozen = previousVersion ? await findFrozenDeposit(session, record) : null
     if (frozen) return { record, frozen }
     throw new EmptyDepositError()
   }

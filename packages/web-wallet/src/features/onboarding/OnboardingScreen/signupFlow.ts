@@ -399,7 +399,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     return passkeyAttempt(REUSE_PASSKEY, (scope) =>
       io.reuse(
         wallet,
-        { auth: session.auth, accounts: () => signedInAccount(session) },
+        { session, accounts: () => signedInAccount(session) },
         address,
         hints,
         live().gate.gate,

@@ -16,7 +16,7 @@ import {
   ticketSignupRegistration,
 } from "../../../src/features/paylink/ticketContinuation"
 import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
-import { closeSession, session as currentSession } from "../../../src/session/session"
+import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
 import { DAI, accountRecords, earnedTerms, nameClaim } from "../../support/registrationFixtures"
@@ -94,7 +94,7 @@ describe("ticket redemption after the registration preflight", () => {
   })
 
   it("keeps the link on the checkpoint, so a reopen resumes without another proof or claim", async () => {
-    const session = currentSession()
+    const session = openTestSession()
     harness.h.redeem.mockResolvedValue("redeemed")
     harness.h.sign.mockResolvedValue(nameClaim({ terms: earnedTerms({ ticket: true }) }))
     closeTabAfterCheckpoint()
@@ -112,7 +112,7 @@ describe("ticket redemption after the registration preflight", () => {
   })
 
   it("binds no link to a checkpoint whose quote does not honour the ticket", async () => {
-    const session = currentSession()
+    const session = openTestSession()
     harness.h.redeem.mockResolvedValue("unavailable")
     closeTabAfterCheckpoint()
     await expect(register()).rejects.toThrow()
@@ -143,7 +143,7 @@ describe("a link with no ticket for this signup, which pays the name's own depos
   const burn = (proverTip: bigint) => goldenTicketBurn(RANDOM, proverTip, 0n).burn
 
   it("binds the registration to the link, with its tip, when the note covers the signed deposit", async () => {
-    const session = currentSession()
+    const session = openTestSession()
     const outcome = await register(20n * DAI, DAI / 10n)
     expect(outcome).toMatchObject({ kind: "pending", depositLink: { fragment: PAYLINK_FRAGMENT } })
     expect(loadRegistrationTerms(session.registrations, OWNER, "demo")).toMatchObject({
@@ -169,7 +169,7 @@ describe("a link with no ticket for this signup, which pays the name's own depos
       },
     ],
   ])("leaves the registration on its own deposit when the note %s", async (_, run) => {
-    const session = currentSession()
+    const session = openTestSession()
     const outcome = await run()
     expect(outcome).toMatchObject({ kind: "pending" })
     expect(outcome).not.toHaveProperty("depositLink")

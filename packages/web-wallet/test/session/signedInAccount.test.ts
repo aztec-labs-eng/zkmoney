@@ -6,11 +6,14 @@ import { pageSessionDeps } from "../../src/app/sessionDeps"
 import {
   activeNamespace,
   closeSession,
+  commitSecret,
   handOffAccount,
   namespaceOf,
+  openedSession,
   signedInAccount,
   switchSession,
 } from "../../src/session/session"
+import type { CommitSecretInput } from "@obsidion/sdk"
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
 import { runOperation } from "../../src/features/operations/operations"
 
@@ -38,6 +41,37 @@ describe("signedInAccount", () => {
     expect(await open.accountRecord!.get()).toMatchObject({ completeAddress: "0xa" })
     const b = createAccountRecord({ db: deviceDb.scoped(namespaceOf("account-b").prefix) })
     expect(await b.get()).toMatchObject({ completeAddress: "0xb" })
+  })
+})
+
+describe("commitSecret", () => {
+  /** An auth whose commit moves the pointers to `storageId`; nothing follows them. */
+  const committingAuth = (storageId: string, generation: number | false = 1) =>
+    ({
+      commitSecret: async () => {
+        if (generation !== false) await writeDeviceKeys(deviceDb, { storageId })
+        return generation
+      },
+    } as never)
+
+  it("hands the flow the committed account's session, not the one it started in", async () => {
+    const page = testPage(committingAuth("account-a"))
+    const visitor = switchSession(activeNamespace(page.device), pageSessionDeps(page))
+    expect(visitor.namespace.id).toBeNull()
+    const committed = await commitSecret(visitor, {} as CommitSecretInput, () => true)
+
+    expect(committed).not.toBe(false)
+    const { generation, session } = committed as Exclude<typeof committed, false>
+    expect(generation).toBe(1)
+    expect(session.namespace.id).toBe("account-a")
+    expect(openedSession.get()).toBe(session)
+  })
+
+  it("hands back nothing, and keeps the session, when the commit lands nothing", async () => {
+    const page = testPage(committingAuth("account-a", false))
+    const visitor = switchSession(activeNamespace(page.device), pageSessionDeps(page))
+    expect(await commitSecret(visitor, {} as CommitSecretInput, () => true)).toBe(false)
+    expect(openedSession.get()).toBe(visitor)
   })
 })
 

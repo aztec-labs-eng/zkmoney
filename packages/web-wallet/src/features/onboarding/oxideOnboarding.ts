@@ -74,9 +74,9 @@ import {
   keySetOf,
   resolveKeySource,
   settleRecovery,
-  type AccountsOf,
   type CeremonyRequest,
   type InstalledKey,
+  type SignInDeps,
 } from "../identity/passkeyAccount"
 import type { OnboardingKeys } from "../../session/account"
 import type { Session } from "../../session/session"
@@ -774,9 +774,8 @@ export async function enterWithPasskey(
   config: WebWalletConfig,
   handle: string | undefined,
   options: {
-    auth: WebAlphaAuthService
+    signIn: SignInDeps
     contractService: ContractService
-    accounts: AccountsOf
     tiers?: AnchorTier[]
     grantToken?: string
     gate: CeremonyGate
@@ -801,7 +800,8 @@ export async function enterWithPasskey(
   const generationsRead = loadOxideGenerations(wallet, options.contractService, config)
   void bestEffort("unknown", generationsRead)
 
-  const material = await enterKeyMaterial(options)
+  const { auth } = options.signIn.session
+  const material = await enterKeyMaterial({ ...options, auth })
   if (!material) return { entered: false, reason: "ceremony-required" }
   const { recovered: begun, attempt } = material
   const active = () => !options.signal?.aborted && !attempt?.aborted
@@ -835,7 +835,6 @@ export async function enterWithPasskey(
     ? deriveAddressWith(wallet, recovered.staleSet)
     : deriver.derive
   const { observed } = recovered
-  const { auth } = options
   let resolved: ResolvedMsk
   let storedAddressMismatch = false
   let verdict: MismatchVerdict | undefined
@@ -876,7 +875,7 @@ export async function enterWithPasskey(
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
   const remembered = strict
     ? undefined
-    : usertagFor(options.auth.device.get().passkeyMap, config.rpId, recovered.credentialId) ??
+    : usertagFor(auth.device.get().passkeyMap, config.rpId, recovered.credentialId) ??
       recovered.usertag
 
   const derived = await deriver.derive(msk)
@@ -908,7 +907,7 @@ export async function enterWithPasskey(
   const adopt = async () => {
     const adopted = await adoptRecoveredAccount(
       wallet,
-      { auth, accounts: options.accounts },
+      options.signIn,
       recovered,
       msk,
       slot,

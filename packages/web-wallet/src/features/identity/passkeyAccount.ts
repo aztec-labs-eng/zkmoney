@@ -27,14 +27,14 @@ import {
 } from "../../platform/auth/WebAlphaAuthService"
 import { pubkeyHexFrom, type OnboardingKeys } from "../../session/account"
 import { GateCancelledError, type CeremonyGate } from "./ceremonyGate"
-import { commitSecret, type Session } from "../../session/session"
+import { commitSecret, type CommitScope, type Session } from "../../session/session"
 
 /** Where a sign-in saves the account it adopted: the session's record once the commit lands. */
 export type AccountsOf = () => Pick<AccountRecord, "save">
 
-/** What a sign-in takes from the page: its auth service and where it saves the account. */
+/** What a sign-in takes: the session it starts in, and where it saves the account. */
 export interface SignInDeps {
-  auth: WebAlphaAuthService
+  session: CommitScope
   accounts: AccountsOf
 }
 
@@ -82,7 +82,7 @@ async function persistAccount(
  */
 export async function adoptRecoveredAccount(
   wallet: ObsidionWallet,
-  { auth, accounts }: SignInDeps,
+  { session: start, accounts }: SignInDeps,
   recovered: WebRecoverResult,
   msk: Fr,
   slot: PrfSlot,
@@ -91,6 +91,7 @@ export async function adoptRecoveredAccount(
   beforeCommit?: () => Promise<void>,
   stillOwns?: () => boolean,
 ): Promise<{ account: ObsidionAccount; held: () => boolean; session: Session }> {
+  const { auth } = start
   const owns = () => !attempt.aborted && (stillOwns === undefined || stillOwns())
   const ended = () => !owns()
   if (ended()) throw new GateCancelledError()
@@ -120,7 +121,7 @@ export async function adoptRecoveredAccount(
   // The address the page's stores were loaded for, read while that session is still the one.
   const before = await auth.sessionAddress()
   const input = { secretKey: msk, authProvider: recovered.authProvider }
-  const committed = await commitSecret(auth, input, owns)
+  const committed = await commitSecret(start, input, owns)
   if (committed === false) throw new GateCancelledError()
   const { generation, session } = committed
   if (recovered.backupFacts) {
@@ -429,7 +430,7 @@ export async function reusePasskeyAccount(
   signal?: AbortSignal,
   own?: PasskeyRequestScope,
 ): Promise<OnboardingKeys> {
-  const { recovered, attempt } = await keyMaterial(signIn.auth, hints, gate, signal, own)
+  const { recovered, attempt } = await keyMaterial(signIn.session.auth, hints, gate, signal, own)
   // The attempt owns the prompt; the caller's cancel owns everything after it.
   const owns = () => !attempt?.aborted && !signal?.aborted
   const settled = await settleRecovery(recovered, gate, attempt)
