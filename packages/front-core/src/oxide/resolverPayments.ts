@@ -1,15 +1,15 @@
 /**
- * Resolver payments, shown the moment they land on L1.
+ * Resolver payments, found and published by the wallet.
  *
  * A sender who pays a tag through the ENS resolver funds an address the resolver derived for one
  * `(day, nonce)`: an ECDH salt between the resolver's key and the account's registered stealth key,
  * where `day` is the L1 block's UTC day and the nonce counts up from 0 per account and day, one per
  * resolve. The ECDH is symmetric, so the wallet derives the same addresses from its own key. The
- * scan reads the ones the resolver could have handed out and records a funded one as an
- * incoming deposit straight away, instead of waiting for the resolver's L2 broadcast to reach discovery.
+ * scan reads the ones the resolver could have handed out, records a funded one as an incoming
+ * deposit and owes its broadcast: the resolver does not publish the addresses it hands out.
  *
- * The record carries the salt and the full origin, so the pipeline claims it like any other, and
- * the event discovery later finds is pinned to it by salt rather than recorded again.
+ * The record carries the salt and the full origin, so the pipeline claims and publishes it like any
+ * other, and the event its broadcast sends is pinned to it by salt rather than recorded again.
  */
 
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -42,7 +42,10 @@ import { NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
 export const RESOLVER_NONCE_LOOKAHEAD = 8
 
 /** Nonces per day the window ever reaches; bounds derivation and the call size. */
-export const RESOLVER_MAX_NONCES_PER_DAY = 32
+export const RESOLVER_MAX_NONCES_PER_DAY = 50
+
+/** Chain days the window reads, today included. A payment older than that has no record. */
+export const RESOLVER_LOOKBACK_DAYS = 24
 
 /** The oxide gateway resolves every name to a resweepable address. */
 const RESOLVER_RESWEEPABLE = true
@@ -203,8 +206,8 @@ export async function deriveResolverCandidate(
 }
 
 /**
- * The addresses the resolver could have handed out for today and yesterday (it watches an unpaid one
- * into the next day). Per deployment and day, the window is every nonce up to
+ * The addresses the resolver could have handed out over the last {@link RESOLVER_LOOKBACK_DAYS}
+ * chain days. Per deployment and day, the window is every nonce up to
  * {@link RESOLVER_NONCE_LOOKAHEAD} past the highest one with a record: a nonce below that was handed
  * out and may still be paid. A recorded address is the scan's to follow, so it is left out.
  * Derivations are kept for the days the window still covers.
@@ -247,7 +250,10 @@ export function createResolverWindow(): (
   }
   return async (keys, deployments, records, now) => {
     const today = epochDay(Math.floor(now / 1000))
-    const days = today > 0 ? [today - 1, today] : [today]
+    const days = Array.from(
+      { length: Math.min(RESOLVER_LOOKBACK_DAYS, today + 1) },
+      (_, i) => today - i,
+    )
     for (const key of derived.keys()) {
       if (!days.includes(Number(key.split(":")[1]))) derived.delete(key)
     }

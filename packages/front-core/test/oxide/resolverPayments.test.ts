@@ -29,6 +29,8 @@ import { computeStealthRecipientHash, deriveSharedSecret } from "@obsidion/sdk"
 import {
   createResolverWindow,
   readResolverDeployments,
+  RESOLVER_LOOKBACK_DAYS,
+  RESOLVER_MAX_NONCES_PER_DAY,
   type ResolverDeployment,
   type ResolverDeploymentSource,
 } from "../../src/oxide/resolverPayments"
@@ -131,18 +133,20 @@ beforeEach(() => {
 })
 
 describe("createResolverWindow", () => {
-  it("names the addresses each deployment's resolver hands out for yesterday and today", async () => {
+  /** The window's days, today first. */
+  const days = (today: number) => range(0, RESOLVER_LOOKBACK_DAYS).map((i) => today - i)
+  const daysOf = async (d: ResolverDeployment, today: number) =>
+    (await Promise.all(days(today).map((day) => handedOut(d, day, range(0, 8))))).flat()
+
+  it("names the addresses each deployment's resolver hands out over the look-back days", async () => {
     const window = createResolverWindow()
     const [dai, susds] = [deployment("DAI"), deployment("sUSDS")]
 
     const candidates = await window(KEYS, [dai, susds], [], NOW)
 
-    const nonces = range(0, 8)
     expect(addresses(candidates)).toEqual([
-      ...(await handedOut(dai, TODAY - 1, nonces)),
-      ...(await handedOut(dai, TODAY, nonces)),
-      ...(await handedOut(susds, TODAY - 1, nonces)),
-      ...(await handedOut(susds, TODAY, nonces)),
+      ...(await daysOf(dai, TODAY)),
+      ...(await daysOf(susds, TODAY)),
     ])
     const paid = await resolverHandsOut(dai, TODAY, 2)
     expect(candidates.find((c) => c.sipaAddress.toLowerCase() === paid.address)).toMatchObject({
@@ -171,16 +175,18 @@ describe("createResolverWindow", () => {
     )
 
     // Nonces 0 and 1 were handed out before 2 and may still be paid; 3..10 are the look-ahead.
-    expect(addresses(candidates).slice(8)).toEqual(
+    expect(addresses(candidates).slice(0, 10)).toEqual(
       await handedOut(dai, TODAY, [0, 1, ...range(3, 11)]),
     )
-    expect(addresses(candidates).slice(0, 8)).toEqual(await handedOut(dai, TODAY - 1, range(0, 8)))
+    expect(addresses(candidates).slice(10, 18)).toEqual(
+      await handedOut(dai, TODAY - 1, range(0, 8)),
+    )
   })
 
   it("never derives past the per-day bound however far the used nonces reach", async () => {
     const dai = deployment("DAI")
     const records = await Promise.all(
-      range(0, 40).map(async (nonce) => {
+      range(0, RESOLVER_MAX_NONCES_PER_DAY + 10).map(async (nonce) => {
         const { address, salt } = await resolverHandsOut(dai, TODAY, nonce)
         return held(address, salt)
       }),
@@ -188,18 +194,16 @@ describe("createResolverWindow", () => {
 
     const candidates = await createResolverWindow()(KEYS, [dai], records, NOW)
 
-    expect(addresses(candidates)).toEqual(await handedOut(dai, TODAY - 1, range(0, 8)))
+    expect(candidates.filter((c) => c.day === TODAY)).toEqual([])
+    expect(candidates).toHaveLength((RESOLVER_LOOKBACK_DAYS - 1) * 8)
   })
 
-  it("moves to the next day with the time it is given", async () => {
+  it("moves to the next day with the time it is given, and drops the oldest", async () => {
     const dai = deployment("DAI")
 
     const candidates = await createResolverWindow()(KEYS, [dai], [], NOW + DAY_MS)
 
-    expect(addresses(candidates)).toEqual([
-      ...(await handedOut(dai, TODAY, range(0, 8))),
-      ...(await handedOut(dai, TODAY + 1, range(0, 8))),
-    ])
+    expect(addresses(candidates)).toEqual(await daysOf(dai, TODAY + 1))
   })
 
   it("derives new addresses when a refreshed deployment changes an input", async () => {
@@ -210,10 +214,7 @@ describe("createResolverWindow", () => {
 
     const candidates = await window(KEYS, [changed], [], NOW)
 
-    expect(addresses(candidates)).toEqual([
-      ...(await handedOut(changed, TODAY - 1, range(0, 8))),
-      ...(await handedOut(changed, TODAY, range(0, 8))),
-    ])
+    expect(addresses(candidates)).toEqual(await daysOf(changed, TODAY))
   })
 
   it("leaves out an address discovery already holds under the same salt", async () => {
