@@ -11,8 +11,9 @@ arch=${ARCH:-$(arch)}
 BRANCH=${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}
 
 # Tokens passed into the build container out of the logged command: the private vendor/oxide submodule's, and a
-# developer's GitHub token, which fetches the v5 bundle when no workflow's GITHUB_TOKEN does (ci-full).
-export CI3_PASS_ENV="OXIDE_PAT GH_TOKEN ${CI3_PASS_ENV:-}"
+# developer's GitHub token, which fetches the v5 bundle when no workflow's GITHUB_TOKEN does (ci-full). Also the
+# ci-raise-timeout label's TIMEOUT_FACTOR.
+export CI3_PASS_ENV="OXIDE_PAT GH_TOKEN TIMEOUT_FACTOR ${CI3_PASS_ENV:-}"
 
 function print_usage {
   echo "usage: $(basename "$0") <cmd>"

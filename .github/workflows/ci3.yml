@@ -1,6 +1,6 @@
 # Every test in the repository through CI3 (ci3/, a submodule): ./.github/ci3.sh runs ./ci.sh, which runs
 # ./bootstrap.sh ci-fast (ci-full with the ci-full label or on main) on an EC2 spot instance in the devbox image.
-# Labels: ci-full, ci-skip, ci-no-fail-fast, no-cache; a draft PR runs only with ci-draft.
+# Labels: ci-full, ci-skip, ci-no-fail-fast, no-cache, ci-raise-timeout; a draft PR runs only with ci-draft.
 name: CI3
 
 on:

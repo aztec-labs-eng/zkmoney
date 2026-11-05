@@ -101,8 +101,9 @@ unit|chain|e2e` (`scripts/test-cmds.sh` behind a hash of the repository) as soon
 is built, and the test engine skips a command that already passed at the same hash. Under `make full`
 (`ci-full`), `v5-tests` also queues `--kind v5` once `v5-deps` has fetched its inputs.
 
-Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no-cache`; a draft PR
-runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
+Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no-cache`, and
+`ci-raise-timeout`, which doubles each command's CI3 `TIMEOUT` and each vitest test's timeout; a draft
+PR runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
 this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make build`).
 
 ## The commands

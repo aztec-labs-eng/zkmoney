@@ -356,7 +356,25 @@ function wallet_dist {
 function test_cmds {
   local hash=${TEST_HASH:-$(cache_content_hash '^')}
   # A line that starts with ':' carries CI3's variables, which go on the hash.
-  scripts/test-cmds.sh "$@" | sed -E "s|^:|$hash:|;t;s|^|$hash |"
+  scripts/test-cmds.sh "$@" | sed -E "s|^:|$hash:|;t;s|^|$hash |" | scale_timeouts
+}
+
+# TIMEOUT_FACTOR (the ci-raise-timeout label) multiplies each command's CI3 TIMEOUT, CI3's 600s default included.
+function scale_timeouts {
+  local factor=${TIMEOUT_FACTOR:-1}
+  if [[ ! "$factor" =~ ^[1-9][0-9]*$ ]]; then
+    echo_stderr "TIMEOUT_FACTOR must be a positive whole number, not '$factor'"
+    return 1
+  fi
+  [ "$factor" = 1 ] && { cat; return; }
+  awk -v f="$factor" '{
+    n = split($1, vars, ":"); t = 600; prefix = vars[1]
+    for (i = 2; i <= n; i++)
+      if (vars[i] ~ /^TIMEOUT=[0-9]+s?$/) t = substr(vars[i], 9) + 0
+      else if (vars[i] ~ /^TIMEOUT=/) { print "unsupported " vars[i] > "/dev/stderr"; exit 1 }
+      else prefix = prefix ":" vars[i]
+    print prefix ":TIMEOUT=" t * f "s" substr($0, length($1) + 1)
+  }'
 }
 
 function build {

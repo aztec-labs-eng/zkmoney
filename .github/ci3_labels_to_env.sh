@@ -55,6 +55,11 @@ function main {
     echo "NO_FAIL_FAST=1" >> $GITHUB_ENV
   fi
 
+  # Doubles every test's timeouts, so a PR that needs more time says so in review.
+  if has_label "ci-raise-timeout"; then
+    echo "TIMEOUT_FACTOR=2" >> $GITHUB_ENV
+  fi
+
   local ci_skip_requested=0
   if has_label "ci-skip" || head_commit_has_marker "--ci-skip"; then
     ci_skip_requested=1
