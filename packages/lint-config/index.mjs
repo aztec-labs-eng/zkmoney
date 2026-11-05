@@ -54,6 +54,26 @@ const STORAGE_RULES = {
     ),
   ],
 }
+// slice-check's effect count (scripts/effectState.mjs) finds React's state and effect hooks by
+// their import from react, so no module hands them on under another name.
+const HOOKS = "/^(useState|useReducer|useEffect|useLayoutEffect|useInsertionEffect)$/"
+// A local binding handed on: a hook, or React itself under its usual name.
+const HANDED_ON = "/^(React|useState|useReducer|useEffect|useLayoutEffect|useInsertionEffect)$/"
+const hookBan = (selector) => ({
+  selector,
+  message: "Import React's state and effect hooks from react where they run; do not re-export or alias them.",
+})
+const NO_HOOK_REEXPORT = [
+  hookBan("ExportAllDeclaration[source.value='react']"),
+  hookBan("ExportNamedDeclaration[source.value='react'] > ExportSpecifier[local.name='default']"),
+  hookBan(`ExportSpecifier[local.name=${HANDED_ON}]`),
+  hookBan(`ExportDefaultDeclaration > Identifier.declaration[name=${HANDED_ON}]`),
+  hookBan(`VariableDeclarator > Identifier.init[name=${HANDED_ON}]`),
+  hookBan(`VariableDeclarator > MemberExpression.init[property.name=${HOOKS}]`),
+  hookBan(`VariableDeclarator[init.type='Identifier'] > ObjectPattern.id > Property[key.name=${HOOKS}]`),
+]
+// The hook ban covers a package's whole source, migrated or not.
+const SOURCE = ["src/**/*.{ts,tsx,js,mjs}"]
 const jsxCopy = (selector) => ({ selector, message: "Render copy from the component's Foo.copy.ts." })
 const NO_JSX_COPY = [
   jsxCopy("JSXText[value=/[A-Za-z]/]"),
@@ -93,9 +113,22 @@ export function migrated({
           { files, rules: { [rule]: options(false) } },
           { files, ignores: storageExempt, rules: { [rule]: options(true) } },
         ]
-  const syntax = (selectors) => (storage) => ["error", ...selectors, ...(storage ? [NO_STORAGE_IMPORT] : [])]
+  const syntax = (selectors) => (storage) => [
+    "error",
+    ...selectors,
+    ...NO_HOOK_REEXPORT,
+    ...(storage ? [NO_STORAGE_IMPORT] : []),
+  ]
   return tseslint.config(
     { ignores: ["dist/**"] },
+    {
+      files: SOURCE,
+      languageOptions: { parser: tseslint.parser },
+      // Registered so the disable comments in files outside `all` resolve.
+      plugins: { "@typescript-eslint": tseslint.plugin, "react-hooks": reactHooks },
+      rules: { "no-restricted-syntax": ["error", ...NO_HOOK_REEXPORT] },
+    },
+    { files: SOURCE, ignores: all, linterOptions: { reportUnusedDisableDirectives: "off" } },
     {
       files: all,
       extends: [js.configs.recommended, ...tseslint.configs.recommended],
@@ -103,7 +136,7 @@ export function migrated({
       rules: {
         "prettier/prettier": "error",
         "no-empty": ["error", { allowEmptyCatch: false }],
-        "no-restricted-syntax": ["error", ...NO_SWALLOW],
+        "no-restricted-syntax": ["error", ...NO_SWALLOW, ...NO_HOOK_REEXPORT],
       },
     },
     engine.length > 0 && {
@@ -142,7 +175,13 @@ export function migrated({
     tests.length > 0 && {
       files: tests,
       rules: {
-        "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_MODULE_MOCKS, ...(copyFreeTests ? NO_COPY : [])],
+        "no-restricted-syntax": [
+          "error",
+          ...NO_SWALLOW,
+          NO_MODULE_MOCKS,
+          ...NO_HOOK_REEXPORT,
+          ...(copyFreeTests ? NO_COPY : []),
+        ],
       },
     },
   ).filter(Boolean)
