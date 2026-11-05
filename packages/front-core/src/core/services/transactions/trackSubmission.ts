@@ -64,17 +64,12 @@ export interface SubmissionTracker {
 
 /**
  * Watches one operation across the submit boundary. The wallet awaits the flow's `onTxHash`, which
- * saves the hash, then emits `ProvingStage.Mining` with it just before `aztecNode.sendTx`. A
- * rejection before Mining sent nothing; one after it says nothing about whether the transaction
- * reached the node, and only a receipt does. Mining is announced as `tx-hash-saved`: this is the
- * one place a flow's record becomes safe to reload over. An operation that owns several records
- * saves them all in one `onTxHash` and announces from one tracker; the others pass
- * `announce: false`.
+ * saves the hash on the operation and the flow's own records in one write, then emits
+ * `ProvingStage.Mining` with it just before `aztecNode.sendTx`. A rejection before Mining sent
+ * nothing; one after it says nothing about whether the transaction reached the node, and only a
+ * receipt does.
  */
-export function trackSubmission(
-  operationId: string,
-  opts: { announce?: boolean } = {},
-): SubmissionTracker {
+export function trackSubmission(operationId: string): SubmissionTracker {
   let txHash: Hex | undefined
 
   const onMining = (event: ProvingProgressEvent) => {
@@ -82,7 +77,6 @@ export function trackSubmission(
       return
     if (txHash) return
     txHash = event.txHash as Hex
-    if (opts.announce !== false) provingProgress.emitTxHashSaved(operationId, txHash)
   }
   provingProgress.on("stage-start", onMining)
 

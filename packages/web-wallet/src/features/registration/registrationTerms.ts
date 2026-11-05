@@ -158,16 +158,31 @@ export function committedProverTip(terms: RegistrationTerms | null | undefined):
   return terms?.proverTip === undefined ? 0n : BigInt(terms.proverTip)
 }
 
-/** Commits the speed and prover tip a review showed to the registration's stored terms. */
+/** The withdrawal fee a split was priced with, as the terms or a marker store it. */
+export const feeField = (fee: bigint | undefined) =>
+  fee === undefined ? {} : { withdrawalFee: fee.toString() }
+
+/**
+ * Commits the speed and prover tip a review showed to the registration's stored terms, with the
+ * withdrawal fee it priced them with.
+ */
 export async function commitRegistrationProverTip(
   registrations: TermsWriter,
   record: Pick<PendingRegistrationRecord, "sipaAddress" | "terms">,
   tip: bigint,
   speed: "standard" | "faster",
+  withdrawalFee: bigint | undefined,
 ): Promise<void> {
   const { terms } = record
-  if (!terms || (terms.proverTip === tip.toString() && terms.speed === speed)) return
-  await updateRegistrationTerms(registrations, record, { proverTip: tip.toString(), speed })
+  const fee = feeField(withdrawalFee)
+  if (
+    !terms ||
+    (terms.proverTip === tip.toString() &&
+      terms.speed === speed &&
+      terms.withdrawalFee === fee.withdrawalFee)
+  )
+    return
+  await updateRegistrationTerms(registrations, record, { proverTip: tip.toString(), speed, ...fee })
 }
 
 export function useRegistrationTerms(

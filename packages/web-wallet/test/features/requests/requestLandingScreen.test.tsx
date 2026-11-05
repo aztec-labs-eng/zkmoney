@@ -14,6 +14,10 @@ import type { Address } from "viem"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
 import { mockLoadDepositFacts, singleToken } from "../../support/depositTokens"
+import { fmt } from "../../../src/lib/fmt"
+import copy from "../../../src/features/requests/RequestLandingScreen.copy"
+import { recipientNotUpgradedCopy } from "../../../src/features/migration/upgradeCopy"
+import { requesterMismatch } from "../../../src/features/requests/accountlessRequestErrors"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}`
@@ -142,12 +146,14 @@ describe("RequestLandingScreen accountless landing", () => {
   function SendProbe() {
     const { state } = useLocation()
     const request = (
-      state as { request?: { amount: number; link?: string; standing?: boolean } } | null
+      state as {
+        request?: { amount: number; link?: string; standing?: boolean; requesterPin?: string }
+      } | null
     )?.request
     return (
-      <div data-testid="send">{`send-sheet ${request?.amount} ${request?.link}${
-        request?.standing ? " standing" : ""
-      }`}</div>
+      <div data-testid="send" data-pin={request?.requesterPin}>{`send-sheet ${request?.amount} ${
+        request?.link
+      }${request?.standing ? " standing" : ""}`}</div>
     )
   }
   function EnterProbe() {
@@ -225,36 +231,57 @@ describe("RequestLandingScreen accountless landing", () => {
 
   it("refuses a link whose declared decimals the token does not have", async () => {
     const { RequestDecimalsMismatchError } = await import(
-      "../../../src/features/requests/accountlessRequest"
+      "../../../src/features/requests/accountlessRequestErrors"
     )
     resolve.mockRejectedValue(new RequestDecimalsMismatchError(6, 18))
     await render(fragmentFor())
-    expect(container.textContent).toContain("for a token this wallet doesn't support")
+    expect(container.textContent).toContain(copy.problems.wrongToken)
     expect(container.textContent).not.toContain("Try again")
   })
 
   it("tells the payer a requester who hasn't upgraded can be paid once they do", async () => {
     const { RequesterNotUpgradedError } = await import(
-      "../../../src/features/requests/accountlessRequest"
+      "../../../src/features/requests/accountlessRequestErrors"
     )
     resolve.mockRejectedValue(new RequesterNotUpgradedError("alice"))
     await render(fragmentFor())
-    expect(container.textContent).toContain("You can pay them once they upgrade")
+    expect(container.textContent).toContain(recipientNotUpgradedCopy.payPageHint)
     expect(container.textContent).not.toContain("Try again")
   })
 
-  it("words a mismatched requester with the page's own copy", async () => {
-    const { WalletError } = await import("@obsidion/core/errors")
-    const { fmt } = await import("../../../src/lib/fmt")
-    const { default: copy } = await import(
-      "../../../src/features/requests/RequestLandingScreen.copy"
-    )
-    resolve.mockRejectedValue(
-      new WalletError("contact.requestMismatch", "moved", { data: { tag: "alice" } }),
-    )
+  it.each([
+    ["moved", "requesterMoved"],
+    ["otherOwner", "requesterChanged"],
+    ["unknown", "requesterMismatch"],
+  ] as const)("refuses a link whose @tag names another account (%s)", async (reason, problem) => {
+    resolve.mockRejectedValue(requesterMismatch("alice", reason))
     await render(fragmentFor())
+    expect(container.textContent).toContain(fmt(copy.problems[problem], { tag: "alice" }))
+    // No retry, no way to pay and no log in: the send sheet refuses the link too.
+    expect(container.querySelector(".ww-invite__content button")).toBeNull()
+  })
+
+  it("offers a signed-in payer no way back to the send sheet from a refused link", async () => {
+    await seedOnboarded({}, "localhost")
+    resolve.mockRejectedValue(requesterMismatch("alice", "moved"))
+    await render(fragmentFor(), false, { external: true })
+    expect(container.textContent).toContain(fmt(copy.problems.requesterMoved, { tag: "alice" }))
+    expect(container.querySelector(".ww-invite__content button")).toBeNull()
+  })
+
+  it("warns above the pay buttons when the @tag could not be checked", async () => {
+    resolve.mockResolvedValue({
+      sipaAddress: SIPA,
+      decimals: 6,
+      feeAtomic: 0n,
+      grossAtomic: 1_000_000n,
+      paymentUri: `ethereum:${L1_TOKEN}@${CHAIN_ID}/transfer?address=${SIPA}&uint256=1000000`,
+      tagWarning: "unchecked",
+    })
+    await render(fragmentFor())
+    const warning = fmt(copy.tagWarnings.unchecked, { tag: "alice" })
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      fmt(copy.requestMismatch, { tag: "alice" }),
+      fmt(copy.tagWarning, { warning }),
     )
   })
 
@@ -301,7 +328,7 @@ describe("RequestLandingScreen accountless landing", () => {
   it("refuses a packet stamped for another rollup", async () => {
     await render(fragmentFor({ networkId: "0xother" }))
 
-    expect(container.textContent).toContain("This payment request is for a different network.")
+    expect(container.textContent).toContain(copy.problems.wrongNetwork)
     expect(resolve).not.toHaveBeenCalled()
   })
 
@@ -311,6 +338,18 @@ describe("RequestLandingScreen accountless landing", () => {
 
     expect(portal).toHaveBeenCalledWith("l1-client", PORTAL, CHAIN_ID)
     expect(container.textContent).toContain("send-sheet")
+    expect(container.querySelector('[data-testid="send"]')?.getAttribute("data-pin")).toBe(
+      `0x${"2c".repeat(32)}`,
+    )
+  })
+
+  it("hands the send sheet a Receive code's pin, so the send checks the @tag against it", async () => {
+    await seedOnboarded({}, "localhost")
+    const code = { compact: true, requestId: `0x${"0a".repeat(16)}`, sipaDeployment: "0x01020304" }
+    await render(fragmentFor(code))
+    expect(container.querySelector('[data-testid="send"]')?.getAttribute("data-pin")).toBe(
+      `0x${"2c".repeat(8)}`,
+    )
   })
 
   it("falls back to the default node when L1 gives no answer, as boot does", async () => {
@@ -516,7 +555,7 @@ describe("RequestLandingScreen accountless landing", () => {
 
   it("keeps packet guards ahead of address resolution under StrictMode", async () => {
     await render(fragmentFor({ expiresAt: Date.now() - 1000 }), true)
-    expect(container.textContent).toContain("This payment request has expired")
+    expect(container.textContent).toContain(copy.problems.expired)
     expect(resolve).not.toHaveBeenCalled()
   })
 
@@ -572,8 +611,8 @@ describe("RequestLandingScreen accountless landing", () => {
       tagLookup.mockResolvedValue({ status: "staleRollup" })
       resolve.mockReturnValue(new Promise(() => {}))
       await render("", false, undefined, "/pay/alice")
-      expect(container.textContent).toContain("You can pay them once they upgrade")
-      expect(container.textContent).not.toContain("no zk.money account")
+      expect(container.textContent).toContain(recipientNotUpgradedCopy.payPageHint)
+      expect(container.textContent).not.toContain(copy.problems.unknownPayee)
     })
 
     it("refuses a request whose payee is not the page's", async () => {
@@ -624,7 +663,7 @@ describe("RequestLandingScreen accountless landing", () => {
       void (id ? seedOnboarded(id, "localhost") : setIdentity(null))
       await render("", false, undefined, "/pay/nobody")
       expect(container.textContent).toContain("Pay @nobody")
-      expect(container.textContent).toContain("no zk.money account with this name")
+      expect(container.textContent).toContain(copy.problems.unknownPayee)
       expect(container.textContent).not.toContain("send-sheet")
       expect(container.textContent).not.toContain("Pay with an Ethereum wallet")
     })

@@ -1,11 +1,14 @@
 import { APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
-import { buildPasskeyEnvironment, parseUserAgent } from "@obsidion/passkey-web"
+import {
+  buildPasskeyEnvironment,
+  parseUserAgent,
+  type PasskeyEnvironment,
+} from "@obsidion/passkey-web"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ErrorModalHost } from "../../src/errors/ErrorModalHost"
 import { showErrorModal } from "../../src/errors/errorModal"
-import { PASSKEY_ENVIRONMENT_KEY } from "../../src/platform/auth/passkeyEnvironmentKey"
 import { useAsyncAction } from "../../src/ui/hooks"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony"
 
@@ -329,6 +332,8 @@ describe("the device a report says it came from", () => {
   let container: HTMLDivElement
   let root: Root
   let raise: (title: string) => void
+  /** What an earlier visit recorded. */
+  let earlier: PasskeyEnvironment | null = null
   const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true } as Response))
 
   beforeEach(() => {
@@ -343,13 +348,16 @@ describe("the device a report says it came from", () => {
     container.remove()
     fetchMock.mockClear()
     vi.unstubAllGlobals()
-    localStorage.removeItem(PASSKEY_ENVIRONMENT_KEY)
+    earlier = null
   })
 
   /** A fresh page load: its own tracker and modal, over an iCloud Keychain authenticator. */
   async function load() {
     vi.resetModules()
-    const { passkeyTelemetry } = await import("../../src/lib/passkeyTelemetry")
+    const { passkeyTelemetry, bindPasskeyEnvironment } = await import(
+      "../../src/lib/passkeyTelemetry"
+    )
+    bindPasskeyEnvironment(() => earlier)
     const errors = await import("../../src/errors/errorModal")
     const { ErrorModalHost: Host } = await import("../../src/errors/ErrorModalHost")
     act(() => root.render(<Host />))
@@ -376,16 +384,11 @@ describe("the device a report says it came from", () => {
   const reportedProvider = async () => (await reportedEnv()).provider
 
   const recordEarlierVisit = (aaguid: string | undefined) =>
-    localStorage.setItem(
-      PASSKEY_ENVIRONMENT_KEY,
-      JSON.stringify(
-        buildPasskeyEnvironment({
-          aaguid,
-          posture: "laptop",
-          userAgent: parseUserAgent({ userAgent: "" }),
-        }),
-      ),
-    )
+    (earlier = buildPasskeyEnvironment({
+      aaguid,
+      posture: "laptop",
+      userAgent: parseUserAgent({ userAgent: "" }),
+    }))
 
   it("keeps on a queued report the AAGUID of the other provider current when it was raised", async () => {
     const unnamed = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"

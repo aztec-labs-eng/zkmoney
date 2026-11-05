@@ -1,11 +1,13 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   GoldenTicketArt,
   GoldenTicketHead,
   GoldenTicketIntro,
 } from "../../../src/features/onboarding/steps/GoldenTicketHead"
+import { testCore } from "../../support/page"
+import { openTestSession } from "../../support/session"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -119,10 +121,10 @@ async function renderIntro(onGone: () => void) {
 }
 
 describe("GoldenTicketIntro", () => {
+  beforeEach(() => void openTestSession())
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.useRealTimers()
-    localStorage.clear()
   })
 
   it("hands the form back when the screen widens past the art breakpoint", async () => {
@@ -133,6 +135,17 @@ describe("GoldenTicketIntro", () => {
     await act(async () => screen.widen())
     expect(onGone).toHaveBeenCalledTimes(1)
     expect(container.querySelector(".ww-ticket-intro")).toBeNull()
+    await unmount()
+  })
+
+  it("is seen once it hands the form back, not while it covers it", async () => {
+    const screen = stubPhoneScreen()
+    const { unmount } = await renderIntro(() => {})
+    await testCore().database.write(async () => {})
+    expect(testCore().device.get().ticketIntroSeen).toBe(false)
+    await act(async () => screen.widen())
+    await testCore().database.write(async () => {})
+    expect(testCore().device.get().ticketIntroSeen).toBe(true)
     await unmount()
   })
 

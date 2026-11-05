@@ -36,8 +36,14 @@ vi.mock("../../../../src/features/onboarding/steps/SignupStepper", () => ({
 const { drawTag, probeNameAvailability } = await import(
   "../../../../src/features/registration/nameAvailability"
 )
-const { InvitationStep } = await import("../../../../src/features/onboarding/steps/InvitationStep")
-const { ChooseTagStep } = await import("../../../../src/features/onboarding/steps/ChooseTagStep")
+const { InvitationStep } = await import(
+  "../../../../src/features/onboarding/steps/InvitationStep/InvitationStep"
+)
+const { ChooseTagStep } = await import(
+  "../../../../src/features/onboarding/steps/ChooseTagStep/ChooseTagStep"
+)
+const { seedDeviceKeys } = await import("../../../support/page")
+const { openTestSession } = await import("../../../support/session")
 
 const answering = (body: unknown, status = 200) =>
   vi.fn(async (_url: string) => new Response(JSON.stringify(body), { status }))
@@ -152,6 +158,7 @@ describe("InvitationStep availability", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    openTestSession()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -363,8 +370,7 @@ describe("InvitationStep availability", () => {
   })
 
   it("on a phone the tag field waits for a tap instead of focusing as the sheet opens", async () => {
-    const { deviceStorage } = await import("../../../../src/platform/storage/rollupStorage")
-    deviceStorage.setItem("webwallet.ticket-intro-seen", "1")
+    await seedDeviceKeys({ ticketIntroSeen: "true" })
     const media = { matches: true, addEventListener() {}, removeEventListener() {} }
     vi.stubGlobal("matchMedia", () => media)
     vi.stubGlobal("fetch", answering({ status: "available" }))
@@ -384,7 +390,6 @@ describe("InvitationStep availability", () => {
     expect(field.hasAttribute("data-autofocus")).toBe(false)
     expect(document.activeElement).not.toBe(field)
     media.matches = false
-    deviceStorage.removeItem("webwallet.ticket-intro-seen")
   })
 
   it("holds a seeded paylink tag while availability is pending", async () => {

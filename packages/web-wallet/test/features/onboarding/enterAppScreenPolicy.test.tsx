@@ -129,7 +129,7 @@ vi.mock("../../../src/features/onboarding/OnboardingCard", () => ({
 }))
 // The card's two roles: the start role's actions and the confirm step's way back are what the
 // screen wires, so the stand-in exposes them; the real card has its own suite.
-vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal", () => ({
+vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal", () => ({
   ConfirmTagModal: ({
     initialHandle,
     error,
@@ -143,7 +143,7 @@ vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal", () => ({
     initialHandle?: string
     error?: string
     submitTitle?: string
-    start?: import("../../../src/features/onboarding/steps/ConfirmTagModal").SignInStart
+    start?: import("../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal").SignInStart
     onConfirm: (handle: string) => void
     onShowPasskeys?: () => void
     onBack?: () => void
@@ -190,11 +190,11 @@ vi.mock("../../../src/features/onboarding/steps/ConfirmTagModal", () => ({
     )
   },
 }))
-vi.mock("../../../src/features/onboarding/steps/InvitationStep", () => ({
+vi.mock("../../../src/features/onboarding/steps/InvitationStep/InvitationStep", () => ({
   InvitationStep: () => null,
 }))
 // The backdrop behind the modals mounts the boot splash, whose fade timer outlives the file.
-vi.mock("../../../src/features/onboarding/steps/CreateWalletStep", () => ({
+vi.mock("../../../src/features/onboarding/steps/CreateWalletStep/CreateWalletStep", () => ({
   CreateWalletStep: () => null,
 }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -559,7 +559,7 @@ describe("EnterAppScreen refusals", () => {
       "../../../src/features/paylink/ticketSignupAccount"
     )
     h.claimStash = "paylink-frag"
-    saveTicketSignupAccount("localhost", "id:paylink-frag", {
+    await saveTicketSignupAccount((await import("../../support/page")).testCore(), "localhost", "id:paylink-frag", {
       credentialId: "cred",
       l2Address: L2,
       tag: "river",
@@ -577,7 +577,7 @@ describe("EnterAppScreen refusals", () => {
       "../../../src/features/paylink/ticketSignupAccount"
     )
     h.claimStash = "paylink-frag"
-    saveTicketSignupAccount("localhost", "id:paylink-frag", {
+    await saveTicketSignupAccount((await import("../../support/page")).testCore(), "localhost", "id:paylink-frag", {
       credentialId: "cred",
       l2Address: `0x${"bd".repeat(32)}`,
       tag: "river",

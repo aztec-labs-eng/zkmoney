@@ -30,13 +30,13 @@ import {
   type FundingRow,
 } from "../../../src/core/rotation/backupRotationFlow"
 import {
-  BackupRotationStore,
   moveDeclined,
   moveProgress,
   type BackupPublish,
   type BackupRotationRecord,
-} from "../../../src/core/storages/BackupRotationStore"
+} from "../../../src/engine/backupRotations"
 import { PaylinkWindowClosedError } from "../../../src/core/services/paylink/refundRevert"
+import { WalletError } from "../../../src/engine/errors"
 import {
   addr,
   funding,
@@ -58,6 +58,7 @@ import {
   harness,
   prepared,
   receipt,
+  reopen,
   VERIFIED,
 } from "./rotationFlowHarness"
 
@@ -334,7 +335,8 @@ describe("publishing", () => {
     ;(deps.route as ReturnType<typeof vi.fn>).mockResolvedValueOnce("route")
     expect((await resumeRotation(deps, parked)).record.phase).toBe("attention")
     const back = (await resumeRotation(deps, parked)).record
-    expect(back).toMatchObject({ phase: "published", suspended: undefined, attention: undefined })
+    expect(back).toMatchObject({ phase: "published" })
+    expect([back.suspended, back.attention]).toEqual([undefined, undefined])
     expect(deps.publish).toHaveBeenCalledTimes(1)
     ;(deps.route as ReturnType<typeof vi.fn>).mockResolvedValueOnce("route")
     const parkedAgain = (await fundRotation(deps, back)).record
@@ -514,7 +516,7 @@ describe("funding", () => {
     })
     await expect(fundRotation(deps, record)).rejects.toThrow(FundingCheckpointError)
     expect(sent).toEqual([])
-    const after = (await new BackupRotationStore(storage).get(OWNER))!
+    const after = (await reopen(storage).get(OWNER))!
     expect(after).toMatchObject({
       phase: "attention",
       attention: "corrupt",
@@ -910,11 +912,8 @@ describe("resume: reconciliation before any precondition", () => {
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
     await store.put(signedRecord("attention", { attention: "route", suspended: "signed" }))
     const result = await resumeRotation(deps, (await store.get(OWNER))!)
-    expect(result.record).toMatchObject({
-      phase: "rerooted",
-      attention: undefined,
-      suspended: undefined,
-    })
+    expect(result.record).toMatchObject({ phase: "rerooted" })
+    expect([result.record.attention, result.record.suspended]).toEqual([undefined, undefined])
     expect(deps.reroot).toHaveBeenCalledTimes(1)
     expect(deps.publish).not.toHaveBeenCalled()
   })
@@ -1265,7 +1264,7 @@ describe("the watch", () => {
       attention: undefined,
       suspended: undefined,
     })
-    expect(await new BackupRotationStore(storage).get(OWNER)).toEqual(back)
+    expect(await reopen(storage).get(OWNER)).toEqual(back)
   })
 
   it("refuses to watch a finished attempt parked over money at its deposit address", async () => {
@@ -1404,10 +1403,9 @@ describe("the watch", () => {
     expect(rerooted).toMatchObject({
       phase: "rerooted",
       installed: { blockHash: word(0xf1) },
-      attention: undefined,
-      suspended: undefined,
       unswept: true,
     })
+    expect([rerooted.attention, rerooted.suspended]).toEqual([undefined, undefined])
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({
       phase: "attention",
@@ -1512,7 +1510,7 @@ describe("the watch", () => {
     expect(parked).toMatchObject({ phase: "attention", suspended: "done" })
     release()
     await expect(stale).rejects.toThrow("moved on")
-    expect(await new BackupRotationStore(storage).get(OWNER)).toEqual(parked)
+    expect(await reopen(storage).get(OWNER)).toEqual(parked)
   })
 
   it("keeps the unswept mark through a re-root that failed after the install was written", async () => {
@@ -1522,11 +1520,9 @@ describe("the watch", () => {
     ;(deps.reroot as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("rebind failed"))
     await store.put(strandedRecord())
     await expect(resumeRotation(deps, (await store.get(OWNER))!)).rejects.toThrow("rebind failed")
-    expect(await store.get(OWNER)).toMatchObject({
-      phase: "installed",
-      unswept: true,
-      attention: undefined,
-    })
+    const installed = await store.get(OWNER)
+    expect(installed).toMatchObject({ phase: "installed", unswept: true })
+    expect(installed?.attention).toBeUndefined()
     expect((await resumeRotation(deps, (await store.get(OWNER))!)).record).toMatchObject({
       phase: "rerooted",
       unswept: true,
@@ -1549,7 +1545,8 @@ describe("the watch", () => {
     expect(parked.fundings[0]?.outcome).toBe("mined")
     world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
     const moved = (await resumeRotation(deps, parked)).record
-    expect(moved).toMatchObject({ phase: "rerooted", attention: undefined, suspended: undefined })
+    expect(moved).toMatchObject({ phase: "rerooted" })
+    expect([moved.attention, moved.suspended]).toEqual([undefined, undefined])
     world.sweep = undefined
     world.finalizedAt = 5000
     await store.put(
@@ -2005,10 +2002,8 @@ describe("the move", () => {
     expect(await resumeRotation(deps, parked)).toEqual({ record: parked })
     expect(deps.move.send).toHaveBeenCalledTimes(1)
     const retried = await retryMove(deps, parked)
-    expect(retried).toMatchObject({
-      wait: "chunk",
-      record: { phase: "rerooted", attention: undefined },
-    })
+    expect(retried).toMatchObject({ wait: "chunk", record: { phase: "rerooted" } })
+    expect(retried.record.attention).toBeUndefined()
     expect(deps.move.send).toHaveBeenCalledTimes(2)
     ;(deps.move.usesLeft as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false)
     await store.put(signedRecord("rerooted"))
@@ -2463,5 +2458,36 @@ describe("cancelling", () => {
     })
     expect(parked.rotation?.sharedSecretSalt).toBe(word(9))
     expect(parked.rotation?.signature).toBeUndefined()
+  })
+})
+
+describe("saved records that do not read", () => {
+  /** A harness whose saved record is damaged, over a store reopened on it. */
+  async function damaged() {
+    const run = harness()
+    await run.store.put(signedRecord("published"))
+    const key = `acct/backupRotations/${OWNER.toLowerCase()}`
+    const raw = JSON.stringify({ ...signedRecord("published"), phase: "typo" })
+    run.storage.set(key, raw)
+    run.deps.store = reopen(run.storage)
+    return { ...run, key, raw }
+  }
+
+  it("stops a resume rather than reading the record as gone", async () => {
+    const { deps, storage, key, raw } = await damaged()
+    await expect(resumeRotation(deps, signedRecord("published"))).rejects.toBeInstanceOf(
+      WalletError,
+    )
+    expect(deps.publish).not.toHaveBeenCalled()
+    expect(deps.fund).not.toHaveBeenCalled()
+    expect(storage.get(key)).toBe(raw)
+  })
+
+  it("stops a cancel, keeping the record", async () => {
+    const { deps, storage, key, raw } = await damaged()
+    await expect(cancelRotation(deps, signedRecord("published"))).rejects.toBeInstanceOf(
+      WalletError,
+    )
+    expect(storage.get(key)).toBe(raw)
   })
 })

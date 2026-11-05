@@ -3,6 +3,7 @@ import { act, StrictMode, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { tabStash } from "../../../src/platform/storage/tabStash"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -462,7 +463,7 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
 
   it.each<[string, () => void, unknown]>([
     ["a payment request in router memory", () => {}, { request: { amount: "12", note: "rent" } }],
-    ["a waiting payment link", () => stashClaimLink("secret-frag"), undefined],
+    ["a waiting payment link", () => stashClaimLink(tabStash, "secret-frag"), undefined],
     ["a waiting contact link", () => sessionStorage.setItem(CONNECT_STASH_KEY, "{}"), undefined],
   ])("with %s asks for the original link only", async (_n, seed, state) => {
     as(UA.android, "/contacts/alice/send")

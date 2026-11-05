@@ -21,17 +21,17 @@ The xmtp-bot derives its own key with `deriveXmtpSigner` in `packages/sdk/src/xm
 
 ## Client ownership and lifecycle
 
-The web client is `WebXmtpClient` in `packages/web-wallet/src/platform/xmtp/WebXmtpClient.ts`, over the XMTP browser SDK. A cold start uses `Client.create`; a warm start uses `Client.build` with the per-account cached `xmtp.v2.inboxId.<xmtpAddress>`. The browser SDK's OPFS database allows a single connection, so `packages/web-wallet/src/platform/xmtp/xmtpLifecycle.ts` lets one visible tab own the client.
+The web client is `WebXmtpClient` in `packages/web-wallet/src/platform/xmtp/WebXmtpClient.ts`, over the XMTP browser SDK. A cold start uses `Client.create`; a warm start uses `Client.build` once this device built an installation for the account's messaging address, which the account's `acct/xmtpInbox` store records. The browser SDK's OPFS database allows a single connection, so `packages/web-wallet/src/platform/xmtp/xmtpLifecycle.ts` lets one visible tab own the client.
 
-Front-core does not implement the client. It owns the platform-neutral `XmtpClientManagerLike` interface in `packages/front-core/src/xmtp/types.ts` and `XmtpInboxReceiverDriver` in `packages/front-core/src/xmtp/inboxDriver.ts`. `WebXmtpClient` implements this interface.
+Front-core does not implement the client. It owns the platform-neutral `XmtpClientManagerLike` interface in `packages/front-core/src/xmtp/types.ts` and `XmtpInboxReceiverDriver` in `packages/front-core/src/xmtp/inboxDriver.ts`. `WebXmtpClient` implements this interface. The driver keeps its per-conversation cursors in the account's `acct/xmtpCursors` store and reads nothing while they do not load, so an unreadable store does not restart it from empty cursors. It resets the cursors and replays the inbox when the installation changes, and after it imports an archive from another installation (`startHistoryImporter` calls `requestHistoryReplay`).
 
-The SDK encrypts its local message database with a 32-byte `dbEncryptionKey` derived from the master secret under the `xmtp-store` domain. It does not persist this key. It caches the inbox id in local storage. The master secret can recreate the identity, but it does not restore local message history or installation state.
+The SDK encrypts its local message database with a 32-byte `dbEncryptionKey` derived from the master secret under the `xmtp-store` domain. It does not persist this key. The account's `acct/xmtpInbox` store keeps the inbox id this device built an installation for, and when it last revoked one of the inbox's installations. The master secret can recreate the identity, but it does not restore local message history or installation state.
 
 ## The bootstrap EOA is the messaging address
 
 A wallet's messaging address is its bootstrap EOA (`deriveBootstrapKey(msk)`), the key oxide already fixes at registration: the `OxideAccount` is CREATE2 of it and exposes it as `bootstrapOwner()`. Nothing about XMTP is written to L1.
 
-On the recipient side, the client is created with the bootstrap EOA as its signer, so the inbox's only identity is the address senders resolve. There is no link step and no per-inbox state beyond the cached inbox id.
+On the recipient side, the client is created with the bootstrap EOA as its signer, so the inbox's only identity is the address senders resolve. There is no link step and no per-inbox state beyond the `acct/xmtpInbox` record.
 
 For forward discovery, `RegistryTagResolver` resolves the tag to the account and returns `bootstrapOwner()` as `xmtpAddress`. `canMessage` is false until the recipient's wallet has started once, and the sender then skips the notification (the on-chain event still delivers the transfer).
 
@@ -43,13 +43,7 @@ ConnectBack provides contact discovery. It is fully serverless: there is no serv
 
 The sharer creates `{name}.zk.money/connect#<base64url-cbor>`. The fragment contains the complete packet. `packages/front-core/src/core/handshake/handshakeInlineCodec.ts` decodes it locally. The integer-keyed CBOR packet includes a format/chain version, `kind: "handshake"`, the sharer's XMTP handle, a fresh UUID, and optional L1 stealth address, L2 address, and mint time. The scanner uses the tag in `{name}` for a Registry cross-check. The name-less `zk.money/connect#…` form has lower trust and supports non-discoverable users. Decode fails closed on malformed or unknown data.
 
-The flow is:
-
-1. The sharer records the fresh UUID in local `IssuedConnectStorage` and renders the inline link as a QR.
-2. The scanner decodes the packet offline, cross-checks a tagged link through the Registry, and adds the sharer as a contact or pending handshake. If a stored contact under another tag has the same address or name, the scanner adds nothing, sends no ConnectBack and names that contact. Otherwise it sends the UUID to the packet's XMTP handle as `obsidion.xyz/connect-back:1.0`, encoded by `ConnectBackCodec`. If the send fails, the wallet stores it in `PendingConnectBackStorage` and retries on XMTP startup and later foreground transitions.
-3. The sharer's `ConnectBackReceiver` matches the UUID against its local issued ledger and attributes the contact to the authenticated DM sender. It adds the scanner idempotently and removes the UUID. There is no server blob to revoke.
-
-The wallet cannot reverse-resolve an XMTP address to a tag or L2 address. The sharer therefore stores the scanner as a non-routable `pending-handshake` contact keyed by the XMTP handle. A later Registry-backed L2 add can update the contact. A ConnectBack alone does not establish a verified payment route.
+The wallet only scans. It mints no handshake links; the dev bot's `handshake-generate` is the one sharer. The scanner decodes the packet offline, cross-checks a tagged link through the Registry, and adds the sharer as a contact or pending handshake. If a stored contact under another tag has the same address or name, the scanner adds nothing, sends no ConnectBack and names that contact. Otherwise it sends the UUID to the packet's XMTP handle as `obsidion.xyz/connect-back:1.0`, encoded by `ConnectBackCodec`. The send is fire-and-forget: a tab without an XMTP client sends nothing, and a failed send is logged, not retried. The wallet's inbox driver skips an incoming ConnectBack like any other unhandled content.
 
 The inline packet is unencrypted and cannot be revoked. Anyone who sees a packet containing an L2 address learns that address permanently. The fragment is not sent in the HTTP request, but clients can still copy or log it, and recipients can share it.
 

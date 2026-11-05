@@ -142,21 +142,25 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyFacts", () => ({
   useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
 }))
 
-import { BACKUP_ROTATION_STORAGE_KEY, credentialIdToMetadata } from "@obsidion/front-core"
+import {
+  credentialIdToMetadata,
+  loadRecords,
+  memoryBackend,
+  memoryStore,
+  type BackupRotations,
+  type MemoryBackend,
+  type Store,
+} from "@obsidion/front-core"
 import { SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
 import {
   backupReminderDismissed,
   backupSeenOnChain,
 } from "../../../src/features/backupPasskey/backupReminder"
-import {
-  getBackupRotationStore,
-  resetBackupRotationStoreForTests,
-} from "../../../src/features/backupPasskey/backupRotationStore"
+import type { RailPending } from "../../../src/features/registration/sponsoredRailReadiness"
 import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import {
   OWNER,
   createdRecord,
@@ -164,8 +168,9 @@ import {
   makeFlowDeps,
   sent,
   signedRecord,
+  testRotations,
 } from "../../support/backupAdd"
-import { seedDeviceKeys, testCore } from "../../support/page"
+import { committed, seedDeviceKeys, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 const { BackupReminderLine } = await import(
@@ -262,10 +267,21 @@ function listKeys(count: number) {
   })
 }
 
+let backend: MemoryBackend
+let rotations: BackupRotations
+let rail: Store<RailPending>
+
 beforeEach(async () => {
-  openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet })
+  backend = memoryBackend()
+  rotations = testRotations(backend)
+  rail = memoryStore<RailPending>(false)
+  openTestSession({
+    auth: fakeAuth(),
+    wallet: h.obsidionWallet,
+    backupRotations: rotations,
+    railPending: rail.readonly,
+  })
   localStorage.clear()
-  resetBackupRotationStoreForTests()
   page.extension = "none"
   page.kept = undefined
   page.posture = "laptop"
@@ -287,10 +303,10 @@ beforeEach(async () => {
   })
   listKeys(1)
   h.deps = makeBackupAddDeps({
-    store: getBackupRotationStore(),
+    store: rotations,
     seal: async () => new Uint8Array(62).fill(1),
   }).deps
-  h.flowDeps = makeFlowDeps({ store: getBackupRotationStore() }).deps
+  h.flowDeps = makeFlowDeps({ store: rotations }).deps
 })
 
 afterEach(async () => {
@@ -307,6 +323,8 @@ const rowRoles = () =>
   )
 const press = (testId: string) =>
   act(async () => container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click())
+/** Waits for the name's write to commit. */
+const saved = () => act(async () => testCore().database.write(async () => {}))
 const nameInput = () => container.querySelector<HTMLInputElement>('[data-testid="passkey-name"]')!
 const typeName = (value: string) => {
   const el = nameInput()
@@ -344,11 +362,10 @@ describe("the Passkeys modal's key list", () => {
     await press("passkey-rename")
     typeName("  Work   laptop ")
     await press("passkey-name-save")
+    await saved()
     expect(rowTitles()).toEqual(["Work laptop"])
     expect(rowRoles()).toEqual(["Sign-up"])
-    expect(JSON.parse(localStorage.getItem("webwallet.passkey-names")!)).toEqual({
-      [hexOf(ROOT_KEY)]: "Work laptop",
-    })
+    expect(committed().passkeyNames).toEqual({ [hexOf(ROOT_KEY)]: "Work laptop" })
 
     await act(async () => root.unmount())
     container.remove()
@@ -361,8 +378,9 @@ describe("the Passkeys modal's key list", () => {
     await act(async () => {
       nameInput().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
     })
+    await saved()
     expect(rowTitles()).toEqual(["iCloud Keychain"])
-    expect(localStorage.getItem("webwallet.passkey-names")).toBe("{}")
+    expect(committed().passkeyNames).toEqual({})
   })
 })
 
@@ -437,7 +455,7 @@ describe("the Passkeys modal's backup picker", () => {
   it("holds the picker while the add runs, and closing the sheet ends the creation", async () => {
     const seen: { signal?: AbortSignal } = {}
     h.deps = makeBackupAddDeps({
-      store: getBackupRotationStore(),
+      store: rotations,
       driver: (_, options) => {
         seen.signal = options.signal
         return new Promise(() => {})
@@ -471,15 +489,35 @@ describe("the Passkeys modal's add entry", () => {
     expect(entryLine()).toBe("Use your first passkey to add a backup")
   })
 
-  it("sends the user to sponsored transactions when the account has no subscription", async () => {
+  it("opens on an account with no subscription yet, whose first allowance covers the flow", async () => {
+    // The publish, the funding and two moves.
+    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 4, renews: true } }
+    await mount()
+    expect(entry()?.disabled).toBe(false)
+    expect(entryLine()).toBeUndefined()
+    await act(async () => root.unmount())
+    container.remove()
+    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 3, renews: true } }
+    await mount()
+    expect(entryLine()).toBe("Not enough sponsored transactions left this period")
+  })
+
+  it("waits while the sign-up registration is still reaching the rollup", async () => {
     h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } }
+    rail.set({ pending: "message" })
     await mount()
     expect(entry()?.disabled).toBe(true)
-    expect(entryLine()).toBe("Sponsored transactions are not set up")
-    const action = container.querySelector<HTMLButtonElement>('[data-testid="backup-entry-action"]')
-    expect(action?.textContent).toBe("Sponsored transactions")
-    await act(async () => action!.click())
-    expect(onAction).toHaveBeenCalledWith("sponsorship")
+    expect(entryLine()).toBe("Your registration is still finishing. Try again in a moment.")
+    await act(async () => root.unmount())
+    container.remove()
+    rail.set(undefined)
+    await mount()
+    expect(entryLine()).toBe("Checking…")
+    await act(async () => root.unmount())
+    container.remove()
+    rail.set({ pending: "read-error" })
+    await mount()
+    expect(entryLine()).toBe("Could not check, try again")
   })
 
   it("sends the user to Savings while a Savings move has yet to land", async () => {
@@ -537,13 +575,13 @@ describe("the Passkeys modal's add entry", () => {
       "Use the passkey you signed in with. Only a passkey already on your account can add a new one.",
     )
     expect(approveButton()?.textContent).toBe("Approve with your current passkey")
-    expect((await getBackupRotationStore().get(OWNER))?.phase).toBe("created")
+    expect((await rotations.get(OWNER))?.phase).toBe("created")
     expect(lastAddInput()).toMatchObject({ owner: OWNER, choice: "computer" })
   })
 
   it("a failure after the passkey was created says the passkey stays on the device", async () => {
     h.deps = makeBackupAddDeps({
-      store: getBackupRotationStore(),
+      store: rotations,
       seal: async () => {
         throw new Error("seal broke")
       },
@@ -554,35 +592,37 @@ describe("the Passkeys modal's add entry", () => {
     expect(panel()).toBeNull()
     expect(text()).toContain("Could not check, try again")
     expect(text()).toContain("stays on your device but does not open this account")
-    expect(await getBackupRotationStore().get(OWNER)).toBeNull()
+    expect(await rotations.get(OWNER)).toBeNull()
   })
 
   it("an attempt abandoned by closing the modal while its record is being written saves nothing", async () => {
-    const write = webStorage.setItem.bind(webStorage)
+    await rotations.ready
+    const apply = backend.apply
     let release: () => void = () => {}
     const held = new Promise<void>((resolve) => (release = resolve))
-    const spy = vi.spyOn(webStorage, "setItem").mockImplementationOnce(async (key, value) => {
-      await held
-      return write(key, value)
-    })
+    let writes = 0
+    backend.apply = async (ops) => {
+      if (writes++ === 0) await held
+      return apply(ops)
+    }
     await mount()
     await act(async () => entry()!.click())
     await flush(3)
-    expect(spy).toHaveBeenCalledTimes(1)
+    expect(writes).toBe(1)
     await act(async () => root.unmount())
     container.remove()
     release()
     await flush(3)
-    expect(await getBackupRotationStore().get(OWNER)).toBeNull()
-    expect(JSON.parse((await webStorage.getItem(BACKUP_ROTATION_STORAGE_KEY)) ?? "{}")).toEqual({})
-    spy.mockRestore()
+    expect(await rotations.get(OWNER)).toBeNull()
+    expect(await loadRecords(rotations.view)).toEqual([])
+    backend.apply = apply
     await mount()
     expect(entry()?.disabled).toBe(false)
   })
 
   it("a failed creation keeps the entry and says why", async () => {
     h.deps = makeBackupAddDeps({
-      store: getBackupRotationStore(),
+      store: rotations,
       driver: async () => {
         throw new DOMException("Dismissed", "NotAllowedError")
       },
@@ -597,7 +637,7 @@ describe("the Passkeys modal's add entry", () => {
 
   it("shows a pending record even once the account lists two keys, with no new entry", async () => {
     listKeys(2)
-    await getBackupRotationStore().put(createdRecord())
+    await rotations.put(createdRecord())
     await mount()
     await flush(2)
     expect(panel()).not.toBeNull()
@@ -661,7 +701,7 @@ describe("the Passkeys modal's add entry", () => {
 
   it("shows the pending panel when the account's keys cannot be read", async () => {
     h.readAuthKeysCounted.mockRejectedValue(new Error("rpc"))
-    await getBackupRotationStore().put(createdRecord())
+    await rotations.put(createdRecord())
     await mount()
     await flush(2)
     expect(text()).toContain("Couldn't read the account's keys.")
@@ -672,46 +712,46 @@ describe("the Passkeys modal's add entry", () => {
 
   it("shows the pending panel when the account does not verify", async () => {
     h.resolveOxideIdentity.mockResolvedValue({ kind: "unverified" })
-    await getBackupRotationStore().put(createdRecord())
+    await rotations.put(createdRecord())
     await mount()
     await flush(2)
     expect(panel()).not.toBeNull()
     expect(entry()).toBeNull()
   })
 
-  it("blocks the add while the saved records cannot be read, and reads again on request", async () => {
-    resetBackupRotationStoreForTests()
-    const read = vi.spyOn(webStorage, "getItem").mockRejectedValueOnce(new Error("locked"))
-    h.deps = makeBackupAddDeps({ store: getBackupRotationStore() }).deps
+  it("blocks the add while a saved record does not read, and offers the reload", async () => {
+    backend.entries.set(
+      `acct/backupRotations/${OWNER.toLowerCase()}`,
+      JSON.stringify({ owner: OWNER, phase: "typo" }),
+    )
+    rotations = testRotations(backend)
+    openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet, backupRotations: rotations })
+    h.deps = makeBackupAddDeps({ store: rotations }).deps
     await mount()
     await flush(2)
     expect(entry()).toBeNull()
     expect(panel()).toBeNull()
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-store-retry"]')
     expect(retry?.textContent).toBe("Try again")
-    await act(async () => retry!.click())
-    await flush(2)
-    expect(entry()?.disabled).toBe(false)
-    read.mockRestore()
   })
 
   it("acts on no record while the account read is still out", async () => {
     let settle: (identity: unknown) => void = () => {}
     h.resolveOxideIdentity.mockReturnValue(new Promise((resolve) => (settle = resolve)))
     const other = `0x${"22".repeat(20)}`
-    await getBackupRotationStore().put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))
+    await rotations.put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))
     await mount()
     await flush(3)
     expect(text()).toContain("Loading")
     expect(panel()).toBeNull()
     expect(h.depsBuilt).toBe(0)
-    expect((await getBackupRotationStore().get(other))?.phase).toBe("funded")
+    expect((await rotations.get(other))?.phase).toBe("funded")
     settle({ kind: "verified", identity: { account: OWNER, nameHash: "0x", generations: [] } })
     await flush(3)
     expect(panel()).toBeNull()
     expect(entry()?.disabled).toBe(false)
     expect(h.depsBuilt).toBe(0)
-    expect((await getBackupRotationStore().get(other))?.phase).toBe("funded")
+    expect((await rotations.get(other))?.phase).toBe("funded")
   })
 
   it("treats an identity read that could not conclude as a failed read, with a retry", async () => {
@@ -738,7 +778,7 @@ describe("the Passkeys modal's add entry", () => {
 
   it("offers a retry when the pending record's dependencies cannot be built", async () => {
     h.depsFailures = 1
-    await getBackupRotationStore().put(createdRecord())
+    await rotations.put(createdRecord())
     await mount()
     await flush(2)
     expect(panel()).toBeNull()
@@ -750,7 +790,7 @@ describe("the Passkeys modal's add entry", () => {
   })
 
   it("cancelling the attempt brings the entry back with the leftover-passkey line", async () => {
-    await getBackupRotationStore().put(createdRecord())
+    await rotations.put(createdRecord())
     await mount()
     await flush(2)
     expect(panel()).not.toBeNull()
@@ -816,19 +856,12 @@ describe("Home's backup reminder and the sheet it opens", () => {
     expect(rowTitles()).toHaveLength(2)
   })
 
-  it("a blocked add's link opens what clears the block", async () => {
-    h.allowance = {
-      ...ready,
-      read: { allowance: { refillPeriod: 0, maxTx: 10 } },
-      state: { kind: "not-subscribed", maxTx: 10, renews: true },
-    }
+  it("the tap opens a ready add on an account with no subscription yet", async () => {
+    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } }
     await mountReminder()
     await press("backup-reminder-add")
     await flush(2)
-    expect(entry()?.disabled).toBe(true)
-    await press("backup-entry-action")
-    expect(entry()).toBeNull()
-    expect(container.querySelector('[data-testid="about-limits-sheet"]')).not.toBeNull()
+    expect(entry()?.disabled).toBe(false)
   })
 
   it("a Savings move still landing sends the user to Savings", async () => {

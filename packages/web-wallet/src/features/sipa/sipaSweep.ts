@@ -23,6 +23,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
+import type { Config } from "wagmi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { depositPayoutTokenFor } from "@oxide/l1-contracts"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -310,6 +311,7 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
 }
 
 export interface SelfSweepOptions {
+  wagmi: Config
   /** Required in bridge mode: the address the deposit fee is paid to. */
   destination?: Address
   /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
@@ -332,7 +334,11 @@ export async function sweepChannel(params: {
 }): Promise<L1ExitChannel> {
   const { config, record, opts } = params
   if (!isDesktopL1SubmitActive()) {
-    return await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
+    return await injectedWalletChannel(config, {
+      wagmi: opts.wagmi,
+      from: opts.from,
+      onStage: opts.onStage,
+    })
   }
   const destination = opts.destination
   if (!destination || !isAddress(destination)) {
@@ -392,7 +398,7 @@ export async function recordedSweepRow(
 }
 
 /** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
-export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions = {}): Promise<Hex> {
+export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Promise<Hex> {
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const tuple = await getOxideTuple(config)

@@ -32,13 +32,13 @@ import {
   type BackupRotationPhase,
   type BackupRotationPlan,
   type BackupRotationRecord,
-  type BackupRotationStore,
+  type BackupRotations,
   type LinkRefundRecord,
   type LinkRefunds,
   type MoveChunkRecord,
   type MoveRun,
   type MoveSend,
-} from "../storages/BackupRotationStore"
+} from "../../engine/backupRotations"
 import { planMove, type MoveDeposits } from "./planMove"
 
 export const PUBLISH_INTERVAL_MS = 24 * 60 * 60 * 1000
@@ -179,7 +179,7 @@ export interface MoveDeps {
 }
 
 export interface RotationFlowDeps {
-  store: BackupRotationStore
+  store: BackupRotations
   now(): number
   mintAttemptId(): string
   /** When this tab became the active one; a row seeded before it belongs to no live burn. */
@@ -1490,7 +1490,14 @@ const endRecovered =
   (record: BackupRotationRecord, recovery: NonNullable<BackupRotationRecord["recovery"]>): Patch =>
   (c) =>
     unmoved(c, record)
-      ? stripSettled({ ...c, phase: "recovered", ...CLEARED, unswept: undefined, recovery })
+      ? stripSettled({
+          ...c,
+          phase: "recovered",
+          ...CLEARED,
+          unswept: undefined,
+          recovery,
+          recovered: recovery,
+        })
       : null
 
 /** Whether nothing can reach the deposit address any more: no funding landing, no sweep, nothing held. */
@@ -1556,6 +1563,18 @@ async function lateFunding(
 export const recoverable = (record: BackupRotationRecord): boolean =>
   record.phase === "attention" &&
   (record.attention === "stranded" || (record.attention === "corrupt" && !cancellable(record)))
+
+/**
+ * Where an attempt whose funding has to go back stands: held at the deposit address, sent back
+ * and waiting for Ethereum to finalize it, or recovered. Undefined for every other attempt.
+ */
+export type RecoveryState = "held" | "sent" | "recovered"
+
+export function recoveryState(record: BackupRotationRecord): RecoveryState | undefined {
+  if (record.phase === "recovered") return "recovered"
+  if (!recoverable(record)) return undefined
+  return record.recovery ? "sent" : "held"
+}
 
 /**
  * Keeps the L1 transaction that sent the deposit address's money back out on a parked attempt. The

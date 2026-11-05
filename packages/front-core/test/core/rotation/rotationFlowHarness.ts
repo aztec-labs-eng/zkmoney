@@ -7,12 +7,14 @@ import type {
   RotationFlowDeps,
   SweepSeen,
 } from "../../../src/core/rotation/backupRotationFlow"
-import {
-  BackupRotationStore,
-  persistedRotation,
-} from "../../../src/core/storages/BackupRotationStore"
-import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
+import { createBackupRotations, persistedRotation } from "../../../src/engine/backupRotations"
+import { openDatabase } from "../../../src/engine/database"
+import { memoryBackend } from "../../../src/engine/memoryBackend"
 import { PLAN, signedRecord, storedRotation, word } from "../../__test-helpers__/backupRotation"
+
+/** The rotations over `entries`: a reopen over the same entries is a reload. */
+export const reopen = (entries: Map<string, string>) =>
+  createBackupRotations({ db: openDatabase(memoryBackend(entries)) })
 
 export const VERIFIED = { verdict: "verified" } as unknown as PersistedRotationVerdict
 export const CORRUPT: PersistedRotationVerdict = { verdict: "corrupt", reason: "the signature" }
@@ -77,8 +79,8 @@ export function harness(over: Partial<World> = {}) {
     refundable: {},
     ...over,
   }
-  const storage = new InMemoryStorageAdapter()
-  const store = new BackupRotationStore(storage)
+  const storage = new Map<string, string>()
+  const store = reopen(storage)
   let minted = 1
   const nextHash = () => word(0x100 + ++world.hashes)
   const deps: RotationFlowDeps = {
