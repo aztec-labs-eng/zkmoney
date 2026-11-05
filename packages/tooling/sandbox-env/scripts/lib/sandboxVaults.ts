@@ -14,7 +14,9 @@ import {
   type PositionConversion,
   type PositionKind,
 } from "@obsidion/core/oxide"
-import { erc4626Abi, isAddress, type Abi, type Address, type Hex } from "viem"
+import { readTokenPrice } from "@obsidion/sdk"
+import { erc20Abi, erc4626Abi, isAddress, type Abi, type Address, type Hex } from "viem"
+import type { PublicClient } from "viem"
 import type { SandboxBridgeOutputs, SandboxFeature } from "../sandboxManifest.js"
 import { SANDBOX_VAULTS_PATH } from "../sandboxPaths.js"
 
@@ -57,21 +59,38 @@ export interface VaultPosition {
   feature: SandboxFeature
 }
 
-/**
- * A token row's Deposit sweep tip: one base unit, as the table refuses none. A tip is in the row's
- * token, which the sandbox relayer does not price; it sweeps at a loss.
- */
-export const TOKEN_SWEEP_TIP = 1n
-
 /** The forwarding-table row of each token position's bridge: a SIPA sweeps its token there. */
 export function tokenSipaRows(
   positions: readonly VaultPosition[],
-): { token: Address; portal: Address }[] {
-  return positions.flatMap(({ key, bridge }) =>
-    key.startsWith("token-") && bridge
-      ? [{ token: bridge.token as Address, portal: bridge.portal as Address }]
-      : [],
-  )
+): { token: Address; portal: Address; priceFeed?: Address }[] {
+  return positions.flatMap(({ key, bridge, feature }) => {
+    if (!key.startsWith("token-") || !bridge) return []
+    const priceFeed = feature.variables?.priceFeed as Address | undefined
+    const row = { token: bridge.token as Address, portal: bridge.portal as Address }
+    return [priceFeed ? { ...row, priceFeed } : row]
+  })
+}
+
+/**
+ * A token row's sweep tip: `usd` (18 decimals, the fee token's tip read as dollars) in the row's
+ * token at its feed, so every row tips the same value. A token without a feed counts as one USD.
+ */
+export async function tokenSweepTip(
+  client: Pick<PublicClient, "readContract" | "getBlock">,
+  token: Address,
+  priceFeed: Address | undefined,
+  usd: bigint,
+): Promise<bigint> {
+  const decimals = await client.readContract({
+    address: token,
+    abi: erc20Abi,
+    functionName: "decimals",
+  })
+  const usdPerToken = priceFeed
+    ? (await readTokenPrice(client, { kind: "feed", feed: priceFeed, decimals })).usdPerToken
+    : 10n ** 18n
+  const tip = (usd * 10n ** BigInt(decimals)) / usdPerToken
+  return tip > 0n ? tip : 1n
 }
 
 type BridgePeriphery =

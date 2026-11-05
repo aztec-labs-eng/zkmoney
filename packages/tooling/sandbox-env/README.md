@@ -141,7 +141,7 @@ pnpm positions add --to wbtc --amount 20                               # 20 DAI 
 pnpm positions withdraw --from wbtc --amount all
 ```
 
-A token position also pays out to someone else on L1, swapped into another token position's token along a `pairs` pool (else through USDC on both paths), unwrapped, or as it is. `--to-user` takes a tag, resolved through the CCIP resolver, or a SIPA address; a SIPA sweeps a token into its bridge only once the forwarding table has the token's row, which the deploy adds for each token position and `sipa-rows` adds to a running fork. A SIPA gets WETH, never native ETH: `SIPABase.sweep` and the table's rows are ERC-20 only, and native ETH at a SIPA leaves only through `recoverETH`. So `--to-user` and `sipa-send` deliver WETH (a position's route ends in WETH, with no unwrap), and a manual test sends WETH to the SIPA, not `cast send --value`.
+A token position also pays out to someone else on L1, swapped into another token position's token along a `pairs` pool (else through USDC on both paths), unwrapped, or as it is. `--to-user` takes a tag, resolved through the CCIP resolver, or a SIPA address; a SIPA sweeps a token into its bridge only once the forwarding table has the token's row. The deploy adds a Deposit row for each `token` row of `vaults.json`, into its own bridge's portal, tipping the fee token's deposit tip in value at the row's feed; `sipa-rows` adds them to a running fork. The fee token's rows and the vault rows are unchanged: vault shares arrive by the executor, never a SIPA. A SIPA gets WETH, never native ETH: `SIPABase.sweep` and the table's rows are ERC-20 only, and native ETH at a SIPA leaves only through `recoverETH`. So `--to-user` and `sipa-send` deliver WETH (a position's route ends in WETH, with no unwrap), and a manual test sends WETH to the SIPA, not `cast send --value`.
 
 ```shell
 pnpm positions send --from eth --amount 0.01 --to-l1 <L1 address>              # native ETH
@@ -149,12 +149,13 @@ pnpm positions send --from eth --amount 0.01 --as wbtc --to-l1 <L1 address>    #
 pnpm positions send --from eth --amount 0.01 --to-user <tag>                   # WETH to their SIPA, swept into the eth bridge
 pnpm positions send --from eth --amount 0.01 --as wbtc --to-user <tag>         # swapped: WBTC to their SIPA
 pnpm positions send --from wbtc --amount 0.0005 --to-user <tag>
-pnpm positions sipa-send --to-user <tag> --amount 0.01                         # the dev account's ETH, wrapped, to their SIPA as WETH
+pnpm positions sipa-send --to <tag> --asset eth --amount 0.01                  # from anvil #2: its ETH wrapped, then WETH to their SIPA
+pnpm positions sipa-send --to <tag> --asset wbtc --amount 0.0005               # from anvil #2: WBTC taken from a fork holder, then to their SIPA
 pnpm positions account fund --to-sipa <tag> --amount 100                       # sandbox DAI to their SIPA
 pnpm positions sipa-rows                                                        # the token rows a running fork's table lacks
 ```
 
-Each prints what the recipient sees: the bridge the sweep credits, or "stray funds on this pin" and why. The recipient's wallet reads the table's rows when it loads, so a row added to a running fork shows after a reload.
+Each prints what the recipient sees: the bridge the sweep credits, or "stray funds on this pin" and why. `sipa-send` and `send --to-user` then wait (`--wait`, default 300 s) for the relayer's sweep and print its tx and the portal deposit, or "no sweep after N s: is the sandbox relayer running?". `--asset` is a `vaults.json` tag. The recipient's wallet reads the table's rows when it loads, so a row added to a running fork shows after a reload.
 
 The relayer tip of a move out is in the token, priced at its feed. Oxide's relayer values any token without `asset()` at one USD, so only a relayer that relays at a loss, as the sandbox's does, takes it.
 

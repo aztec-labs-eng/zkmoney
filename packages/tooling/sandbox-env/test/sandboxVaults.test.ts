@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it } from "vitest"
-import { readSandboxVaults, tokenSipaRows } from "../scripts/lib/sandboxVaults.js"
+import { readSandboxVaults, tokenSipaRows, tokenSweepTip } from "../scripts/lib/sandboxVaults.js"
 import type { VaultPosition } from "../scripts/lib/sandboxVaults.js"
 
 const MOCK = {
@@ -54,5 +54,26 @@ describe("tokenSipaRows", () => {
     expect(
       tokenSipaRows([at("vault-svdai", "0xs"), at("token-eth", "0xe"), at("token-dai")]),
     ).toEqual([{ token: "0xe", portal: "0xeaa" }])
+  })
+})
+
+describe("tokenSweepTip", () => {
+  const NOW = 1_800_000_000n
+  // An 8-decimal token, and an 8-decimal feed answering $80,000.
+  const client = {
+    readContract: async ({ functionName }: { functionName: string }) =>
+      functionName === "decimals" ? 8 : [1n, 80_000n * 10n ** 8n, NOW, NOW, 1n],
+    getBlock: async () => ({ timestamp: NOW }),
+  } as never
+  const token = "0x00000000000000000000000000000000000000b7"
+  const feed = "0x00000000000000000000000000000000000000fe"
+
+  it("tips the fee token's tip in value, in the row's token at its feed", async () => {
+    // $0.25 at $80,000 a token is 312.5 base units of an 8-decimal token.
+    expect(await tokenSweepTip(client, token, feed, 25n * 10n ** 16n)).toBe(312n)
+  })
+
+  it("counts a token without a feed as one USD", async () => {
+    expect(await tokenSweepTip(client, token, undefined, 25n * 10n ** 16n)).toBe(25_000_000n)
   })
 })

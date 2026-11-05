@@ -2,7 +2,7 @@
 // wallet's Invest sheet sends it: swapped into another token position's token, unwrapped, or as it is.
 import { erc20Abi, formatUnits } from "viem"
 import type { Address } from "viem"
-import { sipaSees } from "./sipa.js"
+import { awaitSweep, sipaChain, sipaSees } from "./sipa.js"
 import type { Opened } from "./session.js"
 
 const POLL_MS = 3_000
@@ -46,8 +46,9 @@ export async function sendPosition(
   }
   const floor = quote.path ? ` at the pool now, at least ${shown(quote.minOut, units.out)}` : ""
   log(`  pays          ${shown(quote.out, units.out)}${floor}`)
+  const chain = sipaChain(session.l1, opened.deployment, opened.main.portal)
   const sees = send.sipa
-    ? await sipaSees(opened, send.as.token, units.out.symbol)
+    ? await sipaSees(chain, send.as.token, units.out.symbol)
     : `${recipient} holds it on L1`
   log(`  recipient     ${sees}`)
   if (send.note) log(`  note          ${send.note}`)
@@ -60,7 +61,7 @@ export async function sendPosition(
           functionName: "balanceOf",
           args: [recipient],
         })
-  const before = await balance()
+  const [before, fromBlock] = await Promise.all([balance(), session.l1.getBlockNumber()])
   const burned = await positions.send(featureId, amount, to)
   log(`  L2 burn       ${burned.l2TxHash} (block ${burned.blockNumber ?? "?"})`)
   const deadline = Date.now() + waitMs
@@ -80,31 +81,13 @@ export async function sendPosition(
   }
   log(`  received      ${shown(arrived - before, units.out)} at ${recipient}`)
   if (!send.sipa || sees.startsWith("stray")) return
-  await untilSwept(opened, send.as.token, recipient, deadline, log)
-}
-
-/** Waits until `deadline` for the relayer to sweep `sipa`'s `token`, driving L2 blocks. */
-export async function untilSwept(
-  opened: Opened,
-  token: Address,
-  sipa: Address,
-  deadline: number,
-  log: (line: string) => void,
-): Promise<void> {
-  const { session } = opened
-  while (Date.now() < deadline) {
-    const held = await session.l1.readContract({
-      address: token,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [sipa],
-    })
-    if (held === 0n) {
-      log("  swept         into its bridge")
-      return
-    }
-    await session.advance()
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS))
-  }
-  log("  not yet swept: the relayer sweeps it once the resolver's watcher reports it")
+  await awaitSweep(
+    chain,
+    send.as.token,
+    units.out,
+    recipient,
+    fromBlock,
+    deadline - Date.now(),
+    log,
+  )
 }

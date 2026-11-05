@@ -17,9 +17,10 @@
  *   send --from <name> --amount <n|all> [--as <name>] (--to-l1 <address> | --to-user <tag|SIPA>)
  *                                            pays a token position to L1, swapped into --as's
  *                                            token; wrapped ETH reaches --to-l1 as ETH
- *   sipa-send --to-user <tag|SIPA> --amount <ETH> [--from <name>]
- *                                            pays a SIPA the dev account's ETH as WETH; with
- *                                            --from, `send --to-user`
+ *   sipa-send --to <tag|SIPA> --asset <name> --amount <n>
+ *                                            pays a SIPA a token row's token from the fork's dev
+ *                                            account (WETH wrapped from its ETH), then waits for
+ *                                            the sweep
  *   sipa-rows                                adds the forwarding-table rows token positions lack
  *   moves [--position <name>]                settles what it can, then lists the moves
  *   recover --from <name> --id <id> [--to-l1 <address>]
@@ -37,14 +38,31 @@ import { selectPositionMoveState, WalletError } from "@obsidion/front-core/posit
 import type { WithdrawalRecord } from "@obsidion/front-core/positions"
 import { multiStepFeature, positionFeatures } from "@obsidion/core/oxide"
 import { readTokenPrice, VaultCapacityError, wrapsNative } from "@obsidion/sdk"
-import { erc20Abi, erc4626Abi, formatUnits, isAddress, parseUnits } from "viem"
+import {
+  createPublicClient,
+  erc20Abi,
+  erc4626Abi,
+  formatUnits,
+  http,
+  isAddress,
+  parseUnits,
+} from "viem"
+import { foundry } from "viem/chains"
 import type { Address, PublicClient } from "viem"
 import { readSandboxVaults } from "../lib/sandboxVaults.js"
 import type { SandboxVault } from "../lib/sandboxVaults.js"
-import { createAccount, readStoredAccount, recoveryAddress } from "./account.js"
+import { createAccount, L1_RPC_URL, readStoredAccount, recoveryAddress } from "./account.js"
 import { fundWithEth } from "./ethEdges.js"
-import { sendPosition, untilSwept } from "./send.js"
-import { addTokenSipaRows, AS_WETH, resolveSipa, sendEthToSipa, sipaSees } from "./sipa.js"
+import { sendPosition } from "./send.js"
+import {
+  addTokenSipaRows,
+  AS_WETH,
+  awaitSweep,
+  fundSipa,
+  resolveSipa,
+  sipaChain,
+  sipaSees,
+} from "./sipa.js"
 import { fundAccount, openPositionsSession, sandboxPositions } from "./session.js"
 import type { Opened } from "./session.js"
 import type { Unit } from "./send.js"
@@ -67,6 +85,7 @@ const { positionals, values } = parseArgs({
     "to-user": { type: "string" },
     "to-sipa": { type: "string" },
     "as": { type: "string" },
+    "asset": { type: "string" },
     "wait": { type: "string" },
     "replace": { type: "boolean", default: false },
   },
@@ -414,7 +433,10 @@ async function sendFrom(
     {
       featureId: tokenFeature(opened, name).id,
       amount,
-      recipient: "l1" in to ? to.l1 : await resolveSipa(opened, to.user),
+      recipient:
+        "l1" in to
+          ? to.l1
+          : await resolveSipa(sipaChain(l1, opened.deployment, opened.main.portal), to.user),
       as: { featureId: as.id, token },
       native,
       ...("user" in to ? { sipa: true as const } : {}),
@@ -427,10 +449,10 @@ async function sendFrom(
   await printBalances(opened, [name])
 }
 
-/** `--to-l1 <address>` or `--to-user <tag|SIPA>`; `sipa-send` takes `--to` for the user too. */
-function recipientFlag(userFlags: ("to-user" | "to")[]): { l1: Address } | { user: string } {
+/** `--to-l1 <address>` or `--to-user <tag|SIPA>`. */
+function recipientFlag(): { l1: Address } | { user: string } {
   const l1 = values["to-l1"]
-  const user = userFlags.map((flag) => values[flag]).find(Boolean)
+  const user = values["to-user"]
   if (!l1 === !user) throw new Error("give one of --to-l1 <address> or --to-user <tag|SIPA>")
   return l1 ? { l1: l1 as Address } : { user: user! }
 }
@@ -439,7 +461,7 @@ async function send(): Promise<void> {
   refuseAddressTo()
   const name = requiredTag("from")
   const amountArg = required(values.amount, "--amount")
-  const to = recipientFlag(["to-user"])
+  const to = recipientFlag()
   await withPositions(async (opened) => {
     const featureId = tokenFeature(opened, name).id
     const [held, units] = await Promise.all([
@@ -451,45 +473,43 @@ async function send(): Promise<void> {
   })
 }
 
-/** ETH to a user's SIPA as WETH: the dev account's, or `--from`'s position. */
+/** The sandbox's deployment and the SIPA contracts, without opening an account. */
+async function sandboxChain() {
+  const { deployment, pinned } = await sandboxPositions()
+  const l1 = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
+  return sipaChain(l1, deployment, pinned.portal)
+}
+
+/** `--amount` of the token row `--asset` to a user's SIPA, from the fork's dev account. */
 async function sipaSend(): Promise<void> {
-  const to = recipientFlag(["to-user", "to"])
-  if (!("user" in to)) throw new Error("sipa-send pays a SIPA: give --to-user <tag|SIPA>")
-  if (values.from) {
-    Object.assign(values, { "to": undefined, "to-user": to.user })
-    return send()
-  }
-  const amount = parseUnits(required(values.amount, "--amount"), ETH.decimals)
-  await withPositions(async (opened) => {
-    const { l1 } = opened.session
-    const { executor } = multiStepFeature(opened.deployment)
-    const tokens = positionFeatures(opened.deployment).positions.filter((p) => p.kind === "token")
-    const wrapped = executor
-      ? await Promise.all(
-          tokens.map(async (p) => {
-            const token = p.position.underlying as Address
-            return (await wrapsNative(l1, executor, token)) ? token : undefined
-          }),
-        )
-      : []
-    const weth = wrapped.find(Boolean)
-    if (!weth) throw new Error("no token position holds the wrapped native token")
-    const sipa = await resolveSipa(opened, to.user)
-    const { symbol } = await tokenUnit(l1, weth)
-    log(
-      `send ${formatUnits(amount, ETH.decimals)} ${symbol} from the dev account to ${sipa} (SIPA)`,
-    )
-    const sees = await sipaSees(opened, weth, symbol)
-    log(`  recipient     ${sees}`)
-    log(`  note          ${AS_WETH}`)
-    await sendEthToSipa(opened, weth, sipa, amount)
-    log(`  sent`)
-    if (!sees.startsWith("stray")) await untilSwept(opened, weth, sipa, Date.now() + waitMs(), log)
-  })
+  const user = required(values.to ?? values["to-user"], "--to")
+  const tag = required(values.asset, "--asset")
+  const amountArg = required(values.amount, "--amount")
+  const chain = await sandboxChain()
+  const { l1, deployment } = chain
+  const featureId = vaultFeatureId(
+    deployment,
+    readSandboxVaults().find((v) => v.tag === tag) ?? { tag },
+  )
+  const feature = positionFeatures(deployment).positions.find((p) => p.id === featureId)
+  if (feature?.kind !== "token") throw new Error(`--asset ${tag} is no token row of vaults.json`)
+  const token = feature.position.underlying as Address
+  const { executor } = multiStepFeature(deployment)
+  const wraps = !!executor && (await wrapsNative(l1, executor, token))
+  const unit = await tokenUnit(l1, token)
+  const sipa = await resolveSipa(chain, user)
+  const whose = sipa === user ? "SIPA" : `${user}'s SIPA`
+  log(`send ${amountArg} ${unit.symbol} from the dev account to ${whose} ${sipa}`)
+  log(`  recipient     ${await sipaSees(chain, token, unit.symbol)}`)
+  if (wraps) log(`  note          ${AS_WETH}`)
+  const fromBlock = await l1.getBlockNumber()
+  const sent = await fundSipa(chain, token, wraps, sipa, parseUnits(amountArg, unit.decimals))
+  log(`  sent          ${sent}`)
+  await awaitSweep(chain, token, unit, sipa, fromBlock, waitMs(), log)
 }
 
 async function sipaRows(): Promise<void> {
-  await withPositions((opened) => addTokenSipaRows(opened, log))
+  await addTokenSipaRows(await sandboxChain(), log)
 }
 
 async function moves(): Promise<void> {

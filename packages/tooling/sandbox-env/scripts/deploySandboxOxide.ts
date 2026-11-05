@@ -61,8 +61,8 @@ import { deployMultiStep } from "./lib/sandboxMultiStep.js"
 import {
   deployVaultPositions,
   readSandboxVaults,
-  TOKEN_SWEEP_TIP,
   tokenSipaRows,
+  tokenSweepTip,
 } from "./lib/sandboxVaults.js"
 import {
   MAINNET_SKY,
@@ -1490,6 +1490,20 @@ export async function deployLocalOxideSandbox(params: {
         })
       : []
 
+    const depositFee = BigInt(env("OXIDE_SANDBOX_DEPOSIT_FEE", String(DEPOSIT_SWEEP_FEE)))
+    const tokenRows = await Promise.all(
+      tokenSipaRows(vaults).map(async ({ priceFeed, ...row }) => ({
+        ...row,
+        intents: [
+          {
+            intent: SipaIntent.Deposit,
+            beneficiaryFee: 0n,
+            sweepTip: await tokenSweepTip(publicClient, row.token, priceFeed, depositFee),
+          },
+        ],
+      })),
+    )
+
     console.log("Deploying the portal's L1 periphery (per-generation)...")
     // A forwarding table routes this generation's SIPAs, one row per token, at each intent's sweep tip — the
     // registration one registers a name on the way through, so it charges more than a plain deposit. Only the fee
@@ -1535,10 +1549,7 @@ export async function deployLocalOxideSandbox(params: {
               },
             ]
           : []),
-        ...tokenSipaRows(vaults).map((row) => ({
-          ...row,
-          intents: [{ intent: SipaIntent.Deposit, beneficiaryFee: 0n, sweepTip: TOKEN_SWEEP_TIP }],
-        })),
+        ...tokenRows,
       ],
     })
     const {
