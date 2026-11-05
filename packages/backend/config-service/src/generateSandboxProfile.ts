@@ -80,7 +80,7 @@ export interface SandboxProfileInputs {
   endpoints: SandboxEndpoints
   /** The ERC-20 symbol of an L1 token: the profile names each bridge's asset by its token's. */
   readSymbol?: (token: string) => Promise<string>
-  /** sandbox-env's `vaults.json`, which names each vault position `fea-vault-<tag>-<label>`. */
+  /** sandbox-env's `vaults.json`, which names each position `fea-<kind>-<tag>-<label>`. */
   vaults?: readonly SandboxVaultName[]
   /** The profile a cutover retired. */
   retired?: ConfigProfile
@@ -92,6 +92,8 @@ export interface SandboxProfileInputs {
 
 export interface SandboxVaultName {
   tag: string
+  /** `vault` when absent. */
+  kind?: string
   name: string
   riskText: string
 }
@@ -244,7 +246,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   // Each position feature, Sky's route among them; the `sky` feature's escrow path is no position.
   const positions = positionFeatures(deployment).positions.map((position) => {
     const named = input.vaults?.find(
-      ({ tag }) => position.id === `fea-vault-${tag}-${deployment.label}`,
+      ({ tag, kind = "vault" }) => position.id === `fea-${kind}-${tag}-${deployment.label}`,
     )
     if (!named) {
       throw new Error(`sandbox profile: no vault list entry names ${position.id} (--vaults)`)

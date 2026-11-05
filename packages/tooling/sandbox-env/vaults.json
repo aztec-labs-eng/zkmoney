@@ -88,5 +88,29 @@
     "share": {
       "address": "0xD4fa2D31b7968E448877f69A96DE69f5de8cD23E"
     }
+  },
+  {
+    "tag": "eth",
+    "kind": "token",
+    "name": "ETH",
+    "riskText": "ETH's price moves against the dollar: a move out returns what the ETH is worth then, less the swap.",
+    "conversion": "UniswapV3",
+    "share": {
+      "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+    },
+    "priceFeed": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419",
+    "path": "500"
+  },
+  {
+    "tag": "wbtc",
+    "kind": "token",
+    "name": "Bitcoin",
+    "riskText": "Bitcoin's price moves against the dollar, and WBTC carries the risk of BitGo's custody of the BTC behind it.",
+    "conversion": "UniswapV3",
+    "share": {
+      "address": "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"
+    },
+    "priceFeed": "0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c",
+    "path": "3000"
   }
 ]

@@ -14,9 +14,11 @@ const bridge = (bridgeId: string, underlying: string, portal: string, byte: stri
   l2Token: `0x${byte.repeat(32)}`,
   plainWithdrawalExecutor: address(byte),
 })
-const SHARES = { "svdai": "b1", "sky": "b2", "steakhouse-usdc": "b3" } as const
+const SHARES = { "svdai": "b1", "sky": "b2", "steakhouse-usdc": "b3", "eth": "b4" } as const
+const KINDS: Partial<Record<keyof typeof SHARES, string>> = { eth: "token" }
+const featureId = (tag: keyof typeof SHARES) => `fea-${KINDS[tag] ?? "vault"}-${tag}-dep-sandbox`
 const feature = (tag: keyof typeof SHARES, conversion: string) => ({
-  [`fea-vault-${tag}-dep-sandbox`]: {
+  [featureId(tag)]: {
     project: "position",
     bridges: { main: "brg-dai", position: `brg-${tag}` },
     contracts: {},
@@ -45,7 +47,8 @@ const { deployment } = pinnedOxideDeployment(
         features: {
           ...feature("svdai", "None"),
           ...feature("sky", "DaiUsds"),
-          ...feature("steakhouse-usdc", "UniswapV3"),
+          ...feature("steakhouse-usdc", "Psm"),
+          ...feature("eth", "UniswapV3"),
           "fea-multistep-sandbox": {
             project: "multi_step",
             bridges: {},
@@ -69,12 +72,13 @@ const vault = (tag: string, share: SandboxVault["share"], conversion = "None") =
 const VAULTS = [
   vault("svdai", { mock: "svDAI" }),
   vault("sky", { bridge: "susds" }, "DaiUsds"),
-  vault("steakhouse-usdc", { address: address("b3") as `0x${string}` }, "UniswapV3"),
+  vault("steakhouse-usdc", { address: address("b3") as `0x${string}` }, "Psm"),
+  { ...vault("eth", { address: address("b4") as `0x${string}` }, "UniswapV3"), kind: "token" },
   vault("aave-dai", { address: address("ad") as `0x${string}` }),
 ]
 
 const LISTINGS = Object.entries(SHARES).map(([tag, byte]) => ({
-  featureId: `fea-vault-${tag}-dep-sandbox`,
+  featureId: featureId(tag as keyof typeof SHARES),
   vault: address(byte),
   portal: address(`c${byte[1]}`),
   name: tag,
@@ -91,7 +95,8 @@ describe("vaultRows", () => {
     expect(rows.map((r) => [r.vault.tag, r.summary?.featureId, r.summary?.availability])).toEqual([
       ["svdai", "fea-vault-svdai-dep-sandbox", "ready"],
       ["sky", "fea-vault-sky-dep-sandbox", "ready"],
-      ["steakhouse-usdc", "fea-vault-steakhouse-usdc-dep-sandbox", "noRoute"],
+      ["steakhouse-usdc", "fea-vault-steakhouse-usdc-dep-sandbox", "ready"],
+      ["eth", "fea-token-eth-dep-sandbox", "ready"],
       ["aave-dai", undefined, undefined],
     ])
   })

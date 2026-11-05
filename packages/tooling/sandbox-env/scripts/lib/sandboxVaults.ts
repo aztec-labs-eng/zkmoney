@@ -1,6 +1,6 @@
 /**
  * The sandbox's vault positions, from `vaults.json`. Each entry is a position over the fee token's bridge, as
- * `fea-vault-<tag>-<label>`. Its share is a MockVault the deploy makes (`mock`, the share symbol), a bridge the
+ * `fea-<kind>-<tag>-<label>`: `vault` by default, or `token` for a plain token such as WETH. Its share is a MockVault the deploy makes (`mock`, the share symbol), a bridge the
  * deployment already has (`bridge`, its row key), or a vault already on L1 (`address`), which the deploy skips on an
  * L1 without it.
  */
@@ -9,7 +9,11 @@ import { fileURLToPath } from "url"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { POSITION_CONVERSIONS, type PositionConversion } from "@obsidion/core/oxide"
+import {
+  POSITION_CONVERSIONS,
+  type PositionConversion,
+  type PositionKind,
+} from "@obsidion/core/oxide"
 import { erc4626Abi, isAddress, type Abi, type Address, type Hex } from "viem"
 import type { SandboxBridgeOutputs, SandboxFeature } from "../sandboxManifest.js"
 import { SANDBOX_VAULTS_PATH } from "../sandboxPaths.js"
@@ -23,15 +27,26 @@ export type VaultShare = { mock: string } | { bridge: string } | { address: Addr
 
 export interface SandboxVault {
   tag: string
+  /** `vault` when absent. */
+  kind?: PositionKind
   name: string
   riskText: string
   conversion: PositionConversion
   share: VaultShare
+  /** The asset's USD feed, which bounds a swap's `minOut`. */
+  priceFeed?: Address
+  /** A `UniswapV3` swap's pool hops from USDC: `<fee>(:<token>:<fee>)*`. */
+  path?: string
 }
+
+/** The feature key the deploy names a vault by: its feature is `fea-<key>-<label>`. */
+export const vaultFeatureKey = (vault: Pick<SandboxVault, "tag" | "kind">) =>
+  `${vault.kind ?? "vault"}-${vault.tag}`
 
 /** A vault's share bridge, when the deploy made one, and its position feature. */
 export interface VaultPosition {
-  tag: string
+  /** {@link vaultFeatureKey}. */
+  key: string
   bridge?: Omit<SandboxBridgeOutputs, BridgePeriphery>
   feature: SandboxFeature
 }
@@ -63,22 +78,32 @@ export function readSandboxVaults(path = SANDBOX_VAULTS_PATH): SandboxVault[] {
 }
 
 function sandboxVault(entry: unknown, where: string): SandboxVault {
-  const { tag, name, riskText, conversion, share } = (entry ?? {}) as Record<string, unknown>
+  const { tag, kind, name, riskText, conversion, share, priceFeed, path } = (entry ?? {}) as Record<
+    string,
+    unknown
+  >
   const fail = (what: string): never => {
     throw new Error(`${where}: ${what}`)
   }
   if (typeof tag !== "string" || !TAG.test(tag)) fail(`tag ${String(tag)} is not kebab-case`)
+  if (kind !== undefined && kind !== "vault" && kind !== "token") fail(`kind ${String(kind)}`)
+  if (priceFeed !== undefined && !(typeof priceFeed === "string" && isAddress(priceFeed))) {
+    fail(`priceFeed ${String(priceFeed)} is not an address`)
+  }
+  if (path !== undefined && typeof path !== "string") fail(`path ${String(path)}`)
   if (typeof name !== "string" || !name) fail("name is missing")
   if (typeof riskText !== "string" || !riskText) fail("riskText is missing")
   if (!POSITION_CONVERSIONS.includes(conversion as PositionConversion)) {
     fail(`conversion ${String(conversion)} is none of ${POSITION_CONVERSIONS.join(", ")}`)
   }
-  const kinds = Object.entries((share ?? {}) as Record<string, unknown>)
-  const [kind, value] = kinds[0] ?? []
+  const shares = Object.entries((share ?? {}) as Record<string, unknown>)
+  const [shareKind, value] = shares[0] ?? []
   const valid =
-    kinds.length === 1 &&
+    shares.length === 1 &&
     typeof value === "string" &&
-    (kind === "mock" || kind === "bridge" || (kind === "address" && isAddress(value)))
+    (shareKind === "mock" ||
+      shareKind === "bridge" ||
+      (shareKind === "address" && isAddress(value)))
   if (!valid) fail("share must be one of { mock: <symbol> }, { bridge: <key> }, { address }")
   return entry as SandboxVault
 }
@@ -96,14 +121,23 @@ export async function deployVaultPositions(params: {
   bridgeKeys: readonly string[]
   vaults: readonly SandboxVault[]
   deployPortal: (underlying: Address) => Promise<{ portal: EthAddress; l2Token: string }>
+  /** The feed a position's feature names for `priceFeed`. */
+  priceFeed?: (feed: Address) => Promise<Address>
 }): Promise<VaultPosition[]> {
   const positions: VaultPosition[] = []
   for (const vault of params.vaults) {
+    const key = vaultFeatureKey(vault)
+    const priceFeed =
+      vault.priceFeed && (await (params.priceFeed?.(vault.priceFeed) ?? vault.priceFeed))
     const feature = (position: string): SandboxFeature => ({
       project: "position",
       bridges: { main: params.main.key, position },
       contracts: {},
-      variables: { conversion: vault.conversion },
+      variables: {
+        conversion: vault.conversion,
+        ...(priceFeed ? { priceFeed } : {}),
+        ...(vault.path ? { path: vault.path } : {}),
+      },
     })
     if ("bridge" in vault.share) {
       if (!params.bridgeKeys.includes(vault.share.bridge)) {
@@ -111,7 +145,7 @@ export async function deployVaultPositions(params: {
           `vault ${vault.tag} rides bridge ${vault.share.bridge}, which is not deployed`,
         )
       }
-      positions.push({ tag: vault.tag, feature: feature(vault.share.bridge) })
+      positions.push({ key, feature: feature(vault.share.bridge) })
       continue
     }
     const { share } = vault
@@ -120,7 +154,7 @@ export async function deployVaultPositions(params: {
       console.log(`Skipping vault ${vault.tag}: ${Object.values(share)[0]} has no code on this L1`)
       continue
     }
-    if (vault.conversion === "None") {
+    if (vault.conversion === "None" && vault.kind !== "token") {
       const asset = await params.client.readContract({
         address: token,
         abi: erc4626Abi,
@@ -136,7 +170,7 @@ export async function deployVaultPositions(params: {
     const deployedAtBlock = String(await params.client.getBlockNumber())
     const { portal, l2Token } = await params.deployPortal(token)
     positions.push({
-      tag: vault.tag,
+      key,
       bridge: { key: vault.tag, token, portal: portal.toString(), l2Token, deployedAtBlock },
       feature: feature(vault.tag),
     })

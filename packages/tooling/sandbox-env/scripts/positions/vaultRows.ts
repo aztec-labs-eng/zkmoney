@@ -3,11 +3,13 @@ import type { OxideDeployment } from "@obsidion/core/oxide"
 import { listPositions, positionCatalog } from "@obsidion/front-core/positions"
 import type { PositionListing, PositionSummary } from "@obsidion/front-core/positions"
 import { VAULT_CONVERSIONS } from "@obsidion/sdk"
-import type { SandboxVault } from "../lib/sandboxVaults.js"
+import { vaultFeatureKey, type SandboxVault } from "../lib/sandboxVaults.js"
 
 /** The feature the deploy names a `vaults.json` entry by. */
-export const vaultFeatureId = (deployment: Pick<OxideDeployment, "label">, tag: string) =>
-  `fea-vault-${tag}-${deployment.label}`
+export const vaultFeatureId = (
+  deployment: Pick<OxideDeployment, "label">,
+  vault: Pick<SandboxVault, "tag" | "kind">,
+) => `fea-${vaultFeatureKey(vault)}-${deployment.label}`
 
 export interface VaultRow {
   vault: SandboxVault
@@ -27,7 +29,7 @@ export function vaultRows(
   const catalog = positionCatalog(sandbox.deployment, sandbox.pinned, sandbox.listings)
   const listed = listPositions(catalog, VAULT_CONVERSIONS)
   return vaults.map((vault) => {
-    const featureId = vaultFeatureId(sandbox.deployment, vault.tag)
+    const featureId = vaultFeatureId(sandbox.deployment, vault)
     const summary = listed.find((l) => l.summary.featureId === featureId)?.summary
     return summary ? { vault, summary } : { vault }
   })

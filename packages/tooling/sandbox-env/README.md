@@ -87,7 +87,7 @@ pnpm sandbox:vault yield 10          # mint 10 DAI to the vault, raising the sha
 - **Cost.** A fresh bring-up took 173 s, about as long as a plain one. Anvil used 214 MB, and the whole stack about 6 GB.
 - **Chain id.** It stays 31337, so the profile's `sandbox` network and every service work as they do on a plain anvil. Signatures over a mainnet token's cached chain-1 domain separator do not verify.
 - **Dev accounts.** On mainnet each anvil dev account delegates (EIP-7702) to a sweeper, and the bring-up clears that code. Their mainnet nonces stay, so the contract addresses differ from a plain sandbox's.
-- **Price feed.** The bring-up etches its ETH/USD stub, which answers $1, over mainnet's Chainlink ETH/USD proxy. A real protocol that reads that proxy sees ETH at $1.
+- **Price feed.** The bring-up etches its ETH/USD stub, which answers $1, over mainnet's Chainlink ETH/USD proxy. A real protocol that reads that proxy sees ETH at $1. A token row's `priceFeed` gets its own stub that holds the feed's answer at the fork block (read before the etch), because the fork's clock resumes at wall time and mainnet's feeds would read as stale.
 - **Fee token and Sky.** The fee token is mainnet DAI, and Sky savings is mainnet's: USDS, sUSDS (`0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD`) and the `DaiUsds` converter (`0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A`), which the Sky executors and the `multi_step` converter adapter bind. No Sky mock is deployed. The deploy makes each dev account a DAI and USDS ward, so every funding path mints real DAI and USDS with the same `mint(address,uint256)` as on a plain sandbox. DAI's `permit` does not verify, because its domain separator is chain 1's.
 - **Vaults.** The deploy bridges the `address` entries of `vaults.json` that have code on the fork. Gauntlet DAI Core (`gtDAIcore`) takes deposits up to block 26300957 and is full (`maxDeposit` 0) from 26300958 to at least 26343000, so the runbook pins 26300000. Morpho Vaults V2, such as Steakhouse Prime USDC, answer 0 to every `max*` read, so the route simulation decides whether a vault takes a move.
 
@@ -122,6 +122,26 @@ To add a vault, add one entry to `vaults.json` and restart from `sandbox:down --
 ```
 
 `conversion` is `None` for a DAI vault and `DaiUsds` for a USDS vault; a USDC vault needs `Psm`.
+
+### Token positions: ETH and WBTC
+
+A row with `"kind": "token"` is a plain token on its own bridge, with no vault step: `share.address` is the token, `priceFeed` its Chainlink USD feed and `path` the Uniswap v3 pool hops from USDC (`<fee>` or `<fee>:<token>:<fee>`). Its feature is `fea-token-<tag>-<label>`. A move in buys USDC from the LitePSM and swaps it along `path`; a move out swaps back to DAI. Each swap's `minOut` is the feed's price less 2%. WBTC is the same shape as ETH with other values:
+
+```json
+{ "tag": "eth", "kind": "token", "name": "ETH", "riskText": "…", "conversion": "UniswapV3", "share": { "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" }, "priceFeed": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419", "path": "500" }
+{ "tag": "wbtc", "kind": "token", "name": "Bitcoin", "riskText": "…", "conversion": "UniswapV3", "share": { "address": "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599" }, "priceFeed": "0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c", "path": "3000" }
+```
+
+The wrapped native token also moves as native ETH at its edges, through the `multi_step` feature's WETH adapter:
+
+```shell
+pnpm positions account fund --vault eth --amount 0.01                 # wraps a dev account's ETH and deposits it into the WETH portal
+pnpm positions withdraw --vault eth --amount all --to <L1 address>    # unwrapWeth on the executor: the address receives ETH, less the relayer tip
+pnpm positions add --vault wbtc --amount 20                           # 20 DAI into WBTC: psmBuyGem -> uniswapV3ExactIn -> portalDeposit
+pnpm positions withdraw --vault wbtc --amount all
+```
+
+The relayer tip of a move out is in the token, priced at its feed. Oxide's relayer values any token without `asset()` at one USD, so only a relayer that relays at a loss, as the sandbox's does, takes it.
 
 ## The Obsidion contracts
 

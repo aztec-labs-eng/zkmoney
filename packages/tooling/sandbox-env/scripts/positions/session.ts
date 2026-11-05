@@ -70,7 +70,7 @@ export async function sandboxPositions(): Promise<SandboxPositions> {
 }
 
 /** The ETH/USD feed the deployment's withdrawal subsidies price with. */
-async function ethUsdFeed(session: PositionsSession, main: OxideBridge): Promise<Address> {
+export async function ethUsdFeed(session: PositionsSession, main: OxideBridge): Promise<Address> {
   const executor = main.tuple.plainWithdrawalExecutor as Address
   return session.l1.readContract({
     address: await readExecutorSubsidy(session.l1, executor),

@@ -62,6 +62,7 @@ import { deployVaultPositions, readSandboxVaults } from "./lib/sandboxVaults.js"
 import {
   MAINNET_SKY,
   MAINNET_UNISWAP_ROUTER,
+  MAINNET_WETH,
   devAccounts,
   onMainnetFork,
   wardMainnetTokens,
@@ -706,6 +707,45 @@ async function etchRelayerPriceFeed(
       params: [MAINNET_ETH_USD_FEED, word(slot), word(value)] as never,
     })
   }
+}
+
+type ForkFeeds = Map<string, { decimals: number; answer: bigint }>
+
+/** Each vault row's feed answer at the fork block, read before the ETH/USD etch. */
+async function readForkFeeds(
+  publicClient: ReturnType<typeof createPublicClient>,
+  vaults: readonly { priceFeed?: Address }[],
+): Promise<ForkFeeds> {
+  const feeds: ForkFeeds = new Map()
+  for (const feed of new Set(vaults.flatMap((v) => (v.priceFeed ? [v.priceFeed] : [])))) {
+    const read = { address: feed, abi: MockV3AggregatorAbi } as const
+    const [decimals, [, answer]] = await Promise.all([
+      publicClient.readContract({ ...read, functionName: "decimals" }),
+      publicClient.readContract({ ...read, functionName: "latestRoundData" }),
+    ])
+    feeds.set(feed.toLowerCase(), { decimals, answer })
+  }
+  return feeds
+}
+
+/**
+ * A row's `priceFeed`. A fork's feeds stop at the fork block while its clock resumes at wall time,
+ * so each reads as stale, and the ETH/USD proxy answers the relayer's $1 once etched: on a fork the
+ * row gets a stub that holds the feed's answer at the fork block.
+ */
+async function frozenFeed(
+  client: ExtendedViemWalletClient,
+  feed: Address,
+  forkFeeds: ForkFeeds | undefined,
+): Promise<Address> {
+  const read = forkFeeds?.get(feed.toLowerCase())
+  if (!read) return feed
+  console.log(`Freezing price feed ${feed} at its fork-block answer ${read.answer}...`)
+  const { address } = await deployL1Contract(client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+    read.decimals,
+    read.answer,
+  ])
+  return address.toString() as Address
 }
 
 // USDC and USDT have mainnet's 6 decimals: the escrow's stable min-out assumes them, so 18-dp mocks
@@ -1403,6 +1443,9 @@ export async function deployLocalOxideSandbox(params: {
     console.log("Publishing the L2 OxideToken and deploying its portal...")
     const { portal: portalContract, l2Token } = await deployPortal(token)
 
+    const forkFeeds = (await onMainnetFork(publicClient))
+      ? await readForkFeeds(publicClient, readSandboxVaults())
+      : undefined
     const priceFeed = await deployMockPriceFeed(extendedClient)
     await etchRelayerPriceFeed(publicClient, priceFeed)
     const deployBridgePortal = async (underlying: Address) => {
@@ -1425,7 +1468,9 @@ export async function deployLocalOxideSandbox(params: {
       (await deployMultiStep({
         client: extendedClient,
         daiUsds: sky.daiUsds,
-        ...((await onMainnetFork(publicClient)) ? { uniswapRouter: MAINNET_UNISWAP_ROUTER } : {}),
+        ...((await onMainnetFork(publicClient))
+          ? { mainnet: { uniswapRouter: MAINNET_UNISWAP_ROUTER, weth: MAINNET_WETH } }
+          : {}),
       }))
     // A vault position's moves route through the multi_step executor.
     const vaults = multiStep
@@ -1436,6 +1481,7 @@ export async function deployLocalOxideSandbox(params: {
           bridgeKeys: [SKY_ROW],
           vaults: readSandboxVaults(),
           deployPortal: deployBridgePortal,
+          priceFeed: (feed) => frozenFeed(extendedClient, feed, forkFeeds),
         })
       : []
 
@@ -1592,7 +1638,7 @@ export async function deployLocalOxideSandbox(params: {
                 contracts: { ...multiStep },
                 variables: {},
               },
-              ...Object.fromEntries(vaults.map(({ tag, feature }) => [`vault-${tag}`, feature])),
+              ...Object.fromEntries(vaults.map(({ key, feature }) => [key, feature])),
             },
           }
         : {}

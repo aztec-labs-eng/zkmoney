@@ -16,6 +16,8 @@ export const MAINNET_SKY = {
 /** Mainnet's Uniswap UniversalRouter, which the multi_step feature's Uniswap v3 adapter swaps through. */
 export const MAINNET_UNISWAP_ROUTER: Address = "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"
 
+export const MAINNET_WETH: Address = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+
 /** DAI's and USDS's `wards` mapping. */
 const WARDS_SLOT = 0n
 

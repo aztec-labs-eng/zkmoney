@@ -23,12 +23,14 @@ import { waitForMoveState } from "@obsidion/front-core/positions"
 import type { PositionMoveRecord, PositionSummary } from "@obsidion/front-core/positions"
 import { selectPositionMoveState, WalletError } from "@obsidion/front-core/positions"
 import type { WithdrawalRecord } from "@obsidion/front-core/positions"
-import { VaultCapacityError } from "@obsidion/sdk"
+import { positionFeatures } from "@obsidion/core/oxide"
+import { readTokenPrice, VaultCapacityError } from "@obsidion/sdk"
 import { erc20Abi, formatUnits, parseUnits } from "viem"
 import type { Address, PublicClient } from "viem"
 import { readSandboxVaults } from "../lib/sandboxVaults.js"
 import type { SandboxVault } from "../lib/sandboxVaults.js"
 import { createAccount, readStoredAccount, recoveryAddress } from "./account.js"
+import { fundWithEth, withdrawAsEth } from "./ethEdges.js"
 import { fundAccount, openPositionsSession, sandboxPositions } from "./session.js"
 import type { Opened } from "./session.js"
 import { vaultFeatureId, vaultRows } from "./vaultRows.js"
@@ -119,7 +121,8 @@ async function withPositions(run: (opened: Opened) => Promise<void>): Promise<vo
 }
 
 /** The feature of the vault `--vault` names. */
-const featureOf = (opened: Opened, tag: string) => vaultFeatureId(opened.deployment, tag)
+const featureOf = (opened: Opened, tag: string) =>
+  vaultFeatureId(opened.deployment, readSandboxVaults().find((v) => v.tag === tag) ?? { tag })
 
 async function printBalances(opened: Opened, tags: readonly string[]): Promise<void> {
   const { positions, session } = opened
@@ -135,11 +138,26 @@ async function printBalances(opened: Opened, tags: readonly string[]): Promise<v
       token(session.l1, b.vault),
       token(session.l1, b.asset),
     ])
+    const usd = await usdOf(opened, b.featureId, b.assets, asset.decimals)
     log(
       `  ${name}: ${formatUnits(b.shares, share.decimals)} ${share.symbol} = ` +
-        `${formatUnits(b.assets, asset.decimals)} ${asset.symbol}`,
+        `${formatUnits(b.assets, asset.decimals)} ${asset.symbol}${usd}`,
     )
   }
+}
+
+/** ` = $<usd>` at the position's feed, when it names one. */
+async function usdOf(opened: Opened, featureId: string, assets: bigint, decimals: number) {
+  const { priceFeed } = positionFeatures(opened.deployment).positions.find(
+    (p) => p.id === featureId,
+  ) ?? { priceFeed: undefined }
+  if (!priceFeed) return ""
+  const price = await readTokenPrice(opened.session.l1, {
+    kind: "feed",
+    feed: priceFeed as Address,
+    decimals,
+  })
+  return ` = $${formatUnits((assets * price.usdPerToken) / 10n ** BigInt(decimals), 18)}`
 }
 
 /** The tags of the vaults ready to move. */
@@ -172,6 +190,12 @@ async function account(): Promise<void> {
   if (action !== "fund") throw new Error("usage: positions account create|fund")
   const amountArg = required(values.amount, "--amount")
   await withPositions(async (opened) => {
+    if (values.vault) {
+      log(`wrapping ${amountArg} ETH into the ${values.vault} position...`)
+      await fundWithEth(opened, featureOf(opened, values.vault), parseUnits(amountArg, 18))
+      await printBalances(opened, [values.vault])
+      return
+    }
     const { symbol, decimals } = await mainToken(opened)
     const amount = parseUnits(amountArg, decimals)
     log(`depositing ${amountArg} ${symbol} to ${opened.session.account.getAddress()}...`)
@@ -193,7 +217,8 @@ async function printMove(opened: Opened, move: PositionMoveRecord): Promise<void
   log(`  id            ${move.id}`)
   log(`  amount        ${shown(move.amount)}`)
   log(`  relayer tip   ${shown(quote.relayerTip)}`)
-  log(`  vault step    takes ${shown(quote.routed)}`)
+  log(`  routed        ${shown(quote.routed)}`)
+  log(`  conversion    ${shown(quote.conversionOut)}, at least ${shown(quote.conversionMinOut)}`)
   log(`  expected out  ${shown(quote.expectedOut)}`)
   log(`  min out       ${shown(quote.minOut)}`)
   log(`  route         ${move.route.steps.join(" -> ")}`)
@@ -234,6 +259,11 @@ async function startMove(direction: "in" | "out"): Promise<void> {
           ? held.shares
           : parseUnits(amountArg, (await token(opened.session.l1, held.vault)).decimals)
         : parseUnits(amountArg, (await mainToken(opened)).decimals)
+    if (direction === "out" && values.to) {
+      await withdrawAsEth(opened, featureId, amount, values.to as Address, log)
+      await printBalances(opened, [name])
+      return
+    }
     let move: PositionMoveRecord
     try {
       move =
