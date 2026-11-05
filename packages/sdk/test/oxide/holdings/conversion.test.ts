@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { HoldingFeature } from "@obsidion/core/oxide"
 import { CONVERSION_ADAPTERS } from "../../../src/oxide/holdings/conversions/index.js"
-import {
-  bindConversion,
-  conversionAdapters,
-} from "../../../src/oxide/holdings/conversion.js"
+import { bindConversion, conversionAdapters } from "../../../src/oxide/holdings/conversion.js"
 import { UnsupportedHoldingError } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { DAI, FEATURE, SKY_CONVERTER_ADAPTER, USDS, converterChain } from "./holdingFixtures.js"
 

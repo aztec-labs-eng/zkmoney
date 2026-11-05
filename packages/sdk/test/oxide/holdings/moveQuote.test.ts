@@ -211,9 +211,7 @@ describe("quoteMove", () => {
   })
 
   it("refuses a route that reverts", async () => {
-    await expect(quote(fakeChain({ reverts: true }), "in")).rejects.toThrow(
-      RouteSimulationError,
-    )
+    await expect(quote(fakeChain({ reverts: true }), "in")).rejects.toThrow(RouteSimulationError)
   })
 
   it("refuses a route whose recovery data a sponsored withdrawal cannot carry", async () => {

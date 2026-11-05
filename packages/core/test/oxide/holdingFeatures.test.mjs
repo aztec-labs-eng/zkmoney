@@ -1,10 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import {
-  multiStepFeature,
-  pinnedOxideDeployment,
-  holdingFeatures,
-} from "../../dist/oxide/index.js"
+import { multiStepFeature, pinnedOxideDeployment, holdingFeatures } from "../../dist/oxide/index.js"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const VAULT = "0x00000000000000000000000000000000000000b1"

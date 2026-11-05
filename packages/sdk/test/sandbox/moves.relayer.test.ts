@@ -133,9 +133,7 @@ it.each(holdings.map((p) => p.id))(
       /** Burns `amount` into the route and claims the deposit it makes; returns the quote and what was deposited. */
       const move = async (direction: MoveDirection, amount: bigint) => {
         const moving = direction === "in"
-        const [sourceTuple, destination] = moving
-          ? [baseTuple, heldTuple]
-          : [heldTuple, baseTuple]
+        const [sourceTuple, destination] = moving ? [baseTuple, heldTuple] : [heldTuple, baseTuple]
         const quoted = await quoteMove(client as never, route, {
           direction,
           amount,
