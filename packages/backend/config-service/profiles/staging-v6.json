@@ -31,16 +31,6 @@
           "expectedGitSha": "52d07e3fb2a067f3efdbde7b577faee6b86677b0"
         }
       ],
-      "holdings": [
-        {
-          "kind": "yield",
-          "featureId": "fea-sky-v6",
-          "held": "0xa080c6e954dc90f64ba6bfeea9033e8bdf29e16e",
-          "portal": "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0",
-          "name": "Sky Savings",
-          "riskText": "Funds in Sky Savings carry the risk of the Sky protocol's contracts."
-        }
-      ],
       "contracts": {
         "paylinkDirect": {
           "classId": "0x0a50799bbccaa0d0b8196faf0381804d4d6d11498b95b803faf5b2eb42d4580a"
