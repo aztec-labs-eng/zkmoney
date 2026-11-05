@@ -2,12 +2,15 @@ import { migrated } from "@obsidion/lint-config"
 
 export default migrated({
   tsconfigRootDir: import.meta.dirname,
+  debt: true,
+  domEffects: ["src/ui/useDomEffect.ts"],
   copyFreeTests: true,
   platformStorage: ["src/platform/storage/**"],
   // Direct storage access the slices have not removed yet, with no owning issue.
   storageBaseline: ["src/dev/seedDemo.ts"],
   browserStorage: ["src/dev/**/*.ts"],
   react: [
+    "src/ui/useDomEffect.ts",
     "src/**/*.copy.ts",
     "src/config/env.ts",
     "src/dev/seedDemo.ts",

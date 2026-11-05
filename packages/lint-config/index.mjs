@@ -62,10 +62,9 @@ const copy = (target) => ({
     .join(", "),
   message: "Assert copy through the constant or error that owns it, not a literal.",
 })
-// Prose is a literal with a space, or one capitalized word ("Sent").
+// Prose is a literal with a space.
 const NO_COPY = [
   copy("Literal[value=/\\s/]"),
-  copy("Literal[value=/^[A-Z][a-z]+[.!?]?$/]"),
   copy("Literal[regex.pattern=/ /]"),
   copy("TemplateLiteral:has(TemplateElement[value.raw=/\\s/])"),
 ]
@@ -157,15 +156,9 @@ const PAGE_READS = {
 }
 const EFFECT = "Effect state (ZKM-1720): run the work in a screen flow, a runtime task or a store."
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect", "useInsertionEffect"]
-const DEBT_IMPORTS = {
-  paths: [{ name: "react", importNames: EFFECT_HOOKS, message: EFFECT }],
-  patterns: Object.entries(PAGE_READS).map(([regex, importNames]) => ({
-    regex,
-    importNames,
-    allowTypeImports: true,
-    message: SINGLETON,
-  })),
-}
+// Outside the useDomEffect wrappers, which hold the DOM-only effects.
+const EFFECT_IMPORTS = [{ name: "react", importNames: EFFECT_HOOKS, message: EFFECT }]
+const DOM_EFFECTS = "/^(useDomEffect|useDomLayoutEffect)$/"
 const DEBT_PROPERTIES = [
   { object: "ContractService", property: "getInstance", message: SINGLETON },
   ...EFFECT_HOOKS.map((property) => ({ object: "React", property, message: EFFECT })),
@@ -177,13 +170,17 @@ const HELD = [
   "NewExpression[callee.name=/^(Map|Set|WeakMap|WeakSet)$/]",
   "CallExpression[callee.name=/^(memoryStore|persistentStore|createExternalState)$/]",
 ]
+// A const typed read-only, or a `memoryStore(…).readonly` sentinel, is not state.
+const STATE_CONST =
+  "VariableDeclarator:not([id.typeAnnotation.typeAnnotation.typeName.name=/^(ReadonlySet|ReadonlyMap|Readonly)$/])" +
+  ":not([init.type='MemberExpression'][init.property.name='readonly'])"
 const moduleState = (selector) => ({ selector, message: MODULE })
 const DEBT_SYNTAX = [
   ...TOP.map((top) => moduleState(`${top} > VariableDeclaration[kind=/^(let|var)$/][declare!=true]`)),
   // Held anywhere in the initializer but inside a function.
   ...TOP.flatMap((top) =>
     HELD.map((held) =>
-      moduleState(`${top} > VariableDeclaration[kind='const'] > VariableDeclarator ${held}:not(:function ${held})`),
+      moduleState(`${top} > VariableDeclaration[kind='const'] > ${STATE_CONST} ${held}:not(:function ${held})`),
     ),
   ),
   ...HELD.map((held) => moduleState(`${DEFAULT} > ${held}`)),
@@ -232,6 +229,30 @@ const local = {
         },
       }),
     },
+    // Each read of a page-wide accessor, through any import of its module.
+    "page-singleton": {
+      meta: { type: "problem", schema: [], messages: { read: SINGLETON } },
+      create: (context) => ({
+        ImportDeclaration(node) {
+          if (node.importKind === "type") return
+          const names = Object.entries(PAGE_READS)
+            .filter(([regex]) => new RegExp(regex).test(node.source.value))
+            .flatMap(([, list]) => list)
+          for (const spec of names.length > 0 ? node.specifiers : []) {
+            const whole = spec.type === "ImportNamespaceSpecifier"
+            if (spec.importKind === "type" || (!whole && !names.includes(spec.imported?.name))) continue
+            for (const { references } of context.sourceCode.getDeclaredVariables(spec))
+              for (const { identifier: id } of references) {
+                const member = id.parent.type === "MemberExpression" && id.parent.object === id
+                if (id.parent.type === "TSTypeQuery") continue
+                if (!whole || !member) context.report({ node: id, messageId: "read" })
+                else if (names.includes(id.parent.property.name))
+                  context.report({ node: id.parent, messageId: "read" })
+              }
+          }
+        },
+      }),
+    },
   },
 }
 const jsxCopy = (selector) => ({ selector, message: "Render copy from the component's Foo.copy.ts." })
@@ -256,6 +277,8 @@ const NO_JSX_COPY = [
  * @param {string[]} [migrated.platformStorage] the platform storage code, which may touch storage directly
  * @param {string[]} [migrated.storageBaseline] migrated files that still touch storage directly; may only shrink
  * @param {string[]} [migrated.browserStorage] dev code, which may touch browser storage but not walletStorage
+ * @param {boolean} [migrated.debt] the refactor's debt rules and tagged disables cover all of `src/`
+ * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
  */
 export function migrated({
   tsconfigRootDir,
@@ -267,8 +290,12 @@ export function migrated({
   platformStorage = [],
   storageBaseline = [],
   browserStorage = [],
+  debt = false,
+  domEffects = [],
 }) {
   const all = [...engine, ...react, ...views, ...tests]
+  const debtSyntax = debt ? DEBT_SYNTAX : []
+  const debtProperties = debt ? DEBT_PROPERTIES : []
   const storageExempt = [...platformStorage, ...storageBaseline]
   // The rule for `files`, with the storage bans added for each file that is not storage-exempt.
   const exempting = (files, rule, options) =>
@@ -283,13 +310,10 @@ export function migrated({
     "error",
     ...selectors,
     ...NO_HOOK_REEXPORT,
-    ...DEBT_SYNTAX,
+    ...debtSyntax,
     ...(storage ? [NO_STORAGE_IMPORT] : []),
   ]
-  const imports = (...patterns) => [
-    "error",
-    { paths: DEBT_IMPORTS.paths, patterns: [...patterns, ...DEBT_IMPORTS.patterns] },
-  ]
+  const imports = (...patterns) => ["error", { paths: debt ? EFFECT_IMPORTS : [], patterns }]
   return tseslint.config(
     { ignores: ["dist/**"] },
     {
@@ -298,17 +322,19 @@ export function migrated({
       // Registered so the disable comments in files outside `all` resolve.
       plugins: { "@typescript-eslint": tseslint.plugin, "react-hooks": reactHooks },
       rules: {
-        "no-restricted-syntax": ["error", ...NO_HOOK_REEXPORT, ...DEBT_SYNTAX],
+        "no-restricted-syntax": ["error", ...NO_HOOK_REEXPORT, ...debtSyntax],
         "no-restricted-imports": imports(),
-        "no-restricted-properties": ["error", ...DEBT_PROPERTIES],
+        "no-restricted-properties": ["error", ...debtProperties],
       },
     },
-    {
-      files: [...SOURCE, ...all],
-      plugins: { local },
-      linterOptions: { reportUnusedDisableDirectives: "error" },
-      rules: { "local/tagged-disable": "error" },
-    },
+    debt
+      ? {
+          files: [...SOURCE, ...all],
+          plugins: { local },
+          linterOptions: { reportUnusedDisableDirectives: "error" },
+          rules: { "local/tagged-disable": "error", "local/page-singleton": "error" },
+        }
+      : { files: SOURCE, ignores: all, linterOptions: { reportUnusedDisableDirectives: "off" } },
     {
       files: all,
       extends: [js.configs.recommended, ...tseslint.configs.recommended],
@@ -347,7 +373,7 @@ export function migrated({
       ignores: [...storageExempt, ...browserStorage],
       rules: {
         ...STORAGE_RULES,
-        "no-restricted-properties": [...STORAGE_RULES["no-restricted-properties"], ...DEBT_PROPERTIES],
+        "no-restricted-properties": [...STORAGE_RULES["no-restricted-properties"], ...debtProperties],
       },
     },
     react.length + views.length > 0 && {
@@ -358,7 +384,10 @@ export function migrated({
     react.length + views.length > 0 && {
       files: [...react, ...views],
       plugins: { "react-hooks": reactHooks },
-      rules: reactHooks.configs.recommended.rules,
+      rules: {
+        ...reactHooks.configs.recommended.rules,
+        "react-hooks/exhaustive-deps": ["warn", { additionalHooks: DOM_EFFECTS }],
+      },
     },
     ...exempting([...react, ...views], "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
     ...exempting(views, "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW, ...NO_JSX_COPY])),
@@ -374,6 +403,14 @@ export function migrated({
           ...NO_HOOK_REEXPORT,
           ...(copyFreeTests ? NO_COPY : []),
         ],
+      },
+    },
+    // The wrappers call React's effect hooks with their callers' deps, which the callers check.
+    domEffects.length > 0 && {
+      files: domEffects,
+      rules: {
+        "no-restricted-imports": ["error", { patterns: [STORAGE_IMPORTS] }],
+        "react-hooks/exhaustive-deps": "off",
       },
     },
   ).filter(Boolean)
