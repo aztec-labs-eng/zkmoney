@@ -18,6 +18,7 @@ import type { Hex, PublicClient } from "viem"
 import type { MultiStepFeature } from "@obsidion/core/oxide"
 import { WalletError } from "../../../engine/errors"
 import type { VaultPosition } from "./listPositions"
+import { findBlockAtTime } from "../../../oxide/deploymentScanRange"
 import type { VaultRoutes } from "./types"
 
 export type PositionsL1 = Pick<
@@ -98,6 +99,10 @@ export function sdkVaultRoutes(l1: PositionsL1, eth: EthUsdSource): VaultRoutes 
     commitment: async (secret, recipient) =>
       (await computeRecipientCommitment(secret, recipient)).toString() as Hex,
     head: () => l1.getBlockNumber(),
+    async blockAt(timeMs) {
+      const head = await l1.getBlockNumber()
+      return (await findBlockAtTime(l1, Math.floor(timeMs / 1000), head)) ?? head
+    },
   }
 }
 

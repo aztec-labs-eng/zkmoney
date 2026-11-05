@@ -57,6 +57,13 @@ export function vaultRoutesContract(subject: () => Promise<VaultRoutesSubject>):
     expect(move.calls.at(-1)?.call).toBe("portalDeposit")
   })
 
+  it("finds the block at a time, and the head for a time L1 has not reached", async () => {
+    const { routes } = await subject()
+    const head = await routes.head()
+    expect(await routes.blockAt(Date.now() + 24 * 60 * 60_000)).toBe(head)
+    expect(await routes.blockAt(0)).toBeLessThanOrEqual(head)
+  })
+
   it("finds no deposit for a commitment no route made, and reads the vault", async () => {
     const { routes, position, conversions } = await subject()
     const route = await routes.read(position, conversions)

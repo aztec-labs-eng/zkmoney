@@ -31,6 +31,10 @@ describe("readSandboxVaults", () => {
     expect(vaults.slice(2).every(({ share }) => "address" in share)).toBe(true)
   })
 
+  it("reads a row's presented symbol", () => {
+    expect(readSandboxVaults(listFile([{ ...MOCK, symbol: "DAI" }]))[0]?.symbol).toBe("DAI")
+  })
+
   it("refuses an entry it cannot deploy and a tag listed twice", () => {
     const refused = (entry: object) => () => readSandboxVaults(listFile([{ ...MOCK, ...entry }]))
     expect(refused({ tag: "Sv_DAI" })).toThrow(/not kebab-case/)

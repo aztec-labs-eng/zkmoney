@@ -49,8 +49,12 @@ export interface StoredAccount {
 }
 
 const accountPath = (alias: string) => join(POSITIONS_STATE_DIR, "accounts", `${alias}.json`)
-const pxeDir = (alias: string) => join(POSITIONS_STATE_DIR, "pxe", alias)
-export const dbPath = (alias: string) => join(POSITIONS_STATE_DIR, "db", `${alias}.json`)
+/** The account's state on one device: its own PXE and database. */
+const onDevice = (alias: string, device?: string) => (device ? `${alias}@${device}` : alias)
+const pxeDir = (alias: string, device?: string) =>
+  join(POSITIONS_STATE_DIR, "pxe", onDevice(alias, device))
+export const dbPath = (alias: string, device?: string) =>
+  join(POSITIONS_STATE_DIR, "db", `${onDevice(alias, device)}.json`)
 
 export function readStoredAccount(alias: string): StoredAccount {
   const path = accountPath(alias)
@@ -75,10 +79,10 @@ export interface PositionsSession {
   close: () => Promise<void>
 }
 
-async function openWallet(node: AztecNode, alias: string) {
+async function openWallet(node: AztecNode, alias: string, device?: string) {
   const nodeInfo = await node.getNodeInfo()
   const wallet = await ObsidionWalletTest.create(node, {
-    dataDirectory: pxeDir(alias),
+    dataDirectory: pxeDir(alias, device),
     proverEnabled: nodeInfo.realProofs,
   })
   ContractService.resetInstance()
@@ -142,9 +146,11 @@ export async function createAccount(alias: string, replace: boolean): Promise<St
   }
 }
 
+/** `device` opens the account on a PXE and database of its own, as a second device would. */
 export async function openSession(
   alias: string,
   bridges: readonly OxideBridge[],
+  device?: string,
 ): Promise<PositionsSession> {
   const stored = readStoredAccount(alias)
   const node = createAztecNodeClient(NODE_URL)
@@ -155,7 +161,7 @@ export async function openSession(
   }
   const l1 = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
   shareStackTokenImmutables(l1, ...bridges.map((b) => b.tuple))
-  const { wallet, fillerAccount } = await openWallet(node, alias)
+  const { wallet, fillerAccount } = await openWallet(node, alias, device)
   const account = await wallet.createObsidionAccount(
     Fr.fromString(stored.masterSecret),
     new EcdsaK256AlphaAuthProvider(Buffer.from(stored.signingKey.slice(2), "hex")),
