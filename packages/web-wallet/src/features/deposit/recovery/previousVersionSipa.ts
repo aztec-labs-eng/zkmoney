@@ -13,7 +13,7 @@ import {
   type SipaDepositFields,
 } from "@obsidion/front-core"
 import type { Address, PublicClient } from "viem"
-import { getConfig } from "../../../config/env"
+import type { WebWalletConfig } from "../../../config/env"
 import { getOtherManifestSources, getOxideTuple, l1PublicClient } from "../../../config/oxideTuple"
 import type { Session } from "../../../session/session"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
@@ -28,10 +28,12 @@ import copy from "./sipaRecovery.copy"
 export async function findPreviousVersionDeposit(session: Session, sipa: Address): Promise<void> {
   // The lookup's account: a switch during it never writes into another account's store.
   const { sipaDeposits, wallet, account, auth, identity } = session
+  const { config } = session.page
   if (!account) throw new Error(copy.signInToLookUp)
   const record =
     (await webStorage.readOtherDatabases((db) => retiredSipaDeposit(db, sipa))).find(Boolean) ??
     (await fromSourceGeneration(
+      config,
       sipa,
       { wallet: await readyValue(wallet), account: await readyValue(account) },
       auth,
@@ -41,13 +43,12 @@ export async function findPreviousVersionDeposit(session: Session, sipa: Address
 }
 
 async function fromSourceGeneration(
+  config: WebWalletConfig,
   sipa: Address,
   active: SourceRollupWallet,
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
   handle: string | undefined,
 ): Promise<SipaDepositFields | null> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
   const masterSecret = await auth.getSecretKey()
   if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
   const publicClient = l1PublicClient(config)

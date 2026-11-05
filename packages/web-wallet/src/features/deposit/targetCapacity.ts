@@ -22,7 +22,7 @@ import {
   type SipaDeposit,
   type SipaRecordRoute,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { useSession } from "../../session/session"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { loadDepositTokens, settlementToken } from "../sipa/loadDepositFacts"
@@ -74,14 +74,13 @@ const recordedRowKey = (route: SipaRecordRoute, token: string | undefined) =>
  * dropped.
  */
 export function sipaPortalTerms(
+  config: WebWalletConfig,
   route: SipaRecordRoute,
   token: string | undefined,
 ): Promise<SipaPortalTerms> {
   const id = recordedRowKey(route, token)
   let read = terms.get(id)
   if (!read) {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const config = getConfig()
     read = loadDepositTokens(config, sipaIntentName(route.intent)).then((tokens) =>
       readSipaPortalTerms(l1PublicClient(config), {
         ...route,
@@ -100,7 +99,9 @@ const noState = () => undefined
 type Resolved = { id: string; key?: PortalCapacityKey; terms?: SipaPortalTerms; error?: unknown }
 
 export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
-  const { records, loaded, failed } = useStore(useSession().sipaDeposits.view)
+  const { page, sipaDeposits } = useSession()
+  const { config } = page
+  const { records, loaded, failed } = useStore(sipaDeposits.view)
   const sipa = target.kind === "recorded" ? target.sipaAddress.toLowerCase() : undefined
   const record = sipa ? records.find((r) => r.sipaAddress.toLowerCase() === sipa) : undefined
   // Until the stored records load, a missing record is not yet evidence of a missing origin.
@@ -122,11 +123,10 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     let stale = false
     const load: Promise<Omit<Resolved, "id">> = id.startsWith("active|")
       ? activeCapacityKey(activeToken).then((key) => ({ key }))
-      : sipaPortalTerms(route!, record?.tokenAddress).then((read) => ({
+      : sipaPortalTerms(config, route!, record?.tokenAddress).then((read) => ({
           terms: read,
           key: portalCapacityKey({
-            // eslint-disable-next-line local/page-singleton -- ZKM-1778
-            chainId: getConfig().l1ChainId,
+            chainId: config.l1ChainId,
             portal: read.portal,
             token: read.token,
           }),
@@ -143,7 +143,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     return () => {
       stale = true
     }
-  }, [id, route, activeToken, attempt])
+  }, [id, route, activeToken, attempt, config])
 
   const current = resolved?.id === id ? resolved : undefined
   const key = current?.key

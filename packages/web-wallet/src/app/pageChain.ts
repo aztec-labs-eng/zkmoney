@@ -11,8 +11,18 @@ import {
   getRetiredRollupSources,
   getSipaDeploymentTable,
   invalidateOxideDeployment,
+  l1PublicClient,
   oxideEnvFor,
 } from "../config/oxideTuple"
+import {
+  bridgeOfToken,
+  currentTxAmountCap,
+  oxideTokenImmutablesOf,
+  portalDomain,
+  teeSignerOfToken,
+  tokenImmutables,
+  txAmountCap,
+} from "../features/token/oxideToken"
 import type { PageChain } from "../session/pageChain"
 
 /** The page's reads over `config`. */
@@ -30,5 +40,12 @@ export function createPageChain(config: WebWalletConfig): PageChain {
     manifestDeployments: () => getManifestDeployments(config),
     portalTuple: (portal, expectedGitSha) => getPortalTuple(config, portal, expectedGitSha),
     oxideEnv: () => oxideEnvFor(config),
+    tokenImmutables: (portal) => tokenImmutables(l1PublicClient(config), portal),
+    tokenImmutablesOf: (token) => oxideTokenImmutablesOf(token),
+    txAmountCap: (portal) => txAmountCap(l1PublicClient(config), portal),
+    currentTxAmountCap: () => currentTxAmountCap(),
+    portalDomain: (portal) => portalDomain(portal),
+    bridgeOfToken: (token) => bridgeOfToken(token),
+    teeSignerOfToken: (token) => teeSignerOfToken(token),
   }
 }

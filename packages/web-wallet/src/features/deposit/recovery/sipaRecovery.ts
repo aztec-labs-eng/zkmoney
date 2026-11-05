@@ -48,11 +48,9 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
-import { getConfig, type WebWalletConfig } from "../../../config/env"
+import { type WebWalletConfig } from "../../../config/env"
 import {
-  getOxideTuple,
   l1PublicClient,
-  oxideEnvFor,
   requireTupleField,
 } from "../../../config/oxideTuple"
 import {
@@ -230,12 +228,10 @@ export async function recoverDeposit(
   record: SipaDeposit,
   opts: RecoverDepositOptions,
 ): Promise<Hex> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config, chain } = opts.session.page
   if (record.l1ChainId !== config.l1ChainId) throw new WalletError("recovery.wrongChain")
   const publicClient = l1PublicClient(config)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(config)
+  const tuple = await chain.oxideTuple()
   const token = requireTupleField(tuple, "token") as Address
 
   let channel: L1ExitChannel
@@ -350,8 +346,7 @@ async function recoveryDeployment(
   }
   const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
   if (!record.origin) {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const config = getConfig()
+    const { config } = session.page
     const { historic } = await detectHistoricDeployments({
       ...config.oxideProfile,
       network: config.network,
@@ -406,10 +401,7 @@ async function registrationCandidate(
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await session.auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { tuple, env, publicClient } = await oxideEnvFor(config)
+  const { tuple, env, publicClient } = await session.page.chain.oxideEnv()
   const derive = createRegistrationSipaDeriver({
     publicClient,
     env,
@@ -463,8 +455,7 @@ export async function readStrandedToken(
   networkId: string,
   previousVersion = false,
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = session.page
   const stored = async () => (await session.sipaDeposits.get(sipa)) ?? null
   // A registration address has a deposit record only once one is seeded: from this device's
   // registration record, else re-derived from the master secret and the wallet's name.

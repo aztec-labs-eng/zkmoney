@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { formatUnits, isAddress, type Address } from "viem"
 import { ConfirmationSheetDetailRow, TextField } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent } from "../../../lib/analytics"
@@ -29,12 +28,11 @@ export function FrozenDepositRefundModal({
   found: StrandedFrozenDeposit
   onClose: () => void
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const bridgeMode = isDesktopL1SubmitActive()
-  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const session = useSession()
   const { savingsMoves, pace } = session
+  const { config } = session.page
+  const bridgeMode = isDesktopL1SubmitActive()
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const [typed, setTyped] = useState("")
   const [paid, setPaid] = useState<{ amount: bigint; to: Address }>()
   const typedValid = isAddress(typed.trim())

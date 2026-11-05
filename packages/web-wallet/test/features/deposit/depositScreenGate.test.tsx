@@ -28,7 +28,6 @@ const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: { networkId: "0xnet" } }
-const contracts = { contractService: {} }
 
 const navigate = vi.hoisted(() => vi.fn())
 // What the rail observes at the address.
@@ -51,10 +50,6 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => contracts,
 }))
 // One instance, like the session's: the screen keys effects off its identity.
 const gateway = { depositAddress }
@@ -140,6 +135,7 @@ beforeEach(async () => {
   await writeDeviceKeys(deviceDb, { storageId: "a1" })
   await openTestSession({
     wallet: aztec.obsidionWallet,
+    contractService: {},
     account: { getAddress: () => "0xaztec" },
     sipaAddresses: gateway,
   }).registrations.ready

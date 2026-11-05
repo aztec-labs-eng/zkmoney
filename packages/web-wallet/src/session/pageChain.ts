@@ -4,6 +4,8 @@ import type {
   OxideDeploymentTable,
   PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
+import type { OxideTokenImmutables, PortalDomain, RegisteredTeeSigner } from "@obsidion/sdk"
+import type { Address } from "viem"
 import type { oxideEnvFor } from "../config/oxideTuple"
 
 /**
@@ -35,4 +37,18 @@ export interface PageChain {
   portalTuple(portal: string, expectedGitSha?: string): Promise<OxideEnvTuple>
   /** The oxide env every onboarding rail builds. */
   oxideEnv(): ReturnType<typeof oxideEnvFor>
+  /** The immutables of the token `portal` binds. */
+  tokenImmutables(portal: Address): Promise<OxideTokenImmutables>
+  /** The published immutables of `token`, checked against its portal. */
+  tokenImmutablesOf(token: string): Promise<OxideTokenImmutables>
+  /** The portal's `TX_AMOUNT_CAP()`. */
+  txAmountCap(portal: Address): Promise<bigint>
+  /** The pinned deployment's `TX_AMOUNT_CAP()`. */
+  currentTxAmountCap(): Promise<bigint>
+  /** The domain withdrawal messages of `portal` hash under. */
+  portalDomain(portal: Address): Promise<PortalDomain>
+  /** The manifest bridge that lists `token`. */
+  bridgeOfToken(token: string): Promise<OxideEnvTuple>
+  /** The co-signer of `token`'s deployment. */
+  teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
 }

@@ -7,8 +7,7 @@ import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { readyValue, type SavingsMoves, type SipaDeposit } from "@obsidion/front-core"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
-import { getConfig } from "../../../config/env"
-import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../../config/oxideTuple"
+import { l1PublicClient } from "../../../config/oxideTuple"
 import type { Session } from "../../../session/session"
 import { createWebMetadataMigration } from "../../migration/createWebMetadataMigration"
 import {
@@ -45,16 +44,13 @@ export async function findFrozenDeposit(
   session: Session,
   record: SipaDeposit,
 ): Promise<FrozenDeposit | null> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
   const { sipaDeposits, wallet, account, token, contractService, auth } = session
+  const { config } = session.page
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    getOxideTuple(config),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    getRetiredRollupSources(config),
+    session.page.chain.oxideTuple(),
+    session.page.chain.retiredRollupSources(),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   for (const tuple of sources) {

@@ -31,10 +31,6 @@ const capacity = vi.hoisted(() => ({
 vi.mock("../../../src/features/deposit/capacityStore", async () =>
   (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
@@ -95,7 +91,7 @@ const FACTS = {
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { seedDeviceKeys } = await import("../../support/page")
-beforeEach(() => openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready)
+beforeEach(() => openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations.ready)
 afterEach(closeSession)
 
 describe("DepositScreen limits in the address sheet", () => {
