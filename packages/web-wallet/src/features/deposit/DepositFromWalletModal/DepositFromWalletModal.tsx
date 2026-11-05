@@ -6,7 +6,7 @@ import { errorMessage } from "../../../errors/catalog"
 import {
   depositLimits,
   floorToTypeable,
-  WalletError,
+  isHoldRefusal,
   type UsdValuation,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -84,10 +84,6 @@ export function chargedAmount(amount: string, fee: string, decimals: number): st
     return undefined
   }
 }
-
-/** The approval's hold could not be saved, or another send's hold refused it. */
-const isHoldRefusal = (e: unknown): e is WalletError =>
-  e instanceof WalletError && (e.code === "deposit.sendHeld" || e.code === "deposit.holdUnsaved")
 
 /**
  * Amount entry → confirmation → ERC-20 transfer from the connected L1 wallet (or, on the desktop

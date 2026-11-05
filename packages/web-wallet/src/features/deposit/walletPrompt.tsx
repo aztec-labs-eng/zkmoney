@@ -3,7 +3,7 @@
  * stalled sheet offers a way back to its form while the wallet keeps the request open, and refuses
  * a second request until the wallet answers the first.
  */
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 
 export const WALLET_PROMPT_STALL_MS = 30_000
 
@@ -72,6 +72,26 @@ export function clearWalletPrompt(): void {
   set(undefined)
 }
 
+/** The page's one wallet request, for a flow that runs outside React. */
+export const walletPrompt = {
+  begin(): WalletPromptToken {
+    if (current) throw new WalletPromptOpenError()
+    const token = ++issued
+    set({ token, abandoned: false })
+    return token
+  },
+  settle(token?: WalletPromptToken): void {
+    if (token === undefined || current?.token !== token) return
+    set(undefined)
+  },
+  cancel(): void {
+    if (current) set({ ...current, abandoned: true })
+  },
+  cancelled: (token?: WalletPromptToken): boolean =>
+    token !== undefined && current?.token === token && current.abandoned,
+  openElsewhere: (): string | undefined => (current?.abandoned ? OPEN_MESSAGE : undefined),
+}
+
 /** The page's one in-flight wallet request, as a sheet sees it. */
 export function useWalletPrompt(): WalletPrompt {
   const request = useSyncExternalStore(
@@ -79,29 +99,11 @@ export function useWalletPrompt(): WalletPrompt {
     () => current,
     () => undefined,
   )
-  const begin = useCallback(() => {
-    if (current) throw new WalletPromptOpenError()
-    const token = ++issued
-    set({ token, abandoned: false })
-    return token
-  }, [])
-  const settle = useCallback((token?: WalletPromptToken) => {
-    if (token === undefined || current?.token !== token) return
-    set(undefined)
-  }, [])
-  const cancel = useCallback(() => {
-    if (current) set({ ...current, abandoned: true })
-  }, [])
-  const cancelled = useCallback(
-    (token?: WalletPromptToken) =>
-      token !== undefined && current?.token === token && current.abandoned,
-    [],
-  )
   return {
-    begin,
-    settle,
-    cancel,
-    cancelled,
+    begin: walletPrompt.begin,
+    settle: walletPrompt.settle,
+    cancel: walletPrompt.cancel,
+    cancelled: walletPrompt.cancelled,
     open: request !== undefined,
     openElsewhere: request?.abandoned ? OPEN_MESSAGE : undefined,
   }

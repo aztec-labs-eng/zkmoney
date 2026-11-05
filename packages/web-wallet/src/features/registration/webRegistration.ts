@@ -337,13 +337,6 @@ export function hasCustody(record: PendingRegistrationRecord): boolean {
   return record.fundedAt !== undefined || record.sweptAt !== undefined
 }
 
-/** The deposit left the address for the portal: only the registry read is still to come. */
-export function registrationSwept(
-  record: Pick<PendingRegistrationRecord, "sweptAt" | "sweepTxHash">,
-): boolean {
-  return record.sweptAt !== undefined || record.sweepTxHash !== undefined
-}
-
 // ── Tag presentation gate ──────────────────────────────────────────────────────
 
 const isIdentityRecord = (

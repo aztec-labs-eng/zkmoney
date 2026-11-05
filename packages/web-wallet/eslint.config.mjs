@@ -226,6 +226,7 @@ export default migrated({
     "test/features/operations/operations.test.ts",
     "test/features/operations/operationsTasks.test.ts",
     "test/features/paylink/claim/claimFlow.test.ts",
+    "test/features/onboarding/registration/registrationPayFlow.test.ts",
     "test/features/paylink/claim/ticketClaim.test.ts",
     "test/features/paylink/paylinkSweep.test.ts",
     "test/features/backupPasskey/openLink.test.ts",
