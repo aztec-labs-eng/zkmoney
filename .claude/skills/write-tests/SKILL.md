@@ -10,10 +10,11 @@ A test earns its place only by asserting an observable rule that no other test a
 ## Assert outcomes
 
 - Assert what a caller or user observes: a return value, stored state, an emitted event, rendered behavior.
-- Do not assert call counts, the arguments a call received, private fields, or a copy of production code.
+- Do not write a test that only checks call counts or the arguments a call received. Counting a public effect, such as commit notifications, is an outcome.
+- Do not assert private fields or a copy of production code.
 - Do not assert that a mock or fake behaves as configured.
 - Before you add a test, grep the package's tests for the same unit. If another test already asserts the outcome under the same rule, extend that test or write none.
-- Merge tests that differ only in their inputs into one `it.each`.
+- Merge tests that differ only in their inputs into one table of cases: `it.each` in Vitest, a loop over cases under `node --test`.
 
 ## Use fakes, not mocks
 
