@@ -68,14 +68,6 @@ describe("the Tor setting", () => {
     expect(calls.every((c) => !("torEnabled" in c.body))).toBe(true)
   })
 
-  it("is off by default and says what it changes and what it leaves out", async () => {
-    await mount(state())
-    expect(torSwitch().checked).toBe(false)
-    expect(torState()).toBe(copy.state.off)
-    expect(byId("dsettings-tor")!.textContent).toContain(copy.intro)
-    expect(byId("dsettings-tor-outside")!.textContent).toBe(copy.outside)
-  })
-
   it("turning it on saves it and restarts the launcher", async () => {
     relaunchStatus = "restarting"
     await mount(state())

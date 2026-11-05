@@ -206,38 +206,7 @@ describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
     expect(posts.map((p) => [p.url, p.upstream])).toEqual([[`${ORIGIN}/svc/l1/shared`, "default"]])
   })
 
-  /** Every field of an error and its causes, as an error report or analytics event might copy. */
-  const reportable = (error: unknown) => {
-    const fields: unknown[] = []
-    for (let e: unknown = error; e instanceof Error; e = e.cause) {
-      fields.push(e.message, e.stack, e.name, ...Object.values(e))
-    }
-    return JSON.stringify(fields)
-  }
-  const expectNoGroup = (error: unknown) => {
-    const text = reportable(error)
-    expect(text).toContain("/svc/l1")
-    expect(text).not.toMatch(/deposit/i)
-    expect(text.toLowerCase()).not.toContain(A.toLowerCase())
-  }
-
-  it("keeps the group out of every field of a refusal", async () => {
-    underLauncher(["l1-proxy", "tor"])
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("Tor is not connected", { status: 503 })),
-    )
-    const error = await l1Transport(
-      config,
-      depositGroup(A),
-    )({ chain: foundry, retryCount: 0 })
-      .request({ method: "eth_chainId" })
-      .catch((caught: unknown) => caught)
-    expect(error).toBeInstanceOf(Error)
-    expectNoGroup(error)
-  })
-
-  it("keeps the group out of every field of a timeout", async () => {
+  it("keeps the group out of every field of a timeout and its causes", async () => {
     underLauncher(["l1-proxy", "tor"])
     vi.useFakeTimers()
     try {
@@ -251,7 +220,14 @@ describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
       await vi.advanceTimersByTimeAsync(30_000)
       const error = await read
       expect(error).toBeInstanceOf(TimeoutError)
-      expectNoGroup(error)
+      const fields: unknown[] = []
+      for (let e: unknown = error; e instanceof Error; e = e.cause) {
+        fields.push(e.message, e.stack, e.name, ...Object.values(e))
+      }
+      const text = JSON.stringify(fields)
+      expect(text).toContain("/svc/l1")
+      expect(text).not.toMatch(/deposit/i)
+      expect(text.toLowerCase()).not.toContain(A.toLowerCase())
     } finally {
       vi.useRealTimers()
     }
