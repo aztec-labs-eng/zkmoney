@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The E2E world's runtime, as `sandbox-up.sh` step 3 makes it (this is that step, without the rest of the stack): the
 # generated @oxide/noir-contracts.js and the resolver's and relayer's runtime copies. The repository's Makefile runs it
-# (its e2e-runtime target) after web-deps, which builds what it reads: @obsidion/core, the vendored oxide packages and
-# the compiled contracts.
+# (its e2e-runtime target) after what it reads: the vendored oxide packages (oxide-build) and the compiled contracts
+# (contracts).
 set -euo pipefail
 SANDBOX_ENV_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 REPO_ROOT=$(cd "$SANDBOX_ENV_DIR/../../.." && pwd)

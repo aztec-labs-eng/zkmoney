@@ -14,9 +14,9 @@
 #   deps ─┬─ oxide-build ─┬─ web-deps ─┬─ unit-tests (also waits for desktop-deps)
 #         │               │            └─ app-builds
 #         ├─ contracts ───┴─ e2e-runtime ─┬─ chain-tests (also waits for web-deps)
-#         │                               ├─ e2e-world (also waits for web-deps) ── wallet-dist ── e2e-tests
-#         │                               └─ v5-tests (full only; also waits for web-deps and v5-deps)
-#         ├─ v5-deps
+#         │               │               ├─ e2e-world (also waits for web-deps) ── wallet-dist ── e2e-tests
+#         │               │               └─ v5-tests (full only; also waits for web-deps and v5-deps)
+#         │               └─ v5-deps (its runner fetch imports @oxide/migration-lib)
 #         └─ desktop-deps
 #
 # oxide-build (the vendored oxide packages, rebuilt only when the pin moves) and contracts are what e2e-runtime builds
@@ -106,7 +106,7 @@ wallet-dist: e2e-world
 	$(call build,$@,wallet_dist)
 
 # The v5 migration suite's v5 bundle and Oxide's pinned v5 source runner, fetched with the tokens its container lacks.
-v5-deps: deps
+v5-deps: oxide-build
 	$(call build,$@,v5_deps)
 
 #==============================================================================
