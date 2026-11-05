@@ -68,6 +68,7 @@ import { consentDigest } from "./oxideRegistrationData"
 import { signAccountDigest, type AccountPasskey } from "./accountSignature"
 import type { SipaOrigin } from "../engine/sipaDeposits"
 import { WalletError, bestEffort } from "../engine/errors"
+import type { Turn } from "../engine/turns"
 import { logger } from "../utils/logger"
 
 /**
@@ -462,6 +463,7 @@ export interface OxideRegistrationDeps {
 }
 
 export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
+  turn: OxideResumeDeps["turn"]
   registrations: RegistrationRecords
   /** Maps an on-chain nameHash to a locally-known plaintext tag (adoption gate). */
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
@@ -476,6 +478,9 @@ export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
 }
 
 export interface OxideResumeDeps {
+  /** The one turn every registration session and tick shares: two ticks would double-broadcast,
+   *  and a session racing a tick would double-claim. */
+  turn: Turn
   env: OxideRegistrationEnv
   l1: RegistrationL1Reads
   deposits: RegistrationDepositReader
@@ -539,19 +544,6 @@ export type OxideResumeOutcome =
   /** The account holds a name no local source can map — route to the enter/recovery flow. */
   | "needs_recovery"
 
-// ── Serialization tail ──────────────────────────────────────────────────────────
-//
-// Every session and tick runs behind this process-wide tail: two ticks would double-broadcast; a
-// session racing a tick would double-claim. Each call runs after the prior settles.
-
-let resumeTail: Promise<unknown> = Promise.resolve()
-
-function serialize<T>(run: () => Promise<T>): Promise<T> {
-  const next = resumeTail.then(run, run)
-  resumeTail = bestEffort("unknown", next)
-  return next
-}
-
 /**
  * This wallet's registration address for `nameHash` at the committed `fee`, with its deposit
  * record's claim inputs. The session commits to it; recovery finds it again with the same call,
@@ -594,7 +586,7 @@ export async function deriveRegistrationAddress(
 export function startOxideRegistrationSession(
   deps: OxideRegistrationSessionDeps,
 ): Promise<OxideSessionResult> {
-  return serialize(() => sessionBody(deps))
+  return deps.turn(() => sessionBody(deps))
 }
 
 async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSessionResult> {
@@ -747,7 +739,7 @@ export function resumeOxideRegistration(
   deps: OxideResumeDeps,
   opts: ResumeOptions = {},
 ): Promise<OxideResume> {
-  return serialize(() => resumeTick(deps, opts))
+  return deps.turn(() => resumeTick(deps, opts))
 }
 
 const settled = (outcome: OxideResumeOutcome): OxideResume => ({ outcome, nextMs: 0 })
@@ -928,11 +920,11 @@ export async function deriveRecordedRegistrationSipa(
  * request claims.
  */
 export function rebuildRegistrationBroadcast(
-  deps: Pick<OxideResumeDeps, "env" | "l1" | "deposits" | "registrations" | "close">,
+  deps: Pick<OxideResumeDeps, "env" | "l1" | "deposits" | "registrations" | "close" | "turn">,
   record: PendingRegistrationRecord,
   signDeps: OxideSignDeps,
 ): Promise<RegistrationRebuild> {
-  return serialize(async () => {
+  return deps.turn(async () => {
     const current = await deps.registrations.get(record.sipaAddress)
     if (!current || isTerminalRegistrationPhase(current.phase))
       return { kind: "closed", outcome: "failed" } satisfies RegistrationRebuild

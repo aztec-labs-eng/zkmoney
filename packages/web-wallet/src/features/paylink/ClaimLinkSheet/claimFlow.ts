@@ -30,6 +30,7 @@ import {
   claimLinkToL1,
   claimSponsoredLink,
   emitLinkOpened,
+  readyPaylinkDeps,
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "../sponsoredPaylink"
@@ -164,7 +165,7 @@ async function runClaim(
       link.flavor === "email"
         ? await obtainEmailClaimProof(
             own,
-            deps.account.getAddress(),
+            (await readyPaylinkDeps(deps)).account.getAddress(),
             {
               paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
               email: link.email,
@@ -199,7 +200,7 @@ async function runClaim(
  * as missed, unless a claim of the link holds the reads.
  */
 export function openClaimFlow(
-  own: Session,
+  session: Session,
   fragment: string,
   live: () => ClaimInputs,
   io = CLAIM_IO,
@@ -222,16 +223,16 @@ export function openClaimFlow(
   let stopWatch: (() => void) | undefined
   let stall: ReturnType<typeof setTimeout> | undefined
   const released = new Set<string>()
-  const running = () => own.claims.state.get().running.has(fragment)
-  const account = () => (own.account ? valueOf(own.account) : undefined)
+  const running = () => session.claims.state.get().running.has(fragment)
+  const account = () => (session.account ? valueOf(session.account) : undefined)
   const begin = () => {
     mine = true
-    own.claims.start(fragment)
+    session.claims.start(fragment)
   }
   const finish = () => {
     mine = false
     signIn = null
-    own.claims.end(fragment)
+    session.claims.end(fragment)
   }
 
   const armStall = () => {
@@ -249,8 +250,8 @@ export function openClaimFlow(
   const chainNow = () => ticked ?? live().chainNow
 
   const statusDeps = (): ViewLinkDeps | undefined => {
-    const wallet = valueOf(own.wallet)
-    const contractService = valueOf(own.contractService)
+    const wallet = valueOf(session.wallet)
+    const contractService = valueOf(session.contractService)
     return wallet && contractService ? { wallet, contractService, account: account() } : undefined
   }
   let watched: ViewLinkDeps | undefined
@@ -291,13 +292,13 @@ export function openClaimFlow(
 
   /** What the link's registration asks of this sheet as the reads and the records move. */
   const react = () => {
-    if (shown) own.claims.fund(live().funding)
-    const burns = own.withdrawals.list.get()
+    if (shown) session.claims.fund(live().funding)
+    const burns = session.withdrawals.list.get()
     const address = account()?.getAddress().toString()
     if (!shown || !burns.hydrated || address === undefined) return
-    const continuation = ticketSignupContinuation(fragment, address, burns.records)
+    const continuation = ticketSignupContinuation(session, fragment, address, burns.records)
     if (continuation === null) {
-      if (!ticketSignupSpent(fragment, burns.records)) return
+      if (!ticketSignupSpent(session, fragment, burns.records)) return
       clearClaimStash(tabStash, fragment)
       return live().onDone()
     }
@@ -307,7 +308,7 @@ export function openClaimFlow(
     const { activation, record } = continuation
     if (closed && activation.state !== "submitted" && !released.has(record.sipaAddress)) {
       released.add(record.sipaAddress)
-      io.release(record)
+      io.release(session, record)
     }
   }
 
@@ -338,12 +339,12 @@ export function openClaimFlow(
       // The claim funnel's top on Home: /link redirects a signed-in visitor here without it.
       void bestEffort(
         "unknown",
-        readyValue(own.wallet, signal).then((wallet) => io.opened(wallet.networkId, fragment)),
+        readyValue(session.wallet, signal).then((wallet) => io.opened(wallet.networkId, fragment)),
       )
       // A link can close on a chain tick with no store moving: each tick reacts.
       void bestEffort(
         "unknown",
-        readyValue(own.wallet, signal).then((wallet) => {
+        readyValue(session.wallet, signal).then((wallet) => {
           if (signal.aborted) return
           const stop = io.chainSeconds(wallet.node, (seconds) => {
             ticked = seconds
@@ -370,18 +371,18 @@ export function openClaimFlow(
         DETECT_BUDGET_MS,
       )
       const stops = [
-        own.wallet.subscribe(depsChanged),
-        own.contractService.subscribe(depsChanged),
-        ...(own.account ? [own.account.subscribe(depsChanged)] : []),
-        own.withdrawals.list.subscribe(react),
-        own.registrations.view.subscribe(react),
-        own.claims.state.subscribe(followAuto),
-        own.claims.state.subscribe(react),
+        session.wallet.subscribe(depsChanged),
+        session.contractService.subscribe(depsChanged),
+        ...(session.account ? [session.account.subscribe(depsChanged)] : []),
+        session.withdrawals.list.subscribe(react),
+        session.registrations.view.subscribe(react),
+        session.claims.state.subscribe(followAuto),
+        session.claims.state.subscribe(react),
       ]
       watch()
       react()
       signal.addEventListener("abort", () => {
-        own.claims.fund(live().funding)
+        session.claims.fund(live().funding)
         shown = false
         stopWatch?.()
         clearTimeout(stall)
@@ -395,14 +396,15 @@ export function openClaimFlow(
      */
     claim(fundRegistration: boolean, saved: Promise<void>, ticket = fundRegistration) {
       const { link } = state.get()
-      const burns = own.withdrawals.list.get()
+      const burns = session.withdrawals.list.get()
       const address = account()?.getAddress().toString()
       // An entered account's link may fund its registration: nothing is claimed before the burns load.
       if (!claimable(link) || (address !== undefined && !burns.hydrated)) return false
       // Read again at the tap: the terms can lapse, and the burn go out elsewhere, after the render.
       if (
         ticket &&
-        ticketSignupContinuation(fragment, address, burns.records)?.activation.state !== "ready"
+        ticketSignupContinuation(session, fragment, address, burns.records)?.activation.state !==
+          "ready"
       )
         return false
       const deps = live().claimDeps
@@ -421,7 +423,7 @@ export function openClaimFlow(
           set({ beat: s as ClaimBeat })
       }
       void io
-        .claim(own, deps, fragment, link, stage, fundRegistration, saved, abort.signal)
+        .claim(session, deps, fragment, link, stage, fundRegistration, saved, abort.signal)
         .finally(finish)
         .then(
           () => onScreen() && handOff(),
@@ -431,8 +433,8 @@ export function openClaimFlow(
             if (e instanceof TxInFlightError) return onScreen() && handOff()
             const reason = claimFailureReason(e)
             // A closed prompt stops Home's own claim of the link too: the tap is the retry.
-            if (reason === undefined) own.claims.decline(fragment)
-            else own.claims.failed(fragment, reason)
+            if (reason === undefined) session.claims.decline(fragment)
+            else session.claims.failed(fragment, reason)
             // Failed after the hand-off: the reopened prompt is the retry, and its review says why.
             if (!onScreen()) return
             set({ claiming: false })

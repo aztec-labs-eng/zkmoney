@@ -5,7 +5,7 @@ import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { installFakeEthereum } from "../../../src/dev/fakeEthereum"
 import { installL1RpcStub } from "../../../src/dev/fakeL1Rpc"
-import { fixtureState } from "./control"
+import { captureOn, captureSession, fixtureState } from "./control"
 import { seedRegistration } from "./registration-seed"
 import { seedProcessing } from "./processing-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
@@ -14,37 +14,38 @@ import { parseUnits } from "viem"
 import { WalletError } from "@obsidion/front-core"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtures"
 import { saveIdentity } from "../../../src/session/account"
-import { session } from "../../../src/session/session"
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario) => {
   const seeded = await actual(scenario)
+  if (seeded) captureOn(seeded)
   if (!seeded || !isDemoMode() || !fixtureState()) return seeded
+  const session = captureSession()
   const config = getConfig()
   if (scenario === "onboarding") installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
   primeOxideTuple(getConfig(), { ...DEMO_OXIDE_TUPLE, l2Token: TOKEN, swapEscrowFactoryV2: SIPA })
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
-  if (registration) await seedRegistration(registration)
+  if (registration) await seedRegistration(session, registration)
   // `?identityFixture=pending`: the seeded tag is still registering, as after a signup.
   const identity = query.get("identityFixture")
   if (identity) {
     if (identity !== "pending") throw new Error(`Unknown identity fixture: ${identity}`)
-    const current = session().identity.get().value
+    const current = session.identity.get().value
     if (current) await saveIdentity(seeded, { ...current, pending: true })
   }
   const processing = query.get("processingFixture")
-  if (processing) await seedProcessing(processing)
+  if (processing) await seedProcessing(session, processing)
   // `?balanceFixture=<tokens>` replaces the seeded wallet balance.
   const balance = query.get("balanceFixture")
   if (balance) {
     if (!/^\d+(\.\d+)?$/.test(balance)) throw new Error(`Unknown balance fixture: ${balance}`)
-    const { balanceStore } = session()
+    const { balanceStore } = session
     if (!balanceStore) throw new WalletError("wallet.notReady", "the balance fixture seeds an account session")
     await balanceStore.write(`${config.network}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, parseUnits(balance, 18))
   }
   if (desktopState()) {
     installDesktopBridge()
-    await seedPublishedAddress(SIPA)
+    await seedPublishedAddress(session, SIPA)
   }
   const entry = query.get("flowEntry")
   if (entry) {

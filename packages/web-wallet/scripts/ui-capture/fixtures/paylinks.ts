@@ -1,20 +1,22 @@
 import * as actual from "../../../src/features/paylink/sponsoredPaylink"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
-import { linkIdFor, linkedActivity, operationRows, type PaylinkTransaction } from "@obsidion/front-core"
-import { session } from "../../../src/session/session"
+import { linkIdFor, linkedActivity, operationRows, valueOf, type PaylinkTransaction } from "@obsidion/front-core"
 import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
 import type { OperationHandle } from "../../../src/features/operations/operations"
-import { fixtureState, inOperation, operation, pause } from "./control"
+import { captureSession, fixtureState, inOperation, operation, pause } from "./control"
+
+/** The deps' payer: its override, else the session's account. */
+const signerOf = (deps: actual.SponsoredPaylinkDeps) => (deps.account ?? valueOf(deps.session.account!))!
 export * from "../../../src/features/paylink/sponsoredPaylink"
 
 let fixtureSequence = 0
 
 /** Distinct synthetic identities even after a retry, fixed clock, or page reload. */
 async function fixtureIdentity(kind: "paylink-create" | "paylink-claim", fundingHash?: string) {
-  const { transfers, operations } = session()
+  const { transfers, operations } = captureSession()
   const rows = [...(await transfers.all()), ...operations.view.get().records]
   const base = kind === "paylink-create" ? 0x78410000n : 0x78420000n
   for (;;) {
@@ -29,7 +31,7 @@ async function fixtureIdentity(kind: "paylink-create" | "paylink-claim", funding
 /** Read-only browser assertions over rows written by this capture adapter. */
 export async function capturePaylinkRows() {
   if (!fixtureState()) throw new Error("Capture paylink inspection requires an active flow fixture")
-  const { transfers, paylinks, operations } = session()
+  const { transfers, paylinks, operations } = captureSession()
   const rows = [...(await linkedActivity(transfers, paylinks, operations)), ...operationRows(operations.view.get()).records]
   return rows.filter((row) => row.operationId?.startsWith("capture-")).map((tx) => {
     const row = tx as PaylinkTransaction
@@ -45,6 +47,7 @@ export const voucherAvailable: typeof actual.voucherAvailable = async (deps) => 
 export const createSponsoredLink: typeof actual.createSponsoredLink = (...args) =>
   fixtureState()
     ? inOperation(
+        args[0].session,
         "paylink-create",
         `$${args[1]} paylink`,
         (op) => fakeCreate(op, ...args),
@@ -75,29 +78,30 @@ const fakeCreate = async (
     timestamp: Date.now(), operationId: op.operationId, networkId: ROLLUP, flavor: link.flavor, kind: "paylink-create" as const,
     to: opts?.email, token: { ...TOKEN_INFO, amount: Number(amount), price: 1, logo: "" },
     amountAtomic: parseUnits(amount, TOKEN_INFO.decimals),
-    obsidionAccountAddress: deps.account.getAddress().toString(), tokenAddress: TOKEN_INFO.address,
+    obsidionAccountAddress: signerOf(deps).getAddress().toString(), tokenAddress: TOKEN_INFO.address,
     memo: opts?.memo,
   }
   await operation("paylink-create", onStage, true, {
     operationId: op.operationId,
     txHash,
     onPrepared: async () => {
-      await actual.savePreparedLink(session(), draft, {
+      await actual.savePreparedLink(deps.session, draft, {
         payToEmailSecret: prepared.secret.toString(),
         paylink: link.url, fallbackSecret: field("1d"), fromClaimable: now + 300,
         untilClaimable, refundableUntil: untilClaimable,
       })
       opts?.onLink?.(link)
     },
-    onTxHash: actual.saveLinkTxHash(session(), op.operationId),
+    onTxHash: actual.saveLinkTxHash(deps.session, op.operationId),
   })
   const settledLink = { ...link, txHash }
-  await actual.fundLink(session(), op.operationId, settledLink.url)
+  await actual.fundLink(deps.session, op.operationId, settledLink.url)
   return settledLink
 }
 export const claimSponsoredLink: typeof actual.claimSponsoredLink = (...args) =>
   fixtureState()
     ? inOperation(
+        args[0].session,
         "paylink-claim",
         "Paylink",
         (op) => fakeClaim(op, ...args),
@@ -119,12 +123,13 @@ async function fakeClaim(op: OperationHandle, ...args: Parameters<typeof actual.
     token: { ...TOKEN_INFO, amount: Number(formatUnits(amount, TOKEN_INFO.decimals)), price: 1, logo: "" },
   } })
   await operation("paylink-claim", onStage, true, { operationId: op.operationId, txHash, onTxHash: op.sent })
-  await actual.markLinkClaimed(session(), params, deps.account.getAddress().toString())
+  await actual.markLinkClaimed(deps.session, params, signerOf(deps).getAddress().toString())
   return txHash
 }
 export const recoverSponsoredLink: typeof actual.recoverSponsoredLink = (...args) =>
   fixtureState()
     ? inOperation(
+        args[0].session,
         "paylink-reclaim",
         "Paylink",
         () => fakeRecover(...args),
@@ -137,7 +142,7 @@ const fakeRecover: typeof actual.recoverSponsoredLink = async (...args) => {
   const refundHash = field("5c")
   await operation("paylink-recover", onStage, true, { txHash: refundHash })
   const params = decodePaylinkInline(args[1])
-  await actual.markLinkRefunded(session(), params, args[0].account.getAddress().toString(), refundHash, "cancel")
+  await actual.markLinkRefunded(args[0].session, params, signerOf(args[0]).getAddress().toString(), refundHash, "cancel")
   return refundHash
 }
 export const viewLink: typeof actual.viewLink = async (...args) => {

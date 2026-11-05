@@ -17,7 +17,8 @@ import {
   type OperationRecord,
 } from "@obsidion/front-core"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../../../src/features/paylink/claimWindow"
-import { activeNamespace, closeSession, switchSession, session } from "../../../src/session/session"
+import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { operationEntry, operationRecord, testOperations } from "../../support/operations"
 import {
@@ -207,7 +208,7 @@ describe("the panel", () => {
     await click(items()[0].querySelector('[aria-label="Dismiss"]'))
     expect(operationRecord("op-dropped")?.dismissedAt).toBeDefined()
     expect(items()).toHaveLength(0)
-    await act(async () => session().notifications.retract(notice.id))
+    await act(async () => openTestSession().notifications.retract(notice.id))
   })
 
   it("shows no ended row for a flow whose own record reports its ending", async () => {

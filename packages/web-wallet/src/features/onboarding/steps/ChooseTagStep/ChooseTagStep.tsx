@@ -1,15 +1,10 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { normalizeTag } from "@obsidion/front-core"
 import { usePhoneLayout } from "../../../../ui/usePhoneLayout"
 import { useSession } from "../../../../session/session"
 import { OnboardingCard } from "../../OnboardingCard"
-import {
-  nameIsUnavailable,
-  useNameAvailability,
-  type RouteNameGrant,
-} from "../../../registration/nameAvailability"
+import { tagSubmit, type TagField } from "../../../registration/nameAvailability"
 import {
   GoldenTicketArt,
   GoldenTicketHead,
@@ -35,11 +30,11 @@ export function ChooseTagStep({
   split,
   warning,
   held = false,
-  initialHandle,
+  tagField,
+  onType,
   busy,
   notice,
   resuming = false,
-  grant,
   boundGrantOwner = false,
   onBoundGrant,
   onClaim,
@@ -54,11 +49,12 @@ export function ChooseTagStep({
   warning?: ReactNode
   /** The split cannot pay for the account yet. */
   held?: boolean
-  initialHandle?: string
+  /** The tag field the signup flow keeps and probes. */
+  tagField: TagField
+  onType: (raw: string) => void
   busy: boolean
   notice?: InviteNotice
   resuming?: boolean
-  grant?: RouteNameGrant
   boundGrantOwner?: boolean
   onBoundGrant?: (handle: string) => void
   onClaim: (handle: string) => void
@@ -67,28 +63,17 @@ export function ChooseTagStep({
   onCancel: () => void
   onClose: () => void
 }) {
-  const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
   // The phone intro covers the form: it stays out of reach until the intro is opened.
   const { device } = useSession()
   const [covered, setCovered] = useState(() => ticketIntroShows(device.get().ticketIntroSeen))
   const field = useRef<HTMLInputElement>(null)
   // On a phone focusing the field opens the keyboard and scrolls the sheet: the user taps it instead.
   const phone = usePhoneLayout()
-  const valid = normalizeTag(typed) !== null
-  const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
-  const {
-    status: availability,
-    checking,
-    grantValid,
-    grantBound,
-  } = useNameAvailability(typed, true, grantToken)
-  const recoverBoundGrant = Boolean(grantToken && grantBound && !boundGrantOwner)
-  const allowBlocked = Boolean(grantToken && (grantValid || (grantBound && boundGrantOwner)))
-  const grantUnverified = Boolean(grantToken && availability === "unknown" && !checking)
-  const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
-  const submittable = valid && (!taken || recoverBoundGrant) && !checking && !grantUnverified
+  const { typed, status: availability, checking } = tagField
+  const offer = tagSubmit(tagField, { resuming, boundGrantOwner, held })
+  const { valid, recoverBoundGrant, allowBlocked, grantUnverified, submittable } = offer
   const submit = () => {
-    if (!submittable || busy || held) return
+    if (!submittable || busy) return
     if (recoverBoundGrant) onBoundGrant?.(typed)
     else onClaim(typed)
   }
@@ -117,9 +102,9 @@ export function ChooseTagStep({
                 placeholder={copy.tagPlaceholder}
                 value={typed}
                 ref={field}
-                autoFocus={!phone && !initialHandle && !covered}
+                autoFocus={!phone && !typed && !covered}
                 data-autofocus={(!phone && !covered) || undefined}
-                onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
+                onChange={(e) => onType(e.target.value)}
                 disabled={busy}
               />
               <span>{copy.domain}</span>
@@ -153,7 +138,7 @@ export function ChooseTagStep({
                       )) ||
                     copy.claimTag
               }
-              isDisabled={!submittable || held}
+              isDisabled={!submittable}
               isLoading={busy}
               onClick={submit}
             />

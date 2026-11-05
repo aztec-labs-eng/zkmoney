@@ -23,11 +23,11 @@ import { tabStash } from "./storage/tabStash"
 import { reloadPage } from "./storage/walletStorage"
 
 export type PxeTarget = Extract<PxeBootTarget, { kind: "pxe" }>
-/** `bb` is where the PXE's prover loads bb.js, when the page serves it. */
+/** `bb` is the page's bb.js options, which the PXE's prover starts on. */
 export type CreateWallet = (
   node: AztecNode,
   target: PxeTarget,
-  bb: { wasmPath?: string },
+  bb: ReturnType<typeof barretenbergWasm>,
 ) => Promise<ObsidionWallet>
 
 /** The node did not answer a request; the transport error rides as `cause`. */
@@ -78,7 +78,7 @@ function clearDownloadReloads(): void {
 }
 
 /** The wallet pinned to the identity the active tab checked against L1. */
-const createWallet: CreateWallet = (node, { store, identity }, { wasmPath }) => {
+const createWallet: CreateWallet = (node, { store, identity }, bb) => {
   const config = getConfig()
   const pxeConfig = {
     proverEnabled: config.proverEnabled,
@@ -95,7 +95,7 @@ const createWallet: CreateWallet = (node, { store, identity }, { wasmPath }) => 
         prover: createLogger("pxe:prover"),
       },
       // The boot's bb.js, so the first proof downloads it no second time.
-      proverOrOptions: wasmPath ? { wasmPath } : undefined,
+      proverOrOptions: bb,
       store,
     },
     {

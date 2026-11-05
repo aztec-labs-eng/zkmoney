@@ -52,6 +52,7 @@ import { deriveBootstrapKey, deriveBootstrapScalar } from "@obsidion/front-core"
 import { claimSponsorContext } from "../../../../src/features/registration/claimSponsorship"
 import { registrationGateWitness } from "../../../../src/features/registration/registrationRail"
 import { RAIL_REGISTERED } from "../../../../src/features/registration/rails"
+import { selfPayingSession } from "../../../support/sponsors"
 
 const REGISTRY = "0x1111111111111111111111111111111111111111"
 const INBOX = "0x2222222222222222222222222222222222222222"
@@ -232,6 +233,7 @@ describe("the registration message a sponsored subscribe rides on", () => {
 
     const sponsor = await claimSponsorContext(
       {
+        session: selfPayingSession(),
         wallet: { pxe: {}, node },
         account: { getAddress: () => AztecAddress.fromNumberUnsafe(15) },
         contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },

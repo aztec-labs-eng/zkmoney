@@ -13,10 +13,11 @@ import {
 } from "@obsidion/front-core"
 import type { ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { broadcastTxHashes } from "../broadcasts/slotExecutor"
+import type { Session } from "../../session/session"
 
 /** The split of `read`'s allowance, on the instance and rail that read used. */
 export async function readAllowanceUsage(
-  deps: ClaimSponsorDeps,
+  deps: ClaimSponsorDeps & { session: Pick<Session, "sipaDiscovery"> },
   read: AllowanceRead,
 ): Promise<AllowanceUsage | undefined> {
   try {
@@ -41,7 +42,7 @@ export async function readAllowanceUsage(
     const fromBlock = Math.min(...current.map((note) => note.blockNumber))
     const broadcasts = new Set<string>()
     for (const account of payer.equals(user) ? [user] : [payer, user]) {
-      for (const hash of await broadcastTxHashes(deps.wallet, account, fromBlock)) {
+      for (const hash of await broadcastTxHashes(deps.session, deps.wallet, account, fromBlock)) {
         broadcasts.add(hash)
       }
     }

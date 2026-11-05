@@ -349,6 +349,9 @@ const PREFIX = "acct/sipaDeposits"
 export const sipaCursorKey = (portal: string, recipient: string) =>
   `acct/sipaCursor/${portal.toLowerCase()}/${recipient.toLowerCase()}`
 
+/** The earlier SIPA sets the recipient's cursors were read with. */
+export const sipaSetsKey = (recipient: string) => `acct/sipaSets/${recipient.toLowerCase()}`
+
 /**
  * The deposits a database no deposit store is open on holds, such as a retired rollup's: this store's
  * records, then the blob's records it lacks.

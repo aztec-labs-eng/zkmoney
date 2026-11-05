@@ -10,7 +10,8 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { scannedRow, type NotificationEntry, type NotificationEvent } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession, session } from "../../src/session/session"
+import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
+import { openTestSession } from "../support/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
 import { NotificationsBell } from "../../src/ui/NotificationsBell/NotificationsBell"
@@ -43,8 +44,9 @@ const residuals: NotificationEvent = {
 }
 
 /** Records an event as its writer would; the bell's writer stamps it. */
-const report = (event: NotificationEvent) => act(async () => session().notifications.record(event))
-const state = (id: string) => session().notifications.state.get().get(id)
+const report = (event: NotificationEvent) =>
+  act(async () => openTestSession().notifications.record(event))
+const state = (id: string) => openTestSession().notifications.state.get().get(id)
 const rows = (container: HTMLElement) => [
   ...container.querySelectorAll<HTMLButtonElement>(".ww-notifications__row"),
 ]
@@ -52,7 +54,7 @@ const rows = (container: HTMLElement) => [
 /** A transfer the chain scan read, saved. */
 const scan = (txHash: string, action: "send" | "receive" = "receive") =>
   act(async () => {
-    await session().transfers.record(
+    await openTestSession().transfers.record(
       scannedRow({
         networkId: "0xnet",
         action,
@@ -135,7 +137,7 @@ describe("NotificationsPanel", () => {
     expect(requests).toBe(before + 1)
     expect(state(residuals.id)).toMatchObject({ readAt: expect.any(Number) })
     expect(state(residuals.id)?.dismissedAt).toBeUndefined()
-    await act(async () => session().notifications.dismiss([residuals.id]))
+    await act(async () => openTestSession().notifications.dismiss([residuals.id]))
     expect(rows(container)).toHaveLength(0)
   })
 
@@ -167,7 +169,7 @@ describe("the bell", () => {
     await scan("0x4e91a7")
     expect(state("transfer:receive:0x4e91a7")).toBeDefined()
     await act(async () => {
-      const { milestones } = session()
+      const { milestones } = openTestSession()
       milestones.mark("firstBalance")
       milestones.mark("depositsReplayed")
       milestones.mark("historyAtHead")
@@ -185,7 +187,7 @@ describe("the bell", () => {
   })
 
   it("toasts an entry first seen while it is up, never the backlog or a dismissed one", async () => {
-    const { milestones } = session()
+    const { milestones } = openTestSession()
     milestones.mark("firstBalance")
     milestones.mark("depositsReplayed")
     milestones.mark("historyAtHead")
@@ -201,7 +203,7 @@ describe("the bell", () => {
     expect(toast()).toBeNull()
     await report(contact("0xnew"))
     expect(toast()).not.toBeNull()
-    await act(async () => session().notifications.dismiss(["contact:added:0xnew"]))
+    await act(async () => openTestSession().notifications.dismiss(["contact:added:0xnew"]))
     expect(toast()).toBeNull()
   })
 })

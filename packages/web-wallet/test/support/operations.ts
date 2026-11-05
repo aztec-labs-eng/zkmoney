@@ -44,9 +44,10 @@ export function operationEntry(record: OperationRecord) {
   return entry ? { ...entry, ...operationText(record) } : null
 }
 
-/** The open session's operations store, opening the page's session if none is. */
-export const testOperations = () =>
-  (
-    openedSession.get() ??
-    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
-  ).operations
+/** The open session, opening the page's session if none is. */
+export const testSession = () =>
+  openedSession.get() ??
+  switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+
+/** The open session's operations store. */
+export const testOperations = () => testSession().operations

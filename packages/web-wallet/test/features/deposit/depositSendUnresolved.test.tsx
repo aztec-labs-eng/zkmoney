@@ -171,7 +171,7 @@ const dbs = testWalletDbs()
 const ROLLUP = sandboxProfile().shared.rollupVersion
 const openSaved = () => openWalletStore(ROLLUP, { persistent: true })
 
-const { activeNamespace, closeSession, session } = await import("../../../src/session/session")
+const { activeNamespace, closeSession } = await import("../../../src/session/session")
 const { testCore } = await import("../../support/page")
 const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
@@ -247,7 +247,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     `${activeNamespace(testCore().device).prefix}acct/unresolved-send/send`
   /** Another send's hold, saved after this screen mounted. */
   const holdOther = (send: { address: string; at: number; submission: string }) =>
-    act(() => session().unresolvedSends.apply({ type: "held", send }))
+    act(() => openTestSession().unresolvedSends.apply({ type: "held", send }))
 
   beforeEach(async () => {
     // Copy hands the sheet to the waiting state only when the clipboard took the address.

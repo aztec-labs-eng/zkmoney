@@ -7,6 +7,7 @@ import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import { createRegistrations, registrationAt } from "../../src/engine/registrations"
 import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
 import { createSipaDeposits } from "../../src/engine/sipaDeposits"
+import { createTurn } from "../../src/engine/turns"
 import {
   encodeRegistrationData,
   encodeUserRecord,
@@ -166,6 +167,7 @@ export function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
     l1,
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
     registrations: store.registrations,
+    turn: createTurn(),
     ...over,
   }
   return { deps: deps as never, ...store, signDomain, l1 }
@@ -193,6 +195,7 @@ export function resumeDeps(
     registrations: store.registrations,
     close: async (r: PendingRegistrationRecord, event: never) =>
       void (await store.registrations.apply(r.sipaAddress, event)),
+    turn: createTurn(),
     ...over,
   }
   return { deps: deps as never, ...store, record: full, deposits, l1 }

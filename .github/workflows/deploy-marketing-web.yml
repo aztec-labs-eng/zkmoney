@@ -2,8 +2,18 @@ name: Deploy Marketing Web
 
 # Builds packages/marketing-web and publishes it to the tier's apex bucket (iac/apex) through
 # .github/scripts/marketing-web-publish.sh, which refuses a tier that does not serve the site.
+# A push to main publishes to staging; prod is dispatch-only.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/marketing-web/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".github/scripts/marketing-web-publish.sh"
+      - ".github/workflows/deploy-marketing-web.yml"
   workflow_dispatch:
     inputs:
       target:
@@ -17,12 +27,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-marketing-web-${{ inputs.target }}
+  group: deploy-marketing-web-${{ inputs.target || 'staging' }}
   cancel-in-progress: false
 
 jobs:
   deploy:
-    name: Deploy (${{ inputs.target }})
+    name: Deploy (${{ inputs.target || 'staging' }})
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 15
@@ -54,4 +64,4 @@ jobs:
             secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: eu-west-2
 
-      - run: .github/scripts/marketing-web-publish.sh "${{ inputs.target }}"
+      - run: .github/scripts/marketing-web-publish.sh "${{ inputs.target || 'staging' }}"

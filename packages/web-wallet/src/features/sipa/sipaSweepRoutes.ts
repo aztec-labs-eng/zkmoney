@@ -16,6 +16,8 @@ export async function getSipaSweepRoutes(
   sipaArgs: { forwardingTable: string } | { recoveryAddress: string },
   intent: SipaIntentName,
   legacyToken: string,
+  /** The SIPA's factory, when it is an earlier set's. */
+  sipaFactory?: string,
 ): Promise<SipaSweepRoute[]> {
   if ("recoveryAddress" in sipaArgs) {
     return [
@@ -27,5 +29,5 @@ export async function getSipaSweepRoutes(
     ]
   }
   const table = await getSipaDeploymentTable(config, sipaArgs.forwardingTable)
-  return sipaSweepRoutes(table, config.l1ChainId, intent)
+  return sipaSweepRoutes(table, config.l1ChainId, intent, sipaFactory)
 }

@@ -15,7 +15,7 @@ import {
 import type { Address, PublicClient } from "viem"
 import { getConfig } from "../../../config/env"
 import { getOtherManifestSources, getOxideTuple, l1PublicClient } from "../../../config/oxideTuple"
-import { session } from "../../../session/session"
+import type { Session } from "../../../session/session"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import type { SourceRollupWallet } from "../../../platform/sourceRollupWallet"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
@@ -25,9 +25,9 @@ import { sourceResolverKeys } from "../../migration/sourceSipaSources"
 import copy from "./sipaRecovery.copy"
 
 /** Copies `sipa`'s record from the previous generation into this rollup's store, when it has one. */
-export async function findPreviousVersionDeposit(sipa: Address): Promise<void> {
+export async function findPreviousVersionDeposit(session: Session, sipa: Address): Promise<void> {
   // The lookup's account: a switch during it never writes into another account's store.
-  const { sipaDeposits, wallet, account, auth, identity } = session()
+  const { sipaDeposits, wallet, account, auth, identity } = session
   if (!account) throw new Error(copy.signInToLookUp)
   const record =
     (await webStorage.readOtherDatabases((db) => retiredSipaDeposit(db, sipa))).find(Boolean) ??

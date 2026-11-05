@@ -20,7 +20,7 @@ const account = {
 } as never
 const DRAWN = "brave-otter-42"
 
-let own: Session
+let session: Session
 /** The claim the sheet runs, over the test session's stores. */
 let over: ClaimOver
 
@@ -42,7 +42,7 @@ async function seed(patch: Partial<PendingRegistrationRecord> = {}) {
   await accountRecords.upsert(OWNER, patch, record)
   await setIdentity({ handle: DRAWN, address: L2, claimedAt: 1, pending: true })
 }
-const choose = () => chooseOwnName(own, "river", account, over)
+const choose = () => chooseOwnName(session, "river", account, over)
 const keptDrawn = async () => {
   expect(accountRecords.current()?.sipaAddress).toBe(OLD)
   expect((await savedIdentity())?.handle).toBe(DRAWN)
@@ -52,9 +52,11 @@ beforeAll(seedBootConfig)
 beforeEach(async () => {
   localStorage.clear()
   await seedDeviceKeys({ storageId: "a1" })
-  own = openTestSession({ auth: { sessionKeys: async () => ({ secretKey: 1n, authProvider }) } })
-  await own.registrations.ready
-  const harness = claimHarness(own, "river")
+  session = openTestSession({
+    auth: { sessionKeys: async () => ({ secretKey: 1n, authProvider }) },
+  })
+  await session.registrations.ready
+  const harness = claimHarness(session, "river")
   harness.h.sign.mockResolvedValue(nameClaim())
   over = (tag, keys, replaced) =>
     claimWith(harness.deps, { handle: tag, keys, replacedRecord: replaced, ticket: null })
@@ -107,7 +109,7 @@ describe("chooseOwnName", () => {
 
   it("reads the burns before it decides: a ticket's burn to the address keeps the name", async () => {
     await seed()
-    await own.withdrawals.create({
+    await session.withdrawals.create({
       networkId: "0xnet",
       localId: "w1",
       recipient: OLD,
@@ -120,9 +122,9 @@ describe("chooseOwnName", () => {
     })
     // A reload: the page's withdrawals have yet to load when the tap lands.
     closeSession()
-    own = openTestSession()
-    expect(own.withdrawals.list.get().hydrated).toBe(false)
-    await own.registrations.ready
+    session = openTestSession()
+    expect(session.withdrawals.list.get().hydrated).toBe(false)
+    await session.registrations.ready
     await expect(choose()).rejects.toMatchObject({ code: "registration.nameLocked" })
     await keptDrawn()
   })
