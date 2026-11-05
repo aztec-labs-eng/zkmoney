@@ -33,7 +33,16 @@ describe("spreadOver", () => {
     await vi.advanceTimersByTimeAsync(9_000)
     await pass
 
-    expect(Object.fromEntries(startedAt)).toEqual({ c: 1_500, b: 3_300, a: 8_700 })
+    expect(Object.fromEntries(startedAt)).toEqual({ c: 1_400, b: 3_280, a: 8_520 })
+  })
+
+  it("starts groups at least 200 ms apart however short the window", async () => {
+    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+    const { startedAt, run } = recorder()
+    const pass = spreadOver(100, () => 0.5)(["a", "b", "c"], run)
+    await vi.advanceTimersByTimeAsync(1_000)
+    await pass
+    expect([...startedAt.values()].sort((x, y) => x - y)).toEqual([0, 200, 400])
   })
 
   it("stops waiting when the pass is aborted", async () => {
