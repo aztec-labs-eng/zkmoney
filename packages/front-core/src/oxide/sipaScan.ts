@@ -17,9 +17,9 @@
  *
  * Every known SIPA is observed every pass, settled or not, since a claimed SIPA can be paid again;
  * claims dedup by inbox index. The relayer sweeps an address once per publish, so new funds on a
- * claimed SIPA reopen its record and ask the caller to publish it again (`onSweptAddressFunded`);
- * an address that is not resweepable can only be recovered. A funded SIPA whose balance is at or
- * below the deposit floor — the relayer's sweep fee — can never be swept, so it flips to
+ * claimed SIPA reopen its record and owe its broadcast again, as does a sweep the relayer left
+ * overdue; an address that is not resweepable can only be recovered. A funded SIPA whose balance
+ * is at or below the deposit floor — the relayer's sweep fee — can never be swept, so it flips to
  * `recoverable`, surfacing the `recoverERC20` exit.
  *
  * A SIPA reads its whole history once, then rides the deployment's cursor: each pass reads only the
@@ -164,8 +164,11 @@ export interface SipaScanDeps {
   publicClient: PublicClient
   /** Reads the recipient's `SIPA` events off the token. */
   wallet: Pick<Wallet, "getPrivateEvents">
-  /** Finds the pending sweeps whose deposits were already spent, so they never read as arriving. */
-  node: Pick<AztecNode, "findLeavesIndexes">
+  /**
+   * Finds the pending sweeps whose deposits were already spent, so they never read as arriving, and
+   * the L2 block a broadcast owed again must land from.
+   */
+  node: Pick<AztecNode, "findLeavesIndexes" | "getBlockNumber">
   masterNullifierHidingKey: GrumpkinScalar
   /**
    * Which of `messageKeys` the chain consumed on `l2Token`, in order. Defaults to the node's
@@ -219,17 +222,10 @@ export interface SipaScanDeps {
    */
   historyStartBlock?: (head: bigint) => Promise<bigint>
   /**
-   * A claimed SIPA holds new funds. The relayer sweeps it again only after a newer publish on
-   * Aztec, so the caller publishes it again. Fired once, when the record reopens. A pass without
-   * it leaves the record claimed, so a pass that can publish still reopens it.
+   * False for a pass over another account's history: it owes no broadcast again, so a claimed SIPA
+   * paid again stays claimed for a pass that can owe it.
    */
-  onSweptAddressFunded?: (sipaAddress: Address) => Promise<void>
-  /**
-   * A funded, sweepable SIPA has gone unswept for `SWEEP_OVERDUE_MS`: the relayer dropped its
-   * operation (it drops one that waits 14 days) or never had it. The caller publishes it again and
-   * says whether it could. Asked at most once per `REPUBLISH_INTERVAL_MS`, whatever the answer.
-   */
-  onSweepOverdue?: (sipaAddress: Address) => Promise<boolean>
+  republishes?: boolean
   /** Ends the pass at its next step, before it commits. */
   signal?: AbortSignal
 }
@@ -265,6 +261,8 @@ export interface SipaScanResult {
   resolverFunded: number
   /** SIPAs the saved pass found newly funded or newly swept. */
   found: number
+  /** Broadcasts the saved pass owes again: the caller wakes the broadcasts. */
+  republished: number
   /** The head's time, ms epoch, when the pass read balances: the resolver's days follow it. */
   chainTime?: number
 }
@@ -295,6 +293,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     replaying: false,
     resolverFunded: 0,
     found: 0,
+    republished: 0,
   }
 
   // A received deposit is the deposit intent, so its clone delegates to the factory's deposit
@@ -411,6 +410,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     return /^0x0+$/i.test(implementation) ? undefined : EthAddress.fromString(implementation)
   }
   const recordWrites: (() => void)[] = []
+  let l2HeadRead: Promise<number> | undefined
   const run: SyncRunContext = {
     retryFrom: new Map(),
     head,
@@ -427,6 +427,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     incomplete: () => {
       complete = false
     },
+    l2Head: () => (l2HeadRead ??= deps.node.getBlockNumber().then(Number)),
   }
 
   result.replaying = events.some((_, i) => !localByKey.has(eventKey(i)))
@@ -603,6 +604,9 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
         for (const portal of advanced) w.put(sipaCursorKey(portal, recipient), head.toString())
       })
       result.found = foundCount(startRecords, deps.store.list())
+      result.republished = deps.store.events.filter(
+        ([, e]) => e.type === "broadcastRepublish",
+      ).length
     } catch (err) {
       live()
       result.failed += 1
@@ -968,6 +972,8 @@ interface SyncRunContext {
   incomplete: () => void
   /** Blocks SIPAs must re-read from on a later pass, by lowercased address: a stray they lost. */
   retryFrom: Map<string, bigint>
+  /** The L2 head, read once per pass when a broadcast is owed again. */
+  l2Head: () => Promise<number>
 }
 
 /** The pass's L1 client: a block is read once however many steps need it. A failed read is dropped. */
@@ -1593,17 +1599,14 @@ async function scanOne(due: DueScan): Promise<void> {
       observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned, ...reopened })
       result.recoverable += 1
     } else if (paidAgain) {
-      // Reopened unpublished, the record would wait an hour for the overdue republish.
-      if (!deps.onSweptAddressFunded) return
-      // Publish first: the record keeps its claim until then, so a failed publish retries next scan.
-      try {
-        await deps.onSweptAddressFunded(sipaAddress)
-      } catch (err) {
-        run.incomplete()
-        logger.warn(`[sipaScan] ${sipaAddress} republish failed, retrying next scan:`, err)
-        return
-      }
+      // The record keeps its claim until it can owe the broadcast again: the two commit together.
+      if (deps.republishes === false) return
+      const sinceBlock = await republishFrom(run)
+      if (sinceBlock === undefined) return
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned, ...reopened })
+      // This owe is the interval's ask: a payment dated an hour back is not overdue next pass.
+      deps.store.apply(sipaAddress, { type: "republishDue", at: run.now })
+      deps.store.apply(sipaAddress, { type: "broadcastRepublish", sinceBlock, at: run.now })
     } else if (funding.balance > 0n) {
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned })
       await republishIfOverdue(deps, run, sipaAddress)
@@ -1831,21 +1834,26 @@ function covered(due: DueScan, pending: SIPAPendingSweep[] = []): SipaObservatio
   return patch
 }
 
-/** Publishes a funded SIPA again when the relayer has left it unswept past `SWEEP_OVERDUE_MS`. */
+/** The L2 block a broadcast owed again must land from; undefined, for a later pass, if unread. */
+async function republishFrom(run: SyncRunContext): Promise<number | undefined> {
+  const block = await bestEffort("unknown", run.l2Head())
+  if (block === undefined) run.incomplete()
+  return block
+}
+
+/**
+ * Owes a funded SIPA's broadcast again when the relayer has left it unswept past
+ * `SWEEP_OVERDUE_MS`: it dropped the operation (after 14 days) or never had it.
+ */
 async function republishIfOverdue(deps: PassDeps, run: SyncRunContext, sipa: Address) {
   const record = deps.store.get(sipa)
-  if (!deps.onSweepOverdue || !record || run.now - record.startTime < SWEEP_OVERDUE_MS) return
+  if (deps.republishes === false || !record || run.now - record.startTime < SWEEP_OVERDUE_MS) return
   if (record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS) return
-  // Asked once per interval whatever the answer: an address with no broadcast of ours to repeat
-  // answers no every time.
+  const sinceBlock = await republishFrom(run)
+  if (sinceBlock === undefined) return
+  // Once per interval whatever it owes: an address with nothing to rebuild owes nothing each time.
   deps.store.apply(sipa, { type: "republishDue", at: run.now })
-  try {
-    if (await deps.onSweepOverdue(sipa))
-      logger.info(`[sipaScan] ${sipa} is overdue for its sweep: published again`)
-  } catch (err) {
-    run.incomplete()
-    logger.warn(`[sipaScan] ${sipa} republish failed, asking again in a day:`, err)
-  }
+  deps.store.apply(sipa, { type: "broadcastRepublish", sinceBlock, at: run.now })
 }
 
 /** The L1 block time of the latest transfer into a SIPA, ms epoch. */

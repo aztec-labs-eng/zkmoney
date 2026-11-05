@@ -432,16 +432,7 @@ export function sessionTasks(
           contacts,
           upgrades: core.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
-          async republish(sipa, sinceBlock) {
-            const at = Date.now()
-            const reopened = await sipaDeposits.apply(sipa, {
-              type: "broadcastRepublish",
-              sinceBlock,
-              at,
-            })
-            wakeBroadcasts()
-            return !!reopened
-          },
+          wakeBroadcasts,
         })
       : null
   const previous = signIn?.previousAccount
