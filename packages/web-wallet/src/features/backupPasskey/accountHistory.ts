@@ -1,5 +1,5 @@
 import { isDust, type BackupRotationRecord } from "@obsidion/front-core"
-import type { BackupRotations } from "./backupRotationStore"
+import type { SavedRotations } from "./backupRotations"
 import type { PreviousAccountState, PreviousHolding } from "./previousAccountWatcher"
 
 const MAX_REFUSALS = 3
@@ -47,7 +47,7 @@ const worthMoving = (holding: PreviousHolding) => !isDust(holding.amount, holdin
 export function selectAccountHistory(
   state: PreviousAccountState,
   saved: string | undefined,
-  rotations: BackupRotations,
+  rotations: SavedRotations,
 ): AccountHistory {
   const earlier = state.address ?? saved
   if (!earlier) return { kind: "none" }
@@ -57,7 +57,7 @@ export function selectAccountHistory(
 function checkStatus(
   state: PreviousAccountState,
   earlier: string,
-  rotations: BackupRotations,
+  rotations: SavedRotations,
 ): CheckStatus {
   if (state.moving) return { kind: "moving" }
   if (state.checking) return { kind: "checking" }

@@ -2,6 +2,7 @@ import { ZKJWT_PUBLIC_INPUT_COUNT } from "@obsidion/core/constants"
 import type { Database } from "./database"
 import { WalletError } from "./errors"
 import { loadRecords, persistentStore } from "./persistentStore"
+import { removeDeadKeys } from "../storageMigrations/deadKeys"
 
 /** The email/JWT commitment hash version a proof is built for. */
 export const ZKJWT_EMAIL_HASH_VERSION = 2
@@ -67,18 +68,19 @@ const usable = ({ publicInputs, metadata }: ZkJwtProof, now: number) =>
   now - metadata.cachedAt <= TTL_MS
 
 /**
- * Version 1 opens empty: a lost proof costs one more OAuth sign-in. Record ids are random, so no
- * key names an email commitment.
+ * Version 1 opens empty: a lost proof costs one more OAuth sign-in. Version 2 removes the keys of
+ * the namespace's deleted stores. Record ids are random, so no key names an email commitment.
  */
 export function createZkJwtProofs({ db }: { db: Database }): ZkJwtProofs {
   const store = persistentStore<SealedProof>(db, {
     prefix: PREFIX,
-    version: 1,
+    version: 2,
     id: (record) => record.id,
     load: "all",
-    async migrate(from) {
-      if (from !== undefined)
+    async migrate(from, w) {
+      if (from !== undefined && from !== 1)
         throw new WalletError("invariant", `zkJwtProofs: unknown version ${from}`)
+      removeDeadKeys(w)
     },
   })
 

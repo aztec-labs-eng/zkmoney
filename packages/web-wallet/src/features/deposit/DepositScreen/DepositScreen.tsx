@@ -11,7 +11,6 @@ import {
   maximumSendForCapacity,
   unresolvedSendState,
   useStore,
-  WalletError,
   type AddressRoute,
   type UnresolvedSend,
   useContractServiceContext,
@@ -52,8 +51,11 @@ import {
   useRegistrationTagConfirmed,
 } from "../../registration/openRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
-import { DepositFromWalletModal, type SentDeposit } from "../DepositFromWalletModal"
-import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal"
+import {
+  DepositFromWalletModal,
+  type SentDeposit,
+} from "../DepositFromWalletModal/DepositFromWalletModal"
+import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
 import {
@@ -79,17 +81,14 @@ import { useL1Wallet } from "../../../session/l1Wallet"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "../OneTimeAddressWarning"
-import {
-  DepositPrivacyDisclaimer,
-  isDepositPrivacyDisclaimerHidden,
-} from "../DepositPrivacyDisclaimer"
+import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer"
 import {
   CoinIcon,
   DepositAddressSheet,
   LimitsRow,
   type DepositSheetPhase,
   type DepositSpottedProblem,
-} from "../DepositAddressSheet"
+} from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../WaitingBlock"
 import type { DepositStage } from "../sipaAddresses"
 import type { ShownAddress } from "../../sipa/depositTarget"
@@ -294,7 +293,9 @@ function DepositScreenBody({
     () => coins.find((t) => t.address === tokens.settlement.address) ?? coins[0]!,
   )
   const settlement = settlementOf(tokens, token)
-  const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
+  const [disclaimer, setDisclaimer] = useState(
+    () => !session.device.get().hideDepositPrivacyDisclaimer,
+  )
   const [facts, setFacts] = useState<DepositDisplayFacts>()
   const [factsFailed, setFactsFailed] = useState(false)
   const [factsAttempt, setFactsAttempt] = useState(0)
@@ -1014,13 +1015,10 @@ function DepositScreenBody({
           onSendFailed={() => setSent(undefined)}
           onFeeChanged={reloadFacts}
           onApproving={(submission) =>
-            holds
-              .apply({ type: "held", send: { address: shown.address, at: Date.now(), submission } })
-              .catch((err: unknown) => {
-                // Another send's hold refuses it, and shows; a hold not saved refuses it too.
-                if (err instanceof WalletError && err.code === "deposit.sendHeld") throw err
-                throw new WalletError("deposit.holdUnsaved", undefined, { cause: err })
-              })
+            holds.apply({
+              type: "held",
+              send: { address: shown.address, at: Date.now(), submission },
+            })
           }
           onNotApproved={(submission) =>
             // Its hold can land after the refusal; nothing was sent, so it goes.

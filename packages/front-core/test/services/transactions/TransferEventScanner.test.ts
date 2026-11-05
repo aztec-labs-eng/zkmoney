@@ -530,10 +530,10 @@ describe("TransferEventScanner", () => {
 })
 
 describe("TransferEventScanner cursor scope", () => {
-  const UNSCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/${ME}`
-  const SCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/A/${ME}`
+  const UNSCOPED_KEY = `acct/transferScanCursor/net/${ME}`
+  const SCOPED_KEY = `acct/transferScanCursor/net/A/${ME}`
   const cursorKeys = (backend: MemoryBackend) =>
-    [...backend.entries.keys()].filter((k) => k.startsWith("@obsidion/transfer-scan/cursor/"))
+    [...backend.entries.keys()].filter((k) => k.startsWith("acct/transferScanCursor/"))
 
   it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
     const h = harness({ events: [] })

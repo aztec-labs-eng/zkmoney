@@ -17,8 +17,9 @@ import type {
   IncomingRequestInput,
   RequestStoreWrites,
 } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
-import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
+import { createContacts, type Contacts } from "@obsidion/front-core/dist/engine/contacts.js"
 import { createTransfers, type Transfers } from "@obsidion/front-core/dist/engine/transfers.js"
+import { createXmtpCursors } from "@obsidion/front-core/dist/engine/xmtpCursors.js"
 import {
   createRequests,
   watchPayerApprovals,
@@ -52,7 +53,7 @@ export interface PipelineHooks {
 export interface InboxPipeline {
   driver: XmtpInboxReceiverDriver
   scanner: TransferEventScanner
-  contacts: ContactStorage
+  contacts: Contacts
   transactions: Transfers
   requests: Requests
   resolveTag(tag: string): Promise<RegistryTagResolution>
@@ -152,7 +153,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   const { wallet, xmtp, storage, config, hooks } = opts
   const resolveTag = makeResolveTag(config)
 
-  const contacts = ContactStorage.get(storage)
+  const contacts = createContacts({ db: storage.db })
   const transactions = createTransfers({ db: storage.db })
   const bot = botRequests(storage.db, transactions)
   const { requests } = bot
@@ -183,7 +184,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       async findByL2Address(addr: string) {
         try {
           const needle = addr.toLowerCase()
-          const match = (await contacts.getEntries()).find(
+          const match = (await contacts.all()).find(
             (e) =>
               e.tag &&
               (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
@@ -235,7 +236,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       l2Address: wallet.l2Address,
       rollupId: config.network,
     }),
-    asyncStorage: storage,
+    cursors: createXmtpCursors({ db: storage.db }),
   })
 
   return {

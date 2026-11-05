@@ -268,6 +268,7 @@ describe("injectedWalletChannel", () => {
     })
     const stages: L1ExitStage[] = []
     const channel = await injectedWalletChannel(config, {
+      wagmi: {} as never,
       onStage: (s) => stages.push(s),
       readClient: { waitForTransactionReceipt, estimateGas, getBlock } as never,
     })
@@ -307,6 +308,7 @@ describe("injectedWalletChannel", () => {
         chain: { id: chainId },
       })
       const channel = await injectedWalletChannel({ l1ChainId: chainId } as never, {
+        wagmi: {} as never,
         readClient: {
           getBlock: vi.fn(async () => ({ gasLimit: blockLimit })),
           estimateGas: vi.fn(async () => estimate),
@@ -329,6 +331,7 @@ describe("injectedWalletChannel", () => {
         chain: { id: 11155111 },
       })
       const channel = await injectedWalletChannel(config, {
+        wagmi: {} as never,
         onStage,
         readClient: {
           getBlock: vi.fn(async () => ({ gasLimit: 60_000_000n })),

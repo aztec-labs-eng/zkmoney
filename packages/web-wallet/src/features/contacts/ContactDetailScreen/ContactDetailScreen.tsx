@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } 
 import { useNavigate, useParams } from "react-router-dom"
 import { useActionGuard } from "../../actionGate"
 import {
-  ContactStorage,
+  WalletError,
   contactRowFromEntry,
   isPaymentContactEntry,
   resolveAssetConstants,
@@ -33,6 +33,7 @@ import { fireEvent, requestAmountBucket } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { accountContacts, contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import { wallClock } from "../../../lib/clock"
 import {
@@ -55,6 +56,7 @@ import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/
 import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
 import {
   addressKindLabel,
+  contactDetail,
   findContactEntry,
   l1AliasDraft,
   l1ContactHeader,
@@ -95,10 +97,25 @@ function ContactDetail() {
   const tokenService = useResource(session.token)
   const networkId = useResource(session.wallet)?.networkId
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
-  const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
-  const [saved, setSaved] = useState(true)
+  const book = contactBook(session)
+  const stored = useStore(book, (b) => findContactEntry(b.records, idOrTag ?? ""))
+  const loaded = useStore(book, (b) => b.loaded)
+  const unreadable = useStore(book, (b) => b.failed && !b.loaded)
+  // What the visit first read of the book, and the registry's answer when it held nobody.
+  const [first, setFirst] = useState<{ route?: string; contact: Contact | null }>()
+  const firstHere = first && first.route === idOrTag
+  const firstSeen = firstHere ? first.contact : stored ?? null
+  if (loaded && !firstHere) setFirst({ route: idOrTag, contact: firstSeen })
+  const [unsaved, setUnsaved] = useState<{ route?: string; contact: Contact | null }>()
   const [lookingUp, setLookingUp] = useState(false)
   const [lookupFailed, setLookupFailed] = useState(false)
+  const { entry, saved } = !loaded
+    ? { entry: unreadable ? null : undefined, saved: true }
+    : contactDetail(
+        stored,
+        firstSeen,
+        unsaved && unsaved.route === idOrTag ? unsaved.contact : undefined,
+      )
   const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState("")
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -172,63 +189,41 @@ function ContactDetail() {
   const requestForm = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    let cancelled = false
     routeVisit.current += 1
     // The previous person's page and its open forms must not survive into this route.
-    setEntry(undefined)
-    setSaved(true)
     setLookupFailed(false)
     setAdding(false)
     setAddError("")
     setRenaming(false)
     setConfirmingDelete(false)
     setRequestDraft(undefined)
-    ;(async () => {
-      const found = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
-      if (found) {
-        if (!cancelled) {
-          // A row the wallet added is not the user's contact until they add or pay it.
-          setSaved(!found.autoAdded)
-          setEntry(found)
-        }
-        return
-      }
-      setLookingUp(true)
-      const unsaved = await lookUpUnsavedContact(
-        idOrTag ?? "",
-        session.identity.get().value?.handle,
+  }, [idOrTag])
+
+  // A person the book did not hold when the visit first read it is asked of the registry.
+  const asksRegistry = loaded && firstSeen === null
+  useEffect(() => {
+    if (!asksRegistry) return
+    let cancelled = false
+    setLookingUp(true)
+    lookUpUnsavedContact(session, idOrTag ?? "", session.identity.get().value?.handle)
+      .then(
+        (contact) => {
+          if (!cancelled) setUnsaved({ route: idOrTag, contact })
+        },
+        (e: unknown) => {
+          console.warn(e)
+          if (cancelled) return
+          setLookupFailed(true)
+          setUnsaved({ route: idOrTag, contact: null })
+        },
       )
-      if (cancelled) return
-      setSaved(!unsaved)
-      setEntry(unsaved)
-    })()
-      .catch((e) => {
-        console.warn(e)
-        if (cancelled) return
-        setLookupFailed(true)
-        setEntry(null)
-      })
       .finally(() => {
         if (!cancelled) setLookingUp(false)
       })
-    // The page stays mounted under its Send flow, which can save this person.
-    const unsubscribe = ContactStorage.get().onChange(() => {
-      void ContactStorage.get()
-        .getEntries()
-        .then((entries) => {
-          const found = findContactEntry(entries, idOrTag ?? "")
-          if (found && !cancelled) {
-            setSaved(true)
-            setEntry(found)
-          }
-        })
-        .catch(console.warn)
-    })
     return () => {
       cancelled = true
-      unsubscribe()
     }
-  }, [idOrTag, session.identity])
+  }, [asksRegistry, idOrTag, session])
 
   const addToContacts = async () => {
     if (!entry || saved || adding) return
@@ -237,16 +232,9 @@ function ContactDetail() {
     setAdding(true)
     setAddError("")
     try {
-      const result = await saveUnsavedContact(entry)
+      const result = await saveUnsavedContact(accountContacts(session), entry)
       if (!sameVisit()) return
-      if (result === "changed") {
-        setAddError(copy.errors.changed)
-        return
-      }
-      const stored = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
-      if (!sameVisit()) return
-      if (stored) setEntry(stored)
-      setSaved(true)
+      if (result === "changed") setAddError(copy.errors.changed)
     } catch (e) {
       console.warn(e)
       if (sameVisit()) setAddError(copy.errors.addFailed)
@@ -257,7 +245,7 @@ function ContactDetail() {
 
   const remove = async () => {
     if (!entry) return
-    await ContactStorage.get().removeEntry(removeIdentityOf(entry))
+    await accountContacts(session).removeEntry(removeIdentityOf(entry))
     navigate("/contacts", { replace: true })
   }
 
@@ -277,13 +265,12 @@ function ContactDetail() {
     setRenameError("")
     try {
       if (entry.addressKind === "ethereum-l1") {
-        const updated = await updateSavedL1WalletContact({
+        await updateSavedL1WalletContact(accountContacts(session), {
           originalAddress: entry.address,
           provider: entry.l1Wallet?.provider ?? "unknown",
           address: entry.address,
           name: alias,
         })
-        setEntry(updated)
       } else {
         // A 0x… name reads as a messaging address saved before the tag resolved, so it would
         // never show.
@@ -293,12 +280,11 @@ function ContactDetail() {
         }
         // Blank goes back to the tag, which is what every zk.money contact saves under.
         const renamed = { ...entry, name: alias.trim() || entry.tag! }
-        await ContactStorage.get().modifyEntry(renamed, removeIdentityOf(entry))
-        setEntry(renamed)
+        await accountContacts(session).modifyEntry(renamed, removeIdentityOf(entry))
       }
       setRenaming(false)
     } catch (e) {
-      if (e instanceof Error && e.message === "Duplicate entry - name") {
+      if (e instanceof WalletError && e.code === "contact.nameTaken") {
         setRenameError(copy.errors.aliasTaken)
       } else {
         showReportableError(e, "contact:rename")
@@ -408,7 +394,7 @@ function ContactDetail() {
     if (m.role === "request-in") {
       const decline = {
         label: copy.actions.decline,
-        onClick: () => void declineRequestById(m.id).catch(console.warn),
+        onClick: () => void declineRequestById(session, m.id).catch(console.warn),
         secondary: true,
       }
       if (notUpgraded) return [decline]
@@ -450,7 +436,9 @@ function ContactDetail() {
           {entry === undefined ? (
             <Spinner size={20} />
           ) : (
-            <span>{lookupFailed ? copy.errors.lookupFailed : copy.errors.notFound}</span>
+            <span>
+              {lookupFailed || unreadable ? copy.errors.lookupFailed : copy.errors.notFound}
+            </span>
           )}
         </div>
       </div>

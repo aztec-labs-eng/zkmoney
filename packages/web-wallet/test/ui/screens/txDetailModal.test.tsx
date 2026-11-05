@@ -12,6 +12,7 @@ import type { ActivityRowView } from "../../../src/ui/screens/activityView"
 import { TxDetailModal } from "../../../src/ui/screens/TxDetailModal/TxDetailModal"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { testOperations } from "../../support/operations"
+import { openTestSession } from "../../support/session"
 
 const h = vi.hoisted(() => ({
   deps: undefined as unknown,
@@ -77,7 +78,6 @@ describe("TxDetailModal", () => {
 
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    const { openTestSession } = await import("../../support/session")
     openTestSession()
     h.deps = undefined
     h.chainNow = undefined
@@ -359,7 +359,8 @@ describe("TxDetailModal", () => {
     const nowSec = Math.floor(Date.now() / 1000)
     const oneKey = `0x${"11".repeat(32)}`
     const actAs = (account: string) => {
-      h.deps = { account: { getAddress: () => ({ toString: () => account }) }, wallet: {} }
+      openTestSession({ account: { getAddress: () => ({ toString: () => account }) }, wallet: {} })
+      h.deps = {}
     }
     h.chainNow = nowSec
     const row = linkRow("success", {

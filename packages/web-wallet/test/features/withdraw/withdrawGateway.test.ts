@@ -5,6 +5,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
+import { openTestSession } from "../../support/session"
+import type { AccountKit } from "../../../src/session/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent } from "@obsidion/sdk"
@@ -116,16 +118,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "../../../src/features/withdraw/withdrawGateway"
 )
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, closeSession, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(
   () =>
     void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
 )
 afterEach(closeSession)
-const withdrawals = () => session().withdrawals
+const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(
     withdrawals()
@@ -133,12 +133,11 @@ const clearWithdrawals = () =>
       .records.map((r) => withdrawals().remove(r.localId)),
   )
 
-const deps = () =>
-  ({
+const deps = () => {
+  const kit = {
     wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
-    screener: { screen: async () => ({ compliant: true }) },
     tokenService: {
       fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: 18 }),
       getTokenContract: vi.fn(async () => ({} as never)),
@@ -150,7 +149,14 @@ const deps = () =>
         l1Recipient: RECIPIENT,
       })),
     },
-  } as unknown as Parameters<typeof submitSponsoredWithdrawal>[0])
+  }
+  const session = openTestSession({ ...kit, token: kit.tokenService })
+  return {
+    ...kit,
+    screener: { screen: async () => ({ compliant: true }) },
+    session,
+  } as unknown as Parameters<typeof submitSponsoredWithdrawal>[0] & AccountKit
+}
 
 const rescanDeps = () => ({
   store: withdrawals(),
@@ -570,12 +576,11 @@ describe("planSwapLeg", () => {
     readContract.mockClear()
     const secret = { toString: () => `0x${"22".repeat(32)}` }
     const leg = await planSwapLeg(
-      {} as never,
+      async () => ({ account: RECIPIENT, secret }),
       "USDC",
       RECIPIENT,
       parseUnits("120", 18),
       SWAP_COMMIT,
-      { account: RECIPIENT, secret },
     )
 
     expect(leg!.plan.recovery).toEqual({

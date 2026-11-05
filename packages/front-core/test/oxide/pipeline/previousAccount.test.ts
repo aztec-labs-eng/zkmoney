@@ -1,7 +1,6 @@
 // @vitest-environment node
 /** A rotated wallet's old account: what the sign-in's history pass and a later check do with it. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { Address } from "viem"
 import { STUCK_SWEEP_MS } from "../../../src/core/services/deposits/sipaStuck"
 import { selectFeed, type FeedSources } from "../../../src/engine/activityFeed"
 import type { SipaDeposit } from "../../../src/engine/sipaDeposits"
@@ -44,7 +43,7 @@ describe("a payment to the old account while signed out", () => {
     w.l1.setBalance(sipa.address, DAI, ONE / 2n)
 
     // The sign-in's history pass publishes nothing and claims with no token service.
-    await w.scan({ onSweptAddressFunded: undefined, onSweepOverdue: undefined })
+    expect(await w.scan({ republishes: false })).toMatchObject({ republished: 0 })
     await w.claim({ tokenServiceFor: undefined })
     const kept = (await w.get(sipa.address))!
     expect(kept).toMatchObject({ phase: "claimed", amount: "0.9" })
@@ -54,9 +53,11 @@ describe("a payment to the old account while signed out", () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(later)
     w.l1.head += 1n
-    const onSweptAddressFunded = vi.fn<(sipa: Address) => Promise<void>>(async () => {})
-    await w.pass({ scan: { onSweptAddressFunded, onSweepOverdue: async () => true } })
-    expect(onSweptAddressFunded.mock.calls).toEqual([[sipa.address]])
-    expect(await w.get(sipa.address)).toMatchObject({ phase: "sweeping", amount: "0.5" })
+    expect(await w.scan()).toMatchObject({ republished: 1 })
+    expect(await w.get(sipa.address)).toMatchObject({
+      phase: "sweeping",
+      amount: "0.5",
+      broadcast: { state: "queued" },
+    })
   })
 })

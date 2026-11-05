@@ -136,7 +136,7 @@ import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "../../support/registrationPri
  * tag is unconfirmed. A settled tag reads the pool on open and derives one on the coin row, which
  * opens the address sheet.
  */
-const { closeSession, session } = await import("../../../src/session/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
 const { testPage } = await import("../../support/page")
@@ -319,7 +319,7 @@ describe("DepositScreen — claiming gate", () => {
   it("waits while too many shown addresses are still publishing, and resolves once one lands", async () => {
     localStorage.clear()
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    const { sipaDeposits } = session()
+    const { sipaDeposits } = openTestSession()
     const owed = (n: number, kind: "deposit" | "pool") =>
       sipaDeposits.oweBroadcast(`0x${n.toString(16).padStart(40, "0")}`, {
         kind,
@@ -738,7 +738,7 @@ describe("DepositScreen — a target", () => {
     await render(target())
     await press("Continue")
     await act(async () =>
-      document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
+      document.querySelector<HTMLButtonElement>('[data-testid="address-limits"] button')!.click(),
     )
     expect(row("deposit-fee")).toContain("0.50 TEST")
   })

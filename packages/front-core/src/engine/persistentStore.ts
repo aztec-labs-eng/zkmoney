@@ -76,7 +76,8 @@ export interface PersistentStoreSpec<R, I extends string = never> {
   version: number
   id(record: R): string
   encode?(record: R): string
-  decode?(raw: string): R
+  /** `id` is the key the record is stored under. */
+  decode?(raw: string, id: string): R
   /**
    * Runs when the saved version is not `version`, in the transaction that starts the index
    * rebuild. `from` is the saved version, undefined before the store first opened.
@@ -219,7 +220,8 @@ export function persistentStore<R, I extends string = never>(
   const buildChunk = async (w: Write, after?: string): Promise<Build | undefined> => {
     const page = await db.range(records, { after: after && records + after, limit: CHUNK })
     for (const [key, raw] of page) {
-      for (const entry of entriesOf(key.slice(records.length), decode(raw))) w.put(entry, "")
+      const id = key.slice(records.length)
+      for (const entry of entriesOf(id, decode(raw, id))) w.put(entry, "")
     }
     if (page.length < CHUNK) return finish(w)
     const next: Build = {
@@ -270,7 +272,7 @@ export function persistentStore<R, I extends string = never>(
   }
   const saved = async (w: Write, id: string) => {
     const raw = await w.get(records + id)
-    return raw === undefined ? undefined : ([decode(raw), raw] as const)
+    return raw === undefined ? undefined : ([decode(raw, id), raw] as const)
   }
 
   const live = (source: Source): LiveSet<R> => {
@@ -291,7 +293,7 @@ export function persistentStore<R, I extends string = never>(
         ? entry.slice(records.length)
         : entry.slice(entry.lastIndexOf("/") + 1)
     const item = (entry: string, id: string, raw: string, known?: Item<R>): Item<R> =>
-      known?.raw === raw ? { ...known, entry } : { entry, id, raw, record: decode(raw) }
+      known?.raw === raw ? { ...known, entry } : { entry, id, raw, record: decode(raw, id) }
     const publish = (failed: boolean) =>
       state.set({ records: items.map((i) => i.record), loaded: true, failed })
 
@@ -468,7 +470,7 @@ export function persistentStore<R, I extends string = never>(
       if (w) return (await saved(joined(w), id))?.[0]
       await ready
       const raw = await db.get(records + id)
-      return raw === undefined ? undefined : decode(raw)
+      return raw === undefined ? undefined : decode(raw, id)
     },
     put: (record, w) =>
       writing(w, async (w) => {

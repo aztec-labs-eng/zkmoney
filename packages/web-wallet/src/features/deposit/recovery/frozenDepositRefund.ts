@@ -5,11 +5,11 @@
  */
 import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import { readyValue, type SipaDeposit } from "@obsidion/front-core"
+import { readyValue, type SavingsMoves, type SipaDeposit } from "@obsidion/front-core"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { getConfig } from "../../../config/env"
 import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../../config/oxideTuple"
-import { session } from "../../../session/session"
+import type { Session } from "../../../session/session"
 import { createWebMetadataMigration } from "../../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,
@@ -41,10 +41,12 @@ export interface FrozenDeposit {
  * `record`'s sweeps into a frozen old version's portal, or null when no such portal holds any. The
  * migration check may not know the address, so its sweeps go to the refund runtime with it.
  */
-export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDeposit | null> {
+export async function findFrozenDeposit(
+  session: Session,
+  record: SipaDeposit,
+): Promise<FrozenDeposit | null> {
   const config = getConfig()
-  const own = session()
-  const { sipaDeposits, wallet, account, token, contractService, auth } = own
+  const { sipaDeposits, wallet, account, token, contractService, auth } = session
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
@@ -75,8 +77,8 @@ export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDepo
             account: await readyValue(account),
             deposits: sipaDeposits,
             auth,
-            own,
-            handle: own.identity.get().value?.handle,
+            own: session,
+            handle: session.identity.get().value?.handle,
             contractService: await readyValue(contractService),
             toTokenService: await readyValue(token),
             historic: tuple,
@@ -109,6 +111,7 @@ export const pickFrozenDeposits = (
 
 /** Refunds `found` to `recipient` in a frozen exit's batches. The submitter pays the gas. */
 export async function refundFrozenDeposit(
+  moves: SavingsMoves,
   found: FrozenDeposit,
   recipient: Address,
   channel: L1ExitChannel,
@@ -127,6 +130,7 @@ export async function refundFrozenDeposit(
     // Settings offers any source, so an upgrade may hold it while this runs as a user flow.
     const result = await exit.lockNow(() =>
       runFrozenExit(
+        moves,
         runtime,
         channel,
         (progress) => {

@@ -52,6 +52,7 @@ import {
 } from "../registration/registrationTerms"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
+import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
@@ -73,9 +74,9 @@ import {
   keySetOf,
   resolveKeySource,
   settleRecovery,
-  type AccountsOf,
   type CeremonyRequest,
   type InstalledKey,
+  type SignInDeps,
 } from "../identity/passkeyAccount"
 import type { OnboardingKeys } from "../../session/account"
 import type { Session } from "../../session/session"
@@ -120,7 +121,7 @@ export type EnterResult =
       account: ObsidionAccount
       held: () => boolean
       /** The session the sign-in's commit made current. */
-      own: Session
+      session: Session
       bootstrap: PrivateKeyAccount
       /** The wire domain a claimed tag hashes under, to name a reservation the caller finds. */
       ensDomain: string
@@ -426,7 +427,8 @@ export async function redeemLinkedGoldenTicket(
       linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
     onProving,
   })
-  if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
+  if (outcome.amount !== undefined)
+    updateTicketSignup(tabStash, { amount: outcome.amount.toString() })
   switch (outcome.status) {
     case "unavailable":
       return "unavailable"
@@ -529,7 +531,7 @@ export type ClaimSession = Pick<
 
 /** `claimWith` over this browser's account service, chain reads and ticket. */
 export function claimTag(
-  own: ClaimSession,
+  session: ClaimSession,
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
@@ -543,17 +545,17 @@ export function claimTag(
   route?: RegistrationRoute,
 ): Promise<ClaimTagOutcome> {
   const deps: ClaimDeps = {
-    registrations: own.registrations,
-    nameClaims: own.nameClaims,
-    recovery: own.registrationRecovery,
-    payloads: own.registrationPayloads,
+    registrations: session.registrations,
+    nameClaims: session.nameClaims,
+    recovery: session.registrationRecovery,
+    payloads: session.registrationPayloads,
     sessionDeps: async (stage) => {
       // Settled before anything registers: account-service refuses an invitee who already is.
       await attributeInboundInvite(accountServiceFor(config, keys))
-      return registrationSessionDeps(handle, keys, config, wallet.networkId, own, stage)
+      return registrationSessionDeps(handle, keys, config, wallet.networkId, session, stage)
     },
     redeemTicket: (onProving) =>
-      redeemLinkedGoldenTicket(own, keys, config, wallet, ticket, onProving),
+      redeemLinkedGoldenTicket(session, keys, config, wallet, ticket, onProving),
     withdrawalFee: activeWithdrawalFee,
   }
   const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }
@@ -562,10 +564,10 @@ export function claimTag(
 
 /** A claim on a chosen name over the registration still owed its deposit. */
 export const claimChosenName =
-  (own: ClaimSession, wallet: ObsidionWallet, earned: boolean, route: RegistrationRoute) =>
+  (session: ClaimSession, wallet: ObsidionWallet, earned: boolean, route: RegistrationRoute) =>
   (tag: string, keys: OnboardingKeys, replaced: PendingRegistrationRecord) =>
     claimTag(
-      own,
+      session,
       tag,
       keys,
       getConfig(),
@@ -772,9 +774,8 @@ export async function enterWithPasskey(
   config: WebWalletConfig,
   handle: string | undefined,
   options: {
-    auth: WebAlphaAuthService
+    signIn: SignInDeps
     contractService: ContractService
-    accounts: AccountsOf
     tiers?: AnchorTier[]
     grantToken?: string
     gate: CeremonyGate
@@ -799,7 +800,8 @@ export async function enterWithPasskey(
   const generationsRead = loadOxideGenerations(wallet, options.contractService, config)
   void bestEffort("unknown", generationsRead)
 
-  const material = await enterKeyMaterial(options)
+  const { auth } = options.signIn.session
+  const material = await enterKeyMaterial({ ...options, auth })
   if (!material) return { entered: false, reason: "ceremony-required" }
   const { recovered: begun, attempt } = material
   const active = () => !options.signal?.aborted && !attempt?.aborted
@@ -833,7 +835,6 @@ export async function enterWithPasskey(
     ? deriveAddressWith(wallet, recovered.staleSet)
     : deriver.derive
   const { observed } = recovered
-  const { auth } = options
   let resolved: ResolvedMsk
   let storedAddressMismatch = false
   let verdict: MismatchVerdict | undefined
@@ -874,7 +875,7 @@ export async function enterWithPasskey(
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
   const remembered = strict
     ? undefined
-    : usertagFor(options.auth.device.get().passkeyMap, config.rpId, recovered.credentialId) ??
+    : usertagFor(auth.device.get().passkeyMap, config.rpId, recovered.credentialId) ??
       recovered.usertag
 
   const derived = await deriver.derive(msk)
@@ -906,7 +907,7 @@ export async function enterWithPasskey(
   const adopt = async () => {
     const adopted = await adoptRecoveredAccount(
       wallet,
-      { auth, accounts: options.accounts },
+      options.signIn,
       recovered,
       msk,
       slot,

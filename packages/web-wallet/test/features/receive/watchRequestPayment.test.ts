@@ -10,7 +10,8 @@ import {
   type TokenTransaction,
 } from "@obsidion/front-core"
 import { watchRequestPayment } from "../../../src/features/receive/useReceiveCode"
-import type { ReceiveCode } from "../../../src/features/receive/receiveCode"
+import { openTestSession } from "../../support/session"
+import type { ReceiveCode } from "@obsidion/front-core"
 
 const TOKEN = "0x" + "aa".repeat(32)
 const TX = "0x" + "ab".repeat(32)
@@ -57,8 +58,7 @@ describe("watchRequestPayment", () => {
     backend.failing = { reads: true }
     const onPaid = vi.fn()
     const stop = watchRequestPayment({ requestId: REQ } as ReceiveCode, {
-      requests,
-      transfers,
+      session: { requests, transfers, sipaDeposits: openTestSession().sipaDeposits },
       contacts: () => [],
       onPaid,
     })

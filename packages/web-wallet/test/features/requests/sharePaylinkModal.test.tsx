@@ -46,7 +46,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const cancelRequestById = vi.fn(async (_id: string) => true)
 vi.mock("../../../src/features/contacts/requestActions", () => ({
-  cancelRequestById: (id: string) => cancelRequestById(id),
+  cancelRequestById: (_session: unknown, id: string) => cancelRequestById(id),
 }))
 const showErrorModal = vi.fn()
 const layout = vi.hoisted(() => ({ phone: false }))

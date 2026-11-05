@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
   fromGeneration: vi.fn((runtime: unknown) => ({ converted: runtime })),
   sweptDeposits: vi.fn(),
   savingsDeposits: vi.fn(async () => [] as unknown[]),
-  updateBalance: vi.fn(),
+  writeBalance: vi.fn(),
   readSavingsPrice: vi.fn(),
   readSavingsVault: vi.fn(),
   savingsValue: vi.fn(),
@@ -24,7 +24,6 @@ vi.mock("@obsidion/front-core", () => ({
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: () => "r1",
   UpgradeActivity: { get: () => ({}) },
-  BalanceStorage: { get: () => ({ updateBalance: h.updateBalance }) },
   readSavingsPrice: h.readSavingsPrice,
   readSavingsVault: h.readSavingsVault,
   savingsValue: h.savingsValue,
@@ -88,6 +87,7 @@ const account = { getAddress: () => "0xacct" } as never
 const own = {
   namespace: { id: "store", prefix: "" },
   device: { get: () => ({ storageId: "store", credentialId: "cred" }) },
+  balanceStore: { write: h.writeBalance },
 } as never
 const destinationDeployment = { features: [], bridges: [] }
 const route = { executor: "0xroute", subsidy: "0xsubsidy" }
@@ -197,9 +197,7 @@ describe("createWebMetadataMigration — retired holdings", () => {
   it("keeps the pinned deployment's holdings in DAI units", async () => {
     await sourceFor()
     await h.session.mock.calls[0]![0].holdings(10n, 9n)
-    expect(h.updateBalance).toHaveBeenCalledWith(expect.any(String), "0xsource-token", 10n, 9n, {
-      strict: true,
-    })
+    expect(h.writeBalance).toHaveBeenCalledWith(expect.any(String), "0xsource-token", 10n, 9n)
     expect(h.readSavingsPrice).not.toHaveBeenCalled()
   })
 
@@ -212,9 +210,7 @@ describe("createWebMetadataMigration — retired holdings", () => {
     expect(h.readSavingsVault).toHaveBeenCalledWith(expect.anything(), "0xsavings")
     expect(h.readSavingsPrice).toHaveBeenCalledWith(expect.anything(), "0xvault")
     expect(h.savingsValue).toHaveBeenCalledWith(10n, 120n)
-    expect(h.updateBalance).toHaveBeenCalledWith(expect.any(String), "0xsource-token", 12n, 9n, {
-      strict: true,
-    })
+    expect(h.writeBalance).toHaveBeenCalledWith(expect.any(String), "0xsource-token", 12n, 9n)
   })
 })
 

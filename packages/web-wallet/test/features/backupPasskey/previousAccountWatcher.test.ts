@@ -25,23 +25,7 @@ import {
 import type { PreviousAccountState } from "../../../src/features/backupPasskey/previousAccountWatcher"
 
 const h = vi.hoisted(() => {
-  class MemoryStorage {
-    map = new Map<string, string>()
-    async getItem(key: string) {
-      return this.map.get(key) ?? null
-    }
-    async setItem(key: string, value: string) {
-      this.map.set(key, value)
-    }
-    async removeItem(key: string) {
-      this.map.delete(key)
-    }
-    async clear() {
-      this.map.clear()
-    }
-  }
   return {
-    storage: new MemoryStorage(),
     now: 0,
     auth: {} as Record<string, unknown>,
     providerFor: vi.fn(),
@@ -68,10 +52,6 @@ const h = vi.hoisted(() => {
 })
 
 const fakeAuth = () => h.auth
-vi.mock("../../../src/platform/storage/WebStorageAdapter", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/platform/storage/WebStorageAdapter")>()),
-  webStorage: h.storage,
-}))
 vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../../../src/features/registration/registrationResume")
@@ -254,11 +234,9 @@ const idle = async () => {
 beforeEach(() => {
   h.now = T0
   vi.spyOn(Date, "now").mockImplementation(() => h.now)
-  h.storage.map.clear()
   resetPreviousAccountWatcherForTests()
   saved = createSavedPreviousAccount(openDatabase(memoryBackend()))
   offSaved = saved.address.subscribe(() => {})
-  getPreviousAccountWatcher().serve({ saved, pipeline: h.pipeline, savings })
   h.balance = 0n
   h.txStatus = TxStatus.PENDING
   h.signGate = undefined
@@ -287,7 +265,8 @@ beforeEach(() => {
   h.unlocked = undefined
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
   h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
-  openTestSession({ auth: fakeAuth() })
+  const session = openTestSession({ auth: fakeAuth() })
+  getPreviousAccountWatcher().serve({ session, saved, pipeline: h.pipeline, savings })
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
     fetchTokenInformation: vi.fn(async () => ({ decimals: 18 })),
@@ -677,7 +656,12 @@ describe("moving", () => {
       },
     )
     expect(h.sponsor).toHaveBeenCalledWith(
-      { wallet: pxe.wallet, account: pxe.previousAccount, contractService: { contracts: true } },
+      {
+        session: expect.objectContaining({ auth: h.auth }),
+        wallet: pxe.wallet,
+        account: pxe.previousAccount,
+        contractService: { contracts: true },
+      },
       "registered",
     )
     expect(h.tokenService.setTeeSigner).toHaveBeenCalled()

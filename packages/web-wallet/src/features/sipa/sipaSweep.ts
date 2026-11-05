@@ -23,6 +23,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
+import type { Config } from "wagmi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { depositPayoutTokenFor } from "@oxide/l1-contracts"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -59,7 +60,7 @@ import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { session } from "../../session/session"
+import type { Session } from "../../session/session"
 import {
   loadDepositTokens,
   settlementOf,
@@ -310,6 +311,8 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
 }
 
 export interface SelfSweepOptions {
+  session: Pick<Session, "sipaDeposits" | "sipaProcessingObserver">
+  wagmi: Config
   /** Required in bridge mode: the address the deposit fee is paid to. */
   destination?: Address
   /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
@@ -328,11 +331,15 @@ export async function sweepChannel(params: {
   record: Pick<SipaDeposit, "sipaAddress" | "tokenSymbol" | "amount" | "netAmount" | "fee">
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
-  opts: SelfSweepOptions
+  opts: Omit<SelfSweepOptions, "session">
 }): Promise<L1ExitChannel> {
   const { config, record, opts } = params
   if (!isDesktopL1SubmitActive()) {
-    return await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
+    return await injectedWalletChannel(config, {
+      wagmi: opts.wagmi,
+      from: opts.from,
+      onStage: opts.onStage,
+    })
   }
   const destination = opts.destination
   if (!destination || !isAddress(destination)) {
@@ -392,7 +399,7 @@ export async function recordedSweepRow(
 }
 
 /** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
-export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions = {}): Promise<Hex> {
+export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Promise<Hex> {
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const tuple = await getOxideTuple(config)
@@ -445,9 +452,9 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions = {}
       Promise.resolve(
         sipaAddressFromArgs(record.origin?.sipaFactory ?? manifest.sipaFactory, args),
       ),
-    store: session().sipaDeposits,
+    store: opts.session.sipaDeposits,
     checkCapacity: (live) =>
-      session().sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
+      opts.session.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
       Promise.resolve(undefined),
   })
 }

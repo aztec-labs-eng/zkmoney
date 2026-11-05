@@ -8,13 +8,27 @@
 import {
   WalletError,
   accountResource,
+  type Loaded,
+  type OldVersionWithdrawal,
+  type UpgradeActivity,
   createAccountRecord,
+  createBackupRotations,
+  createBalanceStore,
+  createContacts,
+  createSavingsMoves,
+  createReceiveCodes,
+  createXmtpCursors,
+  createXmtpInbox,
+  createOwedClaims,
+  createWithdrawFunnel,
+  createBurnDurations,
   createIdentity,
   type AccountRecord,
   createTransfers,
   createOperations,
   createPaylinks,
   createBalances,
+  createTokenRows,
   createMilestones,
   createNotifications,
   createNameClaims,
@@ -26,6 +40,7 @@ import {
   createWithdrawals,
   derived,
   memoryStore,
+  readyValue,
   startRuntime,
   teeSignerResource,
   tokenResource,
@@ -33,11 +48,9 @@ import {
   withdrawalTracker,
   type AccountResource,
   type Balances,
-  type BalanceSource,
-  type BalanceStorage,
   type CatchUp,
-  type ContactStorage,
   type Database,
+  type PersistentStore,
   type PendingRegistrationRecord,
   type RegistrationChange,
   type ReadonlyStore,
@@ -48,12 +61,10 @@ import {
   type Runtime,
   type SavedPreviousAccount,
   type SavingsSource,
-  type BroadcastExecutors,
   type SipaBroadcastsDeps,
   type SipaProcessingObserver,
   type Task,
   type TeeSignerSource,
-  type TokenStorage,
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -64,6 +75,7 @@ import type {
   Network,
   ObsidionAccount,
   ObsidionWallet,
+  Token,
   TokenService,
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -89,6 +101,8 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
 
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
+  /** The session these parts are of: its keys sign and its record names the account. */
+  session: Pick<Session, "auth" | "nameClaims" | "identity">
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -105,11 +119,13 @@ export interface PreviousAccountParts {
 /** What an account's session reads beside what every session does. */
 export interface SignInDeps {
   storageId: string
-  balances: BalanceStorage
-  tokens: TokenStorage
-  contacts: ContactStorage
   auth(wallet: ObsidionWallet): AlphaAuthService
-  createToken(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
+  /** Seeds the wallet token's row in `rows`. */
+  createToken(
+    wallet: ObsidionWallet,
+    account: ObsidionAccount,
+    rows: PersistentStore<Token>,
+  ): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
   /** A rotated wallet's previous account, whose history its own scans read. */
@@ -161,8 +177,13 @@ export interface SessionDeps {
   registrationCommitted?(changes: readonly RegistrationChange[]): void
   /** An account's session only. */
   signIn?: SignInDeps
+  /** The rollup migration's page-wide stores (ZKM-1625): upgrade runs and old-version withdrawals. */
+  rollup: {
+    upgrades: UpgradeActivity
+    oldVersionWithdrawals(): ReadonlyStore<Loaded<OldVersionWithdrawal>>
+  }
   /** The feature tasks, services and views over the session's core (`app/sessionTasks.ts`). */
-  features(core: SessionCore): SessionFeatures
+  features(core: Core): SessionFeatures
   /** Builds the deps of the next session this page opens. */
   page: PageSessionDeps
 }
@@ -178,26 +199,27 @@ export type PageSessionDeps = (namespace: Namespace, handoff?: ObsidionAccount) 
 export interface SessionParts {}
 type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 
-/**
- * The page's side of the broadcasts task: who sends each kind but a registration, which the
- * session sends over its own stores, and the one-proof gate.
- */
+/** The page's side of the broadcasts task: the one-proof gate. */
 export type BroadcastDeps = Pick<
   SipaBroadcastsDeps<ObsidionWallet>,
   "runExclusive" | "busy" | "describe"
 > & {
-  executors(wallet: ObsidionWallet): Omit<BroadcastExecutors, "registration">
   /** Fires when a proof the task waited on ends. */
   onIdle(listener: () => void): () => void
 }
 
-const NO_BALANCES: BalanceSource = {
-  load: async () => {},
-  list: () => [],
-  onListChanged: () => () => {},
-}
+/** The session's stores its executors send over: a visitor has no rotations. */
+export type ExecutorSession = Pick<
+  Session,
+  "backupRotations" | "auth" | "nameClaims" | "identity" | "sipaDeposits"
+>
+
+const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
+  records: [],
+  loaded: true,
+  failed: false,
+}).readonly
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
-const NO_ROWS = memoryStore({ value: [], loaded: true }).readonly
 
 /**
  * What a session builds before its features: its stores, resources and milestones. `detect` wakes
@@ -207,6 +229,9 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const { namespace, wallet, contractService, signIn } = deps
   const ended = new AbortController()
   const db = deps.database.scoped(namespace.prefix, ended.signal)
+  // First, so their opens queue before the other stores' migrations: the balance is read first.
+  const balanceStore = signIn ? createBalanceStore({ db }) : null
+  const tokenRows = signIn ? createTokenRows({ db }) : null
   const withdrawals = createWithdrawals({ db })
   const sipaDeposits = createSipaDeposits({
     db,
@@ -250,6 +275,12 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   let observer: SipaProcessingObserver | undefined
   const teeSigner = teeSignerResource(deps.teeSignerSource)
   const accountRecord = signIn ? createAccountRecord({ db }) : null
+  const contacts = signIn ? createContacts({ db }) : null
+  const backupRotations = signIn ? createBackupRotations({ db }) : null
+  const savingsMoves = createSavingsMoves({ db })
+  const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
+  const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
+  const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountResource | null =
     signIn && accountRecord
       ? accountResource({
@@ -261,13 +292,21 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
         })
       : null
   const token: Resource<TokenService> | null =
-    signIn && account
-      ? tokenResource({ wallet, account, contractService, teeSigner, create: signIn.createToken })
+    signIn && account && tokenRows
+      ? tokenResource({
+          wallet,
+          account,
+          contractService,
+          teeSigner,
+          create: (wallet, account) => signIn.createToken(wallet, account, tokenRows),
+        })
       : null
   return {
     deps,
     ended,
     db,
+    wallet,
+    contractService,
     transfers,
     operations: createOperations({
       db,
@@ -289,6 +328,18 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     milestones: createMilestones({ catchUp: deps.catchUp }),
     teeSigner,
     accountRecord,
+    contacts,
+    backupRotations,
+    savingsMoves,
+    receiveCodes,
+    xmtpCursors,
+    xmtpInbox,
+    owedClaims: createOwedClaims({ db }),
+    withdrawFunnel: createWithdrawFunnel({ db }),
+    burnDurations: createBurnDurations({ db }),
+    rollup: deps.rollup,
+    balanceStore,
+    tokenRows,
     account,
     token,
     withdrawalTracker: withdrawalTracker({
@@ -297,15 +348,40 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       rails: deps.withdrawalRails,
     }),
     wake,
+    auth: deps.auth,
   }
 }
 
 /** What `app/sessionTasks.ts` builds a session's features over. */
-export type SessionCore = ReturnType<typeof openCore>
+type Core = ReturnType<typeof openCore>
+type Views = ReturnType<SessionFeatures["views"]>
+
+/**
+ * An open session: its stores, resources and tasks, and the feature services over them, which
+ * `app/sessionTasks.ts` declares. Deps a task builds take a `Pick` of it, which the core it is
+ * built over satisfies.
+ */
+export interface Session
+  extends Omit<Core, "deps" | "ended" | "rollup" | "sipaProcessingObserver">,
+    Pick<SessionDeps, "namespace" | "page" | "database" | "device" | "sessionLock" | "leaving"> {
+  readonly network: Network
+  readonly sipaProcessingObserver: SipaProcessingObserver | undefined
+  tasks: Pick<Core, "withdrawalTracker"> & SessionFeatures["named"]
+  readonly balances: Balances
+  readonly requests: Views["requests"]
+  readonly feedBase: Views["base"]
+  readonly reads: Views["reads"]
+  readonly homeRows: Views["homeRows"]
+  readonly feed: Views["feed"]
+  readonly contactActivity: Views["contactActivity"]
+  readonly bell: Views["bell"]
+  readonly accountHistory: Views["accountHistory"]
+  close(): void
+}
 
 /** Builds a session from its deps; `switchSession` makes one current. */
-export function openSession(deps: SessionDeps) {
-  const { namespace, wallet, contractService, signIn } = deps
+export function openSession(deps: SessionDeps): Session {
+  const { namespace, wallet, contractService } = deps
   const core = openCore(
     deps,
     (task) => runtime.wake(task),
@@ -368,9 +444,32 @@ export function openSession(deps: SessionDeps) {
     contractService,
     /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
     tasks,
+    withdrawalTracker: tracker,
     wake: (task: Task) => runtime.wake(task),
     /** The signed-in account's record; null for a visitor. */
     accountRecord,
+    /** The account's contact book; a visitor has none. */
+    contacts: core.contacts,
+    /** The account's pending backup passkey rotations; a visitor has none. */
+    backupRotations: core.backupRotations,
+    /** The account's Savings moves; a visitor's stays empty. */
+    savingsMoves: core.savingsMoves,
+    /** The account's Receive codes; a visitor has none. */
+    receiveCodes: core.receiveCodes,
+    /** The account's inbox cursors; a visitor has none. */
+    xmtpCursors: core.xmtpCursors,
+    /** The account's XMTP inboxes on this device; a visitor has none. */
+    xmtpInbox: core.xmtpInbox,
+    /** Link claims' `claimed` events still to send. */
+    owedClaims: core.owedClaims,
+    /** The withdraw funnel phases already reported. */
+    withdrawFunnel: core.withdrawFunnel,
+    /** How long this device's recent burns took to mine. */
+    burnDurations: core.burnDurations,
+    /** The account's last balance reads; a visitor has none. */
+    balanceStore: core.balanceStore,
+    /** The account's token rows; a visitor has none. */
+    tokenRows: core.tokenRows,
     /** Null for a visitor. */
     account,
     /** Null for a visitor; built once a route that needs assets demands it. */
@@ -379,11 +478,11 @@ export function openSession(deps: SessionDeps) {
     /** Main's balance: cached until the token is built, then live. */
     get balances() {
       return (balances ??= createBalances(
-        signIn?.balances ?? NO_BALANCES,
+        core.balanceStore?.view ?? NO_RECORDS,
         {
           network: deps.network,
           account: accountRecord?.view ?? NOTHING_STORED,
-          tokens: signIn?.tokens.rows ?? NO_ROWS,
+          tokens: core.tokenRows?.view ?? NO_RECORDS,
           activeToken: token
             ? derived([token], (s) =>
                 s.status === "ready" ? s.value.tokenAddressOrNull?.toString() ?? null : null,
@@ -434,8 +533,6 @@ export function openSession(deps: SessionDeps) {
     },
   }
 }
-
-export type Session = ReturnType<typeof openSession>
 
 const current = memoryStore<Session | null>(null)
 /** The first account this page served: no other account's stores open before it reloads. */
@@ -488,11 +585,12 @@ export function switchSession(
   return next
 }
 
-/** Gives the account a sign-in built to the committed account's session, which it returns. */
-export function handOffAccount(account: ObsidionAccount): Session {
-  const open = session()
-  return switchSession(activeNamespace(open.device), open.page, account)
-}
+/**
+ * Gives the account a sign-in built to the committed account's session, which it returns: a flow
+ * that started in `session` carries on in that one.
+ */
+export const handOffAccount = (session: Session, account: ObsidionAccount): Session =>
+  switchSession(activeNamespace(session.device), session.page, account)
 
 /** Stops the open session's work for a page that is leaving; it stays current for the last render. */
 export function stopSession(): void {
@@ -531,21 +629,21 @@ export async function followSavedSession(
   current.set(next)
 }
 
-function opened(open: Session | null): Session {
-  if (!open) throw new WalletError("unknown", "no session is open")
-  return open
-}
+/** What a commit takes from the session it starts in: the page's auth, pointers and session deps. */
+export type CommitScope = Pick<Session, "auth" | "device" | "page">
 
-export const session = (): Session => opened(current.get())
-
-/** Commits a sign-in's secret, and hands back the session the commit made current. */
+/**
+ * Commits a sign-in's secret, and hands back the committed namespace's session: the commit waits
+ * for the page to follow its pointers, so that is the session it made current.
+ */
 export async function commitSecret(
-  auth: WebAlphaAuthService,
+  session: CommitScope,
   input: CommitSecretInput,
   stillOwns: () => boolean,
-): Promise<{ generation: number; own: Session } | false> {
-  const generation = await auth.commitSecret(input, stillOwns)
-  return generation === false ? false : { generation, own: opened(current.get()) }
+): Promise<{ generation: number; session: Session } | false> {
+  const generation = await session.auth.commitSecret(input, stillOwns)
+  if (generation === false) return false
+  return { generation, session: switchSession(activeNamespace(session.device), session.page) }
 }
 
 /** The open session's account record; none for a visitor or before a session opens. */
@@ -553,22 +651,48 @@ export const accountsOfSession = () => current.get()?.accountRecord ?? null
 
 /**
  * The committed account's record. A sign-in commits before the page switches to it, so a commit
- * of another account than the open session's writes to that account's own namespace.
+ * of another account than `session`'s writes to that account's own namespace.
  */
-export function signedInAccount(): AccountRecord {
-  const open = session()
-  const committed = activeNamespace(open.device)
+export function signedInAccount(session: Session): AccountRecord {
+  const committed = activeNamespace(session.device)
   const record =
-    open.namespace.prefix === committed.prefix
-      ? open.accountRecord
+    session.namespace.prefix === committed.prefix
+      ? session.accountRecord
       : committed.id === null
       ? null
-      : createAccountRecord({ db: open.database.scoped(committed.prefix) })
+      : createAccountRecord({ db: session.database.scoped(committed.prefix) })
   if (!record) throw new WalletError("wallet.notReady", "no account session")
   return record
 }
 
-export const useSession = (): Session => opened(useStore(current.readonly))
+/** The open session; a view renders only once boot opens one. */
+export function useSession(): Session {
+  const open = useStore(current.readonly)
+  if (!open) throw new WalletError("unknown", "no session is open")
+  return open
+}
+
+export type ChainSession = Pick<Session, "wallet" | "contractService">
+
+/** The page's wallet and contracts, once both are ready. */
+export const chainOf = async (session: ChainSession) => ({
+  wallet: await readyValue(session.wallet),
+  contractService: await readyValue(session.contractService),
+})
+export type Chain = Awaited<ReturnType<typeof chainOf>>
+
+/** An account session's wallet, contracts, account and token, once each is ready. */
+export async function accountKitOf(session: ChainSession & Pick<Session, "account" | "token">) {
+  if (!session.account || !session.token)
+    throw new WalletError("wallet.notReady", "no account session")
+  const chain = await chainOf(session)
+  return {
+    ...chain,
+    account: await readyValue(session.account),
+    tokenService: await readyValue(session.token),
+  }
+}
+export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 
 /** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useAssetDemand(ready: boolean): void {

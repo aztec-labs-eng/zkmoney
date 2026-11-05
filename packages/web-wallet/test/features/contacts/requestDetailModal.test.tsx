@@ -4,6 +4,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RemindState } from "../../../src/features/contacts/useRemind"
+import type { Session } from "../../../src/session/session"
 
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
@@ -44,7 +45,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 
 const cancelRequestById = vi.fn(async (_id: string) => true)
 vi.mock("../../../src/features/contacts/requestActions", () => ({
-  cancelRequestById: (id: string) => cancelRequestById(id),
+  cancelRequestById: (_session: unknown, id: string) => cancelRequestById(id),
 }))
 vi.mock("../../../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", nodeUrl: "http://node" }),
@@ -61,7 +62,7 @@ vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: 
 const { RequestDetailModal } = await import(
   "../../../src/features/contacts/RequestDetailModal/RequestDetailModal"
 )
-const { activeNamespace, closeSession, switchSession, session } = await import(
+const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
@@ -87,6 +88,7 @@ const paidRow = { ...pendingRow, status: "paid", fulfillmentTxHash: "0xabcdef123
 describe("RequestDetailModal", () => {
   let container: HTMLDivElement
   let root: Root
+  let session: Session
   const onClose = vi.fn()
 
   beforeEach(async () => {
@@ -94,10 +96,8 @@ describe("RequestDetailModal", () => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    await switchSession(
-      activeNamespace(testCore().device),
-      pageSessionDeps(testPage()),
-    ).requests.add(pendingRow)
+    session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+    await session.requests.add(pendingRow)
   })
 
   afterEach(() => {
@@ -163,7 +163,7 @@ describe("RequestDetailModal", () => {
   })
 
   it("links the fulfillment tx and drops the cancel button once fulfilled", async () => {
-    await session().requests.add(paidRow)
+    await session.requests.add(paidRow)
     await render()
     expect(container.textContent).toContain("Completed")
     expect(button("Cancel request")).toBeUndefined()
@@ -192,7 +192,7 @@ describe("RequestDetailModal", () => {
     cancelRequestById.mockResolvedValueOnce(false)
     await render()
     await act(async () => button("Cancel request")?.click())
-    await session().requests.add(paidRow)
+    await session.requests.add(paidRow)
     await act(async () => button("Cancel request")?.click())
     expect(container.textContent).not.toContain("Request cancelled")
     expect(container.textContent).toContain("Completed")
@@ -212,7 +212,7 @@ describe("RequestDetailModal", () => {
   })
 
   it("closes itself when the row no longer exists", async () => {
-    await session().requests.remove("req-1")
+    await session.requests.remove("req-1")
     await render()
     expect(onClose).toHaveBeenCalled()
   })

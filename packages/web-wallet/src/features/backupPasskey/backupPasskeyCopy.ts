@@ -2,7 +2,6 @@ import {
   cancellable,
   fundingLanding,
   moveProgress,
-  recoverable,
   refundProgress,
   type BackupRotationAttention,
   type BackupRotationRecord,
@@ -150,6 +149,18 @@ export const linkWaitsCopy = {
     "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
 }
 
+/** The add's figures, on the Fund step and the funding's Activity sheet. */
+export const costCopy = {
+  // Proposed.
+  sent: "Sent to set up your new account",
+  fees: "Fees",
+  withdrawalFee: "Withdrawal fee",
+  // Proposed.
+  accountChangeFee: "Account change fee",
+  // Proposed: the sheet's, once the leftover is back.
+  returned: "Returned to your balance",
+}
+
 // Proposed: new copy for a Savings move held while an add has yet to switch the account.
 export const savingsWaitsCopy = {
   title: "Finish adding your backup passkey",
@@ -159,7 +170,6 @@ export const savingsWaitsCopy = {
 
 export const fundCopy = {
   destination: "Your new account",
-  fees: "Fees",
   receive: "You'll receive",
   approvals: "Approvals",
   approvalsValue: (now: number, moves: number, refunds = 0) =>
@@ -201,26 +211,19 @@ export const panelCopy = {
   declined: "The passkey request was closed or timed out.",
 }
 
-/**
- * Where an attempt whose funding has to go back stands: held at the deposit address, sent back
- * and waiting for Ethereum to finalize it, or recovered. Undefined for every other attempt, which
- * keeps the step list.
- */
-export type RecoveryState = "held" | "sent" | "recovered"
-
-export function recoveryState(record: BackupRotationRecord): RecoveryState | undefined {
-  if (record.phase === "recovered") return "recovered"
-  if (!recoverable(record)) return undefined
-  return record.recovery ? "sent" : "held"
-}
-
 /** The recovery card's copy. */
 export const recoveryCopy = {
   title: "Backup not added",
   started: (when: string) => `Started ${when}`,
   extraTitle: "Extra funding held",
   extraSubtitle: "Backup passkey added",
-  badge: { held: "Needs recovery", sent: "Recovering", recovered: "Recovered" },
+  // Proposed: `unread`, while this device's attempts are not read.
+  badge: {
+    held: "Needs recovery",
+    sent: "Recovering",
+    recovered: "Recovered",
+    unread: "Pending",
+  } as const,
   line: {
     held: "Adding this backup stopped. Your funding is safe at its deposit address.",
     damaged: "This attempt's record is damaged. Its funding is safe at the deposit address.",
@@ -238,6 +241,23 @@ export const recoveryCopy = {
   nothingNew: "Nothing new at the deposit address.",
   nothingYet: "Nothing at the deposit address right now. This updates shortly.",
   done: "Done",
+  /** The funding's Activity sheet, which sends the user to the card. */
+  activity: {
+    // Proposed: the sheet's lines for each state.
+    line: {
+      held: "This backup was not added. Its funding is safe at the deposit address until you recover it.",
+      sent: "Recovery sent. Ethereum finalizes it within about 20 minutes.",
+      recovered: "This backup was not added. Your funds were sent back to Ethereum.",
+      unread: "Whether this backup was added is not known yet. Passkeys shows where it stands.",
+    },
+    // Proposed: titles a stopped add's row and sheet.
+    notAdded: "Backup passkey not added",
+    // Proposed.
+    sentBack: "Sent back",
+    recoveryTx: "Recovery tx",
+    // Proposed.
+    openPasskeys: "Open Passkeys",
+  },
 }
 
 /**

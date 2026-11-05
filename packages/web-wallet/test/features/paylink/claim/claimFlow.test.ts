@@ -13,10 +13,11 @@ import {
   type ClaimInputs,
 } from "../../../../src/features/paylink/ClaimLinkSheet/claimFlow"
 import { peekClaimStash, stashClaimLink } from "../../../../src/features/paylink/claimStash"
+import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
 import { subscribeErrorModal } from "../../../../src/errors/errorModal"
-import { closeSession, session } from "../../../../src/session/session"
+import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import {
   L2_ADDRESS,
@@ -101,7 +102,7 @@ afterEach(() => {
 
 /** The claim's burn to the signup's address, in `phase`. */
 const burn = (phase: "submitting" | "done" | "failed") =>
-  session().withdrawals.create({
+  openTestSession().withdrawals.create({
     networkId: "0xnet",
     localId: `w-${phase}`,
     recipient: SIPA,
@@ -117,10 +118,10 @@ const noTick = () => {}
 
 /** The flow over the test session, with the reads and the claim held by the test. */
 async function sheet(over: Partial<ClaimInputs> = {}, registration?: RegistrationTerms) {
-  stashClaimLink(PAYLINK_FRAGMENT)
+  stashClaimLink(tabStash, PAYLINK_FRAGMENT)
   if (registration) await seedRegistration(pendingRecord({ terms: registration }))
-  await session().withdrawals.ready
-  await loadRecords(session().registrations.view)
+  await openTestSession().withdrawals.ready
+  await loadRecords(openTestSession().registrations.view)
   const reads: {
     answer: (link: PaymentLink) => void
     settle: (noteRead: boolean) => void
@@ -138,7 +139,7 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
     funding: null,
     ...over,
   }
-  const flow = openClaimFlow(session(), PAYLINK_FRAGMENT, () => inputs, {
+  const flow = openClaimFlow(openTestSession(), PAYLINK_FRAGMENT, () => inputs, {
     ...CLAIM_IO,
     watch: (_deps, _fragment, onLink, _onError, onSettled) => {
       reads.watches++
@@ -156,12 +157,12 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
       reads.tick = notify
       return () => {}
     },
-    release: (record) => void released.push(record.sipaAddress),
+    release: (_session, record) => void released.push(record.sipaAddress),
   })
   const ended = new AbortController()
   ends.push(ended)
   flow.start(ended.signal)
-  const claims = () => session().claims.state.get()
+  const claims = () => openTestSession().claims.state.get()
   return { flow, reads, claim, released, inputs, claims, end: () => ended.abort() }
 }
 
@@ -194,10 +195,10 @@ describe("Home's claim sheet", () => {
   it("settles a read that never answers as missed, but not while a claim of the link runs", async () => {
     vi.useFakeTimers()
     const h = await sheet()
-    session().claims.start(PAYLINK_FRAGMENT)
+    openTestSession().claims.start(PAYLINK_FRAGMENT)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(h.flow.state.get().readSettled).toBe(false)
-    session().claims.end(PAYLINK_FRAGMENT)
+    openTestSession().claims.end(PAYLINK_FRAGMENT)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(h.flow.state.get()).toMatchObject({ readSettled: true, noteMissed: true })
   })
@@ -218,7 +219,7 @@ describe("Home's claim sheet", () => {
 
   it("stops Home's own claim again when the user closes a tapped claim's prompt", async () => {
     const h = await sheet({ requested: true })
-    session().claims.decline(PAYLINK_FRAGMENT)
+    openTestSession().claims.decline(PAYLINK_FRAGMENT)
     h.reads.answer(fresh())
     h.flow.claim(false, Promise.resolve())
     expect(h.claims().declined.has(PAYLINK_FRAGMENT)).toBe(false)
@@ -255,15 +256,15 @@ describe("Home's claim sheet", () => {
   })
 
   it("shows nothing for a link already claiming, unless its review was asked for", async () => {
-    session().claims.start(PAYLINK_FRAGMENT)
+    openTestSession().claims.start(PAYLINK_FRAGMENT)
     expect((await sheet()).inputs.onDone).toHaveBeenCalledOnce()
     expect((await sheet({ requested: true })).inputs.onDone).not.toHaveBeenCalled()
   })
 
   it("clears a fragment that does not decode and closes", async () => {
     const onDone = vi.fn()
-    stashClaimLink("not-a-link")
-    openClaimFlow(session(), "not-a-link", () => ({
+    stashClaimLink(tabStash, "not-a-link")
+    openClaimFlow(openTestSession(), "not-a-link", () => ({
       requested: false,
       onDone,
       claimDeps: undefined,
@@ -272,7 +273,7 @@ describe("Home's claim sheet", () => {
       detecting: false,
     })).start(new AbortController().signal)
     expect(onDone).toHaveBeenCalledOnce()
-    expect(peekClaimStash()).toBeNull()
+    expect(peekClaimStash(tabStash)).toBeNull()
   })
 
   it("publishes what the sheet decided of the link's funding as it reacts and as it ends", async () => {
@@ -299,7 +300,7 @@ describe("the claim sheet of a ticket signup's link", () => {
     const h = await sheet({}, ticket())
     h.reads.answer(fresh())
     expect(h.flow.claim(true, Promise.resolve())).toBe(true)
-    session().claims.end(PAYLINK_FRAGMENT)
+    openTestSession().claims.end(PAYLINK_FRAGMENT)
     await seedRegistration(pendingRecord({ terms: ticket({ deadline: 1 }) }))
     expect(h.flow.claim(true, Promise.resolve())).toBe(false)
   })
@@ -346,14 +347,14 @@ describe("the claim sheet of a ticket signup's link", () => {
   it("hands off as Home's own claim of the link starts, unless its review was asked for", async () => {
     const shown = await sheet({ requested: true }, ticket())
     const own = await sheet({}, ticket())
-    session().claims.start(PAYLINK_FRAGMENT)
+    openTestSession().claims.start(PAYLINK_FRAGMENT)
     expect(own.inputs.onDone).toHaveBeenCalledOnce()
     expect(shown.inputs.onDone).not.toHaveBeenCalled()
   })
 
   it("keeps the review of a tapped retry after Home's own claim ended", async () => {
-    session().claims.start(PAYLINK_FRAGMENT)
-    session().claims.end(PAYLINK_FRAGMENT)
+    openTestSession().claims.start(PAYLINK_FRAGMENT)
+    openTestSession().claims.end(PAYLINK_FRAGMENT)
     const h = await sheet({}, ticket())
     h.reads.answer(fresh())
     expect(h.flow.claim(true, Promise.resolve())).toBe(true)
@@ -364,9 +365,9 @@ describe("the claim sheet of a ticket signup's link", () => {
     const h = await sheet({}, ticket())
     await seedRegistration(pendingRecord({ terms: ticket(), phase: "confirmed" }))
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(peekClaimStash()).toBe(PAYLINK_FRAGMENT)
+    expect(peekClaimStash(tabStash)).toBe(PAYLINK_FRAGMENT)
     await burn("done")
-    await vi.waitFor(() => expect(peekClaimStash()).toBeNull())
+    await vi.waitFor(() => expect(peekClaimStash(tabStash)).toBeNull())
     expect(h.inputs.onDone).toHaveBeenCalled()
   })
 
@@ -375,7 +376,7 @@ describe("the claim sheet of a ticket signup's link", () => {
     await burn("failed")
     await seedRegistration(pendingRecord({ terms: ticket(), phase: "failed_taken" }))
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(peekClaimStash()).toBe(PAYLINK_FRAGMENT)
+    expect(peekClaimStash(tabStash)).toBe(PAYLINK_FRAGMENT)
     expect(h.inputs.onDone).not.toHaveBeenCalled()
   })
 })

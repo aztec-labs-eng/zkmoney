@@ -3,12 +3,12 @@ import { act } from "react"
 import { testPage, testCore } from "../../support/page"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, it } from "vitest"
-import { ContactStorage, type StoredRequest } from "@obsidion/front-core"
+import type { StoredRequest } from "@obsidion/front-core"
 import { useNonContactRequests } from "../../../src/features/requests/useNonContactRequests"
-import { activeNamespace, closeSession, switchSession, session } from "../../../src/session/session"
+import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
-import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
 afterEach(closeSession)
@@ -33,7 +33,7 @@ function Inbox() {
 describe("useNonContactRequests", () => {
   it("lists nothing to pay until the requests and their payments load", async () => {
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
-    await session().requests.add(pending)
+    await openTestSession().requests.add(pending)
     // A reload whose requests load before the transfer rows that would pay them.
     closeSession()
     await walletStorage.batch(() =>
@@ -45,7 +45,6 @@ describe("useNonContactRequests", () => {
       if (ops.some(([key]) => key.endsWith("acct/meta/transfers"))) await landed
     }
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
-    ContactStorage.get(webStorage)
     const root = createRoot(document.createElement("div"))
     await act(async () => root.render(<Inbox />))
     await act(async () => new Promise((r) => setTimeout(r, 0)))

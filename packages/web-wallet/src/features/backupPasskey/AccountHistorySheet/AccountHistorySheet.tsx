@@ -11,7 +11,6 @@ import { useResource, useStore } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
 import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
-import { useHideBalances } from "../../../ui/prefs"
 import { selectHeldTotal, type CheckStatus } from "../accountHistory"
 import { getPreviousAccountWatcher } from "../previousAccountWatcher"
 import copy from "./AccountHistorySheet.copy"
@@ -27,7 +26,7 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
   const history = useStore(session.accountHistory)
   const watcher = getPreviousAccountWatcher()
   const wallet = useResource(session.wallet)
-  const [hideBal] = useHideBalances()
+  const hideBal = useStore(session.device, (s) => s.hideBalances)
   const leave = useRef<AbortController | undefined>(undefined)
   useEffect(() => {
     const controller = new AbortController()

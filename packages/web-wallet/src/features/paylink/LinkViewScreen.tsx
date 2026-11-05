@@ -17,6 +17,7 @@ import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { BootSplash } from "../../ui/PxeBoot"
 import { warmNoirWasm } from "../../platform/noirProver"
 import { stashClaimLink } from "./claimStash"
+import { tabStash } from "../../platform/storage/tabStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
 import { EmailPaylinkUnsupportedError, emitLinkOpened, type ViewLinkDeps } from "./sponsoredPaylink"
 import { seededLink, watchLink } from "./linkStatus"
@@ -111,7 +112,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
 
   useEffect(() => {
     if (!handoff) return
-    stashClaimLink(fragment)
+    stashClaimLink(tabStash, fragment)
     navigate("/", { replace: true })
   }, [handoff, fragment, navigate])
 
