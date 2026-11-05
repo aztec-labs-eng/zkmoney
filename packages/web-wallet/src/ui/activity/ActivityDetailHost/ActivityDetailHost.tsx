@@ -79,6 +79,7 @@ import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitMo
 import { wallClock } from "../../../lib/clock"
 import { writeClipboard } from "../../hooks"
 import { usdFigure } from "../../format"
+import { PasskeysModal } from "../../PasskeysModal"
 import { DepositDetailModal, TagPurchaseModal } from "../../screens/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../screens/FreshWithdrawalDetailModal"
 import { TxDetailModal } from "../../screens/TxDetailModal/TxDetailModal"
@@ -156,6 +157,8 @@ type Exit =
 type Sheet =
   | { detail: DetailTarget; notice?: DetailNotice; backRun?: string }
   | { exit: Exit }
+  /** Where a stopped backup attempt's funding is recovered; closing it reopens the funding's sheet. */
+  | { passkeys: DetailTarget }
   | null
 
 export interface ActivityHost {
@@ -457,6 +460,10 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
+    if (sheet && "passkeys" in sheet) {
+      const from = sheet.passkeys
+      return <PasskeysModal onClose={() => open(from)} />
+    }
     if (!detail) return null
     switch (detail.kind) {
       case "tx": {
@@ -495,10 +502,26 @@ export function ActivityDetailHost({
         if (!record) return null
         const hash = record.l2TxHash
         const offer = withdrawalExit(record, now)
+        // Only the feed item carries these: they read records the bridge list hides.
+        const item = feed.items.flatMap((i) =>
+          i.kind === "withdrawal" && i.id === record.localId ? [i] : [],
+        )[0]
+        const recovery = item?.recovery
+        const cost = item?.cost
+        const intent = item?.intent
         return (
           <WithdrawalDetailModal
             record={record}
-            amount={withdrawalHeroAmount(record)}
+            intent={intent}
+            amount={withdrawalHeroAmount(record, cost)}
+            cost={cost}
+            added={item?.added}
+            recovery={recovery}
+            onOpenPasskeys={
+              recovery && recovery.state !== "recovered"
+                ? () => setSheet({ passkeys: detail })
+                : undefined
+            }
             notice={detailNoticeFor(notice, record)}
             onClose={close}
             onCheckAgain={

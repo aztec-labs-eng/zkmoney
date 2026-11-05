@@ -49,6 +49,7 @@ import { selectAccountHistory, type AccountHistory } from "../features/backupPas
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
+import { rotationView } from "../features/backupPasskey/backupRotations"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
   oweRegistrationBroadcast,
@@ -176,6 +177,7 @@ function views(core: SessionCore) {
         ? core.rollup.oldVersionWithdrawals()
         : NO_OLD_VERSION_WITHDRAWALS,
     },
+    rotationView(core),
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open)
   const sources = notificationSources(

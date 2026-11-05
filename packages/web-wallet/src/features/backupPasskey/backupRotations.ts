@@ -23,7 +23,7 @@ const NO_ROTATIONS = memoryStore<RecordSet<BackupRotationRecord>>({
 }).readonly
 
 /** The account's rotations; a visitor has none. */
-const rotationView = (open: Pick<Session, "backupRotations">) =>
+export const rotationView = (open: Pick<Session, "backupRotations">) =>
   open.backupRotations?.view ?? NO_ROTATIONS
 
 export const savedRotations = ({

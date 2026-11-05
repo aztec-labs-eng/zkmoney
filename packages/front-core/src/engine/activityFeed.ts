@@ -5,6 +5,7 @@
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import { hiddenBehindOwnWithdrawal, itemStartTime, type ActivityItem } from "./feedRules"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
+import type { BackupRotationRecord } from "./backupRotations"
 import { WITHDRAWAL_TERMINAL_PHASES } from "../core/services/bridge/types"
 import {
   isFundsLegUnsent,
@@ -60,12 +61,17 @@ import { fundingKeys, isLinkFunding } from "./paylinks"
 import { normalizeTag } from "../utils/normalizeTag"
 import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
+  backupAddCost,
+  backupAdded,
   bridgeItemTime,
   depositExitOffer,
   depositRowPayment,
+  fundingRecovery,
+  isAddedBackupDeposit,
   isMoveFromPrevious,
   isWaitingAtPrevious,
   isSavingsMoveSettled,
+  isStoppedBackupDeposit,
   migrationAmounts,
   neverCreditsL2,
   registrationFor,
@@ -73,7 +79,10 @@ import {
   registrationTagForSipa,
   tagPriceOf,
   withdrawalExit,
+  withdrawalIntent,
+  type BackupAddCost,
   type DepositOffer,
+  type FundingRecovery,
   type Registrations,
   type WithdrawalExit,
 } from "./feedRules"
@@ -116,6 +125,8 @@ export interface FeedSources {
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
   /** Why a deposit waits for its sweep, by lowercase address. */
   processing: ReadonlyMap<string, SipaProcessingState>
+  /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
+  rotations: readonly BackupRotationRecord[] | "unread"
   catchingUp: boolean
   now: number
 }
@@ -206,10 +217,17 @@ export type FeedItem = Base &
     | {
         kind: "withdrawal"
         record: WithdrawalRecord
+        /** What the burn paid for, as {@link withdrawalIntent} reads it. */
+        intent: WithdrawalRecord["intent"]
         delayed: boolean
         exit?: WithdrawalExit
         /** A burn to this wallet's registration SIPA paid for its tag. */
         registrationTag?: string
+        recovery?: FundingRecovery
+        /** A backup passkey funding whose add ran, as {@link backupAdded} reads it. */
+        added?: true
+        /** A backup passkey funding, once its deposit address credited the rest back. */
+        cost?: BackupAddCost
       }
     | {
         kind: "deposit"
@@ -217,7 +235,11 @@ export type FeedItem = Base &
         /** The inbox index of a past payment to the address, split out of its record. */
         payment?: string
         processing?: SipaProcessingState
-        intent: "deposit" | "registration" | "migration"
+        intent: "deposit" | "registration" | "migration" | "backup"
+        /** A backup passkey's deposit whose add stopped, shown when no funding here carries it. */
+        stopped?: true
+        /** A backup passkey's deposit that was swept: the add ran. */
+        added?: true
         tag?: string
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
@@ -629,17 +651,25 @@ function withdrawalItem(
   const recipient = sources.deposits.records.find(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
+  const recovery = fundingRecovery(record, sources.rotations, recipient)
   return {
     ...base,
     kind: "withdrawal",
     direction: "out",
-    pending: !WITHDRAWAL_TERMINAL_PHASES.has(record.phase),
+    pending:
+      !WITHDRAWAL_TERMINAL_PHASES.has(record.phase) ||
+      recovery?.state === "sent" ||
+      recovery?.state === "unread",
     record,
+    intent: withdrawalIntent(record, recipient),
     delayed:
       isWithdrawalDelayed(record, sources.now) ||
       (exit?.kind === "swap" && exit.reason === "stuck"),
     exit,
     registrationTag: registrationTagForSipa(ctx.registrations, record.recipient, recipient),
+    recovery,
+    ...(backupAdded(record, sources.rotations, recipient) ? { added: true as const } : {}),
+    cost: backupAddCost(record, recipient),
   }
 }
 
@@ -707,7 +737,18 @@ function depositItems(
       record,
       ...(payment ? { payment } : {}),
       processing,
-      intent: tag ? "registration" : burn || isAccountMoveSipa(record) ? "migration" : "deposit",
+      intent: tag
+        ? "registration"
+        : burn
+        ? "migration"
+        : isAccountMoveSipa(record)
+        ? "backup"
+        : "deposit",
+      ...(isStoppedBackupDeposit(record)
+        ? { stopped: true as const }
+        : isAddedBackupDeposit(record)
+        ? { added: true as const }
+        : {}),
       tag,
       offer,
       subline,

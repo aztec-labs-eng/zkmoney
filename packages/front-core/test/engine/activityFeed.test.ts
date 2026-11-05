@@ -257,11 +257,6 @@ describe("selectFeed", () => {
     expect(paid.items.some((i) => i.kind === "registration")).toBe(false)
   })
 
-  it("files a SIPA the account pays itself as a migration arrival", () => {
-    const [item] = feedOf({ deposits: [deposit({ intent: "user-op" })] }).items
-    expect(item).toMatchObject({ kind: "deposit", intent: "migration" })
-  })
-
   it("lists an upgrade's direct deposits as its run once this device's runs are read", () => {
     const direct = deposit({
       sipaAddress: addr("c3"),

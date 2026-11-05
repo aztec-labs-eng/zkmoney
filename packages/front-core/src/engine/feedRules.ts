@@ -2,7 +2,7 @@
  * The rules the activity feed and its detail sheets read off one record, with every clock passed
  * in. They name an action, never its words.
  */
-import { formatUnits } from "viem"
+import { formatUnits, type Hex } from "viem"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
@@ -27,6 +27,12 @@ import {
 } from "./sipaDeposits"
 import { sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
 import type { PendingRegistrationRecord } from "./registrationRecord"
+import { recoveryState, type RecoveryState } from "../core/rotation/backupRotationFlow"
+import type {
+  BackupRotationPhase,
+  BackupRotationPlan,
+  BackupRotationRecord,
+} from "./backupRotations"
 import type { SavingsMoveRecord } from "../core/services/savings/types"
 import { canSelfRunSkyEscrow } from "../oxide/skyEscrowExit"
 import type { TokenTransaction, Transaction } from "../types/transactions"
@@ -113,8 +119,11 @@ export function hiddenBehindOwnWithdrawal(
   withdrawals: readonly WithdrawalRecord[],
   now: number,
 ): boolean {
-  if (record.phase === "failed" || record.phase === "recoverable") return false
-  if (isStuckSweep(record, now)) return false
+  // A stopped backup add's funding row shows its recovery, which the Passkeys panel runs.
+  const surfaces = record.phase === "failed" || record.phase === "recoverable"
+  if (surfaces && !isStoppedBackupDeposit(record)) return false
+  // A backup passkey's sweep can wait far past the stuck clock, and its row offers no exit.
+  if (isStuckSweep(record, now) && !isAccountMoveSipa(record)) return false
   const sipa = record.sipaAddress.toLowerCase()
   // A migration's arrival is a row of its own: the move is two legs, and the arrival ends it.
   const funding = withdrawals.filter(
@@ -298,6 +307,111 @@ export function withdrawalExit(record: WithdrawalRecord, now: number): Withdrawa
   return reason ? { kind: "swap", reason } : undefined
 }
 
+/**
+ * Phases past the account change: the backup was added. Money parked over them is extra, which the
+ * Passkeys card reports on its own, so the funding keeps the tracker's status.
+ */
+const BACKUP_ADDED: readonly BackupRotationPhase[] = [
+  "swept",
+  "installed",
+  "rerooted",
+  "moved",
+  "done",
+]
+
+export interface FundingRecovery {
+  /** `unread` while this device's attempts are not read: whether the funding stopped is not known. */
+  state: RecoveryState | "unread"
+  /** What reached the deposit address and went back, base units; set once recovered. */
+  deposited?: string
+  recoveryTxHash?: Hex
+}
+
+/** Whether a sweep ran at the address: for a backup passkey's, the account change ran. */
+const swept = (deposit: SipaDeposit) =>
+  !!deposit.sweepTxHash || !!deposit.inboxIndex || !!deposit.claimedInboxIndexes?.length
+
+/** A backup passkey's deposit address that will never run the change: the add stopped. */
+export const isStoppedBackupDeposit = (deposit: SipaDeposit) =>
+  isAccountMoveSipa(deposit) &&
+  !swept(deposit) &&
+  (neverCreditsL2(deposit.phase) || deposit.phase === "failed")
+
+/** A backup passkey's deposit address that was swept: the add ran. */
+export const isAddedBackupDeposit = (deposit: SipaDeposit) =>
+  isAccountMoveSipa(deposit) && swept(deposit)
+
+/** This device's attempt holding the funding, once the attempts are read. */
+const attemptOf = (
+  record: WithdrawalRecord,
+  rotations: readonly BackupRotationRecord[] | "unread",
+) =>
+  rotations === "unread"
+    ? undefined
+    : rotations.find((r) => r.fundings.some((f) => f.localId === record.localId))
+
+/**
+ * Whether a backup passkey funding's add ran: the burn landed and its attempt passed the account
+ * change, or, with no attempt here, its deposit address was swept. Until then the funding may still
+ * be releasing, have failed, or wait on the sweep, so the row does not say added.
+ */
+export function backupAdded(
+  record: WithdrawalRecord,
+  rotations: readonly BackupRotationRecord[] | "unread",
+  deposit: SipaDeposit | undefined,
+): boolean {
+  if (withdrawalIntent(record, deposit) !== "backup" || record.phase !== "done") return false
+  const rotation = attemptOf(record, rotations)
+  if (!rotation) return !!deposit && swept(deposit)
+  const phase = rotation.phase === "attention" ? rotation.suspended : rotation.phase
+  return !!phase && BACKUP_ADDED.includes(phase)
+}
+
+/**
+ * A paid backup passkey funding whose attempt stopped without adding the backup: its money waits
+ * at the deposit address, so the row reads the rotation's recovery instead of Paid. The Passkeys
+ * panel runs the recovery; the row offers none, so it cannot race a healthy rotation.
+ */
+export function fundingRecovery(
+  record: WithdrawalRecord,
+  rotations: readonly BackupRotationRecord[] | "unread",
+  deposit: SipaDeposit | undefined,
+): FundingRecovery | undefined {
+  if (withdrawalIntent(record, deposit) !== "backup" || record.phase !== "done") return undefined
+  const rotation = attemptOf(record, rotations)
+  if (rotation) {
+    const { suspended, plan, recovery, recovered } = rotation
+    if (suspended && BACKUP_ADDED.includes(suspended)) return undefined
+    // An attempt ends at `recovered` only once none of its fundings can still land, so money parked
+    // over it later is not this funding's: its recovery is the one that ended the attempt.
+    if (suspended === "recovered") {
+      return {
+        state: "recovered",
+        deposited: plan?.deposited,
+        ...(recovered ? { recoveryTxHash: recovered.txHash } : {}),
+      }
+    }
+    const state = recoveryState(rotation)
+    if (!state) return undefined
+    // An attempt that ended without `recovered` kept its recovery in `recovery`.
+    const tx = state === "recovered" ? recovered ?? recovery : recovery
+    return {
+      state,
+      ...(state === "recovered" && plan?.deposited ? { deposited: plan.deposited } : {}),
+      ...(tx ? { recoveryTxHash: tx.txHash } : {}),
+    }
+  }
+  // The deposit address outlives the attempt's record, which the Recovered card's Done removes. A
+  // swept address ran the change, so the backup was added.
+  if (deposit && swept(deposit)) return undefined
+  if (deposit?.recoveryTxHash) {
+    // With the attempts read and none holding the funding, its attempt ended at `recovered`.
+    const final = deposit.phase === "recovered" || rotations !== "unread"
+    return { state: final ? "recovered" : "sent", recoveryTxHash: deposit.recoveryTxHash }
+  }
+  return rotations === "unread" ? { state: "unread" } : undefined
+}
+
 /** The fee fields a migration's withdrawal record carries, base units as strings. */
 export type MigrationFeeFields = Required<
   Pick<WithdrawalRecord, "relayerTip" | "arrivalFee" | "withdrawalFee">
@@ -327,6 +441,81 @@ export function migrationAmounts(
     arrivalFeeDisplay: formatUnits(arrivalFee, record.tokenDecimals),
     netAtomic,
     netDisplay: formatUnits(netAtomic, record.tokenDecimals),
+  }
+}
+
+/**
+ * What a burn paid for. A burn rebuilt from chain names no intent, so one to a backup passkey's
+ * deposit address reads as the add's funding: no other burn pays that address.
+ */
+export function withdrawalIntent(
+  record: Pick<WithdrawalRecord, "intent">,
+  deposit: Pick<SipaDeposit, "intent"> | undefined,
+): WithdrawalRecord["intent"] {
+  return record.intent ?? (deposit && isAccountMoveSipa(deposit) ? "backup" : undefined)
+}
+
+export interface BackupAddCost {
+  /** Taken before the funding reached the deposit address. */
+  withdrawalFeeDisplay: string
+  /** The deposit address's fee for running the account change. */
+  accountChangeFeeDisplay: string
+  returnedDisplay: string
+  /** Sent less returned. */
+  costDisplay: string
+}
+
+/**
+ * What adding a backup passkey cost. The funding sends more than the change needs, and the deposit
+ * address credits the rest to the new account on a deposit the feed hides as the account's own
+ * move, so the funding's gross overstates the cost. Undefined for a burn that did not land, until
+ * that credit is claimed, and unless the sweep took exactly what this funding released, since a
+ * shared credit cannot be split by payment.
+ */
+export function backupAddCost(
+  record: WithdrawalRecord,
+  deposit: SipaDeposit | undefined,
+): BackupAddCost | undefined {
+  if (record.phase !== "done" || withdrawalIntent(record, deposit) !== "backup") return undefined
+  if (!deposit || !isAccountMoveSipa(deposit)) return undefined
+  // The claimed sweep keeps the credit's figures: money paid to the address later rewrites the
+  // record's own.
+  const sweep = deposit.sweeps?.[0]
+  if (!sweep || sweep.fee == null) return undefined
+  const released = withdrawalAmounts(record)
+  const fee = BigInt(sweep.fee)
+  const returned = BigInt(sweep.netAmount)
+  // Other money paid to the address before the sweep would read as returned.
+  if (!released.feeKnown || returned + fee !== released.netAtomic) return undefined
+  const sent = released.grossAtomic
+  const display = (atomic: bigint) => formatUnits(atomic, record.tokenDecimals)
+  return {
+    withdrawalFeeDisplay: released.feeDisplay,
+    accountChangeFeeDisplay: display(fee),
+    returnedDisplay: display(returned),
+    costDisplay: display(sent - returned),
+  }
+}
+
+/** The Fund step's figures, priced from the plan before anything is sent; base units. */
+export interface BackupFundingQuote {
+  sent: bigint
+  /** One figure for a plan saved without what reaches the deposit address. */
+  fees: bigint | { withdrawal: bigint; accountChange: bigint }
+  credited: bigint
+}
+
+export function backupFundingQuote(
+  plan: Pick<BackupRotationPlan, "fundingAmount" | "deposited" | "credited">,
+): BackupFundingQuote {
+  const sent = BigInt(plan.fundingAmount)
+  const credited = BigInt(plan.credited)
+  if (plan.deposited === undefined) return { sent, fees: sent - credited, credited }
+  const deposited = BigInt(plan.deposited)
+  return {
+    sent,
+    fees: { withdrawal: sent - deposited, accountChange: deposited - credited },
+    credited,
   }
 }
 
