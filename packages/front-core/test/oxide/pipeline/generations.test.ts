@@ -162,6 +162,29 @@ describe("earlier SIPA sets", () => {
     })
   })
 
+  it("keeps a stray a pass without events saw for discovery, however far the cursor moves", async () => {
+    const w = await pipelineWorld()
+    const { factory } = earlierSet(w)
+    const clone = await earlierAddress(w, 1, UNLISTED_IMPL)
+    factory.intentOf.set(clone.address.toLowerCase(), 1)
+    await w.pass(pass)
+    w.l1.head += 1000n
+    w.pay(clone.address, ONE, DAI, w.l1.head - 600n)
+    w.sweep(clone, 7n, { block: w.l1.head - 500n })
+
+    for (let i = 0; i < 2; i++) {
+      await w.scan({ ...scan, discover: false })
+      expect(await w.get(clone.address)).toBeUndefined()
+      w.l1.head += 1000n
+    }
+    await w.scan(scan)
+
+    expect(await w.get(clone.address)).toMatchObject({
+      messageSecret: salt(1).toString(),
+      replayed: true,
+    })
+  })
+
   it("files an earlier-set stray beside a funded event with its origin", async () => {
     const w = await pipelineWorld()
     const { factory } = earlierSet(w)
