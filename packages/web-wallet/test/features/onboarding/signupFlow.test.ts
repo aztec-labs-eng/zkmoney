@@ -68,7 +68,11 @@ async function open(
   const session = openTestSession({
     wallet: { networkId: "0xnet" },
     contractService: {},
-    auth: { useLaptopCreation: vi.fn(), recoverFromCache: async () => undefined },
+    auth: {
+      useLaptopCreation: vi.fn(),
+      recoverFromCache: async () => undefined,
+      recordsStale: () => false,
+    },
   })
   await session.registrations.ready
   const telemetry = createPasskeyTelemetry({ send: (props) => void events.push(props) })
@@ -82,6 +86,7 @@ async function open(
     drawTag,
     getClaimStatus: vi.fn(async (): Promise<"reserved" | "claimed"> => "reserved"),
     createAccount: vi.fn(),
+    reuse: vi.fn(),
     viewLink: vi.fn(async () => ({ flavor: "direct" })),
     claimLink: vi.fn(async () => {}),
     ticketActivation: vi.fn(() => ({ state: "ready", stash: { fragment: "frag" } })),
@@ -387,19 +392,25 @@ describe("the pending step's exits", () => {
     onTestFinished(() => void vi.unstubAllGlobals())
     stashTicketSignup(tabStash, { fragment: "frag", schedule: { fee: "1", minDeposit: "2" } })
     const decided = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n }
-    const settle = vi.fn(() => decided)
-    const { flow } = await open(undefined, undefined, {
+    const { flow, rerender } = await open(undefined, undefined, {
       ticketSignup: true,
-      ticketSpeed: { decision: decided, settle },
+      ticketSpeed: { decision: decided, settle: () => decided },
     })
     expect(peekTicketSignup(tabStash)?.proverTip).toBeUndefined()
     flow.leaveTerms(false)
-    expect(settle).toHaveBeenCalledOnce()
     expect(peekTicketSignup(tabStash)).toMatchObject({
       proverTip: "40",
       speed: "faster",
       withdrawalFee: "7",
     })
+
+    // A tap ahead of the quote settles on Standard.
+    const standard = { tip: 0n, speed: "standard" as const, withdrawalFee: 7n }
+    const settle = vi.fn(() => standard)
+    rerender({ ticketSpeed: { decision: undefined, settle } })
+    flow.leaveTerms(false)
+    expect(settle).toHaveBeenCalledOnce()
+    expect(peekTicketSignup(tabStash)).toMatchObject({ proverTip: "0", speed: "standard" })
   })
 
   it("saves the shown speed to the terms before the tapped claim burns", async () => {
@@ -421,6 +432,30 @@ describe("the pending step's exits", () => {
     })
     await flow.settlePendingPaylink()
     expect(burned).toMatchObject({ proverTip: "40", speed: "faster", withdrawalFee: "7" })
+  })
+
+  it("burns the speed the claim tap saw, not a quote that refreshed while the passkey ran", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    const record = pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } })
+    await seedRegistration(record)
+    const { flow, io, rerender, session } = await open()
+    const seen = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n }
+    const later = { tip: 90n, speed: "faster" as const, withdrawalFee: 7n }
+    // No account in the session: the claim tap recovers the keys with a passkey first.
+    const kit = { kit: true } as unknown as PaylinkKit
+    rerender({ paylinkKit: kit, ticketSpeed: { decision: seen, settle: () => seen } })
+    const account = { getAddress: () => ({ toString: () => record.l2Address }) }
+    io.reuse.mockImplementationOnce(async () => {
+      rerender({ paylinkKit: kit, ticketSpeed: { decision: later, settle: () => later } })
+      return { account }
+    })
+    let burned: unknown
+    io.claimLink.mockImplementationOnce(async () => {
+      burned = loadRegistrationTerms(session.registrations, record.account, record.tag)
+    })
+    await flow.settlePendingPaylink()
+    expect(io.reuse).toHaveBeenCalledOnce()
+    expect(burned).toMatchObject({ proverTip: "40" })
   })
 
   it("claims nothing when the tapped speed cannot be saved", async () => {
