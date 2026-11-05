@@ -5,7 +5,7 @@
 const { after, test } = require("node:test")
 const assert = require("node:assert/strict")
 const http = require("node:http")
-const { L1_SERVICE, createTorRoute, torFetch } = require("../src/proxy")
+const { L1_SERVICE, NODE_SERVICE, createTorRoute, torFetch } = require("../src/proxy")
 const { createTorStatus } = require("../src/torProxy")
 const { listen, post, startLauncher, startSocks, startUpstream } = require("./fake-tor")
 
@@ -23,7 +23,10 @@ async function torOn({ refuse, ...options } = {}) {
       refuse?.(socks.connections.find((c) => c.relayPort === request.socket.remotePort)),
   })
   const port = await startLauncher({
-    services: { l1: { ...L1_SERVICE, defaultUpstream: `${upstream.url}/baked` } },
+    services: {
+      l1: { ...L1_SERVICE, defaultUpstream: `${upstream.url}/baked` },
+      node: NODE_SERVICE,
+    },
     socksPort: socks.port,
     password: PASSWORD,
     ...options,
@@ -192,6 +195,34 @@ test("after three refused circuits the page gets the 403; an answer already begu
 
   assert.equal((await send(port, "shared", batch(A), `${upstream.url}/cut`)).status, 502)
   assert.equal(upstream.seen.requests.length, 4)
+})
+
+test("node groups get their own SOCKS usernames, apart from an L1 group of the same name", async () => {
+  const { upstream, socks, port } = await torOn()
+  const node = (group, upstreamUrl = `${upstream.url}/node`) =>
+    post(port, `/svc/node/${group}`, {
+      headers: { "X-Obsidion-Node-Upstream": upstreamUrl, "X-Api-Key": "k" },
+    })
+  const groups = ["shared", "tx:0xab12", "leaf:note-hash:3", "leaf:nullifier:3", "block:5"]
+
+  for (const answer of await Promise.all(groups.map((group) => node(group)))) {
+    assert.equal(answer.status, 200)
+  }
+  assert.equal((await send(port, "shared", batch(A))).status, 200)
+
+  assert.deepEqual(
+    socks.connections.map((c) => c.username).sort(),
+    [...groups.map((group) => `node/${group}`), "l1/shared"].sort(),
+  )
+  for (const request of upstream.seen.requests.filter((r) => r.path === "/node")) {
+    assert.equal(request.headers["x-api-key"], "k")
+    assert.equal(request.headers["x-obsidion-node-upstream"], undefined)
+  }
+  for (const group of ["", "Shared", "leaf:a:b:c", `tx:${"x".repeat(81)}`]) {
+    assert.equal((await node(group)).status, 400, group)
+  }
+  assert.equal((await node("shared", "http://node.example.invalid")).status, 400)
+  assert.equal((await node("shared", "default")).status, 502)
 })
 
 // The launcher's own requests under Tor: the configured proxies and the profile probe.

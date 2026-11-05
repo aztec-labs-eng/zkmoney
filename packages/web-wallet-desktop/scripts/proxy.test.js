@@ -4,8 +4,8 @@ const { test } = require("node:test")
 const assert = require("node:assert/strict")
 const http = require("node:http")
 const https = require("node:https")
-const { L1_SERVICE, NODE_SERVICE } = require("../src/proxy")
-const { listen, post, startLauncher, startSocks, startUpstream, waitFor } = require("./fake-tor")
+const { L1_SERVICE } = require("../src/proxy")
+const { listen, post, startLauncher, startUpstream, waitFor } = require("./fake-tor")
 
 const l1 = (options = {}) => ({ l1: { ...L1_SERVICE, ...options } })
 
@@ -106,37 +106,4 @@ test("a body past the cap after an upstream failure answered does not throw", as
   request.end("x".repeat(200))
   await new Promise((resolve) => setTimeout(resolve, 100))
   request.agent.destroy()
-})
-
-const usernames = (socks) => socks.connections.map((c) => c.username)
-
-test("/svc/node gives each node group its own SOCKS username, passes the API key, and refuses bad input", async () => {
-  const upstream = await startUpstream()
-  const socks = await startSocks()
-  const port = await startLauncher({
-    services: { node: NODE_SERVICE },
-    socksPort: socks.port,
-    password: "p",
-  })
-  const node = (group, upstreamUrl = `${upstream.url}/node`) =>
-    post(port, `/svc/node/${group}`, {
-      headers: { "X-Obsidion-Node-Upstream": upstreamUrl, "X-Api-Key": "k" },
-    })
-  const groups = ["tx:0xab12", "leaf:note-hash:3", "leaf:nullifier:3", `tags:${"f".repeat(40)}`]
-  const responses = await Promise.all(groups.map((group) => node(group)))
-  assert.deepEqual(
-    responses.map((r) => r.status),
-    [200, 200, 200, 200],
-  )
-  assert.deepEqual(usernames(socks).sort(), groups.map((group) => `node/${group}`).sort())
-  const [seen] = upstream.seen.requests
-  assert.equal(seen.path, "/node")
-  assert.equal(seen.headers["x-api-key"], "k")
-  assert.equal(seen.headers["x-obsidion-node-upstream"], undefined)
-
-  for (const group of ["", "Shared", "leaf:a:b:c", `tx:${"x".repeat(81)}`]) {
-    assert.equal((await node(group)).status, 400, group)
-  }
-  assert.equal((await node("shared", "http://node.example.invalid")).status, 400)
-  assert.equal((await node("shared", "default")).status, 502)
 })
