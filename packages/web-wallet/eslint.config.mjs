@@ -6,6 +6,7 @@ export default migrated({
   platformStorage: ["src/platform/storage/**"],
   // Direct storage access the slices have not removed yet, with no owning issue.
   storageBaseline: ["src/dev/seedDemo.ts"],
+  browserStorage: ["src/dev/**/*.ts"],
   react: [
     "src/**/*.copy.ts",
     "src/config/env.ts",
@@ -299,6 +300,10 @@ export default migrated({
     "src/features/scan/cameraSession.ts",
     "src/platform/xmtp/xmtpLifecycle.ts",
     "src/config/profilePolicy.ts",
+    "src/dev/demoFixtures.ts",
+    "src/dev/demoFlag.ts",
+    "src/shims/node-eth-kzg.ts",
+    "src/shims/node-module.ts",
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",

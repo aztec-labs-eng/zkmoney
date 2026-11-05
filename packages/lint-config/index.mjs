@@ -112,6 +112,7 @@ const NO_JSX_COPY = [
  * @param {boolean} [migrated.copyFreeTests] tests also never assert copy
  * @param {string[]} [migrated.platformStorage] the platform storage code, which may touch storage directly
  * @param {string[]} [migrated.storageBaseline] migrated files that still touch storage directly; may only shrink
+ * @param {string[]} [migrated.browserStorage] dev code, which may touch browser storage but not walletStorage
  */
 export function migrated({
   tsconfigRootDir,
@@ -122,6 +123,7 @@ export function migrated({
   copyFreeTests = false,
   platformStorage = [],
   storageBaseline = [],
+  browserStorage = [],
 }) {
   const all = [...engine, ...react, ...views, ...tests]
   const storageExempt = [...platformStorage, ...storageBaseline]
@@ -157,6 +159,7 @@ export function migrated({
         "prettier/prettier": "error",
         "no-empty": ["error", { allowEmptyCatch: false }],
         "no-restricted-syntax": ["error", ...NO_SWALLOW, ...NO_HOOK_REEXPORT],
+        "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
         // `import { type A }` keeps a side-effect import under verbatimModuleSyntax.
         "@typescript-eslint/no-import-type-side-effects": "error",
       },
@@ -179,7 +182,7 @@ export function migrated({
     ]),
     engine.length + react.length + views.length > 0 && {
       files: [...engine, ...react, ...views],
-      ignores: storageExempt,
+      ignores: [...storageExempt, ...browserStorage],
       rules: STORAGE_RULES,
     },
     react.length + views.length > 0 && {
