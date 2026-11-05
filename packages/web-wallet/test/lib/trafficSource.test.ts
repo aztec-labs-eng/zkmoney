@@ -55,3 +55,7 @@ describe("a visit handed out of an app's browser", () => {
     )
   })
 })
+
+it("reads an address it cannot parse as a direct visit to no link", () => {
+  expect(attribution("not a url", "https://t.co/abc")).toEqual(attribution("https://zk.money/", ""))
+})

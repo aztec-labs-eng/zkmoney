@@ -5,7 +5,11 @@
 import { describe, expect, it } from "vitest"
 import { deriveAllowanceState, type AllowanceSnapshot } from "@obsidion/front-core"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
-import { formatPeriod, sponsoredActionBlock } from "../../../src/features/allowance/allowanceView"
+import {
+  allowanceRowValue,
+  formatPeriod,
+  sponsoredActionBlock,
+} from "../../../src/features/allowance/allowanceView"
 
 type Ready = Extract<AllowanceSnapshot, { status: "ready" }>
 
@@ -50,5 +54,20 @@ describe("formatPeriod", () => {
     expect(formatPeriod(7 * 86_400)).toBe("7 days")
     expect(formatPeriod(3_600)).toBe("1 hour")
     expect(formatPeriod(90)).toBe("90 seconds")
+  })
+})
+
+describe("allowanceRowValue", () => {
+  it("gives each allowance state and each read its own value, with the count when known", () => {
+    const values = [
+      allowanceRowValue(ready({ uses: 42 })),
+      allowanceRowValue(ready({ subscribed: false })),
+      allowanceRowValue(ready({})),
+      allowanceRowValue(ready({ refillPeriod: 0 })),
+      allowanceRowValue({ status: "unavailable", scope: "a", error: new Error("x") }),
+      allowanceRowValue({ status: "loading", scope: "a" }),
+    ]
+    expect(new Set(values).size).toBe(values.length)
+    expect(values[0]).toContain("42")
   })
 })
