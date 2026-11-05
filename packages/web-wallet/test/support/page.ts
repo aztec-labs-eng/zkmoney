@@ -16,6 +16,7 @@ import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
+import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
 import { createPageChain, type PrimedReads } from "../../src/app/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
@@ -121,6 +122,7 @@ export function testPage(
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
+    ticketOffer: pageTicketOffer(config),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },

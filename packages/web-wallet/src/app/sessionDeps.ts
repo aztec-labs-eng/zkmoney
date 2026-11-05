@@ -51,6 +51,7 @@ import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
 import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
+import { pageTicketOffer, type PageTicketOffer } from "../features/paylink/ticketOffer"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
@@ -154,6 +155,8 @@ export interface Page extends PageSessions {
   noirWasm: NoirWasm
   /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
   preparedTicket: PreparedTicket
+  /** The claim server's ticket offer, which the pre-boot visitor page reads early. */
+  ticketOffer: PageTicketOffer
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -217,6 +220,7 @@ export function openPage(
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
+    ticketOffer: pageTicketOffer(config),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource: {
       get label() {

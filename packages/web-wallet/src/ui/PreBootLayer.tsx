@@ -14,6 +14,7 @@ import {
   usePrefetchedGoldenTicketOffer,
 } from "../features/paylink/goldenTicketOffer"
 import type { WebWalletConfig } from "../config/env"
+import type { PageTicketOffer } from "../features/paylink/ticketOffer"
 import { seededLink } from "../features/paylink/linkStatus"
 import { PaylinkVisitorPending } from "../features/paylink/PaylinkVisitorScreen"
 import type { PaymentLink } from "../features/paylink/types"
@@ -28,6 +29,8 @@ import { useFirstScreenShown } from "./PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; link: PaymentLink }
 type PreBootProps = { preBoot: PreBoot; config: WebWalletConfig; landingRate: LandingRate }
+type LayerProps = PreBootProps & { ticketOffer: PageTicketOffer }
+type VisitorProps = { link: PaymentLink; config: WebWalletConfig; ticketOffer: PageTicketOffer }
 
 /** The page the wallet opens on for a visitor with nothing stored, where one can stand in for it. */
 function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
@@ -60,7 +63,7 @@ function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
  * the visitor sees it seconds sooner and nothing changes when the app takes over. A tap that needs
  * the wallet waits for it (`session/preBoot`).
  */
-export function PreBootLayer({ preBoot, config, landingRate }: PreBootProps) {
+export function PreBootLayer({ preBoot, config, landingRate, ticketOffer }: LayerProps) {
   const [page] = useState(() => preBootPage(config))
   const fresh = useOriginWasFresh()
   const shown = useFirstScreenShown()
@@ -75,7 +78,7 @@ export function PreBootLayer({ preBoot, config, landingRate }: PreBootProps) {
       {page.kind === "landing" ? (
         <PreBootLanding preBoot={preBoot} config={config} landingRate={landingRate} />
       ) : (
-        <PreBootVisitor link={page.link} config={config} />
+        <PreBootVisitor link={page.link} config={config} ticketOffer={ticketOffer} />
       )}
     </Router>,
     host,
@@ -102,15 +105,14 @@ function PreBootLanding({ preBoot, config, landingRate }: PreBootProps) {
   )
 }
 
-function PreBootVisitor({ link, config }: { link: PaymentLink; config: WebWalletConfig }) {
+function PreBootVisitor({ link, config, ticketOffer }: VisitorProps) {
   const navigate = useNavigate()
   // The offer needs no wallet: read now, the page has it when it mounts.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => prefetchGoldenTicketOffer(config), [config])
+  useEffect(() => prefetchGoldenTicketOffer(ticketOffer), [ticketOffer])
   // Saved as the page does, so a sign-in started here still claims the link.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => stashClaimLink(tabStash, link.fragment), [link.fragment])
-  const offer = usePrefetchedGoldenTicketOffer()
+  const offer = usePrefetchedGoldenTicketOffer(ticketOffer)
   return (
     <ShellRoot>
       <PaylinkVisitorPending

@@ -71,6 +71,7 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<PageBoot>
         preBoot={boot.page.preBoot}
         config={boot.config}
         landingRate={boot.page.landingRate}
+        ticketOffer={boot.page.ticketOffer}
       />
     </>
   )
