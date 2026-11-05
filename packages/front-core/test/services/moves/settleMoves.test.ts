@@ -178,6 +178,23 @@ describe("settleMoves", () => {
     expect((await h.deps.moves.get(dropped.id))?.phase).toBe("burning")
   })
 
+  it("carries the other moves on when one's holding is gone, then rejects the pass", async () => {
+    const listings = [WETH_LISTING, ETH_YIELD_LISTING]
+    const both = holdingCatalog(ETH_YIELD_DEPLOYMENT, { portal: DAI_PORTAL }, listings)
+    const first = harness(undefined, undefined, both)
+    first.account.balances.set(ETH_VAULT_PORTAL, 40n)
+    const gone = await move(first, "out", 40n, "fea-vault-eth")
+    const kept = await move(first, "in", 100n, "fea-token-weth")
+
+    const wethOnly = holdingCatalog(ETH_YIELD_DEPLOYMENT, { portal: DAI_PORTAL }, [WETH_LISTING])
+    const second = harness(first.backend, undefined, wethOnly)
+    await track(second, kept.id, { phase: "done", l1TxHash: RELEASE_TX })
+    second.l1.deposit = deposited(98n)
+    await expect(settleMoves(second.deps)).rejects.toMatchObject({ code: "holding.unknown" })
+    expect((await second.deps.moves.get(kept.id))?.phase).toBe("claimed")
+    expect((await second.deps.moves.get(gone.id))?.phase).toBe("burning")
+  })
+
   it("settles a move another instance opened, from the same database", async () => {
     const first = harness()
     const { id } = await move(first, "in", 100n)

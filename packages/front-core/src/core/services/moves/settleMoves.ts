@@ -61,15 +61,21 @@ async function settleMove(deps: SettleDeps, move: MoveRecord): Promise<void> {
 }
 
 /**
- * One pass over every open move. A failed read or claim rejects the pass, and the runtime backs
- * the task off.
+ * One pass over every open move. A move whose read or claim fails leaves the others their pass;
+ * the first failure then rejects it, and the runtime backs the task off.
  */
 export async function settleMoves(deps: SettleDeps, signal?: AbortSignal): Promise<void> {
   await Promise.all([deps.moves.ready, deps.withdrawals.ready])
+  let failure: { error: unknown } | undefined
   for (const move of await deps.moves.open()) {
     if (signal?.aborted) return
-    await settleMove(deps, move)
+    try {
+      await settleMove(deps, move)
+    } catch (error) {
+      failure ??= { error }
+    }
   }
+  if (failure) throw failure.error
 }
 
 export interface MovesTaskNeeds {
