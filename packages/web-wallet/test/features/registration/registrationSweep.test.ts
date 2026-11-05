@@ -129,7 +129,7 @@ const claimOn = (terms?: NameClaimRecord["terms"]): NameClaimRecord => ({
   ...(terms ? { terms } : {}),
 })
 
-let own: Session
+let session: Session
 /** The L1 node, holding the sweep the wallet sends: `TX`, from `OWNER` at nonce 0. */
 let node: FakeTransferNode
 let TX: Hex
@@ -175,8 +175,8 @@ const deps = (): RegistrationSweepDeps => ({
   tokens: async () => tokens,
   capacity: (live) => capacity(live),
   channel: async () => ({ target: OWNER, sendTransaction: send, waitForReceipt: wait }),
-  registrations: own.registrations,
-  sipaDeposits: own.sipaDeposits,
+  registrations: session.registrations,
+  sipaDeposits: session.sipaDeposits,
 })
 const sweep = () => runRegistrationSweep(deps(), record, { wagmi: WAGMI, keys })
 const hold = (token: Address, amount: bigint) => held.set(token.toLowerCase(), amount)
@@ -209,7 +209,7 @@ function portalWithRoom(availableAtomic: bigint) {
     policy: { maxHeadAgeMs: Infinity },
   })
   const observer = createSipaProcessingObserver({
-    deposits: own.sipaDeposits.view,
+    deposits: session.sipaDeposits.view,
     capacity: (key) => registry.store(key),
     readTerms: async () => ({
       portal: PORTAL,
@@ -230,8 +230,8 @@ beforeEach(async () => {
   held.clear()
   localStorage.clear()
   await seedDeviceKeys({ storageId: "a1" })
-  own = openTestSession()
-  await own.registrations.ready
+  session = openTestSession()
+  await session.registrations.ready
   await seedRegistration(record)
   tokens = [DAI_ROW]
   capacity = async () => undefined

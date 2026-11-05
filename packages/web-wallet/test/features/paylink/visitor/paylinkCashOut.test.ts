@@ -160,6 +160,7 @@ const deps = (compliant = true) =>
     teeSigner: { _id: "enclave" },
     rollupAddress: `0x${"ab".repeat(20)}`,
     owedClaims: claims,
+    session: session(),
     screener: { screen: async () => ({ compliant, reason: { message: "Sanctioned address" } }) },
   } as unknown as Parameters<typeof cashOutLink>[0])
 

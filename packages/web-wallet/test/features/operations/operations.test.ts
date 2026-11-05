@@ -12,7 +12,6 @@ import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
   currentOperation,
-  leavingLosesTransaction,
   runBackgroundOperation,
   runListedOperation,
   runOperation,
@@ -47,6 +46,7 @@ const sweepStores = () => ({ withdrawals: opened().withdrawals, operations: test
 describe("runOperation", () => {
   it("returns the flow's result even when the settle write fails, and stays unsettled", async () => {
     const result = await runOperation(
+      testOperations(),
       { operationId: "op-full", flow: "send", summary: "$1 to @bob" },
       async () => {
         testWalletDbs().onApply = () => {
@@ -62,6 +62,7 @@ describe("runOperation", () => {
   it("is local until it holds the hash, then settles with the flow", async () => {
     let seen: string | undefined
     await runOperation(
+      testOperations(),
       { operationId: "op-send", flow: "send", summary: "$25" },
       async (op) => {
         expect(operationRecord("op-send")?.state).toBe("local")
@@ -78,6 +79,7 @@ describe("runOperation", () => {
   it("refuses the send when the operation did not save the hash", async () => {
     let node = false
     const refused = runOperation(
+      testOperations(),
       { operationId: "op-gone", flow: "send", summary: "$25" },
       async (op) => {
         await testOperations().remove("op-gone")
@@ -91,6 +93,7 @@ describe("runOperation", () => {
 
   it("drops the record when nothing was sent", async () => {
     const cancelled = runOperation(
+      testOperations(),
       { operationId: "op-c", flow: "send", summary: "$1" },
       async () => {
         throw new Error("Cancelled")
@@ -102,9 +105,13 @@ describe("runOperation", () => {
 
   it("drops the record when the flow failed before proving began", async () => {
     const unregistered = new WalletError("contact.unregistered", "@bob", { data: { tag: "bob" } })
-    const failed = runOperation({ operationId: "op-r", flow: "send", summary: "$1" }, async () => {
-      throw unregistered
-    })
+    const failed = runOperation(
+      testOperations(),
+      { operationId: "op-r", flow: "send", summary: "$1" },
+      async () => {
+        throw unregistered
+      },
+    )
     await expect(failed).rejects.toBe(unregistered)
     expect(operationRecord("op-r")).toBeUndefined()
   })
@@ -116,6 +123,7 @@ describe("runOperation", () => {
     "fails, not drops, a send whose screen handed off before proving began: %s",
     async (refusal, copy) => {
       const failed = runOperation(
+        testOperations(),
         { operationId: "op-h", flow: "send", summary: "$1" },
         async () => {
           await testOperations().apply("op-h", { type: "handedOff", at: Date.now() })
@@ -135,11 +143,15 @@ describe("runOperation", () => {
 
   it("fails a local operation with the flow's error once proving began", async () => {
     const teeDown = new Error("TEE unavailable")
-    const failed = runOperation({ operationId: "op-f", flow: "send", summary: "$1" }, async () => {
-      provingProgress.emitStageStart(ProvingStage.Simulating, "op-f")
-      await flush()
-      throw teeDown
-    })
+    const failed = runOperation(
+      testOperations(),
+      { operationId: "op-f", flow: "send", summary: "$1" },
+      async () => {
+        provingProgress.emitStageStart(ProvingStage.Simulating, "op-f")
+        await flush()
+        throw teeDown
+      },
+    )
     await expect(failed).rejects.toBe(teeDown)
     expect(operationRecord("op-f")).toMatchObject({
       state: "failed",
@@ -151,7 +163,7 @@ describe("runOperation", () => {
   it("keeps the code a failure carries, its own or its cause's", async () => {
     const fail = (operationId: string, err: Error) =>
       expect(
-        runOperation({ operationId, flow: "send", summary: "$1" }, async () => {
+        runOperation(testOperations(), { operationId, flow: "send", summary: "$1" }, async () => {
           provingProgress.emitStageStart(ProvingStage.Simulating, operationId)
           await flush()
           throw err
@@ -180,6 +192,7 @@ describe("runOperation", () => {
     ) =>
       expect(
         runOperation(
+          testOperations(),
           { operationId, flow: transfer.kind, summary: "$1" },
           async (op) => {
             await op.transfer(transfer)
@@ -207,10 +220,14 @@ describe("runOperation", () => {
 
   it("leaves a sent operation to the chain when the flow lost track of it", async () => {
     const store = testOperations()
-    const lost = runOperation({ operationId: "op-l", flow: "send", summary: "$1" }, async () => {
-      await store.apply("op-l", { type: "sent", txHash: hash })
-      throw new TxInFlightError(hash, new Error("socket closed"))
-    })
+    const lost = runOperation(
+      testOperations(),
+      { operationId: "op-l", flow: "send", summary: "$1" },
+      async () => {
+        await store.apply("op-l", { type: "sent", txHash: hash })
+        throw new TxInFlightError(hash, new Error("socket closed"))
+      },
+    )
     await expect(lost).rejects.toBeInstanceOf(TxInFlightError)
     expect(operationRecord("op-l")?.state).toBe("sent")
     expect(store.live.get().has("op-l")).toBe(false)
@@ -218,12 +235,16 @@ describe("runOperation", () => {
 
   it("marks an in-flight operation sent from its error when nothing announced the hash", async () => {
     const store = testOperations()
-    const lost = runOperation({ operationId: "op-w", flow: "send", summary: "$1" }, async () => {
-      const submission = trackSubmission("op-w")
-      provingProgress.emitStageStart(ProvingStage.Mining, "op-w", hash)
-      submission.stop()
-      throw new TxInFlightError(hash, new Error("socket closed"))
-    })
+    const lost = runOperation(
+      testOperations(),
+      { operationId: "op-w", flow: "send", summary: "$1" },
+      async () => {
+        const submission = trackSubmission("op-w")
+        provingProgress.emitStageStart(ProvingStage.Mining, "op-w", hash)
+        submission.stop()
+        throw new TxInFlightError(hash, new Error("socket closed"))
+      },
+    )
     await expect(lost).rejects.toBeInstanceOf(TxInFlightError)
     expect(operationRecord("op-w")).toMatchObject({ state: "sent", txHash: hash })
     expect(store.live.get().has("op-w")).toBe(false)
@@ -231,10 +252,14 @@ describe("runOperation", () => {
 
   it("leaves a burn that may still land to the chain with the hash it was sent under", async () => {
     const store = testOperations()
-    await runOperation({ operationId: "op-b", flow: "withdraw", summary: "$1" }, async (op) => {
-      op.leaveToChain(hash)
-      return "pending-record"
-    })
+    await runOperation(
+      testOperations(),
+      { operationId: "op-b", flow: "withdraw", summary: "$1" },
+      async (op) => {
+        op.leaveToChain(hash)
+        return "pending-record"
+      },
+    )
     expect(operationRecord("op-b")).toMatchObject({ state: "sent", txHash: hash })
     expect(store.live.get().has("op-b")).toBe(false)
   })
@@ -242,6 +267,7 @@ describe("runOperation", () => {
   it("fails a sent operation with the flow's error when the chain turned it down", async () => {
     const turnedDown = new Error("The network dropped this payment")
     const dropped = runOperation(
+      testOperations(),
       { operationId: "op-d", flow: "send", summary: "$1" },
       async (op) => {
         await op.sent(hash)
@@ -262,18 +288,22 @@ describe("runOperation", () => {
       summary: "$1",
     })
     try {
-      expect(leavingLosesTransaction()).toBe(true)
+      expect(!!testOperations().tabBound.get()).toBe(true)
     } finally {
       await store.remove("op-visitor")
     }
-    expect(leavingLosesTransaction()).toBe(false)
+    expect(!!testOperations().tabBound.get()).toBe(false)
   })
 
   it("holds the single-flight gate while it runs", async () => {
     let gated = false
-    await runOperation({ operationId: "op-g", flow: "send", summary: "$1" }, async () => {
-      gated = userFlowActive()
-    })
+    await runOperation(
+      testOperations(),
+      { operationId: "op-g", flow: "send", summary: "$1" },
+      async () => {
+        gated = userFlowActive()
+      },
+    )
     expect(gated).toBe(true)
     expect(userFlowActive()).toBe(false)
   })
@@ -284,9 +314,11 @@ describe("currentOperation", () => {
     const store = testOperations()
     let release!: () => void
     const parentDone = runOperation(
+      testOperations(),
       { operationId: "parent", flow: "paylink-claim", summary: "$5 paylink" },
       () =>
         runOperation(
+          testOperations(),
           { operationId: "child", flow: "deposit", summary: "Deposit address", parent: "parent" },
           () => new Promise<void>((resolve) => (release = resolve)),
         ),
@@ -319,7 +351,7 @@ describe("a background operation", () => {
     })
     try {
       expect(store.live.get().has("op-bg")).toBe(true)
-      expect(leavingLosesTransaction()).toBe(false)
+      expect(!!testOperations().tabBound.get()).toBe(false)
       expect(currentOperation(store.view.get().records, store.live.get())).toBeUndefined()
       expect(store.running.get().map((r) => r.operationId)).not.toContain("op-bg")
     } finally {
@@ -333,15 +365,23 @@ describe("runBackgroundOperation", () => {
 
   it("runs a background record outside the user's gate, and a user flow raised meanwhile waits it out", async () => {
     let release!: () => void
-    const running = runBackgroundOperation(step, () => new Promise<void>((r) => (release = r)))
+    const running = runBackgroundOperation(
+      testOperations(),
+      step,
+      () => new Promise<void>((r) => (release = r)),
+    )
     await flush()
     expect(operationRecord("op-step")).toMatchObject({ state: "local", background: true })
     expect(userFlowActive()).toBe(false)
-    expect(leavingLosesTransaction()).toBe(false)
+    expect(!!testOperations().tabBound.get()).toBe(false)
     let sent = false
-    const user = runOperation({ operationId: "op-user", flow: "send", summary: "$1" }, async () => {
-      sent = true
-    })
+    const user = runOperation(
+      testOperations(),
+      { operationId: "op-user", flow: "send", summary: "$1" },
+      async () => {
+        sent = true
+      },
+    )
     await flush()
     expect(sent).toBe(false)
     release()
@@ -354,7 +394,7 @@ describe("runBackgroundOperation", () => {
     const store = testOperations()
     const relayerDown = new Error("relayer unavailable")
     await expect(
-      runBackgroundOperation(step, async () => {
+      runBackgroundOperation(testOperations(), step, async () => {
         throw relayerDown
       }),
     ).rejects.toBe(relayerDown)
@@ -371,13 +411,15 @@ describe("runListedOperation", () => {
   it("lists the operation and keeps the tab, but raises no user flow, so a background step inside runs", async () => {
     const steps: boolean[] = []
     await runListedOperation(
+      testOperations(),
       { operationId: "op-listed", flow: "migration", summary: "Upgrade" },
       async () => {
         expect(userFlowActive()).toBe(false)
         expect(operationRecord("op-listed")).toMatchObject({ state: "local" })
         expect(operationRecord("op-listed")?.background).toBeFalsy()
-        expect(leavingLosesTransaction()).toBe(true)
+        expect(!!testOperations().tabBound.get()).toBe(true)
         await runBackgroundOperation(
+          testOperations(),
           { operationId: "op-step", flow: "migration", summary: "Upgrade" },
           async () => void steps.push(userFlowActive()),
         )
@@ -389,8 +431,10 @@ describe("runListedOperation", () => {
 
   it("removes the record of a flow that stopped before anything was proven", async () => {
     await expect(
-      runListedOperation({ operationId: "op-stop", flow: "migration", summary: "Upgrade" }, () =>
-        Promise.reject(new Error("stopped")),
+      runListedOperation(
+        testOperations(),
+        { operationId: "op-stop", flow: "migration", summary: "Upgrade" },
+        () => Promise.reject(new Error("stopped")),
       ),
     ).rejects.toThrow("stopped")
     expect(operationRecord("op-stop")).toBeUndefined()

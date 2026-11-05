@@ -66,7 +66,7 @@ import {
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
-import { session } from "../../../session/session"
+import { session as currentSession } from "../../../session/session"
 import { EmptyDepositError } from "../depositReadErrors"
 import { emptiedError, readSipaDeployed } from "../../sipa/sipaSweep"
 import { predictSipaCandidate } from "../sipaPredict"
@@ -208,7 +208,7 @@ async function runRecovery(
 
 /** The user's stealth keypair; unavailable while the session is locked. */
 async function webStealthKey(): Promise<SipaRecoveryDeps["stealthKey"]> {
-  const msk = await session().auth.getSecretKey()
+  const msk = await currentSession().auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
   return deriveStealthKey(msk)
 }
@@ -272,7 +272,7 @@ export async function recoverDeposit(
     })
   }
 
-  const keys = await session().auth.sessionKeys()
+  const keys = await currentSession().auth.sessionKeys()
   if (!keys) throw new WalletError("recovery.locked")
   const bootstrap = deriveBootstrapKey(keys.secretKey)
   const passkey = await oxideAccountPasskey(keys.authProvider)
@@ -291,7 +291,7 @@ export async function recoverDeposit(
       accountInitCode = encodeAccountInitCode(record.origin.accountFactory, bootstrap.address)
   }
 
-  const { sipaDeposits, registrationRecovery } = session()
+  const { sipaDeposits, registrationRecovery } = currentSession()
   return await recoverSipaDeposit(record, {
     channel,
     chainId: config.l1ChainId,
@@ -392,10 +392,10 @@ async function recoveryDeployment(
  * pending record does not persist — it is re-derived from the unlocked master secret.
  */
 async function registrationCandidate(record: SipaDeposit): Promise<SipaRecoverCandidate | null> {
-  const pending = registrationRecordForSipa(session().registrations, record.sipaAddress)
+  const pending = registrationRecordForSipa(currentSession().registrations, record.sipaAddress)
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
-  const msk = await session().auth.getSecretKey()
+  const msk = await currentSession().auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
   const config = getConfig()
   const { tuple, env, publicClient } = await oxideEnvFor(config)
@@ -450,17 +450,17 @@ export async function readStrandedToken(
   previousVersion = false,
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
   const config = getConfig()
-  const own = session()
-  const stored = async () => (await own.sipaDeposits.get(sipa)) ?? null
+  const session = currentSession()
+  const stored = async () => (await session.sipaDeposits.get(sipa)) ?? null
   // A registration address has a deposit record only once one is seeded: from this device's
   // registration record, else re-derived from the master secret and the wallet's name.
   const ok = () => true
   const failed = () => false
-  const healed = await healRegistrationDeposits(own, config, networkId).then(ok, failed)
+  const healed = await healRegistrationDeposits(session, config, networkId).then(ok, failed)
   let record = await stored()
   const rederived =
     record !== null ||
-    (await rederiveRegistrationDeposit(own, config, networkId, sipa).then(ok, failed))
+    (await rederiveRegistrationDeposit(session, config, networkId, sipa).then(ok, failed))
   if (!record) record = await stored()
   if (!record && previousVersion) {
     await findPreviousVersionDeposit(sipa).catch((error: unknown) => {

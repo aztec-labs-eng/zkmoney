@@ -60,7 +60,7 @@ import {
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { oxideTokenImmutablesOf, txAmountCap } from "../token/oxideToken"
-import { session } from "../../session/session"
+import { session, type Session } from "../../session/session"
 
 /** Wallet + contracts + the enclave signer: everything a bearer exit needs, and no account. */
 export interface PaylinkExitDeps {
@@ -71,6 +71,7 @@ export interface PaylinkExitDeps {
   rollupAddress?: string
   /** The session's owed claim events. */
   owedClaims: OwedClaims
+  session: Pick<Session, "operations">
 }
 
 /** The voucher rail's sponsor context plus the link's escrow, registered in this PXE. */
@@ -150,6 +151,7 @@ export function cashOutLink(
   const live = inFlight.get(fragment)
   if (live) return live
   const run = runOperation(
+    deps.session.operations,
     {
       operationId: nextOperationId("paylink-claim"),
       flow: "paylink-claim-l1",

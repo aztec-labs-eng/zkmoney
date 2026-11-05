@@ -33,8 +33,8 @@ import {
 } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { shortRequestUrl } from "../shortLinks"
-import { session, useSession } from "../../session/session"
-import type { ReceiveCode } from "@obsidion/front-core"
+import { useSession } from "../../session/session"
+import type { Operations, ReceiveCode } from "@obsidion/front-core"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
 export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">
@@ -99,8 +99,8 @@ async function announceCode(
 }
 
 /** Resolves once the chain settles a sent operation; rejects once it fails. */
-function chainOutcome(operationId: string): Promise<void> {
-  const { view } = session().operations
+function chainOutcome(operations: Operations, operationId: string): Promise<void> {
+  const { view } = operations
   return new Promise((resolve, reject) => {
     const check = () => {
       const record = view.get().records.find((r) => r.operationId === operationId)
@@ -116,6 +116,7 @@ function chainOutcome(operationId: string): Promise<void> {
 
 /** Publish a code as an operation the bell lists; resolves once the chain includes it. */
 async function publishCode(
+  operations: Operations,
   deps: ClaimSponsorDeps,
   requestId: string,
   key: LinkKey,
@@ -125,14 +126,14 @@ async function publishCode(
   const operationId = requestLinkOperationId(requestId)
   const summary = `Request for ${amount > 0 ? requestAmountLabel(amount) : "any amount"}`
   try {
-    await runOperation({ operationId, flow: "request-link", summary }, async (op) => {
+    await runOperation(operations, { operationId, flow: "request-link", summary }, async (op) => {
       // No screen waits on it, so the bell reports how it ends.
-      await session().operations.apply(operationId, { type: "handedOff", at: Date.now() })
+      await operations.apply(operationId, { type: "handedOff", at: Date.now() })
       await announceCode(deps, key, bytes, op)
     })
   } catch (e) {
     if (!(e instanceof TxInFlightError)) throw e
-    await chainOutcome(operationId)
+    await chainOutcome(operations, operationId)
   }
 }
 
@@ -156,8 +157,9 @@ const changed = () => listeners.forEach((listener) => listener())
  * that states no locator, and in the QR until the short one resolves.
  */
 export function useShortRequestLink(code: ShareableRequest | undefined) {
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
   const { contractService } = useContractServiceContext()
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
@@ -188,13 +190,13 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     if (!current || current.status === "publishing" || current.status === "ready") return
     current.status = "publishing"
     changed()
-    void publishCode(deps, requestId, current.key, bytes, code.amount).then(
+    void publishCode(session.operations, deps, requestId, current.key, bytes, code.amount).then(
       () => {
         current.status = "ready"
         changed()
         // Later shares of this request, from Activity too, use the short link.
         void Promise.resolve()
-          .then(() => session().requests.setShortLink(requestId, shortRequestUrl(current.key.seed)))
+          .then(() => session.requests.setShortLink(requestId, shortRequestUrl(current.key.seed)))
           .catch((e: unknown) => console.warn("[request] short link not saved:", e))
       },
       (e: unknown) => {
@@ -205,7 +207,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
         console.warn("[request] short link not published:", e)
       },
     )
-  }, [code, bytes, deps])
+  }, [code, bytes, deps, session])
 
   return { url, qrUrl, status, publish }
 }

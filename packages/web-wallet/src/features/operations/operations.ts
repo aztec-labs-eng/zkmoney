@@ -1,6 +1,6 @@
 /**
- * Every user-started transaction runs through {@link runOperation}, as one record of the open
- * session's `operations` store, and everything that says whether the tab may close reads it.
+ * Every user-started transaction runs through {@link runOperation}, as one record of its session's
+ * `operations` store, and everything that says whether the tab may close reads it.
  */
 import {
   bestEffort,
@@ -17,7 +17,7 @@ import {
 } from "@obsidion/front-core"
 import { provingProgress, type ProvingProgressEvent } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { openedSession, session } from "../../session/session"
+import { openedSession } from "../../session/session"
 import { runUserFlow, trackBackgroundProve } from "../provingGate"
 import { flowCopy } from "./operationCopy"
 
@@ -86,12 +86,12 @@ export interface OperationHandle {
  * background proof finishes first.
  */
 export function runOperation<T>(
+  operations: Operations,
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
   opts?: RunOptions,
 ): Promise<T> {
-  const operations = session().operations
   const begun = operations.begin(input)
   // Awaited inside the gate; this only keeps a failed write from reading as unhandled meanwhile.
   void bestEffort("unknown", begun)
@@ -110,10 +110,10 @@ export function runOperation<T>(
  * outside of that call. It ends as a user operation would.
  */
 export async function runListedOperation<T>(
+  operations: Operations,
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
-  const operations = session().operations
   await operations.begin(input)
   return operate(operations, input.operationId, run)
 }
@@ -124,10 +124,10 @@ export async function runListedOperation<T>(
  * lists it and leaving the page loses nothing. It ends as a user operation would.
  */
 export function runBackgroundOperation<T>(
+  operations: Operations,
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
-  const operations = session().operations
   return trackBackgroundProve(async () => {
     await operations.begin({ ...input, background: true })
     return operate(operations, input.operationId, run)
@@ -230,15 +230,6 @@ const useOperations = () => useStore(openedSession)?.operations ?? NONE
 
 export function useOperationsInProgress(): readonly OperationRecord[] {
   return useStore(useOperations().running)
-}
-
-/** Whatever its flow: the page that runs it is this one. */
-export function getTabBoundOperation(): OperationRecord | undefined {
-  return openedSession.get()?.operations.tabBound.get()
-}
-
-export function leavingLosesTransaction(): boolean {
-  return !!getTabBoundOperation()
 }
 
 export function useTabBoundOperation(): OperationRecord | undefined {

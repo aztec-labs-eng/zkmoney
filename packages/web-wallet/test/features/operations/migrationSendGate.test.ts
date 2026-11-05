@@ -157,6 +157,7 @@ describe("an upgrade on the real proving gate", () => {
     const signal = new AbortController()
     const operationId = "migration_queue"
     const queue = runGatedMigrationQueue(
+      testOperations(),
       { operationId, flow: "migration", summary: "Upgrade" },
       [{ controller: funds }],
       {
@@ -177,7 +178,7 @@ describe("an upgrade on the real proving gate", () => {
       signal: signal.signal,
       promptless: true,
       pollMs: POLL_MS,
-      exclusive: backgroundSend,
+      exclusive: backgroundSend(testOperations()),
       until: (record) => record.allowance === "registered",
     })
 
@@ -223,7 +224,7 @@ describe("an upgrade on the real proving gate", () => {
       signal: signal.signal,
       observeOnly: true,
       pollMs: POLL_MS,
-      exclusive: backgroundSend,
+      exclusive: backgroundSend(testOperations()),
     })
     for (let i = 0; i < 5; i++) await flush()
     expect(sent).not.toHaveBeenCalled()

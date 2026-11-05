@@ -121,7 +121,7 @@ export type EnterResult =
       account: ObsidionAccount
       held: () => boolean
       /** The session the sign-in's commit made current. */
-      own: Session
+      session: Session
       bootstrap: PrivateKeyAccount
       /** The wire domain a claimed tag hashes under, to name a reservation the caller finds. */
       ensDomain: string
@@ -531,7 +531,7 @@ export type ClaimSession = Pick<
 
 /** `claimWith` over this browser's account service, chain reads and ticket. */
 export function claimTag(
-  own: ClaimSession,
+  session: ClaimSession,
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
@@ -545,17 +545,17 @@ export function claimTag(
   route?: RegistrationRoute,
 ): Promise<ClaimTagOutcome> {
   const deps: ClaimDeps = {
-    registrations: own.registrations,
-    nameClaims: own.nameClaims,
-    recovery: own.registrationRecovery,
-    payloads: own.registrationPayloads,
+    registrations: session.registrations,
+    nameClaims: session.nameClaims,
+    recovery: session.registrationRecovery,
+    payloads: session.registrationPayloads,
     sessionDeps: async (stage) => {
       // Settled before anything registers: account-service refuses an invitee who already is.
       await attributeInboundInvite(accountServiceFor(config, keys))
-      return registrationSessionDeps(handle, keys, config, wallet.networkId, own, stage)
+      return registrationSessionDeps(handle, keys, config, wallet.networkId, session, stage)
     },
     redeemTicket: (onProving) =>
-      redeemLinkedGoldenTicket(own, keys, config, wallet, ticket, onProving),
+      redeemLinkedGoldenTicket(session, keys, config, wallet, ticket, onProving),
     withdrawalFee: activeWithdrawalFee,
   }
   const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }
@@ -564,10 +564,10 @@ export function claimTag(
 
 /** A claim on a chosen name over the registration still owed its deposit. */
 export const claimChosenName =
-  (own: ClaimSession, wallet: ObsidionWallet, earned: boolean, route: RegistrationRoute) =>
+  (session: ClaimSession, wallet: ObsidionWallet, earned: boolean, route: RegistrationRoute) =>
   (tag: string, keys: OnboardingKeys, replaced: PendingRegistrationRecord) =>
     claimTag(
-      own,
+      session,
       tag,
       keys,
       getConfig(),

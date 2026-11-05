@@ -99,7 +99,7 @@ import {
 } from "../registration/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
-import { session, type Session } from "../../session/session"
+import { session as currentSession, type Session } from "../../session/session"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
 import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
 import {
@@ -194,6 +194,8 @@ export interface SponsoredPaylinkDeps {
   owedClaims: OwedClaims
   /** How long this device's burns take to mine. */
   burnDurations: BurnDurations
+  /** The session the flow runs in: a task's core, or the screen's session. */
+  session: Pick<Session, "operations">
 }
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
@@ -248,10 +250,10 @@ export function hasPendingDeposits(device: DeviceState): boolean {
  * the create tx then claims the deposit lazily.
  */
 async function redeemPendingDeposits(
-  own: Pick<Session, "database" | "device">,
+  session: Pick<Session, "database" | "device">,
   deps: SponsoredPaylinkDeps,
 ): Promise<void> {
-  const pending = readPendingDeposits(own.device.get())
+  const pending = readPendingDeposits(session.device.get())
   if (pending.length === 0) return
   const token = await deps.tokenService.getTokenContract()
   const user = deps.account.getAddress()
@@ -269,7 +271,7 @@ async function redeemPendingDeposits(
       if (!/already|dedup/i.test(msg)) remaining.push(dep)
     }
   }
-  await writeDeviceKeys(own.database, { pendingDeposits: JSON.stringify(remaining) })
+  await writeDeviceKeys(session.database, { pendingDeposits: JSON.stringify(remaining) })
 }
 
 /** The wallet token as a link's record, and its claim's or refund's row, show it. */
@@ -690,6 +692,7 @@ export function createSponsoredLink(
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
+    deps.session.operations,
     { operationId: nextOperationId("paylink-create"), flow: "paylink-create", summary },
     (op) => createSponsoredLinkFlow(op, deps, amountDisplay, onStage, opts),
     (created) => created.txHash,
@@ -710,7 +713,7 @@ async function createSponsoredLinkFlow(
   // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
   // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
   const voucherRail = voucher ? await voucherSponsor(deps).catch(() => undefined) : undefined
-  await redeemPendingDeposits(session(), deps)
+  await redeemPendingDeposits(currentSession(), deps)
 
   let emailInit: { address: string; registryAddress: AztecAddress; vkeyHash: Fr } | undefined
   if (email) {
@@ -732,7 +735,7 @@ async function createSponsoredLinkFlow(
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
   // too late to help. Fail before any funds move.
-  const stores = session()
+  const stores = currentSession()
   const masterSecret = await stores.auth.getSecretKey()
   if (!masterSecret) throw new WalletError("account.locked", "no master secret to create a paylink")
 
@@ -851,6 +854,7 @@ export async function claimSponsoredLink(
   const release = opts?.fundRegistration ? holdSigningFlow("onboarding") : undefined
   try {
     return await runOperation(
+      deps.session.operations,
       {
         operationId: nextOperationId("paylink-claim"),
         flow: "paylink-claim",
@@ -897,7 +901,7 @@ async function claimSponsoredLinkFlow(
   opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
   onStage?.("building")
-  const stores = session()
+  const stores = currentSession()
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
@@ -1103,7 +1107,7 @@ export async function registrationSlice(
 ): Promise<RegistrationSlice | undefined> {
   if (!required) return undefined
   const record = currentRegistration(
-    loadedRegistrations(session().registrations),
+    loadedRegistrations(currentSession().registrations),
     deps.account.getAddress().toString(),
   )
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) {
@@ -1191,8 +1195,8 @@ async function registrationPublish(
 ) {
   const config = getConfig()
   const address = record.sipaAddress.toLowerCase()
-  const own = session()
-  const { sipaDeposits: store, holdBroadcast, nameClaims, registrationPayloads } = own
+  const session = currentSession()
+  const { sipaDeposits: store, holdBroadcast, nameClaims, registrationPayloads } = session
   await store.ready
   const job = () => broadcastJob(store.view.get().records, address)
   try {
@@ -1206,7 +1210,7 @@ async function registrationPublish(
   }
   const landed = async (): Promise<void> => {
     registrationPayloads.delete(address)
-    await session().registrations.broadcastSent(address)
+    await currentSession().registrations.broadcastSent(address)
     if (job()) await store.apply(address, { type: "broadcastLanded" })
   }
   if (job()?.state === "landed") {
@@ -1215,7 +1219,7 @@ async function registrationPublish(
   }
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
-    built = await registrationBroadcastPayload(deps.wallet, config, record, own)
+    built = await registrationBroadcastPayload(deps.wallet, config, record, session)
   } catch (err) {
     throw new RegistrationFundingError(
       "unpublished",
@@ -1294,7 +1298,7 @@ async function seedRegistrationBurn(
   slice: RegistrationSlice,
   operationId: string,
 ) {
-  const store = session().withdrawals
+  const store = currentSession().withdrawals
   await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
   const tuple = await getOxideTuple(getConfig())
@@ -1414,6 +1418,7 @@ export function claimLinkToL1(
   if (live) return live
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
   const run = runOperation(
+    deps.session.operations,
     { operationId: nextOperationId("paylink-claim"), flow: "paylink-claim-l1", summary },
     (op) =>
       claimLinkToL1Flow(
@@ -1563,7 +1568,7 @@ async function claimLinkToL1Flow(
   // A burn left to the chain reports once the tracker marks its record mined.
   void bestEffort(
     "unknown",
-    session()
+    currentSession()
       .withdrawals.all()
       .then((burns) => reportPaylinkClaims(burns, deps.owedClaims)),
   )
@@ -1577,11 +1582,12 @@ async function claimLinkToL1Flow(
     if (mined.rawAmount !== amount.toString()) {
       const net = { phase: mined.phase, amount: withdrawalAmounts(mined).netDisplay }
       mined =
-        (await session().withdrawals.apply(mined.localId, { type: "patch", fields: net })) ?? mined
+        (await currentSession().withdrawals.apply(mined.localId, { type: "patch", fields: net })) ??
+        mined
     }
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
-    await markLinkClaimed(session(), params, deps.account.getAddress().toString())
+    await markLinkClaimed(currentSession(), params, deps.account.getAddress().toString())
     if (deps.contacts)
       void upsertSavedL1WalletContact(deps.contacts, { address: recipient, name: recipientAlias })
   } catch (e) {
@@ -1608,6 +1614,7 @@ export async function recoverSponsoredLink(
 ): Promise<string> {
   const params = decodePaylinkInline(fragment)
   return runOperation(
+    deps.session.operations,
     {
       operationId: nextOperationId("paylink-refund"),
       flow: "paylink-reclaim",
@@ -1675,7 +1682,7 @@ async function recoverSponsoredLinkFlow(
   // The offer was made from a polled tip that may be seconds old; the refund tx expires at
   // `refundable_until` unless the link is already past expiry. Re-read once before anything is
   // proven or recorded.
-  const stores = session()
+  const stores = currentSession()
   const row = await creatorLinkFor(stores, fragment)
   const now = await latestChainSeconds(liveDeps.wallet.node)
   // The escrow pays only its creator: another account's refund would fail after proving.
