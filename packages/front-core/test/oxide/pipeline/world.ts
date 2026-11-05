@@ -25,7 +25,7 @@ import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import { claimSipaDeposits, type SipaClaimDeps } from "../../../src/oxide/sipaClaim"
 import { scanSipaDeposits, type SipaScanDeps } from "../../../src/oxide/sipaScan"
 import type { SipaRow } from "../../../src/oxide/sipaRows"
-import { FakeL1 } from "./fakeL1"
+import { FakeL1, type CloneArgs } from "./fakeL1"
 import { FakeL2 } from "./fakeL2"
 
 export const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f" as Address
@@ -119,14 +119,22 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
     const commitment = await computeStealthRecipientHash(s, recipient)
     const intentHash =
       opts.intentHash ?? (`0x${keccak256(commitment.toBuffer()).toString("hex")}` as Hex)
+    const recoveryCommitment = deriveRecoveryCommitment(s, EthAddress.fromString(RECOVERY_ACCOUNT))
+    const clone: CloneArgs = {
+      intentHash,
+      recoveryCommitment: recoveryCommitment.toString() as Hex,
+      forwardingTable: opts.forwardingTable ?? TABLE,
+      resweepable: opts.resweepable ?? true,
+      implementation: opts.implementation ?? DEPOSIT_IMPL,
+    }
     const address = computeSIPAAddress({
       sipaFactory: EthAddress.fromString(opts.sipaFactory ?? FACTORY),
-      implementation: EthAddress.fromString(opts.implementation ?? DEPOSIT_IMPL),
+      implementation: EthAddress.fromString(clone.implementation),
       intentHash: Buffer.from(intentHash.slice(2), "hex"),
       rollupVersion: BigInt(TUPLE.rollupVersion),
-      resweepable: opts.resweepable ?? true,
-      recoveryCommitment: deriveRecoveryCommitment(s, EthAddress.fromString(RECOVERY_ACCOUNT)),
-      forwardingTable: EthAddress.fromString(opts.forwardingTable ?? TABLE),
+      resweepable: clone.resweepable,
+      recoveryCommitment,
+      forwardingTable: EthAddress.fromString(clone.forwardingTable),
     } as never)
     return {
       salt: s,
@@ -134,6 +142,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       address: address.toString() as Address,
       commitment: commitment.toString() as Hex,
       intentHash,
+      clone,
     }
   }
 
@@ -161,7 +170,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
     },
     /** The relayer sweeps what `sipa` holds of `t` through `row`, `credit` reaching L2. */
     sweep(
-      sipa: { address: Address; commitment: Hex },
+      sipa: { address: Address; commitment: Hex; clone?: CloneArgs },
       index: bigint,
       opts: { t?: Address; row?: SipaRow; block?: bigint; credit?: bigint } = {},
     ) {
@@ -176,6 +185,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
         commitment: sipa.commitment,
         portal: (opts.row ?? DAI_ROW).portal,
         block: opts.block ?? l1.head - 40n,
+        clone: sipa.clone,
       })
     },
     /** A record this device saved before any event, as a hand-out or a seed writes it. */

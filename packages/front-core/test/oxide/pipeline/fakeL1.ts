@@ -60,6 +60,15 @@ export interface ContractState {
   row(token: Address, intent: number, row: TableRow): void
 }
 
+/** A deployed clone: the implementation its code delegates to and the arguments it reports. */
+export interface CloneArgs {
+  implementation: Address
+  intentHash: Hex
+  recoveryCommitment: Hex
+  forwardingTable: Address
+  resweepable: boolean
+}
+
 export interface TableRow {
   portal: Address
   beneficiary?: Address
@@ -98,6 +107,7 @@ export class FakeL1 {
   private readonly balances = new Map<string, bigint>()
   private readonly abis = new Map<string, Abi>([[MULTICALL3, multicall3Abi as Abi]])
   private readonly own = new Map<string, ContractState>()
+  private readonly clones = new Map<string, CloneArgs>()
   private txs = 0
 
   constructor(readonly contracts: { factory: Address; table: Address; portals: Address[] }) {
@@ -207,8 +217,22 @@ export class FakeL1 {
     alsoEmitted?: Address[]
     /** A transaction that already swept another SIPA. */
     tx?: Hex
+    /** The swept clone's arguments; zero when the test does not care. */
+    clone?: CloneArgs
   }): { tx: Hex; key: Hex } {
     const tx = s.tx ?? this.tx()
+    this.abis.set(lower(s.sipa), SIPAAbi as Abi)
+    if (s.clone || !this.clones.has(lower(s.sipa)))
+      this.clones.set(
+        lower(s.sipa),
+        s.clone ?? {
+          intentHash: pad("0x0", { size: 32 }),
+          recoveryCommitment: pad("0x0", { size: 32 }),
+          forwardingTable: zeroAddress,
+          resweepable: true,
+          implementation: zeroAddress,
+        },
+      )
     const key = pad(toHex(0x5000n + s.index), { size: 32 })
     const at = { tx, block: s.block }
     for (const forger of s.alsoEmitted ?? [])
@@ -288,6 +312,8 @@ export class FakeL1 {
   private read(target: string, fn: string, args: readonly unknown[]): unknown {
     if (this.reverts(target, fn, args)) throw new Reverted(fn)
     const state = this.own.get(target) ?? this
+    const clone = this.clones.get(target)
+    if (clone && fn in clone) return clone[fn as keyof CloneArgs]
     switch (fn) {
       case "balanceOf":
         return this.balanceOf(args[0] as Address, target as Address)
@@ -304,7 +330,11 @@ export class FakeL1 {
       case "sipaIntentOf":
         return state.intentOf.get(lower(args[0] as string)) ?? 0
       case "cloneImplementation":
-        return state.cloneImplementation.get(lower(args[0] as string)) ?? zeroAddress
+        return (
+          state.cloneImplementation.get(lower(args[0] as string)) ??
+          this.clones.get(lower(args[0] as string))?.implementation ??
+          zeroAddress
+        )
       case "rowFor": {
         const row = state.rows.get(`${lower(args[0] as string)}:${Number(args[1])}`)
         if (!row) throw new Reverted("no row")
