@@ -212,6 +212,8 @@ export interface TrackerRails {
   swapEscrowReader?: SwapEscrowReader
   /** The bridge's report on a bridge-out escrow's deposit, by the L1 tx that ran the escrow. */
   bridgeStatus?: (executeTxHash: Hex) => Promise<BridgeInStatus | undefined>
+  /** What a fill on `chainId` paid `recipient`, in output-token units; undefined when unread. */
+  bridgeFill?: (chainId: number, fillTxHash: Hex, recipient: Hex) => Promise<bigint | undefined>
   /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
    *  reader's default look-back, which misses an older release. */
   l1BlockAt?: (ms: number) => Promise<bigint | undefined>
@@ -249,6 +251,7 @@ export function withdrawalStepper(
     readerForDeployment,
     swapEscrowReader,
     bridgeStatus,
+    bridgeFill,
     l1BlockAt,
     withdrawalIds = fetchWithdrawalIds,
   } = wiring
@@ -422,9 +425,22 @@ export function withdrawalStepper(
     if (!bridgeStatus || !record.swapExecuteTxHash || !record.bridgeOut) return
     const status = await bridgeStatus(record.swapExecuteTxHash)
     if (status?.status === "filled") {
+      // A failed read leaves the amount out; the record settles all the same.
+      const filled = await bridgeFill?.(
+        record.bridgeOut.chainId,
+        status.fillTxHash,
+        record.recipient,
+      ).catch((err: unknown) => {
+        logger.warn(`[withdrawalTracker] fill amount unread for ${record.l2TxHash}:`, err)
+        return undefined
+      })
       await patch(record.l2TxHash!, {
         phase: "done",
-        bridgeOut: { ...record.bridgeOut, fillTxHash: status.fillTxHash },
+        bridgeOut: {
+          ...record.bridgeOut,
+          fillTxHash: status.fillTxHash,
+          ...(filled === undefined ? {} : { filledAmount: filled.toString() }),
+        },
         endTime: rebuiltSettledAt(record),
         reorgEpoch: record.reorgEpoch,
       })

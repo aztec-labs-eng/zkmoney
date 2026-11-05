@@ -3,18 +3,16 @@
   "path": "/deposit?flowFixture=success",
   "steps": [
     {
-      "action": "waitFor",
-      "testId": "deposit-select-continue"
+      "action": "click",
+      "testId": "deposit-show-address"
     },
     {
       "action": "click",
-      "testId": "deposit-select-continue"
+      "testId": "deposit-chain-31337"
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Deposit address",
-      "exact": false
+      "testId": "picker-DAI"
     },
     {
       "action": "waitFor",
@@ -43,14 +41,30 @@
       "state": "address"
     },
     {
-      "action": "click",
-      "testId": "deposit-pay-with-wallet"
+      "action": "press",
+      "selector": "dialog[aria-label=\"Deposit\"]",
+      "key": "Escape"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"Deposit\"]",
+      "state": "hidden"
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Another wallet",
-      "exact": false
+      "testId": "deposit-new-address"
+    },
+    {
+      "action": "click",
+      "testId": "deposit-chain-31337"
+    },
+    {
+      "action": "click",
+      "testId": "picker-DAI"
+    },
+    {
+      "action": "waitFor",
+      "label": "Amount to receive"
     },
     {
       "action": "fill",

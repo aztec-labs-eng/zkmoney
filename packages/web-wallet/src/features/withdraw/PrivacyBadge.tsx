@@ -1,4 +1,10 @@
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import {
+  GradientText,
+  Icon,
+  PrimaryGradientButton,
+  RowChevron,
+  TopNavIconButton,
+} from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
 import type { PrivacyRing, RingTone } from "./privacyRing"
 import type { WalletPrivacy } from "./useWalletPrivacy"
@@ -55,7 +61,7 @@ export function PrivacyBadge({
     <span className="ww-privacy" data-level={privacy.level}>
       <PrivacyRingIcon ring={privacy.ring} />
       <span className="ww-privacy__label">{privacy.level}</span>
-      <Icon name="chevron-right" size={12} color="var(--text-secondary)" />
+      <RowChevron />
       <span className="ww-privacy__pop" role="tooltip" onClick={(e) => e.stopPropagation()}>
         <b>
           <PrivacyRingIcon ring={privacy.ring} />

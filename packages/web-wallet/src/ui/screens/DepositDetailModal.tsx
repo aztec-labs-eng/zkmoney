@@ -4,11 +4,11 @@
  * own, handed back so the exit sheet keeps one owner. A registration deposit additionally names the
  * identity it claimed (`registrationTag`).
  */
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { formatUnits } from "viem"
 import {
   depositAmounts,
   depositPhaseCopy,
-  isNativeEth,
   neverCreditsL2,
   type SIPADepositPhase,
   type BridgeInRecord,
@@ -23,7 +23,8 @@ import {
   settlementToken,
   useDepositTokens,
 } from "../../features/sipa/loadDepositFacts"
-import { profileBridge } from "../../features/deposit/bridgeChains"
+import { bridgeFeeUsd, profileBridge } from "../../features/deposit/bridgeChains"
+import { OriginTokenIcon } from "../../features/deposit/DepositAddressSheet"
 import { ChainIcon } from "../ChainIcon"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
@@ -33,7 +34,9 @@ import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
 import { originAddressUrl, originTxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
 import { tokenFigure, usdFigure } from "../format"
+import { coinFigure } from "../coinDecimals"
 import { L1AddressLabel } from "../L1AddressLabel"
+import { Hops } from "../MoveReview"
 import { depositAttribution, depositGrossFigure, depositHeadline } from "./activityView"
 import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
@@ -111,9 +114,45 @@ export function DepositDetailModal({
     ? profileBridge()?.chains.find((c) => c.chainId === bridged.originChainId)
     : undefined
   const bridgedFigure = (atomic: string) =>
-    bridged && tokenFigure(formatUnits(BigInt(atomic), bridged.inputDecimals ?? 6), bridged.symbol)
+    bridged && coinFigure(formatUnits(BigInt(atomic), bridged.inputDecimals ?? 6), bridged.symbol)
+  // Records saved before `feeUsd` came from dollar coins, whose quote rate prices them.
+  const bridgedUsd =
+    bridged &&
+    bridgeFeeUsd(
+      {
+        fee: BigInt(bridged.fee),
+        inputAmount: BigInt(bridged.inputAmount),
+        outputAmount: BigInt(bridged.outputAmount),
+        feeUsd: bridged.feeUsd,
+      },
+      bridged.outputDecimals ?? DEFAULT_DECIMALS,
+    )
+  // One fee in dollars: the bridge's and the deposit's, whichever are known. The settlement coin
+  // is a dollar coin.
+  const feeParts = [bridgedUsd, showBreakdown ? amounts.feeDisplay : undefined].filter(
+    (part): part is string => part !== undefined,
+  )
+  const fee =
+    feeParts.length > 0 ? String(feeParts.reduce((sum, part) => sum + Number(part), 0)) : undefined
   const sentSymbol = bridged?.symbol ?? fundingSymbol
-  const sentIcon = depositTokens?.options.find((t) => t.symbol === sentSymbol)?.icon
+  // What it lands as: the bridge's output, else what the deposit settles in.
+  const landedSymbol = bridged?.outputSymbol ?? settlementSymbol
+  const coinIcon = (symbol: string) => {
+    const icon = depositTokens?.options.find((t) => t.symbol === symbol)?.icon
+    return icon && <img src={icon} alt="" width={16} height={16} />
+  }
+  const sentHop = {
+    label: sentSymbol,
+    icon: bridged ? (
+      <OriginTokenIcon symbol={bridged.symbol} coins={depositTokens?.options ?? []} size={16} />
+    ) : (
+      coinIcon(sentSymbol)
+    ),
+  }
+  const ethereumHop = {
+    label: "Ethereum",
+    icon: <img src={ethIcon} alt="" width={16} height={16} />,
+  }
 
   return (
     <Modal
@@ -211,36 +250,44 @@ export function DepositDetailModal({
         )}
         <DepositFact label="Token">
           <b>
-            {sentIcon && <img src={sentIcon} alt="" width={16} height={16} />}
-            {sentSymbol}
+            <Hops
+              hops={
+                landedSymbol === sentSymbol
+                  ? [sentHop]
+                  : [sentHop, { label: landedSymbol, icon: coinIcon(landedSymbol) }]
+              }
+            />
           </b>
         </DepositFact>
         <DepositFact label="Network">
-          {bridged ? (
-            <b>
-              <ChainIcon chainId={bridged.originChainId} name={bridgeChain?.name ?? ""} size={16} />
-              {bridgeChain?.name ?? "--"} → Ethereum
-            </b>
-          ) : (
-            <b>
-              <img src={ethIcon} alt="" width={16} height={16} />
-              {isNativeEth(record.tokenAddress) ? "Ethereum" : "Ethereum (ERC20)"}
-            </b>
-          )}
+          <b>
+            <Hops
+              hops={
+                bridged
+                  ? [
+                      {
+                        label: bridgeChain?.name ?? "--",
+                        icon: (
+                          <ChainIcon
+                            chainId={bridged.originChainId}
+                            name={bridgeChain?.name ?? ""}
+                            size={16}
+                          />
+                        ),
+                      },
+                      ethereumHop,
+                    ]
+                  : [ethereumHop]
+              }
+            />
+          </b>
         </DepositFact>
         <DepositFact label="Sent">
           <b>{bridged ? bridgedFigure(bridged.inputAmount) : sentFigure}</b>
         </DepositFact>
-        {bridged && (
-          <DepositFact label="Bridge fee">
-            <b>{bridgedFigure(bridged.fee)}</b>
-          </DepositFact>
-        )}
-        {showBreakdown && (
+        {fee !== undefined && (
           <DepositFact label="Fee">
-            <b data-testid="deposit-detail-fee">
-              {tokenFigure(amounts.feeDisplay, settlementSymbol)}
-            </b>
+            <b data-testid="deposit-detail-fee">-{usdFigure(fee)}</b>
           </DepositFact>
         )}
         {/* A direct migration deposit has no deposit address: its key holds nothing on L1. */}

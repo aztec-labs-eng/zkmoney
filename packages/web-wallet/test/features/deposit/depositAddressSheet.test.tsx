@@ -179,10 +179,9 @@ describe("DepositScreen with the address sheet", () => {
     container.remove()
   })
 
-  it("lands on New address, then picks the coin, which moves on to the method, then privacy before any address", async () => {
+  it("opens Show deposit address on the L1's coins, and a coin moves on to privacy before any address", async () => {
     await render()
-    await act(async () => byTestId("deposit-new-address")!.click())
-    await act(async () => byTestId("deposit-coin-select")!.click())
+    await act(async () => byTestId("deposit-show-address")!.click())
     const rows = [...document.querySelectorAll("[data-testid^='picker-']")]
     expect(rows.map((r) => r.getAttribute("data-testid"))).toEqual([
       "picker-DAI",
@@ -191,17 +190,16 @@ describe("DepositScreen with the address sheet", () => {
     ])
     expect(sheet()).toBeNull()
     await act(async () => byTestId("picker-USDC")!.click())
-    await act(async () => button("Deposit addressSend from any exchange or wallet")!.click())
     // The privacy step needs no agreement to continue.
     const proceed = byTestId("deposit-privacy-continue") as HTMLButtonElement
     expect(proceed.disabled).toBe(false)
     expect(sheet()).toBeNull()
     // The open reads the pool only; nothing derives until a coin row is pressed.
     expect(depositAddress).toHaveBeenCalledTimes(1)
-    expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
-      onStage: expect.any(Function),
-      publishingLimit: 0,
-    })
+    expect(depositAddress).toHaveBeenLastCalledWith(
+      "alice",
+      expect.objectContaining({ onStage: expect.any(Function), publishingLimit: 0 }),
+    )
   })
 
   it("colors the coin's ring like the bell: gold while this page runs an operation, green otherwise", async () => {

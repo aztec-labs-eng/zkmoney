@@ -21,7 +21,7 @@ import type {
 import { getConfig } from "../config/env"
 import { showReportableError } from "../errors/errorModal"
 import { isDemoMode } from "./demoFlag"
-import type { DepositFlowStep } from "../features/deposit/DepositFlow/DepositFlow"
+import type { DepositFlowStep, DepositIntent } from "../features/deposit/DepositFlow/DepositFlow"
 import type { CarriedAmount, SentDeposit } from "../features/deposit/DepositFromWalletModal"
 import { profileBridge, tokenAddress } from "../features/deposit/bridgeChains"
 import type { useL1Wallet } from "../session/l1Wallet"
@@ -32,7 +32,7 @@ import {
 } from "../features/sipa/loadDepositFacts"
 import type { DepositStage } from "../features/deposit/sipaAddresses"
 import type { LimitsTopic } from "../features/limits/aboutLimitsView"
-import type { SavedL1Wallet } from "../features/withdraw/savedL1Wallets"
+import type { SavedL1Wallet } from "../session/savedL1Wallets"
 
 type L1Wallet = ReturnType<typeof useL1Wallet>
 
@@ -71,11 +71,9 @@ type AddressPhase =
 
 /** Where a view starts. Each part is read by the component that owns that state. */
 export interface DepositSeed {
-  /** The deposit modal is open, from a saved wallet when set. */
-  entry?: { saved?: SavedL1Wallet }
+  /** The deposit modal is open for `intent`, from a saved wallet when set. */
+  entry?: { intent?: DepositIntent; saved?: SavedL1Wallet }
   flow?: DepositFlowStep[]
-  /** The network and coin picker over the first step. */
-  picker?: boolean
   address?: AddressPhase
   aboutLimits?: LimitsTopic
   /** A desktop send that may still land holds new deposits. */
@@ -123,22 +121,23 @@ interface MockDef {
 export type BridgeStatus = BridgeInRecord["status"]
 
 const FROM_500: CarriedAmount = { amount: "500", side: "from" }
-const ADDRESS_FLOW: DepositFlowStep[] = ["select", "method", "privacy"]
-const METHOD: DepositFlowStep[] = ["select", "method"]
+const ADDRESS_FLOW: DepositFlowStep[] = ["pick", "privacy"]
+const PICK: DepositFlowStep[] = ["pick"]
+const METHOD: DepositFlowStep[] = ["pick", "method"]
 const fund = (fund: DepositSeed["fund"], extra: MockDef["seed"] = {}): MockDef["seed"] => ({
-  entry: {},
-  flow: METHOD,
+  entry: { intent: "wallet" },
+  flow: PICK,
   amount: FROM_500,
   fund,
   ...extra,
 })
 const sent = (phase: SIPADepositPhase): MockDef["seed"] => ({
-  entry: {},
-  flow: METHOD,
+  entry: { intent: "wallet" },
+  flow: PICK,
   sent: phase,
 })
 const address = (phase: AddressPhase): MockDef["seed"] => ({
-  entry: {},
+  entry: { intent: "address" },
   flow: ADDRESS_FLOW,
   address: phase,
 })
@@ -146,8 +145,8 @@ const bridge = (
   step: "amount" | "progress" | "status",
   extra: { sending?: boolean; status?: BridgeStatus; error?: string } = {},
 ): MockDef["seed"] => ({
-  entry: {},
-  flow: METHOD,
+  entry: { intent: "wallet" },
+  flow: PICK,
   amount: FROM_500,
   bridge: { step, sending: extra.sending, status: extra.status },
   ...(extra.error && { error: { context: "deposit:bridge-in", message: extra.error } }),
@@ -165,35 +164,30 @@ const MOCKS: Record<string, MockDef> = {
     about: "Deposits paused: a browser-wallet send may still land",
     seed: { held: true },
   },
-  "select": {
-    group: "Flow steps",
-    about: "Network and coin",
-    seed: { entry: {}, flow: ["select"] },
-  },
   "picker": {
     group: "Flow steps",
-    about: "Network and coin picker (try All networks, and &network=base)",
-    seed: { entry: {}, flow: ["select"], picker: true },
+    about: "Network and coin picker, the bridge chain preselected",
+    seed: { entry: { intent: "bridge" }, flow: PICK },
   },
   "method": {
     group: "Flow steps",
     about: "Address or wallet (try &network=base: address is Ethereum only)",
-    seed: { entry: {}, flow: METHOD },
+    seed: { entry: { intent: "bridge" }, flow: METHOD },
   },
   "privacy": {
     group: "Flow steps",
     about: "Privacy notice with minimum, fee and limit",
-    seed: { entry: {}, flow: ADDRESS_FLOW },
+    seed: { entry: { intent: "address" }, flow: ADDRESS_FLOW },
   },
   "about-limits": {
     group: "Flow steps",
     about: "About limits sheet over the privacy step",
-    seed: { entry: {}, flow: ADDRESS_FLOW, aboutLimits: "limit" },
+    seed: { entry: { intent: "address" }, flow: ADDRESS_FLOW, aboutLimits: "limit" },
   },
   "about-capacity": {
     group: "Flow steps",
     about: "About network capacity sheet over the privacy step",
-    seed: { entry: {}, flow: ADDRESS_FLOW, aboutLimits: "capacity" },
+    seed: { entry: { intent: "address" }, flow: ADDRESS_FLOW, aboutLimits: "capacity" },
   },
   "address-creating": {
     group: "Deposit address",
@@ -371,7 +365,7 @@ const MOCKS: Record<string, MockDef> = {
     connected: true,
     saved: true,
     bridge: true,
-    seed: { entry: { saved: SAVED[0] }, flow: METHOD, switching: true },
+    seed: { entry: { intent: "wallet", saved: SAVED[0] }, flow: PICK, switching: true },
   },
 }
 

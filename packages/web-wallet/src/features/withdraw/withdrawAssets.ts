@@ -28,11 +28,6 @@ export function tokenName(symbol: string): string {
   return WITHDRAWAL_RECEIVE_ASSETS.find((asset) => asset.symbol === symbol)?.name ?? symbol
 }
 
-/** Native ETH is not an ERC20, so its network row drops the token standard. */
-export function withdrawalNetworkLabel(asset: WithdrawalReceiveAsset | undefined): string {
-  return asset === "ETH" ? "Ethereum" : "Ethereum (ERC20)"
-}
-
 /**
  * The choices to actually offer. A swap route needs the factory whose counterfactual escrow the
  * burn pays; without it there is nowhere to burn to, so offering the route would strand the DAI.

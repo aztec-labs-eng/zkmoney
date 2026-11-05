@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { depositAmounts, type SipaDeposit } from "@obsidion/front-core"
-import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientText, Icon } from "@obsidion/web-ds"
+import { CornerButton } from "../../ui/flow/CornerButton"
 import { Modal } from "../../ui/Modal"
 import { shortL1Addr, tokenFigure } from "../../ui/format"
 import { fmt } from "../../lib/fmt"
@@ -53,7 +54,7 @@ export function DepositSentSheet({
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel={copy.arrived.close} onClick={onClose} />
+        <CornerButton kind="close" label={copy.arrived.close} onClick={onClose} />
       </div>
       {waiting && crumb?.(true)}
       <div className="ww-deposit-sheet__head">

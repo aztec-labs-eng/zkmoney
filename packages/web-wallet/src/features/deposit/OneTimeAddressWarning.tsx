@@ -1,6 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useEffect, useState } from "react"
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { CornerButton } from "../../ui/flow/CornerButton"
 import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
 
 export interface OneTimeAddressPoint {
@@ -17,7 +18,7 @@ export function oneTimeAddressPoints(symbol: string): OneTimeAddressPoint[] {
       id: "loss",
       icon: "coins",
       title: "Risk of loss",
-      body: `Only send ${symbol} on Ethereum (ERC20). Sending wrong requires manual recovery.`,
+      body: `Only send ${symbol} on Ethereum. Sending anything else requires manual recovery.`,
     },
     {
       id: "rotates",
@@ -77,7 +78,7 @@ export function OneTimeAddressWarning({
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <CornerButton kind="close" onClick={onClose} />
       </div>
       <span className="ww-deposit__connect-icon ww-deposit-warning__icon">
         <Icon name="alert-triangle" size={32} color="#fff" />

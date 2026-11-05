@@ -35,8 +35,11 @@ export interface FreshQuote extends SwapCommit {
 export interface FreshWithdrawalInput {
   recipient: Address
   recipientAlias?: string
-  /** What the recipient should receive, display units of the wallet asset: the funds and the gas share. */
-  fundsDisplay: string
+  /** From, display units of the wallet asset: what leaves before the gas share, fees inside it. */
+  amountDisplay: string
+  /** The whole burn: From, the gas share and what the gas adds to the fee. */
+  burnDisplay: string
+  /** The share the escrow lands as ETH. */
   gasDisplay: string
   /** What the funds land as; the gas share always lands as ETH. */
   fundsAsset: WithdrawalReceiveAsset
@@ -48,16 +51,6 @@ export function freshDaiForGas(fundsAsset: WithdrawalReceiveAsset, gasAtomic: bi
   return fundsAsset === "ETH" ? 0n : gasAtomic
 }
 
-/** What the burn removes: the funds and the gas share the recipient should receive, plus the route's floor. */
-export function freshBurnAmount(
-  fundsDisplay: string,
-  gasDisplay: string,
-  floorAtomic: bigint,
-  decimals: number,
-): bigint {
-  return parseUnits(fundsDisplay, decimals) + parseUnits(gasDisplay, decimals) + floorAtomic
-}
-
 /** The burn as one operation, checked against the limit before it is screened or signed. */
 export async function submitFreshAddressWithdrawal(
   deps: WithdrawDeps,
@@ -66,9 +59,9 @@ export async function submitFreshAddressWithdrawal(
 ): Promise<WithdrawalRecord> {
   const { recipient, recipientAlias, fundsAsset, quote } = input
   const { decimals } = await deps.tokenService.fetchTokenInformation()
-  const amount = freshBurnAmount(input.fundsDisplay, input.gasDisplay, quote.floorAtomic, decimals)
+  const amount = parseUnits(input.burnDisplay, decimals)
   const daiForGas = freshDaiForGas(fundsAsset, parseUnits(input.gasDisplay, decimals))
-  const summary = `${usdBalance(input.fundsDisplay)} to ${recipientAlias?.trim() || "Ethereum"}`
+  const summary = `${usdBalance(input.amountDisplay)} to ${recipientAlias?.trim() || "Ethereum"}`
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
   const { record } = await runOperation(operation, async (op) => {
     onStage("building")

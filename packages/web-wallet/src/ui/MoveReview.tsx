@@ -1,5 +1,34 @@
-import type { ReactNode } from "react"
+import { Fragment, type ReactNode } from "react"
+import { fmt } from "../lib/fmt"
 import { DepositFact } from "./screens/DepositFact"
+import copy from "./MoveReview.copy"
+import styles from "./MoveReview.module.css"
+
+/** Where the move goes, hop by hop, and how long it takes to land where known. */
+export interface MoveRoute {
+  hops: readonly (string | MoveHop)[]
+  arrivesInMinutes?: number
+}
+
+/** Hops joined by a regular-weight arrow, inside a bold value. */
+export function Hops({ hops }: { hops: readonly (string | MoveHop)[] }) {
+  return hops.map((hop, i) => {
+    const { label, icon } = typeof hop === "string" ? { label: hop, icon: undefined } : hop
+    return (
+      <Fragment key={i}>
+        {i > 0 && <span className={styles.arrow}> {copy.arrow} </span>}
+        {icon}
+        {label}
+      </Fragment>
+    )
+  })
+}
+
+/** One hop of a route: a coin or a chain, with its icon. */
+export interface MoveHop {
+  label: string
+  icon?: ReactNode
+}
 
 /** The figures a move into or out of the private balance is confirmed from. */
 export function MoveReview({
@@ -7,6 +36,7 @@ export function MoveReview({
   toDetail,
   token,
   send,
+  receive,
   gas,
   speed,
   feeLabel,
@@ -21,6 +51,8 @@ export function MoveReview({
   toDetail?: ReactNode
   token: ReactNode
   send: string
+  /** What lands. */
+  receive?: string
   /** A share that lands as ETH. */
   gas?: string
   speed?: ReactNode
@@ -30,7 +62,7 @@ export function MoveReview({
   feeInfo?: ReactNode
   totalLabel?: string
   total: string
-  network: ReactNode
+  network: MoveRoute
   note?: ReactNode
 }) {
   return (
@@ -49,12 +81,16 @@ export function MoveReview({
         <DepositFact label="Send">
           <b>{send}</b>
         </DepositFact>
+        {receive && (
+          <DepositFact label="Receive">
+            <b>{receive}</b>
+          </DepositFact>
+        )}
         {gas && (
           <DepositFact label="Arrives as gas">
             <b>{gas}</b>
           </DepositFact>
         )}
-        {speed}
         <div className="ww-sheet__fact">
           <span>
             {feeLabel}
@@ -62,14 +98,22 @@ export function MoveReview({
           </span>
           <b>{fee}</b>
         </div>
+        {speed}
         <hr className="ww-divider" />
         <DepositFact label={totalLabel}>
           <b>{total}</b>
         </DepositFact>
       </div>
       <div className="ww-deposit__input ww-sheet__fact">
-        <span>Network</span>
-        <b style={{ fontSize: 14 }}>{network}</b>
+        <span>{copy.network}</span>
+        <b className={styles.route}>
+          <span>
+            <Hops hops={network.hops} />
+          </span>
+          {network.arrivesInMinutes !== undefined && (
+            <small>{fmt(copy.arrives, { minutes: network.arrivesInMinutes })}</small>
+          )}
+        </b>
       </div>
       {note && <p className="ww-sheet__note">{note}</p>}
     </>

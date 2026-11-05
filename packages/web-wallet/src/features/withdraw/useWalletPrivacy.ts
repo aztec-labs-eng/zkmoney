@@ -11,7 +11,7 @@ import { isEtherfiContact } from "./etherfi"
 import { privacyLevel, privacyRing } from "./privacyRing"
 import type { PrivacyLevel, PrivacyRing } from "./privacyRing"
 import { useWithdrawals } from "./useWithdrawals"
-import type { SavedL1Wallet } from "./savedL1Wallets"
+import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 
 /** One wallet's ring, its label, and the answers behind each segment. */
 export interface WalletPrivacy {

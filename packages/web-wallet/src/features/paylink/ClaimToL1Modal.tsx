@@ -18,8 +18,8 @@ import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../../session/l1Wallet"
-import { useSavedL1Wallets } from "../withdraw/savedL1Wallets"
-import type { SavedL1Wallet } from "../withdraw/savedL1Wallets"
+import { useSavedL1Wallets } from "../../session/savedL1Wallets"
+import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
@@ -713,7 +713,6 @@ export function ClaimToL1Modal({
               id: String(chain.chainId),
               icon: <ChainIcon chainId={chain.chainId} name={chain.name} />,
               title: chain.name,
-              detail: `~${chain.etaMinutes} min`,
             })),
           ]}
           onPick={(id) => {

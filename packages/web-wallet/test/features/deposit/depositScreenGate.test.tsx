@@ -115,7 +115,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
-const { openDepositSheet, toDepositCoinStep, toWalletMethod } = await import(
+const { backToMethod, openDepositSheet, toDepositCoinStep } = await import(
   "../../support/depositFlow"
 )
 const { setIdentity } = await import("../../support/identity")
@@ -133,7 +133,6 @@ const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { usdFigure } from "../../../src/ui/format"
 import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "../../support/registrationPrices"
-
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
@@ -196,10 +195,13 @@ describe("DepositScreen — claiming gate", () => {
     }
   }
 
-  const render = () =>
+  /** `start` opens on the flow's first step, whose picks lead to the method step. */
+  const render = (start = false) =>
     act(async () => {
       root.render(
-        <MemoryRouter initialEntries={["/deposit"]}>
+        <MemoryRouter
+          initialEntries={[{ pathname: "/deposit", state: start ? { startDeposit: true } : null }]}
+        >
           <ScreeningProvider screener={passThroughScreener}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
@@ -497,7 +499,7 @@ describe("DepositScreen — claiming gate", () => {
       source: "derived",
     })
     l1.account = ACCOUNT
-    await render()
+    await render(true)
 
     await openCoin()
     expect(publish).toHaveBeenCalledOnce()
@@ -512,7 +514,7 @@ describe("DepositScreen — claiming gate", () => {
       ["deposit_address_shown", { address_source: "derived" }],
     ])
 
-    expect((await toWalletMethod())!.disabled).toBe(false)
+    expect((await backToMethod())!.disabled).toBe(false)
   })
 
   it("keeps the address on screen when an attempt fails, reporting it without an error modal", async () => {
@@ -638,10 +640,10 @@ describe("DepositScreen — claiming gate", () => {
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     // A pool hit gives the sheet an address to fund without a derivation.
     depositAddress.mockResolvedValueOnce({ address: "0xp001ed", name: "alice.oxide.eth" })
-    await render()
+    await render(true)
     await openCoin()
 
-    const connect = await toWalletMethod()
+    const connect = await backToMethod()
     await act(async () => connect!.click())
 
     // The wallet picker is open and there is still nothing to fund from.

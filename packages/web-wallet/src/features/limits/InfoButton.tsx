@@ -10,6 +10,7 @@ export function InfoButton({
   icon = "info-circle",
   className,
   describedBy,
+  outline = false,
 }: {
   /** The accessible name, such as "About the deposit limit". */
   label: string
@@ -19,17 +20,21 @@ export function InfoButton({
   icon?: IconName
   className?: string
   describedBy?: string
+  /** A 12px ring with no fill, as on the review's Fee. */
+  outline?: boolean
 }) {
   return (
     <button
       type="button"
-      className={["zkm-btn-reset ww-info-button", className].filter(Boolean).join(" ")}
+      className={["zkm-btn-reset ww-info-button", outline && "ww-info-button--outline", className]
+        .filter(Boolean)
+        .join(" ")}
       aria-label={label}
       aria-describedby={describedBy}
       data-testid={testId}
       onClick={onClick}
     >
-      <Icon name={icon} />
+      <Icon name={outline ? "information-line" : icon} />
     </button>
   )
 }

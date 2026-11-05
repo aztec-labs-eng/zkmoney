@@ -1,4 +1,5 @@
 export default {
+  ethereum: "Ethereum",
   counterparty: {
     upgrade: "Upgrade",
     deposit: "Deposit",
@@ -16,7 +17,6 @@ export default {
     leftOldVersion: "Left old version",
     registration: "Registration",
     paylinkToEthereum: "Paylink → Ethereum",
-    withdrawal: "Withdrawal",
     arrived: "Arrived",
     requested: "Requested",
     freshAddress: "Fresh address",

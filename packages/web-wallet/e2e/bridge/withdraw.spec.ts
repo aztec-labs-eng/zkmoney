@@ -12,6 +12,8 @@ import { onboard } from "../support/onboarding"
 import {
   depositIntoWallet,
   continueToAmount,
+  continueToReview,
+  fillWithdrawalAddress,
   startExistingWithdrawal,
   navigateTo,
   pollBalance,
@@ -49,16 +51,12 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
 
   await navigateTo(page, "Withdraw")
   const sheet = await startExistingWithdrawal(page)
-  await sheet.getByLabel("Address", { exact: true }).fill(L1_RECIPIENT)
-  await sheet.getByRole("button", { name: "New address" }).click()
-  await sheet.getByPlaceholder("e.g. Rainbow").fill(WALLET_NAME)
-  await continueToAmount(page, sheet)
+  await fillWithdrawalAddress(sheet, L1_RECIPIENT, WALLET_NAME)
+  await continueToAmount(sheet)
 
-  // Amount sheet: the typed figure is what lands, and the relayer tip is charged on top.
-  await page.getByRole("textbox", { name: "Amount" }).fill(WITHDRAW_AMOUNT)
-  await page.getByRole("button", { name: "Review" }).click()
-  await expect(page.getByText("To", { exact: true })).toBeVisible()
-  const confirm = page.getByRole("button", { name: "Confirm withdrawal" })
+  // Amount step: the typed figure leaves the balance, fee included; no gas keeps the direct rail.
+  await sheet.getByTestId("withdraw-amount").fill(WITHDRAW_AMOUNT)
+  const confirm = await continueToReview(sheet)
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
   // Signed, the sheet leaves and the wallet is home; the bell carries the burn.

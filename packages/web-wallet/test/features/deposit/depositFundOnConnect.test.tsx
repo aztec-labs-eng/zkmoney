@@ -74,7 +74,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")
-const { toWalletMethod } = await import("../../support/depositFlow")
+const { pickL1Coin, walletMethod } = await import("../../support/depositFlow")
 const noClaim = () => async () => {}
 import { seedBootConfig } from "../../support/seedBootConfig"
 
@@ -89,15 +89,18 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
   let container: HTMLDivElement
   let root: Root
 
-  const sheets = () => container.querySelectorAll("[data-testid='fund-sheet']").length
+  const sheets = () => document.querySelectorAll("[data-testid='fund-sheet']").length
   const buttonContaining = (text: string) =>
-    [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))
+    [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(text))
 
-  /** First call mounts; later calls re-render the screen against the mutated `l1`. */
+  /**
+   * First call mounts on the flow's first step; later calls re-render the screen against the
+   * mutated `l1`.
+   */
   const render = () =>
     act(async () => {
       root.render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[{ pathname: "/deposit", state: { startDeposit: true } }]}>
           <ScreeningProvider screener={passThroughScreener}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
@@ -105,9 +108,10 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
       )
     })
 
-  /** The method step's wallet row, the only way to fund from a wallet. */
+  /** The method step's wallet row, past the picker's L1 coin. */
   const clickConnect = async () => {
-    const connect = await toWalletMethod()
+    if (!walletMethod()) await pickL1Coin("TEST")
+    const connect = walletMethod()
     expect(connect?.disabled).toBe(false)
     await act(async () => connect!.click())
   }
@@ -153,7 +157,7 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
     // Restored from storage, or connected from another screen: not this click's wallet.
     walletLands()
     await render()
-    expect(await toWalletMethod()).toBeDefined()
+    expect(walletMethod()).toBeDefined()
     expect(sheets()).toBe(0)
   })
 

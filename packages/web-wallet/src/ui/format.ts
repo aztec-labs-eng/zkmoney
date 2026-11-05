@@ -33,13 +33,17 @@ export function shortL1Addr(address: string): string {
 
 export { normalizeAmountInput as decimalInput, tokenAmount } from "@obsidion/front-core"
 
-/** Field message for typed amount text the wallet will not accept; nothing while the field is empty. */
-export function amountError(text: string): string | undefined {
+/**
+ * Field message for typed amount text the wallet will not accept; nothing while the field is empty.
+ * A field read with `parseUnits` passes its token's `decimals`: it takes that precision and never
+ * goes through a JS number, so it skips the number check.
+ */
+export function amountError(text: string, decimals?: number): string | undefined {
   if (!text) return undefined
   if (!isDecimalAmount(text)) return "Enter a number"
-  if (decimalPlaces(text) > AMOUNT_MAX_DECIMALS)
-    return `Use up to ${AMOUNT_MAX_DECIMALS} decimal places`
-  if (!isSafeAmountNumber(text)) return "Amount is too large"
+  const places = decimals ?? AMOUNT_MAX_DECIMALS
+  if (decimalPlaces(text) > places) return `Use up to ${places} decimal places`
+  if (decimals === undefined && !isSafeAmountNumber(text)) return "Amount is too large"
   return undefined
 }
 
@@ -50,7 +54,13 @@ export function parseAmount(text: string): number {
 
 /** MAX-button text: the balance floored to cents, so it passes `amountError` and can never overspend. */
 export function floorToCents(atomic: bigint, decimals: number): string {
-  const step = 10n ** BigInt(decimals - AMOUNT_MAX_DECIMALS)
+  return floorTo(atomic, decimals, AMOUNT_MAX_DECIMALS)
+}
+
+/** The balance floored to `places` decimals. */
+export function floorTo(atomic: bigint, decimals: number, places: number): string {
+  if (places >= decimals) return formatUnits(atomic, decimals)
+  const step = 10n ** BigInt(decimals - places)
   return formatUnits(atomic - (atomic % step), decimals)
 }
 

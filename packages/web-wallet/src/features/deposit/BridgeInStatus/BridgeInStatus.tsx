@@ -3,6 +3,7 @@ import { formatUnits } from "viem"
 import { useStore, type BridgeInRecord } from "@obsidion/front-core"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { shortL1Addr, tokenFigure } from "../../../ui/format"
+import { coinFigure } from "../../../ui/coinDecimals"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { WaitingBlock } from "../WaitingBlock"
@@ -39,7 +40,6 @@ export function BridgeInStatus({
   walletName,
   chainName,
   l1ChainName,
-  minutes,
   arriving,
   payee,
   watch,
@@ -51,7 +51,6 @@ export function BridgeInStatus({
   walletName: string
   chainName: string
   l1ChainName: string
-  minutes?: number
   /** What reaches the private balance, where the deposit fee is known. */
   arriving?: string
   /** The tag a request payment goes to; the copy then names them, not the private balance. */
@@ -74,7 +73,7 @@ export function BridgeInStatus({
     },
   }
   const inFigure = (atomic: bigint) =>
-    tokenFigure(formatUnits(atomic, units.inDecimals), record.symbol)
+    coinFigure(formatUnits(atomic, units.inDecimals), record.symbol)
   const outFigure = (atomic: bigint) =>
     tokenFigure(formatUnits(atomic, units.outDecimals), units.outSymbol)
   const notSent = record.status === "failed"
@@ -113,11 +112,7 @@ export function BridgeInStatus({
                 : fmt(copy.waiting.bridgeBody, { route })
               : record.status === "filled"
               ? payee
-                ? minutes
-                  ? fmt(copy.paying.arrivedBodyMinutes, { network: l1ChainName, minutes, payee })
-                  : fmt(copy.paying.arrivedBody, { network: l1ChainName, payee })
-                : minutes
-                ? fmt(copy.arrived.bodyMinutes, { network: l1ChainName, minutes })
+                ? fmt(copy.paying.arrivedBody, { network: l1ChainName, payee })
                 : fmt(copy.arrived.body, { network: l1ChainName })
               : fmt(record.status === "refunded" ? copy.failed.refunded : copy.failed.expired, {
                   amount: inFigure(BigInt(record.inputAmount)),
@@ -152,7 +147,6 @@ export function BridgeInStatus({
                     fmt(copy.arrived.arriving, {
                       amount: fmt(copy.arrived.approx, { amount: arriving }),
                     }),
-                  minutes && fmt(copy.eta, { minutes }),
                 ]
                   .filter(Boolean)
                   .join(" · ")}

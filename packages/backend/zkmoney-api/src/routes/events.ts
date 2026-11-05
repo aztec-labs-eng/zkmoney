@@ -262,6 +262,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "upgrade:open",
     // Process manually on an old-version withdrawal no relayer sent.
     "withdraw:old-version-self-refund",
+    // A withdrawal bridged out to another chain.
+    "withdraw:bridge-out",
     "withdraw:submit",
     "withdrawal:self-finalize",
     "withdrawal:swap-execute",

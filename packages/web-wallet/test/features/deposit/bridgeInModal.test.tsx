@@ -168,6 +168,7 @@ describe("BridgeInModal", () => {
     more: {
       needed?: (token: DepositTokenOption, amount: bigint) => bigint | undefined
       toLabel?: string
+      depositMinutes?: number
     } = {},
   ) =>
     act(async () =>
@@ -330,12 +331,16 @@ describe("BridgeInModal", () => {
   })
 
   it("reviews without the wallet: only Bridge in takes an address and sends", async () => {
-    await render()
+    await render(undefined, { depositMinutes: 4 })
     await enter("500.5")
     await press("bridge-in-review")
     expect(document.body.textContent).toContain("Bridge in")
-    expect(fact("Total")).toBe("500.50 USDC")
-    expect(fact("Bridge fee")).toBe("$0.50")
+    expect(fact("Send")).toBe("500.50 USDC")
+    expect(fact("Receive")).toBe("≈ 499.5 DAI")
+    expect(fact("Fee")).toBe("$0.50")
+    expect(fact("Total")).toBe("$500.50")
+    // The quote's fill, then the deposit on Ethereum; never the profile's estimate.
+    expect(document.body.textContent).toContain("arrives in about 5 min")
     expect(recipient).not.toHaveBeenCalled()
     expect(sent.txs).toEqual([])
     expect(onSent).not.toHaveBeenCalled()
@@ -353,7 +358,7 @@ describe("BridgeInModal", () => {
     await render()
     await enter("20")
     await press("bridge-in-review")
-    expect(fact("Total")).toBe("20 USDC")
+    expect(fact("Total")).toBe("$20")
     await press("bridge-in-send")
     await settle()
     const [request] = provider.quote.mock.lastCall!
@@ -374,7 +379,7 @@ describe("BridgeInModal", () => {
     // The From side follows from the quote: 100.5 lands, the 0.5 bridge fee on top.
     expect((byTestId("bridge-in-amount") as HTMLInputElement).value).toBe("101")
     await press("bridge-in-review")
-    expect(fact("Total")).toBe("101 USDC")
+    expect(fact("Total")).toBe("$101")
     await press("bridge-in-send")
     await settle()
     // The send charges exactly the reviewed From.
@@ -404,7 +409,8 @@ describe("BridgeInModal", () => {
     expect(provider.quote).toHaveBeenLastCalledWith(
       expect.objectContaining({ outputAmount: 1005n * 10n ** 17n, recipient: ACCOUNT }),
     )
-    expect(fact("Total")).toBe("101.20 USDC")
+    expect(fact("Send")).toBe("101.20 USDC")
+    expect(fact("Total")).toBe("$101.20")
   })
 
   it("stays on the amount step when Review's quote costs more than the balance", async () => {
@@ -428,6 +434,22 @@ describe("BridgeInModal", () => {
     await press("bridge-in-review")
     expect(byTestId("bridge-in-send")).toBeNull()
     expect(document.body.textContent).toContain("Couldn't get a quote")
+  })
+
+  it("names Across's fee for an amount under it, holds Review and says why when pressed", async () => {
+    await render()
+    provider.quote.mockRejectedValue(
+      new Error(
+        "Across quote returned 400: Failed to fetch swap quote: Bridge amount 3000000 is too low to cover bridge fees 3313944",
+      ),
+    )
+    await enter("3")
+    expect(byTestId("bridge-in-to")!.textContent).toContain("Fee $3.31")
+    expect(document.body.textContent).not.toContain("Couldn't get a quote")
+    expect(byTestId("bridge-in-review")).toHaveProperty("disabled", true)
+    // A disabled button takes no click; its wrapper does.
+    await act(async () => (byTestId("bridge-in-review")!.parentElement as HTMLElement).click())
+    expect(document.body.textContent).toContain("The amount isn't enough to cover the fee ($3.31).")
   })
 
   /** Types `amount` in From, reviews it, and presses Bridge in. */
@@ -641,7 +663,7 @@ describe("BridgeInModal", () => {
       await settle()
       expect(byTestId("bridge-in-from")!.textContent).toContain("You send 20.60 USDC")
       await press("bridge-in-review")
-      expect(fact("Total")).toBe("20.60 USDC")
+      expect(fact("Send")).toBe("20.60 USDC")
       provider.quote.mockImplementationOnce(async (request) => ({
         ...(await quote(request)),
         maxInputAmount: 20_900_000n,
@@ -653,7 +675,7 @@ describe("BridgeInModal", () => {
       )
       expect(sent.txs).toEqual([])
       expect(byTestId("bridge-in-repriced")).not.toBeNull()
-      expect(fact("Total")).toBe("20.90 USDC")
+      expect(fact("Send")).toBe("20.90 USDC")
     })
 
     it("sends a fresh quote that pulls at most 1% more than the review", async () => {
@@ -763,7 +785,6 @@ describe("BridgeInModal", () => {
             walletName="Rabby"
             chainName="Base"
             l1ChainName="Ethereum"
-            minutes={7}
             arriving="19.5 DAI"
             onTryAgain={onRetry}
             onClose={onClose}
@@ -789,10 +810,10 @@ describe("BridgeInModal", () => {
       const text = document.body.textContent
       expect(text).toContain("20 DAI bridged")
       expect(text).toContain(
-        "Your funds reached Ethereum and are on their way to your private balance, about 7 minutes.",
+        "Your funds reached Ethereum and are on their way to your private balance.",
       )
       expect(text).toContain("Arriving in your balance")
-      expect(text).toContain("20 DAI sent · ≈ 19.5 DAI arriving · ~7 min")
+      expect(text).toContain("20 DAI sent · ≈ 19.5 DAI arriving")
       await act(async () =>
         [...document.querySelectorAll("button")].find((b) => b.textContent === "Close")!.click(),
       )
@@ -821,9 +842,7 @@ describe("BridgeInModal", () => {
       expect(text).toContain("Approved in your wallet. From Base → Ethereum → @alice.")
       await reopen({ status: "filled" }, "alice")
       text = document.body.textContent
-      expect(text).toContain(
-        "Your funds reached Ethereum and are on their way to @alice, about 7 minutes.",
-      )
+      expect(text).toContain("Your funds reached Ethereum and are on their way to @alice.")
       expect(text).toContain("On its way to @alice")
       expect(text).toContain("You can close this screen. The payment will reach @alice shortly.")
       await reopen({ status: "expired" }, "alice")

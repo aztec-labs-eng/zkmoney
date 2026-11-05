@@ -3,11 +3,9 @@ import type { ReactNode } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { provingProgress } from "@obsidion/proving-progress"
 import {
   L1_PLACEHOLDER_NAME,
   NOMINAL_USD_VALUATION,
-  bestEffort,
   exceedsBalance,
   upsertSavedL1WalletContact,
   useContractServiceContext,
@@ -23,6 +21,7 @@ import {
   Icon,
   NumberedStepRow,
   PrimaryGradientButton,
+  RowChevron,
   Spinner,
 } from "@obsidion/web-ds"
 import walletIcon from "../../../assets/deposit/wallet-line.svg"
@@ -51,36 +50,46 @@ import type { Coin, PickerNetwork } from "../../../ui/flow/NetworkCoinPicker"
 import { settleStep, useFlowSteps } from "../../../ui/flow/useFlowSteps"
 import {
   amountError,
-  decimalInput,
-  parseAmount,
+  floorTo,
+  floorToCents,
   shortL1Addr,
   tokenAmount,
   usdFigure,
 } from "../../../ui/format"
+import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import { ModalSteps } from "../../../ui/Modal"
-import { MoveReview } from "../../../ui/MoveReview"
+import { Hops, MoveReview } from "../../../ui/MoveReview"
 import { useProvingOutcome } from "../../../ui/hooks"
 import { DepositFact } from "../../../ui/screens/DepositFact"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
-import { TransferWidget } from "../../../ui/TransferWidget"
 import { Warning } from "../../../ui/Warning"
 import { chargedAmount } from "../../deposit/DepositFromWalletModal"
 import { CoinIcon } from "../../deposit/DepositAddressSheet"
 import { useL1Wallet } from "../../../session/l1Wallet"
+import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
+import { ChangeWalletPicker } from "../../../ui/flow/ChangeWalletPicker/ChangeWalletPicker"
+import walletCopy from "../../../ui/flow/ChangeWalletPicker/ChangeWalletPicker.copy"
 import sendCopy from "../../deposit/sendFromWallet.copy"
+import { WalletPill } from "../../../ui/flow/WalletPill"
+import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
+import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"
 import { WaitingBlock } from "../../deposit/WaitingBlock"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
-import {
-  currentOperation,
-  isFlowCancelled,
-  useBusyLabel,
-} from "../../operations/operations"
+import { isFlowCancelled, useBusyLabel } from "../../operations/operations"
+import { OperationHandOff } from "../../operations/OperationHandOff"
+import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
 import { useUserFlowActive } from "../../provingGate"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { quoteBridgeOut, submitBridgeOut } from "../bridgeOut"
+import {
+  ACROSS_INPUT_TO_DAI,
+  BridgeBelowFloorError,
+  bridgeFloor,
+  quoteBridgeOut,
+  submitBridgeOut,
+} from "../bridgeOut"
 import type { BridgeOutChain, BridgeOutChoice } from "../bridgeOut"
 import { useAddressFacts, verdictFromFacts } from "../addressFacts"
 import { recordBurnDuration } from "../burnTiming"
@@ -97,39 +106,26 @@ import {
 import { isEtherfiCash, useEtherfiAddressVerdict } from "../etherfiCheck"
 import type { EtherfiAddressVerdict } from "../etherfiCheck"
 import { networkHasSwapStack, useFreshAddressAvailable } from "../freshAddressAvailability"
-import {
-  freshBurnAmount,
-  freshDaiForGas,
-  submitFreshAddressWithdrawal,
-} from "../freshAddressGateway"
+import { freshDaiForGas, submitFreshAddressWithdrawal } from "../freshAddressGateway"
 import type { FreshQuote } from "../freshAddressGateway"
 import { PrivacyRingIcon } from "../PrivacyBadge"
 import type { PrivacyRing, RingTone } from "../privacyRing"
-import {
-  BALANCE_TIP_BLOCKED_COPY,
-  LIMIT_TIP_BLOCKED_COPY,
-  useSpeedChoice,
-  useSpeedOutcome,
-} from "../speedChoice"
+import { useSpeedChoice, useSpeedOutcome } from "../speedChoice"
 import { useWithdrawals } from "../useWithdrawals"
 import { ratePrivacy } from "../useWalletPrivacy"
 import { etaLabel } from "../WithdrawalSpeedPicker"
 import type { WithdrawalSpeed } from "../WithdrawalSpeedPicker"
-import { useSavedL1Wallets } from "../savedL1Wallets"
+import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { submitSponsoredWithdrawal } from "../withdrawGateway"
 import type { WithdrawDeps, WithdrawStage } from "../withdrawGateway"
-import {
-  FEE_UNAVAILABLE_COPY,
-  SwapGasWarning,
-  settledFloor,
-  useSwapSimulation,
-} from "../withdrawQuote"
+import { FEE_UNAVAILABLE_COPY, settledFloor, useSwapSimulation } from "../withdrawQuote"
 import { WITHDRAWAL_RECEIVE_ASSETS, tokenName, withdrawalReceiveAsset } from "../withdrawAssets"
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import { FeeInfoButton } from "./FeeBreakdown"
 import type { FeeRow } from "./FeeBreakdown"
 import { SpeedCards } from "./SpeedCards"
 import copy from "./WithdrawFlow.copy"
+import balanceCopy from "../../../ui/balance.copy"
 import styles from "./WithdrawFlow.module.css"
 
 type Step = "etherfi" | "address" | "amount" | "gas" | "review" | "status"
@@ -176,12 +172,13 @@ export interface WithdrawPlan {
   name?: string
   chainId: number
   coin: WithdrawalReceiveAsset
-  /** What the recipient should receive before any swap, in DAI. */
+  /** From, in DAI: what leaves the wallet before any gas share, every fee inside it. */
   amountDisplay: string
   /** Dollars of DAI that land as ETH for gas. */
   gasDisplay: string
-  /** The whole burn in DAI: the amount, the gas share and the route's floor. */
+  /** The whole burn in DAI: From, the gas share and what the gas adds to the fee. */
   burnDisplay: string
+  /** To, in the coin's units. */
   receivedDisplay: string
   speed: WithdrawalSpeed
   proverTip: bigint
@@ -204,6 +201,8 @@ const dollars = (atomic?: bigint) =>
   atomic === undefined ? "$--" : usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
 
 const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
+/** Over a bridge's fixed fees, DAI enough for a quote that prices its escrow tip and Across fee. */
+const FLOOR_PROBE = 100n * 10n ** BigInt(DEFAULT_DECIMALS)
 const cents = (atomic: bigint) => (atomic + CENT / 2n) / CENT
 
 /** The fee's rows: the withdrawal fee takes the rest, so the rows add up to the total. */
@@ -327,6 +326,12 @@ export function WithdrawFlow({
     seed?.history ?? (opensAtAmount ? [first, "amount"] : [first]),
   )
   const [picking, setPicking] = useState(!!seed?.picker)
+  const [walletPicking, setWalletPicking] = useState(false)
+  // The overlay last opened, still shown while it slides out.
+  const [overlay, setOverlay] = useState<"network" | "wallet">("network")
+  // A wallet pick in flight: the recipient becomes the account the wallet lands on, `to` once
+  // granted, else any account other than `from`. Dropped once the wallet settles without one.
+  const [follow, setFollow] = useState<{ from: string | null; to?: string }>()
   // Each opening remounts the picker, which starts it again from the current pick.
   const [opened, setOpened] = useState(0)
   const [query, setQuery] = useState<string>(seed?.query ?? entry.recipient ?? "")
@@ -341,21 +346,30 @@ export function WithdrawFlow({
   const [amount, setAmount] = useState(seed?.amount ?? "")
   // MAX sticks: the amount follows the route and its fee until it is edited.
   const [maxed, setMaxed] = useState(!!seed?.maxed)
+  // Which field the amount was typed in: From, what leaves the wallet, or To, what arrives.
+  const [side, setSide] = useState<"from" | "to">(seed?.side ?? "from")
+  // Typed in To: the From being priced, and how many times it was re-priced.
+  const [solve, setSolve] = useState<{ from: bigint; tries: number; fee?: bigint }>()
+  // The last fee figure each route answered with, faded while a new amount is priced.
+  const [lastFee, setLastFee] = useState<{ route: string; fee?: string; topUp?: string }>()
   const [gas, setGas] = useState(seed?.gas ?? DEFAULT_GAS)
-  // The floor the Ethereum route charges, as last learned from its own quote.
-  const [floor, setFloor] = useState(0n)
+  // What the chosen gas adds to the fee, settled so the burn it rides keeps one quote.
+  const [topUp, setTopUp] = useState(0n)
   const [bridgeRead, setBridgeRead] = useState<{
     key: string
     quote?: BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }
     failed?: boolean
+    /** The amount cannot pay the escrow relayer. */
+    below?: boolean
   }>()
+  // The least burn the last bridge quote or refusal named, for the route and tip it priced.
+  const [bridgeFloorSeen, setBridgeFloorSeen] = useState<{ route: string; floor: bigint }>()
   const [sent, setSent] = useState<Sent | undefined>(seed?.sent)
   // Set while the gateway runs.
   const [stage, setStage] = useState<WithdrawStage | undefined>(seed?.stage)
-  // The passkey prompt is up, from `signing-start` to `signing-end`.
-  const [signing, setSigning] = useState(!!seed?.signing)
-  // A `signing-end` came for this burn. A seeded status view is past its prompt unless it seeds one.
-  const [signed, setSigned] = useState(!!seed && !seed.signing)
+  // A seeded status view's prompt, in place of a live burn's hand-off.
+  const [seededSigning, setSeededSigning] = useState(seed && !!seed.signing)
+  const handOff = useRef<OperationHandOffHandle>(null)
   const ceremony = useRef<AbortController | undefined>(undefined)
   const seededRecord = seed?.record
   const [checking, setChecking] = useState(false)
@@ -364,21 +378,6 @@ export function WithdrawFlow({
   const left = useRef(false)
 
   const step = history.at(-1) ?? first
-  const running = stage !== undefined
-  useEffect(() => {
-    if (!running) return
-    const onStart = () => setSigning(true)
-    const onEnd = () => {
-      setSigning(false)
-      setSigned(true)
-    }
-    provingProgress.on("signing-start", onStart)
-    provingProgress.on("signing-end", onEnd)
-    return () => {
-      provingProgress.off("signing-start", onStart)
-      provingProgress.off("signing-end", onEnd)
-    }
-  }, [running])
   const go = (next: Step) => setHistory((h) => [...h, next])
   const onEtherfi = step === "etherfi"
   const choosingAddress = step === "address" || onEtherfi
@@ -478,6 +477,17 @@ export function WithdrawFlow({
   }
 
   const connected = l1.account
+  const walletLanded =
+    follow && connected && (follow.to ? same(connected, follow.to) : !same(connected, follow.from))
+  if (follow && walletLanded && step === "amount") {
+    setFollow(undefined)
+    setChosen({
+      recipient: getAddress(connected),
+      name: saved.find((w) => same(w.address, connected))?.name ?? l1.walletName ?? undefined,
+    })
+  } else if (follow && (step !== "amount" || (!l1.pickerOpen && !l1.connecting))) {
+    setFollow(undefined)
+  }
   if (wantsWallet && connected) {
     setWantsWallet(false)
     setQuery(connected)
@@ -492,11 +502,10 @@ export function WithdrawFlow({
     ? WITHDRAWAL_RECEIVE_ASSETS.map((a) => a.id)
     : ["DAI"]
   const networks: PickerNetwork[] = [
-    { chainId: l1ChainId, name: ETHEREUM, detail: copy.picker.ethereum },
+    { chainId: l1ChainId, name: ETHEREUM },
     ...bridgeRoutes.map(({ chain }) => ({
       chainId: chain.chainId,
       name: chain.name,
-      detail: fmt(copy.picker.bridge, { minutes: chain.etaMinutes }),
     })),
   ]
   const symbolsOn = (id: number): readonly WithdrawalReceiveAsset[] =>
@@ -522,13 +531,48 @@ export function WithdrawFlow({
   const appliedGas = gasStep && history.includes("gas") ? gas : 0
 
   const balance = wallet.main?.atomic ?? 0n
-  const parsed = parseAmount(amount)
-  // The decimal-safe parse: undefined for anything the burn would reject.
-  const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
-  const fundsAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  // The units To is typed and quoted in: the stablecoins have 6 decimals, DAI and ETH 18.
+  const toDecimals = coin === "USDC" || coin === "USDT" ? BRIDGE_DECIMALS : DEFAULT_DECIMALS
+  const typedDecimals = side === "to" ? toDecimals : DEFAULT_DECIMALS
+  const typedText = chargedAmount(amount, "0", typedDecimals)
+  const typedAtomic =
+    typedText !== undefined && !amountError(amount, typedDecimals)
+      ? parseUnits(typedText, typedDecimals)
+      : undefined
+  // From: the burn before any gas. Typed in To, it is the guess the solve has reached.
+  // MAX is the balance: every fee comes out of it.
+  const max = wallet.main
+    ? withdrawalMaxNet({
+        spendableAtomic: balance,
+        feeAtomic: 0n,
+        decimals: DEFAULT_DECIMALS,
+        valuation: NOMINAL_USD_VALUATION,
+        txAmountCap,
+      })
+    : undefined
+  // The exact balance, dust included; a limit below it is the limit.
+  const maxAtomic =
+    max?.status === "available" ? (max.bound === "balance" ? balance : max.atomic) : undefined
+  // MAX waits for this session's balance read: a cached figure can be high.
+  const maxAmount =
+    wallet.live && maxAtomic !== undefined && maxAtomic > 0n
+      ? formatUnits(maxAtomic, DEFAULT_DECIMALS)
+      : undefined
+  const fundsAtomic =
+    side === "to"
+      ? typedAtomic
+        ? solve?.from
+        : undefined
+      : maxed && maxAmount !== undefined
+      ? maxAtomic
+      : typedAtomic || undefined
+  const charged = fundsAtomic !== undefined ? formatUnits(fundsAtomic, DEFAULT_DECIMALS) : undefined
   const gasAtomic = parseUnits(String(appliedGas), DEFAULT_DECIMALS)
   const daiForGas = onL1 ? freshDaiForGas(coin, gasAtomic) : 0n
   const direct = onL1 && asset.direct && daiForGas === 0n
+  // What leaves the wallet: From, and on Ethereum the gas share and what the gas adds to the fee.
+  const burnAtomic =
+    fundsAtomic === undefined ? undefined : onL1 ? fundsAtomic + gasAtomic + topUp : fundsAtomic
 
   const speed = useSpeedChoice({
     active: !choosingAddress,
@@ -542,10 +586,7 @@ export function WithdrawFlow({
   // A bridge chain prices nothing here: the direct route only reads the executor.
   const quoteArgs = {
     receiveAsset: onL1 ? coin : ("DAI" as const),
-    amountAtomic:
-      onL1 && charged !== undefined
-        ? freshBurnAmount(charged, String(appliedGas), floor, DEFAULT_DECIMALS)
-        : undefined,
+    amountAtomic: onL1 ? burnAtomic : undefined,
     recipient: recipient ?? undefined,
     network: config.network,
     proverTip: speed.pricedTip,
@@ -560,10 +601,7 @@ export function WithdrawFlow({
   const gaslessArgs = {
     ...quoteArgs,
     receiveAsset: gaslessLive ? coin : ("DAI" as const),
-    amountAtomic:
-      gaslessLive && charged !== undefined
-        ? freshBurnAmount(charged, "0", floor, DEFAULT_DECIMALS)
-        : undefined,
+    amountAtomic: gaslessLive ? fundsAtomic : undefined,
     daiForGas: 0n,
   }
   const gaslessSimulated = useSwapSimulation(gaslessArgs)
@@ -575,82 +613,6 @@ export function WithdrawFlow({
   // The gas the last ready quote priced: a refresh carries the fee, a new chip may carry another's.
   const [pricedGas, setPricedGas] = useState<number>()
   if (quote.status === "ready" && pricedGas !== appliedGas) setPricedGas(appliedGas)
-  const learned = settledFloor(floor, quote.fee?.floorAtomic)
-  if (learned !== floor) setFloor(learned)
-  const committed: FreshQuote | undefined =
-    onL1 && quote.status === "ready" && quote.fee && quote.estimate
-      ? {
-          ...quote.estimate,
-          relayerTip: quote.fee.swapRelayerTip,
-          floorAtomic: learned,
-          proverTip: quote.fee.proverTip,
-        }
-      : undefined
-
-  const bridgeChain = route?.chain.chainId
-  const bridgeKey =
-    !onL1 && bridgeChain !== undefined && fundsAtomic
-      ? `${bridgeChain}:${coin}:${fundsAtomic}`
-      : undefined
-  const tip = speed.pricedTip
-  const quoteBridge = import.meta.env.DEV && mock ? mockQuoteBridgeOut : quoteBridgeOut
-  useEffect(() => {
-    if (!bridgeKey || bridgeChain === undefined || !fundsAtomic) return
-    let stale = false
-    const timer = setTimeout(() => {
-      quoteBridge({
-        chainId: bridgeChain,
-        token: coin as BridgeOutToken,
-        amount: fundsAtomic,
-        proverTip: tip,
-      }).then(
-        (next) => !stale && setBridgeRead({ key: bridgeKey, quote: next }),
-        (e: unknown) => {
-          console.warn("[withdraw] bridge quote failed", e)
-          if (!stale) setBridgeRead({ key: bridgeKey, failed: true })
-        },
-      )
-    }, 400)
-    return () => {
-      stale = true
-      clearTimeout(timer)
-    }
-  }, [bridgeKey, bridgeChain, coin, fundsAtomic, tip, quoteBridge])
-  // A new tip re-prices the same bridge, so its last quote stays up meanwhile.
-  const bridgeQuote = bridgeRead?.key === bridgeKey ? bridgeRead?.quote : undefined
-  const bridgeFailed = bridgeRead?.key === bridgeKey && !!bridgeRead?.failed
-  const bridgeQuoting =
-    !!bridgeKey && !bridgeFailed && (!bridgeQuote || bridgeQuote.proverTip !== tip)
-
-  // What the route charges on top of the amount; a bridge's comes out of it.
-  const feeAtomic = onL1 ? (quote.fee ? learned : undefined) : undefined
-  const burnAtomic =
-    fundsAtomic === undefined ? undefined : onL1 ? fundsAtomic + gasAtomic + learned : fundsAtomic
-  const received = onL1
-    ? direct
-      ? charged
-      : committed && formatUnits(committed.amountOut, committed.decimals)
-    : bridgeQuote && formatUnits(bridgeQuote.minReceived, BRIDGE_DECIMALS)
-  const receivedShown = received !== undefined ? tokenAmount(received) : undefined
-  const bridgeFee =
-    bridgeQuote && fundsAtomic && received
-      ? Math.max(0, Number(formatUnits(fundsAtomic, DEFAULT_DECIMALS)) - Number(received))
-      : undefined
-  const feeFigure = onL1
-    ? feeAtomic !== undefined
-      ? dollars(feeAtomic)
-      : undefined
-    : bridgeFee !== undefined
-    ? usdFigure(String(bridgeFee))
-    : undefined
-
-  // A floor not yet priced counts nothing, so only a known excess shows.
-  const problem =
-    burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic, txAmountCap) : undefined
-  // Only a known shortfall blocks: a balance still loading reads 0.
-  const overspent = exceedsBalance(wallet, burnAtomic)
-  const tipInFee = onL1 ? quote.fee?.proverTip ?? 0n : 0n
-  const untippedFee = feeAtomic === undefined ? undefined : feeAtomic - tipInFee
   // What the chosen gas adds to the fee; undefined until both quotes answer.
   const gasTopUp =
     quote.fee && gaslessQuote.fee
@@ -658,72 +620,215 @@ export function WithdrawFlow({
         ? quote.fee.floorAtomic - gaslessQuote.fee.floorAtomic
         : 0n
       : undefined
-  const minimum = parseUnits("1", DEFAULT_DECIMALS)
-  const short =
-    onL1 &&
-    wallet.live &&
-    wallet.main !== null &&
-    untippedFee !== undefined &&
-    balance - gasAtomic - untippedFee < minimum
-      ? fmt(copy.amount.short, {
-          what: appliedGas > 0 ? copy.amount.shortGasAndFees : copy.amount.shortFees,
-          amount: dollars(gasAtomic + untippedFee),
-        })
+  if (appliedGas === 0 && topUp !== 0n) setTopUp(0n)
+  else if (gaslessLive) {
+    const settled = settledFloor(topUp, gasTopUp)
+    if (settled !== topUp) setTopUp(settled)
+  }
+  const committed: FreshQuote | undefined =
+    onL1 && quote.status === "ready" && quote.fee && quote.estimate
+      ? {
+          ...quote.estimate,
+          relayerTip: quote.fee.swapRelayerTip,
+          floorAtomic: quote.fee.floorAtomic,
+          proverTip: quote.fee.proverTip,
+        }
       : undefined
-  // The tip is not in MAX: a maxed amount never moves for it; Faster is refused if it won't fit.
-  const max = wallet.main
-    ? withdrawalMaxNet({
-        spendableAtomic: balance,
-        feeAtomic: onL1 ? gasAtomic + learned - tipInFee : 0n,
-        decimals: DEFAULT_DECIMALS,
-        valuation: NOMINAL_USD_VALUATION,
-        txAmountCap,
-      })
-    : undefined
-  const maxAmount =
-    max?.status === "available" && max.atomic >= (onL1 ? minimum : 1n)
-      ? formatUnits(max.atomic, DEFAULT_DECIMALS)
-      : undefined
-  if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
 
-  // On Ethereum the tip rides on top of the amount; across a bridge it comes out of it.
-  let covers: boolean | undefined
-  let tipBlocked: string | undefined
-  if (speed.offer && fundsAtomic !== undefined) {
-    if (onL1 && feeAtomic !== undefined) {
-      const extra = speed.offer.proverTip - tipInFee
-      if (balance - gasAtomic - (feeAtomic + extra) < fundsAtomic)
-        tipBlocked = BALANCE_TIP_BLOCKED_COPY
-      else if (withdrawalLimitProblem(fundsAtomic + gasAtomic + learned + extra, txAmountCap))
-        tipBlocked = LIMIT_TIP_BLOCKED_COPY
-      covers = !tipBlocked
-    } else if (!onL1 && bridgeQuote) {
-      covers =
-        fundsAtomic > bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP + speed.offer.proverTip
+  const bridgeChain = route?.chain.chainId
+  // Off Ethereum the main quote is direct DAI: its floor is the executor fee, the relayer tip and
+  // the speed tip, all of which a bridge takes out of the amount before its own fees.
+  // That is not the bridge's floor, which adds the escrow relayer's tip.
+  const fixedBridgeFee = onL1 ? undefined : quote.fee?.floorAtomic
+  const underFixed =
+    fixedBridgeFee !== undefined && fundsAtomic !== undefined && fundsAtomic <= fixedBridgeFee
+  // Under the fixed part no amount can bridge, so a probe above it prices the escrow tip instead.
+  const quotedAtomic = underFixed ? fixedBridgeFee + FLOOR_PROBE : fundsAtomic
+  const bridgeKey =
+    !onL1 &&
+    bridgeChain !== undefined &&
+    quotedAtomic &&
+    (underFixed || !exceedsBalance(wallet, quotedAtomic))
+      ? `${bridgeChain}:${coin}:${quotedAtomic}`
+      : undefined
+  const tip = speed.pricedTip
+  const floorRoute = `${bridgeChain}:${coin}:${tip}`
+  const quoteBridge = import.meta.env.DEV && mock ? mockQuoteBridgeOut : quoteBridgeOut
+  useEffect(() => {
+    if (!bridgeKey || bridgeChain === undefined || !quotedAtomic) return
+    let stale = false
+    const timer = setTimeout(() => {
+      quoteBridge({
+        chainId: bridgeChain,
+        token: coin as BridgeOutToken,
+        amount: quotedAtomic,
+        proverTip: tip,
+      }).then(
+        (next) => {
+          if (stale) return
+          setBridgeRead({ key: bridgeKey, quote: next })
+          // The escrow tip and Across's fee at this size: near the floor's own, as both are mostly gas.
+          const cost = next.tip.relayerTip + next.acrossFee * ACROSS_INPUT_TO_DAI
+          setBridgeFloorSeen({ route: floorRoute, floor: bridgeFloor(next, cost) })
+        },
+        (e: unknown) => {
+          if (stale) return
+          if (e instanceof BridgeBelowFloorError) {
+            setBridgeFloorSeen({ route: floorRoute, floor: e.floor })
+            return setBridgeRead({ key: bridgeKey, below: true })
+          }
+          console.warn("[withdraw] bridge quote failed", e)
+          setBridgeRead({ key: bridgeKey, failed: true })
+        },
+      )
+    }, 400)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [bridgeKey, bridgeChain, coin, quotedAtomic, tip, quoteBridge, floorRoute])
+  // A new tip re-prices the same bridge, so its last quote stays up meanwhile. A probe's quote
+  // only names the floor.
+  const bridgeAnswer = bridgeRead?.key === bridgeKey ? bridgeRead : undefined
+  const bridgeQuote = underFixed ? undefined : bridgeAnswer?.quote
+  const bridgeFailed = !!bridgeAnswer?.failed
+  const bridgeBelow = underFixed || !!bridgeAnswer?.below
+  const bridgeFloorAtomic =
+    bridgeFloorSeen?.route === floorRoute ? bridgeFloorSeen.floor : undefined
+  const bridgeQuoting =
+    !!bridgeKey &&
+    !bridgeFailed &&
+    !bridgeAnswer?.below &&
+    (underFixed ? !bridgeAnswer : !bridgeQuote || bridgeQuote.proverTip !== tip)
+  const bridgeLanded =
+    bridgeQuote &&
+    parseUnits(formatUnits(bridgeQuote.minReceived, BRIDGE_DECIMALS), DEFAULT_DECIMALS)
+
+  // The whole fee the amount step quotes, which comes out of From on every route.
+  const feeAtomic = onL1
+    ? gaslessQuote.fee?.floorAtomic
+    : fundsAtomic !== undefined && bridgeLanded !== undefined
+    ? fundsAtomic > bridgeLanded
+      ? fundsAtomic - bridgeLanded
+      : 0n
+    : undefined
+  const feeFigure = feeAtomic !== undefined ? dollars(feeAtomic) : undefined
+  const routeKey = `${network.chainId}:${coin}`
+  // A new amount or tip is being priced on this route.
+  const pricing = onL1
+    ? quote.status === "loading" || gaslessQuote.status === "loading"
+    : bridgeQuoting
+  const freshFee = pricing ? undefined : feeFigure
+  const freshTopUp =
+    gasTopUp !== undefined && pricedGas === appliedGas ? dollars(gasTopUp) : undefined
+  const sameRoute = lastFee?.route === routeKey
+  if (
+    !sameRoute ||
+    (freshFee !== undefined && freshFee !== lastFee.fee) ||
+    (freshTopUp !== undefined && freshTopUp !== lastFee.topUp)
+  ) {
+    setLastFee({
+      route: routeKey,
+      fee: freshFee ?? (sameRoute ? lastFee.fee : undefined),
+      topUp: freshTopUp ?? (sameRoute ? lastFee.topUp : undefined),
+    })
+  }
+  const staleFee = pricing && sameRoute ? lastFee.fee : undefined
+  // From at or below the fee: nothing reaches the recipient.
+  const belowFee =
+    fundsAtomic !== undefined &&
+    (onL1 ? feeAtomic !== undefined && fundsAtomic <= feeAtomic : underFixed || bridgeBelow)
+  // The fee the floor message names: on a bridge, the floor its last quote or refusal named.
+  const floorFee = onL1 ? feeAtomic : bridgeFloorAtomic
+  // To, in the coin's units: DAI is From less the fee exactly; a swap's is the no-gas quote's
+  // output, since the main quote's lands the gas share too.
+  const receivedAtomic = belowFee
+    ? 0n
+    : onL1
+    ? coin === "DAI"
+      ? fundsAtomic !== undefined && feeAtomic !== undefined
+        ? fundsAtomic - feeAtomic
+        : undefined
+      : gaslessQuote.status === "ready"
+      ? gaslessQuote.estimate?.amountOut
+      : undefined
+    : bridgeQuote?.minReceived
+  const received =
+    receivedAtomic !== undefined ? formatUnits(receivedAtomic, toDecimals) : undefined
+  const receivedShown = received !== undefined ? tokenAmount(received) : undefined
+
+  /** The From a typed To starts at: its value in DAI plus the fee last quoted. */
+  const guessFrom = (toAtomic: bigint): bigint => {
+    const fee = feeAtomic ?? fixedBridgeFee ?? 0n
+    if (coin !== "ETH") return toAtomic * 10n ** BigInt(DEFAULT_DECIMALS - toDecimals) + fee
+    // With no rate yet, the balance prices one and the solve scales from there.
+    if (!receivedAtomic || fundsAtomic === undefined || feeAtomic === undefined)
+      return balance > 0n ? balance : parseUnits("1000", DEFAULT_DECIMALS)
+    return (toAtomic * (fundsAtomic - feeAtomic)) / receivedAtomic + fee
+  }
+  if (side === "to" && typedAtomic && !solve) setSolve({ from: guessFrom(typedAtomic), tries: 0 })
+  // A fee that moves (a speed change, a refresh) solves From again from the fixed To.
+  if (side === "to" && solve && feeAtomic !== undefined && solve.fee !== feeAtomic) {
+    const moved = solve.fee === undefined ? 0n : feeAtomic - solve.fee
+    const reset = moved > CENT || moved < -CENT
+    setSolve((s) => s && { ...s, fee: feeAtomic, ...(reset ? { tries: 0 } : {}) })
+  }
+  // Typed in To: re-price at the From the last quote implies until it lands within a cent.
+  if (side === "to" && solve && typedAtomic && receivedAtomic && solve.tries < 2) {
+    const net = fundsAtomic !== undefined && feeAtomic !== undefined ? fundsAtomic - feeAtomic : 0n
+    const miss = typedAtomic - receivedAtomic
+    // Stablecoins convert one to one; ETH at the rate the quote just gave.
+    const missDai =
+      coin === "ETH"
+        ? (miss * net) / receivedAtomic
+        : miss * 10n ** BigInt(DEFAULT_DECIMALS - toDecimals)
+    const off = missDai < 0n ? -missDai : missDai
+    if (off > CENT) {
+      const next = solve.from + missDai
+      setSolve((s) => s && { ...s, from: next > 0n ? next : 1n, tries: s.tries + 1 })
     }
   }
-  const speedOutcome = useSpeedOutcome(speed, covers, tipBlocked)
+
+  // A floor not yet priced counts nothing, so only a known excess shows.
+  const problem =
+    burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic, txAmountCap) : undefined
+  // Only a known shortfall blocks: a balance still loading reads 0.
+  const overspent = exceedsBalance(wallet, burnAtomic)
+  const tipInFee = onL1 ? quote.fee?.proverTip ?? 0n : 0n
+  if (maxed && maxAmount !== undefined && (maxAmount !== amount || side !== "from")) {
+    setSide("from")
+    setAmount(maxAmount)
+  }
+
+  // The tip is inside the fee, so Ethereum never refuses Fast; a bridge needs it under the amount.
+  const covers =
+    !onL1 && speed.offer && fundsAtomic !== undefined && bridgeQuote
+      ? fundsAtomic > bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP + speed.offer.proverTip
+      : undefined
+  const speedOutcome = useSpeedOutcome(speed, covers)
   const { proverTip } = speedOutcome
-  // A gas chip fits when the amount, its gas and the fee with the burn's tip fit in the balance.
-  const carried = (fundsAtomic ?? 0n) + (untippedFee ?? 0n) + proverTip
+  // A gas chip fits when From, its gas and what the gas adds to the fee fit in the balance.
   const fits = (dollarsOfGas: number) =>
-    carried + parseUnits(String(dollarsOfGas), DEFAULT_DECIMALS) <= balance
+    (fundsAtomic ?? 0n) + parseUnits(String(dollarsOfGas), DEFAULT_DECIMALS) + topUp <= balance
   const hasEth = (privacy?.balance ?? 0n) > 0n
   const defaultGas = hasEth ? 0 : [DEFAULT_GAS, 1].find(fits) ?? 0
   if (step === "gas" && gas !== defaultGas && !fits(gas)) setGas(defaultGas)
   // The fee on screen was priced with the tip the burn will carry.
   const priced = onL1
-    ? committed !== undefined && quote.fee?.proverTip === proverTip
+    ? committed !== undefined &&
+      quote.fee?.proverTip === proverTip &&
+      (appliedGas === 0 || gasTopUp !== undefined)
     : !!bridgeQuote && !bridgeQuoting && bridgeQuote.proverTip === proverTip
   const ethOnContract = contract && coin === "ETH"
   const valid =
     fundsAtomic !== undefined &&
-    (onL1 ? parsed >= 1 : fundsAtomic > 0n) &&
+    fundsAtomic > 0n &&
+    !belowFee &&
+    received !== undefined &&
     priced &&
     !speed.loading &&
     !problem &&
     !overspent &&
-    !short &&
     !ethOnContract &&
     screened.cleared
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
@@ -731,17 +836,22 @@ export function WithdrawFlow({
   const name = chosen?.name
   const short4 = recipient ? shortL1Addr(recipient) : ""
   const who = name ? fmt(copy.amount.who, { name, address: short4 }) : short4
+  // A saved wallet or the connected one: its pill names it and Change wallet can replace it.
+  const walletId =
+    recipient && !etherfiContact && (match || (connected && same(recipient, connected)))
+      ? {
+          name: match?.name ?? l1.walletName ?? walletCopy.pillFallback,
+          address: shortL1Addr(recipient),
+        }
+      : undefined
+  const walletPill = walletId && <WalletPill wallet={walletId.name} address={walletId.address} />
   const fastSpeed = proverTip > 0n || speed.settled
   const eta = speed.offer
     ? fastSpeed
       ? speed.offer.tippedEtaSeconds
       : speed.offer.standardEtaSeconds
     : speed.eta?.standardSeconds
-  const arrivesIn = onL1
-    ? eta !== undefined
-      ? Math.max(1, Math.round(eta / 60))
-      : undefined
-    : route?.chain.etaMinutes
+  const arrivesIn = onL1 && eta !== undefined ? Math.max(1, Math.round(eta / 60)) : undefined
 
   const plan = (): WithdrawPlan | undefined => {
     if (!chosen || charged === undefined || burnAtomic === undefined || !received) return
@@ -795,8 +905,7 @@ export function WithdrawFlow({
     const context = route.kind === "bridge" ? "withdraw:bridge-out" : "withdraw:submit"
     const cancellation = new Error("Cancelled")
     cancelled.current = false
-    setSigning(false)
-    setSigned(false)
+    setSeededSigning(undefined)
     const signingWindow = beginSigning()
     ceremony.current = signingWindow
     left.current = false
@@ -833,7 +942,8 @@ export function WithdrawFlow({
               {
                 recipient: next.recipient,
                 recipientAlias: next.name,
-                fundsDisplay: next.amountDisplay,
+                amountDisplay: next.amountDisplay,
+                burnDisplay: next.burnDisplay,
                 gasDisplay: next.gasDisplay,
                 fundsAsset: next.coin,
                 quote: route.quote,
@@ -887,38 +997,67 @@ export function WithdrawFlow({
   // Closing while the burn builds cancels it; once it proves, the bell carries it.
   const close = () => {
     // Only the prompt this burn holds open; it rejects as a passkey cancel.
-    if (stage && signing) ceremony.current?.abort()
+    if (handOff.current?.beat === "signing") ceremony.current?.abort()
     if (stage === "building") cancelled.current = true
     else if (stage) {
-      const { operations } = session
-      const live = currentOperation(operations.running.get(), operations.live.get())
-      if (live)
-        void bestEffort(
-          "unknown",
-          operations.apply(live.operationId, { type: "handedOff", at: Date.now() }),
-        )
+      handOff.current?.leave()
       outcome.finish()
     }
     left.current = true
     onClose()
   }
 
-  const { showPicker, key, dir } = useFlowSteps({ key: step, depth: history.length, picking })
+  const { showPicker, key, dir } = useFlowSteps({
+    key: step,
+    depth: history.length,
+    picking: picking || walletPicking,
+  })
   const back = () => {
-    if (showPicker) return setPicking(false)
+    if (showPicker) {
+      setPicking(false)
+      return setWalletPicking(false)
+    }
     setHistory((h) => h.slice(0, -1))
   }
   const openPicker = () => {
     setOpened((n) => n + 1)
+    setOverlay("network")
     setPicking(true)
   }
+  const openWalletPicker = () => {
+    setOpened((n) => n + 1)
+    setOverlay("wallet")
+    setWalletPicking(true)
+  }
+  /** A saved wallet is only an address to pay: it becomes the recipient at once, as on the landing. */
+  const pickSaved = (wallet: SavedL1Wallet) => {
+    setFollow(undefined)
+    setChosen({
+      recipient: getAddress(wallet.address),
+      name: wallet.name,
+      etherfi: isEtherfiContact(wallet.entry),
+    })
+    setWalletPicking(false)
+  }
+  const pickConnected = (account: string) =>
+    setChosen({
+      recipient: getAddress(account),
+      name: saved.find((w) => same(w.address, account))?.name ?? l1.walletName ?? undefined,
+    })
   const choose = (nextChain: number, nextSymbol: string) => {
     setPicking(false)
+    // A typed To stays; From solves again on the new route, from its first guess.
+    if (side === "to") setSolve(undefined)
     setChainId(nextChain)
     setSymbol(nextSymbol as WithdrawalReceiveAsset)
   }
-  const card = (label: string, children: ReactNode, backable = true) => (
-    <FlowCard label={label} onBack={backable ? back : undefined} onClose={close}>
+  const card = (label: string, children: ReactNode, backable = true, className?: string) => (
+    <FlowCard
+      label={label}
+      onBack={backable ? back : undefined}
+      onClose={close}
+      className={className}
+    >
       {children}
     </FlowCard>
   )
@@ -931,9 +1070,7 @@ export function WithdrawFlow({
 
   const blockers = (
     <>
-      {short ? (
-        <span className="ww-pay__error">{short}</span>
-      ) : problem && !overspent ? (
+      {problem && !overspent ? (
         <LimitNotice
           operation="withdrawal"
           problem={problem}
@@ -947,7 +1084,9 @@ export function WithdrawFlow({
       ) : (
         overspent && <span className="ww-pay__error">{copy.amount.overspent}</span>
       )}
-      {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
+      {amountError(amount, typedDecimals) && (
+        <span className="ww-pay__error">{amountError(amount, typedDecimals)}</span>
+      )}
       {onL1 && quote.status === "unavailable" && (
         <Warning
           title={
@@ -957,10 +1096,11 @@ export function WithdrawFlow({
           }
         />
       )}
-      {onL1 && !direct && <SwapGasWarning state={quote} amountAtomic={fundsAtomic} />}
       {ethOnContract && (
         <Warning title={copy.amount.contract.title}>{copy.amount.contract.body}</Warning>
       )}
+      {/* Past the amount step a typed From cannot move; a typed To re-solves From instead. */}
+      {belowFee && side === "from" && step !== "amount" && <Warning title={copy.amount.feeMoved} />}
       {screened.verdict &&
         (screened.verdict.status === "blocked" || screened.verdict.status === "error") && (
           <ScreeningNotice
@@ -1134,7 +1274,7 @@ export function WithdrawFlow({
                     : copy.address.connectDetail}
                 </span>
               </span>
-              <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+              <RowChevron />
             </button>
           </>
         )}
@@ -1296,99 +1436,116 @@ export function WithdrawFlow({
   const amountStep = () =>
     card(
       copy.title,
-      <>
-        <FlowHead title={copy.title} subtitle={fmt(copy.amount.subtitle, { name: who })} />
-        <TransferWidget
-          from={{
-            label: copy.amount.fromLabel,
-            who: handle ? fmt(copy.amount.handle, { handle }) : copy.amount.balanceLabel,
-            testId: "withdraw-from",
-            amount: (
-              <input
-                data-autofocus
-                inputMode="decimal"
-                placeholder="0"
-                aria-label={copy.amount.amount}
-                data-testid="withdraw-amount"
-                value={amount}
-                onChange={(e) => {
-                  setMaxed(false)
-                  setAmount(decimalInput(e.target.value.trim()))
-                }}
-              />
-            ),
-            note: (
-              <>
-                {fmt(copy.amount.balance, {
-                  amount: tokenAmount(formatUnits(balance, DEFAULT_DECIMALS), 2),
-                })}
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-pay__max"
-                  disabled={!maxAmount}
-                  onClick={() => setMaxed(true)}
-                >
-                  {copy.amount.max}
-                </button>
-              </>
-            ),
-            asset: {
-              icon: <CoinIcon token={withdrawalReceiveAsset("DAI")} size={32} />,
-              symbol: "DAI",
-              chain: ETHEREUM,
-            },
-          }}
-          to={{
-            label: copy.amount.toLabel,
-            who,
-            testId: "withdraw-to",
-            approx: true,
-            amount: receivedShown ?? "0",
-            note:
-              feeFigure !== undefined
-                ? fmt(copy.amount.fee, { fee: feeFigure })
-                : bridgeFailed
-                ? copy.amount.quoteFailed
-                : fundsAtomic && (bridgeQuoting || quote.status === "loading")
-                ? copy.amount.quoting
-                : undefined,
-            asset: {
-              icon: <CoinIcon token={asset} size={32} chain={chainBadge} />,
-              symbol: coin,
-              chain: network.name,
-              onPick: openPicker,
-            },
-          }}
-        />
-        <SpeedCards choice={speed} outcome={speedOutcome} />
-        {blockers}
-        <PrimaryGradientButton
-          title={copy.continue}
-          testId="withdraw-amount-continue"
-          isDisabled={!valid}
-          onClick={() => {
+      <AmountStep
+        title={copy.title}
+        pill={walletId}
+        subtitle={fmt(copy.amount.subtitle, { name: who })}
+        send={{
+          who: handle ? fmt(copy.amount.handle, { handle }) : copy.amount.balanceLabel,
+          testId: "withdraw-from",
+          inputTestId: "withdraw-amount",
+          ariaLabel: copy.amount.amount,
+          value:
+            side === "from"
+              ? maxed && maxAtomic !== undefined
+                ? floorTo(maxAtomic, DEFAULT_DECIMALS, displayDecimals("DAI"))
+                : amount
+              : fundsAtomic !== undefined
+              ? floorToCents(fundsAtomic, DEFAULT_DECIMALS)
+              : "",
+          onChange: (next) => {
+            setMaxed(false)
+            setSide("from")
+            setAmount(next)
+          },
+          balance: {
+            figure: coinFigure(floorTo(balance, DEFAULT_DECIMALS, displayDecimals("DAI")), "DAI"),
+            loading: !wallet.live,
+          },
+          max: { disabled: !maxAmount, onClick: () => setMaxed(true) },
+          asset: {
+            icon: <CoinIcon token={withdrawalReceiveAsset("DAI")} size={32} />,
+            symbol: "DAI",
+            chain: ETHEREUM,
+          },
+        }}
+        receive={{
+          who,
+          onPickWho: walletId ? openWalletPicker : undefined,
+          whoTestId: walletId ? "withdraw-change-wallet" : undefined,
+          testId: "withdraw-to",
+          inputTestId: "withdraw-receive",
+          approx: side === "from" && !direct,
+          value: side === "to" ? amount : receivedShown?.replace(/,/g, "") ?? "",
+          onChange: (next) => {
+            setMaxed(false)
+            setSide("to")
+            setAmount(next)
+            const target = chargedAmount(next, "0", toDecimals)
+            const atomic = target !== undefined ? parseUnits(target, toDecimals) : 0n
+            setSolve(atomic > 0n ? { from: guessFrom(atomic), tries: 0 } : undefined)
+          },
+          // Below a bridge's floor the floor is the fee; a quote that failed says so; a re-price
+          // shows the last fee faded, never an endless shimmer.
+          fee: !typedAtomic
+            ? "none"
+            : !onL1 && bridgeBelow && bridgeFloorAtomic !== undefined
+            ? { figure: dollars(bridgeFloorAtomic) }
+            : pricing && (feeFigure ?? staleFee) !== undefined
+            ? { figure: (feeFigure ?? staleFee)!, stale: true }
+            : feeFigure !== undefined
+            ? { figure: feeFigure }
+            : bridgeFailed || (onL1 && gaslessQuote.status === "unavailable")
+            ? { error: copy.amount.quoteFailed }
+            : "unknown",
+          asset: {
+            icon: <CoinIcon token={asset} size={32} chain={chainBadge} />,
+            symbol: coin,
+            chain: network.name,
+            onPick: openPicker,
+          },
+        }}
+        disabledHint={
+          belowFee && floorFee !== undefined
+            ? fmt(amountCopy.belowFee, { fee: dollars(floorFee) })
+            : undefined
+        }
+        notices={
+          <>
+            <SpeedCards choice={speed} outcome={speedOutcome} />
+            {blockers}
+          </>
+        }
+        button={{
+          title: wallet.live ? copy.continue : balanceCopy.checking,
+          testId: "withdraw-amount-continue",
+          disabled: !wallet.live || !valid,
+          onClick: () => {
             if (!gasStep) return go("review")
             setGas(defaultGas)
             go("gas")
-          }}
-          className="ww-deposit-sheet__cta"
-        />
-      </>,
+          },
+        }}
+      />,
+      true,
+      styles.amountStep,
     )
 
   const gasStepView = () => {
     const label = name ?? short4
     const noEth = privacy?.balance === 0n
     const body = hasEth ? copy.gas.hasEthBody : noEth ? copy.gas.noEthBody : copy.gas.other
-    const extraFee =
-      gasTopUp === undefined || pricedGas !== appliedGas
-        ? copy.gas.quoting
-        : fmt(copy.gas.extraFee, { fee: dollars(gasTopUp) })
+    const topUpPending = gasTopUp === undefined || pricedGas !== appliedGas
+    const staleTopUp = lastFee?.route === routeKey ? lastFee.topUp : undefined
+    const extraFee = !topUpPending ? (
+      fmt(copy.gas.extraFee, { fee: dollars(gasTopUp) })
+    ) : staleTopUp !== undefined ? (
+      <span className={styles.stale}>{fmt(copy.gas.extraFee, { fee: staleTopUp })}</span>
+    ) : (
+      copy.gas.quoting
+    )
     const gasFigure = usdFigure(String(gas))
-    const lands = {
-      received: coin === "DAI" ? tokenAmount(charged ?? "0") : receivedShown ?? "…",
-      coin,
-    }
+    const lands = { received: receivedShown ?? "…", coin }
     return card(
       copy.gas.title,
       <>
@@ -1455,28 +1612,26 @@ export function WithdrawFlow({
   const reviewStep = () => {
     const amountFigure = tokenAmount(charged ?? "0", 2)
     const fb = copy.review.feeBreakdown
+    // The whole fee: the amount step's, and on Ethereum what the gas adds.
+    const whole = feeAtomic === undefined ? undefined : feeAtomic + (onL1 ? topUp : 0n)
     let feeRows: FeeRow[] | undefined
-    if (onL1 && feeAtomic !== undefined && gasTopUp !== undefined) {
-      feeRows = breakdown(fb.withdrawal, feeAtomic, [
-        [fb.fast, tipInFee],
-        [fb.gas, gasTopUp],
-      ])
-    } else if (!onL1 && bridgeQuote && fundsAtomic !== undefined) {
-      const toDai = (atomic: bigint) =>
-        parseUnits(formatUnits(atomic, BRIDGE_DECIMALS), DEFAULT_DECIMALS)
-      const landed = toDai(bridgeQuote.minReceived)
-      // Only Across's cut is the bridge's own; the escrow tip and swap floor stay in the rest.
-      const whole = fundsAtomic > landed ? fundsAtomic - landed : 0n
+    if (onL1 && whole !== undefined && (appliedGas === 0 || gasTopUp !== undefined)) {
       feeRows = breakdown(fb.withdrawal, whole, [
-        [fb.bridge, toDai(bridgeQuote.acrossFee)],
+        [fb.fast, tipInFee],
+        [fb.gas, topUp],
+      ])
+    } else if (!onL1 && bridgeQuote && whole !== undefined) {
+      const acrossFee = parseUnits(
+        formatUnits(bridgeQuote.acrossFee, BRIDGE_DECIMALS),
+        DEFAULT_DECIMALS,
+      )
+      // Only Across's cut is the bridge's own; the escrow tip and swap floor stay in the rest.
+      feeRows = breakdown(fb.withdrawal, whole, [
+        [fb.bridge, acrossFee],
         [fb.fast, bridgeQuote.proverTip],
       ])
     }
-    const total = onL1
-      ? fundsAtomic !== undefined && feeAtomic !== undefined
-        ? dollars(fundsAtomic + gasAtomic + feeAtomic)
-        : "$--"
-      : usdFigure(charged ?? "0")
+    const wholeFigure = whole !== undefined ? dollars(whole) : undefined
     const speedName = fastSpeed ? copy.review.fast : copy.review.standard
     return card(
       copy.title,
@@ -1491,20 +1646,24 @@ export function WithdrawFlow({
           to={name ?? short4}
           toDetail={recipient ?? undefined}
           token={
-            <>
-              <img src={asset.icon} alt="" width={16} height={16} />
-              {fmt(copy.review.pair, { coin, network: network.name })}
-            </>
+            <Hops
+              hops={[
+                {
+                  label: "DAI",
+                  icon: (
+                    <img src={withdrawalReceiveAsset("DAI").icon} alt="" width={16} height={16} />
+                  ),
+                },
+                ...(coin === "DAI"
+                  ? []
+                  : [
+                      { label: coin, icon: <img src={asset.icon} alt="" width={16} height={16} /> },
+                    ]),
+              ]}
+            />
           }
-          send={
-            onL1 && coin === "DAI"
-              ? fmt(copy.review.send, { amount: amountFigure })
-              : fmt(copy.review.sendSwap, {
-                  amount: amountFigure,
-                  received: receivedShown ?? "…",
-                  coin,
-                })
-          }
+          send={fmt(copy.review.send, { amount: amountFigure })}
+          receive={fmt(copy.review.receive, { received: receivedShown ?? "…", coin })}
           gas={
             appliedGas > 0
               ? fmt(copy.review.gas, { gas: usdFigure(String(appliedGas)) })
@@ -1520,21 +1679,18 @@ export function WithdrawFlow({
             </DepositFact>
           }
           feeLabel={onL1 ? copy.review.fee : copy.review.bridgeFee}
-          fee={feeFigure ?? "$--"}
+          fee={wholeFigure ?? "$--"}
           feeInfo={
-            feeRows && feeFigure !== undefined && <FeeInfoButton rows={feeRows} total={feeFigure} />
+            // One row would only repeat the fee line.
+            feeRows &&
+            feeRows.length > 1 &&
+            wholeFigure !== undefined && <FeeInfoButton rows={feeRows} total={wholeFigure} />
           }
-          total={total}
-          network={
-            <span className={styles.route}>
-              <span>
-                {onL1 ? copy.review.network : fmt(copy.review.route, { network: network.name })}
-              </span>
-              {arrivesIn !== undefined && (
-                <small>{fmt(copy.review.arrives, { minutes: arrivesIn })}</small>
-              )}
-            </span>
-          }
+          total={dollars(burnAtomic)}
+          network={{
+            hops: onL1 ? [copy.review.network] : [copy.review.network, network.name],
+            arrivesInMinutes: arrivesIn,
+          }}
         />
         {blockers}
         <LocalPasskeyHint />
@@ -1552,22 +1708,39 @@ export function WithdrawFlow({
     )
   }
 
-  const picker = () =>
-    card(
-      copy.picker.title,
-      <>
-        <FlowHead title={copy.picker.title} />
-        <NetworkCoinPicker
-          key={opened}
-          networks={networks}
-          coinsOn={coinsOn}
-          current={{ chainId: network.chainId, symbol: coin }}
-          keepsCoin
-          onPick={choose}
-          testIdPrefix="withdraw"
-        />
-      </>,
-    )
+  const walletPicker = () => (
+    <FlowCard label={walletCopy.title} onBack={back} onClose={close}>
+      <FlowHead title={walletCopy.title} />
+      <ChangeWalletPicker
+        key={opened}
+        l1={l1}
+        saved={saved}
+        onSaved={pickSaved}
+        switchable={!!connected && same(recipient, connected)}
+        onPicked={(changed) => {
+          if (changed) setFollow({ from: recipient })
+          // The connected wallet's own row: it becomes the recipient.
+          else if (connected && !same(connected, recipient)) pickConnected(connected)
+          setWalletPicking(false)
+        }}
+      />
+    </FlowCard>
+  )
+  const picker = () => (
+    <NetworkCoinPicker
+      titleAside={walletPill}
+      key={opened}
+      title={copy.picker.title}
+      networks={networks}
+      coinsOn={coinsOn}
+      current={{ chainId: network.chainId, symbol: coin }}
+      keepsCoin
+      onPick={choose}
+      onBack={back}
+      onClose={close}
+      testIdPrefix="withdraw"
+    />
+  )
 
   const statusStep = () => {
     if (!sent) return card(copy.status.label, null, false)
@@ -1581,12 +1754,9 @@ export function WithdrawFlow({
     const phase = record?.phase
 
     if (phase === "done") {
-      const amountFigure = tokenAmount(p.amountDisplay, 2)
-      // DAI shows the typed amount; a gas share's swap leaves it a fraction of a cent off.
-      const received =
-        p.route.kind !== "bridge" && p.coin === "DAI"
-          ? amountFigure
-          : tokenAmount(p.receivedDisplay)
+      // What left the wallet, gas share included, and what reached the recipient.
+      const amountFigure = tokenAmount(p.burnDisplay, 2)
+      const received = tokenAmount(p.receivedDisplay)
       const gasFigure = Number(p.gasDisplay) > 0 ? usdFigure(p.gasDisplay) : undefined
       return card(
         copy.status.label,
@@ -1683,63 +1853,78 @@ export function WithdrawFlow({
       )
     }
 
-    let title: string = copy.status.withdrawing
-    // From the burn's start until the prompt is answered: the build is brief and the prompt follows.
-    const prompted = (stage === "building" || stage === "proving") && (signing || !signed)
-    let line: string = prompted
-      ? copy.status.stage.signing
-      : !record
-      ? copy.status.stage[stage ?? "submitting"]
-      : !record.l2TxHash
-      ? copy.status.stage.submitting
-      : phase === "submitting"
-      ? copy.status.awaitingAztec
-      : copy.status.proofSent
-    const releasing =
-      phase === "l2_mined" || phase === "awaiting_proven" || phase === "finalizing_l1"
-    if (phase === "bridging") {
-      title = copy.status.bridging
-      line = fmt(copy.status.onItsWay, { chain })
-    } else if (releasing && !bridge) {
-      title = copy.status.releasing
-      line = ""
-    } else if (phase === "swapping" && !bridge) {
-      title = copy.status.swapping
-      line = ""
-    }
-    const readAt = Math.max(checkedAt ?? 0, record?.phaseEnteredAt ?? 0) || undefined
-    const check = () => {
-      setChecking(true)
-      void checkAgain(record?.l2TxHash ?? "").finally(() => {
-        setChecking(false)
-        setCheckedAt(Date.now())
-      })
+    const body = (signed: boolean) => {
+      let title: string = copy.status.withdrawing
+      // From the burn's start until the prompt is answered: the build is brief and the prompt follows.
+      const prompted = (stage === "building" || stage === "proving") && !signed
+      let line: string = prompted
+        ? copy.status.stage.signing
+        : !record
+        ? copy.status.stage[stage ?? "submitting"]
+        : !record.l2TxHash
+        ? copy.status.stage.submitting
+        : phase === "submitting"
+        ? copy.status.awaitingAztec
+        : copy.status.proofSent
+      const releasing =
+        phase === "l2_mined" || phase === "awaiting_proven" || phase === "finalizing_l1"
+      if (phase === "bridging") {
+        title = copy.status.bridging
+        line = fmt(copy.status.onItsWay, { chain })
+      } else if (releasing && !bridge) {
+        title = copy.status.releasing
+        line = ""
+      } else if (phase === "swapping" && !bridge) {
+        title = copy.status.swapping
+        line = ""
+      }
+      const readAt = Math.max(checkedAt ?? 0, record?.phaseEnteredAt ?? 0) || undefined
+      const check = () => {
+        setChecking(true)
+        void checkAgain(record?.l2TxHash ?? "").finally(() => {
+          setChecking(false)
+          setCheckedAt(Date.now())
+        })
+      }
+      return (
+        <>
+          <StatusHead
+            icon={<Spinner size={44} />}
+            title={fmt(copy.status.title, { chain })}
+            subtitle={
+              bridge
+                ? fmt(copy.status.bridgeBody, { chain, name: to })
+                : fmt(copy.status.body, { name: to })
+            }
+          />
+          <WaitingBlock
+            card
+            title={title}
+            line={line}
+            lastReadAt={record ? readAt : undefined}
+            checking={checking}
+            onCheck={record ? check : undefined}
+          />
+          {prompted && <LocalPasskeyHint />}
+          {!prompted && (signed || record) && (
+            <p className="ww-deposit-sheet__note">{copy.status.note}</p>
+          )}
+        </>
+      )
     }
     return card(
       copy.status.label,
-      <>
-        <StatusHead
-          icon={<Spinner size={44} />}
-          title={fmt(copy.status.title, { chain })}
-          subtitle={
-            bridge
-              ? fmt(copy.status.bridgeBody, { chain, name: to })
-              : fmt(copy.status.body, { name: to })
-          }
+      stage && seededSigning === undefined ? (
+        // Stays on the status view through the proof; the bell takes over only on close.
+        <OperationHandOff
+          ref={handOff}
+          onLeave={() => {}}
+          until="prepared"
+          renderWorking={(beat) => body(beat === "proving")}
         />
-        <WaitingBlock
-          card
-          title={title}
-          line={line}
-          lastReadAt={record ? readAt : undefined}
-          checking={checking}
-          onCheck={record ? check : undefined}
-        />
-        {prompted && <LocalPasskeyHint />}
-        {!prompted && (signed || record) && (
-          <p className="ww-deposit-sheet__note">{copy.status.note}</p>
-        )}
-      </>,
+      ) : (
+        body(!seededSigning)
+      ),
       false,
     )
   }
@@ -1760,7 +1945,9 @@ export function WithdrawFlow({
       className={[flowStyles.card, dir].join(" ")}
       onAnimationEnd={settleStep}
     >
-      <Fragment key={key}>{showPicker ? picker() : own()}</Fragment>
+      <Fragment key={key}>
+        {showPicker ? (overlay === "wallet" ? walletPicker() : picker()) : own()}
+      </Fragment>
     </ModalSteps>
   )
 }

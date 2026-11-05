@@ -5,8 +5,8 @@ import {
   Icon,
   PrimaryGradientButton,
   Spinner,
-  TopNavIconButton,
 } from "@obsidion/web-ds"
+import { CornerButton } from "../../ui/flow/CornerButton"
 import { Modal } from "../../ui/Modal"
 import { StyledQr } from "../../ui/StyledQr"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
@@ -311,11 +311,11 @@ export function DepositAddressSheet({
     >
       {onBack && (phase === "ready" || phase === "waiting") && (
         <div className="ww-deposit-warning__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+          <CornerButton kind="back" onClick={onBack} />
         </div>
       )}
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <CornerButton kind="close" onClick={onClose} />
       </div>
       <div className="ww-deposit-sheet__head">
         {phase === "waiting" || phase === "creating" ? (

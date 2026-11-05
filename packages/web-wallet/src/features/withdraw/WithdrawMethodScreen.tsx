@@ -1,17 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
-import { ContactRow, Icon, NumberedStepRow } from "@obsidion/web-ds"
+import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { WithdrawMockList, endWithdrawMock, mockWithdraw } from "../../dev/mockWithdraw"
 import { etherfiEntryShown } from "../../config/features"
 import { fireEvent } from "../../lib/analytics"
-import { ChainIcon, IconStack } from "../../ui/ChainIcon"
+import { IconStack } from "../../ui/ChainIcon"
+import { ChainStack } from "../../ui/flow/ChainStack"
 import { MethodOption } from "../../ui/MethodOption"
 import { shortL1Addr } from "../../ui/format"
 import { CoinIcon } from "../deposit/DepositAddressSheet"
 import { PrivacyBadge, PrivacyRatedModal } from "./PrivacyBadge"
 import { useWalletPrivacy } from "./useWalletPrivacy"
-import { useSavedL1Wallets } from "./savedL1Wallets"
+import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "./withdrawAssets"
 import { bridgeOutChains } from "./bridgeOut"
 import { preferredBridgeChain } from "../deposit/bridgeChains"
@@ -146,8 +147,15 @@ function WithdrawLanding() {
   const etherfi = etherfiEntryShown && (mock ? true : etherfiAvailable)
   const tuple = useOxideTuple()
   const routes = mock?.routes ?? (tuple ? bridgeOutChains(tuple) : [])
+  const withdrawChains = [
+    { chainId: config.l1ChainId, name: "Ethereum" },
+    ...routes.map(({ chain }) => chain),
+  ]
   const routesKnown = !!mock || tuple !== undefined
-  const bridgeStart = preferredBridgeChain(routes.map((route) => route.chain))
+  const bridgeStart = preferredBridgeChain(
+    routes.map((route) => route.chain),
+    config.l1ChainId,
+  )
   const location = useLocation()
   const navigate = useNavigate()
   const requested = (location.state as WithdrawLocationState | null)?.withdraw
@@ -192,7 +200,7 @@ function WithdrawLanding() {
                     testId="withdraw-fresh"
                     onOpen={() => open("fresh", {})}
                   >
-                    <IconStack>
+                    <IconStack front>
                       {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
                         <CoinIcon key={asset.id} token={asset} size={26} badge={false} />
                       ))}
@@ -207,17 +215,9 @@ function WithdrawLanding() {
                     testId="withdraw-bridge-out"
                     onOpen={() => open("bridge", { startChainId: bridgeStart!.chainId })}
                   >
-                    <IconStack>
-                      <ChainIcon chainId={config.l1ChainId} name="Ethereum" size={26} />
-                      {routes.map(({ chain }) => (
-                        <ChainIcon
-                          key={chain.chainId}
-                          chainId={chain.chainId}
-                          name={chain.name}
-                          size={26}
-                        />
-                      ))}
-                    </IconStack>
+                    <span className="ww-deposit-banner__icons">
+                      <ChainStack chains={withdrawChains} size={26} />
+                    </span>
                   </MethodOption>
                 )}
               </div>
@@ -238,36 +238,27 @@ function WithdrawLanding() {
             />
           )}
           <section className="ww-move-landing__wallets">
-            <div className="ww-move-landing__wallets-head">
-              <span>Wallet addresses</span>
-            </div>
+            <span className="ww-move-landing__wallets-head">Saved wallets</span>
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-move-landing__new"
+              className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet"
               data-testid="withdraw-new-address"
               onClick={() => setFlow({})}
             >
               <span className="ww-move-landing__plus">
-                <Icon name="plus" size={24} color="#fff" />
+                <Icon name="plus" size={20} color="#fff" />
               </span>
               <span>
                 <b>Withdraw to a new address</b>
                 <small>
-                  <IconStack>
-                    <ChainIcon chainId={config.l1ChainId} name="Ethereum" size={16} />
-                    {routes.map(({ chain }) => (
-                      <ChainIcon
-                        key={chain.chainId}
-                        chainId={chain.chainId}
-                        name={chain.name}
-                        size={16}
-                      />
-                    ))}
-                  </IconStack>
-                  {routes.length + 1} {routes.length > 0 ? "networks" : "network"}
+                  <ChainStack
+                    chains={withdrawChains}
+                    size={13}
+                    label={`${routes.length + 1} ${routes.length > 0 ? "networks" : "network"}`}
+                  />
                 </small>
               </span>
-              <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+              <RowChevron />
             </button>
             {saved.length > 0 && (
               <div className="ww-move-landing__list">

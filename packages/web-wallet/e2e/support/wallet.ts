@@ -30,34 +30,41 @@ export async function navigateTo(page: Page, label: string) {
 
 /**
  * Wait through the registration gate and the upgrade check, then open the deposit flow at its coin
- * pick: the page opens it itself with no saved wallet, or New address does; over Home the privacy
- * step comes first. Returns the dialog holding the coin pick.
+ * pick: on the page, Show deposit address opens the picker on Ethereum; over Home the privacy step
+ * comes first, then the coin step. Returns the dialog holding the coin pick.
  */
 export async function openDepositCoinStep(page: Page): Promise<Locator> {
-  const start = page.getByTestId("deposit-new-address")
+  const start = page.getByTestId("deposit-show-address")
   const privacy = page.getByTestId("deposit-privacy-continue")
   const select = page.getByTestId("deposit-coin-select")
-  await expect(start.or(privacy).or(select).first()).toBeVisible({ timeout: 60_000 })
-  // The page may open the flow itself while this looks, which covers New address.
-  if (!(await select.isVisible()) && (await start.isVisible()))
+  const coin = depositCoinOption(page)
+  await expect(start.or(privacy).or(select).or(coin).first()).toBeVisible({ timeout: 60_000 })
+  // The page may open the flow itself while this looks.
+  if (!(await select.or(coin).first().isVisible()) && (await start.isVisible()))
     await start.click({ timeout: 5_000 }).catch(() => {})
-  await expect(privacy.or(select).first()).toBeVisible({ timeout: 60_000 })
-  if (!(await select.isVisible())) await privacy.click({ timeout: 15_000 })
-  await expect(select).toBeVisible({ timeout: 60_000 })
-  return page.getByRole("dialog").filter({ has: select })
+  await expect(privacy.or(select).or(coin).first()).toBeVisible({ timeout: 60_000 })
+  if (!(await select.or(coin).first().isVisible())) await privacy.click({ timeout: 15_000 })
+  await expect(select.or(coin).first()).toBeVisible({ timeout: 60_000 })
+  return page.getByRole("dialog").filter({ has: select.or(coin) })
 }
 
+/** A coin row in the deposit picker; network rows carry `deposit-chain-<id>` instead. */
+const depositCoinOption = (scope: Page | Locator): Locator =>
+  scope.locator('[data-testid^="picker-"]:enabled').first()
+
 /**
- * From the coin pick to the address sheet: Continue over Home; on the page, Continue unless a
- * picker pick already moved on, the address method, then the privacy step.
+ * From the coin pick to the address sheet: Continue over Home; on the page, the first coin unless a
+ * pick already moved on, the address method where the flow stops there, then the privacy step.
  */
 export async function continueToAddress(page: Page, coinStep: Locator, timeout = 60_000) {
   const direct = coinStep.getByTestId("deposit-coin-continue")
   if (await direct.isVisible()) return direct.click({ timeout })
-  const method = page.getByRole("button", { name: /^Deposit address/ })
-  if (!(await method.isVisible())) await coinStep.getByTestId("deposit-select-continue").click()
-  await method.click({ timeout })
-  await page.getByTestId("deposit-privacy-continue").click({ timeout })
+  const privacy = page.getByTestId("deposit-privacy-continue")
+  const method = page.getByRole("dialog").getByRole("button", { name: /^Show deposit address/ })
+  if (!(await privacy.or(method).first().isVisible())) await depositCoinOption(coinStep).click()
+  await expect(privacy.or(method).first()).toBeVisible({ timeout })
+  if (await method.isVisible()) await method.click({ timeout })
+  await privacy.click({ timeout })
 }
 
 /** The open dialog showing the deposit address. */
@@ -96,17 +103,47 @@ export async function startExistingWithdrawal(page: Page): Promise<Locator> {
   return sheet
 }
 
+/** Type the recipient, and optionally its name, on the address step. */
+export async function fillWithdrawalAddress(sheet: Locator, address: string, name?: string) {
+  await sheet.getByTestId("withdraw-address").fill(address)
+  if (name !== undefined) await sheet.getByLabel("Name this address").fill(name)
+}
+
 /**
- * Leave the address sheet for the amount by the typed address's row, which leaves once the address
- * clears screening and has its history read; an address with history passes the privacy step first.
+ * Leave the address step for the amount. Continue enables once the address clears screening and
+ * its history is read.
  */
-export async function continueToAmount(page: Page, sheet: Locator): Promise<void> {
-  await sheet.getByRole("button", { name: "Use this address" }).click({ timeout: 60_000 })
-  const amount = page.getByRole("textbox", { name: "Amount" })
-  const anyway = page.getByRole("button", { name: "Continue without privacy" })
-  await expect(amount.or(anyway).first()).toBeVisible({ timeout: 60_000 })
-  if (await anyway.isVisible()) await anyway.click()
-  await expect(amount).toBeVisible({ timeout: 60_000 })
+export async function continueToAmount(sheet: Locator): Promise<void> {
+  const proceed = sheet.getByTestId("withdraw-address-continue")
+  await expect(proceed).toBeEnabled({ timeout: 60_000 })
+  await proceed.click()
+  await expect(sheet.getByTestId("withdraw-amount")).toBeVisible({ timeout: 60_000 })
+}
+
+/**
+ * From the amount to the review. On Ethereum a gas step may follow the amount; `gas` names the chip
+ * to take there ("None" keeps a plain DAI withdrawal on the direct rail). Returns the confirm button.
+ */
+export async function continueToReview(
+  sheet: Locator,
+  { gas = "None", timeout = 60_000 }: { gas?: string; timeout?: number } = {},
+): Promise<Locator> {
+  const amountContinue = sheet.getByTestId("withdraw-amount-continue")
+  await expect(amountContinue).toBeEnabled({ timeout })
+  await amountContinue.click()
+  const gasContinue = sheet.getByTestId("withdraw-gas-continue")
+  const confirm = sheet.getByTestId("withdraw-confirm")
+  await expect(gasContinue.or(confirm).first()).toBeVisible({ timeout })
+  if (await gasContinue.isVisible()) {
+    await sheet
+      .getByRole("group", { name: "ETH for gas" })
+      .getByRole("button", { name: gas })
+      .click()
+    await expect(gasContinue).toBeEnabled({ timeout })
+    await gasContinue.click()
+  }
+  await expect(confirm).toBeVisible({ timeout })
+  return confirm
 }
 
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */

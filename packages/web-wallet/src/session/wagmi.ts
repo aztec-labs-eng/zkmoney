@@ -15,7 +15,7 @@ import {
 import { getConfig, l1Transport } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { rabbyWallet } from "./rabbyWallet"
-import { walletChains } from "../features/deposit/bridgeChains"
+import { walletChains } from "./walletChains"
 import { createConfig } from "wagmi"
 
 const base = darkTheme({

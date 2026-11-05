@@ -3,43 +3,35 @@
   "path": "/withdraw?flowFixture=success&balanceFixture=10000",
   "steps": [
     {
-      "action": "waitFor",
-      "selector": ".ww-deposit-disclaimer"
-    },
-    {
       "action": "click",
-      "role": "button",
-      "name": "Got it!",
-      "exact": false
+      "testId": "withdraw-new-address"
     },
     {
       "action": "fill",
-      "placeholder": "Enter or paste address",
+      "testId": "withdraw-address",
       "value": "0x7777777777777777777777777777777777777777"
     },
     {
       "action": "fill",
-      "label": "Wallet name (optional)",
+      "label": "Name this address",
       "value": "Weekend savings wallet"
     },
     {
+      "action": "waitFor",
+      "selector": "[data-testid=\"withdraw-address-continue\"]:enabled"
+    },
+    {
       "action": "click",
-      "role": "button",
-      "name": "Continue",
-      "exact": true
+      "testId": "withdraw-address-continue"
     },
     {
       "action": "waitFor",
-      "selector": ".ww-fund__amount input"
-    },
-    {
-      "action": "waitFor",
-      "testId": "operation-limits"
+      "testId": "withdraw-amount"
     },
     {
       "action": "screenshot",
       "file": "limits-before-typing.png",
-      "state": "per-withdrawal limit before typing"
+      "state": "amount before typing"
     },
     {
       "action": "click",
@@ -49,7 +41,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-fund__amount input[value=\"5000\"]"
+      "selector": "[data-testid=\"withdraw-amount\"][value=\"5000\"]"
     },
     {
       "action": "screenshot",
@@ -58,7 +50,7 @@
     },
     {
       "action": "fill",
-      "selector": ".ww-fund__amount input",
+      "testId": "withdraw-amount",
       "value": "5000.01"
     },
     {
@@ -67,7 +59,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog[open] button:disabled:has-text(\"Withdraw funds\")"
+      "selector": "dialog[open] [data-testid=\"withdraw-amount-continue\"]:disabled"
     },
     {
       "action": "screenshot",
@@ -76,7 +68,7 @@
     },
     {
       "action": "hover",
-      "selector": "dialog[open] button:disabled:has-text(\"Withdraw funds\")"
+      "selector": "dialog[open] [data-testid=\"withdraw-amount-continue\"]:disabled"
     },
     {
       "action": "screenshot",
@@ -92,7 +84,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-fund__amount input[value=\"5000\"]"
+      "selector": "[data-testid=\"withdraw-amount\"][value=\"5000\"]"
     },
     {
       "action": "waitFor",
@@ -101,16 +93,12 @@
     },
     {
       "action": "press",
-      "role": "button",
-      "name": "Withdraw funds",
-      "exact": true,
+      "testId": "withdraw-amount-continue",
       "key": "Enter"
     },
     {
       "action": "reachable",
-      "role": "button",
-      "name": "Confirm withdrawal",
-      "exact": true
+      "testId": "withdraw-confirm"
     },
     {
       "action": "screenshot",

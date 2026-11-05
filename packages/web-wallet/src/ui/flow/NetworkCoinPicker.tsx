@@ -3,17 +3,17 @@ import type { ReactNode } from "react"
 import { fmt } from "../../lib/fmt"
 import { ChainIcon } from "../ChainIcon"
 import { PickerList } from "../PickerList"
+import { usePhoneLayout } from "../usePhoneLayout"
+import { FlowCard } from "./FlowCard"
 import copy from "./flow.copy"
 import styles from "./flow.module.css"
 
-/** The networks shown as chips before "All networks". */
-const POPULAR_NETWORKS = 6
+/** Longer coin lists get a search box on the phone. */
+const PHONE_COIN_SEARCH = 6
 
 export interface PickerNetwork {
   chainId: number
   name: string
-  /** The line under the network and its coins. */
-  detail: string
 }
 
 export interface Coin {
@@ -24,109 +24,118 @@ export interface Coin {
 }
 
 /**
- * Network chips over that network's coins, or every network behind "All networks". Remount it to
- * start again from `current`.
+ * The flow's network and coin step: networks beside the shown network's coins, or on a phone the
+ * networks, then the coins of the one tapped. Remount it to start again from `current`.
  */
 export function NetworkCoinPicker({
+  title,
+  titleAside,
   networks,
   coinsOn,
   current,
   keepsCoin,
   onPick,
+  onBack,
+  onClose,
   testIdPrefix = "deposit",
 }: {
+  title: string
+  titleAside?: ReactNode
   /** At least one. */
   networks: readonly PickerNetwork[]
   coinsOn: (chainId: number) => Coin[]
-  current: { chainId: number; symbol: string }
+  /** Without a symbol, no coin starts picked. */
+  current: { chainId: number; symbol?: string }
   /** A tap on another network that offers the current coin picks it straight away. */
   keepsCoin: boolean
   onPick: (chainId: number, symbol: string) => void
+  /** Leaves the picker; on a phone the coins go back to the networks first. */
+  onBack?: () => void
+  /** Closes the whole flow. */
+  onClose: () => void
   testIdPrefix?: string
 }) {
+  const phone = usePhoneLayout()
   const [pickChain, setPickChain] = useState<number | null>(null)
-  const [allNetworks, setAllNetworks] = useState(false)
-  // The networks and coins lists swap with a fade; the first one arrives with the picker.
+  const [phoneCoins, setPhoneCoins] = useState(false)
+  // The phone's networks and coins views swap with a fade; the first one arrives with the picker.
   const [swapped, setSwapped] = useState(false)
 
   const currentNetwork = networks.find((n) => n.chainId === current.chainId) ?? networks[0]!
   const shownChain = pickChain ?? currentNetwork.chainId
   const shownNetwork = networks.find((n) => n.chainId === shownChain) ?? currentNetwork
-  const chips = networks.slice(0, POPULAR_NETWORKS)
-  if (!chips.some((n) => n.chainId === shownChain)) chips.push(shownNetwork)
-  const showChain = (id: number) => {
-    const keeps = coinsOn(id).some((c) => c.symbol === current.symbol && !c.comingSoon)
-    if (keepsCoin && id !== currentNetwork.chainId && keeps) return onPick(id, current.symbol)
-    if (allNetworks) setSwapped(true)
-    setPickChain(id)
-    setAllNetworks(false)
+  const coins = coinsOn(shownChain)
+  const showCoins = (next: boolean) => {
+    setSwapped(true)
+    setPhoneCoins(next)
   }
+  const showChain = (id: number) => {
+    const kept = current.symbol
+    const keeps = coinsOn(id).some((c) => c.symbol === kept && !c.comingSoon)
+    if (keepsCoin && kept && id !== currentNetwork.chainId && keeps) return onPick(id, kept)
+    setPickChain(id)
+    if (phone) showCoins(true)
+  }
+
+  const networkList = (
+    <PickerList
+      searchLabel={copy.picker.searchNetworks}
+      section={(count) => fmt(copy.picker.networks, { count })}
+      selected={String(shownChain)}
+      items={networks.map((n) => ({
+        id: String(n.chainId),
+        icon: <ChainIcon chainId={n.chainId} name={n.name} />,
+        title: n.name,
+        testId: `${testIdPrefix}-chain-${n.chainId}`,
+      }))}
+      onPick={(id) => showChain(Number(id))}
+    />
+  )
+  const coinList = (
+    <PickerList
+      searchLabel={!phone || coins.length > PHONE_COIN_SEARCH ? copy.picker.searchCoins : undefined}
+      section={(count) => fmt(copy.picker.coinsOn, { network: shownNetwork.name, count })}
+      selected={shownChain === currentNetwork.chainId ? current.symbol : undefined}
+      items={coins.map((c) => ({
+        id: c.symbol,
+        icon: (
+          <span className={styles.coinIcon}>
+            {c.icon}
+            <span className={styles.coinChain}>
+              <ChainIcon chainId={shownChain} name={shownNetwork.name} size={12} />
+            </span>
+          </span>
+        ),
+        title: c.name,
+        tag: c.symbol,
+        detail: shownNetwork.name,
+        comingSoon: c.comingSoon,
+      }))}
+      onPick={(symbol) => onPick(shownChain, symbol)}
+    />
+  )
   return (
-    <>
-      <div className={styles.chips} role="group" aria-label={copy.picker.network}>
-        {chips.map((n) => (
-          <button
-            key={n.chainId}
-            type="button"
-            className={`zkm-btn-reset ${styles.chip}`}
-            data-testid={`${testIdPrefix}-chain-${n.chainId}`}
-            aria-pressed={!allNetworks && n.chainId === shownChain}
-            onClick={() => showChain(n.chainId)}
-          >
-            <ChainIcon chainId={n.chainId} name={n.name} size={24} />
-            {n.name}
-          </button>
-        ))}
-        {networks.length > chips.length && (
-          <button
-            type="button"
-            className={`zkm-btn-reset ${styles.chip} ${styles.more}`}
-            data-testid={`${testIdPrefix}-all-networks`}
-            aria-pressed={allNetworks}
-            onClick={() => {
-              setSwapped(true)
-              setAllNetworks(!allNetworks)
-            }}
-          >
-            {fmt(copy.picker.all, { count: networks.length })}
-          </button>
-        )}
-      </div>
-      <div
-        key={allNetworks ? "networks" : "coins"}
-        className={`${styles.lists} ${swapped ? styles.fade : ""}`}
-      >
-        {allNetworks ? (
-          <PickerList
-            key="networks"
-            searchLabel={copy.picker.searchNetworks}
-            selected={String(shownChain)}
-            items={networks.map((n) => ({
-              id: String(n.chainId),
-              icon: <ChainIcon chainId={n.chainId} name={n.name} />,
-              title: n.name,
-              detail: n.detail,
-            }))}
-            onPick={(id) => showChain(Number(id))}
-          />
-        ) : (
-          <PickerList
-            key="coins"
-            searchLabel={copy.picker.searchCoins}
-            section={fmt(copy.picker.coinsOn, { network: shownNetwork.name })}
-            selected={shownChain === currentNetwork.chainId ? current.symbol : undefined}
-            items={coinsOn(shownChain).map((c) => ({
-              id: c.symbol,
-              icon: c.icon,
-              title: c.name,
-              tag: c.symbol,
-              detail: shownNetwork.detail,
-              comingSoon: c.comingSoon,
-            }))}
-            onPick={(symbol) => onPick(shownChain, symbol)}
-          />
-        )}
-      </div>
-    </>
+    <FlowCard
+      label={title}
+      title={title}
+      titleAside={titleAside}
+      onBack={phone && phoneCoins ? () => showCoins(false) : onBack}
+      onClose={onClose}
+      className={styles.picker}
+    >
+      {phone ? (
+        <div
+          key={phoneCoins ? "coins" : "networks"}
+          className={`${styles.pane} ${swapped ? styles.fade : ""}`}
+        >
+          {phoneCoins ? coinList : networkList}
+        </div>
+      ) : (
+        <div className={styles.panes}>
+          <div className={`${styles.pane} ${styles.networks}`}>{networkList}</div>
+          <div className={styles.pane}>{coinList}</div>
+        </div>
+      )}
+    </FlowCard>
   )
 }

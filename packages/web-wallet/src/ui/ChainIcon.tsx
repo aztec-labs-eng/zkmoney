@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { Children, type ReactNode } from "react"
 import ethereum from "../assets/chains/ethereum.svg"
 import base from "../assets/chains/base.svg"
 import arbitrum from "../assets/chains/arbitrum.svg"
@@ -15,6 +15,10 @@ import monad from "../assets/chains/monad.svg"
 import plasma from "../assets/chains/plasma.svg"
 import megaeth from "../assets/chains/megaeth.svg"
 import bnb from "../assets/chains/bnb.svg"
+import soneium from "../assets/chains/soneium.svg"
+import tempo from "../assets/chains/tempo.svg"
+import robinhood from "../assets/chains/robinhood.svg"
+import arc from "../assets/chains/arc.svg"
 
 /** Mainnet and testnet ids share a logo; a chain without one shows its initial. */
 const CHAIN_LOGOS: Record<number, string> = {
@@ -51,6 +55,12 @@ const CHAIN_LOGOS: Record<number, string> = {
   6342: megaeth,
   56: bnb,
   97: bnb,
+  1868: soneium,
+  1946: soneium,
+  4217: tempo,
+  4663: robinhood,
+  5042: arc,
+  5042002: arc,
 }
 
 export function ChainIcon({
@@ -76,7 +86,24 @@ export function ChainIcon({
   )
 }
 
-/** Overlapping round icons: the chains a bridge serves, or the coins an address takes. */
-export function IconStack({ children }: { children: ReactNode }) {
-  return <span className="ww-icon-stack">{children}</span>
+/**
+ * Overlapping round icons: the chains a bridge serves, or the coins an address takes. `front` puts
+ * the first icon on top, each covering its right neighbor; `small` is the 16px disc.
+ */
+export function IconStack({
+  children,
+  front = false,
+  small = false,
+}: {
+  children: ReactNode
+  front?: boolean
+  small?: boolean
+}) {
+  const cls = ["ww-icon-stack", front && "ww-icon-stack--front", small && "ww-icon-stack--sm"]
+  return (
+    <span className={cls.filter(Boolean).join(" ")}>
+      {/* Laid out right to left, so the first icon paints last, over the rest. */}
+      {front ? Children.toArray(children).reverse() : children}
+    </span>
+  )
 }

@@ -25,6 +25,8 @@ import { currentOperation } from "./operations"
 export interface OperationHandOffHandle {
   /** Leave now, as the hand-off would: the bell carries the operation, which runs on. */
   leave(): void
+  /** `signing` while a passkey prompt is up; `proving` once the flow's ceremonies are over. */
+  beat: PayWorkingBeat
 }
 
 export interface OperationHandOffProps {
@@ -76,7 +78,7 @@ export function OperationHandOff({
       void operations.apply(rootId.current, { type: "handedOff", at: Date.now() }).catch(() => {})
     leaveRef.current()
   }, [operations])
-  useImperativeHandle(ref, () => ({ leave }), [leave])
+  useImperativeHandle(ref, () => ({ leave, beat }), [leave, beat])
 
   // The flow's operation is the root one running when this mounts, or the first to start after.
   useEffect(() => {

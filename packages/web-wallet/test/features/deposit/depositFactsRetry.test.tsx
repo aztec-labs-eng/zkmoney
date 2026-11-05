@@ -53,7 +53,9 @@ const { default: depositCopy } = await import(
 )
 const { setIdentity } = await import("../../support/identity")
 const { usdFigure } = await import("../../../src/ui/format")
-const { openDepositSheet, toWalletMethod } = await import("../../support/depositFlow")
+const { backToMethod, openDepositSheet, pickL1Coin, walletMethod } = await import(
+  "../../support/depositFlow"
+)
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const FACTS = {
@@ -87,10 +89,15 @@ describe("DepositScreen — deposit quote", () => {
     )
   }
 
-  const render = () =>
+  /** The flow's first step, then the L1 coin: the method step, whose wallet row funds. */
+  const toMethod = async () => {
+    await render({ startDeposit: true })
+    await pickL1Coin("TEST")
+  }
+  const render = (state?: object) =>
     act(async () => {
       root.render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[{ pathname: "/deposit", state }]}>
           <ScreeningProvider screener={passThroughScreener}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
@@ -135,10 +142,10 @@ describe("DepositScreen — deposit quote", () => {
   it("holds the funding controls while the quote is unavailable, and frees them on a good retry", async () => {
     loadDepositDisplayFacts.mockRejectedValueOnce(new Error("rpc down"))
     l1.account = `0x${"a1".repeat(20)}`
-    await render()
+    await toMethod()
 
     const note = () => container.querySelector("[data-testid='deposit-fee-unavailable']")
-    expect((await toWalletMethod())!.disabled).toBe(true)
+    expect(walletMethod()!.disabled).toBe(true)
     await openDrawer()
     expect(gateway.depositAddress).toHaveBeenCalledOnce()
     expect(copyButton()?.disabled).toBe(true)
@@ -149,7 +156,8 @@ describe("DepositScreen — deposit quote", () => {
 
     expect(copyButton()?.disabled).toBe(false)
     expect(note()).toBeNull()
-    expect((await toWalletMethod())!.disabled).toBe(false)
+    await backToMethod()
+    expect(walletMethod()!.disabled).toBe(false)
   })
 
   it("keeps the row pending across a retry rather than blanking it", async () => {
@@ -169,9 +177,9 @@ describe("DepositScreen — deposit quote", () => {
     let land: (facts: typeof FACTS) => void = () => {}
     loadDepositDisplayFacts.mockReturnValue(new Promise((resolve) => (land = resolve)))
     l1.account = `0x${"a1".repeat(20)}`
-    await render()
+    await toMethod()
 
-    expect((await toWalletMethod())!.disabled).toBe(true)
+    expect(walletMethod()!.disabled).toBe(true)
     await openDrawer()
     expect(copyButton()?.disabled).toBe(true)
     // Nothing has failed, so the row says pending and carries no note.
@@ -180,6 +188,7 @@ describe("DepositScreen — deposit quote", () => {
     await act(async () => land(FACTS))
 
     expect(copyButton()?.disabled).toBe(false)
-    expect((await toWalletMethod())!.disabled).toBe(false)
+    await backToMethod()
+    expect(walletMethod()!.disabled).toBe(false)
   })
 })

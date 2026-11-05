@@ -55,7 +55,7 @@ export function FundingCapacityPanel({
           )}
         </p>
         {shown && onAboutLimits && (
-          <InfoButton label="About network capacity" onClick={onAboutLimits} />
+          <InfoButton label="About network capacity" outline onClick={onAboutLimits} />
         )}
       </div>
       {shown && (

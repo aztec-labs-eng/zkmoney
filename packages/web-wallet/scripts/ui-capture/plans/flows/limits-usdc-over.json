@@ -3,34 +3,16 @@
   "path": "/deposit?flowFixture=success",
   "steps": [
     {
-      "action": "waitFor",
-      "testId": "deposit-select-continue"
+      "action": "click",
+      "testId": "deposit-new-address"
     },
     {
       "action": "click",
-      "testId": "deposit-coin-select"
+      "testId": "deposit-chain-31337"
     },
     {
       "action": "click",
-      "role": "option",
-      "name": "USDC",
-      "exact": false
-    },
-    {
-      "action": "click",
-      "testId": "deposit-select-continue"
-    },
-    {
-      "action": "click",
-      "role": "button",
-      "name": "Connect wallet",
-      "exact": false
-    },
-    {
-      "action": "click",
-      "role": "button",
-      "name": "Another wallet",
-      "exact": false
+      "testId": "picker-USDC"
     },
     {
       "action": "waitFor",

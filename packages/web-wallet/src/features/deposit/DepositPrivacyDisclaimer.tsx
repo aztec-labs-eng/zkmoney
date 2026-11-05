@@ -1,18 +1,17 @@
 import type { ReactNode } from "react"
-import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { CornerButton } from "../../ui/flow/CornerButton"
 import { Modal } from "../../ui/Modal"
+import depositCopy from "./DepositScreen/DepositScreen.copy"
 
 /** The one rule of a private deposit, shown before an address is handed out. */
 export function DepositPrivacyDisclaimer({
-  crumb,
   rows,
   onContinue,
   onBack,
   onClose,
 }: {
-  /** A flow's network and coin over the sheet. */
-  crumb?: ReactNode
-  /** The minimum, fee and limit rows. */
+  /** The fee, minimum and limit rows. */
   rows: ReactNode
   onContinue: () => void
   onBack?: () => void
@@ -27,26 +26,33 @@ export function DepositPrivacyDisclaimer({
     >
       {onBack && (
         <div className="ww-deposit-warning__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+          <CornerButton kind="back" onClick={onBack} />
         </div>
       )}
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <CornerButton kind="close" onClick={onClose} />
       </div>
-      {crumb}
       <div className="ww-deposit-sheet__head">
         <span className="ww-deposit-coin__icon ww-deposit-disclaimer__icon" aria-hidden>
           i
         </span>
-        <GradientText size={24} weight={700}>
-          Deposit privately
-        </GradientText>
-        <p className="ww-deposit-disclaimer__body">
-          One rule keeps this deposit private: Use this address once and don&apos;t save it for
-          later.
-        </p>
+        <div className="ww-deposit-disclaimer__text">
+          <h2>Deposit privately</h2>
+          <p className="ww-deposit-disclaimer__body">
+            Use this deposit address only once and don&apos;t save it for later.
+          </p>
+        </div>
       </div>
-      <div className="ww-deposit-coin__rows">{rows}</div>
+      <div className="ww-deposit-disclaimer__facts">
+        <div className="ww-deposit-coin__rows">{rows}</div>
+        <div className="ww-deposit-disclaimer__note" role="note">
+          <Icon name="alert-triangle" size={16} color="#fdfdfd" />
+          <span>
+            <b>{depositCopy.info.lossTitle}</b>
+            <span>{depositCopy.info.lossBody}</span>
+          </span>
+        </div>
+      </div>
       <PrimaryGradientButton
         title="Continue"
         testId="deposit-privacy-continue"

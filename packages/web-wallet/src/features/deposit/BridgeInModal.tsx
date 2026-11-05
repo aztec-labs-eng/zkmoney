@@ -14,6 +14,7 @@ import {
   type Hex,
 } from "viem"
 import {
+  acrossBelowFee,
   bridgeInReported,
   bridgeInSentAs,
   isBridgeInPending,
@@ -24,34 +25,26 @@ import {
   type BridgeInRecord,
 } from "@obsidion/front-core"
 import type { ConfigBridge } from "@obsidion/config-client"
-import {
-  GradientText,
-  Icon,
-  PrimaryGradientButton,
-  Spinner,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
+import { CornerButton } from "../../ui/flow/CornerButton"
 import { Modal } from "../../ui/Modal"
 import { PickerList } from "../../ui/PickerList"
-import { TransferWidget } from "../../ui/TransferWidget"
 import { ChainIcon } from "../../ui/ChainIcon"
-import { MoveReview } from "../../ui/MoveReview"
-import {
-  amountError,
-  floorToCents,
-  parseAmount,
-  shortL1Addr,
-  tokenFigure,
-  usdFigure,
-} from "../../ui/format"
+import { amountError, floorTo, shortL1Addr, usdFigure } from "../../ui/format"
+import { coinFigure, displayDecimals } from "../../ui/coinDecimals"
 import { showReportableError } from "../../errors/errorModal"
 import { useSession } from "../../session/session"
 import { CoinIcon, OriginTokenIcon } from "./DepositAddressSheet"
-import { WalletCallout } from "./WaitingBlock"
+import { AmountStep } from "../../ui/flow/AmountStep/AmountStep"
+import amountCopy from "../../ui/flow/AmountStep/AmountStep.copy"
+import { DepositReview } from "./DepositReview/DepositReview"
+import reviewCopy from "./DepositReview/DepositReview.copy"
 import { BridgeInStatus, bridgeInUnits, type BridgeInWatch } from "./BridgeInStatus/BridgeInStatus"
 import {
   bridgeChainFor,
+  bridgeFeeUsd,
   bridgeLanding,
+  bridgeUsdValue,
   bridgeRoutes,
   isNativeToken,
   originChainReader,
@@ -93,11 +86,11 @@ export function SwitchAccountModal({
     >
       {onBack && (
         <div className="ww-deposit-warning__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+          <CornerButton kind="back" onClick={onBack} />
         </div>
       )}
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <CornerButton kind="close" onClick={onClose} />
       </div>
       <div className="ww-deposit-sheet__head ww-deposit-switch__head">
         <Icon name="refresh" size={44} color="var(--accent-gold)" />
@@ -162,8 +155,10 @@ export function BridgeInModal({
   account: connected,
   l1,
   walletName,
+  walletLabel,
   handle,
   toLabel,
+  title = copy.bridgeTitle,
   fixedAmount,
   l1ChainId,
   l1ChainName,
@@ -178,6 +173,7 @@ export function BridgeInModal({
   onRetry,
   onEthereum,
   onChangeOrigin,
+  depositMinutes,
   crumb,
   onBack,
   onChangeWallet,
@@ -190,9 +186,13 @@ export function BridgeInModal({
   /** The connected wallet: set, the From row connects one when none is. */
   l1?: ReturnType<typeof useL1Wallet>
   walletName: string
+  /** Names the connected account in place of `walletName`, such as a saved wallet's. */
+  walletLabel?: string
   handle?: string
   /** Who the bridge pays, where it is not this wallet: a request's payee. Nothing is saved for it. */
   toLabel?: string
+  /** The sheet's title on every step; a payment names whom it pays. */
+  title?: string
   /** What must land, where the amount is not the payer's to choose: a fixed request's gross. */
   fixedAmount?: string
   l1ChainId: number
@@ -220,7 +220,9 @@ export function BridgeInModal({
   onEthereum: () => void
   /** Where the chain and token were picked before this sheet: changing them goes back there. */
   onChangeOrigin?: () => void
-  /** A flow's network and coin over the sheet; fixed once the bridge is sent. */
+  /** Minutes the Ethereum deposit takes after the fill; unknown, the bridge leg shows alone. */
+  depositMinutes?: number
+  /** A flow's network and coin, locked over a pending bridge's status. */
   crumb?: (locked: boolean) => ReactNode
   /** Leaves the amount step for the step before this sheet. */
   onBack?: () => void
@@ -257,10 +259,14 @@ export function BridgeInModal({
     if (fixedAmount === undefined) onAmount?.({ amount, side })
   }, [amount, side, fixedAmount, onAmount])
   const [balance, setBalance] = useState<bigint | undefined>(seed?.balance)
+  // MAX sticks until the amount is edited.
+  const [maxed, setMaxed] = useState(false)
   const [originDecimals, setOriginDecimals] = useState<number | undefined>(seed?.decimals)
   const [quote, setQuote] = useState<BridgeInQuote>()
   const [quoting, setQuoting] = useState(false)
   const [quoteError, setQuoteError] = useState<string>()
+  // The last quote per origin, its fee shown faded while the next quote is out.
+  const [lastQuote, setLastQuote] = useState<{ origin: string; quote: BridgeInQuote }>()
   // The send's fresh quote came back worse than the review: the review shows it instead.
   const [repriced, setRepriced] = useState(false)
   // The send stopped on a chain read the RPC refused or never answered.
@@ -287,11 +293,18 @@ export function BridgeInModal({
   // To, it reaches the private balance and the quote asks for what must land for that.
   const toTyped = fixedAmount === undefined && side === "to"
   const exactOutput = fixedAmount !== undefined || toTyped
-  const typed = parseAmount(amount)
-  const typedAtomic =
-    Number.isFinite(typed) && typed > 0
-      ? parseUnits(amount, exactOutput ? outDecimals : inDecimals)
-      : undefined
+  const fromPlaces = displayDecimals(symbol ?? "")
+  // MAX shows the balance to the coin's display decimals and sends all of it.
+  const maxText = balance !== undefined ? floorTo(balance, inDecimals, fromPlaces) : undefined
+  const sendsAll = maxed && !exactOutput && balance !== undefined
+  if (sendsAll && maxText !== amount) setAmount(maxText!)
+  const typedError = amountError(amount, exactOutput ? outDecimals : inDecimals)
+  const typed = amount && !typedError ? Number(amount) : NaN
+  const typedAtomic = sendsAll
+    ? balance
+    : Number.isFinite(typed) && typed > 0
+    ? parseUnits(amount, exactOutput ? outDecimals : inDecimals)
+    : undefined
   // Typed in To, nothing is quoted until the deposit fee is known.
   const outputAtomic =
     toTyped && typedAtomic && landing && needed ? needed(landing, typedAtomic) : typedAtomic
@@ -370,9 +383,14 @@ export function BridgeInModal({
     if (!route || !originAddress || !landing || !typedAtomic || !outputAtomic || !account) return
     let stale = false
     setQuoting(true)
+    const quoted = `${route.chain.chainId}:${originAddress}`
     const timer = setTimeout(() => {
       quoteTyped(account)
-        .then((next) => id === asked.current && setQuote(next))
+        .then((next) => {
+          if (id !== asked.current) return
+          setQuote(next)
+          setLastQuote({ origin: quoted, quote: next })
+        })
         .catch((e: unknown) => {
           console.warn("[bridge-in] quote failed", e)
           if (id === asked.current) setQuoteError(e instanceof Error ? e.message : String(e))
@@ -407,6 +425,7 @@ export function BridgeInModal({
       const next = await quoteTyped(account)
       if (id !== asked.current) return
       setQuote(next)
+      setLastQuote({ origin: `${route!.chain.chainId}:${originAddress}`, quote: next })
       // Grown past the balance, the amount step shows it short.
       if (balance === undefined || charged(next) <= balance) setStep("progress")
     } catch (e) {
@@ -533,6 +552,7 @@ export function BridgeInModal({
         inputAmount: fresh.inputAmount.toString(),
         outputAmount: fresh.outputAmount.toString(),
         fee: fresh.fee.toString(),
+        ...(feeDollars(fresh) !== undefined && { feeUsd: feeDollars(fresh) }),
         inputDecimals: inDecimals,
         outputSymbol: landing.symbol,
         outputDecimals: outDecimals,
@@ -600,11 +620,22 @@ export function BridgeInModal({
       }
     : undefined
 
-  const inFigure = (atomic: bigint) => tokenFigure(formatUnits(atomic, inDecimals), symbol ?? "")
+  const inFigure = (atomic: bigint) => coinFigure(formatUnits(atomic, inDecimals), symbol ?? "")
   // A dollar coin reads in dollars; ETH or BTC reads in its own units.
   const dollars = coins.some((c) => c.symbol === symbol)
-  const inValue = (atomic: bigint) =>
-    dollars ? usdFigure(formatUnits(atomic, inDecimals)) : inFigure(atomic)
+  /** The fee in dollars, decimal: a dollar coin's own, else the provider's price or the quote's rate. */
+  const feeDollars = (q: BridgeInQuote) =>
+    dollars ? formatUnits(q.fee, inDecimals) : bridgeFeeUsd(q, outDecimals)
+  const totalValue = (q: BridgeInQuote) => {
+    const usd = dollars
+      ? formatUnits(charged(q), inDecimals)
+      : bridgeUsdValue(q, charged(q), outDecimals)
+    return usd !== undefined ? usdFigure(usd) : inFigure(charged(q))
+  }
+  const feeValue = (q: BridgeInQuote) => {
+    const usd = feeDollars(q)
+    return usd !== undefined ? usdFigure(usd) : inFigure(q.fee)
+  }
   const chainName = route?.chain.name ?? ""
   const from = account
     ? fmt(copy.from, { wallet: walletName, address: shortL1Addr(account) })
@@ -613,7 +644,6 @@ export function BridgeInModal({
   const fromPick = account
     ? changeable && onChangeWallet && { testId: "bridge-in-change-wallet", onPick: onChangeWallet }
     : l1 && { testId: "bridge-in-connect-wallet", onPick: () => void l1.connect() }
-  const minutes = route?.chain.etaMinutes
   const back =
     step === "chain" || step === "token" || (step === "progress" && !sending)
       ? () => setStep("amount")
@@ -621,168 +651,170 @@ export function BridgeInModal({
       ? onBack
       : undefined
   const typeFrom = (next: string) => {
+    setMaxed(false)
     setSide("from")
     setAmount(next)
   }
   const typeTo = (next: string) => {
+    setMaxed(false)
     setSide("to")
     setAmount(next)
   }
   const fromShown = toTyped ? (quote ? formatUnits(charged(quote), inDecimals) : "") : amount
   const toShown = toTyped ? amount : landed?.amount.replace(/,/g, "") ?? ""
   const short = balance !== undefined && !!quote && charged(quote) > balance
+  const feeOrigin = route && originAddress && `${route.chain.chainId}:${originAddress}`
+  const feeQuote =
+    quote ?? (quoting && lastQuote && lastQuote.origin === feeOrigin ? lastQuote.quote : undefined)
 
+  const fixed = fixedAmount !== undefined
+  // Across refusing an amount under its fees names both in one unit: the fee is the typed amount
+  // times their ratio, in dollars at the landing coin or the last quote's rate.
+  const refused = quoteError !== undefined ? acrossBelowFee(quoteError) : undefined
+  const refusedFee = (() => {
+    if (!refused || !typedAtomic || refused.amount === 0n) return undefined
+    const share = (atomic: bigint) => (atomic * refused.fee) / refused.amount
+    if (exactOutput) return usdFigure(formatUnits(share(outputAtomic ?? typedAtomic), outDecimals))
+    if (dollars) return usdFigure(formatUnits(share(typedAtomic), inDecimals))
+    const usd = lastQuote && bridgeUsdValue(lastQuote.quote, share(typedAtomic), outDecimals)
+    return usd !== undefined ? usdFigure(usd) : inFigure(share(typedAtomic))
+  })()
+  // The amount cannot cover the bridge's fee: nothing lands, or Across says so.
+  const belowFee = (!!quote && quote.outputAmount <= 0n) || refusedFee !== undefined
+  const belowFeeFigure = refusedFee ?? (quote && feeValue(quote))
   const amountStep = route && origin && (
-    <>
-      <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
-        <GradientText size={24} weight={700}>
-          {copy.bridgeTitle}
-        </GradientText>
-        <p className="ww-deposit-sheet__sub--sm">{from}</p>
-      </div>
-      <TransferWidget
-        from={{
-          label: "From",
-          who: !account && l1 ? copy.connect : from,
-          onPickWho: fromPick ? fromPick.onPick : undefined,
-          whoTestId: fromPick ? fromPick.testId : undefined,
-          testId: "bridge-in-from",
-          amount: (
-            <input
-              inputMode="decimal"
-              placeholder="0"
-              aria-label="Amount"
-              data-testid="bridge-in-amount"
-              value={fromShown}
-              readOnly={fixedAmount !== undefined}
-              onChange={(e) => typeFrom(e.target.value.trim())}
-            />
-          ),
-          note: account && (
-            <>
-              {fixedAmount !== undefined && quote
-                ? fmt(copy.youSend, { amount: inFigure(charged(quote)) })
-                : balance !== undefined && fmt(copy.balance, { amount: inValue(balance) })}
-              {balance !== undefined && fixedAmount === undefined && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-pay__max"
-                  onClick={() => typeFrom(floorToCents(balance, inDecimals))}
-                >
-                  MAX
-                </button>
-              )}
-            </>
-          ),
-          asset: {
-            icon: <OriginTokenIcon symbol={origin.symbol} coins={coins} />,
-            symbol: origin.symbol,
-            chain: chainName,
-            onPick: onChangeOrigin ?? (() => setStep("chain")),
-          },
-        }}
-        to={{
-          label: "To",
-          who: toLabel ?? (handle ? fmt(copy.to, { handle }) : copy.toFallback),
-          testId: "bridge-in-to",
-          approx: true,
-          amount:
-            fixedAmount !== undefined ? (
-              landed?.amount ?? "0"
-            ) : (
-              <input
-                inputMode="decimal"
-                placeholder="0"
-                aria-label="Amount to receive"
-                data-testid="bridge-in-receive"
-                value={toShown}
-                onChange={(e) => typeTo(e.target.value.trim())}
-              />
-            ),
-          note: quote
-            ? [fmt(copy.fee, { fee: inValue(quote.fee) }), minutes && fmt(copy.eta, { minutes })]
-                .filter(Boolean)
-                .join(" · ")
-            : quoting
-            ? "Getting a quote…"
-            : quoteError && "Couldn't get a quote. Check the amount and try again.",
-          asset: {
-            icon: <CoinIcon token={settled} size={32} />,
-            symbol: settled?.symbol ?? "",
-            chain: l1ChainName,
-          },
-        }}
-      />
-      {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
-      {short && <span className="ww-pay__error">Balance not enough</span>}
-      <PrimaryGradientButton
-        title={copy.review}
-        testId="bridge-in-review"
-        isDisabled={!quote || short}
-        isLoading={reviewing}
-        onClick={() => void review()}
-        className="ww-deposit-sheet__cta"
-      />
-    </>
+    <AmountStep
+      title={title}
+      pill={
+        account ? { name: walletLabel ?? walletName, address: shortL1Addr(account) } : undefined
+      }
+      subtitle={from}
+      send={{
+        who: !account && l1 ? copy.connect : from,
+        onPickWho: fromPick ? fromPick.onPick : undefined,
+        whoTestId: fromPick ? fromPick.testId : undefined,
+        testId: "bridge-in-from",
+        inputTestId: "bridge-in-amount",
+        value: fromShown,
+        onChange: fixed ? undefined : typeFrom,
+        note:
+          account && fixed && quote
+            ? fmt(copy.youSend, { amount: inFigure(charged(quote)) })
+            : undefined,
+        balance: account
+          ? { figure: coinFigure(maxText ?? "0", symbol ?? ""), loading: balance === undefined }
+          : undefined,
+        max:
+          account && !fixed
+            ? {
+                disabled: maxText === undefined,
+                onClick: () => {
+                  if (maxText === undefined) return
+                  typeFrom(maxText)
+                  setMaxed(true)
+                },
+              }
+            : undefined,
+        asset: {
+          icon: <OriginTokenIcon symbol={origin.symbol} coins={coins} />,
+          symbol: origin.symbol,
+          chain: chainName,
+          onPick: onChangeOrigin ?? (() => setStep("chain")),
+        },
+      }}
+      receive={{
+        who: toLabel ?? (handle ? fmt(copy.to, { handle }) : copy.toFallback),
+        testId: "bridge-in-to",
+        inputTestId: "bridge-in-receive",
+        value: fixed ? landed?.amount ?? "0" : toShown,
+        onChange: fixed ? undefined : typeTo,
+        // Every bridge is quoted: what lands follows from a typed From.
+        approx: !fixed && side === "from",
+        fee: !typedAtomic
+          ? "none"
+          : refusedFee !== undefined
+          ? { figure: refusedFee }
+          : feeQuote
+          ? { figure: feeValue(feeQuote), stale: !quote }
+          : quoteError
+          ? { error: copy.quoteFailed }
+          : "unknown",
+        asset: {
+          icon: <CoinIcon token={settled} size={32} />,
+          symbol: settled?.symbol ?? "",
+          chain: l1ChainName,
+        },
+      }}
+      errors={[typedError, short && copy.short].filter((e): e is string => !!e)}
+      disabledHint={
+        belowFee && belowFeeFigure ? fmt(amountCopy.belowFee, { fee: belowFeeFigure }) : undefined
+      }
+      button={{
+        title: copy.review,
+        testId: "bridge-in-review",
+        disabled: !quote || short || belowFee,
+        loading: reviewing,
+        onClick: () => void review(),
+      }}
+    />
   )
 
   const progressStep = quote && landing && origin && (
-    <>
-      <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
+    <DepositReview
+      icon={
         <CoinIcon
           token={originCoin ?? landing}
           chain={route && { chainId: route.chain.chainId, name: chainName }}
         />
-        <GradientText size={24} weight={700}>
-          {copy.bridgeTitle}
-        </GradientText>
-        <p className="ww-deposit-sheet__sub--sm">{from}</p>
-      </div>
-      <MoveReview
-        to={toLabel ?? (handle ? fmt(copy.to, { handle }) : copy.toFallback)}
-        toDetail={!toLabel && handle ? copy.toFallback : undefined}
-        token={
-          <>
-            {originCoin && <img src={originCoin.icon} alt="" width={16} height={16} />}
-            {fmt(copy.progress.pair, {
-              from: origin.symbol,
-              to: settled?.symbol ?? landing.symbol,
-            })}
-          </>
-        }
-        send={fmt(copy.progress.send, {
-          amount: inFigure(charged(quote) - quote.fee),
-          lands: landedText(quote.outputAmount) ?? "",
-        })}
-        feeLabel={copy.progress.bridgeFee}
-        fee={inValue(quote.fee)}
-        total={inFigure(charged(quote))}
-        network={
-          <>
-            {fmt(copy.waiting.route, { from: chainName, to: l1ChainName })}
-            {minutes && <small>{fmt(copy.progress.arrives, { minutes })}</small>}
-          </>
-        }
-      />
-      {repriced && (
-        <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-repriced">
-          {copy.progress.repriced}
-        </p>
-      )}
-      {unreachable && (
-        <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-unreachable">
-          {fmt(copy.progress.unreachable, { network: chainName })}
-        </p>
-      )}
-      {sending && <WalletCallout text={copy.progress.approve} />}
-      <PrimaryGradientButton
-        title={copy.bridgeButton}
-        testId="bridge-in-send"
-        isLoading={sending}
-        onClick={() => void send()}
-        className="ww-deposit-sheet__cta"
-      />
-    </>
+      }
+      title={title}
+      from={from}
+      to={toLabel ?? (handle ? fmt(copy.to, { handle }) : copy.toFallback)}
+      toDetail={!toLabel && handle ? copy.toFallback : undefined}
+      token={[
+        {
+          label: origin.symbol,
+          icon: <OriginTokenIcon symbol={origin.symbol} coins={coins} size={16} />,
+        },
+        ...(origin.symbol === (settled?.symbol ?? landing.symbol)
+          ? []
+          : [
+              {
+                label: settled?.symbol ?? landing.symbol,
+                icon: <CoinIcon token={settled ?? landing} size={16} badge={false} />,
+              },
+            ]),
+      ]}
+      send={inFigure(charged(quote))}
+      receive={landedText(quote.outputAmount) ?? "…"}
+      feeUsd={feeValue(quote)}
+      totalUsd={totalValue(quote)}
+      network={{
+        hops: [chainName, l1ChainName],
+        arrivesInMinutes: Math.max(1, Math.ceil(quote.fillSeconds / 60) + (depositMinutes ?? 0)),
+      }}
+      callout={sending ? reviewCopy.approve : undefined}
+      notices={
+        <>
+          {repriced && (
+            <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-repriced">
+              {copy.progress.repriced}
+            </p>
+          )}
+          {unreachable && (
+            <p className="ww-deposit-sheet__note" role="status" data-testid="bridge-in-unreachable">
+              {fmt(copy.progress.unreachable, { network: chainName })}
+            </p>
+          )}
+        </>
+      }
+      button={{
+        title: copy.bridgeButton,
+        testId: "bridge-in-send",
+        loading: sending,
+        onClick: () => void send(),
+      }}
+    />
   )
 
   const recordChain = record && routes.find((r) => r.chain.chainId === record.originChainId)?.chain
@@ -797,7 +829,6 @@ export function BridgeInModal({
       walletName={walletName}
       chainName={recordChain?.name ?? chainName}
       l1ChainName={l1ChainName}
-      minutes={recordChain?.etaMinutes ?? minutes}
       arriving={landedText(BigInt(record.outputAmount))}
       payee={toLabel}
       watch={paymentWatch}
@@ -809,20 +840,18 @@ export function BridgeInModal({
   return (
     <Modal
       variant="bare"
-      label={copy.bridgeTitle}
+      label={title}
       className="ww-deposit-warning ww-deposit-sheet ww-bridge-sheet"
       onClose={onClose}
     >
       {back && (
         <div className="ww-deposit-warning__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={back} />
+          <CornerButton kind="back" onClick={back} />
         </div>
       )}
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <CornerButton kind="close" onClick={onClose} />
       </div>
-      {step === "amount" && crumb?.(false)}
-      {step === "progress" && crumb?.(true)}
       {step === "status" && record?.status === "pending" && crumb?.(true)}
       {step === "amount" && amountStep}
       {step === "chain" && (
@@ -845,7 +874,6 @@ export function BridgeInModal({
                 id: String(chain.chainId),
                 icon: <ChainIcon chainId={chain.chainId} name={chain.name} />,
                 title: chain.name,
-                detail: `~${chain.etaMinutes} min`,
               })),
             ]}
             onPick={(id) => {

@@ -60,7 +60,7 @@ import { useRemind, type RemindState } from "../../../features/contacts/useRemin
 import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
 import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
-import { useSavedL1Wallets } from "../../../features/withdraw/savedL1Wallets"
+import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount, upgradeRunToken } from "../../../features/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"

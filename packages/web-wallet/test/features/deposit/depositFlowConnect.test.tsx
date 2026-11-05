@@ -11,6 +11,7 @@ import type { Hex } from "viem"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
+const OTHER = `0x${"a2".repeat(20)}` as Hex
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
 
 // Plenty of shared capacity, read from a fake bucket instead of the network.
@@ -81,12 +82,13 @@ vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")
+const { pickL1Coin, walletMethod } = await import("../../support/depositFlow")
 const noClaim = () => async () => {}
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ wallet: {} }))
+beforeEach(() => openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready)
 afterEach(closeSession)
 
 describe("DepositFlow — connecting the wallet that sends", () => {
@@ -95,32 +97,24 @@ describe("DepositFlow — connecting the wallet that sends", () => {
   let container: HTMLDivElement
   let root: Root
 
-  const sheets = () => container.querySelectorAll("[data-testid='fund-sheet']").length
-  const buttonContaining = (text: string) =>
-    [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))
-  const press = async (text: string) => {
-    const button = buttonContaining(text)
-    expect(button?.disabled).toBe(false)
-    await act(async () => button!.click())
-  }
-  const render = () =>
+  const sheets = () => document.querySelectorAll("[data-testid='fund-sheet']").length
+  const render = (state?: object) =>
     act(async () => {
       root.render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[{ pathname: "/deposit", state }]}>
           <ScreeningProvider screener={passThroughScreener}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
       )
     })
-  /** From the landing to the method step's wallet row. */
+  const picker = () => document.querySelector("[data-testid^='deposit-chain-']")
+  /** The picker's L1 coin, then the method step's wallet row. */
   const chooseWallet = async () => {
-    const start = container.querySelector<HTMLElement>("[data-testid='deposit-new-address']")
-    if (start) await act(async () => start.click())
-    await act(async () =>
-      container.querySelector<HTMLElement>("[data-testid='deposit-select-continue']")!.click(),
-    )
-    await press("Connect wallet")
+    await pickL1Coin("TEST")
+    const row = walletMethod()
+    expect(row?.disabled).toBe(false)
+    await act(async () => row!.click())
   }
   const walletLands = (account: Hex) => {
     l1.account = account
@@ -146,7 +140,7 @@ describe("DepositFlow — connecting the wallet that sends", () => {
   })
 
   it("opens RainbowKit's modal with no wallet connected and carries on once one connects", async () => {
-    await render()
+    await render({ startDeposit: true })
     await chooseWallet()
     expect(l1.connect).toHaveBeenCalledOnce()
     expect(sheets()).toBe(0)
@@ -158,9 +152,39 @@ describe("DepositFlow — connecting the wallet that sends", () => {
 
   it("sends from the connected wallet with no wallet list in between", async () => {
     walletLands(ACCOUNT)
-    await render()
+    await render({ startDeposit: true })
     await chooseWallet()
     expect(l1.connect).not.toHaveBeenCalled()
     expect(sheets()).toBe(1)
+  })
+
+  it("asks for another wallet from the landing, then picks the coin it sends", async () => {
+    walletLands(ACCOUNT)
+    await render()
+    await act(async () =>
+      container.querySelector<HTMLElement>("[data-testid='deposit-new-address']")!.click(),
+    )
+    expect(l1.connectAnother).toHaveBeenCalledOnce()
+    expect(picker()).toBeNull()
+
+    walletLands(OTHER)
+    await render()
+    expect(picker()).not.toBeNull()
+    await pickL1Coin("TEST")
+    // The wallet just connected sends; the coin was all that was left to pick.
+    expect(l1.connect).not.toHaveBeenCalled()
+    expect(sheets()).toBe(1)
+  })
+
+  it("drops the landing's Connect wallet when the picker closes without a wallet", async () => {
+    await render()
+    await act(async () =>
+      container.querySelector<HTMLElement>("[data-testid='deposit-new-address']")!.click(),
+    )
+    l1.pickerOpen = false
+    await render()
+    walletLands(ACCOUNT)
+    await render()
+    expect(picker()).toBeNull()
   })
 })

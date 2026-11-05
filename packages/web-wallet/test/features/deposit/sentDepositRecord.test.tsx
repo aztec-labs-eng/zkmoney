@@ -179,7 +179,7 @@ describe("DepositDetailModal on a just-sent deposit", () => {
     })
 
     expect(valueOf("Sent")).toBe(usdFigure("100.25"))
-    expect(valueOf("Fee")).toBe("0.25 DAI")
+    expect(valueOf("Fee")).toBe(`-${usdFigure("0.25")}`)
     expect(valueOf("Received")).toBe("100 DAI")
     expect(valueOf("Tx hash")).not.toBe("--")
   })
@@ -198,12 +198,12 @@ describe("DepositDetailModal on a just-sent deposit", () => {
       root.render(<DepositDetailModal record={swept} onClose={vi.fn()} />)
     })
 
-    expect(valueOf("Fee")).toBe("0.10 USDC")
+    expect(valueOf("Fee")).toBe(`-${usdFigure("0.1")}`)
     expect(valueOf("Received")).toBe("99.90 USDC")
     expect(valueOf("Sent")).toBe(usdFigure("100"))
   })
 
-  it("prices a USDC row's deposit in USDC, its own units, and names no DAI", async () => {
+  it("reads a USDC row's deposit in USDC, its own units, prices the fee in dollars, and names no DAI", async () => {
     const sent = {
       ...SENT,
       amount: "10.1",
@@ -222,7 +222,7 @@ describe("DepositDetailModal on a just-sent deposit", () => {
       root.render(<DepositDetailModal record={merged} onClose={vi.fn()} />)
     })
 
-    expect(valueOf("Fee")).toBe("0.10 USDC")
+    expect(valueOf("Fee")).toBe(`-${usdFigure("0.1")}`)
     expect(valueOf("Received")).toBe("10 USDC")
     expect(container.textContent).not.toContain("DAI")
   })

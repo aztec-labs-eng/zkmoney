@@ -1,14 +1,13 @@
 import {
   createPublicClient,
-  defineChain,
   erc20Abi,
   http,
   isAddressEqual,
   TransactionNotFoundError,
   TransactionReceiptNotFoundError,
   type Address,
-  type Chain,
   type PublicClient,
+  formatUnits,
   zeroAddress,
 } from "viem"
 import {
@@ -21,33 +20,13 @@ import {
   type OriginChain,
 } from "@obsidion/front-core"
 import type { ConfigBridge, ConfigBridgeChain } from "@obsidion/config-client"
-import { foundry, mainnet, sepolia } from "viem/chains"
-import { getConfig, l1ChainFor } from "../../config/env"
+import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { isDemoMode } from "../../dev/demoFlag"
+import { bridgeChainFor, profileBridge } from "../../session/walletChains"
 import type { DepositTokenOption } from "../sipa/loadDepositFacts"
 
-const L1_CHAIN_IDS = new Set<number>([mainnet.id, sepolia.id, foundry.id])
-
-/** Chains whose gas token is not ETH; a wallet adding the chain is told its native currency. */
-const NATIVE: Record<number, { name: string; symbol: string }> = {
-  137: { name: "POL", symbol: "POL" },
-  80002: { name: "POL", symbol: "POL" },
-  999: { name: "HYPE", symbol: "HYPE" },
-  998: { name: "HYPE", symbol: "HYPE" },
-}
-
-export function bridgeChainFor(chain: ConfigBridgeChain): Chain {
-  return defineChain({
-    id: chain.chainId,
-    name: chain.name,
-    nativeCurrency: {
-      decimals: 18,
-      ...(NATIVE[chain.chainId] ?? { name: "Ether", symbol: "ETH" }),
-    },
-    rpcUrls: { default: { http: [chain.rpcUrl] } },
-  })
-}
+export { bridgeChainFor, profileBridge }
 
 export type OriginToken = ConfigBridgeChain["in"][number]
 
@@ -77,19 +56,37 @@ export function bridgeRoutes(bridge: ConfigBridge, landing: DepositTokenOption |
     .filter((route) => route.tokens.some((t) => !t.comingSoon))
 }
 
+/**
+ * A bridge-in's fee in dollars, decimal: the provider's price, else the quote's own rate into the
+ * dollar coin it lands as. Amounts are base units; `outputDecimals` is the landing coin's.
+ */
+export function bridgeFeeUsd(
+  bridged: { fee: bigint; inputAmount: bigint; outputAmount: bigint; feeUsd?: string },
+  outputDecimals: number,
+): string | undefined {
+  return bridged.feeUsd ?? bridgeUsdValue(bridged, bridged.fee, outputDecimals)
+}
+
+/** `atomic` of a bridge-in's origin coin in dollars, decimal, at the quote's own rate. */
+export function bridgeUsdValue(
+  bridged: { fee: bigint; inputAmount: bigint; outputAmount: bigint },
+  atomic: bigint,
+  outputDecimals: number,
+): string | undefined {
+  const sent = bridged.inputAmount - bridged.fee
+  if (sent <= 0n) return undefined
+  return formatUnits((atomic * bridged.outputAmount) / sent, outputDecimals)
+}
+
 /** The L1 coin every bridge-in lands as: the one the sweep deposits unswapped. */
 export const bridgeLanding = (coins: DepositTokenOption[]) =>
   coins.find((c) => !c.swapped && c.address.toLowerCase() === c.settlesIn.toLowerCase())
 
-/** The profile's bridge, where this build can bridge in with its provider. */
-/** Where bridging opens: Hyperliquid when the profile offers it, else the first chain. */
-export const preferredBridgeChain = <T extends { name: string }>(chains: readonly T[]) =>
-  chains.find((chain) => /hyper/i.test(chain.name)) ?? chains[0]
-
-export function profileBridge(): ConfigBridge | undefined {
-  const bridge = getConfig().bridge
-  return bridge?.provider === "across" ? bridge : undefined
-}
+/** Where bridging opens: the profile's first chain that is not the L1. */
+export const preferredBridgeChain = <T extends { chainId: number }>(
+  chains: readonly T[],
+  l1ChainId: number,
+) => chains.find((chain) => chain.chainId !== l1ChainId)
 
 let provider: BridgeInProvider | undefined
 export function bridgeInProvider(): BridgeInProvider | undefined {
@@ -205,27 +202,3 @@ export const bridgeFills: FillReader = {
 const DEMO_FILL = `0x${"d".repeat(64)}` as const
 /** The demo's seeded bridge-in that never fills, so its pending row stays. */
 export const DEMO_PENDING_BRIDGE_IN = `0x${"b1".repeat(32)}` as const
-
-/** Every chain a connected wallet may be asked to sign on: the L1, then the bridge's. */
-export function walletChains(): {
-  chains: [Chain, ...Chain[]]
-  transports: Record<number, ReturnType<typeof http>>
-} {
-  const config = getConfig()
-  const bridge = (profileBridge()?.chains ?? []).map((chain) => ({
-    chain: bridgeChainFor(chain),
-    rpc: chain.rpcUrl,
-  }))
-  return {
-    chains: [l1ChainFor(config.l1ChainId), ...bridge.map((b) => b.chain)],
-    transports: Object.fromEntries(bridge.map((b) => [b.chain.id, http(b.rpc)])),
-  }
-}
-
-/** An L1 needs no profile; a bridge chain is the profile's. */
-export function walletChainFor(chainId: number): Chain {
-  const bridge = L1_CHAIN_IDS.has(chainId)
-    ? undefined
-    : profileBridge()?.chains.find((chain) => chain.chainId === chainId)
-  return bridge ? bridgeChainFor(bridge) : l1ChainFor(chainId)
-}

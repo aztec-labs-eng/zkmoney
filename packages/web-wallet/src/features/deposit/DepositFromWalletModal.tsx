@@ -1,25 +1,22 @@
 import { Modal } from "../../ui/Modal"
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
 import { errorMessage } from "../../errors/catalog"
-import {
-  depositLimits,
-  floorToTypeable,
-  WalletError,
-  type UsdValuation,
-} from "@obsidion/front-core"
-import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { depositLimits, WalletError, type UsdValuation } from "@obsidion/front-core"
+import { CornerButton } from "../../ui/flow/CornerButton"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, decimalInput, parseAmount, shortL1Addr, tokenFigure } from "../../ui/format"
-import { TransferWidget } from "../../ui/TransferWidget"
-import { MoveReview } from "../../ui/MoveReview"
+import { amountError, floorTo, shortL1Addr, tokenFigure, usdFigure } from "../../ui/format"
+import { coinFigure, displayDecimals } from "../../ui/coinDecimals"
 import { fmt } from "../../lib/fmt"
 import copy from "./sendFromWallet.copy"
 import { CoinIcon } from "./DepositAddressSheet"
-import { WalletCallout } from "./WaitingBlock"
+import { AmountStep } from "../../ui/flow/AmountStep/AmountStep"
+import amountCopy from "../../ui/flow/AmountStep/AmountStep.copy"
+import { DepositReview } from "./DepositReview/DepositReview"
+import reviewCopy from "./DepositReview/DepositReview.copy"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import {
   DesktopBridgeUpdateRequiredError,
@@ -36,12 +33,7 @@ import {
 } from "./l1DepositTokenBalance"
 import { isWalletRejection, type useL1Wallet } from "../../session/l1Wallet"
 import { browserSubmission, holdEnds } from "./fundDeposit"
-import {
-  depositCreditNote,
-  settlementOf,
-  useDepositTokens,
-  type DepositTokenOption,
-} from "../sipa/loadDepositFacts"
+import { settlementOf, useDepositTokens, type DepositTokenOption } from "../sipa/loadDepositFacts"
 import { session } from "../../session/session"
 import type { DepositStage } from "./sipaAddresses"
 import type { DepositAddress } from "../sipa/depositTarget"
@@ -58,20 +50,15 @@ import {
   WalletPromptOpenError,
   type WalletPromptToken,
 } from "./walletPrompt"
-import {
-  LimitNotice,
-  OperationLimits,
-  usdFigureGrouped,
-  type LimitProblem,
-} from "../limits/publicLimit"
-import { LimitsInfoButton, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
+import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../limits/publicLimit"
+import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"
 import { mockDeposit } from "../../dev/mockDeposit"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "connecting": "Connecting your wallet",
   "minting": "Minting test tokens",
-  "sending": "Approve the transfer in your wallet",
+  "sending": reviewCopy.approve,
   "awaiting-browser": "Approve the transfer in your browser",
   "confirming": "Waiting for Ethereum confirmation",
   "done": "Done",
@@ -130,6 +117,7 @@ export interface CarriedAmount {
 
 export function DepositFromWalletModal({
   l1,
+  walletLabel,
   deposit,
   token,
   fee,
@@ -150,12 +138,13 @@ export function DepositFromWalletModal({
   minutes,
   initial,
   onAmount,
-  crumb,
   onChangeOrigin,
   onBack,
   onChangeWallet,
 }: {
   l1: ReturnType<typeof useL1Wallet>
+  /** Names the connected account in place of the wallet's own name, such as a saved wallet's. */
+  walletLabel?: string
   deposit: DepositAddress
   /** The picked token; unset `address` means the manifest token. */
   token: DepositTokenOption
@@ -199,8 +188,6 @@ export function DepositFromWalletModal({
   /** The amount to start from, typed on another sheet. */
   initial?: CarriedAmount
   onAmount?: (amount: CarriedAmount) => void
-  /** A flow's network and coin over the sheet; fixed once the transfer starts. */
-  crumb?: (locked: boolean) => ReactNode
   /** Opens the flow's network and coin menu. */
   onChangeOrigin?: () => void
   /** Leaves the form for the step before this sheet. */
@@ -250,7 +237,9 @@ export function DepositFromWalletModal({
     setPhase("ready")
   }
 
-  const parsed = parseAmount(amount)
+  // Any precision the token has: a MAX balance keeps its dust.
+  const amountOk = !!amount && !amountError(amount, token.decimals)
+  const parsed = amountOk ? Number(amount) : NaN
   // A fixed amount was checked where it was set.
   const minimum = fixedAmount ? 0 : Math.max(1, Number(minimumToReceive ?? 0))
   // The typed amount is what lands; the wallet sends that plus the fee. The published limit counts
@@ -277,18 +266,18 @@ export function DepositFromWalletModal({
     limits?.maxReceiveAtomic !== undefined
       ? formatUnits(limits.maxReceiveAtomic, token.decimals)
       : undefined
-  const valid = Number.isFinite(parsed) && parsed >= minimum && !!limits && !problem
+  const belowMinimum = Number.isFinite(parsed) && parsed < minimum
+  const valid = Number.isFinite(parsed) && !belowMinimum && !!limits && !problem
   const charged = valid ? formatUnits(limits.sendAtomic, token.decimals) : undefined
   // ponytail: sandbox always mints from the token's open faucet, so any connected account can deposit.
   const ceiling = shortfall ?? balance
   const overspent =
     !isSandbox && !bridgeMode && !!charged && !!ceiling && amountExceedsBalance(charged, ceiling)
-  // The most the wallet can deposit: its balance less the fee, within the published limit.
+  // The most the wallet can deposit: its exact balance less the fee, within the published limit.
   const maxToReceive = (() => {
     if (isSandbox || bridgeMode || fixedAmount || !ceiling || fee == null) return undefined
     const feeAtomic = parseUnits(fee, token.decimals)
-    const spendable =
-      ceiling.raw > feeAtomic ? floorToTypeable(ceiling.raw - feeAtomic, token.decimals) : 0n
+    const spendable = ceiling.raw > feeAtomic ? ceiling.raw - feeAtomic : 0n
     const cap = depositLimits({
       receiveAtomic: 0n,
       feeAtomic,
@@ -310,10 +299,7 @@ export function DepositFromWalletModal({
   const capacitySource = { kind: "active", token: token.settlesIn } as const
   const capacity = useFundingCapacity({
     rowToken: token.settlesIn,
-    amountAtomic:
-      Number.isFinite(parsed) && !amountError(amount)
-        ? parseUnits(amount, token.decimals)
-        : undefined,
+    amountAtomic: amountOk ? parseUnits(amount, token.decimals) : undefined,
     decimals: token.decimals,
     exactCredit,
     mode: "editable",
@@ -336,13 +322,21 @@ export function DepositFromWalletModal({
   const [sentText, setSentText] = useState(
     fixedAmount === undefined && initial?.side === "from" ? initial.amount : undefined,
   )
+  // MAX sticks: the amount follows the balance and fee until it is edited.
+  const [maxed, setMaxed] = useState(false)
+  if (maxed && maxToReceive !== undefined && (maxToReceive !== amount || sentText !== undefined)) {
+    setSentText(undefined)
+    setAmount(maxToReceive)
+  }
   const enterAmount = (next: string) => {
     setPreflightNote(undefined)
+    setMaxed(false)
     setSentText(undefined)
     setAmount(next)
   }
   const enterSent = (next: string) => {
     setPreflightNote(undefined)
+    setMaxed(false)
     setSentText(next)
   }
   useEffect(() => {
@@ -520,18 +514,14 @@ export function DepositFromWalletModal({
     : { testId: "fund-connect-wallet", onPick: () => void l1.connect() }
   // What leaves the wallet: the typed amount plus the fee.
   const sends = fee != null && amount ? chargedAmount(amount, fee, token.decimals) : undefined
-  const typedError = amountError(sentText ?? amount)
+  const typedError = amountError(sentText ?? amount, token.decimals)
+  const typedText = sentText ?? amount
+  const typedAny = !!typedText && !typedError && Number(typedText) > 0
+  const places = displayDecimals(token.symbol)
+  // MAX shows the coin's display decimals; the amount behind it is exact.
+  const shown = (text: string | undefined) =>
+    maxed && text ? floorTo(parseUnits(text, token.decimals), token.decimals, places) : text
   const swapped = capacitySymbol !== token.symbol
-  const button = (
-    <PrimaryGradientButton
-      title={phase === "form" ? copy.review : fmt(copy.send, { coin: token.symbol })}
-      isLoading={busy}
-      isDisabled={!canStart}
-      onClick={() => (phase === "form" ? setPhase("ready") : void start())}
-      style={{ width: "100%", height: 48 }}
-    />
-  )
-
   const browserNote = stage === "awaiting-browser" && submitUrl && (
     <p className="ww-deposit__note">
       A page opened in your regular browser at <code>{submitUrl}</code> —{" "}
@@ -547,175 +537,160 @@ export function DepositFromWalletModal({
   )
   const toName = payee ? `@${payee}` : handle ? fmt(copy.to, { handle }) : copy.toFallback
 
-  const formView = (
-    <>
-      <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
-        <GradientText size={24} weight={700}>
-          {payee ? `Pay @${payee}` : copy.title}
-        </GradientText>
-        <p className="ww-deposit-sheet__sub--sm">{from}</p>
-      </div>
-      <div className="ww-fund__fields">
-        <TransferWidget
-          from={{
-            label: "From",
-            who: !bridgeMode && !account ? copy.connect : from,
-            onPickWho: fromPick?.onPick,
-            whoTestId: fromPick?.testId,
-            amount: (
-              <input
-                aria-label="Amount to send"
-                readOnly={!!fixedAmount}
-                inputMode="decimal"
-                placeholder="0"
-                value={sentText ?? sends ?? ""}
-                onChange={(e) => enterSent(decimalInput(e.target.value))}
-              />
-            ),
-            note: ceiling && (
-              <>
-                {fmt(copy.balance, {
-                  amount: usdFigureGrouped(
-                    formatUnits(floorToTypeable(ceiling.raw, ceiling.decimals), ceiling.decimals),
-                  ),
-                })}
-                {maxToReceive && (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-pay__max"
-                    onClick={() => enterAmount(maxToReceive)}
-                  >
-                    MAX
-                  </button>
-                )}
-              </>
-            ),
-            asset: {
-              icon: <CoinIcon token={token} size={32} />,
-              symbol: token.symbol,
-              chain: config.l1Chain.name,
-              onPick: onChangeOrigin,
-            },
-          }}
-          to={{
-            label: "To",
-            who: toName,
-            approx: true,
-            amount: (
-              <input
-                aria-label="Amount to receive"
-                readOnly={!!fixedAmount}
-                inputMode="decimal"
-                placeholder="0"
-                value={amount}
-                onChange={(e) => enterAmount(decimalInput(e.target.value))}
-              />
-            ),
-            note: fee != null && (
-              <span data-testid="fund-fee">
-                {fmt(copy.fee, { fee: tokenFigure(fee, capacitySymbol) })}
-              </span>
-            ),
-            asset: {
-              icon: <CoinIcon token={settlement} size={32} />,
-              symbol: capacitySymbol,
-              chain: config.l1Chain.name,
-            },
-          }}
-        />
-        {(overspent || typedError) && (
-          <span className="ww-pay__error">
-            {overspent ? "Not enough funds in your wallet" : typedError}
-          </span>
-        )}
-        <OperationLimits
-          operation="deposit"
-          minimum={usdFigureGrouped(String(minimum))}
-          info={
-            <LimitsInfoButton
-              topic="limit"
-              label="About the deposit limit"
-              capacity={capacitySource}
-              settlementSymbol={capacitySymbol}
-            />
-          }
-        />
-        {problem && (problem === "valuation" || amount) && (
-          <LimitNotice
-            operation="deposit"
-            problem={problem}
-            maximum={problem === "public" && maximum ? usdFigureGrouped(maximum) : undefined}
-            onUseMaximum={maximum && !fixedAmount ? () => enterAmount(maximum) : undefined}
-          />
-        )}
-        <FundingCapacityPanel
-          view={capacity.view}
-          onRetry={capacity.retry}
-          onUseAvailable={fixedAmount ? undefined : enterAmount}
-          onAboutLimits={() => setAboutLimits(true)}
-        />
-        <p className="ww-limits__note" data-testid="fund-credit-note">
-          {depositCreditNote(token, settlement)}
-        </p>
-        {account && !cleared && (
-          <ScreeningNotice
-            verdict={verdict}
-            checkingCopy="Checking your wallet…"
-            blockedFallback="This wallet can't be used to deposit. Connect a different one."
-            errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
-            onRetry={rescreen}
-          />
-        )}
-      </div>
-    </>
+  const actionNote = actionReason && !busy && (
+    <p className="ww-capacity__reason" data-testid="funding-action-reason">
+      {actionReason}
+    </p>
   )
-
-  const progressView = (
-    <>
-      <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
-        <CoinIcon token={token} />
-        <GradientText size={24} weight={700}>
-          {payee ? `Pay @${payee}` : copy.title}
-        </GradientText>
-        <p className="ww-deposit-sheet__sub--sm">{from}</p>
-      </div>
-      <MoveReview
-        to={toName}
-        toDetail={!payee && handle ? copy.toFallback : undefined}
-        token={
-          <>
-            <img src={token.icon} alt="" width={16} height={16} />
-            {swapped
-              ? fmt(copy.progress.pair, { from: token.symbol, to: capacitySymbol })
-              : token.symbol}
-          </>
-        }
-        send={
-          swapped
-            ? fmt(copy.progress.send, {
-                amount: tokenFigure(amount, token.symbol),
-                lands: tokenFigure(amount, capacitySymbol),
-              })
-            : tokenFigure(amount, token.symbol)
-        }
-        feeLabel={copy.progress.fee}
-        fee={fee != null ? tokenFigure(fee, capacitySymbol) : "--"}
-        total={tokenFigure(charged ?? sends ?? "0", token.symbol)}
-        network={
-          <>
-            {config.l1Chain.name}
-            {minutes !== undefined && <small>{fmt(copy.progress.arrives, { minutes })}</small>}
-          </>
-        }
-      />
-      {phase === "depositing" && (
-        <WalletCallout text={STAGE_LABEL[stage ?? "connecting"] ?? "Working…"} />
-      )}
-      {(phase === "switching" || phase === "switched") && (
-        <WalletCallout text={fmt(copy.progress.switchChain, { network })} />
-      )}
-      {browserNote}
-    </>
+  // A typed send that the fee would take whole.
+  const belowFee =
+    sentText !== undefined &&
+    typedAny &&
+    fee != null &&
+    parseUnits(sentText, token.decimals) <= parseUnits(fee, token.decimals)
+  const showBalance = !bridgeMode && !!account
+  const formView = (
+    <AmountStep
+      title={payee ? `Pay @${payee}` : copy.title}
+      pill={
+        account && !bridgeMode
+          ? {
+              name: walletLabel ?? l1.walletName ?? copy.walletFallback,
+              address: shortL1Addr(account),
+            }
+          : undefined
+      }
+      subtitle={from}
+      send={{
+        who: !bridgeMode && !account ? copy.connect : from,
+        onPickWho: fromPick?.onPick,
+        whoTestId: fromPick?.testId,
+        value: sentText ?? shown(sends) ?? "",
+        onChange: fixedAmount ? undefined : enterSent,
+        balance: showBalance
+          ? {
+              figure: coinFigure(
+                ceiling ? floorTo(ceiling.raw, ceiling.decimals, places) : "0",
+                token.symbol,
+              ),
+              loading: !ceiling,
+            }
+          : undefined,
+        max:
+          showBalance && !fixedAmount
+            ? {
+                disabled: !maxToReceive,
+                onClick: () => {
+                  if (!maxToReceive) return
+                  enterAmount(maxToReceive)
+                  setMaxed(true)
+                },
+              }
+            : undefined,
+        asset: {
+          icon: <CoinIcon token={token} size={32} />,
+          symbol: token.symbol,
+          chain: config.l1Chain.name,
+          onPick: onChangeOrigin,
+        },
+      }}
+      receive={{
+        who: toName,
+        value: shown(amount) ?? "",
+        onChange: fixedAmount ? undefined : enterAmount,
+        // Unswapped, what lands is the send less the fee, exactly.
+        approx: sentText !== undefined && swapped,
+        fee: !typedAny ? "none" : fee != null ? { figure: usdFigure(fee) } : "unknown",
+        feeTestId: "fund-fee",
+        asset: {
+          icon: <CoinIcon token={settlement} size={32} />,
+          symbol: capacitySymbol,
+          chain: config.l1Chain.name,
+        },
+      }}
+      errors={overspent ? [copy.overspent] : typedError ? [typedError] : []}
+      disabledHint={
+        belowFee
+          ? fmt(amountCopy.belowFee, { fee: usdFigure(fee!) })
+          : belowMinimum
+          ? fmt(copy.belowMinimum, { min: usdFigureGrouped(String(minimum)) })
+          : undefined
+      }
+      notices={
+        <>
+          {problem && (problem === "valuation" || amount) && (
+            <LimitNotice
+              operation="deposit"
+              problem={problem}
+              maximum={problem === "public" && maximum ? usdFigureGrouped(maximum) : undefined}
+              onUseMaximum={maximum && !fixedAmount ? () => enterAmount(maximum) : undefined}
+            />
+          )}
+          <FundingCapacityPanel
+            view={capacity.view}
+            onRetry={capacity.retry}
+            onUseAvailable={fixedAmount ? undefined : enterAmount}
+            onAboutLimits={() => setAboutLimits(true)}
+          />
+          {account && !cleared && (
+            <ScreeningNotice
+              verdict={verdict}
+              checkingCopy="Checking your wallet…"
+              blockedFallback="This wallet can't be used to deposit. Connect a different one."
+              errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
+              onRetry={rescreen}
+            />
+          )}
+          {actionNote}
+        </>
+      }
+      button={{ title: copy.review, disabled: !canStart, onClick: () => setPhase("ready") }}
+    />
+  )
+  const sending = charged ?? sends ?? "0"
+  const reviewView = (
+    <DepositReview
+      icon={<CoinIcon token={token} />}
+      title={payee ? `Pay @${payee}` : copy.title}
+      from={from}
+      to={toName}
+      toDetail={!payee && handle ? copy.toFallback : undefined}
+      token={[
+        { label: token.symbol, icon: <CoinIcon token={token} size={16} badge={false} /> },
+        ...(swapped
+          ? [
+              {
+                label: capacitySymbol,
+                icon: <CoinIcon token={settlement} size={16} badge={false} />,
+              },
+            ]
+          : []),
+      ]}
+      send={tokenFigure(sending, token.symbol)}
+      receive={tokenFigure(amount, capacitySymbol)}
+      feeUsd={fee != null ? usdFigure(fee) : "--"}
+      totalUsd={usdFigure(sending)}
+      network={{ hops: [config.l1Chain.name], arrivesInMinutes: minutes }}
+      callout={
+        phase === "depositing"
+          ? STAGE_LABEL[stage ?? "connecting"] ?? "Working…"
+          : phase === "switching" || phase === "switched"
+          ? fmt(copy.progress.switchChain, { network })
+          : undefined
+      }
+      notices={
+        <>
+          {browserNote}
+          {actionNote}
+        </>
+      }
+      button={{
+        title: fmt(copy.send, { coin: token.symbol }),
+        loading: busy,
+        disabled: !canStart,
+        onClick: () => void start(),
+      }}
+    />
   )
 
   return (
@@ -727,20 +702,13 @@ export function DepositFromWalletModal({
     >
       {back && (
         <div className="ww-deposit-warning__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={back} />
+          <CornerButton kind="back" onClick={back} />
         </div>
       )}
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+        <CornerButton kind="close" onClick={dismiss} />
       </div>
-      {crumb?.(phase !== "form")}
-      {phase === "form" ? formView : progressView}
-      {actionReason && !busy && (
-        <p className="ww-capacity__reason" data-testid="funding-action-reason">
-          {actionReason}
-        </p>
-      )}
-      {button}
+      {phase === "form" ? formView : reviewView}
       {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
       {aboutLimits && (
         <WalletAboutLimitsSheet

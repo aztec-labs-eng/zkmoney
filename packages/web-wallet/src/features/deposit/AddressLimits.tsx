@@ -20,7 +20,7 @@ export function AddressLimits({ onInfo }: { onInfo?: () => void }) {
     <LimitLine
       kind="address"
       testId="address-limits"
-      info={onInfo && <InfoButton label="About the deposit limit" onClick={onInfo} />}
+      info={onInfo && <InfoButton label="About the deposit limit" outline onClick={onInfo} />}
     />
   )
 }

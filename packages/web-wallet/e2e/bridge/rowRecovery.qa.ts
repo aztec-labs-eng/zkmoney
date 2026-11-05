@@ -110,8 +110,10 @@ test("the deposit surfaces offer only Main's token, never the Savings row's", as
 
   await onboard(page, suiteHandle("rm"), FLOW_TIMEOUT)
   await navigateTo(page, "Deposit")
+  // The page's flow opens on its coin picker; over Home the coin step has its own.
   const coinStep = await openDepositCoinStep(page)
-  await coinStep.getByTestId("deposit-coin-select").click()
+  const select = coinStep.getByTestId("deposit-coin-select")
+  if (await select.isVisible()) await select.click()
   const coins = await page
     .locator('[data-testid^="picker-"]')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-testid")))

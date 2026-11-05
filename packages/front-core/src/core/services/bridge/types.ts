@@ -185,6 +185,8 @@ export interface WithdrawalRecord {
     relayerTip: string
     /** The Across fill on `chainId`, once it lands. */
     fillTxHash?: Hex
+    /** Output-token units the fill paid the recipient (bigint as string), once read. */
+    filledAmount?: string
   }
 
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */

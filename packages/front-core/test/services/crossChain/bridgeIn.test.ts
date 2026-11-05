@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, erc20Abi, type Hex } from "viem"
 import quoteFixture from "../../fixtures/across/swapApprovalExactOutput.json"
 import {
+  acrossBelowFee,
   AcrossBridgeIn,
   createBridgeIn,
   FakeBridgeIn,
@@ -53,6 +54,18 @@ describe("AcrossBridgeIn", () => {
     expect(url.searchParams.get("tradeType")).toBe("exactInput")
     expect(url.searchParams.get("amount")).toBe("5025000")
     expect(quote.outputAmount).toBe(4_990_000n)
+  })
+
+  it("prices the fee in dollars where Across does, and only as a number", async () => {
+    const priced = (amountUsd: unknown) => {
+      const body = { ...quoteFixture, fees: { total: { amount: "25013", amountUsd } } }
+      return new AcrossBridgeIn("https://a", respond(200, body)).quote(request)
+    }
+    expect((await priced("0.025")).feeUsd).toBe("0.025")
+    expect(await priced("n/a")).not.toHaveProperty("feeUsd")
+    expect(await priced("")).not.toHaveProperty("feeUsd")
+    const unpriced = await new AcrossBridgeIn("https://a", respond(200, quoteFixture)).quote(request)
+    expect(unpriced).not.toHaveProperty("feeUsd")
   })
 
   it("names no expiry when Across returns 0", async () => {
@@ -153,5 +166,19 @@ describe("createBridgeIn", () => {
     expect(await fake.status(84532, TX)).toEqual({ status: "filled", fillTxHash: FILL })
     expect(await fake.status(84532, TX)).toEqual({ status: "filled", fillTxHash: FILL })
     expect(fill).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("acrossBelowFee", () => {
+  it("reads the amount and the fee Across names in refusing an amount under its fees", () => {
+    const e = new Error(
+      "Across quote returned 400: Failed to fetch swap quote: Bridge amount 3000000 is too low to cover bridge fees 3313944",
+    )
+    expect(acrossBelowFee(e)).toEqual({ amount: 3_000_000n, fee: 3_313_944n })
+  })
+
+  it("leaves any other failure alone", () => {
+    expect(acrossBelowFee(new Error("Across quote returned 500"))).toBeUndefined()
+    expect(acrossBelowFee(undefined)).toBeUndefined()
   })
 })

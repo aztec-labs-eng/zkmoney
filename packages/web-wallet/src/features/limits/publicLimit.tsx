@@ -27,12 +27,10 @@ export function nominalValuationNote(symbol: string): string {
 type Operation = "deposit" | "withdrawal"
 
 /**
- * The limit in the words of the amount it counts: a deposit's send, a withdrawal's debit. A
- * fresh-address withdrawal is two burns, each its own withdrawal under the limit.
+ * The limit in the words of the amount it counts. A fresh-address withdrawal is two burns, each its
+ * own withdrawal under the limit.
  */
-export const LIMIT_LINE: Record<Operation | "address" | "eachWithdrawal", string> = {
-  deposit: `Max sent: ${formatPublicLimit()} incl. fees`,
-  withdrawal: `Max from balance: ${formatPublicLimit()} incl. fees`,
+export const LIMIT_LINE: Record<"address" | "eachWithdrawal", string> = {
   eachWithdrawal: `Max per withdrawal: ${formatPublicLimit()} incl. fees`,
   address: `Deposit limit: ${formatPublicLimit()} incl. fees`,
 }
@@ -40,38 +38,19 @@ export const LIMIT_LINE: Record<Operation | "address" | "eachWithdrawal", string
 /** One compact limit row. `info` is the button that opens the explanation. */
 export function LimitLine({
   kind,
-  minimum,
   info,
   testId = "limit-line",
 }: {
   kind: keyof typeof LIMIT_LINE
-  /** Display figure of the smallest amount accepted. */
-  minimum?: string
   info?: ReactNode
   testId?: string
 }) {
   return (
     <div className="ww-limit-line" data-testid={testId}>
-      <span>
-        {minimum && `Min ${minimum} · `}
-        {LIMIT_LINE[kind]}
-      </span>
+      <span>{LIMIT_LINE[kind]}</span>
       {info}
     </div>
   )
-}
-
-/** Minimum and maximum beside an amount field. */
-export function OperationLimits({
-  operation,
-  minimum,
-  info,
-}: {
-  operation: Operation
-  minimum: string
-  info?: ReactNode
-}) {
-  return <LimitLine kind={operation} minimum={minimum} info={info} testId="operation-limits" />
 }
 
 export type LimitProblem = "public" | "protocol" | "valuation"

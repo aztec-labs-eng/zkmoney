@@ -1,6 +1,6 @@
 /**
- * The deposit page opens on New address and the saved wallets; with no saved wallet it opens the
- * flow's first step itself. A bridge-in still bridging never takes the page over.
+ * The deposit page opens on its landing: the address, Connect wallet and the saved wallets. Asked to
+ * start a deposit, it opens the flow's first step. A bridge-in still bridging never takes it over.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -108,6 +108,8 @@ describe("DepositScreen landing", () => {
   let container: HTMLDivElement
   let root: Root
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid='${id}']`)
+  /** The flow's first step, the network and coin picker. */
+  const picker = () => document.querySelector("[data-testid^='deposit-chain-']")
   const render = (state?: object) =>
     act(async () => {
       root.render(
@@ -127,6 +129,7 @@ describe("DepositScreen landing", () => {
     contacts.entries = []
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     const session = openTestSession({ wallet: {} })
+    await session.registrations.ready
     await session.bridgeIns.create(pending)
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -139,15 +142,16 @@ describe("DepositScreen landing", () => {
     closeSession()
   })
 
-  it("offers Deposit address with no saved wallet, and opens no bridge-in still bridging", async () => {
+  it("offers the address and Connect wallet with no saved wallet, and opens no bridge-in still bridging", async () => {
     await render()
     await settle()
+    expect(byTestId("deposit-show-address")).not.toBeNull()
     expect(byTestId("deposit-new-address")).not.toBeNull()
-    expect(byTestId("deposit-select-continue")).toBeNull()
+    expect(picker()).toBeNull()
     expect(byTestId("bridge-sheet")).toBeNull()
   })
 
-  it("stays on New address and the saved wallets when there are some", async () => {
+  it("stays on the landing and the saved wallets when there are some", async () => {
     contacts.entries = [
       {
         name: "Rabby",
@@ -160,7 +164,7 @@ describe("DepositScreen landing", () => {
     await settle()
     expect(byTestId("deposit-new-address")).not.toBeNull()
     expect(container.textContent).toContain("Rabby")
-    expect(byTestId("deposit-select-continue")).toBeNull()
+    expect(picker()).toBeNull()
     expect(byTestId("bridge-sheet")).toBeNull()
   })
 
@@ -175,6 +179,6 @@ describe("DepositScreen landing", () => {
     ]
     await render({ startDeposit: true })
     await settle()
-    expect(byTestId("deposit-select-continue")).not.toBeNull()
+    expect(picker()).not.toBeNull()
   })
 })

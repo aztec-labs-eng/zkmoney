@@ -10,6 +10,20 @@ const EXPLORERS: Record<number, string> = {
   10: "https://optimistic.etherscan.io",
   137: "https://polygonscan.com",
   999: "https://hyperevmscan.io",
+  59144: "https://lineascan.build",
+  130: "https://uniscan.xyz",
+  57073: "https://explorer.inkonchain.com",
+  480: "https://worldchain-mainnet-explorer.alchemy.com",
+  324: "https://explorer.zksync.io",
+  43114: "https://snowscan.xyz",
+  143: "https://monadvision.com",
+  9745: "https://plasmascan.to",
+  4326: "https://megaeth.blockscout.com",
+  56: "https://bscscan.com",
+  1868: "https://soneium.blockscout.com",
+  4217: "https://explore.mainnet.tempo.xyz",
+  4663: "https://robinhoodchain.blockscout.com",
+  5042: "https://explorer.arc.io",
 }
 
 const explorerOrigin = (chainId: number): string | null => EXPLORERS[chainId] ?? null

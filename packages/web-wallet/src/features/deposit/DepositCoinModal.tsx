@@ -4,8 +4,8 @@ import {
   Icon,
   PrimaryGradientButton,
   Spinner,
-  TopNavIconButton,
 } from "@obsidion/web-ds"
+import { CornerButton } from "../../ui/flow/CornerButton"
 import { Modal } from "../../ui/Modal"
 import { PickerList } from "../../ui/PickerList"
 import { CoinIcon } from "./DepositAddressSheet"
@@ -59,15 +59,11 @@ export function DepositCoinModal({
     >
       {picking && (
         <div className="ww-deposit-warning__back">
-          <TopNavIconButton
-            icon="chevron-left"
-            ariaLabel="Back"
-            onClick={() => setPicking(false)}
-          />
+          <CornerButton kind="back" onClick={() => setPicking(false)} />
         </div>
       )}
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <CornerButton kind="close" onClick={onClose} />
       </div>
       {picking && token ? (
         <>

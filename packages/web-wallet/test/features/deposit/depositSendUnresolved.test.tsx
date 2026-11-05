@@ -6,7 +6,7 @@
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
@@ -175,9 +175,16 @@ vi.mock("../../../src/session/l1Wallet", () => ({
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
-const { openDepositSheet, depositAddressSheet, toWalletMethod } = await import(
+const { backToMethod, closeFlow, openDepositSheet, depositAddressSheet, pickL1Coin } = await import(
   "../../support/depositFlow"
 )
+
+/** Navigates the way Home's Deposit does; set while mounted. */
+let navigate: ReturnType<typeof useNavigate> = () => {}
+function Navigator() {
+  navigate = useNavigate()
+  return null
+}
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 import { seedBootConfig } from "../../support/seedBootConfig"
@@ -211,6 +218,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await act(async () => {
       root.render(
         <MemoryRouter>
+          <Navigator />
           <ScreeningProvider screener={passThroughScreener}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
@@ -218,6 +226,18 @@ describe("DepositScreen after an unresolved desktop send", () => {
       )
     })
     for (let i = 0; i < 3; i++) await act(async () => {})
+  }
+  /** Opens the flow on its first step, whose picks lead to the method step. */
+  const startDeposit = () =>
+    act(async () => navigate("/deposit", { state: { startDeposit: true } }))
+  /** The method step's wallet row: back from the open sheet, else from the first step again. */
+  const toWalletMethod = async () => {
+    const row = await backToMethod()
+    if (row) return row
+    await closeFlow()
+    await startDeposit()
+    await pickL1Coin("TEST")
+    return backToMethod()
   }
   /** Unmounts, reopens the wallet database from what it saved, and mounts again, as a page reload does. */
   const reload = async () => {
@@ -228,6 +248,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
   }
   const openSheet = async (address = FIRST) => {
+    if (!document.querySelector(".ww-deposit-sheet")) await startDeposit()
     await openAddress()
     const connect = await toWalletMethod()
     await act(async () => connect!.click())
@@ -546,6 +567,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={["/deposit"]}>
+          <Navigator />
           <Routes>
             <Route
               path="/deposit"

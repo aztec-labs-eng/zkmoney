@@ -2,6 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
+import { openTestSession } from "../../../support/session"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
@@ -52,7 +53,7 @@ vi.mock("../../../../src/ui/screening", () => ({
   ScreeningNotice: () => <p>Screening</p>,
 }))
 vi.mock("../../../../src/session/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
-vi.mock("../../../../src/features/withdraw/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] }))
+vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] }))
 // A priced direct route with no swap. `route` switches it to the two states where the fee is
 // missing — still being read, and reported as unreadable.
 const DIRECT_FEE = vi.hoisted(() => 350_000_000_000_000_000n)
@@ -162,6 +163,7 @@ async function click(el: Element | null | undefined) {
 const byText = (label: string) =>
   Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label)
 beforeEach(() => {
+  openTestSession()
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
   m.confirm.mockReturnValue(new Promise(() => {}))

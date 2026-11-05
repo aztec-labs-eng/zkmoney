@@ -3,24 +3,16 @@
   "path": "/deposit?flowFixture=success&capacityFixture=clock-ahead",
   "steps": [
     {
-      "action": "waitFor",
-      "testId": "deposit-select-continue"
+      "action": "click",
+      "testId": "deposit-new-address"
     },
     {
       "action": "click",
-      "testId": "deposit-select-continue"
+      "testId": "deposit-chain-31337"
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Connect wallet",
-      "exact": false
-    },
-    {
-      "action": "click",
-      "role": "button",
-      "name": "Another wallet",
-      "exact": false
+      "testId": "picker-DAI"
     },
     {
       "action": "waitFor",

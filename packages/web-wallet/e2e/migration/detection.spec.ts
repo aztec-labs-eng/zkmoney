@@ -28,6 +28,8 @@ import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import {
   continueToAmount,
+  continueToReview,
+  fillWithdrawalAddress,
   startExistingWithdrawal,
   navigateTo,
   pollBalance,
@@ -147,17 +149,13 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
     await navigateTo(page, "Withdraw")
     const sheet = await startExistingWithdrawal(page)
-    await sheet.getByLabel("Address", { exact: true }).fill(WITHDRAW_EOA)
-    await sheet.getByRole("button", { name: "New address" }).click()
-    await sheet.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
-    await continueToAmount(page, sheet)
-    await page.getByRole("textbox", { name: "Amount" }).fill(WITHDRAW_AMOUNT)
-    await page.getByRole("button", { name: "Review" }).click()
+    await fillWithdrawalAddress(sheet, WITHDRAW_EOA, "E2E wallet")
+    await continueToAmount(sheet)
+    await sheet.getByTestId("withdraw-amount").fill(WITHDRAW_AMOUNT)
+    const confirm = await continueToReview(sheet)
     // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
-    await expect(page.getByRole("button", { name: "Confirm withdrawal" })).toBeEnabled({
-      timeout: 180_000,
-    })
-    await page.getByRole("button", { name: "Confirm withdrawal" }).click()
+    await expect(confirm).toBeEnabled({ timeout: 180_000 })
+    await confirm.click()
     // The burn hands off at the passkey ceremony — no sheet follows — so the stored record's
     // phase is the signal that it mined. Both no record and a record stuck pre-mine read as not-yet.
     await expect

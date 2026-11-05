@@ -2,7 +2,7 @@ import { AcrossBridgeIn } from "./acrossBridgeIn"
 import { FakeBridgeIn, type FakeFill } from "./fakeBridgeIn"
 import type { BridgeInProvider } from "./types"
 
-export { AcrossBridgeIn } from "./acrossBridgeIn"
+export { AcrossBridgeIn, acrossBelowFee } from "./acrossBridgeIn"
 export { FakeBridgeIn } from "./fakeBridgeIn"
 export type { FakeFill } from "./fakeBridgeIn"
 export { BRIDGE_IN_TERMINAL } from "./types"

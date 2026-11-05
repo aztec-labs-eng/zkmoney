@@ -38,19 +38,13 @@ test("delayed deposit entry permits navigation home", async ({ page }) => {
       )
     }
     const privacy = () => step("Deposit", button("deposit-privacy-continue", address))
-    const method = () => {
-      const row = el("button", {}, "Deposit addressSend from any exchange or wallet")
-      row.addEventListener("click", privacy)
-      step("Deposit", row)
+    const pick = () => {
+      const coin = el("button", { "role": "option", "data-testid": "picker-DAI" }, "DAI")
+      coin.addEventListener("click", privacy)
+      step("Deposit", el("button", { "data-testid": "deposit-chain-1" }, "Ethereum"), coin)
     }
-    const select = () =>
-      step(
-        "Deposit",
-        el("button", { "data-testid": "deposit-coin-select" }, "DAI"),
-        button("deposit-select-continue", method),
-      )
     setTimeout(() => {
-      document.querySelector("main")!.replaceChildren(button("deposit-new-address", select))
+      document.querySelector("main")!.replaceChildren(button("deposit-show-address", pick))
     }, 100)
   })
 

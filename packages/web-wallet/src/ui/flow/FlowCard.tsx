@@ -1,52 +1,89 @@
 import type { ReactNode } from "react"
-import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientText } from "@obsidion/web-ds"
 import { Modal } from "../Modal"
-import copy from "./flow.copy"
+import { CornerButton } from "./CornerButton"
 import styles from "./flow.module.css"
 
-/** One step of a flow inside `ModalSteps`: the sheet with its close button, and back where set. */
+/**
+ * One step of a flow inside `ModalSteps`: the sheet with its close button, and back where set. With
+ * a `title`, the buttons and title sit in a header bar over an unpadded body.
+ */
 export function FlowCard({
   label,
+  title,
+  titleAside,
   onBack,
   onClose,
   crumb,
+  className,
   children,
 }: {
   label: string
+  title?: string
+  /** Beside the bar title; it shrinks before the title does. */
+  titleAside?: ReactNode
   onBack?: () => void
   onClose: () => void
   /** Shown between the corner buttons, over the step. */
   crumb?: ReactNode
+  className?: string
   children: ReactNode
 }) {
+  const cls = [
+    "ww-deposit-warning ww-deposit-sheet",
+    styles.step,
+    title && styles.barred,
+    className,
+  ]
   return (
-    <Modal
-      variant="bare"
-      label={label}
-      className={`ww-deposit-warning ww-deposit-sheet ${styles.step}`}
-      onClose={onClose}
-    >
-      {onBack && (
-        <div className="ww-deposit-warning__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={onBack} />
+    <Modal variant="bare" label={label} className={cls.filter(Boolean).join(" ")} onClose={onClose}>
+      {title ? (
+        <div className={styles.bar}>
+          {onBack && <CornerButton kind="back" onClick={onBack} />}
+          {titleAside ? (
+            <div className={styles.barHead}>
+              <h2 className={styles.barTitle}>{title}</h2>
+              {titleAside}
+            </div>
+          ) : (
+            <h2 className={styles.barTitle}>{title}</h2>
+          )}
+          <CornerButton kind="close" onClick={onClose} />
         </div>
+      ) : (
+        <>
+          {onBack && (
+            <div className="ww-deposit-warning__back">
+              <CornerButton kind="back" onClick={onBack} />
+            </div>
+          )}
+          <div className="ww-deposit-warning__close">
+            <CornerButton kind="close" onClick={onClose} />
+          </div>
+          {crumb}
+        </>
       )}
-      <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
-      </div>
-      {crumb}
       {children}
     </Modal>
   )
 }
 
-export function FlowHead({ title, subtitle }: { title: string; subtitle?: string }) {
+/** A step's title; `below` takes the subtitle's place. */
+export function FlowHead({
+  title,
+  subtitle,
+  below,
+}: {
+  title: string
+  subtitle?: string
+  below?: ReactNode
+}) {
   return (
     <div className="ww-deposit-sheet__head">
       <GradientText size={24} weight={700}>
         {title}
       </GradientText>
-      {subtitle && <p>{subtitle}</p>}
+      {below ?? (subtitle && <p>{subtitle}</p>)}
     </div>
   )
 }

@@ -39,7 +39,7 @@ import type {
   WithdrawPlan,
 } from "../features/withdraw/WithdrawFlow/WithdrawFlow"
 import type { WithdrawalSpeed } from "../features/withdraw/WithdrawalSpeedPicker"
-import type { SavedL1Wallet } from "../features/withdraw/savedL1Wallets"
+import type { SavedL1Wallet } from "../session/savedL1Wallets"
 import type { WithdrawStage } from "../features/withdraw/withdrawGateway"
 import type { WithdrawalQuoteState } from "../features/withdraw/withdrawQuote"
 import type { WithdrawalReceiveAsset } from "../features/withdraw/withdrawAssets"
@@ -69,7 +69,6 @@ const SWAP_COST = dai("0.85")
 /** What a gas share's second swap adds to the swap relayer's tip. */
 const GAS_SWAP_TIP = dai("0.12")
 const USD_PER_ETH = 3_000n
-const BASE_ETA_MINUTES = 30
 
 type Speed = "ready" | "loading" | "none" | "failed"
 type Kind = "direct" | "swap" | "bridge"
@@ -102,6 +101,8 @@ export interface WithdrawSeed {
   coin?: WithdrawalReceiveAsset
   amount?: string
   maxed?: boolean
+  /** The field `amount` was typed in; From when unset. */
+  side?: "from" | "to"
   gas?: number
   speed?: WithdrawalSpeed
   stage?: WithdrawStage
@@ -282,8 +283,8 @@ function sentPlan(kind: Kind, routes: BridgeOutChain[]): MockSent {
         coin: "DAI",
         amountDisplay: "500",
         gasDisplay: "0",
-        burnDisplay: "500.5",
-        receivedDisplay: "500",
+        burnDisplay: "500",
+        receivedDisplay: "499.5",
         route: { kind: "direct", quote: quoteFor(dai("500"), DEFAULT_DECIMALS, TIP) },
         fresh: true,
       },
@@ -295,11 +296,11 @@ function sentPlan(kind: Kind, routes: BridgeOutChain[]): MockSent {
         ...base,
         chainId: getConfig().l1ChainId,
         coin: "USDC",
-        amountDisplay: "495",
+        amountDisplay: "500",
         gasDisplay: "5",
-        burnDisplay: "500.5",
-        receivedDisplay: "494.15",
-        route: { kind: "swap", quote: quoteFor(parseUnits("494.15", 6), 6, TIP) },
+        burnDisplay: "505.12",
+        receivedDisplay: "498.65",
+        route: { kind: "swap", quote: quoteFor(parseUnits("498.65", 6), 6, TIP) },
         fresh: true,
       },
     }
@@ -494,10 +495,20 @@ const MOCKS: Record<string, MockDef> = {
       amount: "500",
     }),
   },
-  "amount-fast-blocked": {
+  "amount-max": {
     group: "Amount",
-    about: "MAX: the balance can't cover the Fast tip",
+    about: "MAX: the whole balance, every fee inside it",
     seed: amount({ maxed: true }),
+  },
+  "amount-to-typed": {
+    group: "Amount",
+    about: "100 USDC typed in To: From solves to what yields it",
+    seed: amount({ coin: "USDC", amount: "100", side: "to" }),
+  },
+  "amount-fee-floor": {
+    group: "Amount",
+    about: "0.30 DAI, under the $0.50 fee: To 0, Continue off, a press names the fee",
+    seed: amount({ amount: "0.3" }),
   },
   "amount-fast-checking": {
     group: "Amount",
@@ -639,13 +650,9 @@ const MOCKS: Record<string, MockDef> = {
   },
 }
 
-/** Every profile route Across serves, Base at 30 minutes. */
+/** Every profile route Across serves. */
 function mockRoutes(): BridgeOutChain[] {
-  return bridgeOutChains(DEMO_OXIDE_TUPLE).map((route) =>
-    /base/i.test(route.chain.name)
-      ? { ...route, chain: { ...route.chain, etaMinutes: BASE_ETA_MINUTES } }
-      : route,
-  )
+  return bridgeOutChains(DEMO_OXIDE_TUPLE)
 }
 
 /** Answers like the speed estimator after a short wait: Fast, none, never, or a failure. */

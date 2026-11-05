@@ -18,6 +18,7 @@ const NAMES = [
   "wallet",
   "bank",
   "link",
+  "link-unlink",
   "plus",
   "search",
   "bell",

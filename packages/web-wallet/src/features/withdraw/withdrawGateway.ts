@@ -14,7 +14,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
-import { createPublicClient, formatUnits, parseUnits } from "viem"
+import { createPublicClient, formatUnits, http, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   type ContractService,
@@ -57,6 +57,7 @@ import {
   type WithdrawalDeployment,
   type AddressScreener,
   type FieldLike,
+  type FillReader,
   type TrackerRails,
   type WithdrawalRecord,
   type Withdrawals,
@@ -75,7 +76,7 @@ import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorAt, withdrawalExecutorFee } from "./withdrawalFee"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
-import { profileBridge } from "../deposit/bridgeChains"
+import { bridgeChainFor, fillReader, profileBridge } from "../deposit/bridgeChains"
 
 /** Progress stages the modal's proving view renders. */
 export type WithdrawStage = "building" | "proving" | "submitting"
@@ -101,6 +102,19 @@ export async function currentDeployment(
 }
 
 let rails: { tuple: OxideEnvTuple; value: TrackerRails | null } | undefined
+
+/** One fill reader per bridge chain, on the profile's RPC; undefined off the profile. */
+const fillReaders = new Map<number, FillReader>()
+function destinationFills(chainId: number): FillReader | undefined {
+  const known = fillReaders.get(chainId)
+  if (known) return known
+  const chain = profileBridge()?.chains.find((c) => c.chainId === chainId)
+  if (!chain) return undefined
+  const client = createPublicClient({ chain: bridgeChainFor(chain), transport: http(chain.rpcUrl) })
+  const reader = fillReader(client)
+  fillReaders.set(chainId, reader)
+  return reader
+}
 
 /**
  * The tracker's L1 readers over the manifest tuple, built once per tuple; null when the tuple
@@ -134,6 +148,8 @@ export async function withdrawalRails(config: WebWalletConfig): Promise<TrackerR
       if (status?.status === "refunded") return status
       return status && { status: "pending" }
     },
+    bridgeFill: async (chainId, fillTxHash, recipient) =>
+      (await destinationFills(chainId)?.fill(fillTxHash, recipient))?.value,
     l1BlockAt: async (ms) =>
       findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
   }

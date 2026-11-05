@@ -62,12 +62,15 @@ describe("DepositDetailModal", () => {
   let container: HTMLDivElement
   let root: Root
 
-  const valueOf = (label: string) =>
-    Array.from(container.querySelectorAll(".ww-sheet__fact"))
+  // The value as read aloud: an icon's initial is hidden from it.
+  const valueOf = (label: string) => {
+    const value = Array.from(container.querySelectorAll(".ww-sheet__fact"))
       .find((row) => row.querySelector("span")?.textContent === label)
       ?.querySelector("b, a")
-      ?.textContent?.replace(/\s+/g, " ")
-      .trim()
+      ?.cloneNode(true) as Element | undefined
+    value?.querySelectorAll("[aria-hidden]").forEach((hidden) => hidden.remove())
+    return value?.textContent?.replace(/\s+/g, " ").trim()
+  }
 
   /** The figure the sheet leads with, above the facts card. */
   const headline = () => container.querySelector(".ww-sheet__title span")?.textContent?.trim()
@@ -137,7 +140,7 @@ describe("DepositDetailModal", () => {
       record({ fundingTokenSymbol: "USDC", fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }),
     )
 
-    expect(valueOf("Token")).toBe("USDC")
+    expect(valueOf("Token")).toBe("USDC → DAI")
     // The sweep swapped it: the fee and the credit are in the DAI it settled in.
     expect(valueOf("Received")).toBe("114.25 DAI")
   })
@@ -147,8 +150,8 @@ describe("DepositDetailModal", () => {
 
     expect(headline()).toBe("$114.25")
     expect(valueOf("Sent")).toBe("$115")
-    // The whole deduction; gross and net are its two sides.
-    expect(valueOf("Fee")).toBe("0.75 DAI")
+    // The whole deduction, in dollars; gross and net are its two sides.
+    expect(valueOf("Fee")).toBe("-$0.75")
     expect(valueOf("Received")).toBe("114.25 DAI")
     expect(valueOf("Status")).toContain("Completed")
     expect(container.querySelector<HTMLAnchorElement>("a[href*='tx']")?.href).toContain(FUNDING_TX)
@@ -191,7 +194,7 @@ describe("DepositDetailModal", () => {
 
     expect(headline()).toBe("$10")
     expect(valueOf("Sent")).toBe("$10.50")
-    expect(valueOf("Fee")).toBe("0.50 DAI")
+    expect(valueOf("Fee")).toBe("-$0.50")
     expect(valueOf("Received")).toBe("10 DAI")
   })
 
@@ -223,15 +226,17 @@ describe("DepositDetailModal", () => {
     }
     const funded = record({ fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX })
 
-    it("says what left the origin chain, in its coin, with the bridge's fee and both legs", async () => {
+    it("says what left the origin chain, in its coin, with one dollar fee and both legs", async () => {
       await show(funded, { record: bridged, walletName: "Rabby" })
 
       expect(valueOf("From")).toBe(`Rabby · ${shortL1Addr(DEPOSITOR)}`)
       expect(container.textContent).not.toContain(shortL1Addr(FUNDER))
-      expect(valueOf("Token")).toBe("USDC")
+      expect(valueOf("Token")).toBe("USDC → DAI")
       expect(valueOf("Network")).toBe("Base → Ethereum")
       expect(valueOf("Sent")).toBe("20.50 USDC")
-      expect(valueOf("Bridge fee")).toBe("0.50 USDC")
+      // The bridge's 0.50 USDC at the quote's rate plus the deposit's 0.75.
+      expect(valueOf("Fee")).toBe("-$1.25")
+      expect(labels()).not.toContain("Bridge fee")
       expect(valueOf("Tx hash")).toContain(ORIGIN_TX.slice(0, 6))
       expect(valueOf("Bridge tx")).toContain(FILL_TX.slice(0, 6))
       const links = Array.from(container.querySelectorAll("a")).map((a) => a.href)
@@ -243,6 +248,11 @@ describe("DepositDetailModal", () => {
       expect(valueOf("Received")).toBe("114.25 DAI")
     })
 
+    it("prices the bridge's fee at the provider's dollar figure when the record has one", async () => {
+      await show(funded, { record: { ...bridged, feeUsd: "0.4" } })
+      expect(valueOf("Fee")).toBe("-$1.15")
+    })
+
     it("names the depositor alone when the wallet is unsaved", async () => {
       await show(funded, { record: bridged })
       expect(valueOf("From")).toBe(shortL1Addr(DEPOSITOR))
@@ -252,7 +262,7 @@ describe("DepositDetailModal", () => {
       await show(funded)
       expect(labels()).not.toContain("Bridge fee")
       expect(labels()).not.toContain("Bridge tx")
-      expect(valueOf("Network")).toBe("Ethereum (ERC20)")
+      expect(valueOf("Network")).toBe("Ethereum")
       expect(valueOf("Sent")).toBe("$115")
       expect(valueOf("Tx hash")).toContain(FUNDING_TX.slice(0, 6))
     })

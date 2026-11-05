@@ -1,10 +1,10 @@
 import { useNavigate } from "react-router-dom"
 import { bridgeInSentAs, useStore } from "@obsidion/front-core"
-import { TopNavIconButton } from "@obsidion/web-ds"
+import { CornerButton } from "../../../ui/flow/CornerButton"
 import { getConfig } from "../../../config/env"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
-import { useSavedL1Wallets } from "../../withdraw/savedL1Wallets"
+import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { BridgeInStatus, bridgeInUnits } from "../BridgeInStatus/BridgeInStatus"
 import { bridgeLanding, profileBridge } from "../bridgeChains"
 import { useDepositTokens } from "../../sipa/loadDepositFacts"
@@ -25,7 +25,7 @@ export function BridgeInDetailModal({
   const landing = bridgeLanding(useDepositTokens()?.offered ?? [])
   const wallets = useSavedL1Wallets(Infinity)
   if (!record) return null
-  const { l1Chain, l1ChainId } = getConfig()
+  const { l1Chain } = getConfig()
   const chain = profileBridge()?.chains.find((c) => c.chainId === record.originChainId)
   const wallet = wallets.find((w) => w.address.toLowerCase() === record.depositor.toLowerCase())
   return (
@@ -36,7 +36,7 @@ export function BridgeInDetailModal({
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <CornerButton kind="close" onClick={onClose} />
       </div>
       <BridgeInStatus
         record={record}
@@ -47,8 +47,7 @@ export function BridgeInDetailModal({
         })}
         walletName={wallet?.name ?? copy.walletFallback}
         chainName={chain?.name ?? ""}
-        l1ChainName={l1ChainId === 1 ? "Ethereum Mainnet" : l1Chain.name}
-        minutes={chain?.etaMinutes}
+        l1ChainName={l1Chain.name}
         onTryAgain={() => {
           onClose()
           navigate("/deposit", { state: { startDeposit: true } })

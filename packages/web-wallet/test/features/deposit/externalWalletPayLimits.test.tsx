@@ -62,7 +62,8 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
       : singleToken(L1_TOKEN, "TEST"),
   ),
 )
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: ({
@@ -444,11 +445,14 @@ describe("ExternalWalletPayModal limits", () => {
   })
 
   describe("pay from another chain", () => {
+    /** The closed picker slides out before the step under it shows. */
+    const pickerLeaves = () => act(() => new Promise((done) => setTimeout(done, 150)))
     /** The picker's Base chip, then its USDC. */
     const pickBase = async () => {
       await click(document.querySelector("[data-testid='deposit-coin-select']")!)
       await click(document.querySelector("[data-testid='deposit-chain-8453']")!)
       await click(document.querySelector("[data-testid='picker-USDC']")!)
+      await pickerLeaves()
     }
 
     it("offers only the request's token on Ethereum, and bridges a fixed amount from Base", async () => {
@@ -459,6 +463,7 @@ describe("ExternalWalletPayModal limits", () => {
       expect(coins.map((c) => c.getAttribute("data-testid"))).toEqual(["picker-TEST"])
       await click(document.querySelector("[data-testid='deposit-chain-8453']")!)
       await click(document.querySelector("[data-testid='picker-USDC']")!)
+      await pickerLeaves()
       // The method step: the address is Ethereum only.
       expect(buttonNamed("Payment address")?.disabled).toBe(true)
       await click(connectWallet()!)

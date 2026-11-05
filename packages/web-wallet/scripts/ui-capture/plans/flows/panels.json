@@ -73,12 +73,12 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-withdraw"
+      "selector": ".ww-move-landing"
     },
     {
       "action": "screenshot",
       "file": "withdraw.png",
-      "state": "Withdrawal recipient"
+      "state": "Withdraw landing"
     },
     {
       "action": "goto",

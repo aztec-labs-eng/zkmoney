@@ -31,7 +31,7 @@ import { usdBalance, shortL1Addr, tokenFigure } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
 import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal"
 import type { CarriedAmount } from "../deposit/DepositFromWalletModal"
-import { ChangeWalletPicker } from "../deposit/ChangeWalletPicker/ChangeWalletPicker"
+import { ChangeWalletPicker } from "../../ui/flow/ChangeWalletPicker/ChangeWalletPicker"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/l1Wallet"
 import { useSession } from "../../session/session"
@@ -452,7 +452,6 @@ export function ExternalWalletPayModal({
             onAmount={(next) => {
               carried.current = next
             }}
-            crumb={nav.crumb}
             onChangeOrigin={nav.change}
             onChangeWallet={nav.changeWallet}
             onBack={() => setFundOpen(false)}
@@ -496,6 +495,7 @@ export function ExternalWalletPayModal({
             l1={l1}
             walletName={l1.walletName ?? "Wallet"}
             toLabel={packet.requesterTag}
+            title={`Pay @${packet.requesterTag}`}
             fixedAmount={total}
             l1ChainId={l1ChainId}
             l1ChainName="Ethereum"
@@ -510,10 +510,7 @@ export function ExternalWalletPayModal({
             recipient={async () => payee}
             onSent={(originTxHash) => {
               // Kept until the payer chooses to pay again: the bridge may still be filling.
-              void bestEffort(
-                "unknown",
-                holdPayment(database, config.network, payee, originTxHash),
-              )
+              void bestEffort("unknown", holdPayment(database, config.network, payee, originTxHash))
               setSent(true)
             }}
             origin={nav.origin}
@@ -562,19 +559,19 @@ export function ExternalWalletPayModal({
         // The quoted fee and the URI's amount are in the request's token: Ethereum offers only it.
         coins={[token]}
         token={token}
-        settlementSymbol={token.symbol}
         onPickToken={() => {}}
         routes={routes}
         startChainId={mock?.seed?.origin?.chainId}
         startSymbol={mock?.seed?.origin?.symbol}
-        heading={summary}
+        intro={{
+          heading: summary,
+          l1Note: `Send ${token.symbol} to @${packet.requesterTag}'s address from any exchange, or from a wallet you connect.`,
+        }}
         labels={{
           from: "Pay from",
           address: "Payment address",
-          l1Detail: "Send on Ethereum · no bridge",
           walletBlocked: over ? OVER_LIMIT_COPY[over] : undefined,
         }}
-        l1Note={`Send ${token.symbol} to @${packet.requesterTag}'s address from any exchange, or from a wallet you connect.`}
         fundReady={!over}
         bridgeReady={!over}
         addressReady

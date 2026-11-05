@@ -28,6 +28,8 @@ export interface BridgeInQuote {
   maxInputAmount: bigint
   outputAmount: bigint
   fee: bigint
+  /** The fee in dollars, decimal, where the provider prices it. */
+  feeUsd?: string
   fillSeconds: number
   /** ms; the bridge call reverts once mined after this. Undefined when the provider names none. */
   expiresAt?: number
@@ -80,6 +82,8 @@ export interface BridgeInRecord {
   inputAmount: string
   outputAmount: string
   fee: string
+  /** The fee in dollars, decimal, as quoted. Unset on records saved without it. */
+  feeUsd?: string
   /** `inputAmount` and `fee` are in the origin token's decimals, `outputAmount` in `outputSymbol`'s. */
   inputDecimals?: number
   outputSymbol?: string

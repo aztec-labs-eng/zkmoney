@@ -24,7 +24,7 @@ interface AcrossSwapApproval {
   maxInputAmount?: string
   expectedOutputAmount: string
   minOutputAmount?: string
-  fees: { total: { amount: string } }
+  fees: { total: { amount: string; amountUsd?: string } }
   expectedFillTime: number
   quoteExpiryTimestamp: number
   approvalTxns?: AcrossTx[]
@@ -76,6 +76,16 @@ function exactApproval(approval: AcrossTx, amount: bigint): AcrossTx {
   }
 }
 
+/**
+ * Across refusing an amount under its fees ("Bridge amount A is too low to cover bridge fees F").
+ * Both are in the bridged token's units, so `fee / amount` holds in any unit.
+ */
+export function acrossBelowFee(e: unknown): { amount: bigint; fee: bigint } | undefined {
+  const message = e instanceof Error ? e.message : typeof e === "string" ? e : ""
+  const match = /Bridge amount (\d+) is too low to cover bridge fees (\d+)/.exec(message)
+  return match ? { amount: BigInt(match[1]!), fee: BigInt(match[2]!) } : undefined
+}
+
 /** Across's Swap API. A quote's `outputAmount` is the least the recipient receives. */
 export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
   private tokens?: Promise<AcrossToken[]>
@@ -104,11 +114,14 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
     }
     const pull = BigInt(body.maxInputAmount ?? body.inputAmount)
     const approvals = (body.approvalTxns ?? []).map((approval) => exactApproval(approval, pull))
+    const usd = body.fees.total.amountUsd
+    const feeUsd = usd && Number.isFinite(Number(usd)) ? usd : undefined
     return {
       inputAmount: BigInt(body.inputAmount),
       maxInputAmount: pull,
       outputAmount,
       fee: BigInt(body.fees.total.amount),
+      ...(feeUsd !== undefined && { feeUsd }),
       fillSeconds: body.expectedFillTime,
       // Some routes come back with 0.
       ...(body.quoteExpiryTimestamp > 0 && { expiresAt: body.quoteExpiryTimestamp * 1000 }),

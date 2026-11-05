@@ -1,5 +1,4 @@
 import type { ReactNode } from "react"
-import { Icon } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
 import { ChainIcon } from "../ChainIcon"
 import copy from "./flow.copy"
@@ -50,7 +49,6 @@ export function Crumb({
         <span className={styles.crumbText}>
           {fmt(copy.crumb.label, { coin, network: network.name })}
         </span>
-        <Icon name="chevron-down" size={12} color="var(--text-secondary)" />
       </button>
     </div>
   )

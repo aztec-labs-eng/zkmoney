@@ -2,10 +2,12 @@
 export default {
   title: "Change wallet",
   switchAccount: "Switch account",
-  switchAccountDetail: "Pick another account in {wallet}",
+  switchAccountDetail: "Pick another account on {wallet}",
   waiting: "Waiting for {wallet}…",
   walletFallback: "your wallet",
-  another: "Another wallet",
+  /** The pill's name for a wallet that gives none. */
+  pillFallback: "Wallet",
+  another: "New wallet",
   anotherDetail: "Connect a different wallet",
   saved: "Saved wallets",
   connected: "Connected",

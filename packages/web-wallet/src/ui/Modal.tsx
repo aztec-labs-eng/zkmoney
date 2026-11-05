@@ -58,10 +58,15 @@ function present(dialog: HTMLDialogElement) {
   else dialog.showModal()
 }
 
-/** Reopens a sheet that stays on screen, without playing its open animation again. */
+/**
+ * Reopens a sheet that stays on screen, landing every animation the reopen restarted at its end.
+ * A looping one keeps looping: `finish()` throws on an infinite animation.
+ */
 function inPlace(dialog: HTMLDialogElement, open: () => void) {
   open()
-  for (const animation of dialog.getAnimations?.({ subtree: true }) ?? []) animation.finish()
+  for (const animation of dialog.getAnimations?.({ subtree: true }) ?? []) {
+    if (animation.effect?.getTiming().iterations !== Infinity) animation.finish()
+  }
 }
 
 const FOCUSABLE =

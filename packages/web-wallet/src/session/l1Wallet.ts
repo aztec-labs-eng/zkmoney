@@ -26,7 +26,7 @@ import {
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { showReportableError } from "../errors/errorModal"
 import { wagmiConfig } from "./wagmi"
-import { walletChainFor } from "../features/deposit/bridgeChains"
+import { walletChainFor } from "./walletChains"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 

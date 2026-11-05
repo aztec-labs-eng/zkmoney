@@ -32,7 +32,7 @@ export function useSavedL1WalletList(limit = 3): { wallets: SavedL1Wallet[]; loa
           .map((e) => ({ address: e.address as Address, name: e.name, entry: e }))
         setWallets(rows)
       })
-      .catch(() => {})
+      .catch((e: unknown) => console.warn("[l1] saved wallets unread", e))
       .finally(() => setLoaded(true))
   }, [limit])
   return { wallets, loaded }

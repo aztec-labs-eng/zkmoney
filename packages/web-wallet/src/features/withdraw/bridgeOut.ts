@@ -2,7 +2,11 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ConfigBridgeChain } from "@obsidion/config-client"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { deriveSwapEscrowRecoverySalt, type WithdrawalRecord } from "@obsidion/front-core"
+import {
+  acrossBelowFee,
+  deriveSwapEscrowRecoverySalt,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import {
   acrossBridgeRoute,
   buildAcrossBridgeOut,
@@ -81,6 +85,39 @@ const acrossApiUrl = () => {
 const QUOTE_SENDER = `0x${"5e".repeat(20)}` as Address
 
 /** What a bridge-out of `amount` DAI costs and lands, priced on L1 and with Across. */
+/** An amount too small to bridge: `floor` is the least burn whose escrow can pay its relayer. */
+export class BridgeBelowFloorError extends Error {
+  constructor(readonly floor: bigint) {
+    super(`below the bridge floor of ${floor}`)
+  }
+}
+
+/**
+ * What a refusal of too small an amount names, in DAI units: the escrow relayer's tip ("relayerTip
+ * (T) must be below the escrow funding"), or, before that tip is priced, Across's own fee or minimum
+ * in its USDC/USDT input ("… Across minDeposit (M)", "… must be above acrossFee (F)", "Bridge amount
+ * A is too low to cover bridge fees F"), which leaves the escrow tip out of the floor.
+ */
+export function belowFloorCost(e: unknown): bigint | undefined {
+  const message = e instanceof Error ? e.message : ""
+  const tip = /^relayerTip \((\d+)\) must be below the escrow funding/.exec(message)?.[1]
+  if (tip !== undefined) return BigInt(tip)
+  const across =
+    /below the Across minDeposit \((\d+)\)/.exec(message)?.[1] ??
+    /must be above acrossFee \((\d+)\)/.exec(message)?.[1] ??
+    acrossBelowFee(e)?.fee.toString()
+  return across === undefined ? undefined : BigInt(across) * ACROSS_INPUT_TO_DAI
+}
+
+/** Across's input on Ethereum is USDC or USDT, 6 decimals; DAI has 18. */
+export const ACROSS_INPUT_TO_DAI = 10n ** 12n
+
+/** The least burn a bridge-out clears: the withdrawal's fee and tips, then what the bridge costs. */
+export const bridgeFloor = (
+  quote: { withdrawalFee: bigint; proverTip: bigint },
+  bridgeCost: bigint,
+): bigint => quote.withdrawalFee + WITHDRAW_RELAYER_TIP + quote.proverTip + bridgeCost
+
 export async function quoteBridgeOut(args: {
   chainId: number
   token: BridgeOutToken
@@ -111,7 +148,12 @@ export async function quoteBridgeOut(args: {
       sender: QUOTE_SENDER,
       acrossApiUrl: acrossApiUrl(),
     },
-  )
+  ).catch((e: unknown) => {
+    const cost = belowFloorCost(e)
+    throw cost === undefined
+      ? e
+      : new BridgeBelowFloorError(bridgeFloor({ withdrawalFee, proverTip }, cost))
+  })
   return { ...quote, withdrawalFee, proverTip }
 }
 

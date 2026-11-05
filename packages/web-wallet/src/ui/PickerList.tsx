@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { ComingSoonPill, Icon } from "@obsidion/web-ds"
 import { fmt } from "../lib/fmt"
 import copy from "./PickerList.copy"
@@ -12,6 +12,8 @@ export interface PickerItem {
   /** One detail line: the chain and contract, or how long it takes. */
   detail?: string
   comingSoon?: boolean
+  /** Replaces the row's `picker-{id}` test id. */
+  testId?: string
 }
 
 /** One searchable list for every chain or token pick; the chosen row carries the check. */
@@ -25,11 +27,13 @@ export function PickerList({
   items: readonly PickerItem[]
   selected?: string
   onPick: (id: string) => void
-  searchLabel: string
-  /** A label over the rows. */
-  section?: string
+  /** Unset, the list has no search box. */
+  searchLabel?: string
+  /** A label over the rows; a function gets the count of rows the search leaves. */
+  section?: string | ((shown: number) => string)
 }) {
   const [query, setQuery] = useState("")
+  const input = useRef<HTMLInputElement>(null)
   // Rows fade in when the options change; the first ones arrive with the list.
   const ids = items.map((item) => item.id).join("\n")
   const [shownIds, setShownIds] = useState(ids)
@@ -43,32 +47,49 @@ export function PickerList({
   const shown = needle
     ? items.filter((item) => `${item.title} ${item.tag ?? ""}`.toLowerCase().includes(needle))
     : items
+  const heading = typeof section === "function" ? section(shown.length) : section
   return (
     <div className="ww-picker-list">
-      <label className="ww-picker-list__search">
-        <Icon name="search" size={18} color="var(--text-secondary)" />
-        <input
-          type="search"
-          placeholder={searchLabel}
-          aria-label={searchLabel}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </label>
+      {searchLabel && (
+        <label className="ww-picker-list__search">
+          <Icon name="search" size={18} />
+          <input
+            type="search"
+            placeholder={searchLabel}
+            aria-label={searchLabel}
+            ref={input}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {query && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-picker-list__clear"
+              aria-label={copy.clear}
+              onClick={() => {
+                setQuery("")
+                input.current?.focus()
+              }}
+            >
+              <Icon name="x" size={12} strokeWidth={2.2} />
+            </button>
+          )}
+        </label>
+      )}
       {needle && shown.length === 0 ? (
         <p className="ww-picker-list__empty" role="status">
           {fmt(copy.noResults, { query: query.trim() })}
         </p>
       ) : (
-        <div className="ww-picker-list__rows" role="listbox" aria-label={section ?? searchLabel}>
-          {section && <span className="ww-picker-list__section">{section}</span>}
+        <div className="ww-picker-list__rows" role="listbox" aria-label={heading ?? searchLabel}>
+          {heading && <span className="ww-picker-list__section">{heading}</span>}
           {shown.map((item) => (
             <button
               key={`${swaps}:${item.id}`}
               type="button"
               role="option"
               className={rowClass}
-              data-testid={`picker-${item.id}`}
+              data-testid={item.testId ?? `picker-${item.id}`}
               aria-selected={item.id === selected}
               disabled={item.comingSoon}
               onClick={() => onPick(item.id)}

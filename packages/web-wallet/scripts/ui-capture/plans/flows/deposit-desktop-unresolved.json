@@ -3,18 +3,20 @@
   "path": "/deposit?flowFixture=success&desktopFixture=unresolved",
   "steps": [
     {
+      "action": "click",
+      "testId": "deposit-show-address"
+    },
+    {
+      "action": "click",
+      "testId": "deposit-chain-31337"
+    },
+    {
+      "action": "click",
+      "testId": "picker-DAI"
+    },
+    {
       "action": "waitFor",
-      "testId": "deposit-select-continue"
-    },
-    {
-      "action": "click",
-      "testId": "deposit-select-continue"
-    },
-    {
-      "action": "click",
-      "role": "button",
-      "name": "Deposit address",
-      "exact": false
+      "testId": "deposit-privacy-continue"
     },
     {
       "action": "click",
@@ -34,8 +36,30 @@
       "state": "desktop: published address, nothing sent yet"
     },
     {
+      "action": "press",
+      "selector": "dialog[aria-label=\"Deposit\"]",
+      "key": "Escape"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog[aria-label=\"Deposit\"]",
+      "state": "hidden"
+    },
+    {
       "action": "click",
-      "testId": "deposit-pay-with-wallet"
+      "testId": "deposit-new-address"
+    },
+    {
+      "action": "click",
+      "testId": "deposit-chain-31337"
+    },
+    {
+      "action": "click",
+      "testId": "picker-DAI"
+    },
+    {
+      "action": "waitFor",
+      "label": "Amount to receive"
     },
     {
       "action": "fill",
@@ -64,11 +88,6 @@
       "state": "detached"
     },
     {
-      "action": "waitFor",
-      "testId": "deposit-pay-with-wallet",
-      "state": "detached"
-    },
-    {
       "action": "screenshot",
       "file": "unresolved-hold.png",
       "state": "approved send without a hash: new funding paused"
@@ -90,7 +109,7 @@
     },
     {
       "action": "waitFor",
-      "testId": "deposit-new-address",
+      "testId": "deposit-show-address",
       "state": "detached"
     },
     {
@@ -109,17 +128,19 @@
     },
     {
       "action": "click",
-      "testId": "deposit-new-address"
+      "testId": "deposit-show-address"
     },
     {
       "action": "click",
-      "testId": "deposit-select-continue"
+      "testId": "deposit-chain-31337"
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Deposit address",
-      "exact": false
+      "testId": "picker-DAI"
+    },
+    {
+      "action": "waitFor",
+      "testId": "deposit-privacy-continue"
     },
     {
       "action": "click",

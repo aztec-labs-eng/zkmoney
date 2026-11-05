@@ -14,35 +14,33 @@ const flowButtons = () => [
   ...document.querySelectorAll<HTMLButtonElement>(".ww-deposit-sheet button"),
 ]
 
+const flowOpen = () => !!document.querySelector(".ww-deposit-sheet")
+
+/** The network and coin picker, the flow's first step. */
+const coinPicker = () => document.querySelector<HTMLElement>("[data-testid^='deposit-chain-']")
+
 /** The deposit flow's method row that leads to the address. */
 const addressMethod = () =>
-  flowButtons().find((b) => b.querySelector("b")?.textContent?.startsWith("Deposit address"))
+  flowButtons().find((b) => b.querySelector("b")?.textContent === "Show deposit address")
 
 /** The method step's row that sends from a wallet. */
 export const walletMethod = () =>
   flowButtons().find((b) => b.querySelector("b")?.textContent === "Connect wallet")
 
-/**
- * Walks the deposit flow from wherever it stands to the method step and returns its wallet row:
- * on from the first step, back from the privacy step or a ready address sheet, and a waiting
- * sheet closed and the flow started again.
- */
-export async function toWalletMethod() {
-  for (let i = 0; i < 6 && !walletMethod(); i++) {
-    // The landing stays under the flow's dialog; it starts the flow only when none is open.
-    if (byTestId("deposit-new-address") && !document.querySelector(".ww-deposit-sheet")) {
-      await press("deposit-new-address")
-      continue
-    }
-    const sheet = depositAddressSheet()
-    if (sheet && !sheet.querySelector("[aria-label='Back']")) {
-      await act(async () => sheet.querySelector<HTMLElement>("[aria-label='Close']")!.click())
-      continue
-    }
-    if (byTestId("deposit-select-continue")) {
-      await press("deposit-select-continue")
-      continue
-    }
+/** Closes the deposit flow, step by step, back to the landing. */
+export async function closeFlow() {
+  for (let i = 0; i < 6 && flowOpen(); i++) {
+    const close = [
+      ...document.querySelectorAll<HTMLElement>(".ww-deposit-sheet [aria-label='Close']"),
+    ].at(-1)
+    if (!close) break
+    await act(async () => close.click())
+  }
+}
+
+/** Back from a later step, such as the address sheet, to the method step; its wallet row. */
+export async function backToMethod() {
+  for (let i = 0; i < 4 && !walletMethod(); i++) {
     const back = [...document.querySelectorAll<HTMLElement>("[aria-label='Back']")].at(-1)
     if (!back) break
     await act(async () => back.click())
@@ -50,12 +48,24 @@ export async function toWalletMethod() {
   return walletMethod()
 }
 
+/** In the picker: the L1, listed first, then `symbol` or its first coin. */
+export async function pickL1Coin(symbol?: string) {
+  const l1 = coinPicker()
+  if (!l1) throw new Error("no network picker")
+  await act(async () => l1.click())
+  const coin = symbol
+    ? byTestId(`picker-${symbol}`)
+    : document.querySelector<HTMLElement>(".ww-deposit-sheet [data-testid^='picker-']")
+  if (!coin) throw new Error(`no coin ${symbol ?? ""} on the L1`)
+  await act(async () => coin.click())
+}
+
 /**
- * From the landing to the coin pick: the page's deposit flow at its first step, or the coin
- * step over Home past its privacy step. A step already passed is skipped.
+ * From the landing to the address flow's picker, or to the coin step over Home past its privacy
+ * step. A step already passed is skipped.
  */
 export async function toDepositCoinStep() {
-  if (byTestId("deposit-new-address")) await press("deposit-new-address")
+  if (byTestId("deposit-show-address") && !flowOpen()) return press("deposit-show-address")
   if (!byTestId("deposit-coin-select") && byTestId("deposit-privacy-continue"))
     await press("deposit-privacy-continue")
 }
@@ -68,22 +78,12 @@ export async function openDepositSheet(symbol: string) {
     await act(async () => method.click())
     return press("deposit-privacy-continue")
   }
-  if (byTestId("deposit-new-address")) await press("deposit-new-address")
-  if (!byTestId("deposit-coin-select") && byTestId("deposit-privacy-continue")) {
-    await press("deposit-privacy-continue")
-    // The page flow's privacy step is its last before the address.
-    if (!byTestId("deposit-coin-select")) return
-  }
-  await press("deposit-coin-select")
-  await press(`picker-${symbol}`)
-  if (byTestId("deposit-coin-continue")) return press("deposit-coin-continue")
-  // A pick in the flow's picker moves on to the method.
-  if (!addressMethod()) await press("deposit-select-continue")
-  await act(async () => {
-    const row = addressMethod()
-    if (!row) throw new Error("no deposit address method")
-    row.click()
-  })
+  if (byTestId("deposit-privacy-continue")) return press("deposit-privacy-continue")
+  if (!flowOpen()) await press("deposit-show-address")
+  await pickL1Coin(symbol)
+  // A ready address moves on to privacy; else the method step.
+  const row = addressMethod()
+  if (row) await act(async () => row.click())
   await press("deposit-privacy-continue")
 }
 
