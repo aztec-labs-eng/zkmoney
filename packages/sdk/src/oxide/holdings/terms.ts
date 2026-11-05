@@ -1,10 +1,14 @@
 // How a yield holding's token takes and returns its base's asset. Each terms kind is one module
 // under `terms/`, and the caller's map is the one registry, as conversions are.
-import type { HoldingFeature, MultiStepFeature, TermsKind, YieldFeature } from "@obsidion/core/oxide"
+import type {
+  HoldingFeature,
+  MultiStepFeature,
+  TermsKind,
+  YieldFeature,
+} from "@obsidion/core/oxide"
 import type { Step } from "@oxide/l1-contracts/multi_step/index.js"
 import { maxUint256, type Address, type PublicClient } from "viem"
 import type { TipTokenPrice } from "../tip/tipQuote.js"
-import type { MoveDirection } from "./moveRoute.js"
 
 export type TermsClient = Pick<PublicClient, "readContract">
 
@@ -16,13 +20,21 @@ export interface TermsReader {
   convertToAssets(shares: bigint): Promise<bigint>
 }
 
+/**
+ * How the held token turns back into its asset. `instant`: a step inside the move's own route,
+ * returning `minOut` or more. A vault that queues its exit is another kind, whose route only
+ * requests the exit and whose move waits for the queue to pay.
+ */
+export type TermsExit = { kind: "instant"; steps(minOut: bigint): Step[] }
+
 /** A holding's terms on one deployment's adapters. */
 export interface BoundTerms {
   /** What the held token is worth in. */
   asset: Address
   reader: TermsReader
-  /** The step into the held token moving in, out of it moving out; it returns `minOut` or more. */
-  steps(direction: MoveDirection, minOut: bigint): Step[]
+  /** The step into the held token; it returns `minOut` or more. */
+  enter(minOut: bigint): Step[]
+  exit: TermsExit
   /** How the relayer prices a tip in the held token; a spot holding's is its feed. */
   tipPrice?: TipTokenPrice
 }
@@ -56,7 +68,8 @@ export function spotTerms(token: Address): BoundTerms {
       convertToShares: same,
       convertToAssets: same,
     },
-    steps: () => [],
+    enter: () => [],
+    exit: { kind: "instant", steps: () => [] },
   }
 }
 

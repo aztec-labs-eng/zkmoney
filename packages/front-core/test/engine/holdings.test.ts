@@ -251,7 +251,7 @@ describe("holdingCatalog", () => {
     ])
   })
 
-  it("keeps a yield holding whose base is a spot holding, with the base's price", () => {
+  it("keeps a yield holding whose base is a spot holding, with the base's price and symbol", () => {
     const d = deployment(undefined, ETH_FEATURES())
     const catalog = catalogOf([WETH_SPOT, ETH_YIELD], d)
 
@@ -261,7 +261,7 @@ describe("holdingCatalog", () => {
         featureId: "fea-vault-eth-v6",
         base: { portal: WETH_PORTAL },
         held: { portal: ETH_VAULT_PORTAL },
-        baseHolding: { featureId: "fea-token-weth-v6", price: WETH_SPOT.price },
+        baseHolding: { featureId: "fea-token-weth-v6", price: WETH_SPOT.price, symbol: "ETH" },
       },
     ])
     expect(selectHoldings(catalog, "spot", nothingHeld).holdings).toMatchObject([

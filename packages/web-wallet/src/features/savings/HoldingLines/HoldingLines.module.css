@@ -16,3 +16,8 @@
   font-weight: 500;
   color: var(--text-primary);
 }
+.value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}

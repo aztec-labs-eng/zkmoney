@@ -43,7 +43,7 @@ export function MoveDetailSheet({
   const into = move.direction === "in"
   const from = into ? copy.main : copy.savings
   const to = into ? copy.savings : copy.main
-  const moved = moveUsd(move, holding?.figure)
+  const moved = moveUsd(move, holding)
   const status: { label: string; badge: StatusBadgeStyle } =
     state.kind === "failed"
       ? { label: copy.statusLabel.failed, badge: "failed" }

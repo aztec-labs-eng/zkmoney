@@ -3,7 +3,6 @@
  * move of the one picked, through the moves engine.
  */
 import { useCallback, useMemo } from "react"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { SavingsFeeError, WalletError, useResource, useStore } from "@obsidion/front-core"
 import type { SavingsDirection, SavingsMoveStage, SavingsQuote } from "@obsidion/front-core"
@@ -92,7 +91,7 @@ export function useSavingsMover(
       if (!service || !selected || !figure) throw new WalletError("wallet.notReady")
       try {
         const quote = await service.quote(selected, direction, amount, { tipsOnTop })
-        return { ...moveQuoteFigures(quote, figure, DEFAULT_DECIMALS), withdrawalFee: 0n }
+        return { ...moveQuoteFigures(quote, figure), withdrawalFee: 0n }
       } catch (err) {
         if (err instanceof TipExceedsAmountError) throw new SavingsFeeError(err.tips)
         throw err

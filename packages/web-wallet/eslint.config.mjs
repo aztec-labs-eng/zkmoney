@@ -189,6 +189,7 @@ export default migrated({
     "test/ui/configNotice.test.tsx",
     "test/features/deposit/depositTokensReadIntent.test.tsx",
     "test/ui/fixedCents.test.ts",
+    "test/features/savings/holdingValues.test.tsx",
     "test/ui/notificationsPanel.test.tsx",
     "test/features/operations/operationSurfaces.test.tsx",
     "test/platform/storage/opfsBackend.test.ts",

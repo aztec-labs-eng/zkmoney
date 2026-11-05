@@ -2,8 +2,8 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { savingsMoveLabel } from "@obsidion/front-core"
 import type { SavingsDirection, WithdrawalRecord } from "@obsidion/front-core"
-import { sharesUsd, toUsd } from "@obsidion/front-core/holdings"
-import type { HoldingFigure, YieldValues } from "@obsidion/front-core/holdings"
+import { baseUsd, sharesUsd, toUsd } from "@obsidion/front-core/holdings"
+import type { HoldingValue, YieldValues } from "@obsidion/front-core/holdings"
 import { selectMoveState } from "@obsidion/front-core/moves"
 import type { MoveRecord, MoveState } from "@obsidion/front-core/moves"
 import type { StatusLabel } from "@obsidion/web-ds"
@@ -29,14 +29,17 @@ export function moveStatus(move: MoveRecord, state: MoveState): StatusLabel | un
 }
 
 /**
- * The move's dollars: what left Main moving in; moving out, what landed in Main once claimed,
- * else the shares at the holding's share price.
+ * The move's dollars: what left the base moving in; moving out, what landed in the base once
+ * claimed, else the shares at the holding's share price. A spot base's token is priced at its feed.
  */
-export function moveUsd(move: MoveRecord, figure: HoldingFigure | undefined): bigint | undefined {
-  if (move.direction === "in") return toUsd(move.amount, DEFAULT_DECIMALS)
-  if (move.deposit) return toUsd(move.deposit.amount, DEFAULT_DECIMALS)
-  if (!figure) return undefined
-  return sharesUsd(move.amount, figure)
+export function moveUsd(move: MoveRecord, holding: HoldingValue | undefined): bigint | undefined {
+  const figure = holding?.figure
+  const inBase = move.direction === "in" ? move.amount : move.deposit?.amount
+  if (inBase !== undefined) {
+    if (figure) return baseUsd(inBase, figure)
+    return holding?.baseHolding ? undefined : toUsd(inBase, DEFAULT_DECIMALS)
+  }
+  return figure ? sharesUsd(move.amount, figure) : undefined
 }
 
 /** The move's holding: its name and figure. */

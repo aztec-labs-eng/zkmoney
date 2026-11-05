@@ -21,6 +21,8 @@ export interface HoldingFigure {
   sharePrice: bigint
   shareDecimals: number
   asset: { symbol: string; decimals: number }
+  /** The token a move in burns: the base's. It is priced as the asset. */
+  base: { symbol: string; decimals: number }
   /** USD per whole asset, 18 decimals. */
   usdPerAsset: bigint
   /** The holding's token is the wrapped native token, which can leave to L1 as ETH. */
@@ -75,8 +77,12 @@ export async function readHoldingFigure(
   route: HoldingRoute,
   now: number,
 ): Promise<HoldingFigure> {
-  const { held } = route.deployment
-  const [share, asset] = await Promise.all([routes.token(held.token), routes.token(held.asset)])
+  const { held, base } = route.deployment
+  const [share, asset, baseToken] = await Promise.all([
+    routes.token(held.token),
+    routes.token(held.asset),
+    routes.token(base.token),
+  ])
   const unit = 10n ** BigInt(share.decimals)
   const source = holding.kind === "yield" ? holding.display?.yield : undefined
   const [sharePrice, usdPerAsset, native, apy] = await Promise.all([
@@ -91,6 +97,7 @@ export async function readHoldingFigure(
     sharePrice,
     shareDecimals: share.decimals,
     asset,
+    base: baseToken,
     usdPerAsset,
     ...(native ? { native } : {}),
     ...(apy === undefined ? {} : { apy }),
@@ -114,8 +121,10 @@ export interface HoldingValue {
   assets?: bigint
   /** `assets` in USD base units. */
   usd?: bigint
-  /** What `assets` show as: the profile's symbol, else the asset's. */
+  /** What `assets` show as: the profile's symbol, or the spot base's, else the asset's. */
   symbol?: string
+  /** The spot holding the value is counted in; absent when that is Main. */
+  baseHolding?: string
 }
 
 export interface YieldValues {
@@ -158,8 +167,10 @@ function valueOf(
     shares !== undefined && figure
       ? (shares * figure.sharePrice) / 10n ** BigInt(figure.shareDecimals)
       : undefined
+  const baseHolding = holding.kind === "yield" ? holding.baseHolding : undefined
   const symbol =
-    (holding.kind === "spot" ? holding.display?.symbol : undefined) ?? figure?.asset.symbol
+    (holding.kind === "spot" ? holding.display?.symbol : baseHolding?.symbol) ??
+    figure?.asset.symbol
   return {
     featureId: holding.featureId,
     ...(holding.display ? { name: holding.display.name } : {}),
@@ -169,6 +180,7 @@ function valueOf(
     ...(figure ? { figure } : {}),
     ...(assets === undefined || !figure ? {} : { assets, usd: assetsUsd(assets, figure) }),
     ...(symbol === undefined ? {} : { symbol }),
+    ...(baseHolding ? { baseHolding: baseHolding.featureId } : {}),
   }
 }
 
@@ -227,24 +239,21 @@ export interface MoveFigures {
 export const assetsUsd = (assets: bigint, figure: HoldingFigure): bigint =>
   (toUsd(assets, figure.asset.decimals) * figure.usdPerAsset) / 10n ** 18n
 
+/** `amount` of the base's token at the figure's asset price, in USD base units. */
+export const baseUsd = (amount: bigint, figure: HoldingFigure): bigint =>
+  (toUsd(amount, figure.base.decimals) * figure.usdPerAsset) / 10n ** 18n
+
 /** `shares` at the figure's share price, in USD base units. */
 export const sharesUsd = (shares: bigint, figure: HoldingFigure): bigint =>
   assetsUsd((shares * figure.sharePrice) / 10n ** BigInt(figure.shareDecimals), figure)
 
-/**
- * A quote's figures: moving in, the shares it buys at today's price; moving out, the asset paid.
- * The base's token is priced as the asset.
- */
+/** A quote's figures: moving in, the shares it buys at today's price; moving out, the asset paid. */
 export function moveQuoteFigures(
   quote: Pick<MoveQuote, "direction" | "amount" | "expectedOut" | "conversionFee">,
   figure: HoldingFigure,
-  baseDecimals: number,
 ): MoveFigures {
   const { direction, amount } = quote
-  const value =
-    direction === "in"
-      ? (toUsd(amount, baseDecimals) * figure.usdPerAsset) / 10n ** 18n
-      : sharesUsd(amount, figure)
+  const value = direction === "in" ? baseUsd(amount, figure) : sharesUsd(amount, figure)
   const net =
     direction === "in"
       ? sharesUsd(quote.expectedOut, figure)

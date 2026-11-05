@@ -83,8 +83,8 @@ export function compileMove(
   const { direction, minOut, conversionMinOut, recipientCommitment } = args
   const { source, destination } = moveEnds(deployment, direction)
   const steps = {
-    in: () => [...conversion.steps("in", conversionMinOut), ...terms.steps("in", minOut)],
-    out: () => [...terms.steps("out", minOut), ...conversion.steps("out", conversionMinOut)],
+    in: () => [...conversion.steps("in", conversionMinOut), ...terms.enter(minOut)],
+    out: () => [...terms.exit.steps(minOut), ...conversion.steps("out", conversionMinOut)],
   }[direction]()
   const end = portalDeposit.deposit({
     portal: { address: destination.portal, asset: destination.token },

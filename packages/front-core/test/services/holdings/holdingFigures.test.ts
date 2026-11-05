@@ -11,7 +11,12 @@ import type { HoldingFigure } from "../../../src/core/services/holdings/holdingF
 import { holdingCatalog, selectHoldings } from "../../../src/engine/holdings"
 import { later } from "../../engine/taskTable"
 import { DAI_PORTAL, DEPLOYMENT, harness, LISTINGS, PSM_PORTAL, VAULT } from "../moves/fixtures"
-import { WETH_DEPLOYMENT, WETH_LISTING } from "../moves/fixtures"
+import {
+  ETH_YIELD_DEPLOYMENT,
+  ETH_YIELD_LISTING,
+  WETH_DEPLOYMENT,
+  WETH_LISTING,
+} from "../moves/fixtures"
 import type { Harness } from "../moves/fixtures"
 
 const open = (h: Harness, listings = LISTINGS, yields?: () => Promise<number | undefined>) =>
@@ -34,6 +39,7 @@ describe("openMoves figures", () => {
         sharePrice: 2n * 10n ** 18n,
         shareDecimals: 18,
         asset: { symbol: "DAI", decimals: 18 },
+        base: { symbol: "DAI", decimals: 18 },
         usdPerAsset: 10n ** 18n,
         apy: 0.05,
         readAt: 1_000,
@@ -71,6 +77,7 @@ const figure = (over: Partial<HoldingFigure> = {}): HoldingFigure => ({
   sharePrice: 2n * 10n ** 6n,
   shareDecimals: 18,
   asset: { symbol: "USDC", decimals: 6 },
+  base: { symbol: "DAI", decimals: 18 },
   usdPerAsset: 10n ** 18n,
   readAt: 1,
   ...over,
@@ -106,6 +113,34 @@ describe("selectYieldValues", () => {
     })
     expect(held.hydrated).toBe(false)
     expect(held.total).toBeUndefined()
+  })
+
+  it("counts a holding on a spot base in the base's symbol, at the base's price", () => {
+    const listings = [{ ...WETH_LISTING, symbol: "ETH" }, ETH_YIELD_LISTING]
+    const catalog = holdingCatalog(ETH_YIELD_DEPLOYMENT, { portal: DAI_PORTAL }, listings)
+    const onEth = selectHoldings(catalog, "yield", () => false)
+    const staked = figure({
+      sharePrice: 2n * 10n ** 18n,
+      asset: { symbol: "WETH", decimals: 18 },
+      base: { symbol: "WETH", decimals: 18 },
+      usdPerAsset: 2_000n * 10n ** 18n,
+    })
+    const held = onEth.holdings[0]!.held.l2Token
+    const values = selectYieldValues(
+      onEth,
+      { hydrated: true, entries: [entry(held, 10n ** 16n)] },
+      "s",
+      { "fea-vault-eth": staked },
+    )
+    expect(values.holdings).toMatchObject([
+      {
+        featureId: "fea-vault-eth",
+        baseHolding: "fea-token-weth",
+        symbol: "ETH",
+        assets: 2n * 10n ** 16n,
+        usd: 40n * 10n ** 18n,
+      },
+    ])
   })
 })
 
@@ -162,7 +197,7 @@ describe("moveQuoteFigures", () => {
 
   it("prices a move in at the shares it buys, in the asset's decimals", () => {
     const into = { ...quote, direction: "in" as const, amount: 10n * 10n ** 18n }
-    const figures = moveQuoteFigures({ ...into, expectedOut: 9n * 10n ** 18n }, usdc, 18)
+    const figures = moveQuoteFigures({ ...into, expectedOut: 9n * 10n ** 18n }, usdc)
     expect(figures).toMatchObject({ value: 10n * 10n ** 18n, net: 99n * 10n ** 17n })
     expect(figures.fee).toBe(10n ** 17n)
   })
@@ -171,16 +206,22 @@ describe("moveQuoteFigures", () => {
     const eth = figure({ sharePrice: 10n ** 18n, asset: { symbol: "WETH", decimals: 18 } })
     const priced = { ...eth, usdPerAsset: 2_000n * 10n ** 18n }
     const into = { ...quote, direction: "in" as const, amount: 10n ** 18n, expectedOut: 10n ** 18n }
-    expect(moveQuoteFigures(into, priced, 18)).toMatchObject({
+    expect(moveQuoteFigures(into, priced)).toMatchObject({
       value: 2_000n * 10n ** 18n,
       net: 2_000n * 10n ** 18n,
       fee: 0n,
     })
   })
 
+  it("prices a move in at the base's own decimals", () => {
+    const onUsdc = figure({ base: { symbol: "USDC", decimals: 6 } })
+    const into = { ...quote, direction: "in" as const, amount: 10_000_000n }
+    expect(moveQuoteFigures(into, onUsdc).value).toBe(10n * 10n ** 18n)
+  })
+
   it("prices a move out at the asset the vault pays, less the conversion", () => {
     const out = { direction: "out" as const, amount: 10n ** 18n, expectedOut: 1_050_000n }
-    const figures = moveQuoteFigures({ ...out, conversionFee: 50_000n }, usdc, 18)
+    const figures = moveQuoteFigures({ ...out, conversionFee: 50_000n }, usdc)
     expect(figures).toMatchObject({ value: 11n * 10n ** 17n, net: 10n ** 18n, fee: 10n ** 17n })
   })
 })

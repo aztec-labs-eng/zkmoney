@@ -29,6 +29,10 @@
           "symbol": "USDS",
           "decimals": 18
         },
+        "base": {
+          "symbol": "DAI",
+          "decimals": 18
+        },
         "apy": 0.045
       },
       "shares": "803000000000000000000"
@@ -57,6 +61,10 @@
           "symbol": "USDC",
           "decimals": 6
         },
+        "base": {
+          "symbol": "DAI",
+          "decimals": 18
+        },
         "apy": 0.061
       },
       "shares": "350000000000000000000"
@@ -84,6 +92,10 @@
         "shareDecimals": 18,
         "asset": {
           "symbol": "WETH",
+          "decimals": 18
+        },
+        "base": {
+          "symbol": "DAI",
           "decimals": 18
         },
         "usdPerAsset": "2337787347480000000000"

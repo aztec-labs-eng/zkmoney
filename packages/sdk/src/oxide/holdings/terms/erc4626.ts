@@ -51,7 +51,6 @@ export function erc4626Reader(client: Pick<PublicClient, "readContract">, vault:
   }
 }
 
-
 /** The terms of a vault of `asset` whose shares are `share`, stepped through `adapter`. */
 export function erc4626BoundTerms(
   client: TermsClient,
@@ -60,14 +59,11 @@ export function erc4626BoundTerms(
   vault: { share: Address; asset: Address },
 ): BoundTerms {
   const { erc4626 } = adapters({ chainId, configs: { erc4626: { address: adapter } } })
-  const steps = {
-    in: (minOut: bigint) => [erc4626.deposit({ vault, minOut })],
-    out: (minOut: bigint) => [erc4626.redeem({ vault, minOut })],
-  }
   return {
     asset: vault.asset,
     reader: erc4626Reader(client, vault.share),
-    steps: (direction, minOut) => steps[direction](minOut),
+    enter: (minOut) => [erc4626.deposit({ vault, minOut })],
+    exit: { kind: "instant", steps: (minOut) => [erc4626.redeem({ vault, minOut })] },
     tipPrice: { kind: "vaultShare", vault: vault.share },
   }
 }

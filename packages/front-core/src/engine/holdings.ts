@@ -72,8 +72,8 @@ interface HoldingCommon {
 export interface YieldHolding extends HoldingCommon {
   kind: "yield"
   terms: TermsKind
-  /** The spot holding the base is, with its price; absent when the base is Main. */
-  baseHolding?: { featureId: string; price?: PriceSource }
+  /** The spot holding the base is, with its listed price and symbol; absent when the base is Main. */
+  baseHolding?: { featureId: string; price?: PriceSource; symbol?: string }
   /** Absent on a held holding the profile does not list. */
   display?: YieldDisplay
 }
@@ -179,13 +179,22 @@ function listed(listing: HoldingListing, holding: Holding): Holding {
   return { ...holding, display, exitOnly }
 }
 
-/** A yield holding on a spot base carries the base's listed price. */
-const withBasePrice = (holding: Holding, all: readonly Holding[]): Holding => {
+/** A yield holding on a spot base carries the base's listed price and symbol. */
+const withBaseDisplay = (holding: Holding, all: readonly Holding[]): Holding => {
   if (holding.kind !== "yield" || !holding.baseHolding) return holding
   const { featureId } = holding.baseHolding
   const base = all.find((h) => h.featureId === featureId)
-  const price = base?.kind === "spot" ? base.display?.price : undefined
-  return price ? { ...holding, baseHolding: { featureId, price } } : holding
+  const display = base?.kind === "spot" ? base.display : undefined
+  if (!display) return holding
+  const { price, symbol } = display
+  return {
+    ...holding,
+    baseHolding: {
+      featureId,
+      ...(price ? { price } : {}),
+      ...(symbol === undefined ? {} : { symbol }),
+    },
+  }
 }
 
 /** `listings` joined with the holdings of `deployment`. */
@@ -213,7 +222,7 @@ export function holdingCatalog(
     else if (wrong) errors.push({ featureId, kind, code: "holding.mismatch", detail: wrong })
     else joined.push(listed(listing, holding))
   }
-  return { all, listed: joined.map((holding) => withBasePrice(holding, joined)), errors }
+  return { all, listed: joined.map((holding) => withBaseDisplay(holding, joined)), errors }
 }
 
 /** The listed holdings of `kind`, then every other one `held` names, as exit-only. */

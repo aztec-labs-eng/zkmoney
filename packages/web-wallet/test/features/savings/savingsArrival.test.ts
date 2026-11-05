@@ -28,6 +28,7 @@ const holdings = (figured: boolean): YieldValues => ({
             sharePrice: 2n * SHARE,
             shareDecimals: 18,
             asset: { symbol: "USDS", decimals: 18 },
+            base: { symbol: "DAI", decimals: 18 },
             usdPerAsset: SHARE,
             readAt: 1,
           },

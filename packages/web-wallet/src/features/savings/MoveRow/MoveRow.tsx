@@ -26,7 +26,7 @@ export function MoveRow({
   const now = useStore(wallClock)
   const holding = moveHolding(useStore(useSession().yieldValues), move)
   const credit = (move.direction === "in") === (perspective === "savings")
-  const usd = moveUsd(move, holding?.figure)
+  const usd = moveUsd(move, holding)
   const amount =
     usd === undefined
       ? copy.unknownAmount

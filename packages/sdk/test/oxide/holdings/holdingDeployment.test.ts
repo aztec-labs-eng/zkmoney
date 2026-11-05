@@ -81,7 +81,8 @@ describe("readHoldingRoute", () => {
       kind: "spot",
       held: { portal: HELD_PORTAL, token: WETH, asset: WETH },
     })
-    expect(route.terms.steps("in", 1n)).toEqual([])
+    expect(route.terms.enter(1n)).toEqual([])
+    expect(route.terms.exit.steps(1n)).toEqual([])
   })
 
   it("steps through the terms adapter it is given", async () => {
@@ -89,7 +90,10 @@ describe("readHoldingRoute", () => {
     const elsewhere: TermsAdapter = {
       kind: "erc4626",
       bind: async (client, _feature, chainId, holding) =>
-        erc4626BoundTerms(client, chainId, other, { share: holding.held.underlying as Address, asset: USDS }),
+        erc4626BoundTerms(client, chainId, other, {
+          share: holding.held.underlying as Address,
+          asset: USDS,
+        }),
     }
     const route = await read(yieldHolding, termsAdapters(elsewhere))
     const { calls } = compileMove(route, {
