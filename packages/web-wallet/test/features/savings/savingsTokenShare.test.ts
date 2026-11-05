@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 
 const h = vi.hoisted(() => ({ create: vi.fn(), manifestDown: false }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -26,14 +27,14 @@ import { savingsRescanToken } from "../../../src/features/savings/savingsGateway
 import type { PageFacts } from "../../../src/session/pageChain"
 
 const rescanToken = savingsRescanToken({
-  chain: {
+  chain: fakeReads({
     savingsTuple: async () => SAVINGS,
     skySavings: async () => ({
       deployments: { main: MAIN, savings: SAVINGS, skyExecutor: SKY_EXECUTOR },
     }),
     manifestDeployments: async () =>
       h.manifestDown ? Promise.reject(new Error("manifest down")) : DEPLOYMENTS,
-  },
+  }),
 } as unknown as PageFacts)
 
 const account = (address: string) =>

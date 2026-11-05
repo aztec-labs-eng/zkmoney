@@ -11,6 +11,7 @@ import {
   deriveBootstrapKey,
   deriveRegistrationAddress,
   legacyRegistrationSalt,
+  readyValue,
   type SipaDeposits,
 } from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -49,7 +50,7 @@ export async function registrationCandidates(
   const [owner, scheduleFee, { resolver }] = await Promise.all([
     deps.l1.predictAccountAddress(deps.env.factory, deriveBootstrapKey(secret).address as Address),
     deps.scheduleFee(),
-    page.chain.oxideEnv(),
+    readyValue(page.chain.oxideEnv),
   ])
   const nameHash = composeWireNameHash(handle, deps.env.ensDomain)
   return {

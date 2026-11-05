@@ -1,6 +1,7 @@
 /** Guards: the backup entry waits for its reads, fails closed, and counts Savings and refunds. */
 import { act } from "react"
 import { testPage, testCore } from "../../support/page"
+import { assignReads } from "../../support/fakeReads"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
@@ -117,7 +118,7 @@ beforeEach(async () => {
   rescanned.set(undefined)
   wake.mockClear()
   const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
-  Object.assign(open.page.chain, {
+  assignReads(open.page.chain, {
     currentTxAmountCap: async () => 5n * DAI,
     feeTokenBridgeTuple: async () => ({}),
   })

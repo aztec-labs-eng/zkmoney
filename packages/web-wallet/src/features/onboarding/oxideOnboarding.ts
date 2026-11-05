@@ -800,7 +800,7 @@ export async function enterWithPasskey(
   },
 ): Promise<EnterResult> {
   const { config } = page
-  const tuple = await page.chain.oxideTuple()
+  const tuple = await readyValue(page.chain.oxideTuple)
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
   const strict = options.strictTag || options.hints !== undefined

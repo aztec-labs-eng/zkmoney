@@ -16,6 +16,7 @@ import {
   type IdentityView,
   type PendingRegistrationRecord,
   type ReadonlyStore,
+  readyValue,
   type RegistrationSipaSeed,
   type RegistrationStore,
   type SipaDeposits,
@@ -107,7 +108,7 @@ export async function healRegistrationDeposits(
   )
   if (candidates.length === 0) return 0
 
-  const { tuple, env, publicClient } = await page.chain.oxideEnv()
+  const { tuple, env, publicClient } = await readyValue(page.chain.oxideEnv)
   const derive = createRegistrationSipaDeriver({
     publicClient,
     env,

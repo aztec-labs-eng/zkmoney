@@ -1,6 +1,7 @@
 // @vitest-environment node
 import type { SpendShape } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 
 const DAI = 10n ** 18n
 const MAIN = { l2Token: "0xmain", portal: "0xmainportal" }
@@ -23,7 +24,7 @@ const { backupMoveTokens, moveCap, moveCount, readMoveBalances } = await import(
   "../../../src/features/backupPasskey/backupMoveTokens"
 )
 
-const reads = {
+const reads = fakeReads({
   feeTokenBridgeTuple: async () => MAIN,
   savingsTuple: () => h.savings,
   bridgeOfToken: async (token: string) => {
@@ -32,7 +33,7 @@ const reads = {
     return bridge
   },
   txAmountCap: async (portal: string) => caps[portal],
-} as never
+}) as never
 
 /** A balance held in `notes`, none of it in deposits. */
 const shape = (...notes: bigint[]): SpendShape => ({

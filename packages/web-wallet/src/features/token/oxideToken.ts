@@ -1,4 +1,5 @@
 /** The token's published address-bound values, checked against its L1 portal. */
+import { readyValue } from "@obsidion/front-core"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
@@ -40,7 +41,8 @@ export async function readTokenImmutables(
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
   const bridge =
-    find(await reads.manifestBridges()) ?? find(await reads.manifestBridges({ fresh: true }))
+    find(await readyValue(reads.manifestBridges())) ??
+    find(await readyValue(reads.manifestBridges({ fresh: true })))
   const published = bridge?.l2TokenImmutables
   return readWithRetry(async () => {
     const contract = portalContract(client(), portal)
@@ -72,7 +74,8 @@ export async function bridgeOfToken(
   const key = token.toLowerCase()
   const find = (bridges: OxideEnvTuple[]) => bridges.find((t) => t.l2Token.toLowerCase() === key)
   const bridge =
-    find(await reads.manifestBridges()) ?? find(await reads.manifestBridges({ fresh: true }))
+    find(await readyValue(reads.manifestBridges())) ??
+    find(await readyValue(reads.manifestBridges({ fresh: true })))
   if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
   return bridge
 }
@@ -82,6 +85,6 @@ export async function portalDomainOfToken(
   reads: Pick<PageChain, "tokenImmutablesOf" | "portalDomain">,
   token: AztecAddress | string,
 ): Promise<PortalDomain> {
-  const { portal } = await reads.tokenImmutablesOf(token.toString())
-  return reads.portalDomain(portal.toString() as Address)
+  const { portal } = await readyValue(reads.tokenImmutablesOf(token.toString()))
+  return readyValue(reads.portalDomain(portal.toString() as Address))
 }

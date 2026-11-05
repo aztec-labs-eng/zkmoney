@@ -19,6 +19,7 @@ import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   composeWireNameHash,
+  fixed,
   memoryStore,
   registrationCommitments,
   resetDeploymentScanRangeForTests,
@@ -190,7 +191,7 @@ const session = {
       l1ChainId: 11155111,
       assets: [],
     },
-    chain: { otherManifestSources: async () => [], savingsTuple: async () => undefined },
+    chain: { otherManifestSources: fixed("o", []), savingsTuple: fixed("s", null) },
   },
   namespace: { id: "acct" },
   device: { get: () => ({ storageId: "acct" }) },

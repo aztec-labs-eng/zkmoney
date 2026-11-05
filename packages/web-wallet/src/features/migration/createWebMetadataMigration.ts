@@ -4,6 +4,7 @@ import {
   pubkeyToR1KeyArg,
   readSavingsPrice,
   readSavingsVault,
+  readyValue,
   savingsValue,
   UpgradeActivity,
   WalletSyncCoordinator,
@@ -54,8 +55,8 @@ export async function webAccountRecordStale(
   const { config, chain: pageChain } = session.page
   const [keys, current, metadataCurrent] = await Promise.all([
     collectOnboardingKeys(session, account),
-    pageChain.oxideTuple(),
-    pageChain.feeTokenBridgeTuple(),
+    readyValue(pageChain.oxideTuple),
+    readyValue(pageChain.feeTokenBridgeTuple),
   ])
   return accountRecordStale({
     account,
@@ -133,7 +134,7 @@ export async function createWebMetadataMigration(params: {
       sourceSweptDeposits(scan),
       sourceSavingsDeposits({
         ...scan,
-        sourceTuples: [params.historic, ...(await pageChain.retiredRollupSources())],
+        sourceTuples: [params.historic, ...(await readyValue(pageChain.retiredRollupSources))],
       }),
     ])
     const all = [...sipas.descriptors, ...savings, ...(params.extraDeposits ?? [])]
@@ -145,7 +146,7 @@ export async function createWebMetadataMigration(params: {
    * reads as none: that source cannot move yet, and no other source is blocked.
    */
   const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
-    const { deployment } = await pageChain.oxideDeployment().catch((error) => {
+    const { deployment } = await readyValue(pageChain.oxideDeployment).catch((error) => {
       throw new ManifestUnavailableError(error)
     })
     try {
@@ -183,7 +184,7 @@ export async function createWebMetadataMigration(params: {
     contracts: params.contractService,
     tokenService: params.toTokenService,
     current: params.current,
-    metadataCurrent: await pageChain.feeTokenBridgeTuple().catch((error) => {
+    metadataCurrent: await readyValue(pageChain.feeTokenBridgeTuple).catch((error) => {
       throw new ManifestUnavailableError(error)
     }),
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),

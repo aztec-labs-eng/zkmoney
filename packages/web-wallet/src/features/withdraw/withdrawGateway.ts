@@ -106,7 +106,7 @@ let rails: { tuple: OxideEnvTuple; value: TrackerRails | null } | undefined
  * lacks the oxide-rails coordinates, where withdrawals are unavailable.
  */
 export async function withdrawalRails({ config, chain }: PageFacts): Promise<TrackerRails | null> {
-  const tuple = await chain.oxideTuple()
+  const tuple = await readyValue(chain.oxideTuple)
   if (rails?.tuple === tuple) return rails.value
   const wiring = resolveWithdrawalWiring(tuple)
   const publicClient = l1Client(config) as unknown as ConstructorParameters<
@@ -249,7 +249,7 @@ async function rescanToken(
       accountAddress: owner,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
-        deps.readExecutor(address, executorKind(address)).catch((err: unknown) => {
+        readyValue(deps.readExecutor(address, executorKind(address))).catch((err: unknown) => {
           forget()
           throw err
         }),
@@ -474,7 +474,7 @@ export async function planSwapLeg(
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
-  const tuple = source ?? (await reads.oxideTuple())
+  const tuple = source ?? (await readyValue(reads.oxideTuple))
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
   const nonce = Fr.random().toString() as Hex
@@ -564,7 +564,7 @@ async function submitSponsoredWithdrawalFlow(
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
   const { decimals } = await kit.tokenService.fetchTokenInformation()
   const amount = parseUnits(amountDisplay, decimals)
-  assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap())
+  assertWithinWithdrawalLimit(amount, await readyValue(deps.session.page.chain.currentTxAmountCap))
   const ctx = await burnContext(kit, recipient)
   const swap = await planSwapLeg(
     deps.session.page.chain,
@@ -596,7 +596,7 @@ export async function burnContext(deps: WithdrawKit, recipient: Address) {
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
   const { config, chain } = deps.session.page
-  const tuple = await chain.oxideTuple()
+  const tuple = await readyValue(chain.oxideTuple)
   const unit = await tokenMetadata(config, bridgeUnderlying(tuple) as Address)
   return {
     tokenSymbol: unit.symbol,

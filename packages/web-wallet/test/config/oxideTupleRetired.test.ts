@@ -3,6 +3,7 @@
  * would otherwise pin every later sign-in attempt on the same stuck promise.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { readyValue } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
   loadRetiredRollupSources: vi.fn(),
@@ -39,7 +40,7 @@ describe("retiredRollupSources", () => {
     h.loadRetiredRollupSources.mockReturnValue(new Promise(() => {}))
 
     let error: unknown
-    const settled = retiredRollupSources().catch((e: unknown) => {
+    const settled = readyValue(retiredRollupSources).catch((e: unknown) => {
       error = e
     })
     await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS - 1)
@@ -52,13 +53,13 @@ describe("retiredRollupSources", () => {
   it("retries on the next call instead of reusing the timed-out promise", async () => {
     vi.useFakeTimers()
     h.loadRetiredRollupSources.mockReturnValueOnce(new Promise(() => {}))
-    const first = expect(retiredRollupSources()).rejects.toThrow(/timed out/)
+    const first = expect(readyValue(retiredRollupSources)).rejects.toThrow(/timed out/)
     await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
     await first
 
     vi.useRealTimers()
     h.loadRetiredRollupSources.mockResolvedValueOnce([])
-    await expect(retiredRollupSources()).resolves.toEqual([])
+    await expect(readyValue(retiredRollupSources)).resolves.toEqual([])
   })
 })
 
@@ -83,12 +84,12 @@ describe("otherManifestSources", () => {
   it("retries a stalled manifest on the next call", async () => {
     vi.useFakeTimers()
     h.loadOxideManifestTuple.mockReturnValueOnce(new Promise(() => {}))
-    const first = expect(otherManifestSources()).rejects.toThrow(/timed out/)
+    const first = expect(readyValue(otherManifestSources)).rejects.toThrow(/timed out/)
     await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
     await first
 
     vi.useRealTimers()
     h.loadOxideManifestTuple.mockResolvedValueOnce({ portal: "0xv5" })
-    await expect(otherManifestSources()).resolves.toEqual([{ portal: "0xv5" }])
+    await expect(readyValue(otherManifestSources)).resolves.toEqual([{ portal: "0xv5" }])
   })
 })

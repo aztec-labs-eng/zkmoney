@@ -3,6 +3,7 @@
  * and swaps the gas share to ETH, its route floor on top of what the recipient should receive.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../../support/fakeReads"
 import { testPage, testCore } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
 import type { AccountKit } from "../../../../src/session/session"
@@ -76,7 +77,7 @@ const { activeNamespace, closeSession, switchSession } = await import("../../../
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
   const page = testPage(fakeAuth())
-  Object.assign(page.chain, {
+  assignReads(page.chain, {
     oxideTuple: async () => ({ ...SWAP_TUPLE }),
     currentTxAmountCap: async () => TX_AMOUNT_CAP,
   })

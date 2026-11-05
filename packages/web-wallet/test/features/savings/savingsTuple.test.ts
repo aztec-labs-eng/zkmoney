@@ -58,15 +58,18 @@ import {
   savingsTuple,
 } from "../../../src/features/savings/savingsGateway"
 import type { PageFacts } from "../../../src/session/pageChain"
+import { pageRead } from "../../../src/lib/once"
 
+const hung = new Promise<never>(() => {})
 const pinned = () => pinnedOxideDeployment(state.manifest, { portal: MAIN_PORTAL })
 const page = {
   chain: {
-    oxideDeployment: async () => (state.hang ? new Promise(() => {}) : pinned()),
-    oxideTuple: async () => pinned().pinned.tuple,
+    oxideDeployment: pageRead("d", async () => (state.hang ? hung : pinned()), 0),
+    oxideTuple: pageRead("t", async () => pinned().pinned.tuple, 0),
   },
 } as unknown as PageFacts
-const savingsTupleRead = () => savingsTuple({ skySavings: () => readSkySavings(page) })
+const savingsTupleRead = () =>
+  savingsTuple({ skySavings: pageRead("s", async () => (await readSkySavings(page)) ?? null) })
 
 describe("savingsTuple", () => {
   it("is the sUSDS bridge the pinned deployment's Sky feature binds", async () => {
@@ -76,13 +79,13 @@ describe("savingsTuple", () => {
 
   it("is nothing where the deployment names no Sky savings", async () => {
     state.manifest = manifest()
-    await expect(savingsTupleRead()).resolves.toBeUndefined()
+    await expect(savingsTupleRead()).resolves.toBeNull()
   })
 
   it("is nothing where the feature pairs Savings with another bridge than Main", async () => {
     state.manifest = manifest(sky({ sUsds: "brg-susds-sandbox", dai: "brg-susds-sandbox" }))
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    await expect(savingsTupleRead()).resolves.toBeUndefined()
+    await expect(savingsTupleRead()).resolves.toBeNull()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("not the pinned portal"))
     warn.mockRestore()
   })

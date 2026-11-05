@@ -1649,7 +1649,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           }
           if (!peekTicketSignup(tabStash)?.paid)
             prewarmGoldenTicket(session.page.preparedTicket, chain, ticketFragment)
-          await session.page.chain.oxideEnv()
+          await readyValue(session.page.chain.oxideEnv)
         }
         void bestEffort("unknown", warm())
       }

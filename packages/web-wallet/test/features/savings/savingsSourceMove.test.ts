@@ -3,6 +3,7 @@
  * again after a failed connect; a move whose fees rose since its review stops before burning.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads, fakeReads } from "../../support/fakeReads"
 import { testPage, testCore } from "../../support/page"
 import {
   SkyFactoryMismatchError,
@@ -105,7 +106,7 @@ const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 let session: Session
 beforeEach(() => {
   session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
-  Object.assign(session.page.chain, {
+  assignReads(session.page.chain, {
     oxideTuple: async () => TUPLE,
     oxideDeployment: async () => ({ deployment: {} }),
     manifestDeployments: h.manifestDeployments,
@@ -149,7 +150,10 @@ const source = () =>
         wallet: fixed("wallet", {}),
         page: {
           ...session.page,
-          chain: { ...session.page.chain, skyFactoryPortalsAt: h.factoryPortals },
+          chain: {
+            ...session.page.chain,
+            ...fakeReads({ skyFactoryPortalsAt: h.factoryPortals }),
+          },
         },
       }),
     } as never,
@@ -163,18 +167,6 @@ beforeEach(async () => {
   h.runBurn.mockResolvedValue({
     record: { localId: "w1", startTime: 1 },
     result: undefined,
-  })
-})
-
-describe("createSavingsSource quote", () => {
-  it("quotes through the session's cached executor reads", async () => {
-    h.quote.mockResolvedValue(quoteOf(90n))
-    await source().quote("in", 100n)
-    const { chain } = session.page
-    expect(h.quote.mock.calls[0][0].executorReads).toEqual({
-      executor: chain.withdrawalExecutorAt,
-      subsidy: chain.executorSubsidyAt,
-    })
   })
 })
 

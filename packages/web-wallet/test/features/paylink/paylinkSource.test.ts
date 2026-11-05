@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 const { active, historic, readNote, findHistoric } = vi.hoisted(() => ({
   active: { portal: "0xnewportal", l2Token: "0xnewtoken" },
   historic: { portal: "0xoldportal", l2Token: "0xoldtoken" },
@@ -16,7 +17,7 @@ const { readPaylinkSource, assertPaylinkSwapSource } = await import(
   "../../../src/features/paylink/paylinkSource"
 )
 
-const page = { config: {}, chain: { oxideTuple: async () => active } } as never
+const page = { config: {}, chain: fakeReads({ oxideTuple: async () => active }) } as never
 
 beforeEach(() => {
   readNote.mockReset()

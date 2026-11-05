@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 import { getContractAddress, type Address } from "viem"
 
 const h = vi.hoisted(() => ({
@@ -51,7 +52,7 @@ const wallet = (rollupVersion: number) => ({
   getNodeIdentity: async () => ({ l1ChainId: 11155111, rollupVersion }),
 })
 
-const page = { chain: { oxideTuple: async () => TUPLE, retiredRollupSources: h.retired } }
+const page = { chain: fakeReads({ oxideTuple: () => TUPLE, retiredRollupSources: h.retired }) }
 const RETIRED_TUPLE = {
   rollupVersion: "6",
   accountFactory: "0x9999999999999999999999999999999999999999",

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The tag pick sheets' flow, over the real availability probe with the account service stubbed. */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { composeWireNameHash } from "@obsidion/front-core"
+import { composeWireNameHash, fixed } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PageFacts, PageChain } from "../../../src/session/pageChain"
 import { createSignupStash } from "../../../src/features/registration/signupStash"
@@ -19,7 +19,7 @@ const reads: string[] = []
 let page: PageFacts
 beforeAll(async () => {
   const tuple = { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple
-  const chain = { oxideTuple: async () => tuple } as PageChain
+  const chain = { oxideTuple: fixed("oxideTuple", tuple) } as PageChain
   page = { config: await sandboxConfig(), chain }
 })
 

@@ -19,7 +19,6 @@ import {
   type IdentityView,
 } from "@obsidion/front-core"
 import { selfSipaNonce } from "@obsidion/sdk"
-import { primeOxideTuple } from "../../../../src/config/oxideTuple"
 import { createSipaAddresses } from "../../../../src/features/deposit/sipaAddresses"
 import { windowKeys, type SipaKeys } from "../../../../src/features/deposit/sipaRail"
 import { defaultConfig } from "../../../support/page"
@@ -85,7 +84,6 @@ afterEach(() => {
 
 describe("recordShown", () => {
   it("finds an address shown on today's chain day while the device clock is still on yesterday", async () => {
-    primeOxideTuple(defaultConfig, TUPLE)
     const deployment = selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [])!
     const shown = (
       await createResolverWindow(SELF_SLOTS)(windowKeys(KEYS), [deployment], [], CHAIN_DAY * DAY_MS)
@@ -96,7 +94,7 @@ describe("recordShown", () => {
     const timestamp = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
     const store = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
     const addresses = createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: async () => TUPLE } } as never,
+      page: { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
       store,
       wallet: fixed("wallet", {
         node: { getBlock: async () => ({ header: { globalVariables: { timestamp } } }) },

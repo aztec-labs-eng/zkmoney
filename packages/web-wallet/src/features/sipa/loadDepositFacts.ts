@@ -9,7 +9,12 @@ import {
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import { depositRows, depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
+import {
+  depositRows,
+  depositTokenRoutes,
+  readyValue,
+  type SipaFundingToken,
+} from "@obsidion/front-core"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { useSession } from "../../session/session"
@@ -89,7 +94,10 @@ export async function loadDepositTokens(
   { config, chain }: PageFacts,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositTokens> {
-  const [{ pinned }, table] = await Promise.all([chain.oxideDeployment(), chain.deploymentTable()])
+  const [{ pinned }, table] = await Promise.all([
+    readyValue(chain.oxideDeployment),
+    readyValue(chain.deploymentTable()),
+  ])
   const routes = depositTokenRoutes(table, swapChainId(config), intent)
   if (routes.length === 0) {
     throw new WalletError(
@@ -280,7 +288,7 @@ export async function loadDepositDisplayFacts(
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositDisplayFacts> {
-  const { deployment, pinned } = await chain.oxideDeployment()
+  const { deployment, pinned } = await readyValue(chain.oxideDeployment)
   const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
   const bridge = bridgeByToken(deployment, settlesIn)
   if (!bridge || !deployment.forwardingTable) {

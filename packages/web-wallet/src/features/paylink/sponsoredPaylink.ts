@@ -1177,7 +1177,7 @@ export async function registrationSlice(
   if (noteAmount === undefined) {
     throw new RegistrationFundingError("unpriced", "the link's amount is unknown")
   }
-  const tuple = await deps.session.page.chain.oxideTuple()
+  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
   const unpriced = (what: string, err: unknown) =>
     new RegistrationFundingError(
       "unpriced",
@@ -1333,7 +1333,7 @@ async function seedRegistrationBurn(
   const store = deps.session.withdrawals
   await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
-  const tuple = await deps.session.page.chain.oxideTuple()
+  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
   const localId = newWithdrawalLocalId()
   const startTime = Date.now()
   await store.create({
@@ -1519,7 +1519,7 @@ async function claimLinkToL1Flow(
   const decimals = tokenDecimalsForNetwork(config.network)
   assertWithinWithdrawalLimit(
     amount,
-    await chain.txAmountCap(tuple.portal as Address),
+    await readyValue(chain.txAmountCap(tuple.portal as Address)),
     "link",
     decimals,
   )

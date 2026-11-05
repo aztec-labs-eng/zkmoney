@@ -1,5 +1,6 @@
 import type { Session } from "../../../src/session/session"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../support/fakeReads"
 import { testPage } from "../../support/page"
 
 const h = vi.hoisted(() => ({
@@ -161,7 +162,7 @@ beforeEach(() => {
   const page = { ...testPage(fakeAuth()), device: { get: () => ({ storageId: h.storageId }) } }
   page.contractService = () => fixed("contractService", {} as never)
   page.config = h.config as never
-  Object.assign(page.chain, {
+  assignReads(page.chain, {
     otherManifestSources: h.otherSources,
     oxideDeployment: h.deployment,
     invalidateDeployment: h.invalidate,

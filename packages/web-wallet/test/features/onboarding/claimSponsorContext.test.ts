@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 
 const { loadClaimFpcPolicy, loadClaimFpcPolicyAt, registerSponsorFpc, hasClaimFpcSubscription } =
   vi.hoisted(() => ({
@@ -74,7 +75,7 @@ const SPONSORED_RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", po
 
 const address = (s: string) => ({ toString: () => s } as never)
 
-const session = selfPayingSession({ oxideTuple: async () => CURRENT_TUPLE })
+const session = selfPayingSession(fakeReads({ oxideTuple: async () => CURRENT_TUPLE }))
 function deps(fpc: string, account: string) {
   loadClaimFpcPolicy.mockResolvedValue({ rail: SPONSORED_RAIL, fpcAddress: address(fpc) })
   return {

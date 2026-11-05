@@ -67,7 +67,7 @@ describe("sipaPool", () => {
     // The fill's first L2 read: it shows the refill started, and holds it there.
     const getBlock = vi.fn(() => new Promise<never>(() => {}))
     const addresses = createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: async () => TUPLE } } as never,
+      page: { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
       store,
       wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
       keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),

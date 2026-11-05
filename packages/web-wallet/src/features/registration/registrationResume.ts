@@ -1,4 +1,5 @@
 /** The unlocked session's keys, and what tells whether a registration's broadcast mined. */
+import { readyValue } from "@obsidion/front-core"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
@@ -42,7 +43,7 @@ export async function registrationBroadcastSeen(
   const salt = (await deposits.get(record.sipaAddress))?.messageSecret
   if (!salt)
     throw new WalletError("unknown", `registration deposit ${record.sipaAddress} is not seeded`)
-  const tuple = await chain.oxideTuple()
+  const tuple = await readyValue(chain.oxideTuple)
   const events = await fetchSipaEvents(
     wallet,
     AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),

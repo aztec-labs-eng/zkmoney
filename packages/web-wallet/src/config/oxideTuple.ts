@@ -6,6 +6,7 @@ import {
   deploymentScanRange,
   fetchSignupResolverRecord,
   oxideEnvFromTuple,
+  readyValue,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
 import {
@@ -17,9 +18,6 @@ import {
 } from "@obsidion/core/oxide"
 import type { PageChain } from "../session/pageChain"
 import { l1Transport, type WebWalletConfig } from "./env"
-
-/** How long a read of the table's rows is reused. The owner can change a row at any time. */
-export const DEPLOYMENT_TABLE_TTL_MS = 30_000
 
 /** How long one manifest tuple fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
@@ -60,7 +58,7 @@ export async function rollupScanFloor(
 ): Promise<bigint | undefined> {
   try {
     const [deployments, head] = await Promise.all([
-      reads.manifestDeployments(),
+      readyValue(reads.manifestDeployments),
       publicClient.getBlockNumber({ cacheTime: 0 }),
     ])
     const tuples = deployments
@@ -174,10 +172,6 @@ function namePortalRecipient(config: WebWalletConfig): Hex {
   }
   return config.claimFpcAddress as Hex
 }
-
-/** How long a resolver-operator selection is reused. Selecting one scans the deployment's whole
- *  operator log history, and the tag step starts it ahead of the claim. */
-export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
 
 export type ResolverRecord = Awaited<ReturnType<typeof fetchSignupResolverRecord>>
 

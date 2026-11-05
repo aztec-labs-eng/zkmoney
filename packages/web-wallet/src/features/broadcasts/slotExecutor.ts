@@ -145,7 +145,7 @@ async function broadcastLanded(
   const salt = record?.messageSecret
   if (!salt || keys?.status !== "ready") return false
   await readyValue(sipaDiscovery)
-  const tuple = await session.page.chain.oxideTuple()
+  const tuple = await readyValue(session.page.chain.oxideTuple)
   const events = await fetchSipaEvents(
     wallet,
     AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
@@ -301,7 +301,7 @@ export function slotExecutor(
       // The broadcast pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.value.recipient.toString()))
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
-      const tuple = await session.page.chain.oxideTuple()
+      const tuple = await readyValue(session.page.chain.oxideTuple)
       const contractService = await readyValue(session.contractService)
       let sponsor: ClaimSponsorContext
       try {
@@ -333,7 +333,7 @@ export async function broadcastTxHashes(
   user: AztecAddress,
   fromBlock: number,
 ): Promise<Set<string>> {
-  const tuple = await session.page.chain.oxideTuple()
+  const tuple = await readyValue(session.page.chain.oxideTuple)
   await readyValue(session.sipaDiscovery)
   const token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))
   return readSipaBroadcastTxHashes(wallet, token, user, fromBlock)

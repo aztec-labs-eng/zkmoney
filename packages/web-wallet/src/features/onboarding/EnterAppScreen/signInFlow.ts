@@ -131,7 +131,7 @@ export const SIGN_IN_IO = {
   claimTag: ((...args) => claimTag(...args)) as typeof claimTag,
   collectKeys: collectOnboardingKeys,
   confirmTag,
-  warm: (page: Session["page"]) => page.chain.oxideTuple(),
+  warm: (page: Session["page"]) => readyValue(page.chain.oxideTuple),
   retired: listRetiredUsertagCandidates,
   leave: leavePage,
 }

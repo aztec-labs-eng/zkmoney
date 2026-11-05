@@ -49,8 +49,8 @@ export async function findFrozenDeposit(
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
-    session.page.chain.oxideTuple(),
-    session.page.chain.retiredRollupSources(),
+    readyValue(session.page.chain.oxideTuple),
+    readyValue(session.page.chain.retiredRollupSources),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   for (const tuple of sources) {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../../support/fakeReads"
 import type { Config } from "wagmi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
@@ -51,7 +52,7 @@ let session: ReturnType<typeof openTestSession>
 const env = { tuple: h.tuple, env: {}, publicClient: { readContract: h.readContract } }
 beforeEach(() => {
   session = openTestSession({ auth: fakeAuth() })
-  Object.assign(session.page.chain, {
+  assignReads(session.page.chain, {
     oxideTuple: async () => h.tuple,
     oxideEnv: async () => env,
   })

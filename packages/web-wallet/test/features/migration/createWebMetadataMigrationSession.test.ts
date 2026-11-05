@@ -3,6 +3,7 @@
  * its writes and its consent prompts, as another account signed in does.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 
 const h = vi.hoisted(() => ({
   session: vi.fn(async (o: unknown) => o),
@@ -10,9 +11,12 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(({ openDatabase, memoryStore }) => ({ openDatabase, memoryStore }))(
-    await importOriginal<typeof import("@obsidion/front-core")>(),
-  ),
+  ...(({ openDatabase, memoryStore, readyValue, resource }) => ({
+    openDatabase,
+    memoryStore,
+    readyValue,
+    resource,
+  }))(await importOriginal<typeof import("@obsidion/front-core")>()),
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: (hex: string) => ({ qx: hex, qy: hex }),
   UpgradeActivity: { get: () => ({}) },
@@ -78,7 +82,7 @@ async function compose(): Promise<Run> {
     own: {
       page: {
         config: { network: "sandbox" },
-        chain: { feeTokenBridgeTuple: async () => tuple },
+        chain: fakeReads({ feeTokenBridgeTuple: async () => tuple }),
       },
       namespace: { id: "wallet-1" },
       device: testCore().device,

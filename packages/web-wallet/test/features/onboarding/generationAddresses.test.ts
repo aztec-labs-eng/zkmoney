@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 
 const h = vi.hoisted(() => ({
   retired: vi.fn(),
@@ -23,7 +24,7 @@ const config = {
   sourceRollupNodes: new Map([[V5_PORTAL, V5_NODE]]),
   sourceRollups: [{ nodeUrl: V5_NODE, contracts }],
 }
-const page = { config, chain: { retiredRollupSources: h.retired } } as never
+const page = { config, chain: fakeReads({ retiredRollupSources: h.retired }) } as never
 const msk = { toString: () => "0x01" } as never
 
 beforeEach(() => {

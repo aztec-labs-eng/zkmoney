@@ -22,6 +22,7 @@ vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
 
 const { WithdrawMethodScreen } = await import("../../../src/features/withdraw/WithdrawMethodScreen")
 const { openTestSession } = await import("../../support/session")
+const { pageRead } = await import("../../../src/lib/once")
 
 const Probe = () => <output data-location>{useLocation().pathname}</output>
 
@@ -56,7 +57,8 @@ describe("WithdrawMethodScreen", () => {
     env.network = Network.SANDBOX
     env.tuple = () => Promise.resolve(STACK)
     const { chain } = openTestSession({ config: env as never }).page
-    chain.oxideTuple = () => (env.tuple?.() ?? new Promise(() => {})) as never
+    const tuple = () => env.tuple?.() ?? new Promise<never>(() => {})
+    chain.oxideTuple = pageRead("t", tuple) as never
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

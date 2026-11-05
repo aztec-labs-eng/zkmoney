@@ -1,14 +1,19 @@
+// @vitest-environment node
 /** The page's manifest reads: one fetch serves the tuple and the table, each kept as long as it holds. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { createPageChain } from "../../src/app/pageChain"
-import { DEPLOYMENT_TABLE_TTL_MS } from "../../src/config/oxideTuple"
+import { readyValue, type Resource } from "@obsidion/front-core"
+import { createPageChain, DEPLOYMENT_TABLE_TTL_MS } from "../../src/app/pageChain"
+import { ASSET_TUPLE_TIMEOUT_MS } from "../../src/config/oxideTuple"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
+import { startPageWallet, walletDemanded } from "../../src/platform/wallet"
 import type { WebWalletConfig } from "../../src/config/env"
+import type { PageChain } from "../../src/session/pageChain"
 
-const address = (byte: string) => `0x${byte.repeat(20)}`
+const address = (byte: string) => `0x${byte.repeat(20)}` as const
 const PORTAL = address("a1")
 const FEE_TOKEN = address("da")
+const FLEET = "https://fleet.example/rpc"
 const manifest = {
   schemaVersion: "5",
   deployments: [
@@ -33,7 +38,7 @@ const config = {
 } as unknown as WebWalletConfig
 
 const served = () => new Response(JSON.stringify(manifest))
-const fetchMock = vi.fn(async (..._args: unknown[]) => served())
+const fetchMock = vi.fn<(...args: unknown[]) => Promise<Response>>(async () => served())
 vi.stubGlobal("fetch", fetchMock)
 afterEach(() => {
   fetchMock.mockReset().mockImplementation(async () => served())
@@ -44,9 +49,9 @@ describe("createPageChain", () => {
   it("reads the tuple, the deployment and the fee bridge off one manifest fetch", async () => {
     const reads = createPageChain(config)
     const [tuple, { pinned }, fee] = await Promise.all([
-      reads.oxideTuple(),
-      reads.oxideDeployment(),
-      reads.feeTokenBridgeTuple(),
+      readyValue(reads.oxideTuple),
+      readyValue(reads.oxideDeployment),
+      readyValue(reads.feeTokenBridgeTuple),
     ])
     expect(tuple).toBe(pinned.tuple)
     expect(fee).toBe(tuple)
@@ -60,29 +65,101 @@ describe("createPageChain", () => {
       tuple: DEMO_OXIDE_TUPLE,
       deployment: { ...DEMO_OXIDE_DEPLOYMENT, deployment },
     })
-    expect(await reads.oxideTuple()).toBe(DEMO_OXIDE_TUPLE)
-    const table = reads.deploymentTable()
-    expect(reads.deploymentTable()).toBe(table)
-    expect((await table).deployment).toBe(deployment)
-    const fresh = reads.deploymentTable({ fresh: true })
+    expect(await readyValue(reads.oxideTuple)).toBe(DEMO_OXIDE_TUPLE)
+    const table = await readyValue(reads.deploymentTable())
+    expect(await readyValue(reads.deploymentTable())).toBe(table)
+    expect(table.deployment).toBe(deployment)
+    const fresh = await readyValue(reads.deploymentTable({ fresh: true }))
     expect(fresh).not.toBe(table)
     vi.setSystemTime(Date.now() + DEPLOYMENT_TABLE_TTL_MS + 1)
-    expect(reads.deploymentTable()).not.toBe(fresh)
+    expect(await readyValue(reads.deploymentTable())).not.toBe(fresh)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it("revalidates every manifest fetch after an invalidation, and keeps the tuple", async () => {
+  it("revalidates every manifest fetch after an invalidation, keeps no failed read, and keeps the tuple", async () => {
     const reads = createPageChain(config)
-    const tuple = await reads.oxideTuple()
-    reads.invalidateDeployment()
+    const tuple = await readyValue(reads.oxideTuple)
     fetchMock.mockResolvedValueOnce(new Response("", { status: 503 }))
-    await expect(reads.oxideDeployment()).rejects.toThrow("503")
-    await reads.oxideDeployment()
-    expect(await reads.oxideTuple()).toBe(tuple)
+    reads.invalidateDeployment()
+    await expect(readyValue(reads.oxideDeployment)).rejects.toThrow("503")
+    await readyValue(reads.oxideDeployment)
+    expect(await readyValue(reads.oxideTuple)).toBe(tuple)
     expect(fetchMock.mock.calls.map((call) => call[1])).toEqual([
       undefined,
       { cache: "no-cache" },
       { cache: "no-cache" },
     ])
+  })
+
+  it("times out a stalled fetch, and reads it again once per portal", async () => {
+    vi.useFakeTimers()
+    const reads = createPageChain(config)
+    fetchMock.mockReturnValueOnce(new Promise(() => {}))
+    const stalled = expect(readyValue(reads.portalTuple(PORTAL))).rejects.toMatchObject({
+      code: "timeout",
+    })
+    await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
+    await stalled
+    const tuple = await readyValue(reads.portalTuple(PORTAL.toUpperCase().replace("0X", "0x")))
+    expect(await readyValue(reads.portalTuple(PORTAL))).toBe(tuple)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps one fleet signer per fleet and portal, and connects a failed one again", async () => {
+    vi.useFakeTimers()
+    fetchMock.mockRejectedValue(new Error("fleet down"))
+    const reads = createPageChain(config)
+    const signer = reads.connectFleetSigner(FLEET, PORTAL)
+    expect(reads.connectFleetSigner(FLEET, `0x${PORTAL.slice(2).toUpperCase()}`)).toBe(signer)
+    expect(reads.connectFleetSigner(FLEET, FEE_TOKEN)).not.toBe(signer)
+    const failed = expect(readyValue(signer)).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
+    await failed
+    const calls = fetchMock.mock.calls.length
+    const again = expect(readyValue(signer)).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
+    await again
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(calls)
+  })
+
+  it("demands no wallet, whatever read a page demands", async () => {
+    vi.useFakeTimers()
+    startPageWallet({} as never, {} as never, () => Promise.reject(new Error("booted")))
+    const reads = createPageChain(config)
+    const every = {
+      oxideTuple: reads.oxideTuple,
+      oxideDeployment: reads.oxideDeployment,
+      feeTokenBridgeTuple: reads.feeTokenBridgeTuple,
+      deploymentTable: reads.deploymentTable(),
+      sipaDeploymentTable: reads.sipaDeploymentTable(address("fc")),
+      retiredRollupSources: reads.retiredRollupSources,
+      otherManifestSources: reads.otherManifestSources,
+      manifestBridges: reads.manifestBridges(),
+      manifestDeployments: reads.manifestDeployments,
+      portalTuple: reads.portalTuple(PORTAL),
+      oxideEnv: reads.oxideEnv,
+      tokenImmutables: reads.tokenImmutables(PORTAL),
+      tokenImmutablesOf: reads.tokenImmutablesOf(FEE_TOKEN),
+      txAmountCap: reads.txAmountCap(PORTAL),
+      currentTxAmountCap: reads.currentTxAmountCap,
+      portalDomain: reads.portalDomain(PORTAL),
+      bridgeOfToken: reads.bridgeOfToken(FEE_TOKEN),
+      withdrawalExecutorAt: reads.withdrawalExecutorAt(PORTAL),
+      executorSubsidyAt: reads.executorSubsidyAt(PORTAL),
+      skyFactoryPortalsAt: reads.skyFactoryPortalsAt(PORTAL),
+      teeSignerOfToken: reads.teeSignerOfToken(FEE_TOKEN),
+      connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
+      skySavings: reads.skySavings,
+      savingsTuple: reads.savingsTuple,
+    } satisfies Record<
+      Exclude<keyof PageChain, "invalidateDeployment" | "broadcasterArtifact" | "ensClient">,
+      Resource<unknown>
+    >
+    const settled = Promise.allSettled(
+      Object.values(every).map((read: Resource<unknown>) => readyValue(read)),
+    )
+    await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
+    await settled
+    expect(walletDemanded.get()).toBe(false)
   })
 })

@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   createBurnDurations,
+  fixed,
   memoryBackend,
   openDatabase,
   type WithdrawalSpeedupEstimate,
@@ -199,7 +200,7 @@ describe("loadFasterWithdrawal", () => {
       createBurnDurations({ db: openDatabase(memoryBackend()) }),
       {
         config: { network: "mainnet", l1ChainId: 1 },
-        chain: { oxideTuple: async () => ({ proverSubsidy: PROVER_SUBSIDY }) },
+        chain: { oxideTuple: fixed("oxideTuple", { proverSubsidy: PROVER_SUBSIDY }) },
       } as never,
     )
 

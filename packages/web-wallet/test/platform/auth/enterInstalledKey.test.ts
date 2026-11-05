@@ -9,6 +9,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 import { testPage, committed, pageOver } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { closeSession } from "../../../src/session/session"
@@ -99,7 +100,7 @@ const oxideTuple = async () => ({
   registry: `0x${"22".repeat(20)}`,
   ensDomain: "zkmoney.eth",
 })
-const page = { config: { rpId: "localhost" }, chain: { oxideTuple } } as never
+const page = { config: { rpId: "localhost" }, chain: fakeReads({ oxideTuple }) } as never
 
 /** A gate that starts one attempt, picks `route`, and lets the approve-again tap through. */
 function gateFor(route?: "this-device" | "phone" | "security-key") {

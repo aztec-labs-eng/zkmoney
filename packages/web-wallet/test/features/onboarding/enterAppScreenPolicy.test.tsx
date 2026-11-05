@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../support/fakeReads"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -238,7 +239,7 @@ async function openPage() {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
     contractService: () => contractServiceResource({} as never),
   })
-  page.chain.oxideTuple = h.getOxideTuple as never
+  assignReads(page.chain, { oxideTuple: h.getOxideTuple })
   const deps = pageSessionDeps(page)
   switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
     ...deps(namespace),

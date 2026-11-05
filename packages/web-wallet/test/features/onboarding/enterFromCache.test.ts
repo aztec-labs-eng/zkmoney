@@ -8,6 +8,7 @@ import type { RecoverPasskeyResult } from "@obsidion/sdk"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 import { openTestSession } from "../../support/session"
 import { testCore } from "../../support/page"
 import { recordingAccounts } from "../../support/accountRecord"
@@ -111,7 +112,7 @@ const oxideTuple = async () => ({
   registry: `0x${"22".repeat(20)}`,
   ensDomain: "zkmoney.eth",
 })
-const page = { config: { rpId: "localhost" }, chain: { oxideTuple } } as never
+const page = { config: { rpId: "localhost" }, chain: fakeReads({ oxideTuple }) } as never
 const gate = vi.fn(async () => ({
   signal: new AbortController().signal,
   reach: "unknown" as const,

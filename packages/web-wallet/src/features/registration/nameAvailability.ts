@@ -7,6 +7,7 @@ import {
   memoryStore,
   normalizeTag,
   type ReadonlyStore,
+  readyValue,
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
@@ -44,14 +45,14 @@ export type NameProbe = { status: NameAvailability; grantValid: boolean; grantBo
 async function readAvailability(page: PageFacts, handle: string, grantToken?: string) {
   const bare = normalizeTag(handle)
   if (bare === null) throw new WalletError("name.invalid", handle)
-  const tuple = await page.chain.oxideTuple()
+  const tuple = await readyValue(page.chain.oxideTuple)
   const nameHash = composeWireNameHash(bare, requireTupleField(tuple, "ensDomain"))
   return accountServiceReader(page.config).availableNameDetails(nameHash, grantToken)
 }
 
 /** A tag the claim server draws for a visitor with no passkey yet, with the grant its claim spends. */
 export async function drawTag({ config, chain }: PageFacts): Promise<DrawnNameResponse> {
-  const tuple = await chain.oxideTuple()
+  const tuple = await readyValue(chain.oxideTuple)
   return new AccountServiceClient(config.accountServiceUrl, { readOnly: true }).drawName(
     requireTupleField(tuple, "ensDomain"),
   )

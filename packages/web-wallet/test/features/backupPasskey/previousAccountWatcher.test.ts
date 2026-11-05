@@ -3,6 +3,7 @@
  * session, what its check reads, and how it runs the move with one signature per chunk.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../support/fakeReads"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
@@ -253,7 +254,7 @@ beforeEach(() => {
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
   h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
   const session = openTestSession({ auth: fakeAuth(), contractService: { contracts: true } })
-  Object.assign(session.page.chain, {
+  assignReads(session.page.chain, {
     feeTokenBridgeTuple: async () => h.feeTuple,
     teeSignerOfToken: async () => ({ signer: true }),
   })

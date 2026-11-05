@@ -7,6 +7,7 @@ import type { PageFacts } from "../../session/pageChain"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import {
   latestRegistration,
+  readyValue,
   useStore,
   type PendingRegistrationRecord,
   type RegistrationStore,
@@ -250,7 +251,7 @@ const REGISTRY_CONTROLLER_ABI = parseAbi([
  * does not answer the call and holds the immutables itself.
  */
 export async function scheduleSource({ chain }: PageFacts, client: PublicClient): Promise<Address> {
-  const registry = requireTupleField(await chain.oxideTuple(), "registry") as Address
+  const registry = requireTupleField(await readyValue(chain.oxideTuple), "registry") as Address
   const controller = await bestEffort(
     "unknown",
     client.readContract({

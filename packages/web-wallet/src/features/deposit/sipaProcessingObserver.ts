@@ -7,6 +7,7 @@ import { readSipaPortalTerms } from "@obsidion/sdk"
 import {
   createSipaProcessingObserver,
   type ReadonlyStore,
+  readyValue,
   type RecordSet,
   type SipaDeposit,
   type SipaProcessingObserver,
@@ -29,7 +30,7 @@ export function sipaProcessingObserver(
     readTerms: async (route) =>
       readSipaPortalTerms((client ??= l1PublicClient(config)), {
         ...route,
-        token: requireTupleField(await chain.oxideTuple(), "token") as Address,
+        token: requireTupleField(await readyValue(chain.oxideTuple), "token") as Address,
       }),
     l1ChainId: config.l1ChainId,
   })

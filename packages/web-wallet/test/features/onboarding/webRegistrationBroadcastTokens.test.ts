@@ -4,6 +4,7 @@
  */
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 import type { Address } from "viem"
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts"
 import { Network } from "@obsidion/core/constants"
@@ -135,11 +136,11 @@ const PAYLOAD = {
   r1Install: {},
 }
 
-const tupleReads = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () => TUPLE }
+const tuples = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () => TUPLE }
 const session = (config: object) =>
   ({
     nameClaims: { put: async () => {} },
-    page: { config, chain: { sipaDeploymentTable, broadcasterArtifact, ...tupleReads } },
+    page: { config, chain: fakeReads({ sipaDeploymentTable, broadcasterArtifact, ...tuples }) },
   } as never)
 
 function broadcaster(network: Network) {

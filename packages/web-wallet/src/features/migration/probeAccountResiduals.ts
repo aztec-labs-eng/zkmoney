@@ -121,7 +121,7 @@ export interface FeatureWait {
  */
 export async function migrationFeatureListed(reads: PageChain, waiting: readonly FeatureWait[]) {
   reads.invalidateDeployment()
-  const { deployment } = await reads.oxideDeployment()
+  const { deployment } = await readyValue(reads.oxideDeployment)
   return waiting.some(({ source, destination }) =>
     hasMigrationRoute(deployment, source, destination),
   )
@@ -167,10 +167,10 @@ export async function probeAccountResiduals(
   const publicClient = l1MulticallClient(config)
   const storageId = session.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
-  const otherSources = await pageChain.otherManifestSources().catch((error) => {
+  const otherSources = await readyValue(pageChain.otherManifestSources).catch((error) => {
     throw new ManifestUnavailableError(error)
   })
-  const savings = await pageChain.savingsTuple().catch((error) => {
+  const savings = await readyValue(pageChain.savingsTuple).catch((error) => {
     console.warn("[migration] the Savings deployment failed to load:", error)
     return undefined
   })
@@ -387,7 +387,7 @@ export async function probeAccountResiduals(
   let pinned: Promise<Parameters<typeof hasMigrationRoute>[0]> | undefined
   const pinnedDeployment = () =>
     (pinned ??= Promise.resolve()
-      .then(() => pageChain.oxideDeployment())
+      .then(() => readyValue(pageChain.oxideDeployment))
       .then(({ deployment }) => deployment)
       .catch((error) => {
         throw new ManifestUnavailableError(error)

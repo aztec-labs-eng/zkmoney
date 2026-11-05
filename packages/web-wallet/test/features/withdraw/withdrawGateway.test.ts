@@ -4,6 +4,7 @@
  * what the recipient is left with, since nothing reads it back off chain.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 import { testPage, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import type { AccountKit } from "../../../src/session/session"
@@ -64,7 +65,7 @@ const WIRED_TUPLE = {
   plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
 }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
-const reads = { oxideTuple: async () => mockTuple(), currentTxAmountCap: async () => TX_AMOUNT_CAP }
+const reads = fakeReads({ oxideTuple: () => mockTuple(), currentTxAmountCap: () => TX_AMOUNT_CAP })
 // Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
 // thin-manifest tests below assert the message and the rejection rule production actually has.
 // A swap asks the account factory for the wallet's account.
@@ -163,7 +164,7 @@ const rescanDeps = () => ({
   deployment: async () => WIRED_TUPLE as never,
   l1Symbol,
   wake: () => {},
-  readExecutor: (...args: unknown[]) => executorAt(...args) as never,
+  readExecutor: fakeReads({ withdrawalExecutorAt: executorAt }).withdrawalExecutorAt,
   chain: {} as never,
 })
 

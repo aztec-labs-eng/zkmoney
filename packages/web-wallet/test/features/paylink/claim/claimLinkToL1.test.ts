@@ -5,6 +5,7 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../../support/fakeReads"
 import { testPage, testCore } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -140,7 +141,7 @@ const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
   const page = testPage(fakeAuth())
-  Object.assign(page.chain, {
+  assignReads(page.chain, {
     oxideTuple: async () => mockTuple(),
     txAmountCap: async () => TX_AMOUNT_CAP,
   })

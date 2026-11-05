@@ -9,6 +9,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 import { testPage, pageOver, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { closeSession } from "../../../src/session/session"
@@ -107,12 +108,10 @@ const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
 const ADDR = `0x${"aa".repeat(32)}`
 const OTHER = `0x${"bb".repeat(32)}`
 const ELSEWHERE = `0x${"cc".repeat(32)}`
-const oxideTuple = async () => ({
-  accountFactory: `0x${"11".repeat(20)}`,
-  registry: `0x${"22".repeat(20)}`,
-  ensDomain: "zkmoney.eth",
-})
-const page = { config: { rpId: "localhost" }, chain: { oxideTuple } } as never
+const REGISTRY = `0x${"22".repeat(20)}`
+const tuple = { accountFactory: FACTORY, registry: REGISTRY, ensDomain: "zkmoney.eth" }
+const chain = fakeReads({ oxideTuple: async () => tuple })
+const page = { config: { rpId: "localhost" }, chain } as never
 const account = {
   getAddress: () => ({ toString: () => ADDR }),
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),

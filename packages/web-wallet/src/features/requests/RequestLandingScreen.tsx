@@ -20,6 +20,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   decodeRequestInline,
   normalizeTag,
+  readyValue,
   type RegistryTagResolution,
   type RequestInlinePacket,
   useResource,
@@ -264,7 +265,7 @@ function SignedInRequest({
       try {
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
           rollupAddressOf(config, node, chainIdentity),
-          chain.oxideTuple(),
+          readyValue(chain.oxideTuple),
           standing
             ? standingProblem(resolveTagForCommit({ config, chain }, packet.requesterTag))
             : null,
@@ -410,7 +411,7 @@ function AccountlessRequest({
             chain: config.l1Chain,
             transport: l1Transport(config),
           }) as PublicClient
-          const tupleRead = chain.oxideTuple()
+          const tupleRead = readyValue(chain.oxideTuple)
           // A standing packet's one check is its payee, which the resolve pins too, so both start at
           // once. A link's checks come first: an expired link must not reach the CCIP resolver.
           const page = { config, chain }

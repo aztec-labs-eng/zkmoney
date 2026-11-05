@@ -17,6 +17,7 @@ import type { Hex } from "viem"
 import {
   createOxideL1Reader,
   deriveBootstrapKey,
+  readyValue,
   requireVerifiedIdentity,
   resolveOxideAccountFactory,
   resolveOxideIdentity,
@@ -322,7 +323,7 @@ async function recoverNameClaim(
   { address, tag }: { address: string; tag: string },
   { config, chain }: PageFacts,
 ): Promise<NameClaimRecord | null> {
-  const tuple = await chain.oxideTuple()
+  const tuple = await readyValue(chain.oxideTuple)
   const accountFactory = resolveOxideAccountFactory({ tuple })
   const registry = requireTupleField(tuple, "registry") as Hex
   const publicClient = l1PublicClient(config)
@@ -455,7 +456,7 @@ async function registrationSponsor(
   },
 ): Promise<ClaimSponsorContext> {
   const token = AztecAddress.fromStringUnsafe(
-    ctx.tuple?.l2Token ?? (await deps.session.page.chain.oxideTuple()).l2Token,
+    ctx.tuple?.l2Token ?? (await readyValue(deps.session.page.chain.oxideTuple)).l2Token,
   )
   const { acting } = ctx.accounts
   // A note already held on the instance the caller asked for rides as it is: the FPC checks the

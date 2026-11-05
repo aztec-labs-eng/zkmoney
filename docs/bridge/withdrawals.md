@@ -49,7 +49,7 @@ The wallet resolves everything about a token from its L2 address, token first ([
 - the Portal and `TeeRegistry` (the page read `tokenImmutablesOf`) and the portal domain withdrawal messages hash under (`portalDomainOfToken`);
 - the name, symbol and decimals `TokenService.fetchTokenInformation` reports. Every withdrawal record stores its token's `tokenSymbol` and `tokenDecimals`, and its amounts, the activity rows and the CSV export are in those units. Records stored before `tokenDecimals` existed are all of 18-decimal tokens, and the store fills it in on load.
 
-One enclave fleet serves every token of a deployment, reached at the deployment's router URL (the manifest's `enclaveUrl`, or the `VITE_ENCLAVE_URL` override). A request names its portal domain, so the wallet keeps one `FleetSigner` per fleet and domain (front-core `sharedFleetSigners`) and `teeSignerOfToken` hands every flow, Main, Savings and a retired deployment's token alike, the signer of its token's domain.
+One enclave fleet serves every token of a deployment, reached at the deployment's router URL (the manifest's `enclaveUrl`, or the `VITE_ENCLAVE_URL` override). A request names its portal domain, so the wallet keeps one `FleetSigner` per fleet and domain (the page read `connectFleetSigner`) and `teeSignerOfToken` hands every flow, Main, Savings and a retired deployment's token alike, the signer of its token's domain.
 
 ### Faster withdrawals
 

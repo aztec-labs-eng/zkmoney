@@ -4,6 +4,7 @@
  */
 import {
   BroadcastDeferred,
+  readyValue,
   TransferEventScanner,
   WalletSyncCoordinator,
   balanceScope,
@@ -360,7 +361,7 @@ export function sessionTasks(session: Core) {
     )
     const rescanDeps: RescanDeps = {
       store: withdrawals,
-      deployment: () => session.page.chain.oxideTuple(),
+      deployment: () => readyValue(session.page.chain.oxideTuple),
       l1Symbol: (token) => tokenMetadata(session.page.config, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: session.page.chain.withdrawalExecutorAt,
@@ -698,7 +699,7 @@ export function sessionTasks(session: Core) {
         return fundDeposit(params, {
           deposits: sipaDeposits,
           wakeBroadcasts,
-          tuple: () => session.page.chain.oxideTuple(),
+          tuple: () => readyValue(session.page.chain.oxideTuple),
           config,
           publicClient: l1PublicClient(config),
           pace: deps.pace,

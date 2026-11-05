@@ -4,6 +4,7 @@
  * the passkey finds it. A failed scan is never kept.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { readyValue } from "@obsidion/front-core"
 
 const TUPLE = {
   registry: "0x0000000000000000000000000000000000000001",
@@ -25,8 +26,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 import { Network } from "@obsidion/core/constants"
-import { RESOLVER_OPERATOR_REUSE_MS } from "../../src/config/oxideTuple"
-import { createPageChain } from "../../src/app/pageChain"
+import { createPageChain, RESOLVER_OPERATOR_REUSE_MS } from "../../src/app/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
 
 const CONFIG = {
@@ -52,25 +52,25 @@ describe("oxideEnv's resolver operator", () => {
   })
 
   it("scans once for a claim that follows the tag step's read", async () => {
-    const early = await oxideEnv()
-    const claim = await oxideEnv()
+    const early = await readyValue(oxideEnv)
+    const claim = await readyValue(oxideEnv)
     expect(early.env.resolverOperator).toBe(OPERATOR)
     expect(claim.env.resolverOperator).toBe(OPERATOR)
     expect(h.fetchOperator).toHaveBeenCalledTimes(1)
   })
 
   it("scans again once the selection is older than the reuse window", async () => {
-    await oxideEnv()
+    await readyValue(oxideEnv)
     vi.setSystemTime(Date.now() + RESOLVER_OPERATOR_REUSE_MS + 1)
-    await oxideEnv()
+    await readyValue(oxideEnv)
     expect(h.fetchOperator).toHaveBeenCalledTimes(2)
   })
 
   it("keeps no failed scan", async () => {
     const down = new Error("rpc down")
     h.fetchOperator.mockRejectedValueOnce(down)
-    await expect(oxideEnv()).rejects.toBe(down)
-    await expect(oxideEnv()).resolves.toMatchObject({
+    await expect(readyValue(oxideEnv)).rejects.toBe(down)
+    await expect(readyValue(oxideEnv)).resolves.toMatchObject({
       env: { resolverOperator: OPERATOR },
     })
     expect(h.fetchOperator).toHaveBeenCalledTimes(2)

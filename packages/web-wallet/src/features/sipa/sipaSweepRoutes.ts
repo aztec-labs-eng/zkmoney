@@ -2,7 +2,7 @@ import type { Address } from "viem"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { SipaSweepRoute } from "@obsidion/sdk"
-import { sipaSweepRoutes } from "@obsidion/front-core"
+import { readyValue, sipaSweepRoutes } from "@obsidion/front-core"
 import { requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 
@@ -28,6 +28,6 @@ export async function getSipaSweepRoutes(
       },
     ]
   }
-  const table = await page.chain.sipaDeploymentTable(sipaArgs.forwardingTable)
+  const table = await readyValue(page.chain.sipaDeploymentTable(sipaArgs.forwardingTable))
   return sipaSweepRoutes(table, page.config.l1ChainId, intent, sipaFactory)
 }

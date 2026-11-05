@@ -52,8 +52,8 @@ async function fromSourceGeneration(
   if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
   const publicClient = l1PublicClient(config)
   const [current, sources, scanHead] = await Promise.all([
-    pageChain.oxideTuple(),
-    pageChain.otherManifestSources(),
+    readyValue(pageChain.oxideTuple),
+    readyValue(pageChain.otherManifestSources),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   for (const tuple of sources) {

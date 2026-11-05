@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 
 const h = vi.hoisted(() => ({
   session: vi.fn(),
@@ -20,7 +21,10 @@ const h = vi.hoisted(() => ({
   deployment: vi.fn(),
 }))
 
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(({ readyValue, resource }) => ({ readyValue, resource }))(
+    await importOriginal<typeof import("@obsidion/front-core")>(),
+  ),
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: () => "r1",
   UpgradeActivity: { get: () => ({}) },
@@ -79,11 +83,11 @@ const { ManifestUnavailableError } = await import("../../../src/features/migrati
 
 const account = { getAddress: () => "0xacct" } as never
 const config = { network: "testnet", oxideProfile: { portal: "0xcurrent" } }
-const pageChain = {
+const pageChain = fakeReads({
   feeTokenBridgeTuple: h.feeBridge,
   oxideDeployment: h.deployment,
   retiredRollupSources: async () => [historic],
-}
+})
 const own = {
   page: { config, chain: pageChain },
   namespace: { id: "store", prefix: "" },

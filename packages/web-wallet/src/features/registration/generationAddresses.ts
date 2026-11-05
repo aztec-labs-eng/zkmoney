@@ -1,3 +1,4 @@
+import { readyValue } from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { L2AddressOn } from "@obsidion/front-core"
 import type { PageFacts } from "../../session/pageChain"
@@ -31,7 +32,7 @@ export function generationAddresses(page: PageFacts, publicKeyHex: string) {
 
 /** The configured node of a retired rollup, by rollup version. */
 async function retiredNodeOf({ config, chain }: PageFacts, rollupVersion: string) {
-  const retired = (await chain.retiredRollupSources()).find(
+  const retired = (await readyValue(chain.retiredRollupSources)).find(
     (tuple) => tuple.rollupVersion === rollupVersion,
   )
   return retired && config.sourceRollupNodes?.get(retired.portal.toLowerCase())

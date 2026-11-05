@@ -39,28 +39,6 @@ export function fleetSignerConnector(l1RpcUrl: string, l1Chain: Chain): FleetSig
   return (fleetUrl, portal) => loadTeeSigner(fleetUrl, portal, client())
 }
 
-/**
- * One signer per fleet and portal domain, shared by every flow that signs for that domain: one fleet serves every
- * token, and a request names its domain. A `FleetSigner` re-pins itself when its enclave goes, so only a failed connect
- * leaves the cache.
- */
-export function sharedFleetSigners(connect: FleetSignerConnector): FleetSignerConnector {
-  const signers = new Map<string, Promise<RegisteredTeeSigner>>()
-  return (fleetUrl, portal) => {
-    const key = `${fleetUrl}|${portal.toLowerCase()}`
-    let signer = signers.get(key)
-    if (!signer) {
-      const pending = connect(fleetUrl, portal)
-      signers.set(key, pending)
-      pending.catch(() => {
-        if (signers.get(key) === pending) signers.delete(key)
-      })
-      signer = pending
-    }
-    return signer
-  }
-}
-
 export interface OxideTeeSignerSourceOptions {
   /** L1 JSON-RPC URL for the chain the TEE binding lives on. */
   l1RpcUrl: string

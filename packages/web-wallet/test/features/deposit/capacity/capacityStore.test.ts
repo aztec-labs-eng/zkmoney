@@ -4,6 +4,7 @@
  * the active deployment's key taken from the manifest tuple.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../../support/fakeReads"
 import type { PageFacts } from "../../../../src/session/pageChain"
 
 const CHAIN = 11155111
@@ -65,7 +66,7 @@ vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => clie
 const fetchFailed = new Error()
 const page: PageFacts = {
   config,
-  chain: {
+  chain: fakeReads({
     oxideTuple: async () => {
       if (tuple.fail) throw fetchFailed
       return { chainId: tuple.chainId, portal: PORTAL, token: TOKEN, underlying: tuple.underlying }
@@ -86,7 +87,7 @@ const page: PageFacts = {
         ],
       },
     }),
-  },
+  }),
 } as never
 
 const load = () => import("../../../../src/features/deposit/capacityStore")

@@ -1,5 +1,6 @@
 /** An address committed to an earlier table still finds a bridge the pinned deployment has since replaced. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { readyValue } from "@obsidion/front-core"
 import { Network } from "@obsidion/core/constants"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { WebWalletConfig } from "../../src/config/env"
@@ -57,7 +58,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe("sipaDeploymentTable", () => {
   it("reads an earlier table over the pinned bridges, then every other bridge the manifest lists", async () => {
-    await createPageChain(config).sipaDeploymentTable(EARLIER_TABLE)
+    await readyValue(createPageChain(config).sipaDeploymentTable(EARLIER_TABLE))
 
     const [, read] = h.readDeploymentTable.mock.calls[0] as [unknown, OxideDeployment]
     expect(read.forwardingTable).toBe(EARLIER_TABLE)

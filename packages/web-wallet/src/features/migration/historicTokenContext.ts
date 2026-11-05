@@ -2,6 +2,7 @@
  * Operating on a retired deployment's l2Token, such as a paylink refund. Its co-signer seals to that token's
  * own portal domain, and its token service is pinned to its address.
  */
+import { readyValue } from "@obsidion/front-core"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
 import {
@@ -92,5 +93,5 @@ export async function historicTokenContext(
 }
 
 export function historicTeeSigner(chain: PageChain, historic: OxideEnvTuple) {
-  return chain.teeSignerOfToken(historic.l2Token)
+  return readyValue(chain.teeSignerOfToken(historic.l2Token))
 }

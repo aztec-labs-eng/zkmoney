@@ -12,6 +12,7 @@ import { TransactionReceiptNotFoundError } from "viem"
 import type { Address } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys } from "../../support/page"
+import { fakeReads } from "../../support/fakeReads"
 import { openTestSession } from "../../support/session"
 import { savedIdentity, setIdentity } from "../../support/identity"
 import {
@@ -131,7 +132,7 @@ const {
 const OWNER = `0x${"ab".repeat(20)}` as Address
 
 /** The page reads this file drives. */
-const READS = {
+const READS = fakeReads({
   feeTokenBridgeTuple: async () => ({
     plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
     l2Token: `0x${"2a".repeat(32)}`,
@@ -147,7 +148,7 @@ const READS = {
   txAmountCap: async (portal: string) => (portal === SAVINGS_PORTAL ? 7n * DAI : 2n * DAI),
   teeSignerOfToken: async () => ({}),
   savingsTuple: () => fakes.savings,
-}
+})
 
 beforeEach(async () => {
   await seedDeviceKeys({ credentialId: "root-credential" })

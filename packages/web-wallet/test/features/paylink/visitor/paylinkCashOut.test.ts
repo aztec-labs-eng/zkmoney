@@ -4,6 +4,7 @@
  * owns, in the same store as the wallet's own, so the tracker finalizes it like any other.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../../support/fakeReads"
 import { testPage, testCore } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -135,7 +136,7 @@ let claims: OwedClaims
 beforeEach(() => {
   claims = createOwedClaims({ db: openDatabase(memoryBackend()) })
   const page = testPage(fakeAuth())
-  Object.assign(page.chain, {
+  assignReads(page.chain, {
     oxideTuple: async () => SOURCE,
     txAmountCap: async () => 5166n * 10n ** 18n,
     tokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),

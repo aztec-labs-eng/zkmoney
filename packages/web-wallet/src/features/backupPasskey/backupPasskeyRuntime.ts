@@ -134,7 +134,7 @@ export async function sponsoredTokenService(
 ) {
   const [service, signer] = await Promise.all([
     l2TokenService(wallet, account, token),
-    chain.teeSignerOfToken(token),
+    readyValue(chain.teeSignerOfToken(token)),
   ])
   service.setTeeSigner(signer)
   return service
@@ -261,10 +261,10 @@ export async function buildBackupFlowDeps(input: {
   if (!credentialId) throw new Error("wallet locked")
   const rootKey = await sessionRootKey(session, wallet)
   const { keys, rootPubkeyHex } = rootKey
-  const envTuple = await chain.feeTokenBridgeTuple()
+  const envTuple = await readyValue(chain.feeTokenBridgeTuple)
   const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
-    chain.oxideEnv(),
+    readyValue(chain.oxideEnv),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
@@ -389,7 +389,7 @@ export async function buildBackupFlowDeps(input: {
     const account = await oneKeyAccount((await signedChange()).source)
     const [tokenService, teeSigner] = await Promise.all([
       l2TokenService(wallet, account, l2Token),
-      chain.teeSignerOfToken(l2Token),
+      readyValue(chain.teeSignerOfToken(l2Token)),
     ])
     tokenService.setTeeSigner(teeSigner)
     return {

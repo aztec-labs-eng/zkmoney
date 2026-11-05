@@ -5,6 +5,7 @@ import {
   createProvingGate,
   createTurn,
   openDatabase,
+  readyValue,
   resolveAssetConstants,
   syncCatchUp,
   type Database,
@@ -181,7 +182,7 @@ export function openPage(
       l1RpcUrl: config.l1RpcUrl,
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
-      connect: (fleet, portal) => chain.connectFleetSigner(fleet, portal),
+      connect: (fleet, portal) => readyValue(chain.connectFleetSigner(fleet, portal)),
       oxideClient: () => valueOf(page.contractService(pageWallet()))?.getOxideClient(),
     }))
   // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
