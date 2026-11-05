@@ -1,7 +1,6 @@
 import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
-import { jsonStringify } from "@aztec-labs/foundation/json-rpc"
-import { defaultFetch, type JsonRpcFetch } from "@aztec-labs/foundation/json-rpc/client"
+import { defaultFetch, makeFetch, type JsonRpcFetch } from "@aztec-labs/foundation/json-rpc/client"
 import { isProtocolContract } from "@aztec-labs/protocol-contracts"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
@@ -72,44 +71,23 @@ function withNodeMemo(node: AztecNode): AztecNode {
  * A node behind an API gateway rejects unauthenticated JSON-RPC with 403; the key rides every
  * request as {@link AZTEC_API_KEY_HEADER}, injected by wrapping the client's fetch. Passing no
  * key produces a plain unauthenticated client, which is what an open node (sandbox) wants.
- * `fetchFn` replaces the global `fetch`, such as a wallet's per-group fetch.
+ * `headers` ride every request too, such as a launcher's upstream header.
  */
 export function createNode(
   url: string,
   apiKey?: string,
   batchWindowMS?: number,
-  fetchFn?: typeof fetch,
+  headers: Record<string, string> = {},
 ): AztecNode {
-  const keyHeader: Record<string, string> = apiKey ? { [AZTEC_API_KEY_HEADER]: apiKey } : {}
-  const rpcFetch: JsonRpcFetch | undefined = fetchFn
-    ? jsonRpcOver(fetchFn, keyHeader)
-    : apiKey
+  const extra = { ...headers, ...(apiKey ? { [AZTEC_API_KEY_HEADER]: apiKey } : {}) }
+  // A keyed client does not retry; any other keeps the Aztec client's default retries.
+  const base: JsonRpcFetch = apiKey ? defaultFetch : makeFetch([1, 2, 3], false)
+  const fetch: JsonRpcFetch | undefined = Object.keys(extra).length
     ? (host, body, extraHeaders = {}, noRetry = false) =>
-        defaultFetch(host, body, { ...extraHeaders, ...keyHeader }, noRetry)
+        base(host, body, { ...extraHeaders, ...extra }, noRetry)
     : undefined
 
-  return withNodeMemo(createAztecNodeClient(url, { fetch: rpcFetch, batchWindowMS }))
-}
-
-/** The node client's JSON-RPC exchange over `fetchFn`. */
-function jsonRpcOver(fetchFn: typeof fetch, headers: Record<string, string>): JsonRpcFetch {
-  return async (host, body, extraHeaders = {}) => {
-    const answer = await fetchFn(host, {
-      method: "POST",
-      body: jsonStringify(body),
-      headers: { "content-type": "application/json", ...extraHeaders, ...headers },
-    })
-    const text = await answer.text()
-    let response: { error?: { message?: string } } | undefined
-    try {
-      response = JSON.parse(text) as typeof response
-    } catch {
-      throw new Error(`Error ${answer.status} from ${host}: not JSON`)
-    }
-    if (!answer.ok)
-      throw new Error(`Error ${answer.status} from ${host}: ${response?.error?.message ?? text}`)
-    return { response, headers: answer.headers }
-  }
+  return withNodeMemo(createAztecNodeClient(url, { fetch, batchWindowMS }))
 }
 
 /** A node whose log queries can be bound to one isolation group. */
@@ -176,11 +154,8 @@ type GroupTable = {
     : never
 }
 
-/**
- * Sent at once: the active-tab gate checks just before a send, and the PXE's block sync reads
- * blocks.
- */
-const UNDELAYED = new Set<string>(["sendTx", "getBlock", "getBlockData"])
+/** Sent at once: the active-tab gate checks just before a send. */
+const UNDELAYED = new Set<string>(["sendTx"])
 
 /**
  * An `AztecNode` that sends each call through the client of the isolation group its method and
@@ -337,9 +312,9 @@ export function createGroupedNode({
     return new Proxy(shared, {
       get(target, property) {
         if (Object.hasOwn(splits, property)) return splits[property as keyof typeof splits]
-        const route = groupOf[property as keyof GroupTable] as
-          | ((...args: unknown[]) => string)
-          | undefined
+        const route = Object.hasOwn(groupOf, property)
+          ? (groupOf[property as keyof GroupTable] as (...args: unknown[]) => string)
+          : undefined
         if (route)
           return (...args: unknown[]) =>
             send(route(...args), (n) => (n[property as keyof AztecNode] as Method).apply(n, args), {

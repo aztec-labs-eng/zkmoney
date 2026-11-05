@@ -1,15 +1,15 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createGroupedNode, createNode } from "@obsidion/sdk"
 import { desktopNodeProxyActive, desktopTorEnabled } from "./desktopBridge"
-import { groupFetch } from "./groupFetch"
 
 /** The wallet's node poll interval, over which one sync's per-group requests are spread. */
 const NODE_SPREAD_MS = 5_000
 
 /**
  * The wallet's client for the Aztec node at `url`. With Tor on in the Desktop build, each isolation
- * group's requests travel on their own Tor circuit (`groupFetch`); otherwise one plain client,
- * since split requests from one IP only add load.
+ * group's requests go to the launcher's `/svc/node/<group>`, with the node in a header, and travel
+ * on their own Tor circuit; otherwise one plain client, since split requests from one IP only add
+ * load.
  */
 export function walletNode(url: string, apiKey?: string): AztecNode {
   // config/isolation.ts groupsIsolated(), inline: platform/ imports only platform/.
@@ -17,7 +17,10 @@ export function walletNode(url: string, apiKey?: string): AztecNode {
   if (!desktopBuild || !desktopTorEnabled() || !desktopNodeProxyActive())
     return createNode(url, apiKey)
   return createGroupedNode({
-    clientFor: (group) => createNode(url, apiKey, undefined, groupFetch("node", group)),
+    clientFor: (group) =>
+      createNode(`${globalThis.location.origin}/svc/node/${group}`, apiKey, undefined, {
+        "X-Obsidion-Node-Upstream": url,
+      }),
     jitterMs: NODE_SPREAD_MS,
   })
 }
