@@ -4,22 +4,24 @@ import { groupsIsolated } from "../config/isolation"
 /**
  * A poll's per-group reads, spread over `windowMs` in the Desktop build, so the RPC sees no burst
  * that names several groups: the window is cut into one slot per item, the items are shuffled into
- * them, and each starts at a random time in its slot. Other builds, and a single group, start at
- * once.
+ * them, and each starts at a random time in its slot, at least `MIN_GAP_MS` after the one before.
+ * Other builds, and a single group, start at once.
  */
 export function spreadOver(windowMs: number, random: () => number = Math.random): Spread {
   if (!groupsIsolated()) return allAtOnce
   return async (items, run, signal) => {
     if (items.length < 2) return allAtOnce(items, run)
-    const slot = windowMs / items.length
+    const slot = Math.max(windowMs / items.length, MIN_GAP_MS)
     await Promise.all(
       shuffled(items, random).map(async (item, i) => {
-        await delay((i + random()) * slot, signal)
+        await delay(i * slot + random() * (slot - MIN_GAP_MS), signal)
         return run(item)
       }),
     )
   }
 }
+
+const MIN_GAP_MS = 200
 
 function shuffled<T>(items: readonly T[], random: () => number): T[] {
   const out = [...items]
