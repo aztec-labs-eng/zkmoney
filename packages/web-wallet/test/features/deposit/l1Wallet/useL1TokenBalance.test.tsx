@@ -1,4 +1,4 @@
-/** Guards: the balance refreshes while open and on focus, the newest read wins, and a failed read keeps the last balance. */
+/** Guards: it refreshes while open and on focus, the newest read wins, a failed read keeps it. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -36,14 +36,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   vi.useRealTimers()
-})
-
-it("reads the balance again while open, so a mint shows without reopening", async () => {
-  await act(async () => root.render(<Probe />))
-  expect(balance?.raw).toBe(0n)
-  readL1DepositTokenBalance.mockResolvedValue(holds(1000n))
-  await act(async () => vi.advanceTimersByTime(L1_BALANCE_REFRESH_MS))
-  expect(balance?.raw).toBe(1000n)
 })
 
 it("reads the balance again while open, so a mint shows without reopening", async () => {

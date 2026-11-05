@@ -54,7 +54,7 @@ type RpcCall = { id: number; params: [{ data: Hex }] }
 
 /** A token's row: sUSDS settles on its own portal with no tip; every other token on `PORTAL`. */
 const rowOf = (data: Hex) => {
-  const { args } = decodeFunctionData({ abi: ForwardingTableAbi, data } as never) as {
+  const { args } = decodeFunctionData({ abi: ForwardingTableAbi, data } as never) as unknown as {
     args: readonly [Address, number]
   }
   const susds = getAddress(args[0]) === SUSDS

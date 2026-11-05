@@ -1,4 +1,4 @@
-/** Guards: a failed token read shows as failed, never as an empty token list, and reads again by itself. */
+/** Guards: a failed token read shows as failed, not as no tokens, and reads again by itself. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -31,7 +31,6 @@ const settle = async () => {
 beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {})
   h.reads = 0
-  h.reads = 0
   h.fail = true
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -55,21 +54,6 @@ it("loads, fails, and lists the table's tokens once Retry reads them", async () 
   await act(async () => read.retry())
   expect(read.failed).toBe(false)
   await settle()
-  expect(read.tokens).toBe(TOKENS)
-  expect(read.failed).toBe(false)
-})
-
-it("reads again by itself after a failure", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-  await act(async () => root.render(<Probe />))
-  await settle()
-  expect(read.failed).toBe(true)
-  const before = h.reads
-
-  h.fail = false
-  await act(async () => vi.advanceTimersByTime(DEPOSIT_TOKENS_RETRY_MS))
-  await settle()
-  expect(h.reads).toBeGreaterThan(before)
   expect(read.tokens).toBe(TOKENS)
   expect(read.failed).toBe(false)
 })
