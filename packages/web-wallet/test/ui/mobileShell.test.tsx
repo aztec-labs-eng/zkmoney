@@ -3,6 +3,8 @@ import { seedDeviceKeys, testPage, testCore } from "../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { memoryStore } from "@obsidion/front-core"
+import type { Position, PositionsRegistry } from "@obsidion/front-core"
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
 
 const state = vi.hoisted(() => ({
@@ -26,10 +28,6 @@ vi.mock("../../src/features/actionGate", () => ({
     state.asked.push(action)
     if (!state.upgrade.has(action)) run()
   },
-}))
-// Savings reads the booted profile, which this suite never boots.
-vi.mock("../../src/features/savings/savingsGateway", () => ({
-  savingsShown: () => state.savings,
 }))
 vi.mock("../../src/features/operations/operations", async () =>
   (await import("../support/fakeOperations")).fakeOperationsModule(),
@@ -162,7 +160,14 @@ const render = (
 ) =>
   act(() => {
     // The session's account: unlocked, or none.
-    openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : null })
+    openTestSession({
+      auth: fakeAuth(),
+      account: state.unlocked ? {} : null,
+      positions: memoryStore<PositionsRegistry | undefined>({
+        positions: state.savings ? [{ featureId: "fea-sky", kind: "sky" } as Position] : [],
+        errors: [],
+      }),
+    })
     root.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>

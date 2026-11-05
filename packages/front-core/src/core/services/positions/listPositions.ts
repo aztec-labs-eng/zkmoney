@@ -23,7 +23,7 @@ function listed(position: Position, conversions: VaultConversions): ListedPositi
   const { featureId, display } = position
   const conversion: PositionConversion | undefined =
     position.kind === "sky" ? undefined : position.conversion
-  const summary = { featureId, name: display?.name, conversion }
+  const summary = { featureId, name: display?.name, conversion, exitOnly: position.exitOnly }
   if (!isVault(position)) {
     const detail = `a ${position.kind} position moves through no vault route`
     return { summary: { ...summary, availability: "noRoute", detail } }

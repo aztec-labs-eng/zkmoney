@@ -136,12 +136,18 @@ export async function quoteVaultMove(
     /** Below the current rate, in basis points. Defaults by direction. */
     bufferBps?: bigint
     eth: EthUsdSource
+    /**
+     * `amount` is what the route gets, and the quote's `amount` adds the tips to it. One read of
+     * gas prices prices both, so the route gets `amount` exactly; quoting the gross again would
+     * take newer gas prices.
+     */
+    tipsOnTop?: boolean
   },
 ): Promise<VaultMoveQuote> {
-  const { direction, amount, proverTip = 0n } = args
+  const { direction, proverTip = 0n, tipsOnTop = false } = args
   const bufferBps = args.bufferBps ?? VAULT_MOVE_BUFFER_BPS[direction]
-  const executed = amount - proverTip
-  if (executed <= 0n) throw new VaultTipExceedsAmountError(amount, proverTip)
+  const executed = tipsOnTop ? args.amount : args.amount - proverTip
+  if (executed <= 0n) throw new VaultTipExceedsAmountError(args.amount, proverTip)
   assertVaultMoveFits(deployment, conversion, direction)
   const token = direction === "in" ? PAR_TIP_TOKEN : await shareTipPrice(client, deployment)
   const [block, feeValues, prices, routeGas] = await Promise.all([
@@ -173,6 +179,9 @@ export async function quoteVaultMove(
     feeValues,
   })
   const relayerTip = withTipMargin(minPayout)
+  const amount = tipsOnTop
+    ? args.amount + proverTip + relayerTip + VAULT_MOVE_FEE.amount
+    : args.amount
   const routed = checkedMultiStepRemainder({
     amount,
     proverTip,

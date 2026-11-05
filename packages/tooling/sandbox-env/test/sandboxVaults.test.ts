@@ -19,13 +19,13 @@ const listFile = (list: unknown): string => {
 }
 
 describe("readSandboxVaults", () => {
-  it("reads the package's list: the mock, Sky over its sUSDS bridge, then mainnet vaults for a fork", () => {
+  it("reads the package's list: Sky over its sUSDS bridge, the mock, then mainnet vaults for a fork", () => {
     const vaults = readSandboxVaults()
     expect(
       vaults.slice(0, 2).map(({ tag, conversion, share }) => [tag, conversion, share]),
     ).toEqual([
-      ["svdai", "None", { mock: "svDAI" }],
       ["sky", "DaiUsds", { bridge: "susds" }],
+      ["svdai", "None", { mock: "svDAI" }],
     ])
     expect(vaults.slice(2).every(({ share }) => "address" in share)).toBe(true)
   })

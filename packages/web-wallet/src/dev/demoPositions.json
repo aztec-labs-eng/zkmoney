@@ -1,0 +1,53 @@
+{
+  "multiStep": {
+    "multiStepExecutor": "0x3e1c000000000000000000000000000000000e01",
+    "erc4626Adapter": "0x3e1c000000000000000000000000000000000e02",
+    "portalDepositAdapter": "0x3e1c000000000000000000000000000000000e03",
+    "skyConverterAdapter": "0x3e1c000000000000000000000000000000000e04"
+  },
+  "positions": [
+    {
+      "featureId": "fea-vault-sky-demo",
+      "conversion": "DaiUsds",
+      "bridgeId": "brg-susds-demo",
+      "portal": "0x50da000000000000000000000000000000000a01",
+      "vault": "0x5a5e000000000000000000000000000000000b01",
+      "token": "0x5a5e000000000000000000000000000000000c01",
+      "l2Token": "0x0a5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c01",
+      "listing": {
+        "name": "Sky Savings Rate",
+        "riskText": "Funds earn the Sky Savings Rate in sUSDS, Sky's savings vault. Sky sets the rate and can change it.",
+        "yield": { "kind": "sky-ssr" }
+      },
+      "figure": {
+        "sharePrice": "1062000000000000000",
+        "shareDecimals": 18,
+        "asset": { "symbol": "USDS", "decimals": 18 },
+        "apy": 0.045
+      },
+      "shares": "803000000000000000000"
+    },
+    {
+      "featureId": "fea-vault-usdc-demo",
+      "conversion": "Psm",
+      "bridgeId": "brg-steakusdc-demo",
+      "portal": "0x50da000000000000000000000000000000000a02",
+      "vault": "0x5a5e000000000000000000000000000000000b02",
+      "token": "0x5a5e000000000000000000000000000000000c02",
+      "l2Token": "0x0a5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c02",
+      "listing": {
+        "name": "Steakhouse Prime USDC",
+        "curator": "Steakhouse Financial",
+        "riskText": "Funds are lent through Morpho markets that Steakhouse Financial selects. Borrowers can default and withdrawals can wait for liquidity.",
+        "yield": { "kind": "sharePrice" }
+      },
+      "figure": {
+        "sharePrice": "1084000",
+        "shareDecimals": 18,
+        "asset": { "symbol": "USDC", "decimals": 6 },
+        "apy": 0.061
+      },
+      "shares": "350000000000000000000"
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{
+  "scenario": "savings",
+  "path": "/savings",
+  "ready": {
+    "role": "button",
+    "name": "Add to Savings",
+    "first": true
+  },
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "savings-home.png",
+      "state": "Savings: the total, a line per position, the moves"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Add to Savings",
+      "first": true
+    },
+    {
+      "action": "waitFor",
+      "label": "Savings vault"
+    },
+    {
+      "action": "screenshot",
+      "file": "move-in.png",
+      "state": "Move in: the vault selector, the first position picked"
+    },
+    {
+      "action": "select",
+      "label": "Savings vault",
+      "value": "fea-vault-usdc-demo"
+    },
+    {
+      "action": "fill",
+      "label": "Amount to move",
+      "value": "100"
+    },
+    {
+      "action": "wait",
+      "ms": 800
+    },
+    {
+      "action": "screenshot",
+      "file": "move-in-second.png",
+      "state": "Move in: the second position picked"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Swap direction"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "move-out.png",
+      "state": "Move out: the held positions"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close"
+    },
+    {
+      "action": "waitFor",
+      "label": "Savings vault",
+      "state": "detached"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Pending",
+      "exact": true
+    },
+    {
+      "action": "click",
+      "text": "Needs recovery",
+      "first": true
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "move-detail.png",
+      "state": "A move only recovery returns"
+    }
+  ],
+  "finalScreenshot": false
+}

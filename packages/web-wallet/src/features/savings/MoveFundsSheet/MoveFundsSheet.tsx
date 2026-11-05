@@ -5,14 +5,14 @@ import {
   SavingsFeeError,
   savingsMoveEta,
   savingsPaybackYears,
-  useSavings,
   useStore,
-  type SavingsDirection,
-  type SavingsMoveStage,
-  type SavingsMoveTiming,
-  type SavingsPosition,
-  type SavingsQuote,
   WalletError,
+} from "@obsidion/front-core"
+import type {
+  SavingsDirection,
+  SavingsMoveStage,
+  SavingsMoveTiming,
+  SavingsPosition,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -41,7 +41,7 @@ import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { SavingsTermsAccept } from "../SavingsTerms"
+import { SavingsTermsAccept } from "../SavingsTerms/SavingsTerms"
 import { useBusyLabel } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { useUserFlowActive } from "../../provingGate"
@@ -57,8 +57,8 @@ import { apyPercent } from "../EarningsCalculator"
 import { SavingsQuoteChangedError } from "../quoteChanged"
 import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { getConfig } from "../../../config/env"
-import { getSavingsTuple } from "../savingsGateway"
+import { useSavingsMover } from "../savingsMover"
+import type { MoveQuote } from "../savingsMover"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "./MoveFundsSheet.copy"
@@ -89,7 +89,7 @@ function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): str
   return eta ? savingsEtaCopy(eta) : FALLBACK_ESTIMATE
 }
 
-/** The shares worth `value` DAI at the position's price; every share for the whole value. */
+/** The shares worth `value` dollars at the position's price; every share for the whole value. */
 export function sharesFor(
   position: Pick<SavingsPosition, "shares" | "value">,
   value: bigint,
@@ -103,9 +103,8 @@ export function sharesFor(
  * figure is what leaves the source; the fee comes out of it and the rest lands. The passkey
  * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
  * proof and the send carry on under the bell. Cancel is honored only while the burn is still building.
+ * With more than one position to pick, a selector picks it.
  */
-const savingsDeployment = () => getSavingsTuple(getConfig())
-
 export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
@@ -116,17 +115,19 @@ export function MoveFundsSheet({
   onClose: () => void
 }) {
   const txAmountCap = useTxAmountCap()
-  const savingsCap = useTxAmountCap(savingsDeployment)
-  const { position, quote, move } = useSavings()
-  const wallet = useStore(useSession().balances.view)
   const [direction, setDirection] = useState(initialDirection)
+  const [picked, setPicked] = useState<string>()
+  const mover = useSavingsMover(direction, picked)
+  const { position, quote, quoteOnTop, move, targets, selected } = mover
+  const savingsCap = useTxAmountCap(mover.deployment)
+  const wallet = useStore(useSession().balances.view)
   const [amount, setAmount] = useState(initialAmount)
   const [maxed, setMaxed] = useState(false)
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   const [stage, setStage] = useState<SavingsMoveStage>("building")
   const [priced, setPriced] = useState<{
     key: string
-    quote?: SavingsQuote
+    quote?: MoveQuote
     error?: string
   } | null>(null)
   const [quoting, setQuoting] = useState(false)
@@ -188,7 +189,9 @@ export function MoveFundsSheet({
       ? withdrawalLimitProblem(burnAtomic, txAmountCap)
       : sharesBurnLimitProblem(burnAtomic, savingsCap)
   const key =
-    burnAtomic === undefined ? "" : `${direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
+    burnAtomic === undefined
+      ? ""
+      : `${selected ?? ""}:${direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
 
   useEffect(() => {
     if (!key || burnAtomic === undefined || burnAtomic <= 0n || overspent) {
@@ -200,6 +203,7 @@ export function MoveFundsSheet({
     setQuoting(true)
     const priceMove = async () => {
       if (!feeOnTop) return quote(direction, burnAtomic)
+      if (quoteOnTop) return quoteOnTop(burnAtomic)
       // Burn the shortfall on top until the net lands at the typed figure; fees can move between quotes.
       let gross = burnAtomic
       for (let attempt = 0; attempt < 4; attempt++) {
@@ -220,15 +224,17 @@ export function MoveFundsSheet({
           (result) => {
             if (!stale) setPriced({ key, quote: result })
           },
-          (err: unknown) =>
-            !stale &&
+          (err: unknown) => {
+            if (stale) return
+            if (!(err instanceof SavingsFeeError)) console.warn("[savings] quote failed:", err)
             setPriced({
               key,
               error:
                 err instanceof SavingsFeeError
                   ? fmt(copy.feeNotCovered, { fee: usdAtomic(err.fee) })
                   : FEE_UNAVAILABLE_COPY,
-            }),
+            })
+          },
         )
         .finally(() => !stale && setQuoting(false))
     }, QUOTE_DEBOUNCE_MS)
@@ -236,7 +242,7 @@ export function MoveFundsSheet({
       stale = true
       clearTimeout(timer)
     }
-  }, [key, direction, burnAtomic, overspent, feeOnTop, quote])
+  }, [key, direction, burnAtomic, overspent, feeOnTop, quote, quoteOnTop])
 
   const current = priced?.key === key ? priced : null
   const quoted = current?.quote
@@ -369,6 +375,27 @@ export function MoveFundsSheet({
                 <b>{to}</b>
               </span>
             </div>
+            {targets.length > 1 && (
+              <label className="zkm-field">
+                <span className="zkm-field__label">{copy.position}</span>
+                <span className={`zkm-field__box ${styles.select}`}>
+                  <select
+                    value={selected}
+                    onChange={(e) => {
+                      setMaxed(false)
+                      setPicked(e.target.value)
+                    }}
+                  >
+                    {targets.map((t) => (
+                      <option key={t.featureId} value={t.featureId}>
+                        {t.name ?? copy.otherPosition}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon name="chevron-down" size={16} color="var(--text-primary)" />
+                </span>
+              </label>
+            )}
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>{copy.amountToMove}</span>
               <span>
@@ -483,6 +510,11 @@ export function MoveFundsSheet({
               <DepositFact label={copy.to}>
                 <b>{to}</b>
               </DepositFact>
+              {targets.length > 1 && (
+                <DepositFact label={copy.position}>
+                  <b>{targets.find((t) => t.featureId === selected)?.name ?? copy.otherPosition}</b>
+                </DepositFact>
+              )}
               <DepositFact label={copy.amount}>
                 <b>{exact(feeOnTop ? quoted?.net : quoted?.value)}</b>
               </DepositFact>
@@ -512,7 +544,11 @@ export function MoveFundsSheet({
             {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">{copy.keepOpen}</p>
             {direction === "in" && (
-              <SavingsTermsAccept accepted={accepted} onChange={setAccepted} />
+              <SavingsTermsAccept
+                accepted={accepted}
+                onChange={setAccepted}
+                {...(mover.riskText ? { riskText: mover.riskText } : {})}
+              />
             )}
           </div>
           <SponsoredActionNotice reason={unsponsored} />

@@ -16,16 +16,20 @@ import {
   useEnsName,
   withdrawalGroupAmount,
   worstWithdrawalPhase,
-  type FeedItem,
-  type SavingsItem,
-  type WithdrawalExit,
-  type WithdrawalRecord,
+} from "@obsidion/front-core"
+import type {
+  FeedItem,
+  PositionMoveItem,
+  SavingsItem,
+  WithdrawalExit,
+  WithdrawalRecord,
 } from "@obsidion/front-core"
 import { ensClient } from "../../../lib/ens"
 import { fmt } from "../../../lib/fmt"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow"
+import { PositionMoveRow } from "../../../features/savings/PositionMoveRow/PositionMoveRow"
 import { paylinkRowShareUrl } from "../../../features/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
@@ -434,6 +438,15 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
           onOpen={() => host.open({ kind: "savings", id: item.id })}
         />
       )
+    case "positionMove":
+      return (
+        <PositionMoveRow
+          move={item.move}
+          burn={item.burn}
+          perspective="main"
+          onOpen={() => host.open({ kind: "position", id: item.id })}
+        />
+      )
     case "deposit":
       return <DepositRow item={item} />
     case "tagPurchase":
@@ -468,16 +481,26 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
   }
 }
 
-/** A Savings move as the Savings account's feed shows it. */
-export function SavingsActivityRow({ item }: { item: SavingsItem }) {
+/** A move on the Savings account's list: a vault move, or a move of Sky's escrow. */
+export function SavingsActivityRow({ item }: { item: SavingsItem | PositionMoveItem }) {
   const host = useActivityHost()
+  const { move, burn } = item
+  if ("featureId" in move)
+    return (
+      <PositionMoveRow
+        move={move}
+        burn={burn}
+        perspective="savings"
+        onOpen={() => host.open({ kind: "position", id: item.id })}
+      />
+    )
   return (
     <SavingsMoveRow
-      move={item.move}
-      burn={item.burn}
+      move={move}
+      burn={burn}
       perspective="savings"
       sharePrice={host.sharePrice}
-      eta={host.savingsEta(item.move, item.burn)}
+      eta={host.savingsEta(move, burn)}
       onOpen={() => host.open({ kind: "savings", id: item.id })}
     />
   )

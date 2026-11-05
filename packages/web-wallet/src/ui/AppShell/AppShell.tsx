@@ -38,7 +38,7 @@ import {
 import { ensClient } from "../../lib/ens"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
-import { savingsShown } from "../../features/savings/savingsGateway"
+import { savingsShown } from "../../features/savings/savingsView"
 import { UpgradeKeepOpenBanner } from "../../features/migration/UpgradeIntro"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"

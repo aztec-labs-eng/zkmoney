@@ -73,6 +73,7 @@ import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal"
 import { savingsFinalizeDeployment } from "../../../features/savings/savingsGateway"
 import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
+import { PositionMoveDetail } from "../../../features/savings/PositionMoveDetailSheet/PositionMoveDetailSheet"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
 import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
@@ -124,6 +125,7 @@ export type DetailTarget =
   | { kind: "deposit"; address: string }
   | { kind: "tag"; address: string }
   | { kind: "savings"; id: string }
+  | { kind: "position"; id: string }
   | { kind: "requestLink"; id: string }
   | { kind: "cancelLink"; id: string }
   | { kind: "cancelRequest"; id: string }
@@ -346,6 +348,11 @@ export function ActivityDetailHost({
       if (item) return settle({ kind: "tx", item })
     }
     const hit = findBridgeItem(feed.bridge, { openWithdrawalId, openDepositAddress, openTxHash })
+    if (
+      hit?.kind === "bridge.withdrawal" &&
+      feed.positions.items.some((i) => i.id === hit.record.localId)
+    )
+      return settle({ kind: "position", id: hit.record.localId })
     if (hit) return settle(bridgeDetailTarget(hit))
     if (openUpgradeRun && feed.upgradeRuns.some((run) => run.run === openUpgradeRun))
       return settle(
@@ -631,6 +638,8 @@ export function ActivityDetailHost({
           />
         )
       }
+      case "position":
+        return <PositionMoveDetail id={detail.id} onClose={close} />
       case "requestLink": {
         const request = requestById(detail.id)
         return request ? (

@@ -35,6 +35,8 @@ export interface PositionSummary {
   /** The profile's name, absent on an entry the manifest lacks. */
   name?: string
   conversion?: PositionConversion
+  /** Held but not listed: it takes moves out only. */
+  exitOnly?: boolean
   availability: PositionAvailability
   detail?: string
 }
@@ -58,11 +60,21 @@ export interface VaultRoute {
   conversion: BoundConversion
 }
 
+export interface QuoteOptions {
+  /** `amount` is what the route gets; the quote's `amount` adds the tips, priced at one read. */
+  tipsOnTop?: boolean
+}
+
 /** The L1 side of a vault move: the sdk's vault route module by default. */
 export interface VaultRoutes {
   /** Throws `UnsupportedVaultPositionError` when `conversions` lacks the position's. */
   read(position: VaultPosition, conversions: VaultConversions): Promise<VaultRoute>
-  quote(route: VaultRoute, direction: PositionDirection, amount: bigint): Promise<VaultMoveQuote>
+  quote(
+    route: VaultRoute,
+    direction: PositionDirection,
+    amount: bigint,
+    options?: QuoteOptions,
+  ): Promise<VaultMoveQuote>
   build(route: VaultRoute, args: VaultMoveArgs): VaultMove
   findDeposit(
     route: VaultRoute,
@@ -122,7 +134,12 @@ export interface Positions {
   /** The profile's positions, in its order. */
   list(): PositionSummary[]
   balance(featureId: string): Promise<PositionBalance>
-  quote(featureId: string, direction: PositionDirection, amount: bigint): Promise<PositionQuote>
+  quote(
+    featureId: string,
+    direction: PositionDirection,
+    amount: bigint,
+    options?: QuoteOptions,
+  ): Promise<PositionQuote>
   /** Moves `assets` of Main's token into the vault; resolves once the burn is on L2. */
   add(featureId: string, assets: bigint): Promise<PositionMoveRecord>
   /** Moves `shares` of the vault back to Main; resolves once the burn is on L2. */

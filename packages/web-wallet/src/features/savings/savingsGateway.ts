@@ -119,8 +119,8 @@ export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple 
   return getSkySavings(config).then((sky) => sky?.deployments.savings)
 }
 
-/** Whether the positions registry shows Sky: what shows the Savings surfaces. */
-export const savingsShown = (registry: PositionsRegistry | undefined): boolean =>
+/** Whether the positions registry shows Sky's escrow feature: what hands the screens its source. */
+export const escrowShown = (registry: PositionsRegistry | undefined): boolean =>
   !!registry?.positions.some((position) => position.kind === "sky")
 
 async function readLiveSavingsApy(): Promise<number | undefined> {

@@ -52,6 +52,13 @@ describe("openPositions", () => {
     })
   })
 
+  it("quotes with the tips on top through its routes", async () => {
+    const h = harness()
+    const quote = vi.spyOn(h.deps.routes, "quote")
+    await open(h).quote("fea-vault-mock", "in", 100n, { tipsOnTop: true })
+    expect(quote).toHaveBeenCalledWith(expect.anything(), "in", 100n, { tipsOnTop: true })
+  })
+
   it("refuses to recover a move it does not hold, and names what recovery needs", async () => {
     const h = harness()
     const positions = open(h)

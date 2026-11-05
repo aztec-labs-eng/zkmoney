@@ -23,6 +23,9 @@ import {
 import type { BalanceRecords } from "./balances"
 import { derived, type ReadonlyStore } from "./store"
 
+/** Where a position's rate is read: Sky's savings rate, or the vault's share price over time. */
+export type PositionYieldSource = { kind: "sky-ssr" } | { kind: "sharePrice" }
+
 /** One entry of the profile's `positions`. */
 export interface PositionListing {
   featureId: string
@@ -34,9 +37,10 @@ export interface PositionListing {
   curator?: string
   riskText: string
   exitOnly?: boolean
+  yield?: PositionYieldSource
 }
 
-export type PositionDisplay = Pick<PositionListing, "name" | "curator" | "riskText">
+export type PositionDisplay = Pick<PositionListing, "name" | "curator" | "riskText" | "yield">
 
 interface PositionBase {
   featureId: string
@@ -145,7 +149,7 @@ export function positionCatalog(
   const listed: Position[] = []
   const errors: PositionConfigError[] = []
   for (const listing of listings) {
-    const { featureId, exitOnly, name, curator, riskText } = listing
+    const { featureId, exitOnly, name, curator, riskText, yield: rate } = listing
     const position = all.find((p) => p.featureId === featureId)
     const wrong = position && mismatch(listing, position)
     const why = rejected.find((r) => r.id === featureId)
@@ -157,7 +161,12 @@ export function positionCatalog(
       })
     else if (wrong) errors.push({ featureId, code: "position.mismatch", detail: wrong })
     else {
-      const display = curator === undefined ? { name, riskText } : { name, curator, riskText }
+      const display = {
+        name,
+        riskText,
+        ...(curator === undefined ? {} : { curator }),
+        ...(rate === undefined ? {} : { yield: rate }),
+      }
       listed.push({ ...position, display, exitOnly: !!exitOnly })
     }
   }

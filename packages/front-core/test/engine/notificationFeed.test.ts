@@ -7,6 +7,7 @@ import { DEPOSIT_PHASE_COPY } from "../../src/core/services/deposits/depositCopy
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { OperationRecord } from "../../src/core/services/operations/OperationStore"
 import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
+import type { PositionMoveRecord } from "../../src/engine/positionMoveTransition"
 import { WITHDRAWAL_PHASE_COPY } from "../../src/core/services/bridge/withdrawalCopy"
 import { LIVE_DEPOSIT_PHASES, LIVE_WITHDRAWAL_PHASES } from "../../src/engine/notificationBridge"
 import { isNativeEth } from "../../src/oxide/sipaFunding"
@@ -173,6 +174,16 @@ describe("bridge entries", () => {
       withdrawals: loaded([burn({ intent: "backup" } as Partial<WithdrawalRecord>)]),
     })
     expect(ids(s)).toEqual([])
+  })
+
+  it("rings no withdrawal for a vault move's burn", () => {
+    const vaultBurn = burn({ localId: "move" })
+    const s = sources({
+      withdrawals: loaded([vaultBurn, burn()]),
+      positionMoves: loaded([{ id: "move" } as PositionMoveRecord]),
+    })
+    expect(ids(s).some((id) => id.includes("move"))).toBe(false)
+    expect(ids(s).some((id) => id.includes("w1"))).toBe(true)
   })
 
   it("reports a withdrawal of old-version funds pending while it sends, then its outcome", () => {

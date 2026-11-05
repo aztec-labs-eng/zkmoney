@@ -554,6 +554,11 @@ describe("assets", () => {
     await expect(build({ manifest, readSymbol: symbols, vaults: vaults.slice(1) })).rejects.toThrow(
       /no vault list entry names fea-vault-svdai-v4/,
     )
+    const reordered = await build({ manifest, readSymbol: symbols, vaults: [...vaults].reverse() })
+    expect(liveVersion(reordered).positions?.map((p) => p.featureId)).toEqual([
+      "fea-vault-sky-v4",
+      "fea-vault-svdai-v4",
+    ])
   })
 
   it("leaves out the bridges of another deployment", async () => {

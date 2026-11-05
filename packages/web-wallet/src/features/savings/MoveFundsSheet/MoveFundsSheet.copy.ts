@@ -21,6 +21,10 @@ export default {
   from: "From",
   swap: "Swap direction",
   to: "To",
+  /** Proposed: the selector of the position a move goes into or out of. */
+  position: "Savings vault",
+  /** Proposed: a held position the profile does not name. */
+  otherPosition: "Other position",
   amountToMove: "Amount to move",
   available: "Available:",
   max: "MAX",

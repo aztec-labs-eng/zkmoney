@@ -4,6 +4,7 @@ export * from "./positionMoveFlows"
 export * from "./settlePositionMoves"
 export * from "./sdkVaultRoutes"
 export * from "./openPositions"
+export * from "./positionFigures"
 export * from "./waitForMoveState"
 export { derivePositionMoveSalts } from "../../../oxide/oxideAccountKeys"
 
@@ -17,7 +18,7 @@ export { readSavingsPrice } from "../savings/savingsPosition"
 
 // What a front composing Positions builds them from, without the React parts of the package root.
 export { positionCatalog } from "../../../engine/positions"
-export type { PositionListing } from "../../../engine/positions"
+export type { PositionCatalog, PositionListing } from "../../../engine/positions"
 export { openDatabase } from "../../../engine/database"
 export type { Database, DatabaseBackend } from "../../../engine/database"
 export { WalletError } from "../../../engine/errors"

@@ -1,0 +1,18 @@
+.lines {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lines b {
+  font-weight: 500;
+  color: var(--text-primary);
+}

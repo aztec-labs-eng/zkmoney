@@ -3,6 +3,7 @@ import type { Hex } from "viem"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import type { PositionMoveRecord } from "../../src/engine/positionMoveTransition"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 import {
@@ -97,6 +98,7 @@ function feedOf(
     upgrades: UpgradeBatchItem[]
     upgradesLoaded: boolean
     oldVersionWithdrawals: OldVersionWithdrawal[]
+    positionMoves: PositionMoveRecord[]
     catchingUp: boolean
   }> = {},
   ctx: Partial<FeedContext> = {},
@@ -112,6 +114,7 @@ function feedOf(
       loaded: over.upgradesLoaded ?? true,
     },
     moves: { records: [], hydrated: true },
+    positionMoves: { records: over.positionMoves ?? [], hydrated: true },
     oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
     processing: new Map(),
     refunding: new Set(),
@@ -128,6 +131,23 @@ function feedOf(
 const kinds = (items: readonly FeedItem[]) => items.map((i) => `${i.kind}:${i.id}`)
 
 describe("selectFeed", () => {
+  it("shows a vault move as its own row in place of its burn's withdrawal", () => {
+    const move = {
+      id: "w1",
+      featureId: "fea-vault-a",
+      direction: "in",
+      phase: "burned",
+      startTime: NOW - 4 * HOUR,
+    } as PositionMoveRecord
+    const feed = feedOf({ withdrawals: [burn({ phase: "finalizing_l1" })], positionMoves: [move] })
+    expect(feed.items.map((i) => [i.kind, i.direction, i.pending])).toEqual([
+      ["positionMove", "out", true],
+    ])
+    expect(feed.positions.items.map((i) => [i.id, i.direction, i.pending])).toEqual([
+      ["w1", "in", true],
+    ])
+  })
+
   it("merges every source newest first, keeping the merge order on a tie", () => {
     const feed = feedOf({
       rows: [tx({ action: "send", txHash: "0xs", timestamp: NOW - 2 * HOUR })],

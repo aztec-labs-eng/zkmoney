@@ -96,6 +96,7 @@ export function feedBase(
   withdrawals: Withdrawals,
   sipaDeposits: SipaDeposits,
   processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
+  positionMoves: ReadonlyStore<FeedSources["positionMoves"]>,
 ): ReadonlyStore<FeedBase> {
   const refunds: ReadonlyStore<ReadonlySet<string>> = {
     get: refundsInFlight,
@@ -109,6 +110,7 @@ export function feedBase(
       withdrawals.list,
       upgradesStore(),
       savingsMoves(),
+      positionMoves,
       oldVersionWithdrawalRecords(),
       processing,
       refunds,
@@ -122,6 +124,7 @@ export function feedBase(
       withdrawals,
       upgrades,
       moves,
+      positionMoves,
       oldVersionWithdrawals,
       processing,
       refunding,
@@ -134,6 +137,7 @@ export function feedBase(
       withdrawals,
       upgrades: upgrades.value,
       moves,
+      positionMoves,
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,
       refunding,
