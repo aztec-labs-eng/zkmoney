@@ -7,6 +7,7 @@ const { EventEmitter } = require("node:events")
 const fs = require("node:fs")
 const net = require("node:net")
 const path = require("node:path")
+const readline = require("node:readline")
 
 const BOOTSTRAP_TIMEOUT_MS = 90_000
 const STOP_GRACE_MS = 5_000
@@ -68,7 +69,6 @@ function startTor({
   geoipDirectory = null,
   bootstrapTimeoutMs = BOOTSTRAP_TIMEOUT_MS,
   stopGraceMs = STOP_GRACE_MS,
-  args = [],
   spawn = childProcess.spawn,
 }) {
   if (!fs.existsSync(binaryPath)) {
@@ -95,7 +95,7 @@ function startTor({
   if (process.platform === "linux") {
     env.LD_LIBRARY_PATH = [binaryDirectory, env.LD_LIBRARY_PATH].filter(Boolean).join(":")
   }
-  const child = spawn(binaryPath, ["-f", torrcPath, "--defaults-torrc", defaultsPath, ...args], {
+  const child = spawn(binaryPath, ["-f", torrcPath, "--defaults-torrc", defaultsPath], {
     cwd: binaryDirectory,
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -120,7 +120,7 @@ function startTor({
   const timer = setTimeout(() => {
     settle(
       new Error(
-        `Tor did not connect within ${seconds(bootstrapTimeoutMs)} s ` +
+        `Tor did not connect within ${bootstrapTimeoutMs / 1000} s ` +
           `(stuck at ${percent}%)${lastProblem ? `: ${lastProblem}` : ""}`,
       ),
     )
@@ -137,19 +137,8 @@ function startTor({
     tor.emit("progress", percent, line)
     if (percent === 100) settle()
   }
-  for (const stream of [child.stdout, child.stderr]) {
-    let buffered = ""
-    stream.setEncoding("utf8")
-    stream.on("data", (chunk) => {
-      buffered += chunk
-      const lines = buffered.split(/\r?\n/)
-      buffered = lines.pop()
-      lines.forEach(onLine)
-    })
-    stream.on("end", () => {
-      if (buffered) onLine(buffered)
-      buffered = ""
-    })
+  for (const input of [child.stdout, child.stderr]) {
+    readline.createInterface({ input, crlfDelay: Infinity }).on("line", onLine)
   }
 
   const onExit = (code, signal) => {
@@ -172,8 +161,6 @@ function startTor({
 
   tor.socksPort = socksPort
   tor.torrcPath = torrcPath
-  tor.controlPortFile = path.join(dataDirectory, "control-port")
-  tor.progress = () => percent
   tor.ready = () => readyPromise
   tor.running = () => exited === null
   tor.stop = () =>
@@ -213,7 +200,7 @@ function createTorRestarter({
       if (fastExits >= maxFastExits) {
         fastExits = 0
         const error = new Error(
-          `Tor stopped ${maxFastExits} times within ${seconds(fastExitMs)} s of connecting`,
+          `Tor stopped ${maxFastExits} times within ${fastExitMs / 1000} s of connecting`,
         )
         if (!(await askToRetry(error))) return quit()
       } else {
@@ -222,11 +209,6 @@ function createTorRestarter({
       if (!isQuitting()) await restart()
     },
   }
-}
-
-function seconds(ms) {
-  const value = ms / 1000
-  return Number.isInteger(value) ? String(value) : value.toFixed(1)
 }
 
 module.exports = {
