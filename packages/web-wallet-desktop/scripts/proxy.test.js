@@ -302,32 +302,34 @@ test("fails closed while Tor is down, across an exit and a restart", async () =>
   assert.equal(status.state(), "connected")
 })
 
-test("the local server routes /svc/l1/ ahead of the plain proxies, from the wallet alone", async () => {
+test("the local server routes /svc/l1/ and /svc/node/ ahead of the plain proxies, from the wallet alone", async () => {
   const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-l1-route-"))
   after(() => fs.rmSync(webRoot, { recursive: true, force: true }))
   const taken = []
+  const take = (request, response, pathname) => {
+    taken.push(pathname)
+    response.writeHead(204)
+    response.end()
+    return true
+  }
   const server = createLocalHttpsServer({
     hostname: "localhost",
     webRoot,
     certPem: cert,
     keyPem: key,
     proxies: { "/svc": "http://127.0.0.1:1" },
-    l1Proxy: (request, response, pathname) => {
-      taken.push(pathname)
-      response.writeHead(204)
-      response.end()
-      return true
-    },
+    l1Proxy: take,
+    nodeProxy: take,
   })
   const port = await listenOnLoopback(server)
   after(() => server.close())
-  const send = (headers) =>
+  const send = (pathname, headers) =>
     new Promise((resolve, reject) => {
       const request = https.request(
         {
           host: "127.0.0.1",
           port,
-          path: "/svc/l1/shared",
+          path: pathname,
           method: "POST",
           rejectUnauthorized: false,
           agent: false,
@@ -342,9 +344,11 @@ test("the local server routes /svc/l1/ ahead of the plain proxies, from the wall
       request.end("{}")
     })
 
-  assert.equal(await send({ "Sec-Fetch-Site": "same-origin" }), 204)
-  assert.equal(await send({ "Sec-Fetch-Site": "cross-site" }), 403)
-  assert.deepEqual(taken, ["/svc/l1/shared"])
+  for (const pathname of ["/svc/l1/shared", "/svc/node/leaf:nullifier:1"]) {
+    assert.equal(await send(pathname, { "Sec-Fetch-Site": "same-origin" }), 204)
+    assert.equal(await send(pathname, { "Sec-Fetch-Site": "cross-site" }), 403)
+  }
+  assert.deepEqual(taken, ["/svc/l1/shared", "/svc/node/leaf:nullifier:1"])
 })
 
 // The upstream under a remote-looking name, which only the fake SOCKS server resolves.
@@ -511,52 +515,4 @@ test("/svc/node fails closed, refuses bad groups and upstreams, and leaves /svc/
   assert.equal((await post(port, "/svc/node/shared", "http://node.example.invalid")).status, 400)
   assert.equal((await post(port, "/svc/node/shared", "default")).status, 502)
   assert.equal((await post(port, "/svc/l1/shared", "https://rpc.example.invalid")).status, 404)
-})
-
-test("the local server routes /svc/node/ to the node proxy, from the wallet alone", async () => {
-  const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-node-route-"))
-  after(() => fs.rmSync(webRoot, { recursive: true, force: true }))
-  const taken = []
-  const take = (name) => (request, response, pathname) => {
-    taken.push(`${name} ${pathname}`)
-    response.writeHead(204)
-    response.end()
-    return true
-  }
-  const server = createLocalHttpsServer({
-    hostname: "localhost",
-    webRoot,
-    certPem: cert,
-    keyPem: key,
-    proxies: { "/svc": "http://127.0.0.1:1" },
-    l1Proxy: take("l1"),
-    nodeProxy: take("node"),
-  })
-  const port = await listenOnLoopback(server)
-  after(() => server.close())
-  const send = (pathname, headers) =>
-    new Promise((resolve, reject) => {
-      const request = https.request(
-        {
-          host: "127.0.0.1",
-          port,
-          path: pathname,
-          method: "POST",
-          rejectUnauthorized: false,
-          agent: false,
-          headers: { Host: "localhost", ...headers },
-        },
-        (response) => {
-          response.resume()
-          resolve(response.statusCode)
-        },
-      )
-      request.on("error", reject)
-      request.end("{}")
-    })
-
-  assert.equal(await send("/svc/node/leaf:nullifier:1", { "Sec-Fetch-Site": "same-origin" }), 204)
-  assert.equal(await send("/svc/node/shared", { "Sec-Fetch-Site": "cross-site" }), 403)
-  assert.equal(await send("/svc/l1/shared", { "Sec-Fetch-Site": "same-origin" }), 204)
-  assert.deepEqual(taken, ["node /svc/node/leaf:nullifier:1", "l1 /svc/l1/shared"])
 })
