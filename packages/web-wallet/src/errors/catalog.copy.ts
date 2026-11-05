@@ -64,13 +64,18 @@ export default {
   "recovery.locked": "Unlock the wallet before recovery",
   "recovery.keysMismatch": "Wallet keys do not match this deposit's recovery account",
   "recovery.noDeposit":
-    "This wallet has no deposit at that address. Open the wallet that made the address and try there.",
+    "This wallet can't match that address to its deposit addresses, and the address holds none of that token. Open the wallet that made the address and try there.",
+  "recovery.fundsUnmatched":
+    "This address holds {amount} {symbol}{funded}, but this wallet can't match it to its v6 deposit addresses, so it can't sign a recovery. If the address is from before v6, turn on that option and try again. If another wallet made it, open that wallet and try there.",
+  "recovery.fundsUnmatchedAnyVersion":
+    "This address holds {amount} {symbol}{funded}, but this wallet can't match it to its v6 or v5 deposit addresses, so it can't sign a recovery. If another wallet made the address, open that wallet and try there.",
   "recovery.addressesUnchecked":
     "Couldn't check this wallet's registration addresses. Check your connection and try again.",
   "recovery.otherNetwork":
     "This deposit address is on another network. Switch networks and try again.",
   "recovery.notErc20": "That address is not an ERC-20 token on this network.",
-  "recovery.noDepositAnyVersion": "This wallet has no deposit at that address on v6 or v5.",
+  "recovery.noDepositAnyVersion":
+    "This wallet can't match that address to its v6 or v5 deposit addresses, and the address holds none of that token. If another wallet made the address, open that wallet and try there.",
   "recovery.previousVersionUnreadable":
     "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
   "sweep.detailsPending":

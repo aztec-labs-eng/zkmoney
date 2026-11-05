@@ -71,7 +71,7 @@ import { EmptyDepositError } from "../depositReadErrors"
 import { emptiedError, readSipaDeployed } from "../../sipa/sipaSweep"
 import { predictSipaCandidate } from "../sipaPredict"
 import { loadSourceGeneration, retiredRollupMajor } from "../../../platform/sourceGeneration"
-import { findPreviousVersionDeposit } from "./previousVersionSipa"
+import { findPreviousVersionDeposit, firstFundedAt } from "./previousVersionSipa"
 import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"
 import { recoveryProbeTokens } from "../../sipa/loadDepositFacts"
 import {
@@ -457,6 +457,23 @@ export async function readStrandedToken(
   previousVersion = false,
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
   const config = getConfig()
+  const client = l1PublicClient(config)
+  const erc20 = { address: token, abi: erc20Abi } as const
+  // Read first: the address answers for its funds whatever this wallet's records say.
+  const balance = await client
+    .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
+    .catch(() => {
+      throw new WalletError("recovery.notErc20")
+    })
+  const tokenFacts = async () => {
+    const [symbol, decimals] = await Promise.all([
+      client
+        .readContract({ ...erc20, functionName: "symbol" })
+        .catch(() => copy.stranded.unknownSymbol),
+      client.readContract({ ...erc20, functionName: "decimals" }).catch(() => undefined),
+    ])
+    return { symbol, decimals }
+  }
   const stored = async () => (await session.sipaDeposits.get(sipa)) ?? null
   // A registration address has a deposit record only once one is seeded: from this device's
   // registration record, else re-derived from the master secret and the wallet's name.
@@ -468,20 +485,38 @@ export async function readStrandedToken(
     record !== null ||
     (await rederiveRegistrationDeposit(session, config, networkId, sipa).then(ok, failed))
   if (!record) record = await stored()
+  const fundedAt = record ? undefined : await firstFundedAt(client, sipa, token)
   if (!record && previousVersion) {
-    await findPreviousVersionDeposit(session, sipa).catch((error: unknown) => {
+    await findPreviousVersionDeposit(session, sipa, fundedAt).catch((error: unknown) => {
       console.warn("[sipaRecovery] previous version lookup failed:", error)
       throw new WalletError("recovery.previousVersionUnreadable")
     })
     record = await stored()
   }
   if (!record) {
+    if (!(healed && rederived)) throw new WalletError("recovery.addressesUnchecked")
+    if (balance === 0n)
+      throw new WalletError(previousVersion ? "recovery.noDepositAnyVersion" : "recovery.noDeposit")
+    const { symbol, decimals } = await tokenFacts()
     throw new WalletError(
-      !(healed && rederived)
-        ? "recovery.addressesUnchecked"
-        : previousVersion
-        ? "recovery.noDepositAnyVersion"
-        : "recovery.noDeposit",
+      previousVersion ? "recovery.fundsUnmatchedAnyVersion" : "recovery.fundsUnmatched",
+      undefined,
+      {
+        data: {
+          amount:
+            decimals === undefined ? copy.stranded.someBalance : formatUnits(balance, decimals),
+          symbol,
+          funded:
+            fundedAt === undefined
+              ? ""
+              : fmt(copy.stranded.fundedOn, {
+                  date: new Date(fundedAt).toLocaleDateString(undefined, {
+                    dateStyle: "medium",
+                    timeZone: "UTC",
+                  }),
+                }),
+        },
+      },
     )
   }
   if (record.l1ChainId !== config.l1ChainId) {
@@ -490,24 +525,12 @@ export async function readStrandedToken(
   if (!record.messageSecret) {
     throw new WalletError("recovery.detailsPendingRetry")
   }
-  const client = l1PublicClient(config)
-  const erc20 = { address: token, abi: erc20Abi } as const
-  const balance = await client
-    .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
-    .catch(() => {
-      throw new WalletError("recovery.notErc20")
-    })
   if (balance === 0n) {
     const frozen = previousVersion ? await findFrozenDeposit(session, record) : null
     if (frozen) return { record, frozen }
     throw new EmptyDepositError()
   }
-  const [symbol, decimals] = await Promise.all([
-    client
-      .readContract({ ...erc20, functionName: "symbol" })
-      .catch(() => copy.stranded.unknownSymbol),
-    client.readContract({ ...erc20, functionName: "decimals" }).catch(() => undefined),
-  ])
+  const { symbol, decimals } = await tokenFacts()
   // Recovery needs only the address; without decimals the amount cannot be shown, so it reads "All".
   return {
     record,

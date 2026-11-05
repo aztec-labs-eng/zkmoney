@@ -1,4 +1,5 @@
 // v5's SIPA logic that a source session only exposes. Each import resolves as in `index.ts`.
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { Fr } from "@aztec/aztec.js/fields"
 import {
   DEFAULT_CONTRACTS,
@@ -12,6 +13,8 @@ import {
   createRegistrationSipaDeriver,
   deriveBootstrapKey,
   deriveRegistrationAddress,
+  deriveResolverCandidate,
+  deriveStealthKey,
   legacyRegistrationSalt,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
@@ -182,5 +185,77 @@ export async function registrationDeposit(
       const found = derived.find((d) => d.derivation.sipaAddress.toLowerCase() === target)
       if (found) return seedRegistration(found.seed, env, o.rollupAddress)
     }
+  return {}
+}
+
+/** Nonces a search reads per day and key. Every resolve takes one, paid or not. */
+const RESOLVER_SEARCH_NONCES = 64
+
+/** v5's resolver payment record for `sipa`, found by deriving each address a resolver could hand out. */
+export async function resolverDeposit(
+  o: {
+    client: PublicClient
+    l1ChainId: number
+    masterSecret: Fr
+    rollupAddress: string
+    l2Address: Hex
+  },
+  { tuple, sipa, days, resolvers }: Parameters<SourceGenerationSession["resolverDeposit"]>[0],
+) {
+  const { sipaFactory, depositSIPAImplementation: implementation } = tuple
+  if (tuple.sipaRecoveryProtocol !== "account" || !sipaFactory || !implementation) return {}
+  const accountFactory = resolveOxideAccountFactory({ tuple })
+  const recoveryAccount = await createOxideL1Reader(o.client).predictAccountAddress(
+    accountFactory,
+    deriveBootstrapKey(o.masterSecret).address as Address,
+  )
+  const keys = {
+    stealthScalar: deriveStealthKey(o.masterSecret).scalar,
+    recipient: AztecAddress.fromStringUnsafe(o.l2Address),
+  }
+  const token = { address: tuple.token as Address, symbol: WALLET_TOKEN_SYMBOL, decimals: 18 }
+  // One key under two operators commits to the same addresses.
+  const deployments = [
+    ...new Map(resolvers.map((r) => [`${r.publicKey.x}:${r.publicKey.y}`, r.publicKey])).values(),
+  ].map((publicKey) => ({
+    portal: tuple.portal as Address,
+    sipaFactory: sipaFactory as Address,
+    implementation: implementation as Address,
+    rollupVersion: BigInt(tuple.rollupVersion),
+    resolverPublicKey: { x: BigInt(publicKey.x), y: BigInt(publicKey.y) },
+    recoveryAccount,
+    accountFactory,
+    tokens: [token] as const,
+  }))
+  const target = sipa.toLowerCase()
+  for (const day of days)
+    for (let nonce = 0; nonce < RESOLVER_SEARCH_NONCES; nonce++)
+      for (const deployment of deployments) {
+        const candidate = await deriveResolverCandidate(deployment, keys, day, nonce)
+        if (candidate.sipaAddress.toLowerCase() !== target) continue
+        return takeTurn(async () => {
+          setActiveNetworkId(o.rollupAddress)
+          const items = new Map<string, string>()
+          const deposits = fresh(SIPADepositStore, memoryStorage(items))
+          await deposits.load()
+          await deposits.upsert(
+            candidate.sipaAddress,
+            { phase: "sweeping" },
+            {
+              recipientL2Address: o.l2Address,
+              messageSecret: candidate.messageSecret,
+              recipientHash: candidate.recipientHash,
+              recoveryAddress: "",
+              origin: candidate.origin,
+              l1ChainId: o.l1ChainId,
+              amount: "0",
+              tokenSymbol: token.symbol,
+              startTime: Date.now(),
+              tokenAddress: token.address,
+            },
+          )
+          return Object.fromEntries(items)
+        })
+      }
   return {}
 }

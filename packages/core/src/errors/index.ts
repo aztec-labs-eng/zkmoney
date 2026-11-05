@@ -66,6 +66,8 @@ export type ErrorCode =
   | "recovery.locked"
   | "recovery.keysMismatch"
   | "recovery.noDeposit"
+  | "recovery.fundsUnmatched"
+  | "recovery.fundsUnmatchedAnyVersion"
   | "recovery.addressesUnchecked"
   | "recovery.otherNetwork"
   | "recovery.notErc20"

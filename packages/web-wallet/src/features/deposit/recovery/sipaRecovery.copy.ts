@@ -13,5 +13,7 @@ export default {
   stranded: {
     unknownSymbol: "tokens",
     unknownBalance: "All",
+    someBalance: "some",
+    fundedOn: ", first funded on {date} UTC",
   },
 } as const
