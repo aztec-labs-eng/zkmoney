@@ -235,6 +235,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "identity:unlock",
     // Sign out to pick another passkey from the unlock pane (UnlockGate).
     "identity:choose-passkey",
+    // An Invest move's burn, from the Move sheet.
+    "invest:move",
     "paylink:cancel",
     "paylink:claim",
     // Claim to an Ethereum address: the signed-in claim and the no-account cash-out.
