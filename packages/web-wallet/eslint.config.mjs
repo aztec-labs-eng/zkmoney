@@ -267,6 +267,7 @@ export default migrated({
     "test/features/registration/nameAvailability.test.ts",
     "test/features/onboarding/signupTagField.test.ts",
     "test/features/registration/verifyPastUserFlow.test.ts",
+    "test/features/identity/creationProbe.test.ts",
     "test/features/onboarding/signupTransition.test.ts",
     "test/features/onboarding/createFailure.test.ts",
     "test/features/onboarding/signInFlow.test.ts",

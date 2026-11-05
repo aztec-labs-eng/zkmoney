@@ -1,5 +1,5 @@
 import { ModalFrame } from "../../../ui/Modal"
-import { useEffect, useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address } from "viem"
 import {
@@ -17,16 +17,11 @@ import { errorMessage } from "../../../errors/catalog"
 import { useHoldEndpoints } from "../../../ui/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
-import { PHONE_CREATION, useCeremonyGate } from "../../identity/ceremonyGate"
+import { openCreationProbe, useCeremonyGate } from "../../identity/ceremonyGate"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../../identity/PhoneSteps"
-import {
-  currentDevicePosture,
-  currentOpenInBrowserHref,
-  type LaptopCreation,
-  type PhoneReach,
-} from "@obsidion/passkey-web"
+import { currentDevicePosture, currentOpenInBrowserHref } from "@obsidion/passkey-web"
 import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
@@ -98,7 +93,6 @@ import {
 } from "../../registration/registrationTerms"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { pendingEntry } from "../../registration/registrationTasks"
-import { bestEffort } from "@obsidion/core/errors"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./OnboardingScreen.copy"
@@ -156,20 +150,8 @@ const NOTE_TEXT = {
 function TicketSheet(
   props: Omit<Parameters<typeof PhoneSteps>[0], "reach" | "creation" | "loading">,
 ) {
-  const [probed, setProbed] = useState<{ reach: PhoneReach; creation: LaptopCreation }>()
   const { auth } = useSession()
-  useEffect(() => {
-    let live = true
-    void Promise.all([
-      bestEffort("unknown", auth.probePhoneReach()).then((reach): PhoneReach => reach ?? "unknown"),
-      auth.probeLaptopCreation().catch(() => PHONE_CREATION),
-    ]).then(([reach, creation]) => {
-      if (live) setProbed({ reach, creation })
-    })
-    return () => {
-      live = false
-    }
-  }, [auth])
+  const probed = useStore(useScreenFlow(undefined, () => openCreationProbe(auth)).answers)
   return (
     <PhoneSteps
       {...props}
