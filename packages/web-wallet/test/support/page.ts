@@ -23,6 +23,7 @@ import {
 } from "../../src/platform/auth/WebAlphaAuthService"
 import { createPastUser } from "../../src/features/registration/pastUser"
 import { createClaims } from "../../src/features/paylink/claims"
+import { verifyTag } from "../../src/features/contacts/registryResolution"
 import { createSignupStash } from "../../src/features/registration/signupStash"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
@@ -98,6 +99,7 @@ export function testPage(auth?: unknown, config: WebWalletConfig = seededConfig)
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash, testWagmi, pageAuth),
     claims: createClaims(),
+    verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
     proving: createProvingGate(),
     walletPrompt: createWalletPrompt(),

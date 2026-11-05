@@ -95,7 +95,7 @@ import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { enterTiers, requireResolved } from "./recoveryProbes"
 import { generationAddresses } from "../registration/generationAddresses"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
-import { resolveTagForCommit } from "../contacts/registryResolution"
+import { resolveTagForCommit, type RegistryPage } from "../contacts/registryResolution"
 
 import { attributeInboundInvite } from "../invite/inboundInvite"
 import type { TicketDevice } from "../paylink/ticketSignupAccount"
@@ -167,8 +167,8 @@ export interface EnteredClaim {
   ensDomain: string
 }
 
-export async function getClaimStatus(handle: string): Promise<ClaimStatus> {
-  const resolution = await resolveTagForCommit(handle)
+export async function getClaimStatus(page: RegistryPage, handle: string): Promise<ClaimStatus> {
+  const resolution = await resolveTagForCommit(page, handle)
   // Unclaimed names are reserved for whoever typed them; a claimed one (incl. a
   // stale-rollup record) routes to /enter, where the passkey proves ownership.
   return resolution.status === "notFound" ? "reserved" : "claimed"

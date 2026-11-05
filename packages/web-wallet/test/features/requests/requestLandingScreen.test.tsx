@@ -55,7 +55,7 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   fireEvent,
 }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagForCommit: (tag: string) => tagLookup(tag),
+  resolveTagForCommit: (_page: unknown, tag: string) => tagLookup(tag),
 }))
 vi.mock("../../../src/config/env", async () => {
   const { http } = await import("viem")

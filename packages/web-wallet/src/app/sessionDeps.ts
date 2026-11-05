@@ -38,6 +38,7 @@ import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserv
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "../features/paylink/claims"
+import { verifyTag } from "../features/contacts/registryResolution"
 import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import type { ShownAddress } from "../features/sipa/depositTarget"
@@ -119,6 +120,8 @@ export interface Page extends PageSessions {
   signup: SignupStash
   pastUser: PastUser
   claims: Claims
+  /** A tag's registry binding over a fresh manifest. */
+  verifyTag: (tag: string) => ReturnType<typeof verifyTag>
   teeSignerSource: TeeSignerSource
   wagmi: Config
   contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
@@ -183,6 +186,7 @@ export function openPage(
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash, wagmi, auth),
     claims: createClaims(),
+    verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
     proving: createProvingGate(),
     walletPrompt: createWalletPrompt(),

@@ -63,7 +63,7 @@ async function createLeaderClient(
     contacts,
     xmtpCursors,
     xmtpInbox,
-    page: { config },
+    page: { config, verifyTag },
   }: Pick<Session, "auth" | "device" | "identity" | "page"> & AccountStores,
 ): Promise<XmtpClientHandle> {
   const allowNonContactRequests = () => device.get().allowNonContactRequests
@@ -92,6 +92,7 @@ async function createLeaderClient(
       contacts,
       xmtpCursors,
       xmtpEnv: config.xmtpEnv,
+      verifyTag,
     })
   } catch (err) {
     setXmtpSender(null)
@@ -112,6 +113,7 @@ async function mountReceivePipeline(
     contacts,
     xmtpCursors,
     xmtpEnv,
+    verifyTag,
   }: {
     networkId: string
     identity: Session["identity"]
@@ -119,6 +121,7 @@ async function mountReceivePipeline(
     contacts: Contacts
     xmtpCursors: XmtpCursors
     xmtpEnv: Session["page"]["config"]["xmtpEnv"]
+    verifyTag: Session["page"]["verifyTag"]
   },
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
@@ -140,7 +143,7 @@ async function mountReceivePipeline(
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(requests),
     receiverLogger,
-    createRequestBindingResolver(),
+    createRequestBindingResolver(verifyTag),
     createRequestSenderPolicy(contacts, allowNonContactRequests),
   )
 

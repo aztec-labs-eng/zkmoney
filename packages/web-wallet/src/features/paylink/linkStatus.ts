@@ -7,6 +7,7 @@ import { latestChainSeconds } from "./chainTime"
 import { peekClaimStash, peekTicketSignup } from "./claimStash"
 import { withExpiry } from "./claimWindow"
 import { linkIdentity } from "./linkIdentity"
+import type { WebWalletConfig } from "../../config/env"
 import { decodeLink, viewLink, type ViewLinkDeps } from "./sponsoredPaylink"
 import type { PaymentLink } from "./types"
 
@@ -94,8 +95,8 @@ export function readBefore(fragment: string): boolean {
  * The decoded link with what this tab last read of its escrow note, so a reload or the hand-off to
  * Home shows the amount and the window at once while the link is read again. Throws as `decodeLink`.
  */
-export function seededLink(fragment: string): PaymentLink {
-  const link = decodeLink(fragment)
+export function seededLink(config: WebWalletConfig, fragment: string): PaymentLink {
+  const link = decodeLink(config, fragment)
   const read = knownRead(fragment)
   return read ? { ...link, ...read } : link
 }

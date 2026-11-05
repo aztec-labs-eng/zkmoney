@@ -47,16 +47,19 @@ export class RecipientNotUpgradedError extends Error {
  * Whether `tag` has upgraded, read from the cached manifest before the user enters an amount. A
  * failed read answers true: the commit-time resolution is the guard.
  */
-export async function recipientUpgraded(tag: string): Promise<boolean> {
+export async function recipientUpgraded(
+  session: Pick<Session, "page">,
+  tag: string,
+): Promise<boolean> {
   try {
-    return (await resolveTagViaRegistry(tag)).status !== "staleRollup"
+    return (await resolveTagViaRegistry(session.page, tag)).status !== "staleRollup"
   } catch {
     return true
   }
 }
 
-async function resolveContact(tag: string) {
-  const resolved = await resolveTagForCommit(tag)
+async function resolveContact(session: Pick<Session, "page">, tag: string) {
+  const resolved = await resolveTagForCommit(session.page, tag)
   if (resolved.status === "staleRollup") throw new RecipientNotUpgradedError(tag)
   if (resolved.status !== "resolved")
     throw new WalletError("contact.unregistered", `@${tag}`, { data: { tag } })
@@ -120,7 +123,7 @@ async function sendToContactFlow(
 ): Promise<{ txHash: string }> {
   onStage("resolving")
   const deps = { ...(await accountKitOf(session)), session, contacts: accountContacts(session) }
-  const resolved = await resolveContact(args.tag)
+  const resolved = await resolveContact(session, args.tag)
   // The tag must still name the account the request was made for, or the funds go to its new one.
   if (
     args.requesterPin &&
@@ -231,7 +234,7 @@ export async function requestFromContact(
   if (!xmtp) {
     throw new WalletError(xmtpUnavailableCode(getXmtpUiState()))
   }
-  const resolved = await resolveContact(args.tag)
+  const resolved = await resolveContact(session, args.tag)
   const { tokenService, wallet } = await accountKitOf(session)
   const token = await tokenService.fetchTokenInformation()
   // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.

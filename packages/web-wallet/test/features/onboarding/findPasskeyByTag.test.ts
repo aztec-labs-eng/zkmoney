@@ -99,6 +99,7 @@ const { collectOnboardingKeys } = await import("../../../src/session/account")
 const { diagnoseMiss, diagnoseUnknown, lookupPasskeyByTag } = await import(
   "../../../src/features/onboarding/findPasskeyByTag"
 )
+const P = { config: {} } as never
 const {
   composeWireNameHash,
   credentialIdHash,
@@ -1626,7 +1627,7 @@ describe("lookupPasskeyByTag", () => {
       metadata: credentialIdToMetadata(id(20 + i)),
     }))
     h.readAuthKeysCounted.mockResolvedValue({ entries: eight, authKeyCount: 9 })
-    expect(await lookupPasskeyByTag("alice")).toEqual({
+    expect(await lookupPasskeyByTag("alice", { page: P })).toEqual({
       kind: "inconclusive",
       tag: "alice",
       account: ACCOUNT,
@@ -1639,7 +1640,10 @@ describe("lookupPasskeyByTag", () => {
       entries: [{ key: key(0x10), metadata: credentialIdToMetadata(id(1)) }],
       authKeyCount: 1,
     })
-    expect(await lookupPasskeyByTag("alice")).toMatchObject({ kind: "resolved", moreKeys: false })
+    expect(await lookupPasskeyByTag("alice", { page: P })).toMatchObject({
+      kind: "resolved",
+      moreKeys: false,
+    })
   })
 
   it("a second key with no credential id is still a second key", async () => {
@@ -1651,7 +1655,7 @@ describe("lookupPasskeyByTag", () => {
       ],
       authKeyCount: 2,
     })
-    expect(await lookupPasskeyByTag("alice")).toMatchObject({
+    expect(await lookupPasskeyByTag("alice", { page: P })).toMatchObject({
       kind: "resolved",
       keys: [
         expect.objectContaining({ parsed: { kind: "credential-id", credentialId: id(1) } }),
@@ -1663,12 +1667,15 @@ describe("lookupPasskeyByTag", () => {
 
   it("the reader's non-answers pass through, and a read that cannot reach the chain throws", async () => {
     h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
-    expect(await lookupPasskeyByTag("nobody")).toEqual({ kind: "notFound" })
+    expect(await lookupPasskeyByTag("nobody", { page: P })).toEqual({ kind: "notFound" })
     resolved()
     h.readAuthKeysCounted.mockResolvedValue({ entries: [], authKeyCount: 0 })
-    expect(await lookupPasskeyByTag("alice")).toEqual({ kind: "noKeyInstalled", account: ACCOUNT })
+    expect(await lookupPasskeyByTag("alice", { page: P })).toEqual({
+      kind: "noKeyInstalled",
+      account: ACCOUNT,
+    })
     h.readAuthKeysCounted.mockRejectedValue(new Error("rpc down"))
-    await expect(lookupPasskeyByTag("alice")).rejects.toThrow(/rpc down/)
+    await expect(lookupPasskeyByTag("alice", { page: P })).rejects.toThrow(/rpc down/)
   })
 })
 
@@ -1713,16 +1720,20 @@ describe("diagnoseMiss", () => {
       metadata: `0x01${credentialIdHash(id(1)).slice(2)}${"00".repeat(62)}` as const,
     }
     h.readAuthKeysCounted.mockResolvedValue({ entries: [backup], authKeyCount: 1 })
-    expect(await diagnoseMiss(evidence({ addresses: [ADDR] }), "alice")).toBe("REGISTRY_UNANCHORED")
-    expect(await diagnoseMiss(evidence(), "alice")).toBe("NOT_REPRODUCED_HERE")
-    expect(await diagnoseMiss(evidence({ credentialId: id(2) }), "alice")).toBe("DIFFERENT_PASSKEY")
+    expect(await diagnoseMiss(evidence({ addresses: [ADDR] }), "alice", P)).toBe(
+      "REGISTRY_UNANCHORED",
+    )
+    expect(await diagnoseMiss(evidence(), "alice", P)).toBe("NOT_REPRODUCED_HERE")
+    expect(await diagnoseMiss(evidence({ credentialId: id(2) }), "alice", P)).toBe(
+      "DIFFERENT_PASSKEY",
+    )
   })
 
   it("an entry naming our credential but carrying another key is no match", async () => {
     resolve()
     // metadata is our credential id, but the key differs — id alone is not a match.
     h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x20, 1)], authKeyCount: 1 })
-    expect(await diagnoseMiss(evidence(), "alice")).toBe("DIFFERENT_PASSKEY")
+    expect(await diagnoseMiss(evidence(), "alice", P)).toBe("DIFFERENT_PASSKEY")
   })
 
   it("a credential absent from an incomplete set is inconclusive, not a different passkey", async () => {
@@ -1730,7 +1741,7 @@ describe("diagnoseMiss", () => {
     // Eight read, nine installed: ours could be the ninth.
     const eight = Array.from({ length: 8 }, (_, i) => entry(0x30 + i, 20 + i))
     h.readAuthKeysCounted.mockResolvedValue({ entries: eight, authKeyCount: 9 })
-    expect(await diagnoseMiss(evidence(), "alice")).toBe("INCONCLUSIVE")
+    expect(await diagnoseMiss(evidence(), "alice", P)).toBe("INCONCLUSIVE")
   })
 
   it("eight ineligible entries hiding a later eligible one are inconclusive, not unreadable", async () => {
@@ -1740,7 +1751,7 @@ describe("diagnoseMiss", () => {
       metadata: "0x" as const,
     }))
     h.readAuthKeysCounted.mockResolvedValue({ entries: ineligible, authKeyCount: 9 })
-    expect(await diagnoseMiss(evidence(), "alice")).toBe("INCONCLUSIVE")
+    expect(await diagnoseMiss(evidence(), "alice", P)).toBe("INCONCLUSIVE")
   })
 
   it("no eligible entry in a complete set is unreadable; an account holding no key has none installed", async () => {
@@ -1749,15 +1760,15 @@ describe("diagnoseMiss", () => {
       entries: [{ key: key(0x10), metadata: "0x" as const }],
       authKeyCount: 1,
     })
-    expect(await diagnoseMiss(evidence(), "alice")).toBe("unreadable")
+    expect(await diagnoseMiss(evidence(), "alice", P)).toBe("unreadable")
     h.readAuthKeysCounted.mockResolvedValue({ entries: [], authKeyCount: 0 })
-    expect(await diagnoseMiss(evidence(), "alice")).toBe("noKeyInstalled")
+    expect(await diagnoseMiss(evidence(), "alice", P)).toBe("noKeyInstalled")
   })
 
   it("the by-tag non-answers pass through", async () => {
     h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
-    expect(await diagnoseMiss(evidence(), "nobody")).toBe("notFound")
+    expect(await diagnoseMiss(evidence(), "nobody", P)).toBe("notFound")
     h.resolveSignInTagForCommit.mockResolvedValue({ status: "staleRollup" })
-    expect(await diagnoseMiss(evidence(), "alice")).toBe("staleRollup")
+    expect(await diagnoseMiss(evidence(), "alice", P)).toBe("staleRollup")
   })
 })

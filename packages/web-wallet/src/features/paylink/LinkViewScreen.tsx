@@ -94,21 +94,20 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
  */
 function FullLinkView({ fragment }: { fragment: string }) {
   const navigate = useNavigate()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
   const rollupAddress = obsidionWallet?.networkId
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(useSession().contractService)
+  const contractService = useResource(session.contractService)
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
     try {
-      return [fragment ? seededLink(fragment) : null, false]
+      return [fragment ? seededLink(session.page.config, fragment) : null, false]
     } catch (e) {
       return [null, e instanceof EmailPaylinkUnsupportedError]
     }
   }, [fragment])
   // Pinned to this mount: the signup wizard writing an identity must not unmount itself.
-  const { identity, device } = useSession()
+  const { identity, device } = session
   const [visitor] = useState(
     () => enteredIdentity(identity.get(), device.get().passkeyMap) === null,
   )
@@ -145,8 +144,10 @@ function FullLinkView({ fragment }: { fragment: string }) {
   // already claimed.
   const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
-      obsidionWallet && contractService ? { wallet: obsidionWallet, contractService } : undefined,
-    [obsidionWallet, contractService],
+      obsidionWallet && contractService
+        ? { session, wallet: obsidionWallet, contractService }
+        : undefined,
+    [session, obsidionWallet, contractService],
   )
   const [status, setStatus] = useState<PaymentLink | null>(null)
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)

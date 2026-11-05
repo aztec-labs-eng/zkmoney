@@ -528,7 +528,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const { signal } = invite
     dispatch({ type: "checking", handle })
     try {
-      const status = await io.getClaimStatus(handle)
+      const status = await io.getClaimStatus(session.page, handle)
       if (signal.aborted) return
       io.fireOnboarding("onboarding_handle_checked", {
         status: status === "claimed" ? "taken" : "available",
@@ -564,7 +564,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const contractService = valueOf(session.contractService)
     return fromPaylink || !wallet || !contractService
       ? Promise.resolve(null)
-      : openStashedLink({ wallet, contractService })
+      : openStashedLink({ session, wallet, contractService })
   }
   /** The link's own signup, which pays for the name when the link can. */
   const toLinkSignup = (fragment: string) =>
@@ -1381,7 +1381,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       async () => {
         dispatch({ type: "note" })
         dispatch({ type: "busyStage", stage: "checking" })
-        if ((await io.getClaimStatus(rec.tag)) === "claimed")
+        if ((await io.getClaimStatus(session.page, rec.tag)) === "claimed")
           await closeRegistration(session, rec, { type: "closed", outcome: "taken" })
         else await session.registrations.apply(rec.sipaAddress, { type: "broadcastReset" })
       },

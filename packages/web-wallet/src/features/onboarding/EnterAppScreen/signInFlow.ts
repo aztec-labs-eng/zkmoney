@@ -16,8 +16,6 @@ import {
   signInKeyChoices,
   type PasskeyAttemptHandle,
 } from "@obsidion/passkey-web"
-import { getConfig } from "../../../config/env"
-import { getOxideTuple } from "../../../config/oxideTuple"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent, fireOnboardingEvent, reportLanding } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
@@ -133,8 +131,7 @@ export const SIGN_IN_IO = {
   claimTag: ((...args) => claimTag(...args)) as typeof claimTag,
   collectKeys: collectOnboardingKeys,
   confirmTag,
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  warm: getOxideTuple,
+  warm: (page: Session["page"]) => page.chain.oxideTuple(),
   retired: listRetiredUsertagCandidates,
   leave: leavePage,
 }
@@ -160,8 +157,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   const io = { ...SIGN_IN_IO, ...deps.io }
   const { session } = deps
   const { auth, device } = session
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = session.page
   const passkeyMap = () => device.get().passkeyMap
   const keysOf = (credentialId: string) => walletKeysFor(passkeyMap(), config.rpId, credentialId)
 
@@ -505,7 +501,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
       pubkey: result.pubkey,
       addresses: result.addresses ?? [],
     }
-    const diagnosis = await bestEffort("unknown", io.diagnoseMiss(evidence, tag))
+    const diagnosis = await bestEffort("unknown", io.diagnoseMiss(evidence, tag, session.page))
     if (!ours() || !diagnosis) return false
     const card = missDiagnosisCard(diagnosis, tag)
     if (!card) return false
@@ -665,7 +661,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     const landed = (prepared: SignInState["prepared"]) =>
       !signal.aborted && dispatch({ type: "prepared", prepared })
     void io
-      .warm(config)
+      .warm(session.page)
       .then(() => auth.recoverFromCache())
       .then(
         () => landed("ready"),
@@ -681,7 +677,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   const readTag = (tag: string) => {
     const { signal } = read
     dispatch({ type: "resolving", on: true })
-    void io.lookup(tag, { resolveTag: resolveSignInTag }).then(
+    void io.lookup(tag, { page: session.page, resolveTag: resolveSignInTag }).then(
       async (found) => {
         if (signal.aborted) return
         if (found.kind === "resolved") {
@@ -762,15 +758,17 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     const failed = () =>
       !signal.aborted && dispatch({ type: "row", row: { account, options: [], failed: true } })
     dispatch({ type: "row", row: { account, options: [], reading: true } })
-    void io.lookup(account.usertag, { resolveTag: resolveSignInTag }).then((found) => {
-      if (signal.aborted) return
-      if (found.kind !== "resolved") return failed()
-      const hints = { account: found.account, l2Address: found.l2Address, keys: found.keys }
-      const target = { ...row, l2Address: found.l2Address, hints, moreKeys: found.moreKeys }
-      const options = keyOptions(passkeyMap(), target, recorded)
-      if (!options) return failed()
-      dispatch({ type: "row", row: { account, options } })
-    }, failed)
+    void io
+      .lookup(account.usertag, { page: session.page, resolveTag: resolveSignInTag })
+      .then((found) => {
+        if (signal.aborted) return
+        if (found.kind !== "resolved") return failed()
+        const hints = { account: found.account, l2Address: found.l2Address, keys: found.keys }
+        const target = { ...row, l2Address: found.l2Address, hints, moreKeys: found.moreKeys }
+        const options = keyOptions(passkeyMap(), target, recorded)
+        if (!options) return failed()
+        dispatch({ type: "row", row: { account, options } })
+      }, failed)
   }
   const closeRow = () => {
     rowRead.abort()

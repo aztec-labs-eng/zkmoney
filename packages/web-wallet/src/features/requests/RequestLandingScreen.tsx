@@ -261,7 +261,9 @@ function SignedInRequest({
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
           rollupAddressOf(config, node, chainIdentity),
           chain.oxideTuple(),
-          standing ? standingProblem(resolveTagForCommit(packet.requesterTag)) : null,
+          standing
+            ? standingProblem(resolveTagForCommit({ config, chain }, packet.requesterTag))
+            : null,
         ])
         if (cancelled) return
         const found = standing
@@ -407,13 +409,14 @@ function AccountlessRequest({
           const tupleRead = chain.oxideTuple()
           // A standing packet's one check is its payee, which the resolve pins too, so both start at
           // once. A link's checks come first: an expired link must not reach the CCIP resolver.
-          const payee = standing ? resolveTagForCommit(packet.requesterTag) : undefined
+          const page = { config, chain }
+          const payee = standing ? resolveTagForCommit(page, packet.requesterTag) : undefined
           const resolve = () =>
             Promise.all([tupleRead, loadDepositTokens(config)]).then(([tuple, accepted]) =>
               resolveAccountlessRequest(packet, {
                 tuple,
                 publicClient,
-                resolveRequester: payee ? () => payee : resolveTagForCommit,
+                resolveRequester: payee ? () => payee : (tag) => resolveTagForCommit(page, tag),
                 chainId: config.l1ChainId,
                 acceptedTokens: accepted.options.map((t) => t.address),
               }),

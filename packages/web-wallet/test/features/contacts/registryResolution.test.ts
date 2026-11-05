@@ -145,14 +145,23 @@ const serveProfile = () =>
 async function loadBinder() {
   vi.resetModules()
   const { resolveBootConfig } = await import("../../../src/config/env")
-  await resolveBootConfig({
+  const { config } = await resolveBootConfig({
     env: {
       VITE_CONFIG_PROFILE_URL: "http://localhost:8083/profiles/sandbox.json",
       VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox",
     },
     fetchImpl: serveProfile(),
   })
-  return import("../../../src/features/contacts/registryResolution")
+  const { createPageChain } = await import("../../../src/app/pageChain")
+  const page = { config, chain: createPageChain(config) }
+  const binder = await import("../../../src/features/contacts/registryResolution")
+  return {
+    resolveTagViaRegistry: (tag: string) => binder.resolveTagViaRegistry(page, tag),
+    resolveTagForCommit: (tag: string) => binder.resolveTagForCommit(page, tag),
+    resolveSignInTag: (tag: string) => binder.resolveSignInTag(page, tag),
+    resolveSignInTagForCommit: (tag: string) => binder.resolveSignInTagForCommit(page, tag),
+    verifyTag: (tag: string) => binder.verifyTag(page, tag),
+  }
 }
 
 // The binder's module graph is transformed once, here, not inside the first test's own time; each test still

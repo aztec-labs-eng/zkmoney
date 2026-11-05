@@ -326,7 +326,7 @@ export function sessionTasks(session: Core) {
           transactionStore: transfers,
           operations: session.operations,
           // A fresh manifest: the contact cache never vouches for a sender.
-          tags: createTagForwardResolver(resolveTagForCommit),
+          tags: createTagForwardResolver((tag) => resolveTagForCommit(deps.page, tag)),
           contacts: createContactsByL2(contacts),
           token: token.metadata,
           balance: {
@@ -420,7 +420,7 @@ export function sessionTasks(session: Core) {
               }),
               db,
               transactionStore: transfers,
-              tags: createTagForwardResolver(resolveTagForCommit),
+              tags: createTagForwardResolver((tag) => resolveTagForCommit(deps.page, tag)),
               contacts: createContactsByL2(contacts),
               token: token.metadata,
               // Its rows land live: the account's own scan holds the activity skeleton.

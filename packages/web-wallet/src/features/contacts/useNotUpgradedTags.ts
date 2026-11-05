@@ -2,16 +2,16 @@ import { useEffect, useState } from "react"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
-import { resolveTagViaRegistry } from "./registryResolution"
+import { resolveTagViaRegistry, type RegistryPage } from "./registryResolution"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1628
 const resolutions = new Map<string, Promise<RegistryTagResolution | undefined>>()
 
 /** Shares a read still running; each list visit reads again. A failed read gives undefined. */
-export function resolve(tag: string): Promise<RegistryTagResolution | undefined> {
+export function resolve(page: RegistryPage, tag: string): Promise<RegistryTagResolution | undefined> {
   let read = resolutions.get(tag)
   if (!read) {
-    read = resolveTagViaRegistry(tag)
+    read = resolveTagViaRegistry(page, tag)
       .catch(() => undefined)
       .finally(() => resolutions.delete(tag))
     resolutions.set(tag, read)
@@ -33,7 +33,7 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
     let live = true
     void Promise.all(
       key.split("\n").map(async (tag) => {
-        const resolution = await resolve(tag)
+        const resolution = await resolve(session.page, tag)
         if (resolution?.status === "resolved") {
           await accountContacts(session)
             .updateL2Address(tag, resolution.l2Address)

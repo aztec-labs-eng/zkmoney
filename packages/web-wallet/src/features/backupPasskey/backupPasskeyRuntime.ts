@@ -765,7 +765,8 @@ export async function buildBackupFlowDeps(input: {
           claimed.map(async (link) => {
             const fragment = fragmentOf(link)
             const spend =
-              fragment && (await linkRefundable({ wallet, contractService }, link, fragment))
+              fragment &&
+              (await linkRefundable({ session, wallet, contractService }, link, fragment))
             return spend && spend !== "spent" ? fragment : null
           }),
         )
@@ -773,7 +774,7 @@ export async function buildBackupFlowDeps(input: {
       },
       refundable: async (fragment) =>
         linkRefundable(
-          { wallet, contractService },
+          { session, wallet, contractService },
           await creatorLinkFor(session, fragment),
           fragment,
         ),

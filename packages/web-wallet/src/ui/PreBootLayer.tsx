@@ -13,6 +13,7 @@ import {
   prefetchGoldenTicketOffer,
   usePrefetchedGoldenTicketOffer,
 } from "../features/paylink/goldenTicketOffer"
+import type { WebWalletConfig } from "../config/env"
 import { seededLink } from "../features/paylink/linkStatus"
 import { PaylinkVisitorPending } from "../features/paylink/PaylinkVisitorScreen"
 import type { PaymentLink } from "../features/paylink/types"
@@ -27,7 +28,7 @@ import { useFirstScreenShown } from "./PxeBoot"
 type PreBootPage = { kind: "landing" } | { kind: "link"; link: PaymentLink }
 
 /** The page the wallet opens on for a visitor with nothing stored, where one can stand in for it. */
-function preBootPage(): PreBootPage | undefined {
+function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
   try {
     // A dev build's `?mock=` onboarding preview opens its own modals.
     const preview = import.meta.env.DEV && new URLSearchParams(location.search).has("mock")
@@ -42,7 +43,7 @@ function preBootPage(): PreBootPage | undefined {
     }
     const fragment = hash.replace(/^#/, "")
     if (pathname === "/link" && fragment) {
-      return { kind: "link", link: withExpiry(seededLink(fragment), undefined) }
+      return { kind: "link", link: withExpiry(seededLink(config, fragment), undefined) }
     }
   } catch {
     // A link that does not decode waits for its error card.
@@ -57,8 +58,8 @@ function preBootPage(): PreBootPage | undefined {
  * the visitor sees it seconds sooner and nothing changes when the app takes over. A tap that needs
  * the wallet waits for it (`session/preBoot`).
  */
-export function PreBootLayer({ preBoot }: { preBoot: PreBoot }) {
-  const [page] = useState(preBootPage)
+export function PreBootLayer({ preBoot, config }: { preBoot: PreBoot; config: WebWalletConfig }) {
+  const [page] = useState(() => preBootPage(config))
   const fresh = useOriginWasFresh()
   const shown = useFirstScreenShown()
   const { left } = useStore(preBoot.taps)
