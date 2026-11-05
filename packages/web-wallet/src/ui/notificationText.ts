@@ -8,7 +8,6 @@ import {
   depositPhaseCopy,
   isNativeEth,
   isZeroAddress,
-  savingsMoveLabel,
   tokenAmount,
   truncateMiddle,
   shortenAddressSm,
@@ -21,6 +20,7 @@ import {
 import { itemNote } from "../features/migration/residualNotes"
 import { operationText } from "../features/operations/operationEntries"
 import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
+import moveCopy from "../features/savings/moveView.copy"
 import { fmt } from "../lib/fmt"
 import { fixedCents, shortL1Addr, usdAtomicFloor } from "./format"
 import copy from "./notifications.copy"
@@ -88,7 +88,7 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
   const title = migration
     ? copy.bridge.upgrading
     : savings
-    ? savingsMoveLabel(savings.direction)
+    ? moveCopy.moving[savings.direction]
     : withdrawal
     ? item.record.source === "paylink"
       ? copy.bridge.paylinkWithdrawalLive
@@ -120,7 +120,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
         : copy.bridge.upgradeFailed
       : savings
       ? done
-        ? savingsMoveLabel(savings.direction)
+        ? moveCopy.moving[savings.direction]
         : copy.bridge.moveFailed
       : item.kind === "bridge.withdrawal"
       ? fmt(recovered ? copy.bridge.recovered : done ? copy.bridge.complete : copy.bridge.failed, {

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { WalletError, savingsMoveLabel, useResource, useStore } from "@obsidion/front-core"
+import { WalletError, useResource, useStore } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { selectMoveState } from "@obsidion/front-core/moves"
 import type { MoveRecord } from "@obsidion/front-core/moves"
@@ -20,6 +20,7 @@ import { DepositStatusValue } from "../../../ui/screens/DepositStatusValue"
 import { TabLine } from "../../operations/TabLine"
 import { moveHolding, needsRecovery, moveUsd } from "../moveView"
 import { recoverMove } from "../movesSession"
+import moveCopy from "../moveView.copy"
 import copy from "./MoveDetailSheet.copy"
 import styles from "./MoveDetailSheet.module.css"
 
@@ -52,7 +53,7 @@ export function MoveDetailSheet({
       ? { label: copy.statusLabel.needsRecovery, badge: "failed" }
       : state.kind === "done"
       ? { label: copy.statusLabel.done, badge: "awaitingClaim" }
-      : { label: savingsMoveLabel(move.direction), badge: "pending" }
+      : { label: moveCopy.moving[move.direction], badge: "pending" }
   const delay =
     state.kind === "delayed" && !state.dropped
       ? state.reason === "illiquidVault"
