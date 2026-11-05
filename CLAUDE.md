@@ -276,12 +276,15 @@ hooks and mounts still here predate that; new view code reads engine state throu
 Its layout is the [preamble's](./docs/proposals/web-wallet-refactor-preamble.md), and each slice
 moves the code it converts into it:
 
-- `app/` composes the page: `sessionDeps.ts` gives a session the page's deps, and `sessionTasks.ts`
-  builds its feature tasks, services and views.
+- `app/` composes the page: `openPage` in `sessionDeps.ts` builds the `Page` every session shares,
+  `pageSessionDeps` gives a session its deps, and `sessionTasks.ts` builds its feature tasks,
+  services and views.
 - `session/` holds `openSession` and the shared state over it (the account identity, the L1
-  wallet). It imports no feature. A flow takes the session it runs in from whoever starts it: a
-  view's `useSession()`, or the session `sessionTasks.ts` builds a task in. Nothing outside React
-  reads the current session.
+  wallet, the wallet prompt, the pre-boot taps). It imports no feature. A flow takes the session it
+  runs in from whoever starts it: a view's `useSession()`, or the session `sessionTasks.ts` builds a
+  task in. Nothing outside React reads the current session. Page-wide objects (`proving`,
+  `walletPrompt`, `registrationTurn`, `sponsors`, `preBoot`, `preparedTicket`) are read through
+  `session.page`, never copied onto the session.
 - `platform/` holds the browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP). It
   imports only `platform/`.
 - `features/<x>/` holds one domain each, and a feature imports only the features ranked below it.

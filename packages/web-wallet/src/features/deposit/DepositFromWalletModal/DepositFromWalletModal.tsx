@@ -89,7 +89,7 @@ export function chargedAmount(amount: string, fee: string, decimals: number): st
  * Amount entry → confirmation → ERC-20 transfer from the connected L1 wallet (or, on the desktop
  * launcher, a helper page in the user's default browser) to the generated deposit address. `onSent`
  * fires as soon as the transfer is broadcast, with what the caller needs to show the deposit's
- * progress before the store has a record for it; `onSendFailed` fires if it then fails to confirm.
+ * progress before discovery fills its record; `onSendFailed` fires if it then fails to confirm.
  */
 export interface SentDeposit {
   address: DepositAddress["address"]

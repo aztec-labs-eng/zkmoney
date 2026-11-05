@@ -59,32 +59,6 @@ export type FundingStamp = Pick<SipaDeposit, "fundingTxHash" | "walletName" | "w
     fundingTxHash: Hex
   }
 
-/**
- * Funding hashes whose record discovery has not created yet, kept for the session. Only the
- * pipeline's discovery creates a record, since the event fields recovery needs are not in hand
- * here; the funding receipt can beat it, so an unmatched hash waits for the next scan. An
- * app close before then costs a display row.
- */
-export function createFundingStamps(store: Pick<SipaDeposits, "apply">) {
-  const pending = new Map<string, FundingStamp>()
-  return {
-    /** Stamps the transfer onto the deposit it funded, or keeps it for the record's discovery. */
-    async stamp(sipa: Address, stamp: FundingStamp): Promise<void> {
-      const fields = Object.fromEntries(Object.entries(stamp).filter(([, v]) => v !== undefined))
-      const changed = await store.apply(sipa, { type: "fundingSent", fields })
-      if (!changed) pending.set(sipa.toLowerCase(), stamp)
-    },
-    /** Lands every kept hash whose record now exists. */
-    async drain(): Promise<void> {
-      for (const [sipa, stamp] of [...pending]) {
-        if (await store.apply(sipa, { type: "fundingSent", fields: stamp })) pending.delete(sipa)
-      }
-    },
-  }
-}
-
-export type FundingStamps = ReturnType<typeof createFundingStamps>
-
 /** A mined-but-reverted transfer funded nothing; it must never be stamped as a deposit. */
 async function confirmed(
   publicClient: Pick<PublicClient, "waitForTransactionReceipt">,
@@ -149,7 +123,8 @@ export function holdEnds(submission: string, e: unknown): boolean {
 
 /** What a funding transfer reads and drives: the pinned deployment, L1 and the desktop bridge. */
 export interface FundDepositDeps {
-  fundingStamps: FundingStamps
+  /** The wallet's own deposit addresses: each has its record before it can be funded. */
+  deposits: Pick<SipaDeposits, "apply">
   wakeBroadcasts(): void
   tuple(): Promise<OxideEnvTuple>
   publicClient: Pick<PublicClient, "waitForTransactionReceipt">
@@ -205,7 +180,7 @@ export async function fundDeposit(
    */
   const stampFunding = async (stamp: FundingStamp) => {
     try {
-      await deps.fundingStamps.stamp(address, stamp)
+      await deps.deposits.apply(address, { type: "fundingSent", fields: stamp })
     } catch (err) {
       console.warn("[fundDeposit] could not record the funding transaction locally", err)
     }
