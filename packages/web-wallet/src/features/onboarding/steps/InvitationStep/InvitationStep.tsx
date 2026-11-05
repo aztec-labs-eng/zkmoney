@@ -1,13 +1,8 @@
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
-import { normalizeTag } from "@obsidion/front-core"
 import copy from "./InvitationStep.copy"
 import styles from "./InvitationStep.module.css"
-import {
-  nameIsUnavailable,
-  useNameAvailability,
-  type RouteNameGrant,
-} from "../../../registration/nameAvailability"
+import { tagSubmit, type TagField } from "../../../registration/nameAvailability"
 import {
   TagAvailabilityNotes,
   type InviteNotice,
@@ -24,12 +19,11 @@ export type { InviteNotice } from "../../../registration/TagAvailabilityNotes/Ta
  * same tag to `onUnlock`.
  */
 export function InvitationStep({
-  initialHandle,
+  tagField,
+  onType,
   busy,
   notice,
   header,
-  checkAvailability = false,
-  grant,
   resuming = false,
   boundGrantOwner = false,
   onBoundGrant,
@@ -37,15 +31,14 @@ export function InvitationStep({
   onLogIn,
   onCancelSignIn,
 }: {
-  initialHandle?: string
+  /** The tag field the signup flow keeps and probes. */
+  tagField: TagField
+  onType: (raw: string) => void
   busy: boolean
   /** A claim-status failure or an already-claimed handle; renders under the input. */
   notice?: InviteNotice
   /** Landing-layout content above the field — the paylink summary on /link. */
   header?: ReactNode
-  /** Probe account-service for the typed tag. Off where the step renders as inert chrome. */
-  checkAvailability?: boolean
-  grant?: RouteNameGrant
   /**
    * The user is picking a signup back up rather than starting one, so an existing reservation is
    * no longer a reason to stop them: it may well be their own, and only the claim server can say.
@@ -59,22 +52,9 @@ export function InvitationStep({
   /** Abandons whatever made this step busy. */
   onCancelSignIn: () => void
 }) {
-  const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
-  const valid = normalizeTag(typed) !== null
-  const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
-  const {
-    status: availability,
-    checking,
-    grantValid,
-    grantBound,
-  } = useNameAvailability(typed, checkAvailability, grantToken)
-  const recoverBoundGrant = Boolean(grantToken && grantBound && !boundGrantOwner)
-  const allowBlocked = Boolean(grantToken && (grantValid || (grantBound && boundGrantOwner)))
-  const grantUnverified = Boolean(grantToken && availability === "unknown" && !checking)
-  // The probe knows a name is held, never by whom. A resume may continue through its own hold;
-  // only a live route grant may continue through the blocklist.
-  const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
-  const submittable = valid && (!taken || recoverBoundGrant) && !checking && !grantUnverified
+  const { typed, status: availability, checking } = tagField
+  const offer = tagSubmit(tagField, { resuming, boundGrantOwner })
+  const { valid, recoverBoundGrant, allowBlocked, grantUnverified, submittable } = offer
   const activate = () => {
     if (!submittable || busy) return
     if (recoverBoundGrant) onBoundGrant?.(typed)
@@ -114,8 +94,8 @@ export function InvitationStep({
               aria-label={copy.tagLabel}
               placeholder={copy.tagPlaceholder}
               value={typed}
-              autoFocus={!initialHandle}
-              onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
+              autoFocus={!typed}
+              onChange={(e) => onType(e.target.value)}
               disabled={busy}
             />
             <span>{copy.domain}</span>
@@ -165,8 +145,8 @@ export function InvitationStep({
           aria-label={copy.tagLabel}
           placeholder={copy.tagLabel}
           value={typed}
-          autoFocus={!initialHandle}
-          onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
+          autoFocus={!typed}
+          onChange={(e) => onType(e.target.value)}
           disabled={busy}
         />
         {checking ? (
