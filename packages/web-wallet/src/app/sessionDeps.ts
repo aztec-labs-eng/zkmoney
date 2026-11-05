@@ -16,6 +16,7 @@ import {
   type Store,
   type Resource,
   type TeeSignerSource,
+  valueOf,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
@@ -175,6 +176,7 @@ export function openPage(
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
       connect: connectFleetSigner,
+      oxideClient: () => valueOf(page.contractService(pageWallet()))?.getOxideClient(),
     }))
   // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
   const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
