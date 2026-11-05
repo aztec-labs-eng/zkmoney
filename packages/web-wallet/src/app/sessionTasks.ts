@@ -63,11 +63,7 @@ import {
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
-import {
-  createFundingStamps,
-  fundDeposit,
-  type FundDepositParams,
-} from "../features/deposit/fundDeposit"
+import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import {
@@ -451,7 +447,6 @@ export function sessionTasks(session: Core) {
     signIn && account && token && contacts && balanceStore
       ? accountWork(signIn, account, token, contacts, balanceStore)
       : null
-  const fundingStamps = createFundingStamps(sipaDeposits)
   const sipaKeys = account
     ? sipaKeysResource(wallet, account, () => deps.auth.getSecretKey())
     : null
@@ -474,7 +469,6 @@ export function sessionTasks(session: Core) {
           visible: deps.visible,
           catchUp: deps.catchUp,
           custody: deps.custody(session.registrations.view, sipaDeposits.view, withdrawals.list),
-          stamps: fundingStamps,
           contacts,
           upgrades: session.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
@@ -671,7 +665,7 @@ export function sessionTasks(session: Core) {
       fundDeposit(params: FundDepositParams) {
         const config = getConfig()
         return fundDeposit(params, {
-          fundingStamps,
+          deposits: sipaDeposits,
           wakeBroadcasts,
           tuple: () => getOxideTuple(config),
           publicClient: l1PublicClient(config),
