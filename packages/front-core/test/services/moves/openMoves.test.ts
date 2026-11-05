@@ -73,6 +73,7 @@ describe("openMoves", () => {
       ["fea-vault-eth", "yield", "ready"],
     ])
     await moves.add("fea-vault-eth", 10n)
+    expect(h.account.burned).toEqual([[WETH_PORTAL, "in"]])
     expect(h.account.balances.get(WETH_PORTAL)).toBe(40n)
     expect(h.account.balances.get(DAI_PORTAL)).toBe(500n)
   })

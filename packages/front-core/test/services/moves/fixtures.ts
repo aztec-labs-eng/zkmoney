@@ -261,6 +261,8 @@ export function fakeAccount(): MovesAccount & {
   balances: Map<string, bigint>
   claimed: Set<bigint>
   sent: string[]
+  /** Each burn's source portal and direction, in order. */
+  burned: [string, string][]
   burnFails?: Error
   /** The burns each bridge's recovery events carry, by portal. */
   burns: Map<string, MoveBurn[]>
@@ -277,6 +279,7 @@ export function fakeAccount(): MovesAccount & {
     balances,
     claimed,
     sent: [] as string[],
+    burned: [] as [string, string][],
     burnFails: undefined as Error | undefined,
     burns: new Map<string, MoveBurn[]>(),
     salts: () => ({ recipient: new Fr(1n), recovery: new Fr(2n) }),
@@ -285,6 +288,7 @@ export function fakeAccount(): MovesAccount & {
       if (account.burnFails) throw account.burnFails
       await onTxHash(BURN_TX)
       account.sent.push(burn.operationId)
+      account.burned.push([burn.source.portal, burn.direction])
       balances.set(burn.source.portal, (balances.get(burn.source.portal) ?? 0n) - burn.amount)
       return { txHash: BURN_TX, blockNumber: 12 }
     },
