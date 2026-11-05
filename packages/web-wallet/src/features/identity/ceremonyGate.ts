@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { memoryStore } from "@obsidion/front-core"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
   type DevicePosture,
@@ -132,6 +133,16 @@ type Probed = { reach: PhoneReach; creation: LaptopCreation }
 async function probe(auth: Session["auth"]): Promise<Probed> {
   const [reach, creation] = await Promise.all([probeReach(auth), probeCreation(auth)])
   return { reach, creation }
+}
+
+/** A creation sheet's own probes, per showing (useScreenFlow): `answers` is unset until both land. */
+export function openCreationProbe(auth: Session["auth"]) {
+  const answers = memoryStore<Probed | undefined>(undefined)
+  return {
+    answers: answers.readonly,
+    start: (signal: AbortSignal) =>
+      void probe(auth).then((probed) => signal.aborted || answers.set(probed)),
+  }
 }
 
 /**
