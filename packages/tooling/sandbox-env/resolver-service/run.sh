@@ -17,7 +17,10 @@ REPO_ROOT="$(git -C "$SERVICE_DIR" rev-parse --show-toplevel)"
 VENDOR="$REPO_ROOT/vendor/oxide"
 WORKDIR="${RESOLVER_WORKDIR:-$SERVICE_DIR/runtime}"
 STAMP="$WORKDIR/.vendor-sha"
-VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD)"
+# oxide's in-process rate limiter (OXIDE_RESOLVER_REDIS_URL=memory:), applied to the copy until the pin carries it
+# (docs/conventions/dependency-patches.md). A change to the patch rebuilds the copy.
+PATCH="$SERVICE_DIR/patches/memory-rate-limiter.patch"
+VENDOR_SHA="$(git -C "$VENDOR" rev-parse HEAD) $(sha256sum "$PATCH" | cut -c1-64)"
 
 CIRCUIT_JSON="$VENDOR/noir-projects/resolver_circuit/pinned/resolver_circuit.json"
 CIRCUIT_VK="$VENDOR/noir-projects/resolver_circuit/pinned/vk"
@@ -55,6 +58,8 @@ if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" =
   echo "== building resolver-service runtime copy in $WORKDIR (vendor $VENDOR_SHA) =="
   mkdir -p "$WORKDIR"
   rsync -a --delete --exclude node_modules --exclude dest "$VENDOR/yarn-project" "$WORKDIR/"
+  # The copy is no repository. Inside the wallet's, git apply would skip every path outside the current directory.
+  (cd "$WORKDIR" && GIT_CEILING_DIRECTORIES="$(dirname "$WORKDIR")" git apply "$PATCH")
   mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
   cp "$CIRCUIT_JSON" "$CIRCUIT_VK" "$WORKDIR/noir-projects/resolver_circuit/pinned/"
   # resolver-service's dependency chain (@oxide/oxide-client / @oxide/noir-contracts.js) also reads
