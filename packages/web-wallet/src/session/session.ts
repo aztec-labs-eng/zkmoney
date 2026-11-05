@@ -61,7 +61,6 @@ import {
   type Runtime,
   type SavedPreviousAccount,
   type SavingsSource,
-  type BroadcastExecutors,
   type SipaBroadcastsDeps,
   type SipaProcessingObserver,
   type Task,
@@ -102,6 +101,8 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
 
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
+  /** The session these parts are of: its keys sign and its record names the account. */
+  session: Pick<Session, "auth" | "nameClaims" | "identity">
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -198,24 +199,20 @@ export type PageSessionDeps = (namespace: Namespace, handoff?: ObsidionAccount) 
 export interface SessionParts {}
 type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 
-/**
- * The page's side of the broadcasts task: who sends each kind but a registration, which the
- * session sends over its own stores, and the one-proof gate.
- */
+/** The page's side of the broadcasts task: the one-proof gate. */
 export type BroadcastDeps = Pick<
   SipaBroadcastsDeps<ObsidionWallet>,
   "runExclusive" | "busy" | "describe"
 > & {
-  executors(
-    wallet: ObsidionWallet,
-    session: ExecutorSession,
-  ): Omit<BroadcastExecutors, "registration">
   /** Fires when a proof the task waited on ends. */
   onIdle(listener: () => void): () => void
 }
 
-/** The session's stores the page's executors send over: a visitor has no rotations. */
-export type ExecutorSession = Pick<Session, "backupRotations" | "auth" | "nameClaims" | "identity">
+/** The session's stores its executors send over: a visitor has no rotations. */
+export type ExecutorSession = Pick<
+  Session,
+  "backupRotations" | "auth" | "nameClaims" | "identity" | "sipaDeposits"
+>
 
 const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
   records: [],

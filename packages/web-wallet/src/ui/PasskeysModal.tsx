@@ -66,7 +66,7 @@ import {
   type BackupFlowDeps,
 } from "../features/backupPasskey/backupPasskeyRuntime"
 import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
-import { accountRotations, useBackupRotation } from "../features/backupPasskey/backupRotations"
+import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
 import { generationAddresses } from "../features/registration/generationAddresses"
@@ -212,7 +212,8 @@ function BackupEntry({
       live = false
     }
   }, [])
-  const { auth, backupRotations } = useSession()
+  const session = useSession()
+  const { auth } = session
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [reach, setReach] = useState<PhoneReach>()
   const [picked, setPicked] = useState<BackupAddChoice>()
@@ -271,8 +272,8 @@ function BackupEntry({
     attempt.current = abort
     try {
       const deps = await buildBackupAddDeps({
+        session,
         wallet,
-        rotations: accountRotations({ backupRotations }),
         owner: keys.owner,
         ...(option ? { choice: option.id } : {}),
       })
@@ -579,10 +580,10 @@ export function PasskeysModal({
     let stale = false
     setDepsFailed(false)
     buildBackupFlowDeps({
+      session,
       wallet: obsidionWallet,
       owner: record.owner as Address,
       switchAccount: (account) => handOffAccount(session, account),
-      rotations: accountRotations({ backupRotations }),
     }).then(
       (built) => {
         if (stale) return

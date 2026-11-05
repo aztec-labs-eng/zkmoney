@@ -30,7 +30,7 @@ import {
 } from "@obsidion/sdk"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
-import { session as current, type PreviousAccountParts } from "../../session/session"
+import type { PreviousAccountParts } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext } from "../registration/claimSponsorship"
@@ -88,6 +88,7 @@ export function dustFloor(decimals: number): bigint {
 /** The previous account as a session found it. */
 interface Previous {
   wallet: ObsidionWallet
+  session: PreviousAccountParts["session"]
   /** The session signer it was found under. */
   signer: AlphaAuthProvider
   record: RecoveryMetadata
@@ -258,9 +259,9 @@ export class PreviousAccountWatcher {
 
   /** The life of the session signed in on `wallet`; a new signer or session starts a new one. */
   private async current(wallet: ObsidionWallet): Promise<Life> {
-    const signer = (await current().auth.sessionKeys())?.authProvider
     const parts = this.parts
     if (!parts) throw new WalletError("invariant", "the previous-account watcher serves no session")
+    const signer = (await parts.session.auth.sessionKeys())?.authProvider
     const life = this.life
     if (life?.wallet === wallet && life.signer === signer && life.parts === parts) return life
     if (life) this.endRun()
@@ -287,7 +288,7 @@ export class PreviousAccountWatcher {
 
   /** The previous account of the session's record. */
   private async find(life: Life): Promise<Previous | undefined> {
-    const session = current()
+    const { session } = life.parts
     const keys = await unlockedSessionKeys(session, life.wallet)
     if (!keys) {
       if (life === this.life && this.state.get() !== NONE) this.store.set(NONE)
@@ -307,6 +308,7 @@ export class PreviousAccountWatcher {
     }
     const previous: Previous = {
       wallet: life.wallet,
+      session,
       signer: keys.authProvider,
       record,
       root,
@@ -337,7 +339,7 @@ export class PreviousAccountWatcher {
 
   private register(previous: Previous): Promise<ObsidionAccount> {
     return singleKeyAccount(
-      { wallet: previous.wallet, session: current().auth },
+      { wallet: previous.wallet, session: previous.session.auth },
       previous.record,
       previous.root,
       previous.signs ? "sign" : "held",
@@ -453,8 +455,7 @@ async function moveDeps(
   cap: bigint | undefined,
   signal: AbortSignal,
 ): Promise<PreviousMoveDeps> {
-  const { wallet } = previous
-  const session = current()
+  const { wallet, session } = previous
   const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new WalletError("account.locked", "no unlocked session to move into")
   if (keys.authProvider !== previous.signer)

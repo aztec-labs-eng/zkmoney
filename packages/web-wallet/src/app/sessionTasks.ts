@@ -56,6 +56,8 @@ import {
   registrationExecutor,
   type RegistrationPayloads,
 } from "../features/broadcasts/registrationExecutor"
+import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
+import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import {
   createFundingStamps,
@@ -453,6 +455,7 @@ export function sessionTasks(
   if (previous) {
     stops.push(
       previous.serve({
+        session,
         saved: session.savedPreviousAccount,
         pipeline,
         savings: work?.savings ?? null,
@@ -525,7 +528,8 @@ export function sessionTasks(
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
     executors: (wallet) => ({
-      ...broadcasting.executors(wallet, session),
+      rotation: rotationExecutor(wallet, getConfig(), session),
+      slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
       registration: registrationExecutor(
         wallet,
         getConfig(),
