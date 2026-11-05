@@ -4,16 +4,16 @@ import { resolve } from "path"
 import { atomicWrite } from "./lib/atomicWrite.js"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
-import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./sharedAddresses.js"
+import { extractSharedAddresses, L1_ADDRESS } from "./sharedAddresses.js"
+import type { SharedAddresses } from "./sharedAddresses.js"
 import {
-  type OxideSandboxOutputs,
-  type SandboxBridgeOutputs,
   deploymentBridges,
   sandboxDeployment,
   sandboxManifest,
   sandboxManifestDocument,
   sandboxTuple,
 } from "./sandboxManifest.js"
+import type { OxideSandboxOutputs, SandboxBridgeOutputs } from "./sandboxManifest.js"
 import {
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
   accountServiceSandboxEnv,
@@ -24,8 +24,8 @@ import {
   SANDBOX_REGISTRATION_EARNED_MIN,
   SANDBOX_REGISTRATION_FEE,
   SANDBOX_REGISTRATION_MIN,
-  type SandboxRegistrationAmounts,
 } from "./sandboxRegistration.js"
+import type { SandboxRegistrationAmounts } from "./sandboxRegistration.js"
 import { getSchnorrAccountContractAddress } from "@aztec-labs/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -36,12 +36,8 @@ import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { SponsoredFPCContract } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import {
-  SponsoredFPCContract,
-  SponsoredFPCContractArtifact,
-} from "@aztec-labs/noir-contracts.js/SponsoredFPC"
-import {
-  CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   SANDBOX_CLAIM_FPC_PASSWORD,
@@ -49,14 +45,11 @@ import {
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "@obsidion/contracts"
-import {
-  claimFpcPasswordHash,
-  getClaimFpcInstance,
-  getSponsoredFPCInstance,
-  type getSponsoredFeePaymentMethod,
-} from "@obsidion/sdk"
+import { claimFpcPasswordHash, getClaimFpcInstance, getSponsoredFPCInstance } from "@obsidion/sdk"
+import type { getSponsoredFeePaymentMethod } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
-import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
+import { deploySkyBridge } from "./lib/sandboxSky.js"
+import type { SkyBridge } from "./lib/sandboxSky.js"
 import { deployMultiStep } from "./lib/sandboxMultiStep.js"
 import {
   deployHoldings,
@@ -129,10 +122,8 @@ import {
   setResolverOperator,
   updateRegistrationController,
   updateResolver,
-  type OxidePortalContract,
-  type PortalArgs,
-  type PortalFactoryContract,
 } from "@oxide/l1-contracts"
+import type { OxidePortalContract, PortalArgs, PortalFactoryContract } from "@oxide/l1-contracts"
 import { deployCanonicalEntryPoint, deployNameRegistryStack } from "@obsidion/sdk/test"
 import { deriveSchnorrSigningKey } from "@oxide/oxide-client/account_keys.js"
 import {
@@ -148,11 +139,8 @@ import {
   getContract,
   http,
   parseEther,
-  type Address,
-  type Hex,
-  type PublicClient,
-  type WalletClient,
 } from "viem"
+import type { Address, Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { BroadcasterContract } from "@oxide/noir-contracts.js/Broadcaster"
@@ -1062,7 +1050,6 @@ async function deploySharedContracts(c: {
     transport: http(c.l1RpcUrl),
   })
   const extendedClient = createExtendedL1Client([c.l1RpcUrl], c.relayerKey, foundry)
-  const owner = EthAddress.fromString(deployer.address)
 
   const entryPoint = await deployCanonicalEntryPoint(walletClient, publicClient)
   const accountFactory = await deployOxideAccountFactory(walletClient, publicClient)

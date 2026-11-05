@@ -3,7 +3,8 @@
  * and USDS's ward-gated `mint(address,uint256)` is the sandbox tokens', so a ward lets every funding path mint them.
  */
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
-import { encodeAbiParameters, keccak256, type Address, type PublicClient } from "viem"
+import { encodeAbiParameters, keccak256 } from "viem"
+import type { Address, PublicClient } from "viem"
 import { mnemonicToAccount } from "viem/accounts"
 
 export const MAINNET_SKY = {

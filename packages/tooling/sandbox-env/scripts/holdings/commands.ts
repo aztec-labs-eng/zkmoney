@@ -13,7 +13,7 @@ import type { HoldingFeature, HoldingKind } from "@obsidion/core/oxide"
 import type { HoldingSummary } from "@obsidion/front-core/holdings"
 import { selectMoveState, waitForMoveState, WalletError } from "@obsidion/front-core/moves"
 import type { MoveRecord, WithdrawalRecord } from "@obsidion/front-core/moves"
-import { readTokenPrice, TermsCapacityError, wrapsNative } from "@obsidion/sdk"
+import { readTokenPrice, wrapsNative } from "@obsidion/sdk"
 import {
   createPublicClient,
   erc20Abi,
@@ -78,7 +78,7 @@ const log = (line: string) => console.log(line)
 const waitMs = () => Number(values.wait ?? DEFAULT_WAIT_S) * 1000
 
 function required(value: string | undefined, flag: string): string {
-  if (!value) throw new Error(`${flag} is required`)
+  if (!value) throw new WalletError("config.invalid", `${flag} is required`)
   return value
 }
 
@@ -86,7 +86,11 @@ const requiredTag = (flag: "to" | "from" | "holding") => required(values[flag], 
 
 /** `--to` names a holding; an L1 address goes in `--to-l1`. */
 function refuseAddressTo(): void {
-  if (values.to) throw new Error("--to names a holding; give the L1 recipient as --to-l1")
+  if (values.to)
+    throw new WalletError(
+      "config.invalid",
+      "--to names a holding; give the L1 recipient as --to-l1",
+    )
 }
 
 function table(rows: string[][]): void {
@@ -139,7 +143,10 @@ function productFeature(opened: Pick<Opened, "deployment">, product: Product, ta
   const feature = featureOf(opened, tag)
   const kind = KIND[product]
   if (kind && feature.kind !== kind) {
-    throw new Error(`${tag} is no ${kind} holding: \`pnpm ${PRODUCT_OF[feature.kind]}\` moves it`)
+    throw new WalletError(
+      "holding.noRoute",
+      `${tag} is no ${kind} holding: \`pnpm ${PRODUCT_OF[feature.kind]}\` moves it`,
+    )
   }
   return feature
 }
@@ -280,7 +287,8 @@ async function account(): Promise<void> {
     log(`  recovery EOA ${recoveryAddress(stored)}`)
     return
   }
-  if (action !== "fund") throw new Error("usage: holdings account create|fund")
+  if (action !== "fund")
+    throw new WalletError("config.invalid", "usage: holdings account create|fund")
   const amountArg = required(values.amount, "--amount")
   const sipa = values["to-sipa"]
   if (sipa) {
@@ -393,11 +401,8 @@ async function startMove(product: Product, direction: "in" | "out"): Promise<voi
           ? await moves.add(featureId, amount)
           : await moves.withdraw(featureId, amount)
     } catch (error) {
-      if (error instanceof TermsCapacityError) {
-        log(
-          `not started, retry later: the terms take ${error.max} now, not the ${error.routed} ` +
-            "this move routes. Nothing was burned.",
-        )
+      if (error instanceof WalletError && error.code === "move.termsCapacity") {
+        log(`not started, retry later: ${error.detail}. Nothing was burned.`)
         return
       }
       throw error
@@ -449,7 +454,8 @@ async function sendFrom(
 function recipientFlag(): { l1: Address } | { user: string } {
   const l1 = values["to-l1"]
   const user = values["to-user"]
-  if (!l1 === !user) throw new Error("give one of --to-l1 <address> or --to-user <tag|SIPA>")
+  if (!l1 === !user)
+    throw new WalletError("config.invalid", "give one of --to-l1 <address> or --to-user <tag|SIPA>")
   return l1 ? { l1: l1 as Address } : { user: user! }
 }
 
@@ -484,7 +490,8 @@ async function sipaSend(): Promise<void> {
   const chain = await sandboxChain()
   const { l1 } = chain
   const feature = featureOf(chain, tag)
-  if (feature.kind !== "spot") throw new Error(`--asset ${tag} is no spot holding`)
+  if (feature.kind !== "spot")
+    throw new WalletError("holding.noRoute", `--asset ${tag} is no spot holding`)
   const token = feature.held.underlying as Address
   const { executor } = multiStepFeature(chain.deployment)
   const wraps = !!executor && (await wrapsNative(l1, executor, token))
@@ -540,7 +547,8 @@ async function addBridge(): Promise<void> {
     log(`${name} already has its bridge: ${row.summary.featureId}`)
     return
   }
-  throw new Error(
+  throw new WalletError(
+    "holding.unlisted",
     absent(row.holding).startsWith("needs")
       ? `${name}: the sandbox bring-up deploys its portal on a mainnet fork: ` +
         "`SANDBOX_L1_FORK_URL=<rpc> SANDBOX_L1_FORK_BLOCK=<n> pnpm sandbox:up`"
@@ -579,7 +587,9 @@ export function runCli(product: Product): void {
   const command = commands[positionals[0] ?? ""]
   const run = command
     ? command()
-    : Promise.reject(new Error(`usage: ${product} ${Object.keys(commands).join("|")}`))
+    : Promise.reject(
+        new WalletError("config.invalid", `usage: ${product} ${Object.keys(commands).join("|")}`),
+      )
   run.then(
     () => process.exit(0),
     (error: unknown) => {

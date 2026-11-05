@@ -33,9 +33,9 @@ import {
   ensureResolverL2AccountDeployed,
   ensureSandboxResolver,
   resolverDeploymentEnv,
-  type OxideSandboxOutputs,
   pcr0Bytes,
 } from "./deploySandboxOxide.js"
+import type { OxideSandboxOutputs } from "./deploySandboxOxide.js"
 import { registerSandboxEnclaveFromManifest } from "./registerSandboxEnclave.js"
 import { selectDeployment } from "@obsidion/core/oxide"
 import {

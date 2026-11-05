@@ -12,10 +12,11 @@ import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { CONVERSION_KINDS, TERMS_KINDS, holdingFeatureKey } from "@obsidion/core/oxide"
 import type { ConversionKind, TermsKind } from "@obsidion/core/oxide"
 import { readTokenPrice } from "@obsidion/sdk"
-import { erc20Abi, erc4626Abi, isAddress, type Abi, type Address, type Hex } from "viem"
-import type { PublicClient } from "viem"
+import { erc20Abi, erc4626Abi, isAddress } from "viem"
+import type { Abi, Address, Hex, PublicClient } from "viem"
 import type { SandboxBridgeOutputs, SandboxFeature } from "../sandboxManifest.js"
 import { SANDBOX_HOLDINGS_PATH } from "../sandboxPaths.js"
+import { WalletError } from "@obsidion/core/errors"
 
 const ARTIFACT = fileURLToPath(
   new URL("../../contracts/out/MockVault.sol/MockVault.json", import.meta.url),
@@ -113,7 +114,8 @@ type BridgePeriphery =
 /** The compiled MockVault. */
 export function mockVaultArtifact(): { abi: Abi; bytecode: Hex } {
   if (!existsSync(ARTIFACT)) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       `${ARTIFACT} is missing: run \`pnpm --filter @obsidion/sandbox-env build\` (needs Foundry)`,
     )
   }
@@ -123,15 +125,20 @@ export function mockVaultArtifact(): { abi: Abi; bytecode: Hex } {
 
 export function readSandboxHoldings(path = SANDBOX_HOLDINGS_PATH): SandboxHolding[] {
   const list: unknown = JSON.parse(readFileSync(path, "utf8"))
-  if (!Array.isArray(list)) throw new Error(`${path}: expected a list of holdings`)
+  if (!Array.isArray(list))
+    throw new WalletError("config.invalid", `${path}: expected a list of holdings`)
   const holdings = list.map((entry, i) => sandboxHolding(entry, `${path}[${i}]`))
   const tags = new Set(holdings.map((holding) => holding.tag))
-  if (tags.size !== holdings.length) throw new Error(`${path} lists a tag twice`)
+  if (tags.size !== holdings.length)
+    throw new WalletError("config.invalid", `${path} lists a tag twice`)
   holdings.forEach((holding, i) => {
     if (holding.kind !== "yield" || holding.base === undefined) return
     const { base } = holding
     if (!holdings.slice(0, i).some((h) => h.kind === "spot" && h.tag === base)) {
-      throw new Error(`${path}[${i}]: base ${base} is no spot holding listed before it`)
+      throw new WalletError(
+        "config.invalid",
+        `${path}[${i}]: base ${base} is no spot holding listed before it`,
+      )
     }
   })
   return holdings
@@ -144,7 +151,7 @@ function sandboxHolding(entry: unknown, where: string): SandboxHolding {
   const fields = (entry ?? {}) as Record<string, unknown>
   const { kind, tag, name, riskText, conversion } = fields
   const fail = (what: string): never => {
-    throw new Error(`${where}: ${what}`)
+    throw new WalletError("config.invalid", `${where}: ${what}`)
   }
   if (kind !== "yield" && kind !== "spot") fail(`kind ${String(kind)} is none of yield, spot`)
   if (typeof tag !== "string" || !TAG.test(tag)) fail(`tag ${String(tag)} is not kebab-case`)
@@ -238,7 +245,8 @@ export async function deployHoldings(params: {
     })
     if (holding.kind === "yield" && "bridge" in holding.share) {
       if (!params.bridgeKeys.includes(holding.share.bridge)) {
-        throw new Error(
+        throw new WalletError(
+          "config.invalid",
           `holding ${holding.tag} rides bridge ${holding.share.bridge}, which is not deployed`,
         )
       }
@@ -257,7 +265,10 @@ export async function deployHoldings(params: {
         functionName: "asset",
       })
       if (asset.toLowerCase() !== base.token.toLowerCase()) {
-        throw new Error(`holding ${holding.tag} holds ${asset}, not its base's token ${base.token}`)
+        throw new WalletError(
+          "holding.mismatch",
+          `holding ${holding.tag} holds ${asset}, not its base's token ${base.token}`,
+        )
       }
     }
     console.log(`Deploying the portal of holding ${holding.tag}...`)

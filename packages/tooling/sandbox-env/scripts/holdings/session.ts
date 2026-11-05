@@ -37,6 +37,7 @@ import { sandboxPortal } from "../sandboxManifest.js"
 import { dbPath, L1_RPC_URL, openSession, recoveryAddress } from "./account.js"
 import type { CliSession } from "./account.js"
 import { fileBackend } from "./fileBackend.js"
+import { WalletError } from "@obsidion/core/errors"
 
 const CONFIG_SERVICE = process.env.CONFIG_SERVICE_URL ?? "http://localhost:8083"
 const BLOCKS_EVERY_MS = 10_000
@@ -55,7 +56,11 @@ export async function sandboxHoldings(): Promise<SandboxHoldings> {
     fetch(manifestUrl),
     fetchConfigProfile(`${CONFIG_SERVICE}/profiles/sandbox.json`),
   ])
-  if (!response.ok) throw new Error(`sandbox manifest ${manifestUrl}: HTTP ${response.status}`)
+  if (!response.ok)
+    throw new WalletError(
+      "config.invalid",
+      `sandbox manifest ${manifestUrl}: HTTP ${response.status}`,
+    )
   const pinned = { portal: sandboxPortal() }
   return {
     deployment: pinnedOxideDeployment(await response.json(), pinned).deployment,
@@ -155,7 +160,11 @@ export async function openMovesSession(
   const main = deployment.bridges.find(
     (b) => b.portal.toLowerCase() === pinned.portal.toLowerCase(),
   )
-  if (!main) throw new Error(`the manifest's pinned deployment has no bridge at ${pinned.portal}`)
+  if (!main)
+    throw new WalletError(
+      "config.invalid",
+      `the manifest's pinned deployment has no bridge at ${pinned.portal}`,
+    )
   const session = await openSession(alias, deployment.bridges, device)
   const db = openDatabase(fileBackend(dbPath(alias, device)))
   const withdrawals = createWithdrawals({ db })

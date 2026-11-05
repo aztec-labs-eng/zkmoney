@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && scripts/build-contracts.sh",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && eslint",
     "test": "vitest run && node --test test/dev-env/*.test.mjs",
     "test:holdings": "vitest run -c vitest.holdings.config.ts",
     "test:native": "node --test test/native/*.test.mjs && forge test --root contracts",

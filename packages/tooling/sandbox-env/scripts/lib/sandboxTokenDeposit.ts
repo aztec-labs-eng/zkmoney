@@ -5,12 +5,15 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
-import { depositThroughPortal, type SandboxDepositParams } from "@obsidion/sdk/test"
-import { createPublicClient, createWalletClient, http, parseAbi, toHex, type Address } from "viem"
+import { depositThroughPortal } from "@obsidion/sdk/test"
+import type { SandboxDepositParams } from "@obsidion/sdk/test"
+import { createPublicClient, createWalletClient, http, parseAbi, toHex } from "viem"
+import type { Address } from "viem"
 import { mnemonicToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { readSandboxManifest, sandboxPortal, sandboxTuple } from "../sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "../sandboxPaths.js"
+import { WalletError } from "@obsidion/core/errors"
 
 const DRIVE_TIMEOUT_MS = 3 * 60 * 1000
 
@@ -29,7 +32,7 @@ export async function depositSandboxToken(params: {
   const tuple = sandboxTuple(readSandboxManifest(SANDBOX_MANIFEST_PATH), sandboxPortal())
   const portal = tuple.portal as Address
   const token = tuple.token as Address
-  if (!portal || !token) throw new Error("manifest lacks portal/token")
+  if (!portal || !token) throw new WalletError("config.invalid", "manifest lacks portal/token")
 
   // The deployer owns the token's mint; it deposits its own fresh balance.
   const account = mnemonicToAccount(ANVIL_TEST_MNEMONIC)

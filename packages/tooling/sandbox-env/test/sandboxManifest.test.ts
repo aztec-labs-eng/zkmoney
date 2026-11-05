@@ -20,8 +20,8 @@ import {
   sandboxTuple,
   upsertDeployment,
   withDeploymentFeature,
-  type OxideSandboxOutputs,
 } from "../scripts/sandboxManifest.js"
+import type { OxideSandboxOutputs } from "../scripts/sandboxManifest.js"
 
 const L1 = (n: string) => "0x" + n.repeat(40)
 const L2 = (n: string) => "0x" + n.repeat(64)
@@ -140,7 +140,8 @@ describe("sandboxDeployment", () => {
     expect(entry).not.toHaveProperty("schemaVersion")
     expect(entry).not.toHaveProperty("protocols")
     expect(entry).not.toHaveProperty("swapEscrowFactoryV2")
-    const { namePortal: _absent, ...bare } = outputs("1")
+    const bare = outputs("1")
+    delete bare.namePortal
     expect(sandboxDeployment(bare, META).namePortal).toBe(L1("0"))
   })
 
@@ -272,7 +273,7 @@ describe("sandboxManifestDocument", () => {
         depositSubsidy: L1("9"),
       }),
     ])
-    expect(first!.bridges[0]).not.toHaveProperty("forwardingTable")
+    expect((first!.bridges as object[])[0]).not.toHaveProperty("forwardingTable")
   })
 
   it("parses with the wallet reader as the entries it serves", () => {

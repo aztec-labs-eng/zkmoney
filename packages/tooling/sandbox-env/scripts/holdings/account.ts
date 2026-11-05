@@ -9,7 +9,8 @@ import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
 import type { Account } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import { Network } from "@obsidion/core/constants"
 import type { OxideBridge } from "@obsidion/core/oxide"
@@ -22,13 +23,15 @@ import {
   getSponsoredFeePaymentMethod,
   loadTeeSigner,
   sendEmptyTxs,
-  type ObsidionAccount,
 } from "@obsidion/sdk"
+import type { ObsidionAccount } from "@obsidion/sdk"
 import { ObsidionWalletTest, shareStackTokenImmutables } from "@obsidion/sdk/test"
-import { createPublicClient, http, type Hex, type PublicClient } from "viem"
+import { createPublicClient, http } from "viem"
+import type { Hex, PublicClient } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { SANDBOX_ENV_ROOT } from "../sandboxPaths.js"
+import { WalletError } from "@obsidion/core/errors"
 
 export const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
 const NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"
@@ -60,7 +63,10 @@ export const dbPath = (alias: string, device?: string) =>
 export function readStoredAccount(alias: string): StoredAccount {
   const path = accountPath(alias)
   if (!existsSync(path)) {
-    throw new Error(`no account ${alias}: run \`pnpm holdings account create --account ${alias}\``)
+    throw new WalletError(
+      "wallet.missing",
+      `no account ${alias}: run \`pnpm holdings account create --account ${alias}\``,
+    )
   }
   return JSON.parse(readFileSync(path, "utf8")) as StoredAccount
 }
@@ -118,7 +124,10 @@ async function sandboxRollup(node: AztecNode): Promise<string> {
 /** Makes the account, or with `replace` a new one in place of a stored one. */
 export async function createAccount(alias: string, replace: boolean): Promise<StoredAccount> {
   if (existsSync(accountPath(alias)) && !replace) {
-    throw new Error(`account ${alias} exists; pass --replace to make a new one`)
+    throw new WalletError(
+      "config.invalid",
+      `account ${alias} exists; pass --replace to make a new one`,
+    )
   }
   rmSync(pxeDir(alias), { recursive: true, force: true })
   rmSync(dbPath(alias), { force: true })
@@ -156,7 +165,8 @@ export async function openSession(
   const stored = readStoredAccount(alias)
   const node = createAztecNodeClient(NODE_URL)
   if ((await sandboxRollup(node)) !== stored.rollup) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       `account ${alias} is from another sandbox: run \`pnpm holdings account create --account ${alias} --replace\``,
     )
   }
@@ -168,7 +178,8 @@ export async function openSession(
     new EcdsaK256AlphaAuthProvider(Buffer.from(stored.signingKey.slice(2), "hex")),
   )
   if (!account.getAddress().equals(AztecAddress.fromStringUnsafe(stored.address))) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       `account ${alias}: its keys derive ${account.getAddress()}, not ${stored.address}`,
     )
   }
@@ -194,7 +205,7 @@ export async function openSession(
   let queue: Promise<unknown> = Promise.resolve()
   const serial = <T>(send: () => Promise<T>): Promise<T> => {
     const run = queue.then(send, send)
-    queue = run.catch(() => undefined)
+    queue = run
     return run
   }
   return {

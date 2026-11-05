@@ -1,8 +1,6 @@
 {
   "extends": "@obsidion/lint-config/tsconfig.strict.json",
-  // Typecheck only: the scripts run from source through tsx. deploySandboxOxide.ts and the scripts
-  // that import it stay out: it imports @oxide/noir-contracts.js output that only the sandbox
-  // bring-up generates.
+  // Typecheck only: the scripts run from source through tsx.
   "compilerOptions": {
     "lib": ["ESNext", "DOM"],
     "target": "ESNext",
@@ -15,16 +13,16 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": [
-    "mock-oxide-tee/index.ts",
-    "scripts/lib/sandboxTokenDeposit.ts",
-    "scripts/deployContracts.ts",
-    "scripts/executeSandboxSwapEscrow.ts",
-    "scripts/fundSandboxOxideDeposit.ts",
-    "scripts/freezeSandboxPortal.ts",
-    "scripts/holdings/*.ts",
-    "scripts/registerSandboxEnclave.ts",
-    "scripts/transferAnvil.ts",
-    "scripts/updateRegistryRecordSandbox.ts"
+  "include": ["scripts/**/*.ts", "test/**/*.ts", "mock-oxide-tee/index.ts"],
+  // deploySandboxOxide.ts imports @oxide/noir-contracts.js bindings that only the sandbox bring-up
+  // generates; the scripts that import it go with it.
+  "exclude": [
+    "scripts/deploySandboxOxide.ts",
+    "scripts/deployResolverL2Account.ts",
+    "scripts/driveSandboxBlocks.ts",
+    "scripts/fundResolverL2Account.ts",
+    "scripts/fundSipaSandbox.ts",
+    "scripts/publishSandboxSponsoredFpc.ts",
+    "scripts/rollSandboxPortal.ts"
   ]
 }

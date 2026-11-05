@@ -24,6 +24,7 @@ import { resolveTag } from "../lib/sipaTag.js"
 import { readSandboxManifest, sandboxTuple } from "../sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "../sandboxPaths.js"
 import { L1_RPC_URL } from "./account.js"
+import { WalletError } from "@obsidion/core/errors"
 
 /** A SIPA sweeps ERC-20s only, so ETH reaches one as WETH. */
 export const AS_WETH =
@@ -208,7 +209,8 @@ async function findHolder(l1: PublicClient, token: Address, amount: bigint): Pro
       if (held >= amount) return to
     }
   }
-  throw new Error(
+  throw new WalletError(
+    "deposit.fundingFailed",
     `no recipient of ${token} in the last ${
       HOLDER_CHUNK * BigInt(HOLDER_CHUNKS)
     } blocks holds ${amount}`,

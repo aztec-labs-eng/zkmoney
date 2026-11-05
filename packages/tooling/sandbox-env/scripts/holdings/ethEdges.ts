@@ -6,17 +6,20 @@ import { multiStepFeature, holdingFeatures } from "@obsidion/core/oxide"
 import type { OxideBridge, SpotFeature } from "@obsidion/core/oxide"
 import { assertWrapsNative } from "@obsidion/sdk"
 import { depositThroughPortal } from "@obsidion/sdk/test"
-import { createWalletClient, http, parseAbi, toHex, type Address } from "viem"
+import { createWalletClient, http, parseAbi, toHex } from "viem"
+import type { Address } from "viem"
 import { mnemonicToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { L1_RPC_URL } from "./account.js"
 import type { Opened } from "./session.js"
+import { WalletError } from "@obsidion/core/errors"
 
 const wethAbi = parseAbi(["function deposit() payable"])
 
 function spotHolding(opened: Opened, featureId: string): SpotFeature {
   const holding = holdingFeatures(opened.deployment).holdings.find((h) => h.id === featureId)
-  if (holding?.kind !== "spot") throw new Error(`${featureId} is no spot holding`)
+  if (holding?.kind !== "spot")
+    throw new WalletError("holding.noRoute", `${featureId} is no spot holding`)
   return holding
 }
 
@@ -26,7 +29,7 @@ export async function fundWithEth(opened: Opened, featureId: string, amount: big
   const bridge: OxideBridge = spotHolding(opened, featureId).held
   const token = bridge.underlying as Address
   const { executor: feature } = multiStepFeature(opened.deployment)
-  if (!feature) throw new Error("the deployment has no multi_step feature")
+  if (!feature) throw new WalletError("holding.noRoute", "the deployment has no multi_step feature")
   await assertWrapsNative(session.l1, feature, token)
   const account = mnemonicToAccount(ANVIL_TEST_MNEMONIC)
   const wallet = createWalletClient({ account, chain: foundry, transport: http(L1_RPC_URL) })

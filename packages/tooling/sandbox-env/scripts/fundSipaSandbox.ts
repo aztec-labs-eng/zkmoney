@@ -1,7 +1,6 @@
-import { resolve } from "path"
 import { parseArgs } from "util"
-import { pinnedOxideDeployment, type OxideBridge } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { pinnedOxideDeployment } from "@obsidion/core/oxide"
+import type { OxideBridge } from "@obsidion/core/oxide"
 import {
   createPublicClient,
   createWalletClient,
@@ -11,10 +10,8 @@ import {
   isAddress,
   parseAbi,
   parseUnits,
-  type Address,
-  type Hex,
-  type PublicClient,
 } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { OxideSipaIntent, readDepositFee, sendEmptyTxs } from "@obsidion/sdk"

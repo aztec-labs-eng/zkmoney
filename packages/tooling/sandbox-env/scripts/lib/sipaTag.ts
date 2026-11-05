@@ -1,6 +1,7 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { resolveSipaAddress } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
+import { WalletError } from "@obsidion/core/errors"
 
 /**
  * Sender-side CCIP resolve of `<tag>.<ensDomain>` to a deposit address. The resolver derives the
@@ -13,10 +14,10 @@ export async function resolveTag(
   tag: string,
 ): Promise<Address> {
   if (!tuple.sipaResolver) {
-    throw new Error("sandbox manifest is missing shared.sipaResolver")
+    throw new WalletError("config.invalid", "sandbox manifest is missing shared.sipaResolver")
   }
   if (!tuple.ensDomain) {
-    throw new Error("sandbox manifest is missing shared.ensDomain")
+    throw new WalletError("config.invalid", "sandbox manifest is missing shared.ensDomain")
   }
   const name = `${tag}.${tuple.ensDomain}`
   try {
@@ -29,7 +30,8 @@ export async function resolveTag(
       message.includes("Resolver__UserNotFound") ||
       message.includes("AccountMetadataRegistry__UserRecordNotFound")
     ) {
-      throw new Error(
+      throw new WalletError(
+        "contact.unregistered",
         `no wallet is registered as "${name}" — onboard it first, or give its SIPA address`,
       )
     }

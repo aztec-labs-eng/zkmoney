@@ -60,13 +60,15 @@ describe("extractSharedAddresses", () => {
       manifest({ ...ENTRY, zkTranscriptLib: "0x" + "0".repeat(40) }),
     )
     expect(zero.zkTranscriptLib).toBeUndefined()
-    const { zkTranscriptLib: _drop, ...absent } = ENTRY
+    const absent: Record<string, unknown> = { ...ENTRY }
+    delete absent.zkTranscriptLib
     expect(extractSharedAddresses(manifest(absent)).zkTranscriptLib).toBeUndefined()
     expect(extractSharedAddresses(manifest(absent)).token).toBe(ENTRY.token)
   })
 
   it("fails loudly on a missing shared field (never a silent fresh deploy)", () => {
-    const { nameRegistry: _drop, ...missing } = ENTRY
+    const missing: Record<string, unknown> = { ...ENTRY }
+    delete missing.nameRegistry
     expect(() => extractSharedAddresses(manifest(missing))).toThrow(/nameRegistry is missing/)
   })
 
