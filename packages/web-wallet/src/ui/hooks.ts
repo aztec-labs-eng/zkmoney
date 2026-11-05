@@ -65,13 +65,12 @@ export function useAsyncAction() {
  * selection-based copy, which still works inside a click, is the fallback.
  */
 export async function writeClipboard(text: string): Promise<boolean> {
-  const written =
-    navigator.clipboard?.writeText &&
-    (await bestEffort(
-      "unknown",
-      navigator.clipboard.writeText(text).then(() => true),
-    ))
-  if (written) return true
+  const asyncCopy = async () => {
+    if (!navigator.clipboard?.writeText) return false
+    await navigator.clipboard.writeText(text)
+    return true
+  }
+  if (await bestEffort("unknown", asyncCopy())) return true
   const area = document.createElement("textarea")
   area.value = text
   area.setAttribute("readonly", "")
