@@ -70,7 +70,11 @@ import { seedBootConfig } from "../../support/seedBootConfig"
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations.ready)
+beforeEach(
+  () =>
+    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
+      .ready,
+)
 afterEach(closeSession)
 
 describe("DepositScreen — funding click held across the wallet picker", () => {

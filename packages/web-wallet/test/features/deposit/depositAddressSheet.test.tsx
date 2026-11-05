@@ -89,7 +89,8 @@ const { openTestSession } = await import("../../support/session")
 const { seedDeviceKeys } = await import("../../support/page")
 beforeEach(
   () =>
-    openTestSession({ wallet: aztec.obsidionWallet, contractService: {}, sipaAddresses: gateway }).registrations.ready,
+    openTestSession({ wallet: aztec.obsidionWallet, contractService: {}, sipaAddresses: gateway })
+      .registrations.ready,
 )
 afterEach(closeSession)
 

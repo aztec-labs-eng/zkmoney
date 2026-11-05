@@ -43,7 +43,6 @@ const GAS_OUT = parseUnits("5", 18) / 3000n
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
   upsertSavedL1WalletContact: vi.fn(),
 }))
 vi.mock("../../../../src/features/withdraw/freshAddressGateway", async (importOriginal) => ({
@@ -194,6 +193,7 @@ describe("WithdrawFreshModal", () => {
     live = true
     openTestSession({
       wallet: {},
+      contractService: {},
       account: {},
       token: { metadata: { decimals: 18 } },
       balances: liveBalances(() => ({ main: walletAsset.balanceAtomic, live, known: true })),

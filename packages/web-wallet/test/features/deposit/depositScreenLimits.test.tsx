@@ -91,7 +91,11 @@ const FACTS = {
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { seedDeviceKeys } = await import("../../support/page")
-beforeEach(() => openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations.ready)
+beforeEach(
+  () =>
+    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
+      .ready,
+)
 afterEach(closeSession)
 
 describe("DepositScreen limits in the address sheet", () => {

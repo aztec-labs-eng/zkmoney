@@ -101,7 +101,6 @@ export function sharesFor(
  * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
  * proof and the send carry on under the bell. Cancel is honored only while the burn is still building.
  */
-
 export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",

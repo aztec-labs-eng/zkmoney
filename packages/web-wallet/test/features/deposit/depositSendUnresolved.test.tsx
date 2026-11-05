@@ -166,7 +166,11 @@ const { activeNamespace, closeSession } = await import("../../../src/session/ses
 const { testCore } = await import("../../support/page")
 const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
-beforeEach(() => openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations.ready)
+beforeEach(
+  () =>
+    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
+      .ready,
+)
 /** The address as discovery recorded it: its own casing, not the pool's. */
 const FIRST_RECORDED = FIRST.toUpperCase().replace("0X", "0x")
 afterEach(closeSession)
@@ -252,7 +256,8 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await openSaved()
     // The session reads the database just opened.
     closeSession()
-    await openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations.ready
+    await openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
+      .ready
     // Discovery records every published address before anything is sent to it.
     await seedSipaDeposit({
       sipaAddress: FIRST_RECORDED as `0x${string}`,

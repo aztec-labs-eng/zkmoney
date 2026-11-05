@@ -33,7 +33,6 @@ vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
   upsertSavedL1WalletContact: vi.fn(),
 }))
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
@@ -115,6 +114,7 @@ function typeInto(input: HTMLInputElement, value: string) {
 beforeEach(() => {
   openTestSession({
     wallet: {},
+    contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
     balances: liveBalances(() => ({

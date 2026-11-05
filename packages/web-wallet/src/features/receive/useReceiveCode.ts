@@ -5,7 +5,6 @@ import {
   payerAddedToContacts,
   randomCodeRequestId,
   payerForPaidLink,
-  useContractServiceContext,
   type ContactRow,
   type ReceiveCode,
   useResource,
@@ -117,10 +116,9 @@ export function useReceiveCode(enabled: boolean) {
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const rollupAddress = obsidionWallet?.networkId
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
   const tokenService = useResource(useSession().token)
   const session = useSession()
+  const contractService = useResource(session.contractService)
   const { requests, sipaDeposits, sipaAddresses, receiveCodes } = session
   /** The code this visit resolved, as committed; a saved code shows only once it is resolved. */
   const [code, setCode] = useState<ReceiveCode>()

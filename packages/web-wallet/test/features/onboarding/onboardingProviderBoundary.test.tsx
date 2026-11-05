@@ -11,7 +11,6 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: { service: true } }),
   useScreener: () => ({ screen: async () => ({ compliant: true }) }),
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({

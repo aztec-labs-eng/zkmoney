@@ -48,11 +48,8 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
-import { type WebWalletConfig } from "../../../config/env"
-import {
-  l1PublicClient,
-  requireTupleField,
-} from "../../../config/oxideTuple"
+import type { WebWalletConfig } from "../../../config/env"
+import { l1PublicClient, requireTupleField } from "../../../config/oxideTuple"
 import {
   healRegistrationDeposits,
   type RegistrationSeedStores,

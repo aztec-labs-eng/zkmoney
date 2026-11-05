@@ -202,7 +202,11 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
         changed()
         // Later shares of this request, from Activity too, use the short link.
         void Promise.resolve()
-          .then(() => session.requests.setShortLink(requestId, shortRequestUrl(current.key.seed, session.network)),
+          .then(() =>
+            session.requests.setShortLink(
+              requestId,
+              shortRequestUrl(current.key.seed, session.network),
+            ),
           )
           .catch((e: unknown) => console.warn("[request] short link not saved:", e))
       },

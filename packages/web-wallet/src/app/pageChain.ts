@@ -49,7 +49,7 @@ export function createPageChain(config: WebWalletConfig): PageChain {
     portalDomain: (portal) => portalDomain(portal),
     bridgeOfToken: (token) => bridgeOfToken(token),
     teeSignerOfToken: (token) => teeSignerOfToken(token),
-    // Imported on first read: the gateway's graph stays out of what builds a page.
+    // Loaded on first read, so building the reads loads no Savings code.
     skySavings: async () => (await savings()).getSkySavings(config),
     savingsTuple: async () => (await savings()).getSavingsTuple(config),
   }

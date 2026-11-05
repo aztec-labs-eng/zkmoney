@@ -2,7 +2,6 @@ import { useEffect } from "react"
 import {
   SponsoredAllowanceStore,
   useAllowanceSnapshot,
-  useContractServiceContext,
   type AllowanceSnapshot,
   useResource,
 } from "@obsidion/front-core"
@@ -37,8 +36,7 @@ export function useSponsoredAllowance(active = true): {
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const obsidionAccount = useResource(session.account)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
+  const contractService = useResource(session.contractService)
   const key = scopeKey(obsidionAccount?.getAddress().toString())
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
