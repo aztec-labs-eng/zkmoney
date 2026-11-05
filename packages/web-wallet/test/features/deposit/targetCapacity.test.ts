@@ -2,6 +2,7 @@
 /** A shown address's capacity: its row's terms, its eligibility, and why a fixed amount is held. */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import {
+  decodeFunctionData,
   encodeFunctionData,
   encodeFunctionResult,
   erc20Abi,
@@ -29,7 +30,9 @@ import {
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const DAI = getAddress(`0x${"da".repeat(20)}`)
+const SUSDS = getAddress(`0x${"5d".repeat(20)}`)
 const PORTAL = getAddress(`0x${"a0".repeat(20)}`)
+const SUSDS_PORTAL = getAddress(`0x${"a5".repeat(20)}`)
 const BENEFICIARY = getAddress(`0x${"be".repeat(20)}`)
 const TIP = 200_000_000_000_000_000n
 const BENEFICIARY_FEE = 50_000_000_000_000_000n
@@ -49,14 +52,24 @@ const TX_AMOUNT_CAP = selector(
 
 type RpcCall = { id: number; params: [{ data: Hex }] }
 
+/** A token's row: sUSDS settles on its own portal with no tip; every other token on `PORTAL`. */
+const rowOf = (data: Hex) => {
+  const { args } = decodeFunctionData({ abi: ForwardingTableAbi, data } as never) as {
+    args: readonly [Address, number]
+  }
+  const susds = getAddress(args[0]) === SUSDS
+  return encodeFunctionResult({
+    abi: ForwardingTableAbi,
+    functionName: "rowFor",
+    result: susds
+      ? [SUSDS_PORTAL, BENEFICIARY, BENEFICIARY_FEE, 0n]
+      : [PORTAL, BENEFICIARY, BENEFICIARY_FEE, TIP],
+  } as never)
+}
+
 /** An L1 node whose tables route DAI to `PORTAL`; the first `failures` calls fail. */
 function node(failures = 0) {
   const answers: Record<string, Hex> = {
-    [ROW_FOR]: encodeFunctionResult({
-      abi: ForwardingTableAbi,
-      functionName: "rowFor",
-      result: [PORTAL, BENEFICIARY, BENEFICIARY_FEE, TIP],
-    } as never),
     [TX_AMOUNT_CAP]: encodeFunctionResult({
       abi: OxidePortalAbi,
       functionName: "TX_AMOUNT_CAP",
@@ -78,7 +91,9 @@ function node(failures = 0) {
         if (failures-- > 0) {
           return { jsonrpc: "2.0", id: call.id, error: { code: -32603, message: "rpc down" } }
         }
-        return { jsonrpc: "2.0", id: call.id, result: answers[selector(call.params[0].data)] }
+        const data = call.params[0].data
+        const result = selector(data) === ROW_FOR ? rowOf(data) : answers[selector(data)]
+        return { jsonrpc: "2.0", id: call.id, result }
       }
       const body = Array.isArray(parsed) ? parsed.map(reply) : reply(parsed)
       return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } })
@@ -96,6 +111,15 @@ const BRIDGE: OxideBridge = {
   tuple: { rollupVersion: "7", portal: PORTAL, token: DAI } as OxideEnvTuple,
 }
 
+const SUSDS_BRIDGE: OxideBridge = {
+  key: "susds",
+  underlying: SUSDS,
+  token: SUSDS,
+  portal: SUSDS_PORTAL,
+  l2Token: `0x${"0d".repeat(32)}`,
+  tuple: { rollupVersion: "7", portal: SUSDS_PORTAL, token: SUSDS } as OxideEnvTuple,
+}
+
 beforeAll(async () => {
   await seedBootConfig()
   primeOxideDeployment(getConfig(), {
@@ -103,7 +127,7 @@ beforeAll(async () => {
       label: "test",
       rollupVersion: "7",
       forwardingTable: freshTable(),
-      bridges: [BRIDGE],
+      bridges: [BRIDGE, SUSDS_BRIDGE],
     },
     pinned: BRIDGE,
     timestampMs: 1,
@@ -128,6 +152,17 @@ describe("sipaPortalTerms", () => {
     expect(sipaPortalTerms({ ...route }, DAI.toLowerCase())).toBe(sipaPortalTerms(route, DAI))
     await sipaPortalTerms(route, DAI)
     expect(calls).toHaveLength(reads)
+  })
+
+  it("reads each recorded token's own row", async () => {
+    node()
+    const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
+    const [dai, susds] = await Promise.all([
+      sipaPortalTerms(route, DAI),
+      sipaPortalTerms(route, SUSDS),
+    ])
+    expect(dai).toMatchObject({ portal: PORTAL, token: DAI, depositFee: TIP + BENEFICIARY_FEE })
+    expect(susds).toMatchObject({ portal: SUSDS_PORTAL, token: SUSDS, depositFee: BENEFICIARY_FEE })
   })
 
   it("settles on the intent's default row while no token is recorded", async () => {
