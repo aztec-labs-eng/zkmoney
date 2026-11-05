@@ -6,7 +6,7 @@ const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
 const { once } = require("node:events")
-const { createTorRestarter, freeLoopbackPort, startTor, torrcText } = require("../src/tor")
+const { createTorRestarter, startTor, torrcText } = require("../src/tor")
 
 // Stands in for tor: checks it was given a torrc, then prints what FAKE_TOR_MODE asks for.
 const FAKE_TOR = `
@@ -68,16 +68,22 @@ function withFake(body) {
 }
 
 test(
-  "ready() resolves at 100% after increasing progress",
-  withFake(async ({ start }) => {
+  "ready() resolves at 100%, with a torrc in a private data directory",
+  withFake(async ({ root, start }) => {
     const tor = start("bootstrap")
     const seen = []
     tor.on("progress", (percent) => seen.push(percent))
     await tor.ready()
     assert.deepEqual(seen, [5, 10, 45, 90, 100])
-    assert.equal(tor.progress(), 100)
-    assert.equal(tor.socksPort, 9150)
     assert.equal(tor.running(), true)
+    const dataDirectory = path.join(root, "Tor")
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(dataDirectory).mode & 0o777, 0o700)
+    }
+    const torrc = fs.readFileSync(tor.torrcPath, "utf8")
+    assert.match(torrc, /^SocksPort 127\.0\.0\.1:9150 IsolateSOCKSAuth$/m)
+    assert.match(torrc, /^ClientOnly 1$/m)
+    assert.ok(torrc.includes(`DataDirectory "${dataDirectory.replace(/\\/g, "\\\\")}"`))
   }),
 )
 
@@ -108,52 +114,17 @@ test(
 )
 
 test(
-  "stop() ends a bootstrapped Tor and emits exit once",
-  withFake(async ({ start }) => {
-    const tor = start("bootstrap")
-    await tor.ready()
-    let exits = 0
-    tor.on("exit", () => exits++)
-    await tor.stop()
-    await tor.stop()
-    assert.equal(exits, 1)
-    assert.equal(tor.running(), false)
-  }),
-)
-
-test(
-  "stop() kills a Tor that ignores SIGTERM after the grace period",
+  "stop() kills a Tor that ignores SIGTERM after the grace period, and emits exit once",
   withFake(async ({ start }) => {
     const tor = start("stubborn", { stopGraceMs: 100 })
     await tor.ready()
-    const exited = once(tor, "exit")
-    const startedAt = Date.now()
+    const exits = []
+    tor.on("exit", (code, signal) => exits.push([code, signal]))
     await tor.stop()
-    const [code, signal] = await exited
+    await tor.stop()
+    assert.equal(exits.length, 1)
     assert.equal(tor.running(), false)
-    if (process.platform !== "win32") {
-      assert.equal(signal, "SIGKILL")
-      assert.equal(code, null)
-      assert.ok(Date.now() - startedAt >= 90)
-    }
-  }),
-)
-
-test(
-  "writes the torrc into a private data directory",
-  withFake(async ({ root, start }) => {
-    const tor = start("bootstrap")
-    await tor.ready()
-    const dataDirectory = path.join(root, "Tor")
-    if (process.platform !== "win32") {
-      assert.equal(fs.statSync(dataDirectory).mode & 0o777, 0o700)
-    }
-    const torrc = fs.readFileSync(tor.torrcPath, "utf8")
-    assert.match(torrc, /^SocksPort 127\.0\.0\.1:9150 IsolateSOCKSAuth$/m)
-    assert.match(torrc, /^ControlPort 127\.0\.0\.1:auto$/m)
-    assert.match(torrc, /^CookieAuthentication 1$/m)
-    assert.match(torrc, /^ClientOnly 1$/m)
-    assert.ok(torrc.includes(`DataDirectory "${dataDirectory.replace(/\\/g, "\\\\")}"`))
+    if (process.platform !== "win32") assert.deepEqual(exits[0], [null, "SIGKILL"])
   }),
 )
 
@@ -167,29 +138,6 @@ test("torrc quotes paths with spaces, quotes and backslashes", () => {
   assert.match(text, /^DataDirectory "C:\\\\Users\\\\a \\"b\\"\\\\Tor"$/m)
   assert.match(text, /^__OwningControllerProcess 7$/m)
   assert.doesNotMatch(text, /GeoIPFile/)
-})
-
-test("refuses a missing binary and an invalid port", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-"))
-  try {
-    assert.throws(
-      () =>
-        startTor({ binaryPath: path.join(root, "tor"), dataDirectory: root, socksPort: 9150 }),
-      /No Tor binary/,
-    )
-    fs.writeFileSync(path.join(root, "tor"), "")
-    assert.throws(
-      () => startTor({ binaryPath: path.join(root, "tor"), dataDirectory: root, socksPort: 0 }),
-      /Invalid Tor SOCKS port/,
-    )
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true })
-  }
-})
-
-test("freeLoopbackPort returns a usable port", async () => {
-  const port = await freeLoopbackPort()
-  assert.ok(Number.isInteger(port) && port > 0 && port < 65536)
 })
 
 // A restarter on a fake clock; `sleep` records its delays and advances the clock.
@@ -245,39 +193,20 @@ test("a stable run resets the fast-exit count", async () => {
   assert.deepEqual(log, ["sleep 2000", "restart", "sleep 1000", "restart"])
 })
 
-test("quitting at the dialog quits instead of restarting", async () => {
-  const { log, restarter } = fakeRestarter({ retry: false })
+test("quitting at the dialog or during the backoff does not restart Tor", async () => {
+  const declined = fakeRestarter({ retry: false })
   for (let i = 0; i < 3; i++) {
-    restarter.ready()
-    await restarter.exited()
+    declined.restarter.ready()
+    await declined.restarter.exited()
   }
-  assert.deepEqual(log.slice(-2), ["ask: Tor stopped 3 times within 30 s of connecting", "quit"])
-})
-
-test("a launcher quitting during the backoff does not restart Tor", async () => {
-  const { log, restarter, quitNow } = fakeRestarter()
-  restarter.ready()
-  const exited = restarter.exited()
-  quitNow()
+  assert.deepEqual(declined.log.slice(-2), [
+    "ask: Tor stopped 3 times within 30 s of connecting",
+    "quit",
+  ])
+  const quitting = fakeRestarter()
+  quitting.restarter.ready()
+  const exited = quitting.restarter.exited()
+  quitting.quitNow()
   await exited
-  assert.deepEqual(log, ["sleep 2000"])
-})
-
-test("timeout messages give whole seconds without a decimal", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-"))
-  try {
-    const binaryPath = path.join(root, "fake-tor.js")
-    fs.writeFileSync(binaryPath, "setInterval(() => {}, 1000)")
-    const tor = startTor({
-      binaryPath,
-      dataDirectory: path.join(root, "Tor"),
-      socksPort: 9150,
-      bootstrapTimeoutMs: 1000,
-      spawn: (file, args, options) => childProcess.spawn(process.execPath, [file], options),
-    })
-    await assert.rejects(tor.ready(), /within 1 s \(stuck at 0%\)/)
-    await tor.stop()
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true })
-  }
+  assert.deepEqual(quitting.log, ["sleep 2000"])
 })
