@@ -14,9 +14,13 @@ const B = "0x00000000000000000000000000000000000000b2"
 const C = "0x00000000000000000000000000000000000000c3"
 const D = "0x00000000000000000000000000000000000000d4"
 
-async function torOn(options = {}) {
-  const upstream = await startUpstream()
+async function torOn({ refuse, ...options } = {}) {
   const socks = await startSocks()
+  // `refuse` sees the SOCKS connection a request came through.
+  const upstream = await startUpstream({
+    refuse: (request) =>
+      refuse?.(socks.connections.find((c) => c.relayPort === request.socket.remotePort)),
+  })
   const port = await startLauncher({
     services: { l1: { ...L1_SERVICE, defaultUpstream: `${upstream.url}/baked` } },
     socksPort: socks.port,
@@ -71,7 +75,8 @@ test("with Tor on, each group reaches the upstream through SOCKS alone, on its o
   const viaSocks = new Map(socks.connections.map((c) => [c.relayPort, c]))
   for (const request of upstream.seen.requests) assert.ok(viaSocks.has(request.port))
   for (const c of socks.connections) {
-    assert.deepEqual([c.host, c.port, c.password], ["127.0.0.1", upstream.port, PASSWORD])
+    assert.deepEqual([c.host, c.port], ["127.0.0.1", upstream.port])
+    assert.ok(c.password.startsWith(`${PASSWORD}#`))
   }
 
   // Each SOCKS username and connection carries one group's addresses, and numbers its ids alone.
@@ -150,4 +155,32 @@ test("refuses redirects and cross-site callers, and holds the size caps and the 
   })
   assert.equal(crossSite.status, 403)
   assert.equal(upstream.seen.requests.length, requests)
+})
+
+test("a refused circuit is replaced: the request is resent on a new SOCKS identity", async () => {
+  let refused
+  const { upstream, socks, port } = await torOn({
+    refuse: (c) => (refused ??= c.password) === c.password,
+  })
+  const messages = batch(A)
+  const answer = await send(port, "shared", messages)
+  assert.equal(answer.status, 200)
+  assert.equal(JSON.parse(answer.body)[0].id, messages[0].id)
+  const [first, second] = socks.connections
+  assert.equal(first.username, second.username)
+  assert.notEqual(first.password, second.password)
+  // The next request keeps the new circuit.
+  assert.equal((await send(port, "shared", batch(A))).status, 200)
+  assert.equal(socks.connections.length, 2)
+  assert.equal(upstream.seen.requests.length, 3)
+})
+
+test("after three refused circuits the page gets the 403; an answer already begun is never resent", async () => {
+  const { upstream, socks, port } = await torOn({ refuse: (c) => c.username === "l1/blocked" })
+  assert.equal((await send(port, "blocked", batch(A))).status, 403)
+  assert.equal(new Set(socks.connections.map((c) => c.password)).size, 3)
+  assert.equal(upstream.seen.requests.length, 3)
+
+  assert.equal((await send(port, "shared", batch(A), `${upstream.url}/cut`)).status, 502)
+  assert.equal(upstream.seen.requests.length, 4)
 })

@@ -28,9 +28,10 @@ async function waitFor(check) {
 /**
  * An https JSON-RPC upstream. It answers each message with `result: params[0]` (a non-JSON body
  * is echoed) and records every request with the port it came from. Path /redirect answers 307,
- * /hang never answers, /big answers 1 KB, and /hold answers when `release()` is called.
+ * /hang never answers, /big answers 1 KB, /cut sends part of an answer and resets, and /hold
+ * answers when `release()` is called. `refuse(request)` true answers 403.
  */
-async function startUpstream() {
+async function startUpstream({ refuse = () => false } = {}) {
   const seen = { connections: 0, closed: 0, requests: [] }
   const held = []
   const server = https.createServer({ cert, key }, (request, response) => {
@@ -52,6 +53,17 @@ async function startUpstream() {
         json,
       })
       if (request.url === "/hang") return
+      if (refuse(request)) {
+        response.writeHead(403)
+        response.end()
+        return
+      }
+      if (request.url === "/cut") {
+        response.writeHead(200, { "Content-Length": 100 })
+        response.write("[")
+        setImmediate(() => request.socket.destroy())
+        return
+      }
       if (request.url === "/redirect") {
         response.writeHead(307, { Location: "https://elsewhere.example.invalid/" })
         response.end()

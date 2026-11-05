@@ -92,6 +92,12 @@ const DEADLINE_MS = 60_000
 // Caps the request and the answer alike.
 const BODY_LIMIT = 5 * 1024 * 1024
 const MAX_GROUP_AGENTS = 256
+// A group's agent, and with it its Tor circuit, is replaced after this long, or this long idle.
+const AGENT_MAX_AGE_MS = 10 * 60_000
+const AGENT_IDLE_MS = 2 * 60_000
+// Resends on a new circuit after a refusal (some exits are blocked) or a failure before any answer.
+const CIRCUIT_RETRIES = 2
+const RETRY_STATUSES = new Set([403, 429])
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 // Sent upstream; anything else (cookies, user agent, referrer) stays on the machine. No
 // accept-encoding: the answer is read to restore the page's JSON-RPC ids.
@@ -223,9 +229,11 @@ function readCapped(stream, limit, done) {
  * The `POST /svc/<service>/<group>` forwarder. `services` maps each service name to its policy
  * (`L1_SERVICE` and its `defaultUpstream`). Each (service, group) gets its own keep-alive agent, so
  * groups never share a connection, and its own JSON-RPC id sequence. With `socksPort`, each agent
- * dials Tor with `<service>/<group>` as its SOCKS username (its own circuit), and requests are
- * refused while `torUp()` is false. Plain http (loopback only) is dialed directly. Upstream
- * redirects are refused. Group names and upstream URLs are never logged.
+ * dials Tor with `<service>/<group>` as its SOCKS username and the launch password plus the agent's
+ * serial as its password, so each agent gets its own circuit; requests are refused while `torUp()`
+ * is false. Under Tor, an answer of 403 or 429, or a failure before any answer, closes the group's
+ * agent and resends on a new one, up to `CIRCUIT_RETRIES` times. Plain http (loopback only) is
+ * dialed directly. Upstream redirects are refused. Group names and upstream URLs are never logged.
  *
  * The handler returns true when it took the request; `handle.owns(pathname)` says whether it would.
  */
@@ -237,36 +245,50 @@ function createServiceProxy({
   // Extra agent options, such as a test CA.
   agentOptions = {},
   maxAgents = MAX_GROUP_AGENTS,
+  maxAgeMs = AGENT_MAX_AGE_MS,
+  idleMs = AGENT_IDLE_MS,
   deadlineMs = DEADLINE_MS,
   bodyLimit = BODY_LIMIT,
 }) {
   // key -> entry. Insertion order is recency order: a use moves the entry to the end.
   const agents = new Map()
+  let serial = 0
 
-  // An evicted agent closes once its last request ends, so eviction never cuts a request short.
-  const release = (entry) => {
-    entry.inFlight--
-    if (entry.evicted && entry.inFlight === 0) entry.agent.destroy()
+  // A retired agent takes no new requests and closes once its last one ends.
+  const retire = (entry) => {
+    if (entry.retired) return
+    entry.retired = true
+    clearTimeout(entry.ageTimer)
+    clearTimeout(entry.idleTimer)
+    if (agents.get(entry.key) === entry) agents.delete(entry.key)
+    if (entry.inFlight === 0) entry.agent.destroy()
   }
 
-  const entryFor = (userId, url) => {
-    const viaTor = socksPort !== null && url.protocol === "https:"
+  const release = (entry) => {
+    if (--entry.inFlight > 0) return
+    if (entry.retired) entry.agent.destroy()
+    else entry.idleTimer = setTimeout(() => retire(entry), idleMs).unref()
+  }
+
+  const entryFor = (userId, url, viaTor) => {
     const key = `${viaTor ? "tor" : url.protocol}|${userId}`
     let entry = agents.get(key)
     if (entry) {
       agents.delete(key)
+      clearTimeout(entry.idleTimer)
     } else {
       const options = { keepAlive: true, ...agentOptions }
       const agent = viaTor
-        ? new SocksHttpsAgent({ ...options, socksPort, userId, password })
+        ? new SocksHttpsAgent({
+            ...options,
+            socksPort,
+            userId,
+            password: `${password}#${++serial}`,
+          })
         : new (url.protocol === "https:" ? https : http).Agent(options)
-      entry = { agent, inFlight: 0, evicted: false, lastId: 0 }
-      if (agents.size >= maxAgents) {
-        const [oldestKey, oldest] = agents.entries().next().value
-        agents.delete(oldestKey)
-        oldest.evicted = true
-        if (oldest.inFlight === 0) oldest.agent.destroy()
-      }
+      entry = { key, agent, inFlight: 0, retired: false, lastId: 0 }
+      entry.ageTimer = setTimeout(() => retire(entry), maxAgeMs).unref()
+      if (agents.size >= maxAgents) retire(agents.values().next().value)
     }
     agents.set(key, entry)
     entry.inFlight++
@@ -320,8 +342,12 @@ function createServiceProxy({
     for (const header of policy.requestHeaders) {
       if (request.headers[header] !== undefined) headers[header] = request.headers[header]
     }
-    const entry = entryFor(`${name}/${group}`, url)
+    const viaTor = socksPort !== null && url.protocol === "https:"
     const ids = new Map()
+    let retries = viaTor ? CIRCUIT_RETRIES : 0
+    let entry
+    let upstream
+    let body = null
     let done = false
     const finish = (statusCode, text) => {
       if (done) return
@@ -337,65 +363,103 @@ function createServiceProxy({
       if (error.tooLarge && !response.headersSent) response.setHeader("Connection", "close")
       finish(error.tooLarge ? 413 : 502, error.tooLarge ? "Body too large" : "Bad gateway")
     }
-
-    const upstream = (url.protocol === "https:" ? https : http).request(
-      {
-        hostname: url.hostname.replace(/^\[|\]$/g, ""),
-        port: url.port || (url.protocol === "https:" ? 443 : 80),
-        path: `${url.pathname}${url.search}`,
-        method: "POST",
-        headers,
-        agent: entry.agent,
-      },
-      (upstreamResponse) => {
-        const status = upstreamResponse.statusCode || 502
-        if (status >= 300 && status < 400) {
-          upstreamResponse.resume()
-          finish(502, "Upstream redirected")
-          return
-        }
-        readCapped(upstreamResponse, bodyLimit, (error, body) => {
-          if (done) return
-          if (error) {
-            upstream.destroy()
-            return finish(502, error.tooLarge ? "Answer too large" : "Bad gateway")
-          }
-          const answer = restoreIds(body, ids)
-          const outHeaders = { "cache-control": "no-store", "content-length": answer.length }
-          for (const header of RESPONSE_HEADERS) {
-            if (upstreamResponse.headers[header] !== undefined) {
-              outHeaders[header] = upstreamResponse.headers[header]
-            }
-          }
-          response.writeHead(status, outHeaders)
-          response.end(answer)
-          finish(null)
-        })
-      },
-    )
-    const deadline = setTimeout(() => {
-      upstream.destroy()
-      finish(504, "Upstream timed out")
-    }, deadlineMs)
-    upstream.on("error", () => finish(502, "Bad gateway"))
-    // The page went away: stop the upstream exchange with it.
-    response.on("close", () => {
-      if (!response.writableFinished) upstream.destroy()
-    })
-
-    readCapped(request, bodyLimit, (error, body) => {
-      if (error) return fail(error)
-      if (done) return
+    // Each attempt numbers the ids from its own agent's sequence.
+    const send = () => {
+      ids.clear()
       const sent = renumber(body, entry, ids)
       upstream.setHeader("content-length", sent.length)
       upstream.end(sent)
+    }
+    // The group's circuit failed: close its agent, and resend on a new one while retries last.
+    // A resend may repeat a request the upstream ran; a signed tx is still applied once.
+    const rotate = () => {
+      retire(entry)
+      if (retries === 0 || done) return false
+      retries--
+      release(entry)
+      attempt()
+      return true
+    }
+
+    const attempt = () => {
+      entry = entryFor(`${name}/${group}`, url, viaTor)
+      let answered = false
+      const exchange = (upstream = (url.protocol === "https:" ? https : http).request(
+        {
+          hostname: url.hostname.replace(/^\[|\]$/g, ""),
+          port: url.port || (url.protocol === "https:" ? 443 : 80),
+          path: `${url.pathname}${url.search}`,
+          method: "POST",
+          headers,
+          agent: entry.agent,
+        },
+        (upstreamResponse) => {
+          answered = true
+          const status = upstreamResponse.statusCode || 502
+          if (status >= 300 && status < 400) {
+            upstreamResponse.resume()
+            finish(502, "Upstream redirected")
+            return
+          }
+          if (RETRY_STATUSES.has(status) && viaTor && rotate()) {
+            upstreamResponse.resume()
+            return
+          }
+          readCapped(upstreamResponse, bodyLimit, (error, answerBody) => {
+            if (done) return
+            if (error) {
+              exchange.destroy()
+              return finish(502, error.tooLarge ? "Answer too large" : "Bad gateway")
+            }
+            const answer = restoreIds(answerBody, ids)
+            const outHeaders = { "cache-control": "no-store", "content-length": answer.length }
+            for (const header of RESPONSE_HEADERS) {
+              if (upstreamResponse.headers[header] !== undefined) {
+                outHeaders[header] = upstreamResponse.headers[header]
+              }
+            }
+            response.writeHead(status, outHeaders)
+            response.end(answer)
+            finish(null)
+          })
+        },
+      ))
+      exchange.on("error", () => {
+        if (done || exchange !== upstream) return
+        if (!answered && viaTor && rotate()) return
+        finish(502, "Bad gateway")
+      })
+      if (body) send()
+    }
+
+    const deadline = setTimeout(() => {
+      finish(504, "Upstream timed out")
+      upstream.destroy()
+    }, deadlineMs)
+    // The page went away: stop the upstream exchange with it.
+    response.on("close", () => {
+      if (response.writableFinished) return
+      finish(null)
+      upstream.destroy()
+    })
+
+    attempt()
+    readCapped(request, bodyLimit, (error, read) => {
+      if (error) return fail(error)
+      if (done) return
+      body = read
+      send()
     })
     return true
   }
 
   handle.owns = (pathname) => route(pathname) !== null
   handle.destroy = () => {
-    for (const { agent } of agents.values()) agent.destroy()
+    for (const entry of agents.values()) {
+      clearTimeout(entry.ageTimer)
+      clearTimeout(entry.idleTimer)
+      entry.agent.destroy()
+    }
     agents.clear()
   }
   return handle

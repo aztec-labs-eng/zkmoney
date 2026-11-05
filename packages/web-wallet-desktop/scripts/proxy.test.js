@@ -65,6 +65,19 @@ test("eviction closes an idle group's socket and lets an in-flight request finis
   await waitFor(() => upstream.seen.closed === 2)
 })
 
+test("a group's agent closes after its idle time or its age, and the next request dials anew", async () => {
+  const upstream = await startUpstream()
+  const idle = await startLauncher({ services: l1(), idleMs: 50 })
+  await post(idle, "/svc/l1/a", { upstream: upstream.url })
+  await waitFor(() => upstream.seen.closed === 1)
+
+  const aged = await startLauncher({ services: l1(), maxAgeMs: 150 })
+  const start = Date.now()
+  while (Date.now() - start < 200) await post(aged, "/svc/l1/a", { upstream: upstream.url })
+  await waitFor(() => upstream.seen.closed === 2)
+  assert.equal(upstream.seen.connections, 3)
+})
+
 test("a body past the cap after an upstream failure answered does not throw", async () => {
   const port = await startLauncher({ services: l1(), bodyLimit: 100 })
   const request = https.request({
