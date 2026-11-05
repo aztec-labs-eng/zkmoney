@@ -62,6 +62,16 @@ describe("runMove", () => {
     expect((await h.deps.moves.get(record!.id))?.phase).toBe("failed")
   })
 
+  it("drops the move with its seed when the node refuses the burn for a conflicting note", async () => {
+    const h = harness()
+    h.account.burnFails = new Error(`Nullifier conflict with existing tx 0x${"cc".repeat(32)}`)
+    const plan = await planHoldingMove(h.deps, "fea-vault-mock", "in", 100n)
+    await expect(runMove(h.deps, plan)).rejects.toMatchObject({ code: "tx.failed" })
+
+    expect(h.deps.moves.list.get().records).toEqual([])
+    expect(h.deps.withdrawals.list.get().records).toEqual([])
+  })
+
   it("names why a holding cannot move", async () => {
     const h = harness()
     await expect(planHoldingMove(h.deps, "nope", "in", 1n)).rejects.toMatchObject({

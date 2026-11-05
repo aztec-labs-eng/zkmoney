@@ -50,6 +50,7 @@ describe("runWithdrawalBurn", () => {
         stage: async () => {
           throw new WalletError("invariant", "stage")
         },
+        unstage: async () => {},
       },
     })
     await expect(failing.run()).rejects.toMatchObject({ code: "invariant" })
@@ -68,5 +69,28 @@ describe("runWithdrawalBurn", () => {
       phase: "failed",
       failure: { code: "withdrawal.failed" },
     })
+  })
+
+  it.each([
+    ["cancelled", CANCEL, undefined],
+    [
+      "refused for a conflicting note",
+      new Error(`Nullifier conflict with existing tx ${HASH}`),
+      undefined,
+    ],
+    ["failed", new Error("proof"), "staged"],
+  ])("drops the caller's records with the seed of a burn %s", async (_, error, kept) => {
+    const { db, store } = burn()
+    const staged = burn({
+      store,
+      burn: async () => Promise.reject(error),
+      seed: {
+        db,
+        stage: async (record, w) => w.put(`own/${record.localId}`, "staged"),
+        unstage: async (record, w) => w.remove(`own/${record.localId}`),
+      },
+    })
+    await expect(staged.run()).rejects.toThrow()
+    expect(await db.get("own/wdraw_a")).toBe(kept)
   })
 })

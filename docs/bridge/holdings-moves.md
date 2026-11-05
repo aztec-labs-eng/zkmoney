@@ -28,7 +28,7 @@ Oxide lists each holding as a feature of the deployment with project `position`,
 - `observed` stores the terms' limits read while the release waits; the state selector reads them, never a stored conclusion.
 - Only a move not yet released can fail. After the release its funds sit in the destination portal, and only their claim remains.
 
-`runMove` (`moveFlows.ts`) seeds the move with its burn's withdrawal record and writes both in one `db.write`, before the node takes the burn. Each move's nonce derives the deposit's claim secret and the route's recovery salt from the master secret.
+`runMove` (`moveFlows.ts`) seeds the move with its burn's withdrawal record and writes both in one `db.write`, before the node takes the burn. A burn that never went out, because the node refused it for notes an earlier burn spends, drops the seed and the move in one write. Each move's nonce derives the deposit's claim secret and the route's recovery salt from the master secret.
 
 ## Tasks
 

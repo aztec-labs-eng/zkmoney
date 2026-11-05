@@ -154,6 +154,7 @@ export async function runMove(deps: MovesDeps, plan: HoldingMovePlan): Promise<M
         )
         if (!built) throw new WalletError("invariant", `move ${id} exists`)
       },
+      unstage: (_withdrawal, w) => moves.remove(id, w),
     },
     burn: (_withdrawal, onTxHash) =>
       account.burn(

@@ -27,8 +27,15 @@ export interface WithdrawalBurnInput<R extends WithdrawalBurnResult> {
   record: Omit<WithdrawalRecord, "localId" | "operationId">
   /** The row key a caller chose ahead of the seed, one no row holds yet; a fresh one otherwise. */
   localId?: string
-  /** Stages the caller's own records in the write on `db` that seeds the withdrawal. */
-  seed?: { db: Database; stage(record: WithdrawalRecord, w: Write): Promise<void> }
+  /**
+   * The caller's own records, staged in the write on `db` that seeds the withdrawal and removed in
+   * the write that drops the seed.
+   */
+  seed?: {
+    db: Database
+    stage(record: WithdrawalRecord, w: Write): Promise<void>
+    unstage(record: WithdrawalRecord, w: Write): Promise<void>
+  }
   /** Runs once the record is seeded, before the burn. */
   onSeeded?: (record: WithdrawalRecord) => Promise<void>
   /**
@@ -84,6 +91,13 @@ export async function runWithdrawalBurn<R extends WithdrawalBurnResult>(
         return created
       })
     : await seed()
+  const drop = () =>
+    own
+      ? own.db.write(async (w) => {
+          await store.remove(localId, w)
+          await own.unstage(record, w)
+        })
+      : store.remove(localId)
   const submission = trackWithdrawalSubmission(store, localId, input.operationId)
   let result: R
   try {
@@ -92,7 +106,7 @@ export async function runWithdrawalBurn<R extends WithdrawalBurnResult>(
   } catch (err) {
     const conflict = conflictingPendingTx(err)
     if (conflict) {
-      await bestEffort("unknown", store.remove(localId))
+      await bestEffort("unknown", drop())
       const earlier = await bestEffort("unknown", revivePendingWithdrawal(store, conflict))
       if (earlier) input.wake()
       throw input.conflict(conflict, Boolean(earlier), err)
@@ -103,7 +117,7 @@ export async function runWithdrawalBurn<R extends WithdrawalBurnResult>(
       return { record: pending, txHash: pending.l2TxHash ?? submission.txHash }
     }
     if (input.isCancelled(err)) {
-      await bestEffort("unknown", store.remove(localId))
+      await bestEffort("unknown", drop())
     } else {
       const failed = { phase: "failed", failure: input.failure(err) } as const
       await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))

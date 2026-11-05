@@ -24,6 +24,8 @@ export interface MoveStore {
   get(id: string, w?: Write): Promise<MoveRecord | undefined>
   /** The record when `event` changed it. */
   apply(id: string, event: MoveEvent, w?: Write): Promise<MoveRecord | undefined>
+  /** Drops a move whose burn never went out. */
+  remove(id: string, w?: Write): Promise<void>
   /** Every move not settled, read once. */
   open(): Promise<readonly MoveRecord[]>
   /** One holding's moves. */
@@ -52,6 +54,7 @@ export function createMoveStore({ db, now = Date.now }: MoveStoreDeps): MoveStor
     ready: store.ready,
     get: (id, w) => store.get(id, w),
     apply: (id, event, w) => store.apply(id, (record) => moveTransition(record, event, now()), w),
+    remove: (id, w) => store.remove(id, w),
     open: () => loadRecords(store.query("open", "open")),
     byHolding: (featureId) => store.query("featureId", featureId),
   }
