@@ -11,6 +11,8 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
+import { checkCounts } from "./countBaseline.mjs"
+import { effectState, isEffectScope } from "./effectState.mjs"
 import { isModuleScope, moduleDecls } from "./moduleState.mjs"
 import { sessionCalls } from "./sessionAccessor.mjs"
 import {
@@ -378,6 +380,17 @@ for (const entry of unlisted(MODULE_BASELINE, moduleState, writeModule, moduleFl
   hits.push(entry)
 for (const row of readFileSync(MODULE_BASELINE, "utf8").split("\n").filter(Boolean))
   if (!/ {2}# ZKM-\d+$/.test(row)) hits.push(`${MODULE_BASELINE} module-without-owner ${row}`)
+
+// Effect state (preamble "Views"): each web-wallet file's counts ratchet down (countBaseline.mjs).
+const effectCounts = new Map()
+for (const [file, text] of readTree("HEAD", isEffectScope)) {
+  const { effect, state } = effectState(text, file)
+  if (effect > 0) effectCounts.set(`${file} effect`, effect)
+  if (state > 0) effectCounts.set(`${file} state`, state)
+}
+const EFFECT_BASELINE = "scripts/effect-state-baseline.txt"
+for (const hit of checkCounts(EFFECT_BASELINE, effectCounts, "--write-effect-baseline"))
+  hits.push(`effect-state ${hit}`)
 
 for (const hit of hits) console.log(hit)
 console.log(hits.length === 0 ? "slice-check: no hits" : `slice-check: ${hits.length} hit(s)`)
