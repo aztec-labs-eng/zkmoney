@@ -35,6 +35,8 @@ A subject is one SIPA address the wallet tracks, with the commitment its sweeps 
 
 Several addresses can share one commitment: a registration and the user operation that may stand behind its event share a salt. A sweep is attributed to an address by the outflow `Transfer` in the same transaction, so the observation never needs to know a flavor up front.
 
+A deployment can replace its SIPA contracts (factory, implementations, table, subsidies) in place. The manifest entry's `revisions` lists the values each publish replaced, so `sipaGenerations` (core `oxide/sipaGenerations.ts`) rebuilds every earlier set. An event that no record shows funded also adds its address under each earlier set as a subject, until that address has a record of its own. An address the chain shows in use gets a record with its set's origin, so it is priced on its own table and published through its own factory and subsidy. Only events derive these addresses, so a set the cursors were not read with is backfilled from the history start by the next discovery pass; a pass without events neither spends nor records that backfill. Every pass adopts a stray. Its origin comes from the clone: the vouching factory, the implementation that factory reports, and the clone's own intent hash, table and recovery commitment. The origin is kept only when the recovery commitment is this wallet's. A pass that backfills every SIPA leaves a record whose plan failed its whole history to re-read, so one failing plan does not repeat the backfill.
+
 ### One observation per tick
 
 Each tick reads, at one head and concurrently:
@@ -173,6 +175,7 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | A `recoverable` record waits for the user, and notifications stay quiet | Waits | Open, needs a product call |
 | ETH at a legacy-eoa SIPA | "Contact support" | Open: the legacy contract source is not in the pin |
 | Retired generations: the rail follows the live portal only, and the historic probe counts residuals without acting | Counted, not acted on; a failed read can count as nothing | Phase 4 makes the count one observation per portal and marks a failed or stray read `incomplete`. Acting on residuals stays the upgrade dialog's |
+| An address handed out before the deployment replaced its SIPA contracts in place | Found, priced, published and claimed under its own set | `revisions` names every earlier set: discovery reads an event's address under each one, strays are vouched by any set's factory and filed with their set's origin, and a broadcast deploys through the address's own factory and subsidy. A registration address of an earlier set cannot register: the current controller accepts only its own factory's clones, so it is recovered |
 | An address typed into the stranded-recovery screen with no record | No path | Open |
 | A backup passkey rotation's funded user-op address whose change can no longer run | Recover in the Passkeys panel; the attempt ends `recovered` | The rotation's record carries its `account` origin, so the Settings recovery deploys the clone and the account's passkey signs ([ZKM-1583](https://linear.app/aztec-labs/issue/ZKM-1583)). The activity row offers no exit on it |
 
