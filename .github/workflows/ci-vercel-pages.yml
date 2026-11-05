@@ -22,6 +22,7 @@ on:
       - "pnpm-workspace.yaml"
       - "package.json"
       - ".github/workflows/ci-vercel-pages.yml"
+      - ".nvmrc"
       - ".github/workflows/deploy-desktop-download-web.yml"
 
 permissions:

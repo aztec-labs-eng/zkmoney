@@ -17,6 +17,8 @@ const isDocumentation = (path) =>
     path.endsWith(".mdx") ||
     documentationPrefixes.some((prefix) => path.startsWith(prefix)))
 
+const nodeVersionFile = ".nvmrc"
+
 const externalTargets = [
   { name: "iac", prefix: "iac/" },
   { name: "desktop", prefix: "packages/web-wallet-desktop/" },
@@ -348,7 +350,7 @@ export function createPlan(
   assertNamedPackagesExist(projects)
   const filesChanged = changedFiles({ base, workingTree, files })
   const classification = classifyFiles(filesChanged, projects)
-  const selectAll = all
+  const selectAll = all || filesChanged.includes(nodeVersionFile)
 
   const affected = selectAll
     ? projects

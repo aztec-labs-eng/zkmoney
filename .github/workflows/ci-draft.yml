@@ -39,6 +39,7 @@ jobs:
                 file: 'ci-reorg-e2e.yml',
                 prefixes: [
                   '.github/workflows/ci-reorg-e2e.yml',
+                  '.nvmrc',
                   'packages/front-core/test/e2e/',
                   'packages/front-core/vitest.e2e.config.ts',
                 ],
@@ -47,6 +48,7 @@ jobs:
                 file: 'ci-generation-v5.yml',
                 prefixes: [
                   '.github/workflows/ci-generation-v5.yml',
+                  '.nvmrc',
                   '.github/actions/setup-generation-v5/',
                   'packages/generation-v5/',
                   'packages/core/src/types/sourceGeneration.ts',

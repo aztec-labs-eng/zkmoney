@@ -16,6 +16,7 @@ on:
     branches: [main, v6]
     paths:
       - ".github/workflows/ci-generation-v5.yml"
+      - ".nvmrc"
       - ".github/actions/setup-generation-v5/**"
       - "packages/generation-v5/**"
       - "packages/core/src/types/sourceGeneration.ts"
@@ -23,6 +24,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - ".github/workflows/ci-generation-v5.yml"
+      - ".nvmrc"
       - ".github/actions/setup-generation-v5/**"
       - "packages/generation-v5/**"
       - "packages/core/src/types/sourceGeneration.ts"

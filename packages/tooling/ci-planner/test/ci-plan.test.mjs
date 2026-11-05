@@ -202,6 +202,20 @@ test("explicit all selection includes the complete graph and external targets", 
   assert.equal(p.capabilities.desktop, true)
 })
 
+test("the Node.js version file selects the complete graph; other root files select nothing", () => {
+  const p = plan([".nvmrc"])
+  assert.equal(p.affectedPackages.length, graph.length)
+  assert.equal(p.buildPackages.length, graph.length)
+  assert.equal(p.capabilities.postgres, true)
+  assert.equal(p.capabilities.sandboxE2e, true)
+  assert.equal(p.capabilities.iac, true)
+  assert.equal(p.capabilities.desktop, true)
+
+  const root = plan(["package.json", "pnpm-lock.yaml", ".github/workflows/ci.yml"])
+  assert.deepEqual(root.affectedPackages, [])
+  assert.deepEqual(enabled(root.capabilities), [])
+})
+
 test("a package change selects dependents, then the closure needed to build their tasks", () => {
   const p = plan(["packages/core/src/index.ts"])
   assert.deepEqual(p.directPackages, ["@x/core"])
