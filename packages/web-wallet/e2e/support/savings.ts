@@ -51,6 +51,15 @@ export async function claimedMoves(page: Page, direction: Direction) {
 }
 
 /**
+ * Opens the move sheet from the screen's own button: the nav has items of the same name, such as
+ * "Withdraw", outside `main`.
+ */
+async function openSheet(page: Page, direction: Direction, surface: MoveSurface) {
+  const name = direction === "in" ? surface.add : surface.withdraw
+  await page.getByRole("main").getByRole("button", { name }).first().click()
+}
+
+/**
  * Sends a move from the Savings view's sheet, into or out of `vault` (a selector option's name;
  * the sheet's default without one). Returns the position the sheet moved, or null when it listed
  * only one and showed no selector.
@@ -62,10 +71,7 @@ export async function sendMove(
   vault?: string,
   surface: MoveSurface = SURFACES.vault,
 ): Promise<string | null> {
-  await page
-    .getByRole("button", { name: direction === "in" ? surface.add : surface.withdraw })
-    .first()
-    .click()
+  await openSheet(page, direction, surface)
   const sheet = page.getByRole("dialog", { name: "Move funds" })
   const selector = sheet.getByLabel(surface.selector)
   if (vault) await selector.selectOption({ label: vault })
@@ -92,10 +98,7 @@ export async function listedVaults(
   direction: Direction,
   surface: MoveSurface = SURFACES.vault,
 ): Promise<string[]> {
-  await page
-    .getByRole("button", { name: direction === "in" ? surface.add : surface.withdraw })
-    .first()
-    .click()
+  await openSheet(page, direction, surface)
   const sheet = page.getByRole("dialog", { name: "Move funds" })
   await expect(sheet).toBeVisible()
   const selector = sheet.getByLabel(surface.selector)
