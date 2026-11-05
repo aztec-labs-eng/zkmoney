@@ -23,6 +23,7 @@ import type {
   waitForRegistrationMessage,
 } from "@obsidion/sdk"
 import type { Hex } from "viem"
+import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
 import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
 import { makeRegistrationDepositSeeder } from "../../../src/features/registration/registrationDepositSeed"
 import {
@@ -428,7 +429,9 @@ describe("sponsoredRail", () => {
       account: account.resource,
       contractService: fixed("contractService", {} as ContractService),
     }
-    h.tasks.push(sponsoredRail(needs, railPending, { read, imported }))
+    h.tasks.push(
+      sponsoredRail(needs, railPending, {} as ClaimSponsorDeps["session"], { read, imported }),
+    )
     const ready = () => account.ready({} as ObsidionAccount)
     return { h, account, railPending, read, imported, ready }
   }

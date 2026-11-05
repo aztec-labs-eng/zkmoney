@@ -56,7 +56,8 @@ vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal)
 const { recoverDeposit } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
 const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
-beforeEach(() => void openTestSession({ auth: fakeAuth() }))
+let session: ReturnType<typeof openTestSession>
+beforeEach(() => void (session = openTestSession({ auth: fakeAuth() })))
 afterEach(closeSession)
 const sipa = `0x${"33".repeat(20)}` as Address
 const owner = `0x${"44".repeat(20)}` as Address
@@ -113,9 +114,9 @@ describe("registration recovery derivation", () => {
     async (fee) => {
       h.readDeployed.mockResolvedValueOnce(false)
       h.pending!.fee = fee
-      await expect(recoverDeposit(deposit, { wagmi: WAGMI, destination: owner })).resolves.toBe(
-        nameHash,
-      )
+      await expect(
+        recoverDeposit(deposit, { session, wagmi: WAGMI, destination: owner }),
+      ).resolves.toBe(nameHash)
       expect(h.derive).toHaveBeenCalledTimes(1)
       expect(h.derive).toHaveBeenCalledWith({
         owner,
@@ -135,7 +136,7 @@ describe("registration recovery derivation", () => {
     "does not invent a registration candidate when the stored %s is absent",
     async (field) => {
       delete h.pending![field]
-      await recoverDeposit(deposit, { wagmi: WAGMI, destination: owner })
+      await recoverDeposit(deposit, { session, wagmi: WAGMI, destination: owner })
       expect(h.makeDeriver).not.toHaveBeenCalled()
       expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([])
       // A deployed legacy address can still use the existing direct-recovery path.
