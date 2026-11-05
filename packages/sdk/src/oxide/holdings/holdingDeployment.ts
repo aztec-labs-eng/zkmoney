@@ -2,10 +2,11 @@
 // routes the funds through the shared adapters into the other bridge's portal.
 import type { HoldingFeature, HoldingKind, MultiStepFeature } from "@obsidion/core/oxide"
 import type { MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
+import { WalletError } from "@obsidion/core/errors"
 import { getAddress, isAddressEqual } from "viem"
 import type { Address, PublicClient } from "viem"
 import type { HoldingAdapters } from "./adapters.js"
-import { bindConversion } from "./conversion.js"
+import { bindConversion, unsupported } from "./conversion.js"
 import type { BoundConversion } from "./conversion.js"
 import { spotTerms, termsAdapterOf } from "./terms.js"
 import type { BoundTerms, TermsAdapters } from "./terms.js"
@@ -30,13 +31,6 @@ export interface HoldingRoute {
   terms: BoundTerms
 }
 
-export class UnsupportedHoldingError extends Error {
-  constructor(readonly holding: string, readonly reason: string) {
-    super(`holding ${holding}: ${reason}`)
-    this.name = "UnsupportedHoldingError"
-  }
-}
-
 /** `holding`'s terms, bound to `feature`'s adapters. */
 export async function bindTerms(
   adapters: TermsAdapters,
@@ -45,15 +39,14 @@ export async function bindTerms(
 ): Promise<BoundTerms> {
   const { holding } = args
   const adapter = termsAdapterOf(adapters, holding)
-  if (typeof adapter === "string") throw new UnsupportedHoldingError(holding.id, adapter)
+  if (typeof adapter === "string") {
+    throw new WalletError("holding.unsupported", `${holding.id}: ${adapter}`)
+  }
   if (!adapter || holding.kind !== "yield") {
     return spotTerms(getAddress(holding.held.underlying))
   }
   return adapter.bind(client, args.feature, args.chainId, holding).catch((error: unknown) => {
-    throw new UnsupportedHoldingError(
-      holding.id,
-      error instanceof Error ? error.message : String(error),
-    )
+    throw unsupported(holding.id, error)
   })
 }
 
@@ -106,8 +99,9 @@ export function assertRouteOnFeature(
   payee?: Address,
 ): void {
   if (!isAddressEqual(withdrawal.executor, feature.multiStepExecutor as Address)) {
-    throw new Error(
-      `The route runs on ${withdrawal.executor}, not the manifest's ${feature.multiStepExecutor}`,
+    throw new WalletError(
+      "config.invalid",
+      `the route runs on ${withdrawal.executor}, not the manifest's ${feature.multiStepExecutor}`,
     )
   }
   const adapters = [...(Object.values(feature.adapters) as Address[]), ...(payee ? [payee] : [])]
@@ -118,5 +112,10 @@ export function assertRouteOnFeature(
     ...payload.steps.map((step) => step.target),
   ]
   const stranger = paid.find((address) => !adapters.some((a) => isAddressEqual(a, address)))
-  if (stranger) throw new Error(`The route pays ${stranger}, which the manifest does not name`)
+  if (stranger) {
+    throw new WalletError(
+      "config.invalid",
+      `the route pays ${stranger}, which the manifest does not name`,
+    )
+  }
 }

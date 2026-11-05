@@ -1,5 +1,6 @@
 import type { HoldingFeature } from "@obsidion/core/oxide"
 import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
+import { WalletError } from "@obsidion/core/errors"
 import { encodePacked, erc20Abi, getAddress, parseAbi } from "viem"
 import type { Address, PublicClient } from "viem"
 import { readTokenPrice } from "../../tip/tipQuote.js"
@@ -64,18 +65,22 @@ export async function quoteExactInput(
   return out
 }
 
-/** `atFeed` less {@link FEED_SLIPPAGE_BPS}; throws when the pool's `quoted` is under it. */
+/** `atFeed` less {@link FEED_SLIPPAGE_BPS}; throws `move.feedBound` when the pool's `quoted` is under it. */
 export function feedBound(quoted: bigint, atFeed: bigint): bigint {
   const minOut = bufferedMinOut(atFeed, FEED_SLIPPAGE_BPS)
-  if (quoted < minOut) throw new FeedBoundError(quoted, minOut)
+  if (quoted < minOut) {
+    throw new WalletError("move.feedBound", `the pool pays ${quoted}, under the bound ${minOut}`)
+  }
   return minOut
 }
 
 /** The spot holding's feed and path, which the conversion needs. */
 function swapTerms(holding: HoldingFeature): { feed: Address; path: string } {
-  if (holding.kind !== "spot") throw new Error("a swap converts into a spot holding only")
-  if (holding.feed === undefined) throw new Error("the holding names no priceFeed")
-  if (holding.pair.path === undefined) throw new Error("the holding names no path")
+  const refuse = (reason: string) =>
+    new WalletError("holding.unsupported", `${holding.id}: ${reason}`)
+  if (holding.kind !== "spot") throw refuse("a swap converts into a spot holding only")
+  if (holding.feed === undefined) throw refuse("the holding names no priceFeed")
+  if (holding.pair.path === undefined) throw refuse("the holding names no path")
   return { feed: getAddress(holding.feed), path: holding.pair.path }
 }
 
@@ -136,12 +141,4 @@ export const uniswapV3Conversion: ConversionAdapter = {
       quote: (direction, amount) => quotes[direction](amount),
     }
   },
-}
-
-/** The pool pays less than the feed's bound: the route would revert. */
-export class FeedBoundError extends RangeError {
-  constructor(readonly quoted: bigint, readonly minOut: bigint) {
-    super(`the pool pays ${quoted}, under the feed's bound ${minOut}`)
-    this.name = "FeedBoundError"
-  }
 }

@@ -3,6 +3,7 @@
  * terms step is proved with. A release cannot be simulated before its proof lands, so the tip
  * prices a plain release's measured gas plus the route, simulated as the portal calls the executor.
  */
+import { WalletError } from "@obsidion/core/errors"
 import { MultiStepExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
 import {
   encodeMultiStepPayload,
@@ -37,13 +38,7 @@ import {
 } from "../tip/tipQuote.js"
 import type { ConversionQuote } from "./conversion.js"
 import type { HoldingDeployment, HoldingRoute } from "./holdingDeployment.js"
-import {
-  MOVE_FEE,
-  assertMoveFits,
-  moveEnds,
-  compileMove,
-  type MoveDirection,
-} from "./moveRoute.js"
+import { MOVE_FEE, assertMoveFits, moveEnds, compileMove, type MoveDirection } from "./moveRoute.js"
 
 const BPS = 10_000n
 
@@ -97,27 +92,13 @@ export interface MoveQuote extends RelayerTipEstimate {
   routeGas: bigint
 }
 
-/** The amount leaves nothing for the route once the prover tip is paid. */
-export class TipExceedsAmountError extends RangeError {
-  constructor(readonly amount: bigint, readonly tips: bigint) {
-    super(`move: the tips ${tips} leave nothing of the ${amount} withdrawn`)
-    this.name = "TipExceedsAmountError"
-  }
-}
-
-/** The terms step takes less than the move routes into it now. */
-export class TermsCapacityError extends RangeError {
-  constructor(readonly routed: bigint, readonly max: bigint) {
-    super(`move: the terms take at most ${max} now, not ${routed}`)
-    this.name = "TermsCapacityError"
-  }
-}
-
-export class RouteSimulationError extends Error {
-  constructor(readonly reason: string) {
-    super(`move: the route reverts: ${reason}`)
-    this.name = "RouteSimulationError"
-  }
+/** `move.tipsExceedAmount`; its `data.tips` is the tips, in the withdrawn token's base units. */
+export function tipsExceedAmount(amount: bigint, tips: bigint): WalletError {
+  return new WalletError(
+    "move.tipsExceedAmount",
+    `the tips ${tips} leave nothing of the ${amount} withdrawn`,
+    { data: { tips: tips.toString() } },
+  )
 }
 
 type QuoteClient = Pick<
@@ -146,7 +127,7 @@ export async function quoteMove(
   const { direction, proverTip = 0n, tipsOnTop = false } = args
   const bufferBps = args.bufferBps ?? MOVE_BUFFER_BPS[direction]
   const executed = tipsOnTop ? args.amount : args.amount - proverTip
-  if (executed <= 0n) throw new TipExceedsAmountError(args.amount, proverTip)
+  if (executed <= 0n) throw tipsExceedAmount(args.amount, proverTip)
   assertMoveFits(route, direction)
   const token = direction === "in" ? PAR_TIP_TOKEN : await heldTipPrice(client, route)
   const [block, feeValues, prices, routeGas] = await Promise.all([
@@ -156,9 +137,10 @@ export async function quoteMove(
     // The simulated route is what decides whether the terms take the move: Morpho's Vaults V2
     // answer 0 to every `max*` read. The terms' limits only name why a route reverts.
     simulateRouteGas(client, route, direction, executed).catch(async (error: unknown) => {
-      if (!(error instanceof RouteSimulationError)) throw error
+      if (!(error instanceof WalletError && error.code === "move.routeReverts")) throw error
       const { max, taken } = await readMoveTerms(route, direction, executed, bufferBps)
-      throw taken > max ? new TermsCapacityError(taken, max) : error
+      if (taken <= max) throw error
+      throw new WalletError("move.termsCapacity", `the terms take at most ${max} now, not ${taken}`)
     }),
   ])
   const gasUsed = RELEASE_GAS_WITHOUT_ROUTE + routeGas
@@ -169,9 +151,7 @@ export async function quoteMove(
     feeValues,
   })
   const relayerTip = withTipMargin(minPayout)
-  const amount = tipsOnTop
-    ? args.amount + proverTip + relayerTip + MOVE_FEE.amount
-    : args.amount
+  const amount = tipsOnTop ? args.amount + proverTip + relayerTip + MOVE_FEE.amount : args.amount
   const routed = checkedMultiStepRemainder({
     amount,
     proverTip,
@@ -362,12 +342,11 @@ export async function simulateExecutorRoute(
     ],
   })
   const call = block?.calls[0]
-  if (!call) throw new RouteSimulationError("the simulation returned no call")
+  if (!call) throw new WalletError("move.routeReverts", "the simulation returned no call")
   if (call.status === "failure") {
     const { error } = call
-    throw new RouteSimulationError(
-      error instanceof BaseError ? error.shortMessage : error.message,
-    )
+    const reason = error instanceof BaseError ? error.shortMessage : error.message
+    throw new WalletError("move.routeReverts", reason, { cause: error })
   }
   return call.gasUsed - TX_INTRINSIC_GAS
 }

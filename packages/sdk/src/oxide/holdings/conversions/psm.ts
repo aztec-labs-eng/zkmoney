@@ -1,10 +1,6 @@
 import { adapters, type Step } from "@oxide/l1-contracts/multi_step/index.js"
 import { parseAbi, type Address } from "viem"
-import {
-  requireAdapter,
-  type ConversionAdapter,
-  type ConversionClient,
-} from "../conversion.js"
+import { requireAdapter, type ConversionAdapter, type ConversionClient } from "../conversion.js"
 import { bufferedMinOut } from "../moveQuote.js"
 
 /** Maker's DAI–USDC LitePSM on mainnet. */

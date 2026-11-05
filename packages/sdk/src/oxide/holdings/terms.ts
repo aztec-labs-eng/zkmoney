@@ -1,6 +1,11 @@
 // How a yield holding's token takes and returns its base's asset. Each terms kind is one module
 // under `terms/`, and the caller's map is the one registry, as conversions are.
-import type { HoldingFeature, MultiStepFeature, TermsKind, YieldFeature } from "@obsidion/core/oxide"
+import type {
+  HoldingFeature,
+  MultiStepFeature,
+  TermsKind,
+  YieldFeature,
+} from "@obsidion/core/oxide"
 import type { Step } from "@oxide/l1-contracts/multi_step/index.js"
 import { maxUint256, type Address, type PublicClient } from "viem"
 import type { TipTokenPrice } from "../tip/tipQuote.js"

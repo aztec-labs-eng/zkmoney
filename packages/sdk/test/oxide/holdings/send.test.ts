@@ -28,7 +28,10 @@ describe("sendPath", () => {
   it("takes a pool either row's direct pairs name", async () => {
     const direct = { tokenIn: WETH, hops: [{ fee: 500, tokenOut: WBTC }] }
     expect(await sendPath(psmChain(), ETH_HOLDING, btc({ direct: `${WETH}:500` }))).toEqual(direct)
-    const fromPairs = { ...ETH_HOLDING, pair: { ...ETH_HOLDING.pair, direct: `${USDC}:100,${WBTC}:500` } }
+    const fromPairs = {
+      ...ETH_HOLDING,
+      pair: { ...ETH_HOLDING.pair, direct: `${USDC}:100,${WBTC}:500` },
+    }
     expect(await sendPath(psmChain(), fromPairs, btc({}))).toEqual(direct)
   })
 

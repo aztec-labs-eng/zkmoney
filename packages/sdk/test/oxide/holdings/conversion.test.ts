@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { HoldingFeature } from "@obsidion/core/oxide"
 import { CONVERSION_ADAPTERS } from "../../../src/oxide/holdings/conversions/index.js"
-import {
-  bindConversion,
-  conversionAdapters,
-} from "../../../src/oxide/holdings/conversion.js"
-import { UnsupportedHoldingError } from "../../../src/oxide/holdings/holdingDeployment.js"
+import { bindConversion, conversionAdapters } from "../../../src/oxide/holdings/conversion.js"
 import { DAI, FEATURE, SKY_CONVERTER_ADAPTER, USDS, converterChain } from "./holdingFixtures.js"
 
 const holding = (conversion: HoldingFeature["conversion"]) =>
@@ -52,7 +48,7 @@ describe("bindConversion", () => {
       [bind("UniswapV3"), "converts into a spot holding only"],
       [bind("DaiUsds", { ...FEATURE, adapters }), "has no skyConverter adapter"],
     ] as const) {
-      await expect(refused).rejects.toThrow(UnsupportedHoldingError)
+      await expect(refused).rejects.toMatchObject({ code: "holding.unsupported" })
       await expect(refused).rejects.toThrow(reason)
     }
   })

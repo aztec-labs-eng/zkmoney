@@ -2,8 +2,9 @@
 // `conversions/`, and the caller's map is the one registry.
 import type { MultiStepFeature, ConversionKind, HoldingFeature } from "@obsidion/core/oxide"
 import type { Step } from "@oxide/l1-contracts/multi_step/index.js"
-import { getAddress, type Address, type PublicClient } from "viem"
-import { UnsupportedHoldingError } from "./holdingDeployment.js"
+import { WalletError } from "@obsidion/core/errors"
+import { getAddress } from "viem"
+import type { Address, PublicClient } from "viem"
 import type { MoveDirection } from "./moveRoute.js"
 
 export type ConversionClient = Pick<PublicClient, "readContract" | "getBlock">
@@ -53,8 +54,16 @@ export const conversionAdapters = (...adapters: ConversionAdapter[]): Conversion
 /** The adapter a conversion needs, which the executor feature does not list. */
 export function requireAdapter(feature: MultiStepFeature, kind: string): Address {
   const address = feature.adapters[kind]
-  if (address === undefined) throw new Error(`the ${feature.id} feature has no ${kind} adapter`)
+  if (address === undefined) {
+    throw new WalletError("holding.unsupported", `the ${feature.id} feature has no ${kind} adapter`)
+  }
   return getAddress(address)
+}
+
+/** `holding.unsupported` for a holding whose conversion or terms failed to bind with `error`. */
+export function unsupported(holding: string, error: unknown): WalletError {
+  const reason = error instanceof Error ? error.message : String(error)
+  return new WalletError("holding.unsupported", `${holding}: ${reason}`, { cause: error })
 }
 
 /** `holding`'s conversion, bound to `feature`'s adapters. */
@@ -66,12 +75,12 @@ export async function bindConversion(
   const { holding } = args
   const adapter = conversions[holding.conversion]
   if (!adapter) {
-    throw new UnsupportedHoldingError(holding.id, `conversion ${holding.conversion} has no route`)
+    throw new WalletError(
+      "holding.unsupported",
+      `${holding.id}: conversion ${holding.conversion} has no route`,
+    )
   }
   return adapter.bind(client, args.feature, args.chainId, holding).catch((error: unknown) => {
-    throw new UnsupportedHoldingError(
-      holding.id,
-      error instanceof Error ? error.message : String(error),
-    )
+    throw unsupported(holding.id, error)
   })
 }

@@ -7,7 +7,6 @@ import { CONVERSION_ADAPTERS } from "../../../src/oxide/holdings/conversions/ind
 import {
   assertRouteOnFeature,
   readHoldingRoute,
-  UnsupportedHoldingError,
 } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { buildMove, compileMove } from "../../../src/oxide/holdings/moveRoute.js"
 import { termsAdapters } from "../../../src/oxide/holdings/terms.js"
@@ -89,7 +88,10 @@ describe("readHoldingRoute", () => {
     const elsewhere: TermsAdapter = {
       kind: "erc4626",
       bind: async (client, _feature, chainId, holding) =>
-        erc4626BoundTerms(client, chainId, other, { share: holding.held.underlying as Address, asset: USDS }),
+        erc4626BoundTerms(client, chainId, other, {
+          share: holding.held.underlying as Address,
+          asset: USDS,
+        }),
     }
     const route = await read(yieldHolding, termsAdapters(elsewhere))
     const { calls } = compileMove(route, {
@@ -103,7 +105,7 @@ describe("readHoldingRoute", () => {
 
   it("refuses a yield holding whose terms have no implementation", async () => {
     const refused = read(yieldHolding, termsAdapters())
-    await expect(refused).rejects.toThrow(UnsupportedHoldingError)
+    await expect(refused).rejects.toMatchObject({ code: "holding.unsupported" })
     await expect(refused).rejects.toThrow("terms erc4626 have no implementation")
   })
 })

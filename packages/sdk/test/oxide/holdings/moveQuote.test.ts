@@ -11,9 +11,6 @@ import { parseGwei, type Address, type PublicClient, type StateOverride } from "
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 import {
   RELEASE_GAS_WITHOUT_ROUTE,
-  TermsCapacityError,
-  RouteSimulationError,
-  TipExceedsAmountError,
   bufferedMinOut,
   quoteMove,
 } from "../../../src/oxide/holdings/moveQuote.js"
@@ -205,15 +202,16 @@ describe("quoteMove", () => {
     await expect(quote(fakeChain(), "in", { amount: releaseTip(ONE) })).rejects.toThrow(
       /must be below amount - proverTip/,
     )
-    await expect(quote(fakeChain(), "in", { proverTip: AMOUNT })).rejects.toThrow(
-      TipExceedsAmountError,
-    )
+    await expect(quote(fakeChain(), "in", { proverTip: AMOUNT })).rejects.toMatchObject({
+      code: "move.tipsExceedAmount",
+      data: { tips: AMOUNT.toString() },
+    })
   })
 
   it("refuses a route that reverts", async () => {
-    await expect(quote(fakeChain({ reverts: true }), "in")).rejects.toThrow(
-      RouteSimulationError,
-    )
+    await expect(quote(fakeChain({ reverts: true }), "in")).rejects.toMatchObject({
+      code: "move.routeReverts",
+    })
   })
 
   it("refuses a route whose recovery data a sponsored withdrawal cannot carry", async () => {
@@ -227,9 +225,9 @@ describe("quoteMove", () => {
   })
 
   it("names the vault's limit when the route reverts on it", async () => {
-    await expect(quote(fakeChain({ reverts: true, maxRedeem: 0n }), "out")).rejects.toThrow(
-      TermsCapacityError,
-    )
+    await expect(quote(fakeChain({ reverts: true, maxRedeem: 0n }), "out")).rejects.toMatchObject({
+      code: "move.termsCapacity",
+    })
   })
 })
 

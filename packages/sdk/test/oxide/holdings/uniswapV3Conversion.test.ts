@@ -3,7 +3,6 @@ import type { HoldingFeature } from "@obsidion/core/oxide"
 import { getAddress } from "viem"
 import {
   FEED_SLIPPAGE_BPS,
-  FeedBoundError,
   swapHops,
   uniswapV3Conversion,
 } from "../../../src/oxide/holdings/conversions/uniswapV3.js"
@@ -63,7 +62,10 @@ describe("uniswapV3Conversion", () => {
 
   it("swaps along every hop of the path, both ways", async () => {
     const via = "0x0000000000000000000000000000000000000B0B"
-    const { steps } = await bind(uniswapChain(), { ...ETH_HOLDING, pair: { path: `3000:${via}:500` } })
+    const { steps } = await bind(uniswapChain(), {
+      ...ETH_HOLDING,
+      pair: { path: `3000:${via}:500` },
+    })
     const [, swapIn] = steps("in", 7n)
     const [swapOut] = steps("out", 7n)
     expect([swapIn!.in, swapIn!.out, swapOut!.in, swapOut!.out]).toEqual([USDC, WETH, WETH, DAI])
@@ -75,12 +77,12 @@ describe("uniswapV3Conversion", () => {
 
   it("refuses a quote the pool pays under the feed's bound", async () => {
     const { quote } = await bind(uniswapChain({ poolRateBps: 9_700n }))
-    await expect(quote("in", 3_000n * ONE)).rejects.toThrow(FeedBoundError)
-    await expect(quote("out", ONE)).rejects.toThrow(FeedBoundError)
+    await expect(quote("in", 3_000n * ONE)).rejects.toMatchObject({ code: "move.feedBound" })
+    await expect(quote("out", ONE)).rejects.toMatchObject({ code: "move.feedBound" })
   })
 
   it("refuses a holding that names no feed or no path, or is no spot holding", async () => {
-    const { feed: _, ...unpriced } = ETH_HOLDING
+    const unpriced = { ...ETH_HOLDING, feed: undefined }
     await expect(bind(uniswapChain(), unpriced)).rejects.toThrow("names no priceFeed")
     const pathless = { ...ETH_HOLDING, pair: {} }
     await expect(bind(uniswapChain(), pathless)).rejects.toThrow("names no path")

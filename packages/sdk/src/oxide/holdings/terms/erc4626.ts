@@ -51,7 +51,6 @@ export function erc4626Reader(client: Pick<PublicClient, "readContract">, vault:
   }
 }
 
-
 /** The terms of a vault of `asset` whose shares are `share`, stepped through `adapter`. */
 export function erc4626BoundTerms(
   client: TermsClient,

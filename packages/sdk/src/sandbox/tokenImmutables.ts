@@ -1,5 +1,6 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
+import { WalletError } from "@obsidion/core/errors"
 import { OxidePortalContract } from "@oxide/l1-contracts"
 import type { Address, PublicClient } from "viem"
 import { readOxideTokenImmutables } from "../oxide/token/tokenRegistration.js"
@@ -15,7 +16,8 @@ export function shareStackTokenImmutables(
   )
   TokenService.setImmutablesSource(async (address) => {
     const portal = portals.get(address.toString())
-    if (!portal) throw new Error(`The sandbox manifest names no token ${address}`)
+    if (!portal)
+      throw new WalletError("config.invalid", `the sandbox manifest names no token ${address}`)
     return readOxideTokenImmutables(
       new OxidePortalContract(client as unknown as ViemClient, portal),
     )

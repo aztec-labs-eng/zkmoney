@@ -32,7 +32,7 @@ import {
   RELEASE_GAS_WITHOUT_ROUTE,
   heldTipPrice,
   simulateExecutorRoute,
-  TipExceedsAmountError,
+  tipsExceedAmount,
 } from "./moveQuote.js"
 import {
   buildRouteWithdrawal,
@@ -98,7 +98,10 @@ export async function sendPath(
   const direct = pairFee(to, tokenIn) ?? pairFee(from, tokenOut)
   if (direct !== undefined) return { tokenIn, hops: [{ fee: direct, tokenOut }] }
   if (from.pair.path === undefined || to.pair.path === undefined) {
-    throw new Error(`no pool joins ${from.id} and ${to.id}: name one in pairs, or a path on both`)
+    throw new WalletError(
+      "holding.noRoute",
+      `no pool joins ${from.id} and ${to.id}: name one in pairs, or a path on both`,
+    )
   }
   const { gem: usdc } = await readLitePsm(client)
   const out = reversed({ tokenIn: usdc, hops: swapHops(from.pair.path, tokenIn) })
@@ -120,7 +123,8 @@ export function sendRoute(
   feature: MultiStepFeature,
   terms: SendTerms,
 ): CompiledMove {
-  if (deployment.kind !== "spot") throw new Error("only a spot holding sends")
+  if (deployment.kind !== "spot")
+    throw new WalletError("holding.noRoute", "only a spot holding sends")
   const { chainId } = deployment
   const steps: Step[] = []
   if (terms.path) {
@@ -150,7 +154,7 @@ export interface SendQuote {
 
 /**
  * The tip, in the source token at its feed, and the swap's floor: the two feeds' price less the
- * feed bound. A pool under the floor throws `FeedBoundError` before any burn.
+ * feed bound. A pool under the floor throws `move.feedBound` before any burn.
  */
 export async function quoteSend(
   client: Client,
@@ -186,7 +190,7 @@ export async function quoteSend(
   const gasToCover = RELEASE_GAS_WITHOUT_ROUTE + routeGas + 2n * UINT256_EXTRA_CALLDATA_GAS
   const relayerTip = withTipMargin(tipQuote(prices, { gasToCover, block, feeValues }))
   const routed = amount - relayerTip
-  if (routed <= 0n) throw new TipExceedsAmountError(amount, relayerTip)
+  if (routed <= 0n) throw tipsExceedAmount(amount, relayerTip)
   if (!path) return { relayerTip, routed, out: routed, minOut: 0n }
   const [out, atFeed] = await Promise.all([
     quoteExactInput(client, path, routed),
@@ -203,7 +207,8 @@ async function valueIn(
   amount: bigint,
 ): Promise<bigint> {
   const priced = async (holding: SpotFeature) => {
-    if (!holding.feed) throw new Error(`${holding.id} names no priceFeed`)
+    if (!holding.feed)
+      throw new WalletError("holding.unsupported", `${holding.id} names no priceFeed`)
     const decimals = await client.readContract({
       address: tokenOf(holding),
       abi: erc20Abi,

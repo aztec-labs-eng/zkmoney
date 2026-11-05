@@ -1,5 +1,6 @@
 // A move ends in one portal deposit, which the route makes to its recipient commitment.
 import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
+import { WalletError } from "@obsidion/core/errors"
 import type { Hex, PublicClient } from "viem"
 import type { HoldingDeployment } from "./holdingDeployment.js"
 import { moveEnds, type MoveDirection } from "./moveRoute.js"
@@ -31,7 +32,10 @@ export async function findMoveDeposit(
   if (!log) return undefined
   const { amount, index, key } = log.args
   if (amount === undefined || index === undefined || !key) {
-    throw new Error(`The deposit in ${log.transactionHash} has no amount, index or key`)
+    throw new WalletError(
+      "invariant",
+      `the deposit in ${log.transactionHash} has no amount, index or key`,
+    )
   }
   return {
     amount,

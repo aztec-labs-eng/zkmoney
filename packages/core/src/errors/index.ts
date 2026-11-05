@@ -128,6 +128,16 @@ export type ErrorCode =
   | "holding.yieldUnread"
   /** A move to L1 as ETH from a holding whose token is not the chain's wrapped native token. */
   | "holding.notNative"
+  /** The pinned deployment's feature lacks what a holding's conversion or terms need. */
+  | "holding.unsupported"
+  /** The tips leave nothing of the amount for the route. */
+  | "move.tipsExceedAmount"
+  /** The terms step takes less now than the move routes into it. */
+  | "move.termsCapacity"
+  /** The route reverts when simulated. */
+  | "move.routeReverts"
+  /** The pool pays less than the price feed's bound, so the route would revert. */
+  | "move.feedBound"
   /** The holding has no move with this id. */
   | "move.unknown"
   /** A move's pending burn needs `MultiStepExecutor.recover`, which oxide has no client for. */
