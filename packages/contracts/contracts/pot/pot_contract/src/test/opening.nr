@@ -2,12 +2,12 @@ use crate::{
     Pot,
     test::utils::{
         authorize_transfer, balance, cast_invites, cast_pot, DAY, deploy_pot, FRANK_SECRET,
-        invite_claimed, is_member, join, META, MIN, now, open, open_with, pot_config, POT_SECRET,
-        scoped, state, TAG, wallet, World, world,
+        invite_claimed, is_member, join, META, MIN, no_invites, now, open, open_with, pot_config,
+        POT_SECRET, scoped, state, TAG, wallet, World, world,
     },
 };
 use aztec::protocol::traits::ToField;
-use pot_lib::config::compute_link_invitee;
+use pot_lib::{config::{compute_link_invitee, Invite}, MAX_INVITES};
 
 #[test]
 unconstrained fn creator_opens_pot_with_buy_in() {
@@ -50,16 +50,13 @@ unconstrained fn pot_opens_once() {
 
 unconstrained fn open_bad(threshold: u8, max_members: u8, min: u128, refund_in: u64) {
     let mut w = world();
-    let (mut invitees, mut labels) = cast_invites(w);
+    let mut invites = cast_invites(w);
     // A cap of 5 takes four invites; any other cap takes as many as it can hold.
     if max_members != 5 {
+        invites = no_invites();
         for i in 0..15 {
             if i + 1 < max_members as u32 {
-                invitees[i] = 0x1000 + i as Field;
-                labels[i] = 0;
-            } else {
-                invitees[i] = 0;
-                labels[i] = 0;
+                invites[i] = Invite::link(0x1000 + i as Field, 0);
             }
         }
     }
@@ -69,11 +66,10 @@ unconstrained fn open_bad(threshold: u8, max_members: u8, min: u128, refund_in: 
         threshold,
         max_members,
         now(w) + refund_in,
-        invitees,
-        labels,
+        invites,
     );
     config.min_contribution = min;
-    let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
+    let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, 20);
 }
 
@@ -102,45 +98,43 @@ unconstrained fn open_rejects_past_refund_date() {
     open_bad(2, 5, MIN, 0);
 }
 
-unconstrained fn open_with_invites(w: World, invitees: [Field; 15], labels: [Field; 15]) {
+unconstrained fn open_with_invites(w: World, invites: [Invite; MAX_INVITES]) {
     let mut w = w;
-    let config = pot_config(w, w.alice, 2, 5, now(w) + 30 * DAY, invitees, labels);
-    let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
+    let config = pot_config(w, w.alice, 2, 5, now(w) + 30 * DAY, invites);
+    let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, MIN);
 }
 
 #[test(should_fail_with = "missing invite")]
 unconstrained fn open_rejects_three_invites_for_five() {
     let w = world();
-    let (mut invitees, mut labels) = cast_invites(w);
-    invitees[3] = 0;
-    labels[3] = 0;
-    open_with_invites(w, invitees, labels);
+    let mut invites = cast_invites(w);
+    invites[3] = std::mem::zeroed();
+    open_with_invites(w, invites);
 }
 
 #[test(should_fail_with = "invite past the member cap")]
 unconstrained fn open_rejects_five_invites_for_five() {
     let w = world();
-    let (mut invitees, mut labels) = cast_invites(w);
-    invitees[4] = w.eve.to_field();
-    labels[4] = 1;
-    open_with_invites(w, invitees, labels);
+    let mut invites = cast_invites(w);
+    invites[4] = Invite::tag(w.eve, 1);
+    open_with_invites(w, invites);
 }
 
 #[test(should_fail_with = "repeated invite")]
 unconstrained fn open_rejects_a_repeated_tag_invite() {
     let w = world();
-    let (mut invitees, labels) = cast_invites(w);
-    invitees[1] = w.dave.to_field();
-    open_with_invites(w, invitees, labels);
+    let mut invites = cast_invites(w);
+    invites[1].invitee = w.dave.to_field();
+    open_with_invites(w, invites);
 }
 
 #[test(should_fail_with = "repeated invite")]
 unconstrained fn open_rejects_a_repeated_link_invite() {
     let w = world();
-    let (mut invitees, labels) = cast_invites(w);
-    invitees[2] = compute_link_invitee(FRANK_SECRET);
-    open_with_invites(w, invitees, labels);
+    let mut invites = cast_invites(w);
+    invites[2] = Invite::link(FRANK_SECRET, 0);
+    open_with_invites(w, invites);
 }
 
 #[test(should_fail_with = "config does not match this pot")]
@@ -149,16 +143,16 @@ unconstrained fn open_rejects_a_minimum_the_address_does_not_commit_to() {
     let setup = cast_pot(&mut w, POT_SECRET);
     let mut config = setup.config;
     config.min_contribution = 10;
-    open_with(w, setup, config, setup.invitees, setup.labels, MIN);
+    open_with(w, setup, config, setup.invites, MIN);
 }
 
 #[test(should_fail_with = "invites do not match this pot")]
 unconstrained fn open_rejects_an_invite_the_address_does_not_commit_to() {
     let mut w = world();
     let setup = cast_pot(&mut w, POT_SECRET);
-    let mut invitees = setup.invitees;
-    invitees[2] = w.eve.to_field();
-    open_with(w, setup, setup.config, invitees, setup.labels, MIN);
+    let mut invites = setup.invites;
+    invites[2].invitee = w.eve.to_field();
+    open_with(w, setup, setup.config, invites, MIN);
 }
 
 #[test(should_fail_with = "Unknown auth witness for message hash")]
@@ -172,7 +166,7 @@ unconstrained fn opening_needs_the_creator() {
         aztec::test::helpers::test_environment::CallPrivateOptions::new().with_additional_scopes([
             pot, w.alice,
         ]),
-        Pot::at(pot).open(setup.config, setup.invitees, setup.labels, TAG, MIN, META, 1),
+        Pot::at(pot).open(setup.config, setup.invites, TAG, MIN, META, 1),
     );
 }
 

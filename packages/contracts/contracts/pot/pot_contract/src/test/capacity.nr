@@ -3,22 +3,21 @@ use crate::test::utils::{
     new_member, no_invites, now, open, pot_config, POT_SECRET, proposal, propose, wallet, withdraw,
     World, world,
 };
-use aztec::protocol::{address::AztecAddress, traits::ToField};
-use pot_lib::{MAX_INVITES, MAX_MEMBERS, proposal::Proposal};
+use aztec::protocol::address::AztecAddress;
+use pot_lib::{config::Invite, MAX_INVITES, MAX_MEMBERS, proposal::Proposal};
 
 #[test]
 unconstrained fn full_pot_opens() {
     let mut w = world();
-    let (mut invitees, mut labels) = no_invites();
+    let mut invites = no_invites();
     for i in 0..MAX_INVITES {
-        invitees[i] = 0x1000 + i as Field;
-        labels[i] = 0x2000 + i as Field;
+        invites[i] = Invite::link(0x1000 + i as Field, 0x2000 + i as Field);
     }
-    let config = pot_config(w, w.alice, 2, 16, now(w) + 30 * DAY, invitees, labels);
-    let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
+    let config = pot_config(w, w.alice, 2, 16, now(w) + 30 * DAY, invites);
+    let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, MIN);
     for i in 0..MAX_INVITES {
-        assert(!invite_claimed(w, setup.address, invitees[i]));
+        assert(!invite_claimed(w, setup.address, invites[i].invitee));
     }
 }
 
@@ -35,21 +34,12 @@ unconstrained fn full_pot(threshold: u8) -> (World, AztecAddress, [AztecAddress;
     for i in 6..MAX_MEMBERS {
         members[i] = new_member(&mut w);
     }
-    let (mut invitees, mut labels) = no_invites();
+    let mut invites = no_invites();
     for i in 0..MAX_INVITES {
-        invitees[i] = members[i + 1].to_field();
-        labels[i] = 1 + i as Field;
+        invites[i] = Invite::tag(members[i + 1], 1 + i as Field);
     }
-    let config = pot_config(
-        w,
-        w.alice,
-        threshold,
-        16,
-        now(w) + 30 * DAY,
-        invitees,
-        labels,
-    );
-    let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
+    let config = pot_config(w, w.alice, threshold, 16, now(w) + 30 * DAY, invites);
+    let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, MIN);
     for i in 1..MAX_MEMBERS {
         join(w, setup, members[i], 0, MIN);

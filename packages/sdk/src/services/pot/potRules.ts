@@ -17,10 +17,21 @@ export const POT_MAX_MEMBERS = 16
 export const POT_MAX_INVITES = POT_MAX_MEMBERS - 1
 export const POT_MAX_PAYMENTS = 2
 
-/** One friend's invite: the L2 address their tag resolves to, or a link's invitee. */
+export const POT_TAG_INVITE = 1
+export const POT_LINK_INVITE = 2
+
 export interface PotInvite {
+  kind: typeof POT_TAG_INVITE | typeof POT_LINK_INVITE
+  /** The tag's L2 address, or the link's `potLinkInvitee`. */
   invitee: Fr
-  /** A tag invite's tag; a link invite's note on who it is for. */
+  /** The tag, or the creator's note on who the link is for. */
+  label: Fr
+}
+
+/** An invite as `open` and `join` take it; padding has kind 0. */
+export interface PotInviteArgs {
+  kind: number
+  invitee: Fr
   label: Fr
 }
 
@@ -76,7 +87,7 @@ export interface PotProposalArgs {
   payments: PotPayment[]
 }
 
-const NO_INVITE: PotInvite = { invitee: Fr.ZERO, label: Fr.ZERO }
+const NO_INVITE: PotInviteArgs = { kind: 0, invitee: Fr.ZERO, label: Fr.ZERO }
 const NO_CHANGE: PotChange = { account: AztecAddress.ZERO, credit: 0n, debit: 0n }
 const NO_PAYMENT: PotPayment = { recipient: AztecAddress.ZERO, amount: 0n }
 
@@ -85,18 +96,23 @@ function padded<T>(items: T[], length: number, pad: T, what: string): T[] {
   return [...items, ...Array<T>(length - items.length).fill(pad)]
 }
 
+export function potTagInvite(account: AztecAddress, tag: Fr): PotInvite {
+  return { kind: POT_TAG_INVITE, invitee: account.toField(), label: tag }
+}
+
+export async function potLinkInvite(inviteSecret: Fr, note: Fr): Promise<PotInvite> {
+  return { kind: POT_LINK_INVITE, invitee: await potLinkInvitee(inviteSecret), label: note }
+}
+
 /** The invites as `open` and `join` take them, zero-padded. */
-export function potInviteArrays(invites: PotInvite[]): { invitees: Fr[]; labels: Fr[] } {
-  const all = padded(invites, POT_MAX_INVITES, NO_INVITE, "invites")
-  return {
-    invitees: all.map((invite) => invite.invitee),
-    labels: all.map((invite) => invite.label),
-  }
+export function potInvitesArgs(invites: PotInvite[]): PotInviteArgs[] {
+  return padded<PotInviteArgs>(invites, POT_MAX_INVITES, NO_INVITE, "invites")
 }
 
 export function potInvitesHash(invites: PotInvite[]): Promise<Fr> {
   return poseidon2HashWithSeparator(
-    padded(invites, POT_MAX_INVITES, NO_INVITE, "invites").flatMap((invite) => [
+    potInvitesArgs(invites).flatMap((invite) => [
+      new Fr(invite.kind),
       invite.invitee,
       invite.label,
     ]),

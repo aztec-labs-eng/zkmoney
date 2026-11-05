@@ -13,7 +13,7 @@ use aztec::{
 };
 use oxide_token_contract::OxideToken;
 use pot_lib::{
-    config::{compute_invites_hash, compute_link_invitee, PotConfig},
+    config::{compute_invites_hash, Invite, PotConfig},
     MAX_INVITES,
     MAX_MEMBERS,
     notes::StateNote,
@@ -46,8 +46,7 @@ pub struct World {
 pub struct PotSetup {
     pub address: AztecAddress,
     pub config: PotConfig,
-    pub invitees: [Field; MAX_INVITES],
-    pub labels: [Field; MAX_INVITES],
+    pub invites: [Invite; MAX_INVITES],
 }
 
 /// Members and Eve hold contract accounts, which can give authwits; each wallet holds 100.
@@ -135,22 +134,18 @@ pub unconstrained fn scoped(pot: AztecAddress) -> CallPrivateOptions<1, 0> {
 // POTS
 // =============================================
 
-pub unconstrained fn no_invites() -> ([Field; MAX_INVITES], [Field; MAX_INVITES]) {
-    ([0; MAX_INVITES], [0; MAX_INVITES])
+pub unconstrained fn no_invites() -> [Invite; MAX_INVITES] {
+    std::mem::zeroed()
 }
 
 /// Bob, Carol and Dave by tag, and a link for Frank.
-pub unconstrained fn cast_invites(w: World) -> ([Field; MAX_INVITES], [Field; MAX_INVITES]) {
-    let (mut invitees, mut labels) = no_invites();
-    invitees[0] = w.bob.to_field();
-    invitees[1] = w.carol.to_field();
-    invitees[2] = w.dave.to_field();
-    invitees[3] = compute_link_invitee(FRANK_SECRET);
-    labels[0] = 0x626f62;
-    labels[1] = 0x6361726f6c;
-    labels[2] = 0x64617665;
-    labels[3] = FRANK_NOTE;
-    (invitees, labels)
+pub unconstrained fn cast_invites(w: World) -> [Invite; MAX_INVITES] {
+    let mut invites = no_invites();
+    invites[0] = Invite::tag(w.bob, 0x626f62);
+    invites[1] = Invite::tag(w.carol, 0x6361726f6c);
+    invites[2] = Invite::tag(w.dave, 0x64617665);
+    invites[3] = Invite::link(FRANK_SECRET, FRANK_NOTE);
+    invites
 }
 
 pub unconstrained fn pot_config(
@@ -159,8 +154,7 @@ pub unconstrained fn pot_config(
     threshold: u8,
     max_members: u8,
     refund_at: u64,
-    invitees: [Field; MAX_INVITES],
-    labels: [Field; MAX_INVITES],
+    invites: [Invite; MAX_INVITES],
 ) -> PotConfig {
     PotConfig {
         creator,
@@ -169,7 +163,7 @@ pub unconstrained fn pot_config(
         threshold,
         max_members,
         refund_at,
-        invites_hash: compute_invites_hash(invitees, labels),
+        invites_hash: compute_invites_hash(invites),
     }
 }
 
@@ -178,8 +172,7 @@ pub unconstrained fn deploy_pot(
     w: &mut World,
     secret: Field,
     config: PotConfig,
-    invitees: [Field; MAX_INVITES],
-    labels: [Field; MAX_INVITES],
+    invites: [Invite; MAX_INVITES],
 ) -> PotSetup {
     let address = w
         .env
@@ -188,14 +181,14 @@ pub unconstrained fn deploy_pot(
             "Pot",
         )
         .without_initializer();
-    PotSetup { address, config, invitees, labels }
+    PotSetup { address, config, invites }
 }
 
 /// Alice's 2-of-5 pot with a minimum of 20 and a refund date 30 days out, not yet opened.
 pub unconstrained fn cast_pot(w: &mut World, secret: Field) -> PotSetup {
-    let (invitees, labels) = cast_invites(*w);
-    let config = pot_config(*w, w.alice, 2, 5, now(*w) + 30 * DAY, invitees, labels);
-    deploy_pot(w, secret, config, invitees, labels)
+    let invites = cast_invites(*w);
+    let config = pot_config(*w, w.alice, 2, 5, now(*w) + 30 * DAY, invites);
+    deploy_pot(w, secret, config, invites)
 }
 
 pub struct Cast {
@@ -234,7 +227,7 @@ pub unconstrained fn authorize_transfer(
 }
 
 pub unconstrained fn open(w: World, setup: PotSetup, amount: u128) {
-    open_with(w, setup, setup.config, setup.invitees, setup.labels, amount);
+    open_with(w, setup, setup.config, setup.invites, amount);
 }
 
 /// Opens with terms other than the address may commit to.
@@ -242,8 +235,7 @@ pub unconstrained fn open_with(
     w: World,
     setup: PotSetup,
     config: PotConfig,
-    invitees: [Field; MAX_INVITES],
-    labels: [Field; MAX_INVITES],
+    invites: [Invite; MAX_INVITES],
     amount: u128,
 ) {
     let creator = setup.config.creator;
@@ -252,7 +244,7 @@ pub unconstrained fn open_with(
     w.env.call_private_opts(
         creator,
         scoped(setup.address),
-        Pot::at(setup.address).open(config, invitees, labels, TAG, amount, META, nonce),
+        Pot::at(setup.address).open(config, invites, TAG, amount, META, nonce),
     );
 }
 
@@ -270,16 +262,7 @@ pub unconstrained fn join(
     w.env.call_private_opts(
         account,
         scoped(pot),
-        Pot::at(pot).join(
-            account,
-            invite_secret,
-            setup.invitees,
-            setup.labels,
-            TAG,
-            amount,
-            META,
-            nonce,
-        ),
+        Pot::at(pot).join(account, invite_secret, setup.invites, TAG, amount, META, nonce),
     );
 }
 

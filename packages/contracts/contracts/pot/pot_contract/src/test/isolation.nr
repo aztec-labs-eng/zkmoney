@@ -3,9 +3,9 @@ use crate::test::utils::{
     join, META, MIN, no_invites, now, open, pay, pot_config, PotSetup, proposal, propose,
     refund_everyone, settlement, wallet, withdraw, World,
 };
-use aztec::protocol::{address::AztecAddress, traits::ToField};
+use aztec::protocol::address::AztecAddress;
 use oxide_token_contract::OxideToken;
-use pot_lib::config::compute_link_invitee;
+use pot_lib::config::Invite;
 
 global OTHER_SECRET: Field = 0x908;
 
@@ -27,16 +27,13 @@ unconstrained fn approvals_stay_in_their_pot() {
 
 /// A second pot of Alice's naming Bob, Carol, Eve, and a link of its own.
 unconstrained fn other_pot(w: &mut World) -> PotSetup {
-    let (mut invitees, mut labels) = no_invites();
-    invitees[0] = w.bob.to_field();
-    invitees[1] = w.carol.to_field();
-    invitees[2] = w.eve.to_field();
-    invitees[3] = compute_link_invitee(FRANK_SECRET + 1);
-    for i in 0..4 {
-        labels[i] = 1 + i as Field;
-    }
-    let config = pot_config(*w, w.alice, 2, 5, now(*w) + 30 * DAY, invitees, labels);
-    let setup = deploy_pot(w, OTHER_SECRET, config, invitees, labels);
+    let mut invites = no_invites();
+    invites[0] = Invite::tag(w.bob, 1);
+    invites[1] = Invite::tag(w.carol, 2);
+    invites[2] = Invite::tag(w.eve, 3);
+    invites[3] = Invite::link(FRANK_SECRET + 1, 4);
+    let config = pot_config(*w, w.alice, 2, 5, now(*w) + 30 * DAY, invites);
+    let setup = deploy_pot(w, OTHER_SECRET, config, invites);
     open(*w, setup, MIN);
     setup
 }

@@ -31,7 +31,10 @@ pub contract Pot {
         approvals::{approval_met, count_approvers},
         CHANGES_PER_CALL,
         CHANGES_PER_EVENT,
-        config::{check_config, compute_invites_hash, compute_link_invitee, PotConfig},
+        config::{
+            check_config, compute_invites_hash, compute_link_invitee, Invite, LINK_INVITE,
+            PotConfig, TAG_INVITE,
+        },
         INVITES_PER_EVENT,
         MAX_INVITES,
         MAX_MEMBERS,
@@ -46,8 +49,7 @@ pub contract Pot {
 
     #[event]
     pub struct Invites {
-        pub invitees: [Field; INVITES_PER_EVENT],
-        pub labels: [Field; INVITES_PER_EVENT],
+        pub invites: [Invite; INVITES_PER_EVENT],
     }
 
     /// `tag` is the joiner's claim; wallets check it against the Registry before showing it.
@@ -147,8 +149,7 @@ pub contract Pot {
     #[external("private")]
     fn open(
         config: PotConfig,
-        invitees: [Field; MAX_INVITES],
-        labels: [Field; MAX_INVITES],
+        invites: [Invite; MAX_INVITES],
         tag: Field,
         amount: u128,
         meta: [Field; TRANSFER_META_LEN],
@@ -159,10 +160,10 @@ pub contract Pot {
             "config does not match this pot",
         );
         assert(
-            compute_invites_hash(invitees, labels) == config.invites_hash,
+            compute_invites_hash(invites) == config.invites_hash,
             "invites do not match this pot",
         );
-        check_config(config, invitees, labels);
+        check_config(config, invites);
         before_refund_date(self.context, config.refund_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
 
@@ -173,7 +174,7 @@ pub contract Pot {
             .initialize(StateNote { members: 1, closed: false }, self.address)
             .deliver(to_pot(self.address));
 
-        self.call_self.publish_invites(invitees, labels);
+        self.call_self.publish_invites(invites);
 
         self.internal.seat(config.creator, amount, tag);
         self.call(OxideToken::at(config.token).transfer(
@@ -188,32 +189,26 @@ pub contract Pot {
     /// Its own call, so its events' nullifiers, two each, get their own per-call limit of 16.
     #[external("private")]
     #[only_self]
-    fn publish_invites(invitees: [Field; MAX_INVITES], labels: [Field; MAX_INVITES]) {
+    fn publish_invites(invites: [Invite; MAX_INVITES]) {
         for page in 0..MAX_INVITES / INVITES_PER_EVENT {
             let first = page * INVITES_PER_EVENT;
-            if invitees[first] != 0 {
-                self
-                    .emit(
-                        Invites {
-                            invitees: window(invitees, first),
-                            labels: window(labels, first),
-                        },
-                    )
-                    .deliver_to(self.address, to_pot(self.address));
+            if invites[first].invitee != 0 {
+                self.emit(Invites { invites: window(invites, first) }).deliver_to(
+                    self.address,
+                    to_pot(self.address),
+                );
             }
         }
     }
 
     /// Claims the tag invite naming `account`, or the link invite whose link carries
-    /// `invite_secret`, with at least the minimum contribution. `invitees` and `labels` are the
-    /// pot's invites, as its `Invites` events carry them. The joiner's transfer authwit is the
-    /// consent.
+    /// `invite_secret`, with at least the minimum contribution. `invites` are the pot's, as its
+    /// `Invites` events carry them. The joiner's transfer authwit is the consent.
     #[external("private")]
     fn join(
         account: AztecAddress,
         invite_secret: Field,
-        invitees: [Field; MAX_INVITES],
-        labels: [Field; MAX_INVITES],
+        invites: [Invite; MAX_INVITES],
         tag: Field,
         amount: u128,
         meta: [Field; TRANSFER_META_LEN],
@@ -226,19 +221,19 @@ pub contract Pot {
         before_refund_date(self.context, config.refund_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
         assert(
-            compute_invites_hash(invitees, labels) == config.invites_hash,
+            compute_invites_hash(invites) == config.invites_hash,
             "invites do not match this pot",
         );
 
-        let invitee = if invite_secret == 0 {
-            account.to_field()
+        let (kind, invitee) = if invite_secret == 0 {
+            (TAG_INVITE, account.to_field())
         } else {
-            compute_link_invitee(invite_secret)
+            (LINK_INVITE, compute_link_invitee(invite_secret))
         };
         // Committed invitees are distinct and non-zero; `invitee` is never zero.
         let mut listed = false;
         for i in 0..MAX_INVITES {
-            listed |= invitees[i] == invitee;
+            listed |= (invites[i].kind == kind) & (invites[i].invitee == invitee);
         }
         assert(listed, "not invited");
         self.storage.claimed_invites.at(invitee).at(self.address).claim();

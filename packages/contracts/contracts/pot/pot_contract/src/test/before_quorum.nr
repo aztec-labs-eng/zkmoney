@@ -4,13 +4,13 @@ use crate::test::utils::{
     pot_config, POT_SECRET, PotSetup, propose, refund_everyone, state, wallet, withdraw, World,
     world,
 };
-use aztec::protocol::traits::ToField;
+use pot_lib::config::Invite;
 
 unconstrained fn under_filled() -> (World, PotSetup) {
     let mut w = world();
-    let (invitees, labels) = cast_invites(w);
-    let config = pot_config(w, w.alice, 3, 5, now(w) + 30 * DAY, invitees, labels);
-    let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
+    let invites = cast_invites(w);
+    let config = pot_config(w, w.alice, 3, 5, now(w) + 30 * DAY, invites);
+    let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, MIN);
     join(w, setup, w.bob, 0, MIN);
     (w, setup)
@@ -63,11 +63,10 @@ unconstrained fn newcomer_approval_completes_the_run() {
 #[test]
 unconstrained fn lone_creator_gets_buy_in_back() {
     let mut w = world();
-    let (mut invitees, mut labels) = no_invites();
-    invitees[0] = w.bob.to_field();
-    labels[0] = 1;
-    let config = pot_config(w, w.alice, 2, 2, now(w) + 30 * DAY, invitees, labels);
-    let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
+    let mut invites = no_invites();
+    invites[0] = Invite::tag(w.bob, 1);
+    let config = pot_config(w, w.alice, 2, 2, now(w) + 30 * DAY, invites);
+    let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     let pot = setup.address;
     open(w, setup, MIN);
 
