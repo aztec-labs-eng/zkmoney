@@ -3,6 +3,7 @@ import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { ProtocolContractAddress } from "@aztec-labs/protocol-contracts"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { BlockParameter } from "@aztec-labs/stdlib/block"
 import { AppTaggingSecret, SiloedTag } from "@aztec-labs/stdlib/logs"
@@ -86,6 +87,42 @@ async function syncTwoSecrets(nodeFor: (clientFor: (group: string) => AztecNode)
 
 describe("createGroupedNode", () => {
   afterEach(() => vi.useRealTimers())
+
+  it("routes each method by its table, and sends only sendTx without jitter", async () => {
+    vi.useFakeTimers({ now: 1 })
+    const { calls, clientFor } = recordingClients()
+    const node = createGroupedNode({ clientFor, jitterMs: 1000 })
+    const hash = TxHash.random()
+    const user = AztecAddress.fromNumberUnsafe(99)
+    const value = Fr.random()
+
+    await Promise.all([
+      node.sendTx(fakeTx(hash)),
+      node.getTxReceipt(hash),
+      node.getNullifierMembershipWitness(BLOCK, value),
+      node.getBlockHashMembershipWitness(BLOCK, value),
+      node.getBlock(37 as unknown as BlockParameter),
+      node.getPublicStorageAt(BLOCK, user, value),
+      node.getContract(ProtocolContractAddress.FeeJuice),
+      node.getContract(user),
+      vi.advanceTimersByTimeAsync(2000),
+    ])
+
+    const leaf = (tree: string) => expect.stringMatching(new RegExp(`^leaf:${tree}:\\d+$`))
+    expect(calls.map((c) => [c.method, c.group, c.at > 1])).toEqual(
+      expect.arrayContaining([
+        ["sendTx", `tx:${hash}`, false],
+        ["getTxReceipt", `tx:${hash}`, true],
+        ["getNullifierMembershipWitness", leaf("nullifier"), true],
+        ["getBlockHashMembershipWitness", leaf("archive"), true],
+        ["getBlock", "block:5", true],
+        ["getPublicStorageAt", "account", true],
+        ["getContract", "shared", false],
+        ["getContract", "account", true],
+      ]),
+    )
+    expect(calls).toHaveLength(8)
+  })
 
   it("restores findLeavesIndexes order across leaf groups", async () => {
     const { calls, clientFor } = recordingClients()
