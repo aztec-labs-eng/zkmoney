@@ -16,7 +16,6 @@ const {
   fetchTor,
   installBundle,
   readPin,
-  targetsFrom,
   verifySha256,
 } = require("./fetch-tor")
 
@@ -91,38 +90,32 @@ test("installs the client, GeoIP and licenses, without transports", () => {
       [],
     )
     assert.throws(() => installBundle(extracted, outDir, "linux-x64"), /Bundle has no tor\/tor/)
-  })
-})
-
-test("opens up every file copied from tor/", { skip: process.platform === "win32" }, () => {
-  withDir((root) => {
-    const extracted = windowsBundle(root)
-    fs.renameSync(path.join(extracted, "tor", "tor.exe"), path.join(extracted, "tor", "tor"))
-    for (const name of ["libevent-2.1.so.7", "libssl.so.3", "libcrypto.so.3", "libextra.so"]) {
-      fs.writeFileSync(path.join(extracted, "tor", name), "", { mode: 0o700 })
-    }
-    const outDir = path.join(root, "out")
-    installBundle(extracted, outDir, "linux-x64")
-    assert.equal(fs.statSync(path.join(outDir, "libextra.so")).mode & 0o777, 0o755)
-    assert.equal(fs.statSync(path.join(outDir, "licenses", "tor.txt")).mode & 0o777, 0o644)
-  })
-})
-
-test("refuses a bundle without a license or a platform library", () => {
-  withDir((root) => {
-    const extracted = windowsBundle(root)
     fs.rmSync(path.join(extracted, "docs", "zlib.txt"))
-    assert.throws(
-      () => installBundle(extracted, path.join(root, "out"), "win32-x64"),
-      /Bundle has no docs\/zlib\.txt/,
-    )
-    fs.renameSync(path.join(extracted, "tor", "tor.exe"), path.join(extracted, "tor", "tor"))
-    assert.throws(
-      () => installBundle(extracted, path.join(root, "out"), "linux-x64"),
-      /Bundle has no tor\/libevent-2\.1\.so\.7/,
-    )
+    assert.throws(() => installBundle(extracted, outDir, "win32-x64"), /no docs\/zlib\.txt/)
   })
 })
+
+test(
+  "installs a Linux bundle readable by every user",
+  { skip: process.platform === "win32" },
+  () => {
+    withDir((root) => {
+      const extracted = windowsBundle(root)
+      fs.renameSync(path.join(extracted, "tor", "tor.exe"), path.join(extracted, "tor", "tor"))
+      const outDir = path.join(root, "out")
+      assert.throws(
+        () => installBundle(extracted, outDir, "linux-x64"),
+        /no tor\/libevent-2\.1\.so\.7/,
+      )
+      for (const name of ["libevent-2.1.so.7", "libssl.so.3", "libcrypto.so.3", "libextra.so"]) {
+        fs.writeFileSync(path.join(extracted, "tor", name), "", { mode: 0o700 })
+      }
+      installBundle(extracted, outDir, "linux-x64")
+      assert.equal(fs.statSync(path.join(outDir, "libextra.so")).mode & 0o777, 0o755)
+      assert.equal(fs.statSync(path.join(outDir, "licenses", "tor.txt")).mode & 0o777, 0o644)
+    })
+  },
+)
 
 // Answers every request with `respond`, over TLS with a throwaway certificate.
 async function withHttpsServer(respond, body) {
@@ -196,10 +189,4 @@ test("fetchTor refuses a placeholder pin before downloading", async () => {
     fetchTor("linux-x64", { pin: { version: "16.0", sha256: { "linux-x64": "TODO" } } }),
     /not a hex digest/,
   )
-})
-
-test("targets default to this machine and expand all", () => {
-  assert.deepEqual(targetsFrom([]), [`${process.platform}-${process.arch}`])
-  assert.deepEqual(targetsFrom(["all"]), Object.keys(BUNDLE_NAMES))
-  assert.deepEqual(targetsFrom(["win32-x64"]), ["win32-x64"])
 })

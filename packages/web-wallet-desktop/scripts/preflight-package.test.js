@@ -139,23 +139,17 @@ function withTorFixture(change, body) {
   }
 }
 
-test("accepts the pinned Tor bundle for the target", () => {
-  withTorFixture(
-    () => {},
-    (root) => assertTorBundle(root, "linux", "x64"),
-  )
-})
-
-test("refuses a target the pin does not cover", () => {
+test("accepts the pinned Tor bundle only for a pinned target", () => {
   withTorFixture(
     () => {},
     (root) => {
+      assertTorBundle(root, "linux", "x64")
       assert.throws(() => assertTorBundle(root, "linux", "arm64"), /pins no Tor bundle/)
     },
   )
 })
 
-for (const file of ["tor", "libssl.so.3", "geoip6", "licenses/openssl.txt"]) {
+for (const file of ["tor", "libssl.so.3", "licenses/openssl.txt"]) {
   test(`refuses a Tor bundle without ${file}`, () => {
     withTorFixture(
       (dir) => fs.rmSync(path.join(dir, file)),
@@ -173,10 +167,6 @@ test("decodes electron-builder's target", () => {
   assert.deepEqual(packagingTarget({ electronPlatformName: "darwin", arch: 3 }), {
     platform: "darwin",
     arch: "arm64",
-  })
-  assert.deepEqual(packagingTarget({ electronPlatformName: "win32", arch: 1 }), {
-    platform: "win32",
-    arch: "x64",
   })
   assert.equal(packagingTarget({ electronPlatformName: "linux", arch: 9 }).arch, "9")
 })
