@@ -26,10 +26,10 @@ import {
  * the Mac's window offers no phone for a creation on this Mac, so a 1Password answer on Firefox's
  * Mac row is this Mac's, and one without its key is refused with no follow-up.
  * Its Firefox extension gives up on production's related-origin requests, so that row offers
- * 1Password through the Mac's window alone (`extensionWithdrawn`), and Firefox on Windows and
- * Linux, which sends no Client Hints and whose row (1Password alone through the extension) is read
- * from the user-agent string, ships withdrawn. The sheet decides where it opens; the row only says
- * what is admitted.
+ * 1Password through the Mac's window alone (`extensionWithdrawn`), and Firefox on Windows, which
+ * sends no Client Hints and whose row (1Password alone through the extension) is read from the
+ * user-agent string, ships withdrawn; Linux's row, read the same way, does not. The sheet decides
+ * where it opens; the row only says what is admitted.
  */
 
 export type LocalManager = "apple" | "gpm" | "windows_hello" | "1password"
@@ -90,13 +90,14 @@ export const WITHDRAWN: Withdrawn = {
   windowsFirefox: ["1password"],
   linuxChrome: [],
   linuxEdgeBrave: [],
-  linuxFirefox: ["1password"],
+  // Admitted despite 8.12.41: without it, Firefox on Linux can sign up only on a security key.
+  linuxFirefox: [],
 }
 
 /**
  * Rows whose 1Password surface is the Mac's passkey window alone: 1Password's Firefox extension
- * (8.12.41) gives up on production's related-origin requests. Lifted with the Firefox entries in
- * `WITHDRAWN`.
+ * (8.12.41) gives up on production's related-origin requests. Lifted with the Windows Firefox entry
+ * in `WITHDRAWN`.
  */
 export const EXTENSION_WITHDRAWN: readonly Row[] = ["macFirefox"]
 
