@@ -101,7 +101,6 @@ import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
-import { setActiveTabSince } from "./platform/activeTabSince"
 import type { DeviceState } from "./platform/storage/deviceKeys"
 import { oxideTokenImmutablesOf } from "./features/token/oxideToken"
 
@@ -110,8 +109,6 @@ export interface ActiveTabBoot {
   /** The one node client, handed to everything that needs one. */
   node: AztecNode
   pxeBoot: PxeBootTarget
-  /** When this tab became the active tab: no operation of its own started before this. */
-  activeSince: number
 }
 
 /**
@@ -320,7 +317,6 @@ function AppRouter({ preBoot, children }: { preBoot: PreBoot; children: ReactNod
 }
 
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
-  setActiveTabSince(activeTab.activeSince)
   const { contractService, device, page } = useSession()
   const [services] = useState(() => createAppServices(activeTab.node, device, page.config))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.

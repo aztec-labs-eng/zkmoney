@@ -157,8 +157,6 @@ export interface SessionDeps {
   pace: Pace
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
-  /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
-  readonly activeSince: number
   withdrawalRails(): Promise<TrackerRails | null>
   /** Why the account's deposits wait for their sweeps; undefined while it cannot read L1. */
   sipaProcessingObserver?(

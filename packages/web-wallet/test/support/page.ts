@@ -94,6 +94,7 @@ export function testPage(auth?: unknown, config: WebWalletConfig = seededConfig)
     visible: memoryStore(true).readonly,
     pace: createPace(),
     leaving: memoryStore(false),
+    activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash, testWagmi, pageAuth),
     claims: createClaims(),

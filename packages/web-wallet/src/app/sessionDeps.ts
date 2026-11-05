@@ -53,7 +53,6 @@ import {
   rollupMigrationStores,
   type RollupMigrationStores,
 } from "../features/migration/rollupMigrationStores"
-import { activeTabSince } from "../platform/activeTabSince"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import {
@@ -111,6 +110,8 @@ export interface Page extends PageSessions {
   pace: Pace
   /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
   leaving: Store<boolean>
+  /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
+  activeSince: Store<number>
   /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
   device: Device
   sessionLock: SessionLock
@@ -177,6 +178,8 @@ export function openPage(
     visible: documentVisible,
     pace: pagePace(),
     leaving: memoryStore(false),
+    // The gate sets it once the tab is ready; the demo and the tests keep the page start.
+    activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash, wagmi, auth),
     claims: createClaims(),
@@ -236,10 +239,6 @@ export const pageSessionDeps =
       pace: page.pace,
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
-      get activeSince() {
-        // eslint-disable-next-line local/page-singleton -- ZKM-1778
-        return activeTabSince()
-      },
       withdrawalRails: () => withdrawalRails(page.config),
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),

@@ -618,7 +618,7 @@ export function sessionTasks(session: Core) {
       wallet,
       withdrawals,
       operations,
-      activeSince: () => deps.activeSince,
+      activeSince: () => deps.page.activeSince.get(),
     }),
     ...(work?.tasks ?? []),
   ]
