@@ -95,6 +95,7 @@ describe("createGroupedNode", () => {
     const hash = TxHash.random()
     const user = AztecAddress.fromNumberUnsafe(99)
     const value = Fr.random()
+    const blockHash = Fr.random()
 
     await Promise.all([
       node.sendTx(fakeTx(hash)),
@@ -102,6 +103,8 @@ describe("createGroupedNode", () => {
       node.getNullifierMembershipWitness(BLOCK, value),
       node.getBlockHashMembershipWitness(BLOCK, value),
       node.getBlock(37 as unknown as BlockParameter),
+      node.getBlock(blockHash as unknown as BlockParameter),
+      node.getBlock("latest"),
       node.getPublicStorageAt(BLOCK, user, value),
       node.getContract(ProtocolContractAddress.FeeJuice),
       node.getContract(user),
@@ -116,12 +119,14 @@ describe("createGroupedNode", () => {
         ["getNullifierMembershipWitness", leaf("nullifier"), true],
         ["getBlockHashMembershipWitness", leaf("archive"), true],
         ["getBlock", "block:5", true],
+        ["getBlock", expect.stringMatching(/^block:\d+$/), true],
+        ["getBlock", "shared", false],
         ["getPublicStorageAt", "account", true],
         ["getContract", "shared", false],
         ["getContract", "account", true],
       ]),
     )
-    expect(calls).toHaveLength(8)
+    expect(calls).toHaveLength(10)
   })
 
   it("restores findLeavesIndexes order across leaf groups", async () => {

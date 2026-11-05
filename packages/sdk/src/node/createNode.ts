@@ -253,9 +253,14 @@ export function createGroupedNode({
   const leaf = (tree: MerkleTreeId) => (_block: unknown, value: Named) => leafGroup(tree, value)
   const tx = (txHash: Named) => `tx:${txHash.toString()}`
   const ofTx = (sent: { getTxHash(): Named }) => tx(sent.getTxHash())
-  // A block named by number may be a user's tx's block.
-  const block = (number: unknown) =>
-    typeof number === "number" ? `block:${number % bucketCount}` : SHARED_NODE_GROUP
+  // A block named by number or hash may be a user's tx's block; a chain tip names no one.
+  const block = (id: unknown) => {
+    if (typeof id === "number") return `block:${id % bucketCount}`
+    if (typeof id !== "object" || id === null || "tag" in id) return SHARED_NODE_GROUP
+    if ("number" in id && typeof id.number === "number") return `block:${id.number % bucketCount}`
+    const named = "hash" in id ? id.hash : "archive" in id ? id.archive : id
+    return `block:${bucketOf(String(named), bucketCount)}`
+  }
   const account = () => ACCOUNT_NODE_GROUP
   const tagValue = (entry: TagEntry) => ("tag" in entry ? entry.tag : entry).toString()
 
