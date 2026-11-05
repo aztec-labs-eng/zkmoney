@@ -574,7 +574,7 @@ export function sessionTasks(session: Core) {
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...gate,
     executors: (wallet) => ({
-      rotation: rotationExecutor(wallet, session.page.config, session),
+      rotation: rotationExecutor(wallet, session),
       slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
       registration: registrationExecutor(
         wallet,

@@ -206,7 +206,8 @@ export type SponsorParts = Pick<
 >
 
 /** The session's stores its executors send over: a visitor has no rotations. */
-export type ExecutorSession = SponsorParts & Pick<Session, "backupRotations" | "sipaDeposits">
+export type ExecutorSession = SponsorParts &
+  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService">
 
 const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
   records: [],
