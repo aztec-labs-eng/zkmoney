@@ -22,17 +22,13 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   TokenService,
   type ContractService,
+  type Network,
   type Token,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Config } from "wagmi"
-import {
-  getConfig,
-  getContractServiceOptions,
-  type WebBootConfig,
-  type WebWalletConfig,
-} from "../config/env"
+import type { WebBootConfig, WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
 import { connectFleetSigner } from "../features/token/oxideToken"
@@ -86,21 +82,18 @@ const documentVisible: ReadonlyStore<boolean> = {
   },
 }
 
-async function createToken(
-  wallet: ObsidionWallet,
-  account: ObsidionAccount,
-  rows: PersistentStore<Token>,
-) {
-  const token = await TokenService.create(wallet, account)
-  await seedTokenRow(token, rows)
-  return token
-}
+const tokenCreator =
+  (config: WebWalletConfig) =>
+  async (wallet: ObsidionWallet, account: ObsidionAccount, rows: PersistentStore<Token>) => {
+    const token = await TokenService.create(wallet, account)
+    await seedTokenRow(config.network, token, rows)
+    return token
+  }
 
 /** The wallet token's row, so the next cold boot names Main's cached balance before the token builds. */
-async function seedTokenRow(token: TokenService, rows: PersistentStore<Token>) {
+async function seedTokenRow(network: Network, token: TokenService, rows: PersistentStore<Token>) {
   const address = token.tokenAddressOrNull?.toString()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const entry = resolveAssetConstants(getConfig().network)[WALLET_TOKEN_SYMBOL]
+  const entry = resolveAssetConstants(network)[WALLET_TOKEN_SYMBOL]
   if (!address || !entry) return
   const row = { address, name: entry.name, symbol: entry.symbol, decimals: entry.decimals }
   await rows.apply(address, (stored) => (stored ? undefined : row))
@@ -152,7 +145,7 @@ export interface Page extends PageSessions {
 export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(
-  config: WebWalletConfig,
+  { config, contractServiceOptions }: WebBootConfig,
   dev: Pick<Page, "onboardingMock" | "demoDepositAddress"> = {},
 ): Page {
   const database = openDatabase(opfsBackend)
@@ -166,21 +159,17 @@ export function openPage(
   )
   // The Main token's co-signer, built on first demand; it shares every token's fleet signers.
   let oxideSource: TeeSignerSource | undefined
-  const oxideSigner = (): TeeSignerSource => {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const config = getConfig()
-    return (oxideSource ??= createOxideTeeSignerSource({
+  const oxideSigner = (): TeeSignerSource =>
+    (oxideSource ??= createOxideTeeSignerSource({
       l1RpcUrl: config.l1RpcUrl,
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
       connect: connectFleetSigner,
     }))
-  }
   // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
   const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
   const wagmi = wagmiConfig(config)
   const page: Page = {
-    // ZKM-1778
     config,
     chain: createPageChain(config),
     ...core,
@@ -213,18 +202,9 @@ export function openPage(
       if (!service) {
         service = contractServiceResource({
           wallet,
-          get network() {
-            // eslint-disable-next-line local/page-singleton -- ZKM-1778
-            return getConfig().network
-          },
-          get storage() {
-            // eslint-disable-next-line local/page-singleton -- ZKM-1778
-            return new BrowserContractServiceStorage(getConfig().network)
-          },
-          get options() {
-            // eslint-disable-next-line local/page-singleton -- ZKM-1778
-            return getContractServiceOptions()
-          },
+          network: config.network,
+          storage: new BrowserContractServiceStorage(config.network),
+          options: contractServiceOptions,
           // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
           registerSponsorFpc: false,
         })
@@ -244,9 +224,6 @@ export const pageSessionDeps =
     // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const wallet = pageWallet()
     return {
-      // ZKM-1778
-      config: page.config,
-      chain: page.chain,
       namespace,
       database: page.database,
       auth: page.auth,
@@ -257,22 +234,13 @@ export const pageSessionDeps =
       contractService: page.contractService(wallet),
       visible: page.visible,
       pace: page.pace,
-      get network() {
-        // eslint-disable-next-line local/page-singleton -- ZKM-1778
-        return getConfig().network
-      },
-      get endpointScope() {
-        // eslint-disable-next-line local/page-singleton -- ZKM-1778
-        return getConfig().nodeEndpointDigest
-      },
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
       get activeSince() {
         // eslint-disable-next-line local/page-singleton -- ZKM-1778
         return activeTabSince()
       },
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      withdrawalRails: () => withdrawalRails(getConfig()),
+      withdrawalRails: () => withdrawalRails(page.config),
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
       features: sessionTasks,
@@ -284,7 +252,7 @@ export const pageSessionDeps =
             signIn: {
               storageId: namespace.id,
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
-              createToken,
+              createToken: tokenCreator(page.config),
               handoff,
               previousAccount: getPreviousAccountWatcher(),
             },

@@ -11,9 +11,12 @@ export const seedBootConfigWith = async (env: Record<string, string>) =>
   void (await seed(sandboxProfile(), "http://localhost:8083/profiles/sandbox.json", env))
 export const seedBootConfig = () => seedBootConfigWith({})
 
+/** The boot the sandbox profile resolves to. */
+export const sandboxBoot = () =>
+  seed(sandboxProfile(), "http://localhost:8083/profiles/sandbox.json")
+
 /** The sandbox profile's config, as a page booted on it holds it. */
-export const sandboxConfig = async () =>
-  (await seed(sandboxProfile(), "http://localhost:8083/profiles/sandbox.json")).config
+export const sandboxConfig = async () => (await sandboxBoot()).config
 
 async function seed(
   profile: { profileId: string; network: string },

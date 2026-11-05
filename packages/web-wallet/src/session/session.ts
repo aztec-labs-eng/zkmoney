@@ -155,9 +155,6 @@ export interface SessionDeps {
   visible: ReadonlyStore<boolean>
   /** The page's: the runtime's cadences and the views' polls wait on it. */
   pace: Pace
-  network: Network
-  /** Keys the scan's cursor to a non-default node endpoint. */
-  endpointScope: string | undefined
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */

@@ -311,7 +311,7 @@ export function sessionTasks(session: Core) {
       token,
       contractService,
       tag: () => session.identity.get().value?.handle,
-      endpointScope: () => deps.endpointScope,
+      endpointScope: () => deps.page.config.nodeEndpointDigest,
       visible: deps.visible,
       coordinator: ({ wallet, account, token, contractService }, readBalances) =>
         new WalletSyncCoordinator({
@@ -332,7 +332,7 @@ export function sessionTasks(session: Core) {
           token: token.metadata,
           balance: {
             store: balanceStore,
-            scope: balanceScope(deps.network, account.getCompleteAddress().toString()),
+            scope: balanceScope(deps.page.config.network, account.getCompleteAddress().toString()),
             tokenAddress: token.metadata.address,
           },
           // A pending row settles wherever it sits, even past the newest rows.
@@ -343,7 +343,7 @@ export function sessionTasks(session: Core) {
     })
     const savings = savingsResource([wallet, account, token, contractService], () =>
       openSavings({
-        network: deps.network,
+        network: deps.page.config.network,
         refreshBalance: () => scan.refreshBalance(),
         session,
       }),
@@ -356,7 +356,7 @@ export function sessionTasks(session: Core) {
         operations: session.operations,
         db,
         secretKey: () => deps.auth.getSecretKey(),
-        endpointScope: () => deps.endpointScope,
+        endpointScope: () => deps.page.config.nodeEndpointDigest,
       }),
       wake,
     )
@@ -412,7 +412,7 @@ export function sessionTasks(session: Core) {
           contractService,
           previousAccount: (ready) => previous.registeredAddress(ready),
           tag: () => session.identity.get().value?.handle,
-          endpointScope: () => deps.endpointScope,
+          endpointScope: () => deps.page.config.nodeEndpointDigest,
           scanner: ({ wallet, token, contractService }, address) =>
             new TransferEventScanner({
               source: createTransferEventSource({
@@ -442,7 +442,7 @@ export function sessionTasks(session: Core) {
               accountAddress: address,
               masterSecret,
               networkId: wallet.networkId,
-              endpointScope: deps.endpointScope,
+              endpointScope: deps.page.config.nodeEndpointDigest,
               signal,
               paylinkService: new PaylinkService(wallet, account, token, contractService),
               linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,

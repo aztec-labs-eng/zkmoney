@@ -383,6 +383,7 @@ export default migrated({
     "e2e/support/test.ts",
     "e2e/support/worldRoute.ts",
     "test/app/sessionDeps.test.ts",
+    "test/app/openPage.test.ts",
     "test/features/deposit/walletPromptNote.test.tsx",
     "test/session/walletPrompt.test.tsx",
     "test/features/accountTasks.test.ts",

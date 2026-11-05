@@ -57,21 +57,20 @@ const injected = () =>
   }
 
 /**
- * The wallet boots from a config profile and `seedDemo` reads `getConfig()`, so the module graph
- * needs a resolved boot before seeding — main.tsx establishes the same precondition from the same
- * in-process demo profile. One boot per fresh graph (`vi.resetModules` wipes the seeded config with
- * the graph). The empty base env stands in for a shell with no profile pair.
+ * `seedDemo` builds its page over a resolved boot, from the same in-process demo profile main.tsx
+ * boots. One boot per fresh graph (`vi.resetModules` wipes the graph). The empty base env stands in
+ * for a shell with no profile pair.
  */
 async function bootConfig() {
   const { resolveBootConfig } = await import("../../src/config/env")
   const { demoBootInput } = await import("../../src/dev/demoProfile")
-  await resolveBootConfig(demoBootInput({}))
+  return resolveBootConfig(demoBootInput({}))
 }
 
 async function seed(scenario: string): Promise<boolean> {
-  await bootConfig()
+  const boot = await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
-  return (await seedDemo(scenario as never)) !== null
+  return (await seedDemo(scenario as never, boot)) !== null
 }
 
 /** Move the wall clock the fake L1 ages its transactions and its head against. */
