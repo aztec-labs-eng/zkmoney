@@ -27,15 +27,17 @@ async function openPage() {
     order.push("session")
     close()
   })
-  const boot = () => {
+  /** Starts the page's PXE boot, which finishes once `booted` resolves. */
+  const boot = async (booted: Promise<void> = Promise.resolve()) => {
     const pxe = { stop: async () => void order.push("pxe") }
-    const wallet = startPageWallet(
-      {} as AztecNode,
-      pxeBoot,
-      async () => ({ node: {}, pxe } as never),
-    )
+    const create = vi.fn(async () => {
+      await booted
+      return { node: {}, pxe } as never
+    })
+    const wallet = startPageWallet({} as AztecNode, pxeBoot, create)
     wallet.demand()
-    return vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
+    await vi.waitFor(() => expect(create).toHaveBeenCalled())
+    return wallet
   }
   return { order, boot, stopPageWork }
 }
@@ -43,8 +45,21 @@ async function openPage() {
 describe("stopPageWork", () => {
   it("stops the session's tasks before the PXE they call", async () => {
     const page = await openPage()
-    await page.boot()
+    const wallet = await page.boot()
+    await vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
     await page.stopPageWork()
+    expect(page.order).toEqual(["session", "pxe"])
+  })
+
+  it("stops a PXE that is still booting once its boot ends", async () => {
+    const page = await openPage()
+    let booted!: () => void
+    await page.boot(new Promise<void>((resolve) => (booted = resolve)))
+    const stopping = page.stopPageWork()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(page.order).toEqual(["session"])
+    booted()
+    await stopping
     expect(page.order).toEqual(["session", "pxe"])
   })
 

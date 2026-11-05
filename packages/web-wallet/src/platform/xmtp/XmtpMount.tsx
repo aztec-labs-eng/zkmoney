@@ -24,7 +24,6 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { useSession, type Session } from "../../session/session"
-import { beforePageExit } from "../storage/walletStorage"
 import {
   createRequestBindingResolver,
   createRequestSenderPolicy,
@@ -37,6 +36,7 @@ import {
   setXmtpInboxState,
   setXmtpSender,
   setXmtpUiState,
+  startForPage,
   withTimeout,
   type XmtpClientHandle,
 } from "./xmtpLifecycle"
@@ -231,13 +231,8 @@ export function XmtpMount(): null {
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })
-    lifecycle.start()
     // The client's worker writes its OPFS database.
-    const offExit = beforePageExit(() => lifecycle.stopAndClose())
-    return () => {
-      offExit()
-      lifecycle.stop()
-    }
+    return startForPage(lifecycle)
   }, [ready, networkId, session])
   return null
 }

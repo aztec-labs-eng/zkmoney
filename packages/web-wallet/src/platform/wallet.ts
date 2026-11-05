@@ -140,6 +140,7 @@ const NO_WALLET = resource(
   () => new Promise<ObsidionWallet>(() => {}),
 )
 let page: Resource<ObsidionWallet> | undefined
+let booting: Promise<ObsidionWallet | undefined> | undefined
 
 /** Builds the page's wallet over the active tab's store; the first call wins. */
 export function startPageWallet(
@@ -148,8 +149,10 @@ export function startPageWallet(
   create: CreateWallet = createWallet,
 ): Resource<ObsidionWallet> {
   if (page) return page
-  const built = resource("wallet", { from: [], lazy: true, backoff: "manual" }, () =>
-    boot(node, target, create),
+  const built = resource(
+    "wallet",
+    { from: [], lazy: true, backoff: "manual" },
+    () => (booting = boot(node, target, create)),
   )
   page = {
     ...built,
@@ -162,3 +165,9 @@ export function startPageWallet(
 }
 
 export const pageWallet = (): Resource<ObsidionWallet> => page ?? NO_WALLET
+
+/** Stops the page's PXE, after a boot still running: a booting PXE writes its store too. */
+export async function stopPageWallet(): Promise<void> {
+  const [booted] = await Promise.allSettled([booting])
+  if (booted.status === "fulfilled") await booted.value?.pxe.stop()
+}
