@@ -7,7 +7,9 @@ const { cancelRequestById, showReportableError } = vi.hoisted(() => ({
   showReportableError: vi.fn(),
 }))
 
-vi.mock("../../../src/features/contacts/requestActions", () => ({ cancelRequestById }))
+vi.mock("../../../src/features/contacts/requestActions", () => ({
+  cancelRequestById: (_session: unknown, id: string) => cancelRequestById(id),
+}))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError }))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "unknown" }))
 vi.mock("../../../src/ui/Modal", () => ({
@@ -35,6 +37,8 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { CancelRequestLinkModal } = await import("../../../src/features/requests/CancelRequestLinkModal")
+const { openTestSession } = await import("../../support/session")
+const { closeSession } = await import("../../../src/session/session")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -49,6 +53,7 @@ describe("CancelRequestLinkModal", () => {
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
+    openTestSession()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -56,6 +61,7 @@ describe("CancelRequestLinkModal", () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    closeSession()
   })
 
   const button = (text: string) =>

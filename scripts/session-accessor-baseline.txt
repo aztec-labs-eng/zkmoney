@@ -1,4 +1,3 @@
-session-accessor packages/web-wallet/scripts/ui-capture/fixtures/contact-pay.ts 2  # ZKM-1687
 session-accessor packages/web-wallet/scripts/ui-capture/fixtures/control.ts 2  # ZKM-1687
 session-accessor packages/web-wallet/scripts/ui-capture/fixtures/desktop.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/scripts/ui-capture/fixtures/dialog-probe.tsx 1  # ZKM-1687
@@ -10,20 +9,14 @@ session-accessor packages/web-wallet/scripts/ui-capture/fixtures/scanner.ts 2  #
 session-accessor packages/web-wallet/scripts/ui-capture/fixtures/seed.ts 2  # ZKM-1687
 session-accessor packages/web-wallet/scripts/ui-capture/fixtures/withdraw.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/dev/seedDemo.ts 6  # ZKM-1687
-session-accessor packages/web-wallet/src/features/contacts/contactPay.ts 1  # ZKM-1687
-session-accessor packages/web-wallet/src/features/contacts/requestActions.ts 4  # ZKM-1687
-session-accessor packages/web-wallet/src/features/contacts/unsavedContact.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/features/deposit/recovery/frozenDepositRefund.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/features/deposit/recovery/previousVersionSipa.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/features/migration/historicActivityImport.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/features/migration/probeAccountResiduals.ts 2  # ZKM-1687
 session-accessor packages/web-wallet/src/features/migration/sourceFrozenEscrows.ts 7  # ZKM-1687
 session-accessor packages/web-wallet/test/dev/demoMode.test.ts 56  # ZKM-1687
-session-accessor packages/web-wallet/test/dev/flowCaptureFixtures.test.ts 4  # ZKM-1687
 session-accessor packages/web-wallet/test/features/backupPasskey/backupEntryOpenLink.test.tsx 8  # ZKM-1687
 session-accessor packages/web-wallet/test/features/broadcasts/slotExecutorLanded.test.ts 1  # ZKM-1687
-session-accessor packages/web-wallet/test/features/contacts/requestDetailModal.test.tsx 3  # ZKM-1687
-session-accessor packages/web-wallet/test/features/contacts/unsavedContact.test.ts 2  # ZKM-1687
 session-accessor packages/web-wallet/test/features/deposit/depositScreenGate.test.tsx 1  # ZKM-1687
 session-accessor packages/web-wallet/test/features/deposit/depositSendUnresolved.test.tsx 1  # ZKM-1687
 session-accessor packages/web-wallet/test/features/identity/logout.test.ts 2  # ZKM-1687
