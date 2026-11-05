@@ -6,7 +6,8 @@ import { startRuntime } from "../../../src/engine/runtime"
 import { memoryStore } from "../../../src/engine/store"
 import { planHoldingMove, runMove } from "../../../src/core/services/moves/moveFlows"
 import { REPLAY_CLOCK_MARGIN_MS, replayMoves } from "../../../src/core/services/moves/replayMoves"
-import { movesPasses, movesTasks, settleMoves } from "../../../src/core/services/moves/settleMoves"
+import { movesPasses, settleMoves } from "../../../src/core/services/moves/settleMoves"
+import { movesServiceTasks } from "../../../src/core/services/moves/openMoves"
 import { resource } from "../../../src/engine/resource"
 import { holdingCatalog } from "../../../src/engine/holdings"
 import {
@@ -139,8 +140,11 @@ describe("movesReplay", () => {
     pastMoves(h)
     const reads = vi.spyOn(h.account, "moveBurns").mockRejectedValueOnce(new Error("PXE sync"))
     const mark = vi.fn()
-    const wallet = resource("wallet", { from: [], backoff: "manual" }, async () => ({}))
-    const [, replay] = movesTasks(movesPasses(h.deps), { wallet, milestones: { mark } })
+    const service = resource("moves", { from: [], backoff: "manual" }, async () => ({
+      ...movesPasses(h.deps),
+      readFigures: async () => {},
+    }))
+    const [replay] = movesServiceTasks(service, { mark })
     const runtime = startRuntime([replay!], {
       db: h.db,
       milestones: { after: async () => true, reached: () => true },

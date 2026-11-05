@@ -150,7 +150,7 @@ const PINNED = { portal: DAI_PORTAL }
 const catalogOf = (listings: HoldingListing[], d = deployment()) =>
   holdingCatalog(d, PINNED, listings)
 const nothingHeld = () => false
-const yieldsOf = (catalog: HoldingCatalog) => selectHoldings(catalog, "yield", nothingHeld)
+const yieldsOf = (catalog: HoldingCatalog) => selectHoldings(catalog, nothingHeld, "yield")
 
 describe("holdingCatalog", () => {
   it("shows the listed holdings in profile order, each with its kind, bridges, route and words", () => {
@@ -257,7 +257,7 @@ describe("holdingCatalog", () => {
         baseHolding: { featureId: "fea-token-weth-v6", price: WETH_SPOT.price },
       },
     ])
-    expect(selectHoldings(catalog, "spot", nothingHeld).holdings).toMatchObject([
+    expect(selectHoldings(catalog, nothingHeld, "spot").holdings).toMatchObject([
       {
         featureId: "fea-token-weth-v6",
         base: { portal: DAI_PORTAL },

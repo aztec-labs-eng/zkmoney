@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
+import { holdingCatalog } from "../../../src/engine/holdings"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
 import { startRuntime } from "../../../src/engine/runtime"
-import { openMoves } from "../../../src/core/services/moves/openMoves"
+import { movesServiceTasks, openMoves } from "../../../src/core/services/moves/openMoves"
 import type { MovesService } from "../../../src/core/services/moves/openMoves"
 import { settleMoves } from "../../../src/core/services/moves/settleMoves"
 import { waitForMoveState } from "../../../src/core/services/moves/waitForMoveState"
@@ -11,12 +12,7 @@ import { ETH_YIELD_DEPLOYMENT, ETH_YIELD_LISTING, WETH_DEPLOYMENT, WETH_LISTING 
 import { WETH_PORTAL } from "./fixtures"
 import type { Harness } from "./fixtures"
 
-function open(
-  h: Harness,
-  wallet = later<unknown>("wallet").resource,
-  listings = LISTINGS,
-  deployment = DEPLOYMENT,
-): MovesService {
+function open(h: Harness, listings = LISTINGS, deployment = DEPLOYMENT): MovesService {
   const { adapters, routes, account, db, moves, withdrawals, node, operationId, wake, now } = h.deps
   return openMoves({
     adapters,
@@ -29,10 +25,7 @@ function open(
     operationId,
     wake,
     now,
-    wallet,
-    listings,
-    deployment,
-    pinned: { portal: DEPLOYMENT.bridges[0]!.portal },
+    catalog: holdingCatalog(deployment, { portal: DEPLOYMENT.bridges[0]!.portal }, listings),
   })
 }
 
@@ -62,7 +55,7 @@ describe("openMoves", () => {
   it("moves a yield holding in from its spot base, not Main", async () => {
     const h = harness()
     h.account.balances.set(WETH_PORTAL, 50n)
-    const moves = open(h, undefined, [WETH_LISTING, ETH_YIELD_LISTING], ETH_YIELD_DEPLOYMENT)
+    const moves = open(h, [WETH_LISTING, ETH_YIELD_LISTING], ETH_YIELD_DEPLOYMENT)
     expect(
       moves
         .list()
@@ -92,7 +85,7 @@ describe("openMoves", () => {
       recipient: "0x00000000000000000000000000000000000005a1" as const,
       native: true,
     }
-    const service = open(h, undefined, [...LISTINGS, WETH_LISTING], WETH_DEPLOYMENT)
+    const service = open(h, [...LISTINGS, WETH_LISTING], WETH_DEPLOYMENT)
     await expect(service.send("fea-vault-mock", order)).rejects.toMatchObject({
       code: "holding.noRoute",
     })
@@ -143,11 +136,10 @@ describe("waitForMoveState", () => {
 })
 
 describe("movesSettle", () => {
-  it("settles every 10 s while visible and the wallet is ready", async () => {
+  it("settles every 10 s while visible and the service is built", async () => {
     vi.useFakeTimers()
     const h = harness(memoryBackend())
-    const wallet = later<unknown>("wallet")
-    const service = open(h, wallet.resource)
+    const service = later<MovesService>("moves")
     const passes = vi.fn()
     const moves = h.deps.moves
     const open_ = moves.open
@@ -157,10 +149,10 @@ describe("movesSettle", () => {
     }
     const s = sessions(startRuntime)
     // The replay's one pass settles too; this counts the cadence alone.
-    s.tasks.push(...service.tasks.filter((t) => t.name === "movesSettle"))
+    s.tasks.push(...movesServiceTasks(service.resource).filter((t) => t.name === "movesSettle"))
     try {
       await table(
-        periodicSteps(s, () => wallet.ready("w"), 10_000),
+        periodicSteps(s, () => service.ready(open(h)), 10_000),
         () => passes.mock.calls.length,
       )
     } finally {

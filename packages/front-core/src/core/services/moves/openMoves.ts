@@ -1,7 +1,6 @@
-import type { OxideBridge, OxideDeployment } from "@obsidion/core/oxide"
 import { WalletError } from "../../../engine/errors"
-import { holdingCatalog } from "../../../engine/holdings"
-import type { HoldingListing } from "../../../engine/holdings"
+import { selectHoldings } from "../../../engine/holdings"
+import type { HoldingCatalog } from "../../../engine/holdings"
 import type { Resource } from "../../../engine/resource"
 import { BOOT_WAIT_MS } from "../../../engine/milestones"
 import type { Milestones } from "../../../engine/milestones"
@@ -14,15 +13,13 @@ import { readHoldingFigure } from "../holdings/holdingFigures"
 import type { HoldingFigures, HoldingYields } from "../holdings/holdingFigures"
 import { planHoldingMove, quoteHoldingSend, runMove, runHoldingSend } from "./moveFlows"
 import type { MovesDeps } from "./moveFlows"
-import { MOVES_SETTLE_EVERY_MS, movesPasses, movesReplayTask, movesTasks } from "./settleMoves"
-import type { MovesPasses, MovesTaskNeeds } from "./settleMoves"
+import { MOVES_SETTLE_EVERY_MS, movesPasses, movesReplayTask } from "./settleMoves"
+import type { MovesPasses } from "./settleMoves"
 import type { Moves } from "./types"
 
-export interface OpenMovesDeps extends Omit<MovesDeps, "listed">, MovesTaskNeeds {
-  /** The profile's `holdings`. */
-  listings: readonly HoldingListing[]
-  deployment: OxideDeployment
-  pinned: Pick<OxideBridge, "portal">
+export interface OpenMovesDeps extends Omit<MovesDeps, "listed"> {
+  /** The deployment's holdings joined with the profile's. */
+  catalog: HoldingCatalog
   /** Reads each yield holding's rate; without it none has one. */
   yields?: HoldingYields
   /** Where the figures task writes; a session keeps one across rebuilds of the service. */
@@ -30,8 +27,6 @@ export interface OpenMovesDeps extends Omit<MovesDeps, "listed">, MovesTaskNeeds
 }
 
 export interface MovesService extends Moves, MovesPasses {
-  /** The tasks a session's runtime starts. */
-  readonly tasks: Task[]
   /** Each ready holding's price and rate, by feature id; the figures task writes it. */
   readonly figures: ReadonlyStore<HoldingFigures>
   /** Reads every ready holding's figure; one that fails keeps its last. */
@@ -53,16 +48,9 @@ async function recoverMove(deps: MovesDeps, featureId: string, id: string): Prom
 
 /** The account's holdings, as the profile lists them, then the unlisted ones as exit-only. */
 export function openMoves(open: OpenMovesDeps): MovesService {
-  const { listings, deployment, pinned, wallet, milestones, yields, figures: kept, ...rest } = open
-  const catalog = holdingCatalog(deployment, pinned, listings)
-  const shown = new Set(catalog.listed.map((p) => p.featureId))
-  const unlisted = catalog.all
-    .filter((p) => !shown.has(p.featureId))
-    .map((p) => ({ ...p, exitOnly: true }))
-  const listed = listHoldings(
-    { ...catalog, listed: [...catalog.listed, ...unlisted] },
-    rest.adapters,
-  )
+  const { catalog, yields, figures: kept, ...rest } = open
+  const every = selectHoldings(catalog, () => true).holdings
+  const listed = listHoldings({ ...catalog, listed: every }, rest.adapters)
   const deps: MovesDeps = { ...rest, listed }
   const { routes, account, adapters } = deps
   const now = deps.now ?? Date.now
@@ -83,7 +71,7 @@ export function openMoves(open: OpenMovesDeps): MovesService {
     if (failed) throw failed.reason
   }
   const passes = movesPasses(deps)
-  const service: Omit<MovesService, "tasks"> = {
+  return {
     list: () => listed.map((l) => l.summary),
     async balance(featureId) {
       const holding = readyHolding(listed, featureId)
@@ -121,19 +109,7 @@ export function openMoves(open: OpenMovesDeps): MovesService {
     ...passes,
     readFigures,
   }
-  return {
-    ...service,
-    tasks: [...movesTasks(passes, { wallet, milestones }), figuresTask(wallet, readFigures)],
-  }
 }
-
-const figuresTask = (needs: Resource<unknown>, read: (signal: AbortSignal) => Promise<void>) =>
-  task("holdingsFigures", {
-    needs: { needs },
-    every: HOLDINGS_FIGURES_EVERY_MS,
-    backoff: BACKOFF,
-    run: ({ signal }) => read(signal),
-  })
 
 /**
  * The replay, settle and figures tasks over a session's service, which a resource builds once the

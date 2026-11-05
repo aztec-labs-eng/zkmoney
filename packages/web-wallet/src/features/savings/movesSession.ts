@@ -32,7 +32,7 @@ import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address } from "viem"
 import { getConfig } from "../../config/env"
-import { getOxideDeployment, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { runOperation } from "../operations/operations"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
@@ -181,19 +181,13 @@ export function movesResource(
     async ([wallet, account, main, contractService, catalog]) => {
       if (!hasHoldings(catalog)) return null
       const config = getConfig()
-      const [{ deployment }, pinned, secret] = await Promise.all([
-        getOxideDeployment(config),
-        getOxideTuple(config),
-        deps.secretKey(),
-      ])
+      const [pinned, secret] = await Promise.all([getOxideTuple(config), deps.secretKey()])
       if (!secret) throw new WalletError("account.locked", "moves need the unlocked key")
       const l1 = l1PublicClient(config)
       const { account: recoveryAccount } = await ownSwapRecoverer(pinned, secret)
       const feed = await ethUsdFeed(pinned.plainWithdrawalExecutor as Address)
       return openMoves({
-        listings: config.holdings,
-        deployment,
-        pinned,
+        catalog,
         adapters: HOLDING_ADAPTERS,
         routes: sdkMoveRoutes(l1, { feed }),
         yields: holdingYields(l1, { l1ChainId: config.l1ChainId }),
@@ -209,7 +203,6 @@ export function movesResource(
         node: wallet.node,
         operationId: () => nextOperationId("withdraw"),
         wake: deps.wakeTracker,
-        wallet: deps.wallet,
       })
     },
   )

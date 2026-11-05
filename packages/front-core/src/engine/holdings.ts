@@ -216,18 +216,27 @@ export function holdingCatalog(
   return { all, listed: joined.map((holding) => withBasePrice(holding, joined)), errors }
 }
 
-/** The listed holdings of `kind`, then every other one `held` names, as exit-only. */
+/** The listed holdings, then every other one `held` names, as exit-only; only `kind`'s if given. */
+export function selectHoldings(
+  catalog: HoldingCatalog,
+  held: (holding: Holding) => boolean,
+): HoldingsRegistry
 export function selectHoldings<K extends HoldingKind>(
   catalog: HoldingCatalog,
-  kind: K,
   held: (holding: Holding) => boolean,
-): HoldingsRegistry<Extract<Holding, { kind: K }>> {
-  const ofKind = (h: Holding): h is Extract<Holding, { kind: K }> => h.kind === kind
+  kind: K,
+): HoldingsRegistry<Extract<Holding, { kind: K }>>
+export function selectHoldings(
+  catalog: HoldingCatalog,
+  held: (holding: Holding) => boolean,
+  kind?: HoldingKind,
+): HoldingsRegistry {
+  const ofKind = (h: { kind: HoldingKind }) => kind === undefined || h.kind === kind
   const shown = new Set(catalog.listed.map((p) => p.featureId))
   const kept = catalog.all.filter((p) => !shown.has(p.featureId) && held(p))
   return {
     holdings: [...catalog.listed, ...kept.map((p) => ({ ...p, exitOnly: true }))].filter(ofKind),
-    errors: catalog.errors.filter((error) => error.kind === kind),
+    errors: catalog.errors.filter(ofKind),
   }
 }
 
@@ -261,10 +270,14 @@ export function createHoldings(deps: {
       [deps.catalog, deps.balances, deps.scope] as const,
       (catalog, balances, scope) =>
         catalog &&
-        selectHoldings(catalog, kind, (holding) =>
-          balances.entries.some(
-            (e) => e.scope === scope && e.atomic > 0n && sameAddress(e.token, holding.held.l2Token),
-          ),
+        selectHoldings(
+          catalog,
+          (holding) =>
+            balances.entries.some(
+              (e) =>
+                e.scope === scope && e.atomic > 0n && sameAddress(e.token, holding.held.l2Token),
+            ),
+          kind,
         ),
       sameRegistry,
     )

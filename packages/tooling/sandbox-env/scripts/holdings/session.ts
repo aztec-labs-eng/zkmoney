@@ -18,7 +18,13 @@ import {
   withdrawalTracker,
 } from "@obsidion/front-core/moves"
 import type { Runtime } from "@obsidion/front-core/moves"
-import { deriveMoveSalts, openMoves, sdkMoveRoutes } from "@obsidion/front-core/moves"
+import {
+  deriveMoveSalts,
+  movesServiceTasks,
+  openMoves,
+  sdkMoveRoutes,
+} from "@obsidion/front-core/moves"
+import { holdingCatalog } from "@obsidion/front-core/holdings"
 import type { HoldingListing } from "@obsidion/front-core/holdings"
 import type { MovesAccount, MovesService } from "@obsidion/front-core/moves"
 import {
@@ -185,10 +191,8 @@ export async function openMovesSession(
   })
   const account = wrap(sandboxAccount(session))
   const service = openMoves({
-    listings,
+    catalog: holdingCatalog(deployment, pinned, listings),
     adapters: HOLDING_ADAPTERS,
-    deployment,
-    pinned,
     routes: sdkMoveRoutes(session.l1, { feed: await ethUsdFeed(session, main) }),
     account,
     db,
@@ -197,8 +201,10 @@ export async function openMovesSession(
     node: session.node,
     operationId: () => nextOperationId("withdraw"),
     wake: () => void runtime.wake(tracker),
-    wallet,
   })
+  const movesTasks = movesServiceTasks(
+    resource("moves", { from: [], backoff: "manual" }, async () => service),
+  )
   // The sandbox makes a block only for a tx, and a burn's proof and messages wait on blocks.
   const blocks = task("sandboxBlocks", {
     needs: {},
@@ -207,12 +213,12 @@ export async function openMovesSession(
       if ((await moves.open()).length) await session.advance()
     },
   })
-  const runtime = startRuntime([tracker, ...service.tasks, blocks], {
+  const runtime = startRuntime([tracker, ...movesTasks, blocks], {
     db,
     milestones: { after: async () => true, reached: () => true },
     visible: memoryStore(true).readonly,
   })
-  const [settleTask] = service.tasks
+  const settleTask = movesTasks.find((t) => t.name === "movesSettle")
   return {
     session,
     deployment,

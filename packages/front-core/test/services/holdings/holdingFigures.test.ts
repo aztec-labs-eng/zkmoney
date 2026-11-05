@@ -9,7 +9,6 @@ import {
 } from "../../../src/core/services/holdings/holdingFigures"
 import type { HoldingFigure } from "../../../src/core/services/holdings/holdingFigures"
 import { holdingCatalog, selectHoldings } from "../../../src/engine/holdings"
-import { later } from "../../engine/taskTable"
 import { DAI_PORTAL, DEPLOYMENT, harness, LISTINGS, PSM_PORTAL, VAULT } from "../moves/fixtures"
 import { WETH_DEPLOYMENT, WETH_LISTING } from "../moves/fixtures"
 import type { Harness } from "../moves/fixtures"
@@ -17,10 +16,11 @@ import type { Harness } from "../moves/fixtures"
 const open = (h: Harness, listings = LISTINGS, yields?: () => Promise<number | undefined>) =>
   openMoves({
     ...h.deps,
-    wallet: later<unknown>("wallet").resource,
-    listings: listings.map((l) => ({ ...l, yield: { kind: "sharePrice" as const } })),
-    deployment: DEPLOYMENT,
-    pinned: { portal: DAI_PORTAL },
+    catalog: holdingCatalog(
+      DEPLOYMENT,
+      { portal: DAI_PORTAL },
+      listings.map((l) => ({ ...l, yield: { kind: "sharePrice" as const } })),
+    ),
     ...(yields ? { yields } : {}),
   })
 
@@ -80,7 +80,7 @@ const entry = (token: string, atomic: bigint) => ({ scope: "s", token, atomic, r
 
 describe("selectYieldValues", () => {
   const catalog = holdingCatalog(DEPLOYMENT, { portal: DAI_PORTAL }, LISTINGS.slice(0, 2))
-  const registry = selectHoldings(catalog, "yield", () => false)
+  const registry = selectHoldings(catalog, () => false, "yield")
   const [mock, psm] = registry.holdings
   const balances = {
     hydrated: true,
@@ -113,7 +113,7 @@ describe("selectSpotValues", () => {
   it("values a spot holding at its price, shown in its profile symbol", () => {
     const listing = { ...WETH_LISTING, symbol: "ETH" }
     const catalog = holdingCatalog(WETH_DEPLOYMENT, { portal: DAI_PORTAL }, [listing])
-    const registry = selectHoldings(catalog, "spot", () => false)
+    const registry = selectHoldings(catalog, () => false, "spot")
     const eth = figure({
       sharePrice: 10n ** 18n,
       asset: { symbol: "WETH", decimals: 18 },

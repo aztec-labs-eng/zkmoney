@@ -1,6 +1,5 @@
 import type { MoveEvent, MoveRecord } from "../../../engine/moveTransition"
 import { task } from "../../../engine/runtime"
-import type { Resource } from "../../../engine/resource"
 import type { Needs, RunCtx, Task } from "../../../engine/runtime"
 import type { After, Milestones } from "../../../engine/milestones"
 import type { MovesDeps } from "./moveFlows"
@@ -78,13 +77,6 @@ export async function settleMoves(deps: SettleDeps, signal?: AbortSignal): Promi
   if (failure) throw failure.error
 }
 
-export interface MovesTaskNeeds {
-  /** The tasks run while it is ready to claim. */
-  wallet: Resource<unknown>
-  /** Marks `movesReplayed` once the first replay ran. */
-  milestones?: Pick<Milestones, "mark">
-}
-
 export interface MovesPasses {
   /** One settle pass over every open move. */
   settle(signal?: AbortSignal): Promise<void>
@@ -134,21 +126,4 @@ export function movesReplayTask<N extends Needs>(
       }
     },
   })
-}
-
-/**
- * The moves' runtime tasks: the replay, and `movesSettle`, which carries every open move
- * on. The withdrawal tracker, which they read, runs beside them.
- */
-export function movesTasks(passes: MovesPasses, needs: MovesTaskNeeds): Task[] {
-  const { wallet, milestones } = needs
-  return [
-    task("movesSettle", {
-      needs: { wallet },
-      every: MOVES_SETTLE_EVERY_MS,
-      backoff: { baseMs: 5_000, maxMs: 60 * 60_000 },
-      run: ({ signal }) => passes.settle(signal),
-    }),
-    movesReplayTask({ wallet }, ({ signal }) => passes.replay(signal), milestones),
-  ]
 }
