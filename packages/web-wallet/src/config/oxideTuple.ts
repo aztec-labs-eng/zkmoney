@@ -30,7 +30,7 @@ import {
 } from "@obsidion/core/oxide"
 import { getConfig, l1Transport, type WebWalletConfig } from "./env"
 import { depositGroup, groupsIsolated, SHARED, type IsolationGroup } from "./isolation"
-import { spreadOver } from "../lib/jitter"
+import { spreadOver, staggerStart } from "../lib/jitter"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
 
@@ -462,8 +462,8 @@ export function l1MulticallClient(config: WebWalletConfig): PublicClient {
 
 /**
  * The client for reads that each name one deposit, note or commitment. The Desktop build sends each
- * request in a group of its own, with no Multicall3, after a random delay of up to 1 s; other builds
- * fold contract reads into Multicall3 calls.
+ * request in a group of its own, with no Multicall3, each started apart (`staggerStart`); other
+ * builds fold contract reads into Multicall3 calls.
  */
 export function l1ApartClient(config: WebWalletConfig): PublicClient {
   if (!groupsIsolated()) return l1MulticallClient(config)
@@ -472,7 +472,7 @@ export function l1ApartClient(config: WebWalletConfig): PublicClient {
     transport: (params) => {
       const base = l1Transport(config)(params)
       const request: typeof base.request = async (args, options) => {
-        await new Promise((resolve) => setTimeout(resolve, Math.random() * 1_000))
+        await staggerStart(options?.signal)
         return l1Transport(config)(params).request(args, options)
       }
       return { ...base, request }

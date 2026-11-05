@@ -25,6 +25,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
+import { groupsIsolated } from "../../config/isolation"
 import {
   getOtherManifestSources,
   getOxideDeployment,
@@ -171,7 +172,7 @@ export async function probeAccountResiduals(
     )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = l1MulticallClient(config)
-  const apart = l1ApartClient(config)
+  const apart = groupsIsolated() ? l1ApartClient(config) : publicClient
   const storageId = session.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
   const otherSources = await getOtherManifestSources(config).catch((error) => {
