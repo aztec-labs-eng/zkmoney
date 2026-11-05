@@ -21,6 +21,8 @@ export interface Send {
   native: boolean
   /** Set when `recipient` is a user's SIPA. */
   sipa?: true
+  /** Printed under the recipient line. */
+  note?: string
 }
 
 /** Sends, then waits up to `waitMs` until the recipient holds it, and a SIPA's sweep takes it. */
@@ -48,6 +50,7 @@ export async function sendPosition(
     ? await sipaSees(opened, send.as.token, units.out.symbol)
     : `${recipient} holds it on L1`
   log(`  recipient     ${sees}`)
+  if (send.note) log(`  note          ${send.note}`)
   const balance = () =>
     native
       ? session.l1.getBalance({ address: recipient })

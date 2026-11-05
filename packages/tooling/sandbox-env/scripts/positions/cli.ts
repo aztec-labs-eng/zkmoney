@@ -17,9 +17,9 @@
  *   send --from <name> --amount <n|all> [--as <name>] (--to-l1 <address> | --to-user <tag|SIPA>)
  *                                            pays a token position to L1, swapped into --as's
  *                                            token; wrapped ETH reaches --to-l1 as ETH
- *   sipa-send --to-user <tag|SIPA> --amount <ETH> [--from <name>] [--native]
- *                                            pays a SIPA ETH from the dev account, as WETH unless
- *                                            --native; with --from, `send --to-user`
+ *   sipa-send --to-user <tag|SIPA> --amount <ETH> [--from <name>]
+ *                                            pays a SIPA the dev account's ETH as WETH; with
+ *                                            --from, `send --to-user`
  *   sipa-rows                                adds the forwarding-table rows token positions lack
  *   moves [--position <name>]                settles what it can, then lists the moves
  *   recover --from <name> --id <id> [--to-l1 <address>]
@@ -44,7 +44,7 @@ import type { SandboxVault } from "../lib/sandboxVaults.js"
 import { createAccount, readStoredAccount, recoveryAddress } from "./account.js"
 import { fundWithEth } from "./ethEdges.js"
 import { sendPosition, untilSwept } from "./send.js"
-import { addTokenSipaRows, NATIVE_AT_SIPA, resolveSipa, sendEthToSipa, sipaSees } from "./sipa.js"
+import { addTokenSipaRows, AS_WETH, resolveSipa, sendEthToSipa, sipaSees } from "./sipa.js"
 import { fundAccount, openPositionsSession, sandboxPositions } from "./session.js"
 import type { Opened } from "./session.js"
 import type { Unit } from "./send.js"
@@ -67,7 +67,6 @@ const { positionals, values } = parseArgs({
     "to-user": { type: "string" },
     "to-sipa": { type: "string" },
     "as": { type: "string" },
-    "native": { type: "boolean", default: false },
     "wait": { type: "string" },
     "replace": { type: "boolean", default: false },
   },
@@ -403,7 +402,8 @@ async function sendFrom(
   const as = tokenFeature(opened, asTag)
   const token = as.position.underlying as Address
   const { executor } = multiStepFeature(opened.deployment)
-  const native = "l1" in to && !!executor && (await wrapsNative(l1, executor, token))
+  const wrapped = !!executor && (await wrapsNative(l1, executor, token))
+  const native = "l1" in to && wrapped
   const [source, out] = await Promise.all([
     positionUnits(opened, name),
     positionUnits(opened, asTag),
@@ -418,6 +418,7 @@ async function sendFrom(
       as: { featureId: as.id, token },
       native,
       ...("user" in to ? { sipa: true as const } : {}),
+      ...("user" in to && wrapped ? { note: AS_WETH } : {}),
     },
     { source: source.share, out: unit },
     waitMs(),
@@ -450,7 +451,7 @@ async function send(): Promise<void> {
   })
 }
 
-/** ETH to a user's SIPA: the dev account's, wrapped unless `--native`, or `--from`'s position. */
+/** ETH to a user's SIPA as WETH: the dev account's, or `--from`'s position. */
 async function sipaSend(): Promise<void> {
   const to = recipientFlag(["to-user", "to"])
   if (!("user" in to)) throw new Error("sipa-send pays a SIPA: give --to-user <tag|SIPA>")
@@ -474,13 +475,14 @@ async function sipaSend(): Promise<void> {
     const weth = wrapped.find(Boolean)
     if (!weth) throw new Error("no token position holds the wrapped native token")
     const sipa = await resolveSipa(opened, to.user)
-    const symbol = values.native ? "ETH" : (await tokenUnit(l1, weth)).symbol
+    const { symbol } = await tokenUnit(l1, weth)
     log(
       `send ${formatUnits(amount, ETH.decimals)} ${symbol} from the dev account to ${sipa} (SIPA)`,
     )
-    const sees = values.native ? NATIVE_AT_SIPA : await sipaSees(opened, weth, symbol)
+    const sees = await sipaSees(opened, weth, symbol)
     log(`  recipient     ${sees}`)
-    await sendEthToSipa(opened, weth, sipa, amount, values.native)
+    log(`  note          ${AS_WETH}`)
+    await sendEthToSipa(opened, weth, sipa, amount)
     log(`  sent`)
     if (!sees.startsWith("stray")) await untilSwept(opened, weth, sipa, Date.now() + waitMs(), log)
   })

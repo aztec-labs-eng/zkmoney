@@ -15,10 +15,9 @@ import { SANDBOX_MANIFEST_PATH } from "../sandboxPaths.js"
 import { L1_RPC_URL } from "./account.js"
 import type { Opened } from "./session.js"
 
-/** No Oxide commit, on main at 3f3f63da or any branch, lets a SIPA take native ETH. */
-export const NATIVE_AT_SIPA =
-  "stray funds on this pin: a SIPA has no receive(), and no Oxide commit adds one " +
-  "(checked to main 3f3f63da); send WETH instead"
+/** A SIPA sweeps ERC-20s only, so ETH reaches one as WETH. */
+export const AS_WETH =
+  "sent as WETH; native ETH at a SIPA needs oxide: a sweep that wraps ETH, see recoverETH"
 
 const tuple = (opened: Opened) =>
   sandboxTuple(readSandboxManifest(SANDBOX_MANIFEST_PATH), opened.main.portal)
@@ -83,23 +82,16 @@ export async function addTokenSipaRows(opened: Opened, log: (line: string) => vo
 
 const wethAbi = parseAbi(["function deposit() payable"])
 
-/** Pays `sipa` `amount` of the dev account's ETH: wrapped, unless `native`. */
+/** Wraps `amount` of the dev account's ETH and pays `sipa` the WETH. */
 export async function sendEthToSipa(
   opened: Opened,
   weth: Address,
   sipa: Address,
   amount: bigint,
-  native: boolean,
 ): Promise<void> {
   const { l1 } = opened.session
   const account = mnemonicToAccount(ANVIL_TEST_MNEMONIC)
   const wallet = createWalletClient({ account, chain: foundry, transport: http(L1_RPC_URL) })
-  if (native) {
-    await l1.waitForTransactionReceipt({
-      hash: await wallet.sendTransaction({ to: sipa, value: amount }),
-    })
-    return
-  }
   await l1.waitForTransactionReceipt({
     hash: await wallet.writeContract({
       address: weth,
