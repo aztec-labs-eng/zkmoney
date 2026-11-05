@@ -88,8 +88,8 @@ const STORAGE_RULES = {
     ),
   ],
 }
-// slice-check's effect count (scripts/effectState.mjs) finds React's state and effect hooks by
-// their import from react, so no module hands them on under another name.
+// The effect debt rule finds React's effect hooks by their import from react, so no module hands
+// them on under another name.
 const HOOKS = "/^(useState|useReducer|useEffect|useLayoutEffect|useInsertionEffect)$/"
 // A local binding handed on: a hook, or React itself under its usual name.
 const HANDED_ON = "/^(React|useState|useReducer|useEffect|useLayoutEffect|useInsertionEffect)$/"
@@ -113,8 +113,111 @@ const STYLE_OFF = Object.fromEntries(
     "off",
   ]),
 )
-// The hook ban covers a package's whole source, migrated or not.
+// The hook ban and the debt rules cover a package's whole source, migrated or not.
 const SOURCE = ["src/**/*.{ts,tsx,js,mjs}"]
+
+// Debt the slices remove (preamble "Lint and format"). Each existing case carries
+// `// eslint-disable-next-line <rule> -- ZKM-<n>` naming the issue that removes it.
+const SINGLETON = "A page singleton (ZKM-1778): take it from openPage or openSession."
+// A module by its file name, through any relative path.
+const relative = (name) => `^\\.\\.?/(?:.*/)?${name}(?:\\.[jt]sx?)?$`
+const frontCore = (dir, name) =>
+  `^@obsidion/front-core(?:/.*)?$|${relative(name)}|^\\.\\.?/(?:.*/)?${dir}(?:/index)?(?:\\.[jt]sx?)?$`
+const PAGE_READS = {
+  [relative("env")]: ["getConfig", "getContractServiceOptions", "fetchLiveProfilePortal"],
+  [frontCore("contexts", "useContractServiceContext")]: ["useContractServiceContext"],
+  [relative("rollupStorage")]: ["activeRollup"],
+  [relative("wallet")]: ["pageWallet"],
+  [relative("activeTabSince")]: ["activeTabSince"],
+  [frontCore("core", "activeGenerationNode")]: ["getActiveGenerationNode"],
+  [frontCore("core", "nodeApiKey")]: ["getNodeApiKey"],
+  // The memoized chain reads and the page-wide reads over them.
+  [relative("oxideTuple")]: [
+    "getOxideTuple",
+    "getOxideDeployment",
+    "getFeeTokenBridgeTuple",
+    "getDeploymentTable",
+    "getSipaDeploymentTable",
+    "getRetiredRollupSources",
+    "getOtherManifestSources",
+    "getManifestBridges",
+    "getManifestDeployments",
+    "getPortalTuple",
+    "oxideEnvFor",
+  ],
+  [relative("savingsGateway")]: [
+    "getSkySavings",
+    "getSavingsTuple",
+    "prefetchLiveSavingsApy",
+    "useLiveSavingsApy",
+    "useSavingsAvailable",
+  ],
+  [relative("withdrawalFee")]: ["activeWithdrawalExecutor", "activeWithdrawalFee", "useActiveWithdrawalFee"],
+  [relative("oxideToken")]: ["currentTxAmountCap"],
+}
+const EFFECT = "Effect state (ZKM-1720): run the work in a screen flow, a runtime task or a store."
+const EFFECT_HOOKS = ["useEffect", "useLayoutEffect", "useInsertionEffect"]
+const DEBT_IMPORTS = {
+  paths: [{ name: "react", importNames: EFFECT_HOOKS, message: EFFECT }],
+  patterns: Object.entries(PAGE_READS).map(([regex, importNames]) => ({
+    regex,
+    importNames,
+    allowTypeImports: true,
+    message: SINGLETON,
+  })),
+}
+const DEBT_PROPERTIES = [
+  { object: "ContractService", property: "getInstance", message: SINGLETON },
+  ...EFFECT_HOOKS.map((property) => ({ object: "React", property, message: EFFECT })),
+]
+const MODULE = "Module state: keep it in a store the session builds."
+const TOP = ["Program", "Program > ExportNamedDeclaration"]
+const HELD = [
+  "NewExpression[callee.name=/^(Map|Set|WeakMap|WeakSet)$/]",
+  "CallExpression[callee.name=/^(memoryStore|persistentStore|createExternalState)$/]",
+]
+const GLOBAL = "Identifier[name='globalThis']"
+const moduleState = (selector) => ({ selector, message: MODULE })
+const DEBT_SYNTAX = [
+  ...TOP.map((top) => moduleState(`${top} > VariableDeclaration[kind=/^(let|var)$/][declare!=true]`)),
+  // Held anywhere in the initializer but inside a function.
+  ...TOP.flatMap((top) =>
+    HELD.map((held) =>
+      moduleState(`${top} > VariableDeclaration[kind='const'] > VariableDeclarator ${held}:not(:function ${held})`),
+    ),
+  ),
+  moduleState("PropertyDefinition[static=true][readonly!=true]"),
+  moduleState("PropertyDefinition[static=true][key.name=/^instances?$/]"),
+  moduleState(`AssignmentExpression > MemberExpression.left[object.name='globalThis']`),
+  moduleState(`AssignmentExpression > MemberExpression.left > TSAsExpression.object:has(${GLOBAL})`),
+  {
+    selector: `ImportExpression[source.value=/\\/(${["env", "oxideTuple", "savingsGateway", "withdrawalFee", "rollupStorage", "wallet", "activeTabSince", "oxideToken"].join("|")})(\\.[jt]sx?)?$/]`,
+    message: SINGLETON,
+  },
+]
+
+// Every disable names the issue that removes it.
+const TAGGED = /--\s*ZKM-\d+\b/
+const local = {
+  rules: {
+    "tagged-disable": {
+      meta: {
+        type: "problem",
+        schema: [],
+        messages: { untagged: "Name the issue that removes this disable: `-- ZKM-<n>`." },
+      },
+      create: (context) => ({
+        Program() {
+          for (const comment of context.sourceCode.getAllComments()) {
+            const text = comment.value.trim()
+            if (/^eslint-disable(-next-line|-line)?(\s|$)/.test(text) && !TAGGED.test(text))
+              context.report({ loc: comment.loc, messageId: "untagged" })
+          }
+        },
+      }),
+    },
+  },
+}
 const jsxCopy = (selector) => ({ selector, message: "Render copy from the component's Foo.copy.ts." })
 const WORDS = ["Literal[value=/[A-Za-z]/]", "TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/])"]
 // Words in a child or copy attribute's `{…}`, directly or as a branch of `?:`, `&&`, `||` or `??`.
@@ -159,11 +262,17 @@ export function migrated({
           { files, rules: { [rule]: options(false) } },
           { files, ignores: storageExempt, rules: { [rule]: options(true) } },
         ]
+  // engine, react and views are source files, so their rules carry the debt rules too.
   const syntax = (selectors) => (storage) => [
     "error",
     ...selectors,
     ...NO_HOOK_REEXPORT,
+    ...DEBT_SYNTAX,
     ...(storage ? [NO_STORAGE_IMPORT] : []),
+  ]
+  const imports = (...patterns) => [
+    "error",
+    { paths: DEBT_IMPORTS.paths, patterns: [...patterns, ...DEBT_IMPORTS.patterns] },
   ]
   return tseslint.config(
     { ignores: ["dist/**"] },
@@ -172,9 +281,18 @@ export function migrated({
       languageOptions: { parser: tseslint.parser },
       // Registered so the disable comments in files outside `all` resolve.
       plugins: { "@typescript-eslint": tseslint.plugin, "react-hooks": reactHooks },
-      rules: { "no-restricted-syntax": ["error", ...NO_HOOK_REEXPORT] },
+      rules: {
+        "no-restricted-syntax": ["error", ...NO_HOOK_REEXPORT, ...DEBT_SYNTAX],
+        "no-restricted-imports": imports(),
+        "no-restricted-properties": ["error", ...DEBT_PROPERTIES],
+      },
     },
-    { files: SOURCE, ignores: all, linterOptions: { reportUnusedDisableDirectives: "off" } },
+    {
+      files: [...SOURCE, ...all],
+      plugins: { local },
+      linterOptions: { reportUnusedDisableDirectives: "error" },
+      rules: { "local/tagged-disable": "error" },
+    },
     {
       files: all,
       extends: [js.configs.recommended, ...tseslint.configs.recommended],
@@ -201,25 +319,25 @@ export function migrated({
       rules: { "@typescript-eslint/no-floating-promises": "error" },
     },
     ...exempting(engine, "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
-    ...exempting(engine, "no-restricted-imports", (storage) => [
-      "error",
-      {
-        patterns: [
-          { group: ["react", "react-dom", "react/*"], message: "The engine runs without React." },
-          { group: ["eventemitter3", "**/GlobalEventEmitter"], message: "State changes go through stores." },
-          ...(storage ? [STORAGE_IMPORTS] : []),
-        ],
-      },
-    ]),
+    ...exempting(engine, "no-restricted-imports", (storage) =>
+      imports(
+        { group: ["react", "react-dom", "react/*"], message: "The engine runs without React." },
+        { group: ["eventemitter3", "**/GlobalEventEmitter"], message: "State changes go through stores." },
+        ...(storage ? [STORAGE_IMPORTS] : []),
+      ),
+    ),
     engine.length + react.length + views.length > 0 && {
       files: [...engine, ...react, ...views],
       ignores: [...storageExempt, ...browserStorage],
-      rules: STORAGE_RULES,
+      rules: {
+        ...STORAGE_RULES,
+        "no-restricted-properties": [...STORAGE_RULES["no-restricted-properties"], ...DEBT_PROPERTIES],
+      },
     },
     react.length + views.length > 0 && {
       files: [...react, ...views],
       ignores: [...storageExempt, ...engine],
-      rules: { "no-restricted-imports": ["error", { patterns: [STORAGE_IMPORTS] }] },
+      rules: { "no-restricted-imports": imports(STORAGE_IMPORTS) },
     },
     react.length + views.length > 0 && {
       files: [...react, ...views],

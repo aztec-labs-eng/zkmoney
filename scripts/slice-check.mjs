@@ -84,6 +84,8 @@ const RULES = [
     applies: (f) => isView(f) || (!isTest(f) && definesHook(f)),
     match: /\b(setInterval|setTimeout)\(|\bpace\.(every|after|wait)\(/,
   },
+  // Lint's tagged-disable rule cannot see a bare `eslint-disable`, which silences it too.
+  { name: "untagged-disable", applies: () => true, match: /eslint-disable(?![^\n]*--\s*ZKM-\d+)/ },
 ]
 const IGNORE = /\/\/\s*slice-check-ignore\b(:\s*(\S.*))?/
 
@@ -374,6 +376,25 @@ for (const [file, text] of readTree("HEAD", (f) =>
 )) {
   const n = sessionCalls(text)
   if (n > 0) hits.push(`${file} session-accessor ${n} reads of the current session`)
+}
+
+// Debt disables (preamble "Lint and format"): each `eslint-disable… -- ZKM-<n>` counts for each
+// issue it names, and no issue's count may rise over the merge base. A base whose lint config has
+// no tagged-disable rule predates the tags, so the counts only print.
+const DISABLE_SCOPE = /^packages\/(core|sdk|front-core|passkey-web|web-wallet|backend\/[\w-]+)\/(src|test)\//
+const tagCounts = (rev) => {
+  const counts = new Map()
+  for (const text of readTree(rev, (f) => DISABLE_SCOPE.test(f)).values())
+    for (const [, tags] of text.matchAll(/eslint-disable[\w-]*[^\n]*?--([^\n]*)/g))
+      for (const [issue] of tags.matchAll(/ZKM-\d+/g)) counts.set(issue, (counts.get(issue) ?? 0) + 1)
+  return counts
+}
+const tagged = git("show", `${mergeBase}:packages/lint-config/index.mjs`).includes("tagged-disable")
+const [before, after] = [tagCounts(mergeBase), tagCounts("HEAD")]
+for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort()) {
+  const [was, now] = [before.get(issue) ?? 0, after.get(issue) ?? 0]
+  console.log(`slice-check: debt disables ${issue} ${was} -> ${now}`)
+  if (tagged && now > was) hits.push(`debt-disables ${issue} rose from ${was} to ${now}`)
 }
 
 for (const hit of hits) console.log(hit)
