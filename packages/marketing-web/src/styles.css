@@ -1467,7 +1467,7 @@ a.panel--tag:focus-visible {
   .nav--open .nav__toggle-bar:first-child {
     transform: translateY(4px) rotate(45deg);
   }
-  .nav--open .nav__toggle-bar:last-child {
+  .nav--open .nav__toggle-bar:nth-child(2) {
     transform: translateY(-4px) rotate(-45deg);
   }
 
