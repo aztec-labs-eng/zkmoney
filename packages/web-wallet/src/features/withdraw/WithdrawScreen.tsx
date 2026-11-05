@@ -40,6 +40,7 @@ import { confirmNotEtherfi, isEtherfiCash, useEtherfiAddressVerdict } from "./et
 import etherfiCopy from "./etherfiCheck.copy"
 import freshCopy from "./WithdrawFreshScreen.copy"
 import walletIcon from "../../assets/deposit/wallet-line.svg"
+import { useOpened } from "../../ui/useScreenFlow"
 
 export interface SavedL1Wallet {
   address: Address
@@ -142,10 +143,7 @@ export function WithdrawScreen() {
   const toEtherfi = (recipient: Address) =>
     navigate("/withdraw/etherfi", { replace: true, state: { recipient } })
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    fireEvent("withdraw_opened", { method: "existing" })
-  }, [])
+  useOpened(() => fireEvent("withdraw_opened", { method: "existing" }))
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {

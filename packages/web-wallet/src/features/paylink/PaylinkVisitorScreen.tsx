@@ -53,6 +53,7 @@ import { CLOSED_LINK_COPY } from "./claimWindow"
 import { senderLine } from "./senderLine"
 import type { PaymentLink } from "./types"
 import { useSession } from "../../session/session"
+import { useOpened } from "../../ui/useScreenFlow"
 
 /** A typed name's own schedule, base units: what a link with no ticket pays for it. */
 const NAME_SCHEDULE = {
@@ -131,8 +132,7 @@ export function PaylinkVisitorScreen({
   useEffect(() => {
     stashClaimLink(tabStash, link.fragment)
   }, [link.fragment])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => reportLanding("paylink"), [])
+  useOpened(() => reportLanding("paylink"))
 
   // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
   // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
