@@ -3,7 +3,7 @@ import {
   DEFAULT_CONTRACTS,
   type ContractServiceOptions,
   type IContractServiceStorage,
-  type Network,
+  Network,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
@@ -55,6 +55,34 @@ export function contractServiceResource(
     void prepare(service, deps)
     return service
   })
+}
+
+/**
+ * Fails once the contract service's manifest client refuses a mainnet manifest (wrong schema,
+ * missing field or gitSha mismatch), so the wallet never runs on empty registry rows. A failed
+ * fetch is not fatal: the client retries it. Builds without demanding the service.
+ */
+export function manifestGate(contractService: Resource<ContractService>): Resource<true> {
+  return resource<[Resource<ContractService>], true>(
+    "manifestGate",
+    { from: [contractService], backoff: "manual" },
+    async ([cs]) => {
+      const client = cs.getOxideClient()
+      if (!client) return true
+      await client.initialize()
+      if (
+        cs.getNetwork() === Network.MAINNET &&
+        !client.getCurrentTuple() &&
+        client.getResolutionState().failureMode === "manifest-incompatible"
+      )
+        throw new WalletError(
+          "config.invalid",
+          "Mainnet oxide manifest is incompatible (wrong schema, missing required field, or " +
+            "gitSha mismatch). Refusing to boot against empty registry rows.",
+        )
+      return true
+    },
+  )
 }
 
 function installedService(singleton: ContractServiceSingleton): ContractService | null {

@@ -360,7 +360,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // createOxideTeeSignerSource path). oxide-token / paylink ops won't
   // validate without it. The oxide env-registry client must fetch its
   // manifest tuple before the signer can load — the same lifecycle the
-  // app's ContractServiceProvider drives via client.initialize().
+  // app's manifest gate drives via client.initialize().
   let teeSigner: RegisteredTeeSigner | undefined
   let resolveSpendMetadata: SpendMetadataResolver | undefined
   if (options?.attachTeeSigner) {
