@@ -40,7 +40,7 @@ import type { Operations, ReceiveCode } from "@obsidion/front-core"
 export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">
 
 /** A code's fragment as the bytes its short link announces, or undefined when they don't fit. */
-function codePayload(code: ShareableRequest): Uint8Array | undefined {
+export function codePayload(code: ShareableRequest): Uint8Array | undefined {
   const fragment = code.url.slice(code.url.indexOf("#") + 1)
   const bytes = base64UrlToBytes(fragment)
   return bytes.length > 0 && bytes.length <= MAX_LINK_PAYLOAD_BYTES ? bytes : undefined
@@ -50,7 +50,7 @@ function codePayload(code: ShareableRequest): Uint8Array | undefined {
  * Publish a code signed by its short link's key: one sponsored call, no passkey. The FPC
  * subscription pays, folded into this tx when the account has none yet.
  */
-async function announceCode(
+export async function announceCode(
   deps: ClaimSponsorDeps,
   key: LinkKey,
   bytes: Uint8Array,
@@ -115,7 +115,7 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
 }
 
 /** Publish a code as an operation the bell lists; resolves once the chain includes it. */
-async function publishCode(
+export async function publishCode(
   session: Pick<Session, "operations" | "page">,
   deps: ClaimSponsorDeps,
   requestId: string,
