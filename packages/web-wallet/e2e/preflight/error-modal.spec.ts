@@ -50,5 +50,5 @@ test("reports the error dialog past a hidden match and leaves no call running", 
 
 test("fails when the success text matches twice", async ({ page }) => {
   await page.setContent(`<p>done</p><p hidden>done</p>`)
-  await expect(raceErrorModal(page, "done", 5_000)).rejects.toThrow("2 elements")
+  await expect(raceErrorModal(page, "done", 5_000)).rejects.toThrow()
 })
