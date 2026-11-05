@@ -50,6 +50,8 @@ import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
+import { createPreBoot, type PreBoot } from "../session/preBoot"
+import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
@@ -130,6 +132,10 @@ export interface Page extends PageSessions {
   registrationTurn: Turn
   /** Who pays each sponsored batch, over the page's auth service. */
   sponsors: PageSponsors
+  /** The taps the pre-boot screen took before the wallet's router was up. */
+  preBoot: PreBoot
+  /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
+  preparedTicket: PreparedTicket
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -175,6 +181,8 @@ export function openPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(auth),
+    preBoot: createPreBoot(),
+    preparedTicket: createPreparedTicket(),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource: {
       get label() {

@@ -152,6 +152,7 @@ export default migrated({
     "src/session/stillCommitted.ts",
     "src/session/wagmi.ts",
     "src/session/walletPrompt.ts",
+    "src/session/preBoot.ts",
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
