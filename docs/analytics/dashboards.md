@@ -501,6 +501,18 @@ Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value
 
 Panels: the funnel by `source`, prompt answers by `action`, median and p90 duration, median time to each stage, failures by `step`, `kind` and `code`, and restarts.
 
+### 10. Marketing site
+
+The zk.money page (`packages/marketing-web/src/metrics.ts`) sends three identifier-free pings with `platform = marketing-web`: no id, cookie or stored value, no consent prompt, and only closed values, the same terms as the paylink-web landing beacon. The apex `zk.money` and `www.zk.money` report to production; every other host, previews and localhost included, reports to staging. They carry no geography. The page keeps working when a ping fails or JavaScript is off; with JavaScript off it sends nothing.
+
+`marketing_landing_view.source` is the wallet's traffic source rule (`packages/web-wallet/src/lib/trafficSource.ts`): a known `utm_source`, any other tag as `other`, else the referrer's site. The page also copies the visit's `utm_*` tags, or without a `utm_source` the referrer's host as `ref`, onto its wallet links, so the wallet's `landing_viewed` attributes the arrival to the original source. The wallet treats zk.money hosts as a hand-off, so a visit with neither shows as `direct` there.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Page views by source | Trends, breakdown `source`. Page loads, not visitors | `marketing_landing_view` |
+| Clicks by call to action | Trends, breakdown `cta`: the link's place on the page and where it leads (`data-cta` in `index.html`) | `marketing_cta_clicked` |
+| Film opens | Trends | `marketing_film_opened` |
+
 ### Health (pinned to every dashboard)
 
 | Panel                     | Insight                                                                                                                                                                                                                                     | Events                         |

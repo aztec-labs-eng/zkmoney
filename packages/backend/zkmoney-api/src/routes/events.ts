@@ -125,6 +125,10 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   ...WALLET_USAGE_EVENTS,
   // paylink-web's identifier-free landing beacon.
   "paylink_landing_view",
+  // marketing-web's identifier-free page pings.
+  "marketing_landing_view",
+  "marketing_cta_clicked",
+  "marketing_film_opened",
   // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
   "campaign_landing_view",
   "campaign_name_checked",
@@ -283,6 +287,18 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
+  // marketing_cta_clicked: the link's place on the page and where it leads (marketing-web data-cta).
+  cta: enumOf(
+    "nav_wallet",
+    "hero_wallet",
+    "tag_card_wallet",
+    "closing_wallet",
+    "closing_docs",
+    "footer_wallet",
+    "footer_desktop",
+    "faq_desktop",
+    "github",
+  ),
   // campaign_phone_help_answer: the one-tap answer to "What happened?".
   close_answer: enumOf("no_phone", "no_bluetooth", "windows_hello", "phone_failed", "other"),
   code: enumOf(
@@ -525,7 +541,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // migration_stage: time from the upgrade's start to its first entry into the stage.
   since_start_ms: INT,
   // request events (contact|link|pay_page) + the campaign acquisition-channel taxonomy (ULT-775;
-  // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
+  // launch-campaign-web lib/traffic-source/constants.ts is the minting rule) + marketing-web's
+  // landing source, in the wallet's TrafficSource values.
   // migration_prompted / migration_started / migration_step_failed: the old deployments' labels,
   // joined with "+" (migrationFunnel.ts migrationSource).
   source: enumOf(
@@ -537,6 +554,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "x-post",
     "x-ads",
     "invite",
+    "search",
+    "telegram",
+    "discord",
+    "reddit",
+    "other",
     "v6",
     "v6-sky",
     "v6+v6-sky",
@@ -657,6 +679,7 @@ const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
   "web-signup",
   "paylink-web",
+  "marketing-web",
   "campaign-web",
   "ios",
   "android",
