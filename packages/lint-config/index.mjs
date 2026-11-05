@@ -6,19 +6,35 @@ import prettier from "eslint-plugin-prettier"
 import reactHooks from "eslint-plugin-react-hooks"
 import tseslint from "typescript-eslint"
 
-const SWALLOW = "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression"
-const swallow = (shape) => ({ selector: `${SWALLOW}${shape}`, message: "Do not swallow errors." })
-const NO_SWALLOW = [
-  swallow("[body.type='BlockStatement'][body.body.length=0]"),
-  swallow("[body.type='Literal']"),
-  swallow("[body.type='Identifier'][body.name='undefined']"),
+// A rejection handler swallows when its body is empty, or when it takes no error and only yields a
+// value. `(e) => e` hands the error on.
+const HANDLERS = [
+  "CallExpression[callee.property.name='catch'] > :matches(ArrowFunctionExpression, FunctionExpression)",
+  "CallExpression[callee.property.name='then'] > :matches(ArrowFunctionExpression, FunctionExpression):nth-child(2)",
 ]
-const NO_THROW = {
-  selector: "ThrowStatement > NewExpression[callee.name='Error']",
-  message: 'Throw WalletError(code) instead of new Error("…")',
-}
+const SWALLOWED = "Do not swallow errors."
+// A handler with no parameter, or one named `_…`, ignores the error.
+const IGNORED = ":matches([params.length=0], [params.0.name=/^_/])"
+const VALUE = "/^(Literal|Identifier|MemberExpression|ObjectExpression|ArrayExpression|TemplateLiteral)$/"
+const NO_SWALLOW = [
+  ...HANDLERS.flatMap((handler) =>
+    [
+      "[body.type='BlockStatement'][body.body.length=0]",
+      `${IGNORED}[body.type=${VALUE}]`,
+      `${IGNORED}[body.type='UnaryExpression'][body.argument.type='Literal']`,
+      `${IGNORED}[body.body.length=1][body.body.0.type='ReturnStatement'][body.body.0.argument.type=${VALUE}]`,
+    ].map((shape) => ({ selector: `${handler}${shape}`, message: SWALLOWED })),
+  ),
+]
+const THROWN = 'Throw WalletError(code) instead of new Error("…")'
+const BUILTIN_ERRORS =
+  "/^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError|DOMException)$/"
+const NO_THROW = [
+  { selector: `ThrowStatement > NewExpression[callee.name=${BUILTIN_ERRORS}]`, message: THROWN },
+  { selector: `ThrowStatement > CallExpression[callee.name=${BUILTIN_ERRORS}]`, message: THROWN },
+]
 const NO_MODULE_MOCKS = {
-  selector: "CallExpression[callee.object.name='vi'][callee.property.name='mock']",
+  selector: "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock)$/]",
   message: "Inject an in-memory fake of the public interface instead of mocking modules.",
 }
 // A negated matcher asserts absence, as a privacy check does, so it pins no wording.
@@ -29,9 +45,10 @@ const copy = (target) => ({
   selector: `${MATCHER} > ${target}, ${MATCHER} > :matches(ObjectExpression, ArrayExpression) ${target}`,
   message: "Assert copy through the constant or error that owns it, not a literal.",
 })
-// ponytail: prose is a literal with a space; a one-word message slips through.
+// Prose is a literal with a space, or one capitalized word ("Sent").
 const NO_COPY = [
   copy("Literal[value=/\\s/]"),
+  copy("Literal[value=/^[A-Z][a-z]+[.!?]?$/]"),
   copy("Literal[regex.pattern=/ /]"),
   copy("TemplateLiteral:has(TemplateElement[value.raw=/\\s/])"),
 ]
@@ -75,11 +92,14 @@ const NO_HOOK_REEXPORT = [
 // The hook ban covers a package's whole source, migrated or not.
 const SOURCE = ["src/**/*.{ts,tsx,js,mjs}"]
 const jsxCopy = (selector) => ({ selector, message: "Render copy from the component's Foo.copy.ts." })
+const WORDS = ["Literal[value=/[A-Za-z]/]", "TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/])"]
+// Words in a child or copy attribute's `{…}`, directly or as a branch of `?:`, `&&`, `||` or `??`.
 const NO_JSX_COPY = [
   jsxCopy("JSXText[value=/[A-Za-z]/]"),
-  jsxCopy(`${COPY_ATTR} > Literal[value=/[A-Za-z]/]`),
-  jsxCopy(`${COPY_ATTR} > JSXExpressionContainer > Literal[value=/[A-Za-z]/]`),
-  jsxCopy(`${COPY_ATTR} > JSXExpressionContainer > TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/])`),
+  jsxCopy(`${COPY_ATTR} > ${WORDS[0]}`),
+  ...[":matches(JSXElement, JSXFragment) > JSXExpressionContainer", `${COPY_ATTR} > JSXExpressionContainer`]
+    .flatMap((slot) => ["", " > ConditionalExpression", " > LogicalExpression"].map((via) => `${slot}${via}`))
+    .flatMap((slot) => WORDS.map((words) => jsxCopy(`${slot} > ${words}`))),
 ]
 
 /**
@@ -137,6 +157,8 @@ export function migrated({
         "prettier/prettier": "error",
         "no-empty": ["error", { allowEmptyCatch: false }],
         "no-restricted-syntax": ["error", ...NO_SWALLOW, ...NO_HOOK_REEXPORT],
+        // `import { type A }` keeps a side-effect import under verbatimModuleSyntax.
+        "@typescript-eslint/no-import-type-side-effects": "error",
       },
     },
     engine.length > 0 && {
@@ -144,7 +166,7 @@ export function migrated({
       languageOptions: { parserOptions: { projectService: true, tsconfigRootDir } },
       rules: { "@typescript-eslint/no-floating-promises": "error" },
     },
-    ...exempting(engine, "no-restricted-syntax", syntax([...NO_SWALLOW, NO_THROW])),
+    ...exempting(engine, "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
     ...exempting(engine, "no-restricted-imports", (storage) => [
       "error",
       {
@@ -170,8 +192,8 @@ export function migrated({
       plugins: { "react-hooks": reactHooks },
       rules: reactHooks.configs.recommended.rules,
     },
-    ...exempting([...react, ...views], "no-restricted-syntax", syntax([...NO_SWALLOW, NO_THROW])),
-    ...exempting(views, "no-restricted-syntax", syntax([...NO_SWALLOW, NO_THROW, ...NO_JSX_COPY])),
+    ...exempting([...react, ...views], "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
+    ...exempting(views, "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW, ...NO_JSX_COPY])),
     tests.length > 0 && {
       files: tests,
       rules: {

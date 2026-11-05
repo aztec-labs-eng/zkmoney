@@ -3,7 +3,7 @@
  * the release ETA the withdrawal flow's estimator gives for a burn landing at a given time.
  */
 import { useEffect, useState } from "react"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import {
   estimateWithdrawalSpeedup,
   type SavingsMoveEta,
@@ -53,9 +53,9 @@ export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {
       loading = undefined
       throw err
     })
-    loading.then(
-      (loaded) => live && setTiming(loaded),
-      () => {},
+    void bestEffort(
+      "unknown",
+      loading.then((loaded) => live && setTiming(loaded)),
     )
     return () => {
       live = false

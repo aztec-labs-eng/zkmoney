@@ -7,6 +7,7 @@
  * balance.
  */
 import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"
 import { mainnet, optimism } from "viem/chains"
@@ -130,8 +131,8 @@ export function useEtherfiAddressVerdict(
     if (!address) return
     let active = true
     const timer = setTimeout(() => {
-      checkEtherfiAddress(address, liveDeps())
-        .catch((): EtherfiAddressVerdict => ({ kind: "unknown" }))
+      bestEffort("unknown", checkEtherfiAddress(address, liveDeps()))
+        .then((verdict): EtherfiAddressVerdict => verdict ?? { kind: "unknown" })
         .then((verdict) => {
           if (active) setResult({ address, verdict })
         })

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { depositArrivalMinutes, depositArrivalSeconds } from "@obsidion/front-core"
 
@@ -27,9 +28,9 @@ export function useDepositArrivalMinutes(node: AztecNode | undefined): number | 
   useEffect(() => {
     if (!node) return
     let live = true
-    loadArrivalGrid(node).then(
-      (loaded) => live && setGrid(loaded),
-      () => {},
+    void bestEffort(
+      "unknown",
+      loadArrivalGrid(node).then((loaded) => live && setGrid(loaded)),
     )
     return () => {
       live = false

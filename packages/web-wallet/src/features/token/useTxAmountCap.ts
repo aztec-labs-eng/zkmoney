@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { tableRowByToken } from "@obsidion/core/oxide"
@@ -21,9 +22,9 @@ export function useTxAmountCap(
           tuple ? txAmountCap(l1PublicClient(getConfig()), tuple.portal as Address) : undefined,
         )
       : currentTxAmountCap()
-    read.then(
-      (value) => live && setCap(value),
-      () => {},
+    void bestEffort(
+      "unknown",
+      read.then((value) => live && setCap(value)),
     )
     return () => {
       live = false
@@ -42,12 +43,14 @@ export function useRowTxAmountCap(rowToken: string | undefined): bigint | undefi
   useEffect(() => {
     if (!token) return
     let live = true
-    Promise.resolve()
-      .then(() => getDeploymentTable(getConfig()))
-      .then(
-        (table) => live && setCap({ token, cap: tableRowByToken(table, token)?.txAmountCap }),
-        () => {},
-      )
+    void bestEffort(
+      "unknown",
+      Promise.resolve()
+        .then(() => getDeploymentTable(getConfig()))
+        .then(
+          (table) => live && setCap({ token, cap: tableRowByToken(table, token)?.txAmountCap }),
+        ),
+    )
     return () => {
       live = false
     }

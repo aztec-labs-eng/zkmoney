@@ -401,7 +401,7 @@ describe("runBackupPasskeyCreation", () => {
     it("a security key whose id names a manager, even one counted as other", async () => {
       const error = await backup(key({ aaguid: BRAVE })).run.catch((e: unknown) => e)
       expect(error).toEqual(refused("provider"))
-      expect((error as BackupPasskeyRefusedError).providerName).toBe("Brave")
+      expect((error as BackupPasskeyRefusedError).providerName).toBe(providerNameFor(BRAVE))
     })
 
     it("a passkey with no PRF at all, and a key with none in its own words", async () => {

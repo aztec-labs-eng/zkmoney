@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { isPaylinkWindowNotOpenRevert, isPaylinkWindowRevert } from "@obsidion/front-core"
 import type { LinkStatus, PaymentLink } from "./types"
@@ -124,12 +125,16 @@ export function useClaimCountdown(
   useEffect(() => {
     if (!node) return
     let live = true
-    Promise.resolve()
-      .then(() => node.getL1Constants())
-      .then(
-        (c) => live && setGrid({ genesis: Number(c.l1GenesisTime), slotDuration: c.slotDuration }),
-        () => {}, // No grid: the label steps with each block.
-      )
+    // No grid: the label steps with each block.
+    void bestEffort(
+      "unknown",
+      Promise.resolve()
+        .then(() => node.getL1Constants())
+        .then(
+          (c) =>
+            live && setGrid({ genesis: Number(c.l1GenesisTime), slotDuration: c.slotDuration }),
+        ),
+    )
     return () => {
       live = false
     }

@@ -46,6 +46,7 @@ import {
   PROTON_PASS_AAGUID,
   WINDOWS_HELLO,
   localManagersClause,
+  providerNameFor,
 } from "../src/rules/passkeyProviders.js"
 import { passkeyRouteFor } from "../src/telemetry/passkeyTelemetry.js"
 import { hmac } from "@noble/hashes/hmac"
@@ -1204,7 +1205,7 @@ describe("runPasskeyCreation", () => {
     await expect(run).rejects.toMatchObject({
       name: "UnsupportedProviderError",
       kind: "manager",
-      providerName: "Bitwarden",
+      providerName: providerNameFor(BITWARDEN),
     })
     expect(ceremony.assertRequests).toHaveLength(0)
   })
@@ -1589,7 +1590,10 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
       const err = await refusal(
         create("laptop", { route: "local", aaguid: BITWARDEN }, { ...trusted, laptopHints }).run,
       )
-      expect(err).toMatchObject({ name: "PhoneRequiredError", providerName: "Bitwarden" })
+      expect(err).toMatchObject({
+        name: "PhoneRequiredError",
+        providerName: providerNameFor(BITWARDEN),
+      })
       expect(err.message).toContain(line)
     }
   })
