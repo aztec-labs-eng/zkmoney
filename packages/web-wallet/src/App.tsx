@@ -20,7 +20,7 @@ import {
   useOutlet,
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
-import { getConfig } from "./config/env"
+import type { WebWalletConfig } from "./config/env"
 import type { PageBoot } from "./app/sessionDeps"
 import { proveTxPerfLogsEnabled } from "./config/features"
 import { isDemoMode } from "./dev/demoFlag"
@@ -120,9 +120,11 @@ export interface ActiveTabBoot {
  * `main.tsx` instead of white-screening. References stay stable for the app's
  * lifetime.
  */
-function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+function createAppServices(
+  node: AztecNode,
+  device: ReadonlyStore<DeviceState>,
+  config: WebWalletConfig,
+) {
   TokenService.setImmutablesSource(oxideTokenImmutablesOf)
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => device.get().analyticsConsent)
@@ -319,8 +321,8 @@ function AppRouter({ preBoot, children }: { preBoot: PreBoot; children: ReactNod
 
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
   setActiveTabSince(activeTab.activeSince)
-  const { contractService, device } = useSession()
-  const [services] = useState(() => createAppServices(activeTab.node, device))
+  const { contractService, device, page } = useSession()
+  const [services] = useState(() => createAppServices(activeTab.node, device, page.config))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
   return (
