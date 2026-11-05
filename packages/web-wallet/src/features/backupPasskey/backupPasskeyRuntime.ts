@@ -15,6 +15,7 @@ import {
   unreadDeposits,
   withNotes,
   withOperation,
+  readyValue,
   type BackupRotationRecord,
   type OutcomeNode,
   type PaylinkRecord,
@@ -29,7 +30,6 @@ import {
 import {
   assertBackupSweepProfitable,
   buildBackupSweep,
-  ContractService,
   fundingAmount,
   isWithdrawalSpent,
   nextOperationId,
@@ -54,14 +54,8 @@ import {
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import { getConfig } from "../../config/env"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import {
-  getFeeTokenBridgeTuple,
-  l1PublicClient,
-  oxideEnvFor,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
@@ -259,25 +253,21 @@ export async function buildBackupFlowDeps(input: {
 }): Promise<BackupFlowDeps> {
   const { session, wallet, owner } = input
   const store = accountRotations(session)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config, chain } = session.page
   const client = l1PublicClient(config)
   const { auth, device } = session
   const { credentialId } = device.get()
   if (!credentialId) throw new Error("wallet locked")
   const rootKey = await sessionRootKey(session, wallet)
   const { keys, rootPubkeyHex } = rootKey
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const envTuple = await getFeeTokenBridgeTuple(config)
+  const envTuple = await chain.feeTokenBridgeTuple()
   const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    oxideEnvFor(config),
+    chain.oxideEnv(),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const contractService = ContractService.getInstance()
+  const contractService = await readyValue(session.contractService)
   const sponsorDeps = { session, wallet, account: keys.account, contractService }
 
   const userOpHash = (rotation: Pick<PersistedRotation, "intent">) =>

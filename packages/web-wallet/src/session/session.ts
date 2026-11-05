@@ -102,7 +102,7 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
   /** The session these parts are of: its keys sign and its record names the account. */
-  session: SponsorParts & Pick<Session, "pace">
+  session: SponsorParts & Pick<Session, "contractService" | "pace">
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {

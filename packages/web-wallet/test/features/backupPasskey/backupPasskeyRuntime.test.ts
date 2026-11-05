@@ -7,7 +7,7 @@ import {
   runBackupPasskeyCreation,
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
-import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
+import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
 import type { Address } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -322,7 +322,7 @@ describe("the move's send", () => {
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
     const contractService = { contractService: true }
-    vi.spyOn(ContractService, "getInstance").mockReturnValue(contractService as never)
+    openTestSession({ contractService: contractService })
     // The one-key account is the signed change's source; the two-key address is the plan's.
     const wallet = {
       deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
@@ -393,7 +393,7 @@ describe("the move's paylinks", () => {
     const store = testRotations()
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
-    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    openTestSession({ contractService: {} })
     const wallet = {
       deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
         toString: () => (set.length === 1 ? source : PLAN.address),
@@ -510,7 +510,7 @@ describe("the move's tokens", () => {
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
     fakes.client = { getBlockNumber: async () => 99n }
-    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    openTestSession({ contractService: {} })
     const wallet = {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
     } as unknown as ObsidionWallet
@@ -599,7 +599,7 @@ describe("the stranded deposit's recovery", () => {
     fakes.seed.mockReset().mockResolvedValue({ sipaAddress: SIPA })
     fakes.readStrandedToken.mockReset().mockResolvedValue({ balance: "1.4" })
     fakes.generations.mockReset()
-    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    openTestSession({ contractService: {} })
     return buildBackupFlowDeps({
       wallet: {} as ObsidionWallet,
       owner,
@@ -697,7 +697,7 @@ describe("the re-root", () => {
       authProvider: {},
     }
     fakes.store = testRotations()
-    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    openTestSession({ contractService: {} })
     Object.assign(h.auth, {
       accountRecord: async () => undefined,
       recordRecoveryMetadata: async () => {},

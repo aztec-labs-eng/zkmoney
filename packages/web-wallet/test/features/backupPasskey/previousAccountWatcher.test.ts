@@ -16,7 +16,6 @@ import {
   type SavingsSource,
 } from "@obsidion/front-core"
 import {
-  ContractService,
   ObsidionAccount,
   WebAuthnAlphaAuthProvider,
   type AlphaAuthProvider,
@@ -265,7 +264,7 @@ beforeEach(() => {
   h.unlocked = undefined
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
   h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
-  const session = openTestSession({ auth: fakeAuth() })
+  const session = openTestSession({ auth: fakeAuth(), contractService: { contracts: true } })
   getPreviousAccountWatcher().serve({ session, saved, pipeline: h.pipeline, savings })
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
@@ -315,7 +314,6 @@ beforeEach(() => {
     return { notes: balance > 0n ? [balance] : [], depositTotal: 0n, balance }
   })
   h.refuel.mockReset()
-  vi.spyOn(ContractService, "getInstance").mockReturnValue({ contracts: true } as never)
 })
 
 afterEach(async () => {
