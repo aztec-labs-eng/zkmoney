@@ -26,6 +26,7 @@ import {
 } from "@obsidion/sdk"
 import type { Address, Hex, PublicClient } from "viem"
 import type { PageFacts } from "../../session/pageChain"
+import { sipaReadsApart } from "../../config/oxideTuple"
 import type { SourceChain } from "./historicTokenContext"
 
 export interface SourceSipaScan {
@@ -198,6 +199,7 @@ export async function sweptDepositsOf(
   return scanSweptDeposits(
     {
       publicClient: o.publicClient,
+      ...sipaReadsApart(o.page.config),
       portal: o.tuple.portal as Address,
       token: o.tuple.token as Address,
       fromBlock: range.fromBlock,

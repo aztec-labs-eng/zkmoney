@@ -1,6 +1,7 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import type { WebWalletConfig } from "../../config/env"
+import { SHARED } from "../../config/isolation"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { portalContract } from "../token/oxideToken"
 import type { Pace } from "@obsidion/core/cadence"
@@ -19,7 +20,7 @@ export function watchForFreeze(
   pace: Pick<Pace, "every">,
   intervalMs = FREEZE_POLL_MS,
   isFrozen = (tuple: OxideEnvTuple) =>
-    portalContract(l1PublicClient(config), tuple.portal as Address).isFrozen(),
+    portalContract(l1PublicClient(config, SHARED), tuple.portal as Address).isFrozen(),
 ): () => void {
   let stopped = false
   const poll = async () => {

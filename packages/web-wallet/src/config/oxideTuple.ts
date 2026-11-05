@@ -7,6 +7,7 @@ import {
   oxideEnvFromTuple,
   readyValue,
   resolveOxideAccountFactory,
+  type SipaScanDeps,
 } from "@obsidion/front-core"
 import {
   oxideManifestDeployments,
@@ -17,7 +18,8 @@ import {
 } from "@obsidion/core/oxide"
 import type { PageChain } from "../session/pageChain"
 import { l1Transport, type WebWalletConfig } from "./env"
-import { SHARED, type IsolationGroup } from "./isolation"
+import { depositGroup, groupsIsolated, SHARED, type IsolationGroup } from "./isolation"
+import { spreadOver } from "../lib/jitter"
 
 /** How long one manifest tuple fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
@@ -138,6 +140,18 @@ export function l1PublicClient(config: WebWalletConfig, group?: IsolationGroup):
     chain: config.l1Chain,
     transport: l1Transport(config, group),
   }) as PublicClient
+}
+
+/** The Desktop build's per-SIPA reads: each address in its own group, started over `windowMs`. */
+export function sipaReadsApart(
+  config: WebWalletConfig,
+  windowMs = 5_000,
+): Pick<SipaScanDeps, "clientFor" | "spread"> {
+  if (!groupsIsolated()) return {}
+  return {
+    clientFor: (sipa) => l1PublicClient(config, depositGroup(sipa)),
+    spread: spreadOver(windowMs),
+  }
 }
 
 /** An L1 client that folds the contract reads it is handed within 50 ms into one Multicall3 call. */

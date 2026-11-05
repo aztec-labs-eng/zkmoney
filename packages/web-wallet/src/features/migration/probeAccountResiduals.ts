@@ -24,7 +24,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { l1MulticallClient } from "../../config/oxideTuple"
+import { l1MulticallClient, sipaReadsApart } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { PageChain } from "../../session/pageChain"
 import type { Session } from "../../session/session"
@@ -291,6 +291,7 @@ export async function probeAccountResiduals(
         }
       )
     },
+    sipaReads: sipaReadsApart(config),
     sipaDiscovery: {
       scanRange: (tuple) => pageChain.scans.range(publicClient, tuple, scanHead),
       sources: async (tuple) =>

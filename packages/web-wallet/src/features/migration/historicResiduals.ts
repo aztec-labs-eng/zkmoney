@@ -28,6 +28,7 @@ import {
   type RefundableDeposit,
   type RefundableSipaSource,
   type PaylinkTransaction,
+  type SipaScanDeps,
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -127,6 +128,8 @@ export interface HistoricResidualDeps {
       }
     | undefined
   >
+  /** How the swept-deposit scan reads each SIPA (`sipaReadsApart`); all together when absent. */
+  sipaReads?: Pick<SipaScanDeps, "clientFor" | "spread">
   /**
    * Chain/PXE-only SIPA discovery for one historic deployment. The caller binds note sync and the
    * L2 nullifier check because those need the unlocked wallet/node.
@@ -179,6 +182,7 @@ export async function probeHistoricResiduals(
         const range = await deps.sipaDiscovery!.scanRange(tuple)
         return {
           publicClient: deps.publicClient,
+          ...deps.sipaReads,
           portal: tuple.portal as Address,
           token: tuple.token as Address,
           fromBlock: range.fromBlock,
