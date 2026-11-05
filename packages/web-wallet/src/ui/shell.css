@@ -648,7 +648,7 @@
   min-height: 92px;
   padding-right: 268px;
 }
-/* The headline names the tag: one unbreakable word of up to 32 characters. */
+/* The headline names the tag: one unbreakable word of up to 31 characters. */
 .ww-shell .ww-banner--activate .ww-banner__title {
   font-size: 20px;
   overflow-wrap: anywhere;
