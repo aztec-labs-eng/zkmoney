@@ -68,7 +68,7 @@ describe("device link", () => {
       envelope: "01",
       credentialId: pairing.credentialId,
       address: "0x2",
-      tag: "joe",
+      tag: "alice",
     }
     const url = keyboardLinkUrl(keys)
     expect(url.startsWith("zkmkeyboard://link#")).toBe(true)
