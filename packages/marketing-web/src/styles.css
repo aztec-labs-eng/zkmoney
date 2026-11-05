@@ -1184,6 +1184,7 @@ a.panel--tag:focus-visible {
   );
 }
 .eyebrow--left {
+  width: fit-content;
   padding: 0;
 }
 .faq__title {
