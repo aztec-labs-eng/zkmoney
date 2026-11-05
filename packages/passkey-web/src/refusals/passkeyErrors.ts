@@ -165,9 +165,10 @@ function laptopRefusalLead(kind: LaptopRefusalKind, appleWithdrawn: boolean): st
     return "zk.money couldn't tell which passkey manager saved this one, so it can't use it."
   }
   if (kind === "windows-hello") {
+    // Proposed: an id-less answer on the row admitting Windows Hello.
     return (
-      `This PC saved a passkey without the details zk.money needs, most likely in ${WINDOWS_HELLO}, ` +
-      "so zk.money can't use it."
+      "This PC saved a passkey without the details zk.money needs, most likely in " +
+      `${WINDOWS_HELLO}, so zk.money can't use it.`
     )
   }
   return (

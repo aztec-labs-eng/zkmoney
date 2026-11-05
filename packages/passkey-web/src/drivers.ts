@@ -250,8 +250,8 @@ export async function runPasskeyCreation(
         })
       }
       if (verdict === "unnamed") {
-        // On the row admitting Windows Hello, a Hello without TPM backing is the one admitted manager
-        // measured to withhold its id, so the retry names the row's other managers.
+        // On the row admitting Windows Hello, a Hello without TPM backing is the one admitted
+        // manager measured to withhold its id, so the retry names the row's other managers.
         throw localManagers.includes("windows_hello")
           ? new LaptopPasskeyRefusedError(
               "windows-hello",
