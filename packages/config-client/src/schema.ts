@@ -89,31 +89,42 @@ const nonZeroL1Address = l1Address.refine(
 )
 const text = z.string().regex(/\S/, "expected non-blank text")
 
-const positionEntry = z.strictObject({
+const holdingCommon = {
   featureId: z.string().regex(/^fea-[a-z0-9]+-\S+$/, "feature id: fea-<key>-<tag>"),
-  /** The ERC-4626 vault, or the token of a token position. */
-  vault: nonZeroL1Address,
-  /** The position bridge's portal. */
+  /** The token the holding's bridge holds: a vault's share, or the spot asset. */
+  held: nonZeroL1Address,
+  /** The holding bridge's portal. */
   portal: nonZeroL1Address,
   name: text,
-  curator: text.optional(),
   riskText: text,
-  /** Held positions users can only move out of. */
+  /** Held holdings users can only move out of. */
   exitOnly: z.boolean().optional(),
-  /** Where the position's rate is read; without one the wallet shows no rate. */
-  yield: z
-    .discriminatedUnion("kind", [
-      z.strictObject({ kind: z.literal("sky-ssr") }),
-      z.strictObject({ kind: z.literal("sharePrice") }),
-    ])
-    .optional(),
-  /** What a token position shows as, such as ETH for WETH; its token's symbol when absent. */
-  symbol: assetSymbol.optional(),
-  /** The USD price of the position's asset; without one the asset counts as one USD. */
-  price: z.strictObject({ kind: z.literal("chainlink"), feed: nonZeroL1Address }).optional(),
-})
+}
 
-export type ConfigPositionEntry = z.infer<typeof positionEntry>
+const holdingEntry = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("yield"),
+    ...holdingCommon,
+    curator: text.optional(),
+    /** Where the holding's rate is read; without one the wallet shows no rate. */
+    yield: z
+      .discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("sky-ssr") }),
+        z.strictObject({ kind: z.literal("sharePrice") }),
+      ])
+      .optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("spot"),
+    ...holdingCommon,
+    /** What the holding shows as, such as ETH for WETH; its token's symbol when absent. */
+    symbol: assetSymbol.optional(),
+    /** The USD price of the asset; without one the asset counts as one USD. */
+    price: z.strictObject({ kind: z.literal("chainlink"), feed: nonZeroL1Address }).optional(),
+  }),
+])
+
+export type ConfigHoldingEntry = z.infer<typeof holdingEntry>
 
 export type ConfigContractEntry = z.infer<typeof contractEntry>
 export type ConfigL1ContractEntry = z.infer<typeof l1ContractEntry>
@@ -177,11 +188,11 @@ const versionSchema = z.strictObject({
     )
     .optional(),
   /**
-   * The positions the wallet shows, in order: each names a feature of `oxide`'s pinned deployment.
-   * `vault` and `portal` must match what that feature binds, so swapping the feature cannot point
-   * the wallet at another vault. A position the manifest lacks does not show.
+   * The holdings the wallet shows, in order: each names a feature of `oxide`'s pinned deployment.
+   * `held` and `portal` must match what that feature binds, so swapping the feature cannot point
+   * the wallet at another token. A holding the manifest lacks does not show.
    */
-  positions: z.array(positionEntry).optional(),
+  holdings: z.array(holdingEntry).optional(),
   /**
    * Exact bytes at `artifacts/<generation>/<version>.json`; absent on profiles predating catalogs.
    * Pre-field clients prune this as an additive version key in their served-profile wire parser;
@@ -378,22 +389,22 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         issue(`pins ${asset.symbol} to oxide's deployment at another oxide cut`, "expectedGitSha")
     })
     const featureIds = new Set<string>()
-    const positionPortals = new Set<string>()
-    version.positions?.forEach((position, index) => {
+    const holdingPortals = new Set<string>()
+    version.holdings?.forEach((holding, index) => {
       const issue = (message: string, field: string) =>
         ctx.issues.push({
           code: "custom",
           message: `version "${id}" ${message}`,
-          input: position,
-          path: ["versions", id, "positions", index, field],
+          input: holding,
+          path: ["versions", id, "holdings", index, field],
         })
-      const portal = position.portal.toLowerCase()
-      if (featureIds.has(position.featureId))
-        issue(`lists the position ${position.featureId} twice`, "featureId")
-      if (positionPortals.has(portal))
-        issue(`lists the portal ${position.portal} for two positions`, "portal")
-      featureIds.add(position.featureId)
-      positionPortals.add(portal)
+      const portal = holding.portal.toLowerCase()
+      if (featureIds.has(holding.featureId))
+        issue(`lists the holding ${holding.featureId} twice`, "featureId")
+      if (holdingPortals.has(portal))
+        issue(`lists the portal ${holding.portal} for two holdings`, "portal")
+      featureIds.add(holding.featureId)
+      holdingPortals.add(portal)
     })
   }
 

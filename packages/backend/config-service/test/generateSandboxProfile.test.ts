@@ -485,15 +485,15 @@ describe("assets", () => {
     expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
   })
 
-  it("lists no position for the Sky feature: its route is a vault position", async () => {
+  it("lists no holding for the Sky feature: its route is a yield holding", async () => {
     const manifest = twoBridges()
     const [deployment] = manifest.deployments
     const [sky, dai] = deployment!.bridges
     deployment!.bridges = [{ ...sky!, bridgeId: "brg-susds-v4" }, dai!]
-    expect(liveVersion(await build({ manifest, readSymbol })).positions).toBeUndefined()
+    expect(liveVersion(await build({ manifest, readSymbol })).holdings).toBeUndefined()
   })
 
-  it("lists each position feature's share bridge as a vault position, named by the vault list", async () => {
+  it("lists each holding feature's bridge as a yield or spot holding, named by the holding list", async () => {
     const VAULT = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     const VAULT_PORTAL = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     const WETH = "0xcccccccccccccccccccccccccccccccccccccccc"
@@ -540,46 +540,47 @@ describe("assets", () => {
         variables: { conversion: "UniswapV3", priceFeed: FEED, path: "500" },
       },
     } as typeof deployment.features
-    const vaults = [
-      { tag: "svdai", name: "Sandbox Vault", riskText: "Mock risk." },
-      { tag: "sky", name: "Sky Savings (route)", riskText: "Sky risk." },
-      {
-        tag: "eth",
-        kind: "token",
-        name: "ETH",
-        symbol: "ETH",
-        riskText: "Price.",
-      },
+    const holdings = [
+      { kind: "yield" as const, tag: "svdai", name: "Sandbox Vault", riskText: "Mock risk." },
+      { kind: "yield" as const, tag: "sky", name: "Sky Savings (route)", riskText: "Sky risk." },
+      { kind: "spot" as const, tag: "eth", name: "ETH", symbol: "ETH", riskText: "Price." },
     ]
     const symbols = async (t: string) =>
       t === VAULT ? "svDAI" : t === WETH ? "WETH" : readSymbol(t)
-    const version = liveVersion(await build({ manifest, readSymbol: symbols, vaults }))
-    expect(version.positions).toEqual([
+    const version = liveVersion(await build({ manifest, readSymbol: symbols, holdings }))
+    expect(version.holdings).toEqual([
       expect.objectContaining({
+        kind: "yield",
         featureId: "fea-vault-svdai-v4",
-        vault: VAULT,
+        held: VAULT,
         portal: VAULT_PORTAL,
         name: "Sandbox Vault",
         riskText: "Mock risk.",
       }),
       expect.objectContaining({
+        kind: "yield",
         featureId: "fea-vault-sky-v4",
-        vault: SUSDS,
+        held: SUSDS,
         portal: SKY_PORTAL,
         name: "Sky Savings (route)",
       }),
       expect.objectContaining({
+        kind: "spot",
         featureId: "fea-token-eth-v4",
-        vault: WETH,
+        held: WETH,
         symbol: "ETH",
         price: { kind: "chainlink", feed: FEED },
       }),
     ])
-    await expect(build({ manifest, readSymbol: symbols, vaults: vaults.slice(1) })).rejects.toThrow(
-      /no vault list entry names fea-vault-svdai-v4/,
-    )
-    const reordered = await build({ manifest, readSymbol: symbols, vaults: [...vaults].reverse() })
-    expect(liveVersion(reordered).positions?.map((p) => p.featureId)).toEqual([
+    await expect(
+      build({ manifest, readSymbol: symbols, holdings: holdings.slice(1) }),
+    ).rejects.toThrow(/no holding list entry names fea-vault-svdai-v4/)
+    const reordered = await build({
+      manifest,
+      readSymbol: symbols,
+      holdings: [...holdings].reverse(),
+    })
+    expect(liveVersion(reordered).holdings?.map((p) => p.featureId)).toEqual([
       "fea-token-eth-v4",
       "fea-vault-sky-v4",
       "fea-vault-svdai-v4",

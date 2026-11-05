@@ -12,8 +12,10 @@ import {
   feeTokenBridge,
   oxideManifestGroups,
   pinnedOxideDeployment,
-  positionFeatures,
+  holdingFeatureId,
+  holdingFeatures,
 } from "@obsidion/core/oxide"
+import type { HoldingKind } from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -80,8 +82,8 @@ export interface SandboxProfileInputs {
   endpoints: SandboxEndpoints
   /** The ERC-20 symbol of an L1 token: the profile names each bridge's asset by its token's. */
   readSymbol?: (token: string) => Promise<string>
-  /** sandbox-env's `vaults.json`, which names each position `fea-<kind>-<tag>-<label>`. */
-  vaults?: readonly SandboxVaultName[]
+  /** sandbox-env's `holdings.json`, whose rows name each holding's feature by kind and tag. */
+  holdings?: readonly SandboxHoldingName[]
   /** The profile a cutover retired. */
   retired?: ConfigProfile
   /** Immutable local snapshot of `retired`. */
@@ -90,10 +92,9 @@ export interface SandboxProfileInputs {
   warn?: (message: string) => void
 }
 
-export interface SandboxVaultName {
+export interface SandboxHoldingName {
   tag: string
-  /** `vault` when absent. */
-  kind?: string
+  kind: HoldingKind
   name: string
   riskText: string
   yield?: { kind: "sky-ssr" | "sharePrice" }
@@ -245,33 +246,32 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )),
   ]
 
-  // Each position feature, Sky's route among them, in the vault list's order.
+  // Each holding feature, in the holding list's order.
   const rank = (id: string) =>
-    input.vaults?.findIndex(
-      ({ tag, kind = "vault" }) => id === `fea-${kind}-${tag}-${deployment.label}`,
-    ) ?? -1
-  const features = [...positionFeatures(deployment).positions].sort(
-    (a, b) => rank(a.id) - rank(b.id),
-  )
-  const positions = features.map((position) => {
-    const named = input.vaults?.find(
-      ({ tag, kind = "vault" }) => position.id === `fea-${kind}-${tag}-${deployment.label}`,
-    )
-    if (!named) {
-      throw new Error(`sandbox profile: no vault list entry names ${position.id} (--vaults)`)
+    input.holdings?.findIndex(({ kind, tag }) => id === holdingFeatureId(kind, tag, deployment.label)) ??
+    -1
+  const features = [...holdingFeatures(deployment).holdings].sort((a, b) => rank(a.id) - rank(b.id))
+  const holdings = features.map((holding) => {
+    const row = input.holdings?.[rank(holding.id)]
+    if (!row) {
+      throw new Error(`sandbox profile: no holding list entry names ${holding.id} (--holdings)`)
+    }
+    const common = {
+      featureId: holding.id,
+      held: holding.held.underlying,
+      portal: holding.held.portal,
+      name: row.name,
+      riskText: row.riskText,
+    }
+    if (holding.kind === "yield") {
+      return { kind: "yield" as const, ...common, ...(row.yield ? { yield: row.yield } : {}) }
     }
     return {
-      featureId: position.id,
-      vault: position.position.underlying,
-      portal: position.position.portal,
-      name: named.name,
-      riskText: named.riskText,
-      ...(named.yield ? { yield: named.yield } : {}),
-      ...(named.symbol ? { symbol: named.symbol } : {}),
+      kind: "spot" as const,
+      ...common,
+      ...(row.symbol ? { symbol: row.symbol } : {}),
       // The feature's feed: on a fork, the frozen copy the deploy made of the row's.
-      ...(position.priceFeed
-        ? { price: { kind: "chainlink" as const, feed: position.priceFeed } }
-        : {}),
+      ...(holding.feed ? { price: { kind: "chainlink" as const, feed: holding.feed } } : {}),
     }
   })
 
@@ -314,7 +314,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
           ...(expectedGitSha ? { expectedGitSha } : {}),
         },
         assets,
-        ...(positions.length ? { positions } : {}),
+        ...(holdings.length ? { holdings } : {}),
         contracts,
         vkeys: envelope.vkeys,
       },
@@ -364,12 +364,14 @@ function readJson(path: string, label: string): unknown {
   }
 }
 
-function readVaultNames(path: string): SandboxVaultName[] {
-  const list = readJson(path, "vault list")
-  const named = (entry: unknown): entry is SandboxVaultName =>
-    isRecord(entry) && ["tag", "name", "riskText"].every((key) => typeof entry[key] === "string")
+function readHoldingNames(path: string): SandboxHoldingName[] {
+  const list = readJson(path, "holding list")
+  const named = (entry: unknown): entry is SandboxHoldingName =>
+    isRecord(entry) &&
+    (entry.kind === "yield" || entry.kind === "spot") &&
+    ["tag", "name", "riskText"].every((key) => typeof entry[key] === "string")
   if (!Array.isArray(list) || !list.every(named)) {
-    throw new Error(`vault list at ${path}: each entry needs a tag, name and riskText`)
+    throw new Error(`holding list at ${path}: each entry needs a kind, tag, name and riskText`)
   }
   return list
 }
@@ -377,12 +379,12 @@ function readVaultNames(path: string): SandboxVaultName[] {
 function parseArgs(argv: string[]): {
   envelopePath: string
   manifestPath: string
-  vaultsPath: string
+  holdingsPath: string
   outDir: string
   retirePrevious: boolean
 } {
   let envelopePath: string | undefined
-  let vaultsPath: string | undefined
+  let holdingsPath: string | undefined
   let manifestPath = DEFAULT_MANIFEST_PATH
   let outDir = DEFAULT_OUTPUT_DIR
   let retirePrevious = false
@@ -391,18 +393,18 @@ function parseArgs(argv: string[]): {
     if (arg === "--") continue // pnpm forwards the script-arg separator verbatim
     if (arg === "--envelope") envelopePath = argv[++i]
     else if (arg === "--manifest") manifestPath = argv[++i]
-    else if (arg === "--vaults") vaultsPath = argv[++i]
+    else if (arg === "--holdings") holdingsPath = argv[++i]
     else if (arg === "--out-dir") outDir = argv[++i]
     else if (arg === "--retire-previous") retirePrevious = true
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!envelopePath) throw new Error("--envelope <path> is required: the sandbox deploy's envelope")
-  if (!vaultsPath) throw new Error("--vaults <path> is required: sandbox-env's vaults.json")
-  return { envelopePath, manifestPath, vaultsPath, outDir, retirePrevious }
+  if (!holdingsPath) throw new Error("--holdings <path> is required: sandbox-env's holdings.json")
+  return { envelopePath, manifestPath, holdingsPath, outDir, retirePrevious }
 }
 
 async function main() {
-  const { envelopePath, manifestPath, vaultsPath, outDir, retirePrevious } = parseArgs(
+  const { envelopePath, manifestPath, holdingsPath, outDir, retirePrevious } = parseArgs(
     process.argv.slice(2),
   )
   // The file layer requires `<profileId>.json`, so the name is never an operator's choice.
@@ -426,7 +428,7 @@ async function main() {
     endpoints,
     readSymbol: (token) =>
       l1.readContract({ address: token as Address, abi: erc20Abi, functionName: "symbol" }),
-    vaults: readVaultNames(vaultsPath),
+    holdings: readHoldingNames(holdingsPath),
     ...(retired ? { retired, retiredProfileUrl } : {}),
   })
   writeProfileFile(path, profile)

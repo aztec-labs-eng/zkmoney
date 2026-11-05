@@ -297,51 +297,65 @@ describe("versions", () => {
     })
   })
 
-  describe("positions", () => {
+  describe("holdings", () => {
     const sky = {
-      featureId: "fea-sky-v6",
-      vault: "0xA080c6E954dC90F64bA6bfEEA9033e8bdf29E16E",
+      kind: "yield",
+      featureId: "fea-vault-sky-v6",
+      held: "0xA080c6E954dC90F64bA6bfEEA9033e8bdf29E16E",
       portal: "0xe980bd03226ee772051f384bbe4570303bf7848b",
       name: "Sky Savings",
       riskText: "Sky protocol risk.",
     }
     const morpho = {
+      kind: "yield",
       featureId: "fea-vault-morpho-v6",
-      vault: `0x${"b1".repeat(20)}`,
+      held: `0x${"b1".repeat(20)}`,
       portal: `0x${"b2".repeat(20)}`,
       name: "Morpho DAI",
       curator: "Steakhouse",
       riskText: "Curated lending risk.",
       exitOnly: true,
     }
-    const withPositions = (positions: object[]) => {
+    const eth = {
+      kind: "spot",
+      featureId: "fea-token-eth-v6",
+      held: `0x${"c1".repeat(20)}`,
+      portal: `0x${"c2".repeat(20)}`,
+      name: "ETH",
+      symbol: "ETH",
+      riskText: "ETH's price moves.",
+      price: { kind: "chainlink", feed: `0x${"c3".repeat(20)}` },
+    }
+    const withHoldings = (holdings: object[]) => {
       const doc = stagingDoc()
-      doc.versions["0.0.2"].positions = positions
+      doc.versions["0.0.2"].holdings = holdings
       return doc
     }
 
-    it("lists positions in order, Sky's beside a curated vault", () => {
-      expect(parseConfigProfile(withPositions([sky, morpho])).versions["0.0.2"]).toMatchObject({
-        positions: [sky, morpho],
+    it("lists yield and spot holdings in order", () => {
+      expect(parseConfigProfile(withHoldings([sky, morpho, eth])).versions["0.0.2"]).toMatchObject({
+        holdings: [sky, morpho, eth],
       })
     })
 
-    const { vault: _vault, ...noVault } = morpho
+    const { held: _held, ...noHeld } = morpho
     it.each([
-      ["has no vault", [sky, noVault], /"positions",\s*1,\s*"vault"/],
+      ["has no held token", [sky, noHeld], /"holdings",\s*1,\s*"held"/],
+      ["gives a yield holding a price", [{ ...sky, price: eth.price }], /price/],
+      ["gives a spot holding a rate", [{ ...eth, yield: { kind: "sharePrice" } }], /yield/],
       ["has the zero portal", [{ ...sky, portal: `0x${"0".repeat(40)}` }], /non-zero L1 address/],
       [
         "lists a feature twice",
         [sky, { ...morpho, featureId: sky.featureId }],
-        /lists the position fea-sky-v6 twice/,
+        /lists the holding fea-vault-sky-v6 twice/,
       ],
       [
         "lists a portal twice",
         [sky, { ...morpho, portal: sky.portal.toUpperCase().replace("0X", "0x") }],
-        /for two positions/,
+        /for two holdings/,
       ],
-    ])("refuses a version whose positions %s", (_, positions, error) => {
-      expect(() => parseConfigProfile(withPositions(positions))).toThrow(error)
+    ])("refuses a version whose holdings %s", (_, holdings, error) => {
+      expect(() => parseConfigProfile(withHoldings(holdings))).toThrow(error)
     })
   })
 
