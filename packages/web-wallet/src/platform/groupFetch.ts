@@ -19,9 +19,11 @@ export function groupFetch(service: GroupService): typeof fetch {
       return await fetch(input, { ...init, signal })
     } catch (err) {
       if (!timeout.signal.aborted || init?.signal?.aborted) throw err
-      const url = input instanceof Request ? input.url : String(input)
-      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
-      throw new TimeoutError({ body, url })
+      // The body, which may hold user data, stays out of the error.
+      throw new TimeoutError({
+        body: {},
+        url: input instanceof Request ? input.url : String(input),
+      })
     } finally {
       clearTimeout(timer)
     }

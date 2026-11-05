@@ -99,7 +99,9 @@ describe("l1Transport", () => {
       )
       const transport = l1Transport(config, depositGroup(A))({ chain: foundry, retryCount: 0 })
       const read = transport.request({ method: "eth_getBalance", params: [A, "latest"] })
-      const settled = expect(read).rejects.toBeInstanceOf(TimeoutError)
+      const settled = expect(read).rejects.toSatisfy(
+        (e) => e instanceof TimeoutError && !e.message.toLowerCase().includes(A.slice(2)),
+      )
       await vi.advanceTimersByTimeAsync(14_999)
       await vi.advanceTimersByTimeAsync(1)
       await settled
