@@ -1,0 +1,227 @@
+diff --git a/yarn-project/resolver-service/src/config.ts b/yarn-project/resolver-service/src/config.ts
+index 12cdc556..106854fa 100644
+--- a/yarn-project/resolver-service/src/config.ts
++++ b/yarn-project/resolver-service/src/config.ts
+@@ -7,6 +7,8 @@ import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
+ 
+ import { type Hex, hexToBytes, isHex } from 'viem';
+ 
++import { MEMORY_RATE_LIMITER_URL } from './memory_rate_limiter.js';
++
+ /** Config for submitting the SIPA broadcast tx.*/
+ export type SipaBroadcasterConfig = {
+   aztecNodeUrl: string;
+@@ -195,9 +197,12 @@ export function loadConfig(): ResolverConfig {
+   const redisUrl = optionalEnv('OXIDE_RESOLVER_REDIS_URL');
+   if (mode !== 'watcher' && !redisUrl) {
+     // The gateway is deployed as a fleet, so a per-instance bucket would multiply the limit by the instance count and
+-    // reset on every cold start. There is no configuration in which it limits anything without a shared store.
++    // reset on every cold start. Only `all` mode, which runs as one process, can use the in-process limiter.
+     throw new Error(`${mode} mode requires OXIDE_RESOLVER_REDIS_URL — the rate limit is fleet-wide or it is nothing`);
+   }
++  if (mode === 'gateway' && redisUrl === MEMORY_RATE_LIMITER_URL) {
++    throw new Error(`gateway mode requires a shared OXIDE_RESOLVER_REDIS_URL, not ${MEMORY_RATE_LIMITER_URL}`);
++  }
+ 
+   const proverThreads = optionalEnv('OXIDE_RESOLVER_PROVER_THREADS');
+   const scanFloor = optionalEnv('OXIDE_RESOLVER_SCAN_FLOOR_BLOCK');
+diff --git a/yarn-project/resolver-service/src/gateway_runner.ts b/yarn-project/resolver-service/src/gateway_runner.ts
+index 9308e450..04e2a051 100644
+--- a/yarn-project/resolver-service/src/gateway_runner.ts
++++ b/yarn-project/resolver-service/src/gateway_runner.ts
+@@ -5,7 +5,7 @@ import { createPublicClient } from 'viem';
+ import type { ResolverConfig } from './config.js';
+ import { createStore } from './create_store.js';
+ import { type RunningGateway, startGateway } from './gateway.js';
+-import { RedisRateLimiter } from './redis_rate_limiter.js';
++import { createRateLimiter } from './memory_rate_limiter.js';
+ import type { ResolverTelemetry } from './resolver_telemetry.js';
+ 
+ /**
+@@ -25,7 +25,7 @@ export async function runGateway(
+     throw new Error('gateway mode requires a shared rate-limiter store');
+   }
+   const store = await createStore(config);
+-  const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl, undefined, config.dbSchema);
++  const rateLimiter = await createRateLimiter(config.requestsPerHour, config.redisUrl, config.dbSchema);
+   const publicClient = createPublicClient({ transport: redactedHttp(config.l1RpcUrl) });
+ 
+   const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
+diff --git a/yarn-project/resolver-service/src/memory_rate_limiter.test.ts b/yarn-project/resolver-service/src/memory_rate_limiter.test.ts
+new file mode 100644
+index 00000000..629733c9
+--- /dev/null
++++ b/yarn-project/resolver-service/src/memory_rate_limiter.test.ts
+@@ -0,0 +1,71 @@
++import { describe, expect, it } from '@jest/globals';
++
++import { MemoryRateLimiter, createRateLimiter } from './memory_rate_limiter.js';
++
++describe('MemoryRateLimiter', () => {
++  // 3/hour → starts with 3, accrues 1 more every 1200 s.
++  const setup = () => {
++    let now = 1_000_000;
++    const rl = new MemoryRateLimiter(3, () => now);
++    return { rl, advance: (ms: number) => (now += ms) };
++  };
++
++  it('allows up to the hourly allowance then rejects', () => {
++    const { rl } = setup();
++    expect(rl.allow('1.2.3.4', 'name')).toBe(true);
++    expect(rl.allow('1.2.3.4', 'name')).toBe(true);
++    expect(rl.allow('1.2.3.4', 'name')).toBe(true);
++    expect(rl.allow('1.2.3.4', 'name')).toBe(false);
++  });
++
++  it('replenishes over time', () => {
++    const { rl, advance } = setup();
++    for (let i = 0; i < 3; i++) {
++      rl.allow('ip', 'name');
++    }
++    expect(rl.allow('ip', 'name')).toBe(false);
++    advance(2 * 1200 * 1000); // 2 requests accrued back
++    expect(rl.allow('ip', 'name')).toBe(true);
++    expect(rl.allow('ip', 'name')).toBe(true);
++    expect(rl.allow('ip', 'name')).toBe(false);
++  });
++
++  it('never accrues past a full allowance', () => {
++    const { rl, advance } = setup();
++    rl.allow('ip', 'name');
++    advance(10 * 3600 * 1000); // idle far longer than a full refill
++    for (let i = 0; i < 3; i++) {
++      expect(rl.allow('ip', 'name')).toBe(true);
++    }
++    expect(rl.allow('ip', 'name')).toBe(false);
++  });
++
++  it('forgets a bucket once it has refilled, and the allowance stays whole', () => {
++    const { rl, advance } = setup();
++    rl.allow('ip', 'a');
++    rl.allow('ip', 'b');
++    advance(3600 * 1000); // both refilled: as good as unseen
++    expect(rl.allow('ip', 'c')).toBe(true);
++    expect(rl['buckets'].size).toBe(1);
++    for (let i = 0; i < 3; i++) {
++      expect(rl.allow('ip', 'a')).toBe(true);
++    }
++    expect(rl.allow('ip', 'a')).toBe(false);
++  });
++
++  it('allowances are per (IP, name)', () => {
++    const { rl } = setup();
++    for (let i = 0; i < 3; i++) {
++      rl.allow('ip', 'a');
++    }
++    expect(rl.allow('ip', 'a')).toBe(false);
++    expect(rl.allow('ip', 'b')).toBe(true);
++    expect(rl.allow('other-ip', 'a')).toBe(true);
++  });
++});
++
++describe('createRateLimiter', () => {
++  it('keeps the allowance in process for `memory:`', async () => {
++    expect(await createRateLimiter(3, 'memory:')).toBeInstanceOf(MemoryRateLimiter);
++  });
++});
+diff --git a/yarn-project/resolver-service/src/memory_rate_limiter.ts b/yarn-project/resolver-service/src/memory_rate_limiter.ts
+new file mode 100644
+index 00000000..e8a637c6
+--- /dev/null
++++ b/yarn-project/resolver-service/src/memory_rate_limiter.ts
+@@ -0,0 +1,63 @@
++import type { RateLimiter } from './rate_limiter.js';
++
++const MS_PER_HOUR = 3_600_000;
++
++/** The `OXIDE_RESOLVER_REDIS_URL` that selects {@link MemoryRateLimiter}; `all` mode only. */
++export const MEMORY_RATE_LIMITER_URL = 'memory:';
++
++/**
++ * An in-process {@link RateLimiter} (the same continuously-refilling bucket per `(clientIp, nameHash)`) for a
++ * resolver that runs alone, as one test world's does: `OXIDE_RESOLVER_REDIS_URL=memory:`. Never a fleet's limiter.
++ */
++export class MemoryRateLimiter implements RateLimiter {
++  private readonly buckets = new Map<string, { tokens: number; at: number }>();
++  private swept: number;
++
++  constructor(
++    private readonly requestsPerHour: number,
++    private readonly now: () => number = () => Date.now(),
++  ) {
++    this.swept = now();
++  }
++
++  allow(clientIp: string, nameHash: string): boolean {
++    const key = `${clientIp}:${nameHash}`;
++    const now = this.now();
++    this.sweep(now);
++    const bucket = this.buckets.get(key) ?? { tokens: this.requestsPerHour, at: now };
++    const tokens = Math.min(
++      this.requestsPerHour,
++      bucket.tokens + ((now - bucket.at) * this.requestsPerHour) / MS_PER_HOUR,
++    );
++    if (tokens < 1) {
++      this.buckets.set(key, { tokens, at: now });
++      return false;
++    }
++    this.buckets.set(key, { tokens: tokens - 1, at: now });
++    return true;
++  }
++
++  close(): void {}
++
++  /** Drops the buckets idle for a full refill, at most once a refill: a full bucket allows what a missing one does. */
++  private sweep(now: number): void {
++    if (now - this.swept < MS_PER_HOUR) {
++      return;
++    }
++    this.swept = now;
++    for (const [key, bucket] of this.buckets) {
++      if (now - bucket.at >= MS_PER_HOUR) {
++        this.buckets.delete(key);
++      }
++    }
++  }
++}
++
++/** The limiter `redisUrl` names: in-process for `memory:`, else the fleet's Redis. */
++export async function createRateLimiter(requestsPerHour: number, redisUrl: string, namespace?: string) {
++  if (redisUrl === MEMORY_RATE_LIMITER_URL) {
++    return new MemoryRateLimiter(requestsPerHour);
++  }
++  const { RedisRateLimiter } = await import('./redis_rate_limiter.js');
++  return new RedisRateLimiter(requestsPerHour, redisUrl, undefined, namespace);
++}
+diff --git a/yarn-project/resolver-service/src/resolver_service.ts b/yarn-project/resolver-service/src/resolver_service.ts
+index a5cb27d3..72c4edb2 100644
+--- a/yarn-project/resolver-service/src/resolver_service.ts
++++ b/yarn-project/resolver-service/src/resolver_service.ts
+@@ -21,7 +21,8 @@ import type { ResolverConfig } from './config.js';
+ import { createStore } from './create_store.js';
+ import { type RunningGateway, startGateway } from './gateway.js';
+ import { type RunningHealthServer, startHealthServer } from './health_server.js';
+-import { RedisRateLimiter } from './redis_rate_limiter.js';
++import { type MemoryRateLimiter, createRateLimiter } from './memory_rate_limiter.js';
++import type { RedisRateLimiter } from './redis_rate_limiter.js';
+ import { requireIndexedFunders } from './require_indexed_funders.js';
+ import { type ResolverStore, isWatcherReady } from './resolver_store.js';
+ import type { ResolverTelemetry } from './resolver_telemetry.js';
+@@ -40,7 +41,7 @@ export class ResolverService {
+     private readonly listener: RunningGateway | RunningHealthServer,
+     private readonly watcher: SIPAWatcher,
+     private readonly sdn: OfacSdnList,
+-    private readonly rateLimiter?: RedisRateLimiter,
++    private readonly rateLimiter?: RedisRateLimiter | MemoryRateLimiter,
+   ) {}
+ 
+   static async create(config: ResolverConfig, telemetry?: ResolverTelemetry): Promise<ResolverService> {
+@@ -119,7 +120,7 @@ export class ResolverService {
+       if (!config.redisUrl) {
+         throw new Error('the CCIP gateway requires a shared rate-limiter store');
+       }
+-      const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl, undefined, config.dbSchema);
++      const rateLimiter = await createRateLimiter(config.requestsPerHour, config.redisUrl, config.dbSchema);
+       const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
+       return new ResolverService(store, transferStore, gateway, watcher, sdn, rateLimiter);
+     } catch (err) {

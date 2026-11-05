@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { provingProgress } from "@obsidion/proving-progress"
 import type { PasskeyCeremony } from "@obsidion/passkey-web"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest"
 import {
   type SigningSteering,
   makeWebauthnSignFn,
@@ -134,12 +134,12 @@ describe("makeWebauthnSignFn steering", () => {
   const steering = (
     steer: { transports: readonly string[]; inferred: boolean } | undefined,
   ): SigningSteering & {
-    learned: ReturnType<typeof vi.fn>
-    refused: ReturnType<typeof vi.fn>
+    learned: Mock<NonNullable<SigningSteering["learned"]>>
+    refused: Mock<NonNullable<SigningSteering["refused"]>>
   } => ({
     transports: async () => steer,
-    learned: vi.fn(),
-    refused: vi.fn(),
+    learned: vi.fn<NonNullable<SigningSteering["learned"]>>(),
+    refused: vi.fn<NonNullable<SigningSteering["refused"]>>(),
   })
 
   it("hands the caller's signal to the ceremony, so a cancel ends it before its prompt opens", async () => {

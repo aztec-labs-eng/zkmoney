@@ -9,6 +9,7 @@
  * The tracker reads the L1 through sdk readers over the tuple's portal
  * ({@link withdrawalRails}); front-core originates no contract call.
  */
+import { foreignPollMs } from "@obsidion/core/cadence"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -83,7 +84,11 @@ export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "deci
   Partial<Pick<SwapSimulation, "gasOut">>
 
 function l1Client(config: WebWalletConfig = getConfig()) {
-  return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
+  return createPublicClient({
+    pollingInterval: foreignPollMs(4_000),
+    chain: config.l1Chain,
+    transport: l1Transport(config),
+  })
 }
 
 /** The live deployment's withdrawal coordinates and executor, stamped on every new record. */

@@ -4,7 +4,7 @@
  * (add-contact confirm, handshake verifyTag) refetches — a manifest rotated between resolution and
  * commit surfaces as staleRollup instead of persisting the stale record.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const METADATA_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f56360"
@@ -154,6 +154,13 @@ async function loadBinder() {
   })
   return import("../../../src/features/contacts/registryResolution")
 }
+
+// The binder's module graph is transformed once, here, not inside the first test's own time; each test still
+// evaluates a fresh graph (loadBinder).
+beforeAll(async () => {
+  await import("../../../src/config/env")
+  await import("../../../src/features/contacts/registryResolution")
+})
 
 beforeEach(() => {
   state.account = ACCOUNT

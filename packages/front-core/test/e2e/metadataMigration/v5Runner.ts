@@ -107,6 +107,14 @@ async function downloadReleaseAsset(file: string, dir: string) {
 }
 
 /**
+ * Downloads the pinned runner artifact into `dir`, for `MIGRATION_SOURCE_ARTIFACTS` to name: CI fetches it before the
+ * suite's isolated container starts, which holds no token.
+ */
+export async function downloadPinnedV5Runner(dir: string) {
+  await downloadReleaseAsset((await pinnedSource()).artifact.file, dir)
+}
+
+/**
  * The artifact archive. `MIGRATION_SOURCE_ARTIFACTS` names a copy of the release (an http(s) or file URL). Without it,
  * the asset comes from the private Oxide release through the GitHub REST API, with the caller's `GH_TOKEN` or
  * `GITHUB_TOKEN`. `fetchArtifact` checks the archive against the pinned sha256.

@@ -287,6 +287,20 @@ export function sessionTasks(session: Core) {
     contacts: Contacts,
     balanceStore: BalanceStore,
   ) => {
+    const claim = ticketClaim(
+      { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
+      {
+        ...session,
+        auth: deps.auth,
+        database: deps.database,
+        device: deps.device,
+        namespace,
+        claims: page.claims,
+        signup: page.signup,
+        registrationPayloads,
+        holdBroadcast,
+      },
+    )
     const scan = transferScan({
       wallet,
       account,
@@ -370,20 +384,7 @@ export function sessionTasks(session: Core) {
         { ...session, namespace, device: deps.device, sessionLock: deps.sessionLock },
       ),
       paylinks.task,
-      ticketClaim(
-        { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
-        {
-          ...session,
-          auth: deps.auth,
-          database: deps.database,
-          device: deps.device,
-          namespace,
-          claims: page.claims,
-          signup: page.signup,
-          registrationPayloads,
-          holdBroadcast,
-        },
-      ),
+      claim,
     ]
     const previous = signIn.previousAccount
     if (previous) {
@@ -441,7 +442,7 @@ export function sessionTasks(session: Core) {
         }),
       )
     }
-    return { scan, savings, paylinks, tasks }
+    return { scan, savings, paylinks, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -627,6 +628,17 @@ export function sessionTasks(session: Core) {
           claims: session.owedClaims,
         }),
       )
+      // The ticket claim waits on this page's own state as well as the chain's: the signup's burn records, and the
+      // user's flows and the background proofs it yields to. It runs as soon as any changes, not on its next pass.
+      const claim = work?.claim
+      if (claim) {
+        const wakeClaim = () => void wake(claim)
+        stops.push(
+          onIdle(wakeClaim),
+          withdrawals.list.subscribe(wakeClaim),
+          page.claims.state.subscribe(wakeClaim),
+        )
+      }
     },
     views: open,
     services: {

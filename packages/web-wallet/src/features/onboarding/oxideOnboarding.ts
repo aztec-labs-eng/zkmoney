@@ -786,6 +786,8 @@ export async function enterWithPasskey(
     phone?: boolean
     hints?: SignInHints
     strictTag?: boolean
+    /** The name an earlier document's sign-in carried through its reload; tried after the passkey's. */
+    named?: string
     signal?: AbortSignal
     cacheOnly?: boolean
     restoreCache?: boolean
@@ -942,9 +944,10 @@ export async function enterWithPasskey(
     ensDomain,
   }
   // Naming the claim: the caller-supplied handle (from the claim link), the tag this credential
-  // claimed on this browser, or the name the passkey itself carries, each verified against the
-  // on-chain nameHash — none that matches confirms manually.
-  const carried = strict ? undefined : recovered.userHandle
+  // claimed on this browser, or the name the passkey itself carries (from the cached key, which has
+  // none, the name the reload carried), each verified against the on-chain nameHash — none that
+  // matches confirms manually.
+  const carried = strict ? undefined : recovered.userHandle ?? options.named
   const matched =
     (handle && tagMatches(claim, handle)) ||
     (remembered && tagMatches(claim, remembered)) ||

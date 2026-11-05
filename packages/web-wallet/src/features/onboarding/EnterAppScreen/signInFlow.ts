@@ -515,10 +515,16 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
 
   /** The branches every sign-in result takes, whichever prompt produced it. */
   const settle = async (result: EnterResult, entry: Entry) => {
-    // A reserved recovery commits and reloads to shed record stores this document already read
-    // stale; the passkey's own name rides that reload, so the re-entry (recovered from the cache,
-    // which carries no name) still names the held reservation.
-    const named = !result.entered && result.reason === "unclaimed" ? result.userHandle : undefined
+    // A recovery commits and reloads to shed record stores this document already read stale; the
+    // name it found rides that reload (the tag it entered, or a reserved recovery's passkey name),
+    // so the re-entry (recovered from the cache, which carries no name) still names the claim.
+    const named = result.entered
+      ? result.handle === entry.tag
+        ? undefined
+        : result.handle
+      : result.reason === "unclaimed"
+      ? result.userHandle
+      : undefined
     if (reloadIfSwitched(entry, named)) return
     const ours = () => !entry.op.signal.aborted
     // An entry is committed by the time it is reported; the identity save and the move into the
@@ -602,7 +608,11 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
         const options = pinned
           ? { hints: pinned.hints, restoreCache: false }
           : action.kind === "probe"
-          ? { strictTag: strict, cacheOnly: true }
+          ? {
+              strictTag: strict,
+              cacheOnly: true,
+              ...(route().named ? { named: route().named } : {}),
+            }
           : { strictTag: strict, chooser: chooseAll || route().chooser, restoreCache: false }
         result = await begun.run(
           (scope) =>

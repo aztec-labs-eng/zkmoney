@@ -1,7 +1,7 @@
 /**
  * An in-memory L1 node for transactions a wallet sends: each waits in the mempool until it is
  * mined, dropped or replaced at its nonce. It answers the viem reads that follow a sent
- * transaction. `fakeTransferNode.anvil.test.ts` holds it to anvil.
+ * transaction. `fakeTransferNode.l1.test.ts` holds it to the L1 sim.
  */
 import {
   encodeFunctionData,

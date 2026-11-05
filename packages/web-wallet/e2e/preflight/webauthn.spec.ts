@@ -1,5 +1,5 @@
 import { NATIVE_LOCK_KEY } from "@obsidion/passkey-web"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page } from "../support/test"
 import type { AuthenticatorPosture } from "../support/browser"
 import { addVirtualAuthenticator } from "../support/browser"
 

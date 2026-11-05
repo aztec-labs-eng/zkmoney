@@ -8,7 +8,7 @@
 import { act, Component, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
@@ -151,11 +151,11 @@ let root: Root
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 /** The session's token and co-signer were started. */
-let started: ReturnType<typeof vi.fn>
+let started: Mock<() => void>
 beforeEach(async () => {
   // The page's wallet is up; the token and co-signer start only when a host asks.
   const session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" }, sweepFee: 0n })
-  started = vi.fn()
+  started = vi.fn<() => void>()
   session.teeSigner.demand = started
   await session.registrations.ready
 })

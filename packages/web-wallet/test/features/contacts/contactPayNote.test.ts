@@ -190,6 +190,7 @@ describe("contact pay note", () => {
   })
 
   it("persists a send note in the same write as the transaction row", async () => {
+    vi.clearAllMocks()
     let atProof: ReturnType<typeof sendOp>
     h.sendTokenSponsored.mockImplementationOnce(async () => {
       atProof = sendOp()
