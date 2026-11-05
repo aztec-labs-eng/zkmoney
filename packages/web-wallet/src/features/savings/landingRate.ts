@@ -1,5 +1,5 @@
 /** The rate the landing advertises, read with no account. */
-import { positionYields } from "@obsidion/front-core/positions"
+import { holdingYields } from "@obsidion/front-core/holdings"
 import { useSyncExternalStore } from "react"
 import { erc20Abi, type Address } from "viem"
 import { getConfig } from "../../config/env"
@@ -7,15 +7,16 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
 import { withTimeout } from "../../lib/withTimeout"
 
-/** The best rate among the profile's open positions that name a source. */
+/** The best rate among the profile's open yield holdings that name a source. */
 async function readLandingRate(): Promise<number | undefined> {
   const config = getConfig()
   const l1 = l1PublicClient(config)
-  const yields = positionYields(l1, { l1ChainId: config.l1ChainId })
+  const yields = holdingYields(l1, { l1ChainId: config.l1ChainId })
   const rates = await Promise.all(
-    config.positions.map(async ({ vault, yield: source, exitOnly }) => {
-      if (!source || exitOnly) return undefined
-      const address = vault as Address
+    config.holdings.map(async (listing) => {
+      if (listing.kind !== "yield" || !listing.yield || listing.exitOnly) return undefined
+      const source = listing.yield
+      const address = listing.held as Address
       const decimals = await l1.readContract({ address, abi: erc20Abi, functionName: "decimals" })
       return yields(source, address, 10n ** BigInt(decimals))
     }),

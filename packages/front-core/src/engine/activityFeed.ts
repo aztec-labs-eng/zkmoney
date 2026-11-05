@@ -97,7 +97,7 @@ export interface FeedSources {
     recipients: ReadonlySet<string>
     loaded: boolean
   }
-  /** Vault moves; each shows as its own row, never as its burn's withdrawal. */
+  /** Holding moves; each shows as its own row, never as its burn's withdrawal. */
   moves: Loaded<MoveRecord>
   /** "Withdraw to Ethereum" runs from old versions. */
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
@@ -716,7 +716,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const bridge = bridgeOf(sources)
   const deposits = sources.deposits.records
   const withdrawals = sources.withdrawals.records
-  const vaultMoves = new Map(sources.moves.records.map((m) => [m.id, m] as const))
+  const moveRecords = new Map(sources.moves.records.map((m) => [m.id, m] as const))
   const groups = withdrawalGroupsOf(withdrawals)
   const upgradeRuns = upgradeRunsOf(bridge)
   const hide = {
@@ -759,7 +759,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       if (item.kind === "bridge.withdrawal")
         return item.record.groupId || item.record.skyMove
           ? []
-          : [withdrawalItem(item.record, sources, ctx, vaultMoves)]
+          : [withdrawalItem(item.record, sources, ctx, moveRecords)]
       if (item.kind === "bridge.sipaDeposit") return depositItems(item, sources, ctx, hide)
       return []
     }),

@@ -1,6 +1,6 @@
 import { configProfileSchema } from "@obsidion/config-client"
 import * as oxide from "@obsidion/core/oxide"
-import demoPositions from "../../src/dev/demoPositions.json" with { type: "json" }
+import demoHoldings from "../../src/dev/demoHoldings.json" with { type: "json" }
 
 export const DEMO_PORTAL = "0xde1100000000000000000000000000000000da01"
 export const ROLLUP_VERSION = "1821665230"
@@ -32,9 +32,10 @@ function profileFor(pointer) {
           paylinkEmail: { classId: field(107) },
           claimFpc: { classId: field(108), address: field(109) },
         },
-        positions: demoPositions.positions.map(({ featureId, vault, portal, listing }) => ({
+        holdings: demoHoldings.holdings.map(({ kind, featureId, held, portal, listing }) => ({
+          kind,
           featureId,
-          vault,
+          held,
           portal,
           ...listing,
         })),

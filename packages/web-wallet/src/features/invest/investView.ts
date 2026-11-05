@@ -1,8 +1,5 @@
-import type { PositionsRegistry } from "@obsidion/front-core"
-import type { PositionHoldings } from "@obsidion/front-core/positions"
+import type { HoldingsRegistry, SpotHolding } from "@obsidion/front-core/holdings"
 
-/** Whether the registry shows a token position: what shows the Invest tab. */
-export const investShown = (registry: PositionsRegistry | undefined): boolean =>
-  !!registry?.positions.some((position) => position.kind === "token")
-
-export const investHoldings = (holdings: PositionHoldings) => holdings.tokens
+/** Whether the registry shows a spot holding: what shows the Invest tab. */
+export const investShown = (registry: HoldingsRegistry<SpotHolding> | undefined): boolean =>
+  !!registry?.holdings.length

@@ -5,13 +5,14 @@
     "portalDepositAdapter": "0x3e1c000000000000000000000000000000000e03",
     "skyConverterAdapter": "0x3e1c000000000000000000000000000000000e04"
   },
-  "positions": [
+  "holdings": [
     {
+      "kind": "yield",
       "featureId": "fea-vault-sky-demo",
       "conversion": "DaiUsds",
       "bridgeId": "brg-susds-demo",
       "portal": "0x50da000000000000000000000000000000000a01",
-      "vault": "0x5a5e000000000000000000000000000000000b01",
+      "held": "0x5a5e000000000000000000000000000000000b01",
       "token": "0x5a5e000000000000000000000000000000000c01",
       "l2Token": "0x0a5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c01",
       "listing": {
@@ -33,11 +34,12 @@
       "shares": "803000000000000000000"
     },
     {
+      "kind": "yield",
       "featureId": "fea-vault-usdc-demo",
       "conversion": "Psm",
       "bridgeId": "brg-steakusdc-demo",
       "portal": "0x50da000000000000000000000000000000000a02",
-      "vault": "0x5a5e000000000000000000000000000000000b02",
+      "held": "0x5a5e000000000000000000000000000000000b02",
       "token": "0x5a5e000000000000000000000000000000000c02",
       "l2Token": "0x0a5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c02",
       "listing": {
@@ -60,11 +62,12 @@
       "shares": "350000000000000000000"
     },
     {
+      "kind": "spot",
       "featureId": "fea-token-eth-demo",
       "conversion": "UniswapV3",
       "bridgeId": "brg-weth-demo",
       "portal": "0x50da000000000000000000000000000000000a03",
-      "vault": "0xc02a000000000000000000000000000000000b03",
+      "held": "0xc02a000000000000000000000000000000000b03",
       "token": "0xc02a000000000000000000000000000000000c03",
       "l2Token": "0x0a5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c03",
       "listing": {

@@ -11,8 +11,8 @@ import {
   derived,
   memoryStore,
   oldVersionWithdrawalTask,
-  positionsLookup,
-  positionsServiceTasks,
+  holdingsLookup,
+  movesServiceTasks,
   resource,
   reorg,
   sipaBroadcasts,
@@ -27,7 +27,8 @@ import type {
   Resource,
   SipaProcessingState,
 } from "@obsidion/front-core"
-import type { PositionFigures, PositionMoves } from "@obsidion/front-core/positions"
+import type { HoldingFigures } from "@obsidion/front-core/holdings"
+import type { MoveStore } from "@obsidion/front-core/moves"
 import {
   createWalletSyncSource,
   type ObsidionAccount,
@@ -79,7 +80,7 @@ import {
 } from "../features/registration/registrationTasks"
 import type { RailPending } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
-import { positionMovesOf, positionsResource } from "../features/savings/positionsSession"
+import { moveStoreOf, movesResource } from "../features/savings/movesSession"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
@@ -106,7 +107,7 @@ const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = m
 ).readonly
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
-function views(core: SessionCore, positionMoves: PositionMoves) {
+function views(core: SessionCore, moveStore: MoveStore) {
   const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
   const processing = core.sipaProcessingObserver()?.states ?? NOTHING_WAITS
   const reads = activityReads(activity)
@@ -120,7 +121,7 @@ function views(core: SessionCore, positionMoves: PositionMoves) {
     })),
     legacyUnlisted,
   })
-  const base = feedBase(requests, withdrawals, sipaDeposits, processing, positionMoves.list)
+  const base = feedBase(requests, withdrawals, sipaDeposits, processing, moveStore.list)
   const rows = bellRows(activity, notifications, reads.open)
   const sources = notificationSources(
     base,
@@ -148,19 +149,19 @@ export function sessionTasks(
   core: SessionCore,
   page: Pick<
     Page,
-    "signup" | "pastUser" | "onboardingMock" | "demoDepositAddress" | "demoPositionFigures"
+    "signup" | "pastUser" | "onboardingMock" | "demoDepositAddress" | "demoHoldingFigures"
   >,
 ) {
   const { deps, db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake } = core
   const stops: Array<() => void> = []
-  const positionMoves = positionMovesOf(db)
-  const positionFigures = memoryStore<PositionFigures>(page.demoPositionFigures ?? {})
+  const moveStore = moveStoreOf(db)
+  const holdingFigures = memoryStore<HoldingFigures>(page.demoHoldingFigures ?? {})
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(core, positionMoves)
+    built = views(core, moveStore)
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (signIn) {
       // The payer of each paid request becomes a full contact.
@@ -175,7 +176,7 @@ export function sessionTasks(
     return built
   }
   if (signIn) open()
-  /** An account's chain sync, its positions and the background work over them. */
+  /** An account's chain sync, its moves and the background work over them. */
   const accountWork = (
     signIn: SignInDeps,
     account: Resource<ObsidionAccount>,
@@ -216,21 +217,21 @@ export function sessionTasks(
           milestones,
         }),
     })
-    const positions = positionsResource(
+    const moves = movesResource(
       {
         db,
         withdrawals,
-        catalog: deps.positionCatalog,
+        catalog: deps.holdingCatalog,
         wallet,
         account,
         token,
         contractService,
-        figures: positionFigures,
+        figures: holdingFigures,
         secretKey: () => deps.auth.getSecretKey(),
         refreshBalance: () => scan.refreshBalance(),
         wakeTracker: () => void wake(core.withdrawalTracker),
       },
-      positionMoves,
+      moveStore,
     )
     const rescan = rescanWithdrawals({
       store: withdrawals,
@@ -241,14 +242,14 @@ export function sessionTasks(
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
-      positionsLookup({
+      holdingsLookup({
         wallet,
         account,
-        catalog: deps.positionCatalog,
+        catalog: deps.holdingCatalog,
         reader: l2TokenService,
         scan,
       }),
-      ...positionsServiceTasks(positions, milestones),
+      ...movesServiceTasks(moves, milestones),
       oldVersionWithdrawalTask({
         wallet,
         records: oldVersionWithdrawalRecords(),
@@ -257,7 +258,7 @@ export function sessionTasks(
       }),
       ...historicImports(wallet, signIn, deps),
     ]
-    return { scan, positions, tasks }
+    return { scan, moves, tasks }
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
   const fundingStamps = createFundingStamps(sipaDeposits)
@@ -483,17 +484,17 @@ export function sessionTasks(
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })
       },
-      /** Null for a visitor; its value is null where the deployment has no vault position. */
-      positionsService: work?.positions ?? null,
-      /** The account's vault moves. */
-      positionMoves,
-      /** Each vault position's share price and rate; the positions' figures task writes it. */
-      positionFigures: positionFigures.readonly,
+      /** Null for a visitor; its value is null where the deployment has no holding. */
+      movesService: work?.moves ?? null,
+      /** The account's moves. */
+      moveStore,
+      /** Each holding's price and rate; the figures task writes it. */
+      holdingFigures: holdingFigures.readonly,
     },
     close() {
       for (const stop of stops) stop()
       work?.scan.dispose()
-      work?.positions.close()
+      work?.moves.close()
       sipaKeys?.close()
       registrationReads.close()
       pricing.sweepFee.close()

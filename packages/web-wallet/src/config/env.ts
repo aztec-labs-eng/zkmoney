@@ -137,8 +137,8 @@ export type WebWalletConfig = {
   predicate?: PredicateScreeningConfig
   /** The version's assets, the wallet token among them. Empty where the profile lists none. */
   assets: ProfileAsset[]
-  /** The positions the profile allowlists, in order. */
-  positions: NonNullable<ConfigVersion["positions"]>
+  /** The holdings the profile allowlists, in order. */
+  holdings: NonNullable<ConfigVersion["holdings"]>
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -304,7 +304,7 @@ export type BaseWebWalletConfig = Omit<
   | "nodeEndpointDigest"
   | "profileRollupVersion"
   | "assets"
-  | "positions"
+  | "holdings"
   | "xmtpEnv"
 >
 
@@ -484,7 +484,7 @@ function mergeProfileConfig(
     sourceRollupIssues: boot.sourceRollupIssues,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
-    positions: boot.version.positions ?? [],
+    holdings: boot.version.holdings ?? [],
   }
 }
 

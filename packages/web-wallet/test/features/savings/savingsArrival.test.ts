@@ -1,27 +1,25 @@
-/** Where a SIPA deposit lands in Savings: the vault a product deposit row settles in. */
+/** Where a SIPA deposit lands in Savings: the yield holding a product deposit row settles in. */
 import { describe, expect, it } from "vitest"
 import { SHARE } from "@obsidion/front-core"
-import type { PositionsRegistry } from "@obsidion/front-core"
-import type { PositionHoldings } from "@obsidion/front-core/positions"
+import type { HoldingsRegistry, YieldHolding, YieldValues } from "@obsidion/front-core/holdings"
 import { savingsArrival } from "../../../src/features/savings/savingsView"
 import type { DepositTokens } from "../../../src/features/sipa/loadDepositFacts"
 
 const option = (address: string, settlesIn = address) =>
-  ({ address, symbol: "T", decimals: 18, icon: "", settlesIn, swapped: false }) as never
+  ({ address, symbol: "T", decimals: 18, icon: "", settlesIn, swapped: false } as never)
 const usdc = option("0xusdc")
 const susds = option("0xSUSDS")
 const tokens: DepositTokens = { options: [usdc, susds], offered: [usdc], settlement: usdc }
 
 const vault = (featureId: string, underlying: string) =>
-  ({ kind: "vault", featureId, position: { underlying } }) as never
-const registry: PositionsRegistry = {
-  positions: [vault("usdc-vault", "0xusdc"), vault("susds-vault", "0xsusds")],
+  ({ kind: "yield", featureId, held: { underlying } } as never)
+const registry: HoldingsRegistry<YieldHolding> = {
+  holdings: [vault("usdc-vault", "0xusdc"), vault("susds-vault", "0xsusds")],
   errors: [],
 }
-const holdings = (figured: boolean): PositionHoldings => ({
+const holdings = (figured: boolean): YieldValues => ({
   hydrated: true,
-  tokens: [],
-  positions: figured
+  holdings: figured
     ? [
         {
           featureId: "susds-vault",

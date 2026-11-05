@@ -63,7 +63,7 @@ import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../../features/requests/CancelRequestLinkModal"
 import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
-import { PositionMoveDetail } from "../../../features/savings/PositionMoveDetailSheet/PositionMoveDetailSheet"
+import { MoveDetail } from "../../../features/savings/MoveDetailSheet/MoveDetailSheet"
 import { useSavingsArrival } from "../../../features/savings/savingsView"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
@@ -115,7 +115,7 @@ export type DetailTarget =
   /** `address:token` picks that token's row, an address alone the address's own. */
   | { kind: "deposit"; address: string }
   | { kind: "tag"; address: string }
-  | { kind: "position"; id: string }
+  | { kind: "move"; id: string }
   | { kind: "requestLink"; id: string }
   | { kind: "cancelLink"; id: string }
   | { kind: "cancelRequest"; id: string }
@@ -328,9 +328,9 @@ export function ActivityDetailHost({
     const hit = findBridgeItem(feed.bridge, { openWithdrawalId, openDepositAddress, openTxHash })
     if (
       hit?.kind === "bridge.withdrawal" &&
-      feed.positions.items.some((i) => i.id === hit.record.localId)
+      feed.moves.items.some((i) => i.id === hit.record.localId)
     )
-      return settle({ kind: "position", id: hit.record.localId })
+      return settle({ kind: "move", id: hit.record.localId })
     if (hit) return settle(bridgeDetailTarget(hit))
     if (openUpgradeRun && feed.upgradeRuns.some((run) => run.run === openUpgradeRun))
       return settle(
@@ -536,8 +536,8 @@ export function ActivityDetailHost({
           />
         ) : null
       }
-      case "position":
-        return <PositionMoveDetail id={detail.id} onClose={close} />
+      case "move":
+        return <MoveDetail id={detail.id} onClose={close} />
       case "requestLink": {
         const request = requestById(detail.id)
         return request ? (

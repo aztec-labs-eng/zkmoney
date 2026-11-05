@@ -14,7 +14,7 @@ import {
   createActivity,
   balanceScope,
   createBalances,
-  createPositions,
+  createHoldings,
   createMilestones,
   createNotifications,
   createNameClaims,
@@ -30,8 +30,7 @@ import {
   withdrawalTracker,
   type AccountResource,
   type Balances,
-  type PositionCatalog,
-  type PositionsRegistry,
+  type HoldingCatalog,
   type BalanceSource,
   type BalanceStorage,
   type CatchUp,
@@ -55,8 +54,8 @@ import {
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { selectPositionHoldings } from "@obsidion/front-core/positions"
-import type { PositionHoldings } from "@obsidion/front-core/positions"
+import { selectSpotValues, selectYieldValues } from "@obsidion/front-core/holdings"
+import type { Holdings, HoldingValue, YieldValues } from "@obsidion/front-core/holdings"
 import type {
   AlphaAuthService,
   CommitSecretInput,
@@ -111,7 +110,7 @@ export interface SessionDeps {
   /** The page's, over `wallet`. */
   contractService: Resource<ContractService>
   /** The page's. */
-  positionCatalog: Resource<PositionCatalog>
+  holdingCatalog: Resource<HoldingCatalog>
   visible: ReadonlyStore<boolean>
   network: Network
   /** Keys the scan's cursor to a non-default node endpoint. */
@@ -287,16 +286,17 @@ export function openSession(deps: SessionDeps) {
       },
       milestones.sync,
     ))
-  let positions: ReadonlyStore<PositionsRegistry | undefined> | undefined
-  let holdings: ReadonlyStore<PositionHoldings> | undefined
+  let holdings: Holdings | undefined
+  let yieldValues: ReadonlyStore<YieldValues> | undefined
+  let spotValues: ReadonlyStore<HoldingValue[]> | undefined
   const balanceScopeOf = () =>
     derived([accountRecord?.view ?? NOTHING_STORED], (row) =>
       row.value ? balanceScope(deps.network, row.value.completeAddress) : null,
     )
   const registry = () => {
-    deps.positionCatalog.demand()
-    return (positions ??= createPositions({
-      catalog: derived([deps.positionCatalog], (state) =>
+    deps.holdingCatalog.demand()
+    return (holdings ??= createHoldings({
+      catalog: derived([deps.holdingCatalog], (state) =>
         state.status === "ready" ? state.value : undefined,
       ),
       balances: balancesOf().records,
@@ -359,15 +359,27 @@ export function openSession(deps: SessionDeps) {
     get balances() {
       return balancesOf()
     },
-    /** The positions the wallet shows; undefined until the page's catalog is read. */
-    get positions() {
+    /** The holdings the wallet shows, by kind; each undefined until the page's catalog is read. */
+    get holdings(): Holdings {
       return registry()
     },
-    /** What each vault position holds and is worth, and their total. */
-    get positionHoldings(): ReadonlyStore<PositionHoldings> {
-      return (holdings ??= derived(
-        [registry(), balancesOf().records, balanceScopeOf(), features.services.positionFigures],
-        selectPositionHoldings,
+    /** What each yield holding holds and is worth, and their total. */
+    get yieldValues(): ReadonlyStore<YieldValues> {
+      return (yieldValues ??= derived(
+        [
+          registry().yield,
+          balancesOf().records,
+          balanceScopeOf(),
+          features.services.holdingFigures,
+        ],
+        selectYieldValues,
+      ))
+    },
+    /** What each spot holding holds and is worth. */
+    get spotValues(): ReadonlyStore<HoldingValue[]> {
+      return (spotValues ??= derived(
+        [registry().spot, balancesOf().records, balanceScopeOf(), features.services.holdingFigures],
+        selectSpotValues,
       ))
     },
     get requests() {

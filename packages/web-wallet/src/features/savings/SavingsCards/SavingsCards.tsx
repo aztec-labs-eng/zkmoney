@@ -1,16 +1,16 @@
-import type { PositionHolding } from "@obsidion/front-core/positions"
+import type { HoldingValue } from "@obsidion/front-core/holdings"
 import { Icon } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SavingsCards.copy"
 import styles from "./SavingsCards.module.css"
 
-/** Under Home's card on the Savings account: the calculator, then the vault positions it earns on. */
+/** Under Home's card on the Savings account: the calculator, then the yield holdings it earns on. */
 export function SavingsCards({
   onCalculator,
   vaults,
 }: {
   onCalculator: () => void
-  vaults: readonly PositionHolding[]
+  vaults: readonly HoldingValue[]
 }) {
   return (
     <>

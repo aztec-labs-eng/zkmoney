@@ -3,25 +3,25 @@ import { readAccountRecords } from "./browser"
 
 export type Direction = "in" | "out"
 
-/** Where a kind of position is moved: Savings holds vaults, Invest holds tokens. */
+/** Where a kind of holding is moved: Savings holds yield holdings, Invest spot ones. */
 export interface MoveSurface {
   tab: string
   add: string
   withdraw: string
   selector: string
-  /** The list of what each position holds. */
+  /** The list of what each holding holds. */
   holdings: string
 }
 
 export const SURFACES = {
-  vault: {
+  yield: {
     tab: "Savings",
     add: "Add to Savings",
     withdraw: "Move to Main Account",
     selector: "Savings vault",
     holdings: "Savings by position",
   },
-  token: {
+  spot: {
     tab: "Invest",
     add: "Invest funds",
     withdraw: "Withdraw",
@@ -30,8 +30,8 @@ export const SURFACES = {
   },
 } as const satisfies Record<string, MoveSurface>
 
-/** The fields a spec reads off a stored vault move (`acct/positionMoves`). */
-export interface StoredPositionMove {
+/** The fields a spec reads off a stored move (`acct/moves`). */
+export interface StoredMove {
   id: string
   featureId: string
   direction: Direction
@@ -39,12 +39,11 @@ export interface StoredPositionMove {
   failure?: unknown
 }
 
-export const positionMoves = (page: Page) =>
-  readAccountRecords<StoredPositionMove>(page, "positionMoves")
+export const storedMoves = (page: Page) => readAccountRecords<StoredMove>(page, "moves")
 
 /** The account's claimed moves in `direction`; throws on a failed move, with its failure. */
 export async function claimedMoves(page: Page, direction: Direction) {
-  const moves = await positionMoves(page)
+  const moves = await storedMoves(page)
   const failed = moves.find((m) => m.phase === "failed")
   if (failed) throw new Error(`move ${failed.id} failed: ${JSON.stringify(failed.failure)}`)
   return moves.filter((m) => m.direction === direction && m.phase === "claimed")
@@ -61,7 +60,7 @@ async function openSheet(page: Page, direction: Direction, surface: MoveSurface)
 
 /**
  * Sends a move from the Savings view's sheet, into or out of `vault` (a selector option's name;
- * the sheet's default without one). Returns the position the sheet moved, or null when it listed
+ * the sheet's default without one). Returns the holding the sheet moved, or null when it listed
  * only one and showed no selector.
  */
 export async function sendMove(
@@ -69,7 +68,7 @@ export async function sendMove(
   direction: Direction,
   typed: string,
   vault?: string,
-  surface: MoveSurface = SURFACES.vault,
+  surface: MoveSurface = SURFACES.yield,
 ): Promise<string | null> {
   await openSheet(page, direction, surface)
   const sheet = page.getByRole("dialog", { name: "Move funds" })
@@ -96,7 +95,7 @@ export async function sendMove(
 export async function listedVaults(
   page: Page,
   direction: Direction,
-  surface: MoveSurface = SURFACES.vault,
+  surface: MoveSurface = SURFACES.yield,
 ): Promise<string[]> {
   await openSheet(page, direction, surface)
   const sheet = page.getByRole("dialog", { name: "Move funds" })

@@ -7,7 +7,7 @@
  */
 import type { ResolveBootConfigInput } from "../config/env"
 import { DEMO_OXIDE_TUPLE } from "./demoFixtures"
-import { DEMO_POSITION_LISTINGS } from "./demoPositions"
+import { DEMO_HOLDING_LISTINGS } from "./demoHoldings"
 
 export const DEMO_PROFILE_ID = "demo"
 export const DEMO_PROFILE_URL = "http://demo.invalid/profiles/demo.json"
@@ -39,7 +39,7 @@ export function demoProfile(): Record<string, unknown> {
           paylinkDirect: { classId: F32(2) },
           paylinkEmail: { classId: F32(3) },
         },
-        positions: DEMO_POSITION_LISTINGS,
+        holdings: DEMO_HOLDING_LISTINGS,
       },
     },
   }

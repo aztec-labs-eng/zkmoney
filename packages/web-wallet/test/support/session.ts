@@ -1,5 +1,6 @@
 import { fixed } from "@obsidion/front-core"
-import type { Balances, PositionsRegistry, ReadonlyStore } from "@obsidion/front-core"
+import type { Balances } from "@obsidion/front-core"
+import type { Holdings } from "@obsidion/front-core/holdings"
 import { activeNamespace, switchSession, type Session } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
@@ -14,7 +15,7 @@ export interface SessionValues {
   teeSigner?: unknown
   savings?: unknown
   balances?: Pick<Balances, "view" | "records">
-  positions?: ReadonlyStore<PositionsRegistry | undefined>
+  holdings?: Holdings
   sipaProcessingObserver?: unknown
   sipaAddresses?: unknown
   fundDeposit?: unknown
@@ -30,7 +31,7 @@ export interface SessionValues {
 const PLAIN = new Set([
   "auth",
   "balances",
-  "positions",
+  "holdings",
   "sipaProcessingObserver",
   "sipaAddresses",
   "fundDeposit",

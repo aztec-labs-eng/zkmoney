@@ -32,7 +32,7 @@ import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/E
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
-import { PositionLines } from "../../../features/savings/PositionLines/PositionLines"
+import { HoldingLines } from "../../../features/savings/HoldingLines/HoldingLines"
 import { useSavingsView } from "../../../features/savings/savingsView"
 import {
   ESTIMATE_TITLE,
@@ -290,7 +290,7 @@ function Home() {
   const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
   const { feed } = useActivityHost()
   const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
-  const savingsList = feed.positions
+  const savingsList = feed.moves
   // What old versions still hold that no balance here shows.
   const oldVersionLeft = oldVersionLeftovers({ items: feed.items, network: networkId })
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
@@ -470,7 +470,7 @@ function Home() {
           </div>
         )}
         {onSavings && !hideBal && savings.lines.length > 0 && (
-          <PositionLines lines={savings.lines} />
+          <HoldingLines lines={savings.lines} />
         )}
       </div>
       <UpgradeBanner />
@@ -545,7 +545,7 @@ function Home() {
             {card}
             <SavingsCards
               onCalculator={() => setSheet("calculator")}
-              vaults={savings.holdings.positions.filter((p) => !p.exitOnly)}
+              vaults={savings.holdings.holdings.filter((p) => !p.exitOnly)}
             />
           </div>
         ) : (

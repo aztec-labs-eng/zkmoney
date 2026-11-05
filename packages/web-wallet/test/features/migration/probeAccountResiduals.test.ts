@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   latestChainSeconds: vi.fn(),
   probe: vi.fn(),
   detect: vi.fn(),
-  positions: vi.fn(),
+  holdings: vi.fn(),
   derive: vi.fn(),
   setupSipaDiscovery: vi.fn(),
   fetchSipaEvents: vi.fn(),
@@ -51,7 +51,7 @@ vi.mock("@obsidion/front-core", async (original) => ({
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
   HISTORIC_ACTIVITY_IMPORTED_KEY: "imported",
-  deploymentPositions: h.positions,
+  deploymentHoldings: h.holdings,
   deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
   deriveRefundableSipaSources: h.derive,
   deploymentScanRange: async () => ({ fromBlock: 1n, toBlock: 1n }),
@@ -177,7 +177,7 @@ beforeEach(() => {
   h.sourceChain.mockImplementation(async (active) => ({ kind: "pxe", ...active }))
   h.isReadableSource.mockResolvedValue(true)
   h.otherSources.mockResolvedValue([])
-  h.positions.mockReturnValue([])
+  h.holdings.mockReturnValue([])
   h.deployment.mockResolvedValue({ deployment: { features: [], bridges: [] } })
   h.route.mockReturnValue(undefined)
   h.settled.mockReturnValue(false)
@@ -335,8 +335,8 @@ describe("probeAccountResiduals — another Aztec generation", () => {
 
   it("finds the Savings migration destination without profile assets", async () => {
     const savings = { ...current, portal: "0xsavings" }
-    h.positions.mockReturnValue([
-      { kind: "vault", featureId: "fea-vault-sky", position: { tuple: savings } },
+    h.holdings.mockReturnValue([
+      { kind: "yield", featureId: "fea-vault-sky", held: { tuple: savings } },
     ])
     const v5 = { ...tuple, portal: "0xv5susds" }
     h.detect.mockResolvedValue({
@@ -551,8 +551,8 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     it("rebuilds its history with every source of its rollup, a settled one too", async () => {
       const savings = { ...current, portal: "0xsavings" }
       const v5Savings = { ...v5, portal: "0xv5susds", l2Token: `0x${"0d".repeat(32)}` }
-      h.positions.mockReturnValue([
-        { kind: "vault", featureId: "fea-vault-sky", position: { tuple: savings } },
+      h.holdings.mockReturnValue([
+        { kind: "yield", featureId: "fea-vault-sky", held: { tuple: savings } },
       ])
       h.detect.mockResolvedValue({
         current,

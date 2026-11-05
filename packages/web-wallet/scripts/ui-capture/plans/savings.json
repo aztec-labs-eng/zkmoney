@@ -10,7 +10,7 @@
     {
       "action": "screenshot",
       "file": "savings-home.png",
-      "state": "Savings: the total, a line per position, the moves"
+      "state": "Savings: the total, a line per holding, the moves"
     },
     {
       "action": "click",
@@ -25,7 +25,7 @@
     {
       "action": "screenshot",
       "file": "move-in.png",
-      "state": "Move in: the vault selector, the first position picked"
+      "state": "Move in: the vault selector, the first holding picked"
     },
     {
       "action": "select",
@@ -44,7 +44,7 @@
     {
       "action": "screenshot",
       "file": "move-in-second.png",
-      "state": "Move in: the second position picked"
+      "state": "Move in: the second holding picked"
     },
     {
       "action": "click",
@@ -58,7 +58,7 @@
     {
       "action": "screenshot",
       "file": "move-out.png",
-      "state": "Move out: the held positions"
+      "state": "Move out: the holdings held"
     },
     {
       "action": "click",

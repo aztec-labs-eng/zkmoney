@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
-import type { Position, PositionsRegistry } from "@obsidion/front-core"
+import type { HoldingsRegistry, YieldHolding } from "@obsidion/front-core/holdings"
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
 
 const state = vi.hoisted(() => ({
@@ -163,10 +163,15 @@ const render = (
     openTestSession({
       auth: fakeAuth(),
       account: state.unlocked ? {} : null,
-      positions: memoryStore<PositionsRegistry | undefined>({
-        positions: state.savings ? [{ featureId: "fea-vault-sky", kind: "vault" } as Position] : [],
-        errors: [],
-      }),
+      holdings: {
+        yield: memoryStore<HoldingsRegistry<YieldHolding> | undefined>({
+          holdings: state.savings
+            ? [{ featureId: "fea-vault-sky", kind: "yield" } as YieldHolding]
+            : [],
+          errors: [],
+        }),
+        spot: memoryStore(undefined),
+      },
     })
     root.render(
       <MemoryRouter initialEntries={[path]}>

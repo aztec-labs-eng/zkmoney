@@ -98,7 +98,7 @@ const NAV_SETTINGS: NavItem = { label: copy.nav.settings, icon: "settings", path
 const NAV_TABS: NavItem[] = NAV_PHONE.filter(
   ({ path }) => path !== "/activity" && path !== "/savings" && path !== "/invest",
 )
-/** Savings and Invest show only once their positions are known. */
+/** Savings and Invest show only once their holdings are known. */
 const navItems = (items: NavItem[], savings: boolean, invest: boolean) =>
   items.filter(
     (item) => (item.path !== "/savings" || savings) && (item.path !== "/invest" || invest),
@@ -189,8 +189,8 @@ export function SidebarLayout({
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useResource(useSession().account) || isDemoMode()
-  const savings = useStore(session.positions, savingsShown)
-  const invest = useStore(session.positions, investShown)
+  const savings = useStore(session.holdings.yield, savingsShown)
+  const invest = useStore(session.holdings.spot, investShown)
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =
     enablePhoneScan &&

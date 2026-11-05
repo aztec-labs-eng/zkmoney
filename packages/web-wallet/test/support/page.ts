@@ -64,8 +64,8 @@ export function testPage(auth?: unknown): Page {
         { from: [], lazy: true, backoff: "manual" },
         () => new Promise<never>(() => {}),
       ),
-    positionCatalog: resource(
-      "positionCatalog",
+    holdingCatalog: resource(
+      "holdingCatalog",
       { from: [], lazy: true, backoff: "manual" },
       () => new Promise<never>(() => {}),
     ),

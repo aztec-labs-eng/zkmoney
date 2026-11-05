@@ -6,7 +6,7 @@ const TERMS_URL = "https://docs.zk.money/terms"
 
 /**
  * The acceptance a move into Savings needs before it can be confirmed: the terms, and one box. A
- * vault position names its own risks, from its profile entry.
+ * yield holding names its own risks, from its profile entry.
  */
 export function SavingsTermsAccept({
   accepted,

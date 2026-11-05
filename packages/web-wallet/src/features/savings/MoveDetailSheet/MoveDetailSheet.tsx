@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { WalletError, savingsMoveLabel, useResource, useStore } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-import type { PositionMoveRecord } from "@obsidion/front-core/positions"
+import type { MoveRecord } from "@obsidion/front-core/moves"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { StatusBadgeStyle } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
@@ -17,24 +17,19 @@ import { DepositFact } from "../../../ui/screens/DepositFact"
 import { DepositHashFact } from "../../../ui/screens/DepositHashFact"
 import { DepositStatusValue } from "../../../ui/screens/DepositStatusValue"
 import { TabLine } from "../../operations/TabLine"
-import {
-  movePosition,
-  needsRecovery,
-  positionMoveState,
-  positionMoveUsd,
-} from "../positionMoveView"
-import { recoverPositionMove } from "../positionsSession"
-import copy from "./PositionMoveDetailSheet.copy"
-import styles from "./PositionMoveDetailSheet.module.css"
+import { moveHolding, needsRecovery, moveStateOf, moveUsd } from "../moveView"
+import { recoverMove } from "../movesSession"
+import copy from "./MoveDetailSheet.copy"
+import styles from "./MoveDetailSheet.module.css"
 
 /** One vault move: where it stands, what it moved, and its transactions. */
-export function PositionMoveDetailSheet({
+export function MoveDetailSheet({
   move,
   burn,
   onRecover,
   onClose,
 }: {
-  move: PositionMoveRecord
+  move: MoveRecord
   burn?: WithdrawalRecord
   /** Resolves false where recovery is not available. */
   onRecover: () => Promise<boolean>
@@ -42,13 +37,13 @@ export function PositionMoveDetailSheet({
 }) {
   const config = getConfig()
   const now = useStore(wallClock)
-  const position = movePosition(useStore(useSession().positionHoldings), move)
+  const holding = moveHolding(useStore(useSession().yieldValues), move)
   const [unavailable, setUnavailable] = useState(false)
-  const state = positionMoveState(move, burn, now)
+  const state = moveStateOf(move, burn, now)
   const into = move.direction === "in"
   const from = into ? copy.main : copy.savings
   const to = into ? copy.savings : copy.main
-  const moved = positionMoveUsd(move, position?.figure)
+  const moved = moveUsd(move, holding?.figure)
   const status: { label: string; badge: StatusBadgeStyle } =
     state.kind === "failed"
       ? { label: copy.statusLabel.failed, badge: "failed" }
@@ -92,7 +87,7 @@ export function PositionMoveDetailSheet({
           </DepositFact>
         )}
         <DepositFact label={copy.position}>
-          <b>{position?.name ?? copy.unnamed}</b>
+          <b>{holding?.name ?? copy.unnamed}</b>
         </DepositFact>
         <DepositFact label={copy.from}>
           <b>{from}</b>
@@ -151,21 +146,21 @@ export function PositionMoveDetailSheet({
 }
 
 /** The sheet of the move `id`, read from the session's stores; none until the move is loaded. */
-export function PositionMoveDetail({ id, onClose }: { id: string; onClose: () => void }) {
+export function MoveDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const session = useSession()
-  const move = useStore(session.positionMoves.list, (l) => l.records.find((m) => m.id === id))
+  const move = useStore(session.moveStore.list, (l) => l.records.find((m) => m.id === id))
   const burn = useStore(session.withdrawals.list, (l) => l.records.find((r) => r.localId === id))
-  const service = useResource(session.positionsService)
+  const service = useResource(session.movesService)
   if (!move) return null
   const recover = async () => {
     if (!service) return false
     try {
-      await recoverPositionMove(service, move)
+      await recoverMove(service, move)
       return true
     } catch (err) {
-      if (err instanceof WalletError && err.code === "position.recoveryUnavailable") return false
+      if (err instanceof WalletError && err.code === "move.recoveryUnavailable") return false
       throw err
     }
   }
-  return <PositionMoveDetailSheet move={move} burn={burn} onRecover={recover} onClose={onClose} />
+  return <MoveDetailSheet move={move} burn={burn} onRecover={recover} onClose={onClose} />
 }

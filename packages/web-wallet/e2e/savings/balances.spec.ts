@@ -271,7 +271,7 @@ function consoleLines(page: Page): string[] {
   page.on("console", (message) => {
     const line = message.text()
     if (
-      /\[savings|\[positions|\[WalletSyncCoordinator\]|\[runtime\]|\[TransferEventScanner\]|\[boot\]|\[sipa/.test(
+      /\[savings|\[holdings|\[WalletSyncCoordinator\]|\[runtime\]|\[TransferEventScanner\]|\[boot\]|\[sipa/.test(
         line,
       )
     )

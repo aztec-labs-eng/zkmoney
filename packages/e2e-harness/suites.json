@@ -140,9 +140,9 @@
     "phase": "ordinary"
   },
   {
-    "id": "savings-positions",
+    "id": "savings-moves",
     "runner": "playwright",
-    "path": "savings/positions.spec.ts",
+    "path": "savings/moves.spec.ts",
     "phase": "ordinary"
   },
   {

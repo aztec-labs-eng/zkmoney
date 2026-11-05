@@ -63,7 +63,7 @@ import { installFakeEthereum } from "./fakeEthereum"
 import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
 import { mockOnboarding as onboardingMock } from "./mockOnboarding"
 import { demoDepositAddress } from "./demoDeposit"
-import { DEMO_POSITION_SHARES, demoPositionFigures, demoPositionMoves } from "./demoPositions"
+import { DEMO_HOLDING_SHARES, demoHoldingFigures, demoMoves } from "./demoHoldings"
 
 /**
  * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
@@ -121,17 +121,17 @@ async function seedBalance(networkType: string, balance: bigint): Promise<void> 
   )
 }
 
-/** The vault positions' shares, and their moves with each burn. */
-async function seedPositions(networkType: string, now: number): Promise<void> {
+/** The holdings' shares, and their moves with each burn. */
+async function seedHoldings(networkType: string, now: number): Promise<void> {
   const balances = BalanceStorage.get(new WebStorageAdapter())
   const scope = `${networkType}:${DEMO_COMPLETE_ADDRESS}`
-  for (const { l2Token, shares } of DEMO_POSITION_SHARES)
+  for (const { l2Token, shares } of DEMO_HOLDING_SHARES)
     await balances.updateBalance(scope, l2Token, shares)
-  const { positionMoves, withdrawals } = session()
-  for (const { burn, record, events } of demoPositionMoves(now)) {
+  const { moveStore, withdrawals } = session()
+  for (const { burn, record, events } of demoMoves(now)) {
     await withdrawals.create({ ...burn, networkId: DEMO_NETWORK_ID })
-    await positionMoves.apply(record.id, { type: "built", record })
-    for (const event of events) await positionMoves.apply(record.id, event)
+    await moveStore.apply(record.id, { type: "built", record })
+    for (const event of events) await moveStore.apply(record.id, event)
   }
 }
 
@@ -217,7 +217,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   const page = openPage(config, {
     onboardingMock,
     demoDepositAddress,
-    demoPositionFigures: demoPositionFigures(now),
+    demoHoldingFigures: demoHoldingFigures(now),
   })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
@@ -253,7 +253,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   await seedIdentity(page, config.rpId)
   await seedBalance(config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
 
-  if (scenario === "savings") await seedPositions(config.network, now)
+  if (scenario === "savings") await seedHoldings(config.network, now)
   if (scenario === "recovery") {
     await seedDeposits(recoveryDeposits(now))
     await seedTransactions(demoTransactions(now).slice(0, 2))

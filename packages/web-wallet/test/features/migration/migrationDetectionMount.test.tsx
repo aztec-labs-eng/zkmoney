@@ -124,11 +124,13 @@ vi.mock("../../../src/session/session", async () => {
       token: core.fixed("token", h.asset.current.tokenService),
       balances: balancesOf(h.balance),
       registrations,
-      positions: core.memoryStore(undefined).readonly,
-      positionHoldings: core.memoryStore({
+      holdings: {
+        yield: core.memoryStore(undefined).readonly,
+        spot: core.memoryStore(undefined).readonly,
+      },
+      yieldValues: core.memoryStore({
         hydrated: true,
-        positions: [],
-        tokens: [],
+        holdings: [],
         total: h.savings.position?.value,
       }).readonly,
     }),

@@ -1,10 +1,10 @@
-import type { PositionHolding } from "@obsidion/front-core/positions"
+import type { HoldingValue } from "@obsidion/front-core/holdings"
 import { usdAtomicFloor } from "../../../ui/format"
-import copy from "./PositionLines.copy"
-import styles from "./PositionLines.module.css"
+import copy from "./HoldingLines.copy"
+import styles from "./HoldingLines.module.css"
 
-/** Under the Savings balance, when more than one position is held: what each is worth. */
-export function PositionLines({ lines }: { lines: readonly PositionHolding[] }) {
+/** Under the Savings balance, when more than one holding is held: what each is worth. */
+export function HoldingLines({ lines }: { lines: readonly HoldingValue[] }) {
   return (
     <ul className={styles.lines} aria-label={copy.label}>
       {lines.map((line) => (

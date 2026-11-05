@@ -8,19 +8,19 @@ import {
   TokenStorage,
   getTokenServiceFactory,
   openDatabase,
-  positionCatalog,
+  holdingCatalog,
   resolveAssetConstants,
   resource,
   syncCatchUp,
   type Database,
-  type PositionCatalog,
+  type HoldingCatalog,
   memoryStore,
   type ReadonlyStore,
   type Store,
   type Resource,
   type TeeSignerSource,
 } from "@obsidion/front-core"
-import type { PositionFigures } from "@obsidion/front-core/positions"
+import type { HoldingFigures } from "@obsidion/front-core/holdings"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   TokenService,
@@ -160,29 +160,29 @@ export interface Page {
   pastUser: PastUser
   teeSignerSource: TeeSignerSource
   contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
-  /** The pinned deployment's positions joined with the profile's. */
-  positionCatalog: Resource<PositionCatalog>
+  /** The pinned deployment's holdings joined with the profile's. */
+  holdingCatalog: Resource<HoldingCatalog>
   /** A dev build's onboarding preview, read when the signup screen opens. */
   onboardingMock?: () => OnboardingMock | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
-  /** A demo page's position figures, which stand in for the figures task's reads. */
-  demoPositionFigures?: PositionFigures
+  /** A demo page's holding figures, which stand in for the figures task's reads. */
+  demoHoldingFigures?: HoldingFigures
 }
 
-const POSITIONS_RETRY = { baseMs: 30_000, maxMs: 30_000 }
+const HOLDINGS_RETRY = { baseMs: 30_000, maxMs: 30_000 }
 
-/** Read once per page, on first demand; a listed position left out is a logged config error. */
-const positionCatalogResource = () =>
-  resource("positionCatalog", { from: [], lazy: true, backoff: POSITIONS_RETRY }, async () => {
+/** Read once per page, on first demand; a listed holding left out is a logged config error. */
+const holdingCatalogResource = () =>
+  resource("holdingCatalog", { from: [], lazy: true, backoff: HOLDINGS_RETRY }, async () => {
     const config = getConfig()
     const [{ deployment }, pinned] = await withTimeout(
       Promise.all([getOxideDeployment(config), getOxideTuple(config)]),
       ASSET_TUPLE_TIMEOUT_MS,
     )
-    const catalog = positionCatalog(deployment, pinned, config.positions)
+    const catalog = holdingCatalog(deployment, pinned, config.holdings)
     for (const { featureId, code, detail } of catalog.errors)
-      console.warn(`[positions] ${featureId} is not shown: ${code}`, detail ?? "")
+      console.warn(`[holdings] ${featureId} is not shown: ${code}`, detail ?? "")
     return catalog
   })
 
@@ -191,7 +191,7 @@ export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(
   config: Parameters<typeof createAuthService>[0],
-  dev: Pick<Page, "onboardingMock" | "demoDepositAddress" | "demoPositionFigures"> = {},
+  dev: Pick<Page, "onboardingMock" | "demoDepositAddress" | "demoHoldingFigures"> = {},
 ): Page {
   const database = openDatabase(opfsBackend)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
@@ -225,7 +225,7 @@ export function openPage(
       subscribe: (onChange) => oxideSigner().subscribe?.(onChange) ?? (() => {}),
       refresh: () => oxideSigner().refresh?.(),
     },
-    positionCatalog: positionCatalogResource(),
+    holdingCatalog: holdingCatalogResource(),
     contractService(wallet) {
       let service = contractServices.get(wallet)
       if (!service) {
@@ -266,7 +266,7 @@ export const pageSessionDeps =
       leaving: page.leaving,
       wallet,
       contractService: page.contractService(wallet),
-      positionCatalog: page.positionCatalog,
+      holdingCatalog: page.holdingCatalog,
       visible: page.visible,
       get network() {
         return getConfig().network

@@ -90,7 +90,7 @@ function Activity({ pages }: { pages: ActivityPages }) {
   const navigate = useNavigate()
   const savings = useSearchParams()[0].get("account") === "savings"
   const [filter, setFilter] = useState<ActivityFilter>("All")
-  const savingsList = feed.positions
+  const savingsList = feed.moves
   const hydrated = savings ? savingsList.hydrated : feed.hydrated
   const total = savings ? savingsList.items.length : items.length
   const list: [string, ReactNode[]][] = savings

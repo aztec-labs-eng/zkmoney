@@ -1,32 +1,31 @@
 /**
- * The session's vault positions: the positions engine over this browser's account, L1 and
- * database. The engine builds routes, tracks burns and derives each move's state; this file only
- * gives it the account's L2 side and runs each burn as one user operation.
+ * The session's moves: the moves engine over this browser's account, L1 and database. The engine
+ * builds routes, tracks burns and derives each move's state; this file only gives it the account's
+ * L2 side and runs each burn as one user operation.
  */
+import { holdingYields } from "@obsidion/front-core/holdings"
+import type { HoldingCatalog, HoldingFigures } from "@obsidion/front-core/holdings"
 import {
   WalletError,
-  createPositionMoves,
-  derivePositionMoveSalts,
-  openPositions,
-  positionYields,
-  sdkVaultRoutes,
-} from "@obsidion/front-core/positions"
+  createMoveStore,
+  deriveMoveSalts,
+  openMoves,
+  sdkMoveRoutes,
+} from "@obsidion/front-core/moves"
 import type {
   Database,
-  PositionCatalog,
-  PositionFigures,
-  PositionMoveRecord,
-  PositionMoves,
-  PositionsAccount,
-  PositionsService,
-} from "@obsidion/front-core/positions"
+  MoveRecord,
+  MoveStore,
+  MovesAccount,
+  MovesService,
+} from "@obsidion/front-core/moves"
 import { resource } from "@obsidion/front-core"
 import type { Resource, Store, Withdrawals } from "@obsidion/front-core"
 import {
-  VAULT_CONVERSIONS,
+  HOLDING_ADAPTERS,
   nextOperationId,
   readExecutorSubsidy,
-  recoverVaultMoveBurns,
+  recoverMoveBurns,
 } from "@obsidion/sdk"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
@@ -40,24 +39,23 @@ import { RAIL_REGISTERED } from "../registration/rails"
 import { l2TokenService } from "../token/l2TokenService"
 import { portalDomain, teeSignerOfToken } from "../token/oxideToken"
 import { noteSponsoredMine, ownSwapRecoverer, withdrawalOptions } from "../withdraw/withdrawGateway"
-import { moveSummary } from "./positionMoveView"
+import { moveSummary } from "./moveView"
 
 const RETRY = { baseMs: 30_000, maxMs: 30_000 }
 
-/** Whether the catalog has a deployment position. */
-export const hasVaultPositions = (catalog: PositionCatalog | undefined): boolean =>
-  !!catalog?.all.length
+/** Whether the catalog has a deployment holding. */
+export const hasHoldings = (catalog: HoldingCatalog | undefined): boolean => !!catalog?.all.length
 
-export interface PositionsSessionDeps {
+export interface MovesSessionDeps {
   db: Database
   withdrawals: Withdrawals
-  catalog: Resource<PositionCatalog>
+  catalog: Resource<HoldingCatalog>
   wallet: Resource<ObsidionWallet>
   account: Resource<ObsidionAccount>
   token: Resource<TokenService>
   contractService: Resource<ContractService>
   /** Where the figures task writes. */
-  figures: Store<PositionFigures>
+  figures: Store<HoldingFigures>
   /** The account's master secret; undefined while the key is locked. */
   secretKey(): Promise<Fr | undefined>
   /** Reads the balances again: a claim moves them with no `Transfer` event. */
@@ -75,12 +73,12 @@ function browserAccount(
     main: TokenService
   },
   keys: {
-    secret: Parameters<typeof derivePositionMoveSalts>[0]
+    secret: Parameters<typeof deriveMoveSalts>[0]
     recoveryAccount: Address
     mainPortal: string
   },
   refreshBalance: () => Promise<void>,
-): PositionsAccount {
+): MovesAccount {
   const { wallet, account, main } = ready
   const mainToken = main.tokenAddressOrNull?.toString().toLowerCase()
   const tokens = new Map<string, Promise<TokenService>>()
@@ -99,16 +97,16 @@ function browserAccount(
     address: account.getAddress(),
     networkId: wallet.networkId,
     recoveryAccount: keys.recoveryAccount,
-    salts: (nonce) => derivePositionMoveSalts(keys.secret, nonce),
+    salts: (nonce) => deriveMoveSalts(keys.secret, nonce),
     balance: async (bridge) => (await tokenOf(bridge.l2Token)).getBalance(),
     burn: (burn, onTxHash) => {
-      const { source, amount, multiStep } = burn
-      const out = source.portal.toLowerCase() !== keys.mainPortal.toLowerCase()
-      const summary = moveSummary(out ? "out" : "in", amount)
+      const { source, amount, direction, multiStep } = burn
+      const onMain = source.portal.toLowerCase() === keys.mainPortal.toLowerCase()
+      const summary = moveSummary(direction, amount)
       return runOperation({ operationId: burn.operationId, flow: "savings", summary }, async () => {
         const token = await tokenOf(source.l2Token)
-        // A burn out of a position needs its co-signer; Main's token has its own.
-        if (out) token.setTeeSigner(await teeSignerOfToken(source.l2Token))
+        // A burn of a holding's token needs its co-signer; Main's token has its own.
+        if (!onMain) token.setTeeSigner(await teeSignerOfToken(source.l2Token))
         const sponsor = await claimSponsorContext(ready, RAIL_REGISTERED)
         const sent = await token.exitToL1PrivateSponsored(
           multiStep.operation.executor,
@@ -141,7 +139,7 @@ function browserAccount(
       // Reading the token's events syncs it, which needs its immutables in this PXE.
       await (await tokenOf(bridge.l2Token)).getTokenContract()
       const portal = await portalDomain(bridge.portal as Address)
-      return recoverVaultMoveBurns({ wallet, portal, owner: account.getAddress() })
+      return recoverMoveBurns({ wallet, portal, owner: account.getAddress() })
     },
   }
 }
@@ -157,48 +155,48 @@ async function ethUsdFeed(executor: Address): Promise<Address> {
 }
 
 /** Asks the move's executor to pay what it holds to the account's own recovery address. */
-export async function recoverPositionMove(
-  service: Pick<PositionsService, "recover">,
-  move: Pick<PositionMoveRecord, "featureId" | "id">,
+export async function recoverMove(
+  service: Pick<MovesService, "recover">,
+  move: Pick<MoveRecord, "featureId" | "id">,
 ): Promise<void> {
   const { account } = await ownSwapRecoverer(await getOxideTuple(getConfig()))
   await service.recover(move.featureId, move.id, account)
 }
 
 /** Moves of the session's account, in its database, whatever the deployment serves. */
-export const positionMovesOf = (db: Database): PositionMoves => createPositionMoves({ db })
+export const moveStoreOf = (db: Database): MoveStore => createMoveStore({ db })
 
 /**
- * The account's positions, once its wallet is up; null where the deployment has no vault
- * position. A locked key fails the build, which retries.
+ * The account's moves, once its wallet is up; null where the deployment has no holding. A locked
+ * key fails the build, which retries.
  */
-export function positionsResource(
-  deps: PositionsSessionDeps,
-  moves: PositionMoves,
-): Resource<PositionsService | null> {
+export function movesResource(
+  deps: MovesSessionDeps,
+  moves: MoveStore,
+): Resource<MovesService | null> {
   const { wallet, account, token, contractService, catalog } = deps
   return resource(
-    "positions",
+    "moves",
     { from: [wallet, account, token, contractService, catalog], backoff: RETRY },
     async ([wallet, account, main, contractService, catalog]) => {
-      if (!hasVaultPositions(catalog)) return null
+      if (!hasHoldings(catalog)) return null
       const config = getConfig()
       const [{ deployment }, pinned, secret] = await Promise.all([
         getOxideDeployment(config),
         getOxideTuple(config),
         deps.secretKey(),
       ])
-      if (!secret) throw new WalletError("account.locked", "positions need the unlocked key")
+      if (!secret) throw new WalletError("account.locked", "moves need the unlocked key")
       const l1 = l1PublicClient(config)
       const { account: recoveryAccount } = await ownSwapRecoverer(pinned, secret)
       const feed = await ethUsdFeed(pinned.plainWithdrawalExecutor as Address)
-      return openPositions({
-        listings: config.positions,
+      return openMoves({
+        listings: config.holdings,
         deployment,
         pinned,
-        conversions: VAULT_CONVERSIONS,
-        routes: sdkVaultRoutes(l1, { feed }),
-        yields: positionYields(l1, { l1ChainId: config.l1ChainId }),
+        adapters: HOLDING_ADAPTERS,
+        routes: sdkMoveRoutes(l1, { feed }),
+        yields: holdingYields(l1, { l1ChainId: config.l1ChainId }),
         figures: deps.figures,
         account: browserAccount(
           { wallet, account, contractService, main },

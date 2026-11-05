@@ -138,7 +138,7 @@ export function notificationSources(
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
       deposits: feed.deposits,
       withdrawals: feed.withdrawals,
-      positionMoves: feed.positionMoves,
+      moves: feed.moves,
       upgrades: feed.upgrades,
       processing: feed.processing,
       // Newest first: the bell speaks for the account's latest registration.

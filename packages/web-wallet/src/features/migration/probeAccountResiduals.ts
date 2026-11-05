@@ -10,7 +10,7 @@ import type { Address } from "viem"
 import {
   type After,
   type CheckSpent,
-  deploymentPositions,
+  deploymentHoldings,
   deploymentScanRange,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   PendingPaylinkMigrationService,
@@ -130,7 +130,7 @@ export async function migrationFeatureListed(waiting: readonly FeatureWait[]): P
 /** Where a historic deployment's funds move: the pinned deployment, or a product of its asset. */
 export interface ResidualDestination {
   tuple: OxideEnvTuple
-  /** The destination position's feature id; absent for the pinned deployment. */
+  /** The destination holding's feature id; absent for the pinned deployment. */
   product?: string
 }
 
@@ -172,11 +172,11 @@ export async function probeAccountResiduals(
   })
   const products = await (async () => {
     const { deployment, pinned } = await getOxideDeployment(config)
-    return deploymentPositions(deployment, pinned)
-      .filter((p) => p.kind === "vault")
-      .map((p) => ({ tuple: p.position.tuple, product: p.featureId }))
+    return deploymentHoldings(deployment, pinned)
+      .filter((p) => p.kind === "yield")
+      .map((p) => ({ tuple: p.held.tuple, product: p.featureId }))
   })().catch((error: unknown) => {
-    console.warn("[migration] the positions failed to load:", error)
+    console.warn("[migration] the holdings failed to load:", error)
     return []
   })
   const detected = await detectHistoricDeployments({

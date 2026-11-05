@@ -1,40 +1,36 @@
 /**
- * The demo's vault positions, read from `demoPositions.json` so no vault is named in code: their
- * bridges and features, the profile's listings, their figures, and moves in every state the rows
- * and the detail sheet show.
+ * The demo's holdings, read from `demoHoldings.json` so no holding is named in code: their bridges
+ * and features, the profile's listings, their figures, and moves in every state the rows and the
+ * detail sheet show.
  */
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { bridgeOfTuple } from "@obsidion/core/oxide"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-import type {
-  PositionFigures,
-  PositionListing,
-  PositionMoveEvent,
-  PositionMoveRecord,
-} from "@obsidion/front-core/positions"
+import type { HoldingFigures, HoldingListing } from "@obsidion/front-core/holdings"
+import type { MoveEvent, MoveRecord } from "@obsidion/front-core/moves"
 import type { Hash, Hex } from "viem"
-import fixture from "./demoPositions.json"
+import fixture from "./demoHoldings.json"
 
 const MAIN_BRIDGE = "brg-main-demo"
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
-/** `deployment` with the demo's position bridges and features; its first bridge is Main's. */
-export function withDemoPositions(
+/** `deployment` with the demo's holding bridges and features; its first bridge is Main's. */
+export function withDemoHoldings(
   deployment: OxideDeployment,
   main: OxideEnvTuple,
 ): OxideDeployment {
   const [first, ...rest] = deployment.bridges
-  const bridges = fixture.positions.map((p) =>
+  const bridges = fixture.holdings.map((p) =>
     bridgeOfTuple({
       ...main,
       bridgeId: p.bridgeId,
       portal: p.portal,
       token: p.token,
-      underlying: p.vault,
+      underlying: p.held,
       l2Token: p.l2Token,
     }),
   )
@@ -50,7 +46,7 @@ export function withDemoPositions(
         contracts: fixture.multiStep,
         variables: {},
       },
-      ...fixture.positions.map((p) => ({
+      ...fixture.holdings.map((p) => ({
         id: p.featureId,
         project: "position",
         bridges: { main: MAIN_BRIDGE, position: p.bridgeId },
@@ -61,20 +57,16 @@ export function withDemoPositions(
   }
 }
 
-/** The profile's `positions`. */
-export const DEMO_POSITION_LISTINGS = fixture.positions.map(
-  ({ featureId, vault, portal, listing }): PositionListing => ({
-    featureId,
-    vault,
-    portal,
-    ...(listing as Omit<PositionListing, "featureId" | "vault" | "portal">),
-  }),
+/** The profile's `holdings`. */
+export const DEMO_HOLDING_LISTINGS = fixture.holdings.map(
+  ({ kind, featureId, held, portal, listing }) =>
+    ({ kind, featureId, held, portal, ...listing } as HoldingListing),
 )
 
-/** Each position's figure, read at `now`. */
-export const demoPositionFigures = (now: number): PositionFigures =>
+/** Each holding's figure, read at `now`. */
+export const demoHoldingFigures = (now: number): HoldingFigures =>
   Object.fromEntries(
-    fixture.positions.map(({ featureId, figure }) => [
+    fixture.holdings.map(({ featureId, figure }) => [
       featureId,
       {
         ...figure,
@@ -87,21 +79,21 @@ export const demoPositionFigures = (now: number): PositionFigures =>
     ]),
   )
 
-/** The shares each position holds, by its L2 token. */
-export const DEMO_POSITION_SHARES = fixture.positions.map((p) => ({
+/** The shares each holding holds, by its L2 token. */
+export const DEMO_HOLDING_SHARES = fixture.holdings.map((p) => ({
   l2Token: p.l2Token,
   shares: BigInt(p.shares),
 }))
 
-const [sky, usdc] = fixture.positions
+const [sky, usdc] = fixture.holdings
 const atomic = (dollars: number) => BigInt(dollars) * 10n ** 18n
 const fill = (seed: string) => `0x${seed.repeat(32).slice(0, 64)}` as Hex
 
 /** A move with its burn, and the events that carry the move to its phase. */
-export interface DemoPositionMove {
+export interface DemoMove {
   burn: Omit<WithdrawalRecord, "networkId">
-  record: Omit<PositionMoveRecord, "phase" | "startTime">
-  events: PositionMoveEvent[]
+  record: Omit<MoveRecord, "phase" | "startTime">
+  events: MoveEvent[]
 }
 
 function move(
@@ -110,8 +102,8 @@ function move(
   direction: "in" | "out",
   amount: bigint,
   burn: Partial<WithdrawalRecord>,
-  events: PositionMoveEvent[],
-): DemoPositionMove {
+  events: MoveEvent[],
+): DemoMove {
   const tips = WITHDRAW_RELAYER_TIP * 2n
   return {
     burn: {
@@ -160,7 +152,7 @@ function move(
   }
 }
 
-const claimed = (seed: string, amount: bigint): PositionMoveEvent[] => [
+const claimed = (seed: string, amount: bigint): MoveEvent[] => [
   { type: "burned" },
   { type: "released", txHash: fill(`${seed}a`) as Hash },
   {
@@ -171,11 +163,11 @@ const claimed = (seed: string, amount: bigint): PositionMoveEvent[] => [
   { type: "claimed" },
 ]
 
-/** A claimed move into each position, one on its way, and one only recovery returns. */
-export function demoPositionMoves(now: number): DemoPositionMove[] {
+/** A claimed move into each holding, one on its way, and one only recovery returns. */
+export function demoMoves(now: number): DemoMove[] {
   return [
     move(
-      "pmove_demo_1",
+      "move_demo_1",
       sky!.featureId,
       "in",
       atomic(800),
@@ -183,7 +175,7 @@ export function demoPositionMoves(now: number): DemoPositionMove[] {
       claimed("1", atomic(800)),
     ),
     move(
-      "pmove_demo_2",
+      "move_demo_2",
       usdc!.featureId,
       "in",
       atomic(375),
@@ -191,7 +183,7 @@ export function demoPositionMoves(now: number): DemoPositionMove[] {
       claimed("2", atomic(375)),
     ),
     move(
-      "pmove_demo_3",
+      "move_demo_3",
       usdc!.featureId,
       "in",
       atomic(120),
@@ -199,7 +191,7 @@ export function demoPositionMoves(now: number): DemoPositionMove[] {
       [{ type: "burned" }],
     ),
     move(
-      "pmove_demo_4",
+      "move_demo_4",
       sky!.featureId,
       "out",
       atomic(50),

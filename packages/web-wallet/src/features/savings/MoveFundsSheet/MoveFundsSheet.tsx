@@ -46,7 +46,8 @@ import {
 import { apyPercent } from "../EarningsCalculator"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSavingsMover } from "../savingsMover"
-import type { MoveQuote, MoverKind } from "../savingsMover"
+import type { MoveQuote } from "../savingsMover"
+import type { HoldingKind } from "@obsidion/core/oxide"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "./MoveFundsSheet.copy"
@@ -66,7 +67,7 @@ function paybackLabel(years: number): string {
 /** The sheet says how long a move in takes to earn back its fee, and warns past a year. */
 const PAYBACK_WARNING_YEARS = 1
 
-/** The shares worth `value` dollars at the position's price; every share for the whole value. */
+/** The shares worth `value` dollars at the holding's price; every share for the whole value. */
 export function sharesFor(
   position: Pick<SavingsPosition, "shares" | "value">,
   value: bigint,
@@ -80,18 +81,18 @@ export function sharesFor(
  * figure is what leaves the source; the fee comes out of it and the rest lands. The passkey
  * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
  * proof and the send carry on under the bell. Cancel is honored only while the burn is still building.
- * With more than one position to pick, a selector picks it.
+ * With more than one holding to pick, a selector picks it.
  */
 export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
-  kind = "vault",
+  kind = "yield",
   onClose,
 }: {
   direction: SavingsDirection
   initialAmount?: string
-  /** Savings moves vault positions; Invest, token positions. */
-  kind?: MoverKind
+  /** Savings moves yield holdings; Invest, spot ones. */
+  kind?: HoldingKind
   onClose: () => void
 }) {
   const txAmountCap = useTxAmountCap()
@@ -125,10 +126,10 @@ export function MoveFundsSheet({
   const busyLabel = useBusyLabel()
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
 
-  const account = kind === "token" ? copy.invest : copy.savings
+  const account = kind === "spot" ? copy.invest : copy.savings
   const from = direction === "in" ? copy.main : account
   const to = direction === "in" ? account : l1 ? copy.l1Address : copy.main
-  const titles = kind === "token" ? copy.titleInvest : copy.title
+  const titles = kind === "spot" ? copy.titleInvest : copy.title
   const available = direction === "in" ? wallet.main?.atomic ?? 0n : position?.value ?? 0n
   const availableKnown = direction === "in" ? wallet.live : position !== null
   const parsed = parseAmount(amount)
@@ -348,7 +349,7 @@ export function MoveFundsSheet({
             {targets.length > 1 && (
               <label className="zkm-field">
                 <span className="zkm-field__label">
-                  {kind === "token" ? copy.investPosition : copy.position}
+                  {kind === "spot" ? copy.investPosition : copy.position}
                 </span>
                 <span className={`zkm-field__box ${styles.select}`}>
                   <select
@@ -481,7 +482,7 @@ export function MoveFundsSheet({
                 <Spinner size={12} color="currentColor" /> {copy.gettingFee}
               </p>
             )}
-            {direction === "in" && kind === "vault" && (
+            {direction === "in" && kind === "yield" && (
               <p className="ww-sheet__note">
                 {position?.apy !== undefined
                   ? fmt(copy.apy, { apy: apyPercent(position.apy) })
@@ -515,7 +516,7 @@ export function MoveFundsSheet({
                 <b>{recipient ? shortL1Addr(recipient) : to}</b>
               </DepositFact>
               {targets.length > 1 && (
-                <DepositFact label={kind === "token" ? copy.investPosition : copy.position}>
+                <DepositFact label={kind === "spot" ? copy.investPosition : copy.position}>
                   <b>{targets.find((t) => t.featureId === selected)?.name ?? copy.otherPosition}</b>
                 </DepositFact>
               )}

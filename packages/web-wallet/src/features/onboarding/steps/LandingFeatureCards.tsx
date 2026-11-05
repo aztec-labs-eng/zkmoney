@@ -58,7 +58,7 @@ export function useLandingRate(): { ready: boolean; apy: number | undefined } {
 
 /**
  * Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer.
- * `apy` is the best live rate of the listed positions; without one the Savings card names the
+ * `apy` is the best live rate of the listed yield holdings; without one the Savings card names the
  * reward, not a figure.
  */
 export function LandingFeatureCards({ apy }: { apy: number | undefined }) {

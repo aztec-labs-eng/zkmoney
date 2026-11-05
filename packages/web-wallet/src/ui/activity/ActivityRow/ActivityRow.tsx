@@ -17,17 +17,12 @@ import {
   withdrawalGroupAmount,
   worstWithdrawalPhase,
 } from "@obsidion/front-core"
-import type {
-  FeedItem,
-  PositionMoveItem,
-  WithdrawalExit,
-  WithdrawalRecord,
-} from "@obsidion/front-core"
+import type { FeedItem, MoveItem, WithdrawalExit, WithdrawalRecord } from "@obsidion/front-core"
 import { ensClient } from "../../../lib/ens"
 import { fmt } from "../../../lib/fmt"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"
-import { PositionMoveRow } from "../../../features/savings/PositionMoveRow/PositionMoveRow"
+import { MoveRow } from "../../../features/savings/MoveRow/MoveRow"
 import { paylinkRowShareUrl } from "../../../features/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
@@ -425,13 +420,13 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
       return <GroupRow item={item} />
     case "withdrawal":
       return <WithdrawalRow item={item} />
-    case "positionMove":
+    case "move":
       return (
-        <PositionMoveRow
+        <MoveRow
           move={item.move}
           burn={item.burn}
           perspective="main"
-          onOpen={() => host.open({ kind: "position", id: item.id })}
+          onOpen={() => host.open({ kind: "move", id: item.id })}
         />
       )
     case "deposit":
@@ -469,14 +464,14 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
 }
 
 /** A vault move on the Savings account's list. */
-export function SavingsActivityRow({ item }: { item: PositionMoveItem }) {
+export function SavingsActivityRow({ item }: { item: MoveItem }) {
   const host = useActivityHost()
   return (
-    <PositionMoveRow
+    <MoveRow
       move={item.move}
       burn={item.burn}
       perspective="savings"
-      onOpen={() => host.open({ kind: "position", id: item.id })}
+      onOpen={() => host.open({ kind: "move", id: item.id })}
     />
   )
 }

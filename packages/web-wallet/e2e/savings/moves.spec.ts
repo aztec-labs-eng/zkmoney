@@ -6,7 +6,7 @@ import { onboard } from "../support/onboarding"
 import {
   claimedMoves,
   listedVaults,
-  positionMoves,
+  storedMoves,
   sendMove,
   SURFACES,
   type Direction,
@@ -15,17 +15,17 @@ import {
 import { depositIntoWallet, navigateTo } from "../support/wallet"
 
 /**
- * For each kind of position, the sheet's selector moves funds into two positions and back out of
- * each, every move landing in the position it names: vaults on Savings, tokens on Invest. The
+ * For each kind of holding, the sheet's selector moves funds into two holdings and back out of
+ * each, every move landing in the holding it names: yield holdings on Savings, spot on Invest. The
  * second vault is `E2E_SAVINGS_VAULT` (a mainnet fork names a real vault), or else the selector's
- * second option. A sandbox without two token positions (no fork) skips the Invest run.
+ * second option. A sandbox without two spot holdings (no fork) skips the Invest run.
  */
 const DEPOSIT_TOKENS = 40n
 const CLAIM_TIMEOUT_MS = 900_000
 
-for (const kind of ["vault", "token"] as const) {
+for (const kind of ["yield", "spot"] as const) {
   const surface = SURFACES[kind]
-  test(`${surface.tab}: moves into two positions and back out of each`, async ({
+  test(`${surface.tab}: moves into two holdings and back out of each`, async ({
     context,
     page,
   }) => {
@@ -33,16 +33,16 @@ for (const kind of ["vault", "token"] as const) {
     await addVirtualAuthenticator(context, page)
     forwardBrowserProblems(page)
 
-    await onboard(page, suiteHandle(kind === "vault" ? "sm" : "im"), FLOW_TIMEOUT)
+    await onboard(page, suiteHandle(kind === "yield" ? "sm" : "im"), FLOW_TIMEOUT)
     await depositIntoWallet(page, DEPOSIT_TOKENS)
     const tab = page.getByRole("navigation").getByRole("button", { name: surface.tab, exact: true })
-    test.skip(kind === "token" && !(await tab.isVisible()), "the profile lists no token position")
+    test.skip(kind === "spot" && !(await tab.isVisible()), "the profile lists no spot holding")
     await navigateTo(page, surface.tab)
 
     const listed = await listedVaults(page, "in", surface)
-    test.skip(kind === "token" && listed.length < 2, "the profile lists fewer than two tokens")
-    const second = (kind === "vault" && process.env.E2E_SAVINGS_VAULT) || listed[1]
-    expect(listed.length, "the selector lists fewer than two positions").toBeGreaterThan(1)
+    test.skip(kind === "spot" && listed.length < 2, "the profile lists fewer than two tokens")
+    const second = (kind === "yield" && process.env.E2E_SAVINGS_VAULT) || listed[1]
+    expect(listed.length, "the selector lists fewer than two holdings").toBeGreaterThan(1)
     expect(listed, `the selector does not list ${second}`).toContain(second)
     const first = listed[0]
     console.log(`--- listed: ${listed.join(", ")}; moving through ${first} and ${second}`)
@@ -50,13 +50,13 @@ for (const kind of ["vault", "token"] as const) {
     for (const vault of [first, second]) await moved(page, "in", "10", vault, surface)
     await expect(
       page.getByRole("list", { name: surface.holdings }).getByRole("listitem"),
-    ).toHaveCount(kind === "vault" ? 2 : listed.length, { timeout: 120_000 })
+    ).toHaveCount(kind === "yield" ? 2 : listed.length, { timeout: 120_000 })
     expect(await listedVaults(page, "out", surface)).toEqual(
       expect.arrayContaining([first, second]),
     )
     for (const vault of [first, second]) await moved(page, "out", "4", vault, surface)
 
-    const moves = await positionMoves(page)
+    const moves = await storedMoves(page)
     expect(moves.filter((m) => m.phase !== "claimed")).toEqual([])
     for (const direction of ["in", "out"] as const)
       expect(
