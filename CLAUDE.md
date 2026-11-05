@@ -43,7 +43,7 @@ When adding or changing a package:
 - add a root `build:<target>` command only when humans need a clean-checkout entry point;
 - run `pnpm graph:check` and the appropriate root build closure.
 
-When adding or moving tests:
+When adding or moving tests, follow [write-tests](.claude/skills/write-tests/SKILL.md) for what a test asserts, and:
 
 - sandbox-free tests must be collected automatically by the owning package's canonical `test` through a directory or filename convention, never by adding an individual path to an allowlist;
 - in the SDK every `*.test.ts` is a unit test; a test that needs the sandbox opts in with `.sandbox.test.ts` and runs through `pnpm test:sandbox`, and the canonical suite rejects any non-loopback network call;
