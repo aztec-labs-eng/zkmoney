@@ -17,6 +17,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Hex } from "viem"
 import type { SipaKeys } from "../../../src/features/deposit/sipaRail"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
+import { testOperations } from "../../support/operations"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
@@ -102,7 +103,7 @@ const l1 = vi.hoisted(() => ({
 }))
 vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 // Which surface shows is the question; the funding sheet has its own suite.
-vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
+vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: () => <div data-testid="fund-sheet" />,
 }))
 
@@ -119,6 +120,7 @@ const sheet = () => document.querySelector("dialog[aria-label='Deposit address']
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
+const { seedDeviceKeys } = await import("../../support/page")
 beforeEach(
   () =>
     openTestSession({ wallet: aztec.obsidionWallet, sipaAddresses: gateway }).registrations.ready,
@@ -145,7 +147,7 @@ describe("DepositScreen with the address sheet", () => {
   const openCoin = (symbol: string) => act(async () => byTestId(`deposit-coin-${symbol}`)!.click())
   const openDrawer = () =>
     act(async () =>
-      document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
+      document.querySelector<HTMLButtonElement>('[data-testid="address-limits"] button')!.click(),
     )
   const closeSheet = () =>
     act(async () => sheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click())
@@ -164,7 +166,7 @@ describe("DepositScreen with the address sheet", () => {
     layout.phone = false
     localStorage.clear()
     check = provideFakeDepositRail({ addresses: () => [ADDRESS], held, token: () => USDC as Hex })
-    localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
+    await seedDeviceKeys({ hideDepositPrivacyDisclaimer: "true" })
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
@@ -179,13 +181,12 @@ describe("DepositScreen with the address sheet", () => {
   })
 
   it("colors the coin's ring like the bell: gold while this page runs an operation, green otherwise", async () => {
-    const { getOperationStore } = await import("../../../src/features/operations/operations")
-    const store = getOperationStore()
+    const store = testOperations()
     let land: (next: { address: string; name: string }) => void = () => {}
     depositAddress.mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
     await render()
     await openCoin("USDC")
-    const ring = () => sheet()!.querySelector(".ww-deposit-sheet__coin-ring")!
+    const ring = () => sheet()!.querySelector('[data-testid="deposit-coin-ring"]')!
     expect(ring().classList.contains("is-safe")).toBe(true)
 
     await act(async () => {
@@ -193,7 +194,6 @@ describe("DepositScreen with the address sheet", () => {
         operationId: "op-derive",
         flow: "deposit",
         summary: "Deposit address",
-        scope: null,
       })
     })
     expect(ring().classList.contains("is-tab-bound")).toBe(true)
@@ -213,7 +213,9 @@ describe("DepositScreen with the address sheet", () => {
     await act(async () => byTestId("deposit-copy")!.click())
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(ADDRESS)
     expect(byTestId("deposit-copy")!.textContent).toBe("Address copied!")
-    expect(sheet()!.querySelector(".ww-deposit-sheet__chip")!.textContent).toBe("Copied")
+    expect(sheet()!.querySelector('[data-testid="deposit-copied-chip"]')!.textContent).toBe(
+      "Copied",
+    )
 
     await tick(2000)
     expect(sheet()!.textContent).toContain("Waiting for your USDC")
@@ -242,7 +244,7 @@ describe("DepositScreen with the address sheet", () => {
     await act(async () => byTestId("deposit-copy")!.click())
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(ADDRESS)
     expect(byTestId("deposit-copy")!.textContent).toBe("Copy address")
-    expect(sheet()!.querySelector(".ww-deposit-sheet__chip")).toBeNull()
+    expect(sheet()!.querySelector('[data-testid="deposit-copied-chip"]')).toBeNull()
 
     await tick(2000)
     expect(sheet()!.textContent).toContain("Send USDC to this address")
@@ -382,7 +384,7 @@ describe("DepositScreen with the address sheet", () => {
       `${grouped(LIMIT + 100)} DAI sent · recovery needed`,
     )
     expect(sheet()!.textContent).not.toContain("arriving")
-    expect(sheet()!.querySelector(".ww-deposit-sheet__status .zkm-spinner-icon")).toBeNull()
+    expect(sheet()!.querySelector('[data-testid="deposit-spotted"] .zkm-spinner-icon')).toBeNull()
     expect(sheet()!.textContent).toContain("Recovery sends the whole amount")
 
     await act(async () => button("Open Activity")!.click())
@@ -414,8 +416,8 @@ describe("DepositScreen with the address sheet", () => {
     // An unpublished address reads as any other until funds wait on its broadcast.
     expect(byTestId("deposit-status")!.textContent).toBe("Awaiting deposit")
     expect(byTestId("broadcast-status")).toBeNull()
-    expect(sheet()!.querySelector(".ww-deposit-sheet__coin-spin")).toBeNull()
-    expect(sheet()!.querySelector(".ww-deposit-sheet__pill")).toBeNull()
+    expect(sheet()!.querySelector('[data-testid="deposit-coin-spin"]')).toBeNull()
+    expect(sheet()!.querySelector('[data-testid="deposit-network-pill"]')).toBeNull()
   })
 
   it("shows the address's broadcast once funds wait on it", async () => {

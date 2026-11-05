@@ -47,6 +47,7 @@ import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { DestinationSheet, ReviewSheet } from "../cutover/withdrawSheets"
 import { WalletProgress, WithdrawChoice, WithdrawDone, ZkProgress } from "./withdrawScreens"
 import { zkMoneyExit, type ZkMoneyExitStage, type ZkMoneyQuote } from "./zkMoneyExit"
+import { useSession } from "../../session/session"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
 const add = (a: FrozenSourceFunds, b: FrozenSourceFunds) => ({
@@ -109,7 +110,8 @@ export function OldVersionWithdrawScreen() {
   const [sent, setSent] = useState<FrozenExitSent>()
   const [done, setDone] = useState<FrozenExitDone>()
   const [view, setView] = useState<"choose" | "destination" | "zk-review" | "review">("choose")
-  const [zk] = useState(zkMoneyExit)
+  const { savingsMoves } = useSession()
+  const [zk] = useState(() => zkMoneyExit(savingsMoves))
   const [route, setRoute] = useState<"zk-money" | "wallet">("zk-money")
   const [typed, setTyped] = useState("")
   const [checked, setChecked] = useState(false)
@@ -245,7 +247,7 @@ export function OldVersionWithdrawScreen() {
                 display: { title: "Withdraw from zk.money", lines: [["To", to]] },
                 onStage: setStage,
               })
-            : await injectedWalletChannel(config, { from: to, onStage: setStage })
+            : await injectedWalletChannel(config, { wagmi: l1.wagmi, from: to, onStage: setStage })
           // Main first, then Savings, which pays out its own token.
           const order = [
             ...opened.current.filter((s) => !s.savings),
@@ -256,7 +258,7 @@ export function OldVersionWithdrawScreen() {
             const exit = await openOldVersionExit(source, to)
             let before = 0n
             const result = await exit.lock(() =>
-              runFrozenExit(exit.runtime, channel, (batch) => {
+              runFrozenExit(savingsMoves, exit.runtime, channel, (batch) => {
                 moved = true
                 progress.refunded += usd(batch.refunded - before)
                 progress.hashes.push(batch.hashes[batch.hashes.length - 1]!)

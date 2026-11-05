@@ -347,7 +347,7 @@ export async function runBurn<R extends BurnResult>(
   input: BurnInput<R>,
 ): Promise<{ record: WithdrawalRecord; result?: R }> {
   const { op, wallet } = input
-  const store = session().withdrawals
+  const { withdrawals: store, operations, db } = session()
   await store.ready
   const localId = input.localId ?? newWithdrawalLocalId()
   const record = await store.create({
@@ -356,7 +356,7 @@ export async function runBurn<R extends BurnResult>(
     operationId: op.operationId,
     networkId: wallet.networkId,
   })
-  const submission = trackWithdrawalSubmission(store, localId, op.operationId)
+  const submission = trackWithdrawalSubmission(store, localId, op.operationId, { db, operations })
   let result: R
   try {
     await input.onSeeded?.(record)

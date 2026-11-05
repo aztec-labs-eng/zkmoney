@@ -17,14 +17,9 @@ import {
   backupSeenOnChain,
   type BackupReminderFacts,
 } from "../../../src/features/backupPasskey/backupReminder"
-import {
-  getBackupRotationStore,
-  rereadBackupRotation,
-  resetBackupRotationStoreForTests,
-} from "../../../src/features/backupPasskey/backupRotationStore"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
-import { signedRecord } from "../../support/backupAdd"
+import { memoryBackend, type BackupRotations } from "@obsidion/front-core"
+import { OWNER, signedRecord, testRotations } from "../../support/backupAdd"
 import { seedDeviceKeys, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
@@ -76,6 +71,7 @@ describe("backupReminderApplies", () => {
 describe("BackupReminderLine", () => {
   let root: Root | undefined
   let container: HTMLDivElement
+  let rotations: BackupRotations
 
   /** A session on a passkey with `flag`; `passkeySet` names the account's keys. */
   async function session(flag: boolean, passkeySet?: string[], credentialId = "cred") {
@@ -105,8 +101,8 @@ describe("BackupReminderLine", () => {
 
   beforeEach(() => {
     localStorage.clear()
-    openTestSession()
-    resetBackupRotationStoreForTests()
+    rotations = testRotations()
+    openTestSession({ backupRotations: rotations })
     backupReminderDismissed.set(false)
     backupSeenOnChain.set(false)
   })
@@ -137,19 +133,20 @@ describe("BackupReminderLine", () => {
   it("steps aside once an add is saved", async () => {
     await session(false)
     await show()
-    await act(async () => getBackupRotationStore().put(signedRecord()))
+    await act(async () => rotations.put(signedRecord()))
     expect(line()).toBeNull()
   })
 
-  it("waits while the saved adds cannot be read, and shows once a read finds none", async () => {
+  it("stays hidden while a saved add does not read, never reading it as none", async () => {
     await session(false)
-    const read = vi.spyOn(webStorage, "getItem").mockRejectedValueOnce(new Error("locked"))
+    const backend = memoryBackend()
+    backend.entries.set(
+      `acct/backupRotations/${OWNER.toLowerCase()}`,
+      JSON.stringify({ ...signedRecord(), phase: "typo" }),
+    )
+    openTestSession({ backupRotations: testRotations(backend) })
     await show()
     expect(line()).toBeNull()
-    read.mockRestore()
-    await act(async () => rereadBackupRotation())
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-    expect(line()).not.toBeNull()
   })
 
   it("steps aside once the Passkeys sheet reads a second key on the account", async () => {

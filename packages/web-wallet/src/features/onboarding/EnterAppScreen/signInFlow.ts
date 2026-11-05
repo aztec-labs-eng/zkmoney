@@ -49,6 +49,7 @@ import {
 } from "../../identity/PasskeyRefusal"
 import { resolveSignInTag } from "../../contacts/registryResolution"
 import { peekClaimStash } from "../../paylink/claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { linkIdentity } from "../../paylink/linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "../../paylink/ticketSignupAccount"
 import { probeNameAvailability } from "../../registration/nameAvailability"
@@ -304,7 +305,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
   // A stashed inbound paylink claims on Home (ClaimLinkModal), not back on /link's split layout.
   const intoWallet = () =>
-    live().navigate(peekClaimStash() ? "/" : route().next ?? "/", { replace: true })
+    live().navigate(peekClaimStash(tabStash) ? "/" : route().next ?? "/", { replace: true })
 
   // The account changed while this screen was open, the page served another account before it, or
   // a commit on this page (e.g. a signed-out page entering an account this browser holds) left the
@@ -457,10 +458,10 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
    * the claim keeps its ticket.
    */
   const stashedSignupLink = (result: Unclaimed): string | undefined => {
-    const fragment = peekClaimStash()
+    const fragment = peekClaimStash(tabStash)
     if (!fragment) return undefined
     try {
-      const pending = loadTicketSignupAttempt(config.rpId, linkIdentity(fragment))
+      const pending = loadTicketSignupAttempt(own, config.rpId, linkIdentity(fragment))
       if (!pending || isTicketSignupCreating(pending)) return undefined
       const address = result.account.getAddress().toString().toLowerCase()
       return pending.l2Address.toLowerCase() === address ? fragment : undefined
@@ -944,7 +945,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     cancel() {
       end("userCancelled")
       dropResolve()
-      const stashed = peekClaimStash()
+      const stashed = peekClaimStash(tabStash)
       const { next } = route()
       if (stashed) live().navigate(`/link#${stashed}`, { replace: true })
       else if (next) live().navigate(next, { replace: true })

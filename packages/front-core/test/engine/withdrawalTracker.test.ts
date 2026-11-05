@@ -8,11 +8,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import type { Address, Hex } from "viem"
 import type { SwapEscrowReader, WithdrawalFinalizationReader } from "@obsidion/sdk"
 
 import { openDatabase } from "../../src/engine/database"
+import { createOperations } from "../../src/engine/operations"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import type { ResourceState } from "../../src/engine/resource"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
@@ -1118,21 +1118,22 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
     }
   })
 
-  it("does not announce a record that rides another record's tx", async () => {
-    const store = await seedStore()
+  it("saves the burn's hash and its operation's in one write, or neither", async () => {
+    const db = openDatabase(memoryBackend())
+    const store = createWithdrawals({ db })
+    const operations = createOperations({ db })
+    await Promise.all([store.ready, operations.ready])
     await store.create(submittingRecord("w1"))
-    const heard = vi.fn()
-    provingProgress.on("tx-hash-saved", heard)
-    const submission = trackWithdrawalSubmission(store, "w1", "op", { announce: false })
-    try {
-      await submission.stamp(L2TX_1)
-      provingProgress.emitStageStart(ProvingStage.Mining, "op", L2TX_1)
-      expect((await store.get("w1"))?.l2TxHash).toBe(L2TX_1)
-      expect(heard).not.toHaveBeenCalled()
-    } finally {
-      submission.stop()
-      provingProgress.off("tx-hash-saved", heard)
-    }
+    const orphan = trackWithdrawalSubmission(store, "w1", "op", { db, operations })
+    await expect(orphan.stamp(L2TX_1)).rejects.toMatchObject({ code: "invariant" })
+    orphan.stop()
+    expect((await store.get("w1"))?.l2TxHash).toBeUndefined()
+    await operations.begin({ operationId: "op", flow: "withdraw", summary: "" })
+    const submission = trackWithdrawalSubmission(store, "w1", "op", { db, operations })
+    await submission.stamp(L2TX_1)
+    submission.stop()
+    expect((await store.get("w1"))?.l2TxHash).toBe(L2TX_1)
+    expect(await operations.get("op")).toMatchObject({ state: "sent", txHash: L2TX_1 })
   })
 })
 

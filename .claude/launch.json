@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "marketing-web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@obsidion/marketing-web", "dev", "--port", "5177", "--strictPort"],
+      "port": 5177
+    }
+  ]
+}

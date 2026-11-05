@@ -26,11 +26,13 @@ import {
   type SipaIntent,
 } from "@obsidion/sdk"
 import {
+  balanceMovingNow,
   BROADCAST_WAIT_MS,
   BroadcastDeferred,
   readyValue,
   sipaDeployArgCandidates,
   WalletError,
+  type BackupRotations,
   type BroadcastExecutor,
   type BroadcastJobOf,
   type SipaDeposit,
@@ -40,7 +42,6 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { session } from "../../session/session"
-import { balanceMovingNow } from "../backupPasskey/backupRotationStore"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
@@ -141,15 +142,15 @@ async function broadcastLanded(
 /**
  * Sponsors the L2 broadcast that tells the relayer the address exists. Re-derives from the slot
  * rather than taking the first derivation: the second derivation is independent, which makes the
- * equality check below a real check. An address that no longer re-derives publishes from its
- * record instead; nothing else is published under it.
+ * equality check below a real check. An address that no longer re-derives, or has no slot on this
+ * device, publishes from its record instead; nothing else is published under it.
  */
 async function broadcastSipa(
   wallet: ObsidionWallet,
   tuple: OxideEnvTuple,
   keys: SipaKeys,
   record: SipaDeposit,
-  slot: { day: number; nonce: number },
+  slot: { day: number; nonce: number } | undefined,
   opts: {
     sponsor: ClaimSponsorContext
     operationId?: string
@@ -159,14 +160,14 @@ async function broadcastSipa(
   const config = getConfig()
   const publicClient = l1PublicClient(config)
   const contractService = ContractService.getInstance()
-  const derived = await deriveSipa(wallet, tuple, keys, slot.day, slot.nonce)
+  const derived = slot && (await deriveSipa(wallet, tuple, keys, slot.day, slot.nonce))
   // The user already holds the address and may have shared it. Broadcasting anything else strands
   // whatever they were sent.
   const inputs: SipaPublishInputs | null =
-    derived.address.toLowerCase() === record.sipaAddress.toLowerCase()
+    derived && derived.address.toLowerCase() === record.sipaAddress.toLowerCase()
       ? { ...derived, messageSecret: derived.resolution.messageSecret }
       : await recordedPublishInputs(record, tuple)
-  if (!inputs) throw new WalletError("deposit.addressRetired", "the address no longer derives")
+  if (!inputs) throw new WalletError("deposit.addressRetired")
   const { address, user, messageSecret, intent, sipaArgs } = inputs
   const [deployed, routes] = await Promise.all([
     readSipaDeployed(publicClient, address),
@@ -184,9 +185,10 @@ async function broadcastSipa(
   }
   const { sponsor } = opts
   const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
-  // The payer's note pays; the event is still sent to, and read as, this account.
-  const payer = sponsor.payer ?? user
-  const scopes = sponsor.payer ? [payer, user] : [user]
+  // The payer's note pays, else the session account's. The event is still sent to, and read as,
+  // the address's account, which a previous account's record names.
+  const payer = sponsor.payer ?? keys.recipient
+  const scopes = payer.equals(user) ? [user] : [payer, user]
   // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
   const token = await getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
   const { broadcaster } = await readyValue(session().sipaDiscovery)
@@ -240,18 +242,21 @@ async function broadcastSipa(
 }
 
 /** What the broadcasts task runs for the account's own deposit addresses. */
-export function slotExecutor(wallet: ObsidionWallet): BroadcastExecutor<BroadcastJobOf<"slot">> {
+export function slotExecutor(
+  wallet: ObsidionWallet,
+  rotations: BackupRotations | null,
+): BroadcastExecutor<BroadcastJobOf<"slot">> {
   return {
     landed: (job) => broadcastLanded(wallet, job.address, job.republishSince),
     send: async (job, attempt) => {
       const { sipaDeposits, sipaKeys } = session()
       const record = await sipaDeposits.get(job.address)
-      if (!record?.slot) throw new WalletError("deposit.addressRetired", "not a deposit address")
+      if (!record) throw new WalletError("deposit.addressRetired")
       const keys = sipaKeys?.get()
       if (keys?.status !== "ready")
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
       // The broadcast pays with the note a backup passkey's balance move spends.
-      if (await balanceMovingNow(keys.value.recipient.toString()))
+      if (await balanceMovingNow(rotations, keys.value.recipient.toString()))
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
       const tuple = await getOxideTuple(getConfig())
       let sponsor: ClaimSponsorContext
@@ -265,8 +270,8 @@ export function slotExecutor(wallet: ObsidionWallet): BroadcastExecutor<Broadcas
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "registration")
       }
       // Registered on the pinned deployment's rollup: a fill of the previous one is never served.
-      if (job.kind === "pool" && record.slot.deployment !== sipaPoolDeployment(tuple))
-        throw new WalletError("deposit.addressRetired", "pool fill of a retired deployment")
+      if (job.kind === "pool" && record.slot?.deployment !== sipaPoolDeployment(tuple))
+        throw new WalletError("deposit.addressRetired")
       return broadcastSipa(wallet, tuple, keys.value, record, record.slot, {
         sponsor,
         operationId: attempt.operationId,

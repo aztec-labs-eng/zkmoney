@@ -22,7 +22,6 @@ vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOri
   ).moveCount,
   readMoveBalances: () => {},
 }))
-vi.mock("../../../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => {} }))
 vi.mock("../../../src/features/savings/savingsTasks", () => ({
   useSavingsMovesReplayed: () => true,
 }))

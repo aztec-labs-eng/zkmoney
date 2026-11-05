@@ -9,7 +9,7 @@ import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
 import { describe, expect, it, vi } from "vitest"
 import type { SipaDeposit } from "../../../src/engine/sipaDeposits"
-import { rotationDepositOrigin } from "../../../src/core/storages/BackupRotationStore"
+import { rotationDepositOrigin } from "../../../src/engine/backupRotations"
 import { runSipaRecovery, sipaDeployArgCandidates } from "../../../src/oxide/sipaRecovery"
 import { addr, SIPA, storedRotation, word } from "../../__test-helpers__/backupRotation"
 

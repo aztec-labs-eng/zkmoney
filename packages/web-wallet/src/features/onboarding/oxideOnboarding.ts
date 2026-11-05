@@ -52,6 +52,7 @@ import {
 } from "../registration/registrationTerms"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
+import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
@@ -97,6 +98,7 @@ import { generationFactories, loadOxideGenerations } from "../registration/oxide
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 import { attributeInboundInvite } from "../invite/inboundInvite"
+import type { TicketDevice } from "../paylink/ticketSignupAccount"
 
 export type ClaimStatus = "reserved" | "claimed"
 
@@ -406,6 +408,7 @@ export const isRegistrationStage = (stage: SignupStage): stage is OxideRegistrat
  * tab never reaches this signup.
  */
 export async function redeemLinkedGoldenTicket(
+  device: TicketDevice,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   wallet: ObsidionWallet | undefined,
@@ -419,11 +422,13 @@ export async function redeemLinkedGoldenTicket(
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
+    device,
     covers: async (amount, advertised) =>
       linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
     onProving,
   })
-  if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
+  if (outcome.amount !== undefined)
+    updateTicketSignup(tabStash, { amount: outcome.amount.toString() })
   switch (outcome.status) {
     case "unavailable":
       return "unavailable"
@@ -461,6 +466,7 @@ export function checkpointRegistrationTerms(
           ...(ticket.senderTag ? { paylinkSender: ticket.senderTag } : {}),
           ...(ticket.proverTip !== undefined ? { proverTip: ticket.proverTip } : {}),
           ...(ticket.speed !== undefined ? { speed: ticket.speed } : {}),
+          ...(ticket.withdrawalFee !== undefined ? { withdrawalFee: ticket.withdrawalFee } : {}),
         }
       : opts.depositLink
       ? {
@@ -471,6 +477,9 @@ export function checkpointRegistrationTerms(
           ...(opts.depositLink.senderTag ? { paylinkSender: opts.depositLink.senderTag } : {}),
           proverTip: opts.depositLink.proverTip.toString(),
           ...(opts.depositLink.speed ? { speed: opts.depositLink.speed } : {}),
+          ...(opts.depositLink.withdrawalFee !== undefined
+            ? { withdrawalFee: opts.depositLink.withdrawalFee }
+            : {}),
         }
       : {}),
   }
@@ -484,6 +493,8 @@ export interface LinkDeposit {
   /** The prover tip the split committed, base units, and the speed with it. */
   proverTip: bigint
   speed?: "standard" | "faster"
+  /** The withdrawal fee the split was priced with, base units. */
+  withdrawalFee?: string
   /** The link creator's verified tag. */
   senderTag?: string
 }
@@ -514,6 +525,8 @@ export type ClaimSession = Pick<
   | "registrationPayloads"
   | "accountRecord"
   | "signup"
+  | "database"
+  | "device"
 >
 
 /** `claimWith` over this browser's account service, chain reads and ticket. */
@@ -541,7 +554,8 @@ export function claimTag(
       await attributeInboundInvite(accountServiceFor(config, keys))
       return registrationSessionDeps(handle, keys, config, wallet.networkId, own, stage)
     },
-    redeemTicket: (onProving) => redeemLinkedGoldenTicket(keys, config, wallet, ticket, onProving),
+    redeemTicket: (onProving) =>
+      redeemLinkedGoldenTicket(own, keys, config, wallet, ticket, onProving),
     withdrawalFee: activeWithdrawalFee,
   }
   const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }

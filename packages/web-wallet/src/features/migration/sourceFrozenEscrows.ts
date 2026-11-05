@@ -8,8 +8,9 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
 import {
   creatorLinksFromRows,
+  linkedActivity,
   markPaylinkMigrated,
-  storedActivity,
+  storedTransfers,
   type PaylinkTransaction,
   type Transaction,
 } from "@obsidion/front-core"
@@ -72,14 +73,14 @@ export async function markRefundedSourceLinks(o: {
     paylinkRows: () =>
       sourceLinkRows({
         ...o,
-        rows: async () => [...(await session().activity.all())],
+        rows: () => linkedActivity(session().transfers, session().paylinks, session().operations),
       }),
   })
   if (!refunded.length) return
   await o.own.sessionLock(async () => {
     if (!stillCommitted(o.own)) throw new SessionChangedError()
-    const { activity } = session()
-    for (const txHash of refunded) await markPaylinkMigrated(txHash, activity)
+    const { paylinks } = session()
+    for (const txHash of refunded) await markPaylinkMigrated(txHash, paylinks)
   })
 }
 
@@ -124,6 +125,7 @@ export async function sourceLinkRows(o: {
  * fails the read, so a hint is never silently missing.
  */
 async function browserRows(): Promise<Transaction[]> {
-  const others = await webStorage.readOtherDatabases(storedActivity)
-  return [...(await session().activity.all()), ...(others.flat() as Transaction[])]
+  const others = await webStorage.readOtherDatabases(storedTransfers)
+  const own = await linkedActivity(session().transfers, session().paylinks, session().operations)
+  return [...own, ...(others.flat() as Transaction[])]
 }

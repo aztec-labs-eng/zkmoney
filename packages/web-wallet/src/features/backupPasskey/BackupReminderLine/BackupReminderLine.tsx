@@ -9,7 +9,7 @@ import {
   backupReminderDismissed,
   backupSeenOnChain,
 } from "../backupReminder"
-import { useBackupRotation } from "../backupRotationStore"
+import { useBackupRotation } from "../backupRotations"
 import copy from "./BackupReminderLine.copy"
 import styles from "./BackupReminderLine.module.css"
 

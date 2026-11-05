@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classArtifacts"
 /**
  * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
@@ -108,7 +109,8 @@ export async function registeredBroadcaster(
 ): Promise<BroadcasterContract> {
   const address = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Broadcaster"))
   const instance = await wallet.node.getContract(address)
-  if (!instance) throw new Error(`Broadcaster instance not found at ${address}`)
+  if (!instance)
+    throw new WalletError("config.invalid", `Broadcaster instance not found at ${address}`)
   const artifact = await getWebBroadcasterArtifact(wallet, address, instance)
   // The instance is read once: the registration takes the one the artifact lookup used.
   await ensureContractRegisteredInPXE(

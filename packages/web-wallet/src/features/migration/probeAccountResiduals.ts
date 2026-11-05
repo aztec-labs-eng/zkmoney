@@ -12,6 +12,7 @@ import {
   type CheckSpent,
   deploymentScanRange,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
+  linkedActivity,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
 } from "@obsidion/front-core"
@@ -64,13 +65,14 @@ import {
 } from "./historicResiduals"
 
 function pendingPaylinkService(own: Session, checkSpent?: CheckSpent) {
-  const { activity, notifications } = own
+  const { transfers, paylinks, operations, notifications } = own
+  const rows = () => linkedActivity(transfers, paylinks, operations)
   return {
-    activity,
+    rows,
     pendingPaylinks: new PendingPaylinkMigrationService({
       store: PendingPaylinkMigrationStore.get(webStorage),
       notifications,
-      accountTransactions: () => activity.all(),
+      accountTransactions: rows,
       checkSpent,
       ownsStorage: () => stillCommitted(own),
     }),
@@ -214,7 +216,7 @@ export async function probeAccountResiduals(
     }
   }
 
-  const { activity, pendingPaylinks } = pendingPaylinkService(own)
+  const { rows, pendingPaylinks } = pendingPaylinkService(own)
   const chainSec = await chainSeconds(wallet)
   const msk = await own.auth.getSecretKey()
   if (!msk || !storageId) {
@@ -240,7 +242,7 @@ export async function probeAccountResiduals(
     publicClient,
     current,
     historic,
-    rows: await activity.all(),
+    rows: await rows(),
     nowSec: chainSec,
     frozenSource: async (tuple, depositDescriptors) => {
       const chain = await chainFor(tuple)

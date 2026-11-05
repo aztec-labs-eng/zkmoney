@@ -1,17 +1,17 @@
 import type { Hex } from "viem"
+import type { Config } from "wagmi"
 import { signMessage } from "wagmi/actions"
 import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { getConfig } from "../../config/env"
-import { wagmiConfig } from "../../session/wagmi"
 import { NotPastUserError } from "./pastUserProof"
 import type { PastUserProofReply, PastUserProofRequest } from "./pastUserProof.worker"
 
 export { NotPastUserError }
 
 /** The old wallet signs the fixed message; the proof is made from that signature alone. */
-export function signPastUserMessage(account: Hex): Promise<Hex> {
-  return signMessage(wagmiConfig(), { account, message: ELIGIBILITY_SIGN_MESSAGE })
+export function signPastUserMessage(wagmi: Config, account: Hex): Promise<Hex> {
+  return signMessage(wagmi, { account, message: ELIGIBILITY_SIGN_MESSAGE })
 }
 
 export function pastUserLeavesUrl(): string {

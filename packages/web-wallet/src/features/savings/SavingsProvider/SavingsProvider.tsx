@@ -1,15 +1,13 @@
-import { useEffect, useMemo, type ReactNode } from "react"
+import { useEffect, type ReactNode } from "react"
 import {
   SavingsProvider,
   isSavingsMovePending,
   needsVaultFigures,
   useAfter,
-  useCachedRecords,
   useResource,
   useStore,
   type After,
 } from "@obsidion/front-core"
-import { getSavingsMoveStore } from "../savingsMoveStore"
 import { useSession } from "../../../session/session"
 
 /** How often a pending move's deposit is looked for. */
@@ -24,11 +22,11 @@ const LOOKUP_AFTER: After = { firstBalance: true }
  * stays hidden.
  */
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
-  const { milestones, withdrawals, balances, savings } = useSession()
+  const { milestones, withdrawals, balances, savings, savingsMoves } = useSession()
   const ready = useAfter(milestones, LOOKUP_AFTER)
   const built = useResource(savings)
   const source = ready && built ? built : null
-  const { records } = useCachedRecords(useMemo(getSavingsMoveStore, []))
+  const { records } = useStore(savingsMoves.view)
   const { records: burns, hydrated: burnsLoaded } = useStore(withdrawals.list)
   // Burns with Sky meta the store does not know: a rescan rebuilt them, and the pass adopts them.
   const unadopted = burns.filter(

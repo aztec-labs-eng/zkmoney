@@ -62,10 +62,9 @@ vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   voucherAvailable: () => voucherAvailable(),
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
   hasPendingDeposits: () => false,
-  createSponsoredLink: asOperation(
-    (...a: Parameters<typeof createSponsoredLink>) => createSponsoredLink(...a),
-    "paylink-create",
-  ),
+  // Wrapped at the call: the wrapper's module loads the session, which imports this one.
+  createSponsoredLink: (...a: Parameters<typeof createSponsoredLink>) =>
+    asOperation(createSponsoredLink, "paylink-create")(...a),
 }))
 
 const ticket = vi.hoisted(() => ({

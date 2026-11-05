@@ -169,7 +169,7 @@ const { DepositExitModal, waitedLabel } = await import(
   "../../../src/features/deposit/DepositExitModal/DepositExitModal"
 )
 const { StrandedRecoveryModal } = await import(
-  "../../../src/features/deposit/recovery/StrandedRecoveryModal"
+  "../../../src/features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
 )
 const { SweepRefusedError } = await import("../../../src/features/sipa/sipaSweep")
 const { seedRegistration } = await import("../../support/registrationFixtures")
