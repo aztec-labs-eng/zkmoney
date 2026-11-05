@@ -1,7 +1,7 @@
 import { Icon } from "@obsidion/web-ds"
 import { useState } from "react"
 import { useLeavingLosesTransaction } from "../features/operations/operations"
-import { formatUtcDate } from "../lib/utcDate"
+import { formatUtcDate } from "../lib/date"
 import { reloadPage } from "../platform/storage/walletStorage"
 import "./configNotice.css"
 

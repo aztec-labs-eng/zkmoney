@@ -3,7 +3,7 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import type { Network } from "@obsidion/core/constants"
 import { tryNormalizeEndpoint } from "../config/endpointOverrides"
 import { assertHostProfileUrl, parseNetwork } from "../config/profilePolicy"
-import { formatUtcDate } from "../lib/utcDate"
+import { formatLocalDate, formatUtcDate } from "../lib/date"
 import { EndpointFields, useEndpointEditor } from "../ui/endpointsEditor"
 import {
   readDesktopSettingsState,
@@ -306,7 +306,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
               <td>
                 {baked
                   ? `version ${baked.current}, published ${formatUtcDate(baked.publishedAt)}` +
-                    (baked.expiresAt ? `, expires ${formatUtcDate(baked.expiresAt)}` : "")
+                    (baked.expiresAt ? `, expires ${formatLocalDate(baked.expiresAt)}` : "")
                   : "none in this build"}
               </td>
             </tr>

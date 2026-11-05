@@ -5,10 +5,14 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { startTabBoundOperation } from "../support/operations"
 import { BakedProfileNotice, CustomProfileNotice } from "../../src/ui/ConfigNotice"
-import { formatUtcDate } from "../../src/lib/utcDate"
+import { formatUtcDate } from "../../src/lib/date"
 import { AppShell } from "../../src/ui/AppShell/AppShell"
 import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
+
+vi.hoisted(() => {
+  process.env.TZ = "America/Los_Angeles"
+})
 
 let container: HTMLDivElement
 let root: Root
