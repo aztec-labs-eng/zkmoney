@@ -122,7 +122,7 @@ export function ticketClaimView(
 export type TicketClaimNeeds = {
   [K in Exclude<
     keyof SponsoredPaylinkDeps,
-    "rollupAddress" | "contacts" | "owedClaims" | "burnDurations"
+    "rollupAddress" | "contacts" | "owedClaims" | "burnDurations" | "session"
   >]: Resource<SponsoredPaylinkDeps[K]>
 }
 
@@ -171,7 +171,7 @@ export function ticketClaim(
     claims: Claims
     withdrawals: Withdrawals
     registrations: Pick<RegistrationStore, "view">
-    operations: Pick<Operations, "view">
+    operations: Operations
     backupRotations: BackupRotations | null
   } & Pick<SponsoredPaylinkDeps, "owedClaims" | "burnDurations">,
   io = TICKET_CLAIM_IO,
@@ -227,6 +227,7 @@ export function ticketClaim(
         rollupAddress,
         owedClaims: own.owedClaims,
         burnDurations: own.burnDurations,
+        session: own,
       }
       // This tab's earlier read never says claimed: a claim made elsewhere is read now, and the
       // review it opens reads it too.

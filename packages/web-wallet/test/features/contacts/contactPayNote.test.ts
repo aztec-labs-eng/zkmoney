@@ -9,6 +9,7 @@ import { operationRows } from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { operationRecord, testOperations } from "../../support/operations"
+import type { Session } from "../../../src/session/session"
 
 const h = vi.hoisted(() => ({
   announce: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m1" })),
@@ -97,9 +98,10 @@ const { activeNamespace, closeSession, switchSession } = await import(
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
+let session: Session
 beforeEach(() => {
-  const opened = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
-  h.requestAdd = vi.spyOn(opened.requests, "add")
+  session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+  h.requestAdd = vi.spyOn(session.requests, "add")
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -131,6 +133,7 @@ describe("recipient upgrade check", () => {
             wallet: { networkId: "0xnet" } as never,
             contractService: {} as never,
             contacts,
+            session,
           },
           tag: "stale",
           senderTag: "bob",
@@ -156,6 +159,7 @@ describe("request pin", () => {
           wallet: { networkId: "0xnet" } as never,
           contractService: {} as never,
           contacts,
+          session,
         },
         tag: "alice",
         senderTag: "bob",
@@ -211,6 +215,7 @@ describe("contact pay note", () => {
           wallet: { networkId: "0xnet" } as never,
           contractService: {} as never,
           contacts,
+          session,
         },
         tag: "alice",
         senderTag: "bob",
@@ -249,6 +254,7 @@ describe("contact pay note", () => {
           wallet: { networkId: "0xnet" } as never,
           contractService: {} as never,
           contacts,
+          session,
         },
         tag: "alice",
         senderTag: "bob",
@@ -287,6 +293,7 @@ describe("contact pay note", () => {
           wallet: { networkId: "0xnet" } as never,
           contractService: {} as never,
           contacts,
+          session,
         },
         tag: "alice",
         senderTag: "bob",
@@ -314,6 +321,7 @@ it("makes a payee the wallet added a contact once the send lands", async () => {
         wallet: { networkId: "0xnet" } as never,
         contractService: {} as never,
         contacts,
+        session,
       },
       tag: "alice",
       senderTag: "bob",
@@ -334,6 +342,9 @@ describe("approving an unsaved requester", () => {
       wallet: { networkId: "0xnet" } as never,
       contractService: {} as never,
       contacts,
+      get session() {
+        return session
+      },
     },
     tag: "alice",
     senderTag: "bob",
@@ -398,6 +409,9 @@ describe("the row a failed send added", () => {
       wallet: { networkId: "0xnet" } as never,
       contractService: {} as never,
       contacts,
+      get session() {
+        return session
+      },
     },
     tag: "alice",
     senderTag: "bob",
@@ -460,6 +474,9 @@ describe("contact send cancellation and failure identity", () => {
       wallet: { networkId: "0xnet" } as never,
       contractService: {} as never,
       contacts,
+      get session() {
+        return session
+      },
     },
     tag: "alice",
     senderTag: "bob",

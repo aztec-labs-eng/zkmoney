@@ -214,7 +214,7 @@ export function MigrationDetectionMount() {
     useSession()
   const named = useStore(identity, (s) => !!s.value?.handle)
   const { contractService } = useContractServiceContext()
-  const { notifications, milestones } = useSession()
+  const { notifications, milestones, operations } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
@@ -546,10 +546,14 @@ export function MigrationDetectionMount() {
               ? {
                   signal: observing.signal,
                   promptless: true,
-                  exclusive: backgroundSend,
+                  exclusive: backgroundSend(operations),
                 }
               : // A re-send of a late batch waits its turn on the prover too.
-                { signal: observing.signal, observeOnly: true, exclusive: backgroundSend },
+                {
+                  signal: observing.signal,
+                  observeOnly: true,
+                  exclusive: backgroundSend(operations),
+                },
           )
           if (observing.signal.aborted || !record) return
           if (record.phase === "done") {
@@ -1574,6 +1578,7 @@ export function MigrationDetectionMount() {
           // Only the prepare pass is a user flow; each send is its own background operation.
           let approved = false
           const sent = await runGatedMigrationQueue(
+            operations,
             {
               operationId: `migration_${crypto.randomUUID()}`,
               flow: "migration",
@@ -1663,6 +1668,7 @@ export function MigrationDetectionMount() {
             beforeApproval(approved, total, run.signal),
         }
         const sent = await runListedOperation(
+          operations,
           {
             operationId: `migration_${crypto.randomUUID()}`,
             flow: "migration",
@@ -1697,7 +1703,7 @@ export function MigrationDetectionMount() {
               retry: true,
               prompts: false,
               untilArriving: true,
-              exclusive: backgroundSend,
+              exclusive: backgroundSend(operations),
               onPrepared: () => setPrepared(true),
             })
             stopped(record)
@@ -1710,7 +1716,7 @@ export function MigrationDetectionMount() {
             ? await runMetadataMigration(session.controller, {
                 signal: run.signal,
                 observeOnly: true,
-                exclusive: backgroundSend,
+                exclusive: backgroundSend(operations),
               })
             : sent
         if (run.signal.aborted) return

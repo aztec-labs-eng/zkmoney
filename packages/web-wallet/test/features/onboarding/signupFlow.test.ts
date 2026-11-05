@@ -61,11 +61,11 @@ async function open(
   drawTag = vi.fn(async () => ({ tag: "drawn", grantToken: "g" })),
   draftTag?: string,
 ) {
-  const own = openTestSession({
+  const session = openTestSession({
     wallet: { networkId: "0xnet" },
     auth: { useLaptopCreation: vi.fn(), recoverFromCache: async () => undefined },
   })
-  await own.registrations.ready
+  await session.registrations.ready
   const telemetry = createPasskeyTelemetry({ send: (props) => void events.push(props) })
   harness = await passkeyTelemetryHarness(telemetry)
   const io = {
@@ -94,12 +94,12 @@ async function open(
     pathname: "/claim",
     params: new URLSearchParams(),
   }
-  const flow = openSignupFlow({ own, io: io as never }, () => inputs)
+  const flow = openSignupFlow({ session, io: io as never }, () => inputs)
   /** A rerender: a new inputs object, as the screen makes each render. */
   const rerender = (patch: Partial<SignupInputs>) => void (inputs = { ...inputs, ...patch })
   ended = new AbortController()
   flow.start(ended.signal)
-  return { flow, io, gate, navigate, own, rerender }
+  return { flow, io, gate, navigate, session, rerender }
 }
 
 /** The next create asks the browser once and waits for the test. */
@@ -268,13 +268,13 @@ describe("the pending step's exits", () => {
 
   it("wakes the session to name a funded record's tag, then enters once", async () => {
     const record = await account()
-    const { flow, navigate, own } = await open()
-    const wake = vi.spyOn(own, "wake")
+    const { flow, navigate, session } = await open()
+    const wake = vi.spyOn(session, "wake")
     expect(flow.state.get().step).toBe("pending")
     await seedRegistration({ ...record, phase: "funded", fundedAt: 1 })
     await flush()
-    expect(wake).toHaveBeenCalledWith(own.tasks.registrationIdentity)
-    await vi.waitFor(() => expect(own.identity.get().value?.handle).toBe(record.tag))
+    expect(wake).toHaveBeenCalledWith(session.tasks.registrationIdentity)
+    await vi.waitFor(() => expect(session.identity.get().value?.handle).toBe(record.tag))
     await setIdentity({ handle: record.tag, address: record.l2Address, claimedAt: 2 })
     await flush()
     // No passkey record opened it here: the account is recovered on /enter.
@@ -292,8 +292,10 @@ describe("the pending step's exits", () => {
   it("claims a stashed link with the kit that arrived after it opened", async () => {
     await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
     await seedRegistration(pendingRecord())
-    const { flow, io, rerender, own } = await open()
-    Object.defineProperty(own, "account", { value: fixed("account", { getAddress: () => "0xa" }) })
+    const { flow, io, rerender, session } = await open()
+    Object.defineProperty(session, "account", {
+      value: fixed("account", { getAddress: () => "0xa" }),
+    })
     rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
     await flow.settlePendingPaylink()
     expect(io.report).not.toHaveBeenCalled()
@@ -303,31 +305,35 @@ describe("the pending step's exits", () => {
   it("holds the stashed link's claim from its first read, so Home's own claim waits", async () => {
     await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
     await seedRegistration(pendingRecord())
-    const { flow, io, rerender, own } = await open()
-    Object.defineProperty(own, "account", { value: fixed("account", { getAddress: () => "0xa" }) })
+    const { flow, io, rerender, session } = await open()
+    Object.defineProperty(session, "account", {
+      value: fixed("account", { getAddress: () => "0xa" }),
+    })
     rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
     let held = false
     io.viewLink.mockImplementationOnce(async () => {
-      held = own.claims.state.get().running.has("frag")
+      held = session.claims.state.get().running.has("frag")
       return { flavor: "direct" }
     })
     await flow.settlePendingPaylink()
     expect(held).toBe(true)
-    expect(own.claims.state.get().running.has("frag")).toBe(false)
+    expect(session.claims.state.get().running.has("frag")).toBe(false)
   })
 
   it("follows Home's running claim of the stashed link and claims nothing of its own", async () => {
     await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
     await seedRegistration(pendingRecord())
-    const { flow, io, rerender, own } = await open()
-    Object.defineProperty(own, "account", { value: fixed("account", { getAddress: () => "0xa" }) })
+    const { flow, io, rerender, session } = await open()
+    Object.defineProperty(session, "account", {
+      value: fixed("account", { getAddress: () => "0xa" }),
+    })
     rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
-    own.claims.start("frag")
+    session.claims.start("frag")
     const tap = flow.settlePendingPaylink()
     await flush()
     expect(flow.state.get().busyStage).toBe("claiming")
     io.ticketActivation.mockReturnValue({ state: "submitted" } as never)
-    own.claims.end("frag")
+    session.claims.end("frag")
     await tap
     expect(io.claimLink).not.toHaveBeenCalled()
     expect(io.report).not.toHaveBeenCalled()
@@ -337,8 +343,10 @@ describe("the pending step's exits", () => {
   it("claims nothing once Home's own claim sent the burn while the tap waited", async () => {
     await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
     await seedRegistration(pendingRecord())
-    const { flow, io, rerender, own } = await open()
-    Object.defineProperty(own, "account", { value: fixed("account", { getAddress: () => "0xa" }) })
+    const { flow, io, rerender, session } = await open()
+    Object.defineProperty(session, "account", {
+      value: fixed("account", { getAddress: () => "0xa" }),
+    })
     rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
     const tap = flow.settlePendingPaylink()
     io.ticketActivation.mockReturnValue({ state: "submitted" } as never)
@@ -350,13 +358,15 @@ describe("the pending step's exits", () => {
   it("claims on the next tap once the followed claim ends without sending", async () => {
     await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
     await seedRegistration(pendingRecord())
-    const { flow, io, rerender, own } = await open()
-    Object.defineProperty(own, "account", { value: fixed("account", { getAddress: () => "0xa" }) })
+    const { flow, io, rerender, session } = await open()
+    Object.defineProperty(session, "account", {
+      value: fixed("account", { getAddress: () => "0xa" }),
+    })
     rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
-    own.claims.start("frag")
+    session.claims.start("frag")
     const tap = flow.settlePendingPaylink()
     await flush()
-    own.claims.end("frag")
+    session.claims.end("frag")
     await tap
     expect(io.claimLink).not.toHaveBeenCalled()
     expect(io.report).not.toHaveBeenCalled()

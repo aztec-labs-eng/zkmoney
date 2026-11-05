@@ -267,12 +267,12 @@ export async function buildBackupFlowDeps(input: {
   const { wallet, owner } = input
   const config = getConfig()
   const client = l1PublicClient(config)
-  const own = openedStores()
-  const { auth, device } = own
+  const session = openedStores()
+  const { auth, device } = session
   const { credentialId } = device.get()
   if (!credentialId) throw new Error("wallet locked")
-  const session = await sessionRootKey(wallet)
-  const { keys, rootPubkeyHex } = session
+  const rootKey = await sessionRootKey(wallet)
+  const { keys, rootPubkeyHex } = rootKey
   const envTuple = await getFeeTokenBridgeTuple(config)
   const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
@@ -287,7 +287,7 @@ export async function buildBackupFlowDeps(input: {
     getUserOpHash(client, CANONICAL_ENTRY_POINT_V08, userOpOfIntent(rotation.intent))
   /** The persisted change in the shape the sdk's readers take. */
   const rotationIntent = async (rotation: PersistedRotation): Promise<RotationIntent> => {
-    const recipient = await twoKeyAddress(wallet, session, addPubkeyHex(rotation.add))
+    const recipient = await twoKeyAddress(wallet, rootKey, addPubkeyHex(rotation.add))
     return {
       sharedSecretSalt: rotation.sharedSecretSalt,
       newRecord: { ...rotation.builtOver, l2Address: recipient.toString() as Hex },
@@ -328,7 +328,7 @@ export async function buildBackupFlowDeps(input: {
   const signedChange = async () => {
     const record = await store.get(owner)
     const change = signedChangeFor(record?.rotation, rootPubkeyHex)
-    const destination = await twoKeyAddress(wallet, session, change.add)
+    const destination = await twoKeyAddress(wallet, rootKey, change.add)
     if (!record?.plan || !sameHex(destination.toString(), record.plan.address)) {
       throw new Error("the signed change names another address")
     }
@@ -410,8 +410,9 @@ export async function buildBackupFlowDeps(input: {
       contractService,
       teeSigner,
       rollupAddress: wallet.networkId,
-      owedClaims: own.owedClaims,
-      burnDurations: own.burnDurations,
+      owedClaims: session.owedClaims,
+      burnDurations: session.burnDurations,
+      session,
     }
   }
   /** Reads pinned to the finalized block, for the portal's release check. */
@@ -525,23 +526,23 @@ export async function buildBackupFlowDeps(input: {
       },
       // The funding's burn runs as an operation, whose hash commits with the row's.
       stamp: async (localId, txHash) => {
-        const own = openedStores()
-        await own.withdrawals.ready
-        await stampWithdrawal(own, localId, txHash)
+        const session = openedStores()
+        await session.withdrawals.ready
+        await stampWithdrawal(session, localId, txHash)
       },
     },
 
     prepare: async (record) => {
       const envelopeHex = record.backup.envelopeHex
       if (!envelopeHex) throw new Error("the backup's envelope has left the record")
-      const identity = own.identity.get().value
+      const identity = session.identity.get().value
       if (!identity) throw new Error("no wallet identity")
       const add: BackupPasskeyAdd = {
         pubkey: pubkeyToR1KeyArg(record.backup.pubkeyHex),
         credentialId: bytesToHex(base64UrlToBytes(record.backup.credentialId)),
         envelope: `0x${envelopeHex}`,
       }
-      const recipient = await twoKeyAddress(wallet, session, record.backup.pubkeyHex)
+      const recipient = await twoKeyAddress(wallet, rootKey, record.backup.pubkeyHex)
       const [prepared, funding, balances, head, links] = await Promise.all([
         prepareBackupRotation(client, {
           tuple,
@@ -592,7 +593,7 @@ export async function buildBackupFlowDeps(input: {
     sign: async (prepared) => {
       const passkey = await oxideAccountPasskey(keys.authProvider)
       if (!passkey) throw new Error("the session key is not a passkey")
-      const recipient = await twoKeyAddress(wallet, session, addPubkeyHex(prepared.add))
+      const recipient = await twoKeyAddress(wallet, rootKey, addPubkeyHex(prepared.add))
       return signAccountUserOp(
         { client, passkey },
         { intent: prepared.intent, userOpHash: await userOpHash(prepared) },
@@ -634,6 +635,7 @@ export async function buildBackupFlowDeps(input: {
         withdrawalExecutorFee(envTuple),
       ])
       const { result } = await runOperation(
+        session.operations,
         {
           operationId: nextOperationId("withdraw"),
           flow: "withdraw",
@@ -699,7 +701,7 @@ export async function buildBackupFlowDeps(input: {
           },
           account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),
           persist: async (account) => {
-            const accounts = signedInAccount()
+            const accounts = signedInAccount(session)
             const stored = await accounts.get()
             await accounts.save({
               completeAddress: account.getCompleteAddress().toString(),
@@ -711,9 +713,9 @@ export async function buildBackupFlowDeps(input: {
                 },
               },
             })
-            const identity = own.identity.get().value
+            const identity = session.identity.get().value
             if (identity)
-              await saveIdentity(own, { ...identity, address: account.getAddress().toString() })
+              await saveIdentity(session, { ...identity, address: account.getAddress().toString() })
             // New on this version: nothing older to upgrade.
             markCreatedHere(account.getAddress().toString())
           },

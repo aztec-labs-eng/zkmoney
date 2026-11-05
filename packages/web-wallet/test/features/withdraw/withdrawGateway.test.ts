@@ -139,6 +139,7 @@ const deps = () =>
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
     screener: { screen: async () => ({ compliant: true }) },
+    session: session(),
     tokenService: {
       fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: 18 }),
       getTokenContract: vi.fn(async () => ({} as never)),

@@ -90,7 +90,7 @@ export async function adoptRecoveredAccount(
   attempt: AbortSignal,
   beforeCommit?: () => Promise<void>,
   stillOwns?: () => boolean,
-): Promise<{ account: ObsidionAccount; held: () => boolean; own: Session }> {
+): Promise<{ account: ObsidionAccount; held: () => boolean; session: Session }> {
   const owns = () => !attempt.aborted && (stillOwns === undefined || stillOwns())
   const ended = () => !owns()
   if (ended()) throw new GateCancelledError()
@@ -122,7 +122,7 @@ export async function adoptRecoveredAccount(
   const input = { secretKey: msk, authProvider: recovered.authProvider }
   const committed = await commitSecret(auth, input, owns)
   if (committed === false) throw new GateCancelledError()
-  const { generation, own } = committed
+  const { generation, session } = committed
   if (recovered.backupFacts) {
     const { backupEligible, aaguid } = recovered.backupFacts
     reportBackupPasskeySignIn("succeeded", backupSignInFacts({ backupEligible }, { aaguid }))
@@ -135,20 +135,20 @@ export async function adoptRecoveredAccount(
   try {
     // A commit saving over this session is waited out: one cancelled as it saved put the session
     // back, and the work goes on.
-    await own.sessionLock(async () => {
+    await session.sessionLock(async () => {
       if (!held()) throw new SessionChangedError()
       if (staleRecord) await writeRecord(held)
       if (!held()) throw new SessionChangedError()
     })
     const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
-    await own.sessionLock(async () => {
+    await session.sessionLock(async () => {
       if (!held()) throw new SessionChangedError()
       await persistAccount(accounts, account, recovered.credentialId, recovered.pubkey)
       // A sign-out that landed during the save owns the session: the snapshot stays, the account
       // reaches no caller.
       if (!held()) throw new SessionChangedError()
     })
-    return { account, held, own }
+    return { account, held, session }
   } catch (err) {
     throw markCommitted(err)
   }

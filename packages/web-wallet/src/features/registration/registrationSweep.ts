@@ -121,7 +121,7 @@ export interface RegistrationSweepDeps {
 
 /** `runRegistrationSweep` over this browser's deployment, L1 reads and exit channel. */
 export async function manualRegistrationSweep(
-  own: Pick<
+  session: Pick<
     Session,
     "registrations" | "sipaDeposits" | "nameClaims" | "sipaProcessingObserver" | "signup"
   >,
@@ -137,7 +137,7 @@ export async function manualRegistrationSweep(
       client: publicClient,
       reader: createOxideL1Reader(publicClient),
       derive: createRegistrationSipaDeriver({ publicClient, env, tuple }),
-      claim: (...args) => requireNameClaim(own, ...args),
+      claim: (...args) => requireNameClaim(session, ...args),
       schedule: () => readRegistrationSchedule(config),
       cap: () =>
         getFeeTokenBridgeTuple(config).then((fee) =>
@@ -145,7 +145,7 @@ export async function manualRegistrationSweep(
         ),
       tokens: () => sipaFundingTokens(config, record.depositToken as Address, "registration"),
       capacity: (live) =>
-        own.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
+        session.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
         Promise.resolve(undefined),
       channel: () =>
         registrationSweepChannel(
@@ -153,8 +153,8 @@ export async function manualRegistrationSweep(
           createPublicClient({ transport: l1Transport(config) }),
           opts,
         ),
-      registrations: own.registrations,
-      sipaDeposits: own.sipaDeposits,
+      registrations: session.registrations,
+      sipaDeposits: session.sipaDeposits,
     },
     record,
     opts,

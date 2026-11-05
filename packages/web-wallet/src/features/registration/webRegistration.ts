@@ -43,7 +43,7 @@ import {
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
-import { useSession, type Session, type SessionCore, type SessionDeps } from "../../session/session"
+import { useSession, type Session, type SessionDeps } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import { wallClock } from "../../lib/clock"
 import type { SignupStash } from "./signupStash"
@@ -142,7 +142,7 @@ type NameClaimCache = Pick<Session["nameClaims"], "put">
 
 /** The session stores a detection tick reads and writes; a forced tick also owes broadcasts. */
 export type DetectionStores = Pick<
-  SessionCore,
+  Session,
   "registrations" | "sipaDeposits" | "nameClaims" | "identity"
 > &
   Pick<SessionDeps, "namespace" | "database" | "device"> & {
@@ -152,11 +152,11 @@ export type DetectionStores = Pick<
 
 export async function buildWebDetectionDeps(
   config: WebWalletConfig,
-  own: DetectionStores,
+  session: DetectionStores,
   extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
-  const { registrations, sipaDeposits, identity } = own
+  const { registrations, sipaDeposits, identity } = session
   return {
     env,
     l1: createOxideL1Reader(publicClient),
@@ -180,16 +180,16 @@ export async function buildWebDetectionDeps(
       },
     }),
     registrations,
-    close: (record, event) => closeRegistration(own, record, event),
-    nameClaims: own.nameClaims,
-    database: own.database,
-    device: own.device,
+    close: (record, event) => closeRegistration(session, record, event),
+    nameClaims: session.nameClaims,
+    database: session.database,
+    device: session.device,
     identity,
-    signup: own.signup,
+    signup: session.signup,
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config, identity.get().value),
     sweepSent: async (sipa, txHash) =>
       void (await sipaDeposits.apply(sipa, { type: "sweepSent", txHash })),
-    oweBroadcast: own.oweRegistrationBroadcast,
+    oweBroadcast: session.oweRegistrationBroadcast,
     // Only the pending step's forced retry supplies the sign deps a spent-rail renewal needs.
     ...extras,
   }
@@ -200,12 +200,12 @@ export async function buildWebDetectionDeps(
  * identity that presents it, in the same write: a lost name is never shown as owned.
  */
 export async function closeRegistration(
-  own: Pick<Session, "registrations" | "namespace" | "database" | "identity">,
+  session: Pick<Session, "registrations" | "namespace" | "database" | "identity">,
   record: PendingRegistrationRecord,
   event: RegistrationClose,
 ): Promise<void> {
   const lost = event.type === "replaced" || event.outcome !== "confirmed"
-  const { registrations, namespace, database, identity } = own
+  const { registrations, namespace, database, identity } = session
   await database.write(async (w) => {
     await registrations.apply(record.sipaAddress, event, w.scoped(namespace.prefix))
     if (lost && isIdentityRecord(identity.get().value, record))
@@ -436,9 +436,9 @@ export function logoutBlockedByRegistration(
 }
 
 export function isLogoutBlockedByRegistration(
-  own: Pick<Session, "registrations" | "identity">,
+  session: Pick<Session, "registrations" | "identity">,
 ): boolean {
-  const { registrations, identity } = own
+  const { registrations, identity } = session
   // Records that cannot be read may hold funds in flight.
   if (registrations.view.get().failed) return true
   return logoutBlockedByRegistration(loadedRegistrations(registrations), identity.get().value)
@@ -493,19 +493,19 @@ export async function acknowledgeLostRegistration(
  * become the user's. Those settle to confirmed or failed on their own, and both have a flow.
  */
 export async function abandonPendingRegistration(
-  own: Pick<Session, "registrations" | "namespace" | "database" | "identity">,
+  session: Pick<Session, "registrations" | "namespace" | "database" | "identity">,
   account?: string,
 ): Promise<boolean> {
-  const records = loadedRegistrations(own.registrations)
+  const records = loadedRegistrations(session.registrations)
   const record = account ? latestRegistration(records, account) : currentRegistration(records)
   if (!record) return true
   if (hasCustody(record)) return false
-  const identity = own.identity.get().value
+  const identity = session.identity.get().value
   // A pending identity must never be presented as owned.
   const retract =
     (!account || isIdentityRecord(identity, record)) &&
-    isTagPresentationPending(own.registrations, identity)
-  const { registrations, namespace, database } = own
+    isTagPresentationPending(session.registrations, identity)
+  const { registrations, namespace, database } = session
   await database.write(async (w) => {
     await registrations.apply(record.sipaAddress, { type: "abandoned" }, w.scoped(namespace.prefix))
     if (retract) stageIdentity(w, namespace.prefix, null)

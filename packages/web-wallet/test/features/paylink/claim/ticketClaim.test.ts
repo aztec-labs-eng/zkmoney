@@ -33,7 +33,7 @@ import {
 } from "../../../../src/features/paylink/ticketClaim"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
 import { TimeoutError } from "../../../../src/lib/withTimeout"
-import { closeSession, session } from "../../../../src/session/session"
+import { closeSession, session as currentSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import {
   L2_ADDRESS,
@@ -175,7 +175,7 @@ afterEach(() => {
 
 /** A claim of the stashed link that failed with `code`, as its operation keeps it. */
 async function failedClaim(code: ErrorCode) {
-  const { operations } = session()
+  const { operations } = currentSession()
   const operationId = `claim-${code}`
   await operations.begin({ operationId, flow: "paylink-claim", summary: "Paylink" })
   const payload = { linkId: claimLinkId(PAYLINK_FRAGMENT)! } as never
@@ -190,7 +190,7 @@ async function failedClaim(code: ErrorCode) {
 async function harness(
   io: Partial<typeof TICKET_CLAIM_IO> = {},
   read: Partial<PaymentLink> = {},
-  withdrawals: Pick<Withdrawals, "ready" | "list"> = session().withdrawals,
+  withdrawals: Pick<Withdrawals, "ready" | "list"> = currentSession().withdrawals,
 ) {
   stashClaimLink(tabStash, PAYLINK_FRAGMENT)
   readEarlier(read)
@@ -198,7 +198,7 @@ async function harness(
   const claims = createClaims()
   const calls = { claims: 0, shown: [] as string[] }
   let answer: () => Promise<string> = async () => "0xclaim"
-  const own = session()
+  const session = currentSession()
   const needs = {
     wallet: later<never>("wallet"),
     account: later<never>("account"),
@@ -218,14 +218,14 @@ async function harness(
         contractService: needs.contractService.resource,
       },
       {
-        owedClaims: own.owedClaims,
-        burnDurations: own.burnDurations,
-        auth: own.auth,
-        zkJwtProofs: own.zkJwtProofs,
+        owedClaims: session.owedClaims,
+        burnDurations: session.burnDurations,
+        auth: session.auth,
+        zkJwtProofs: session.zkJwtProofs,
         claims,
         withdrawals: withdrawals as Withdrawals,
-        registrations: own.registrations,
-        operations: own.operations,
+        registrations: session.registrations,
+        operations: session.operations,
         backupRotations: null,
       },
       {
@@ -356,6 +356,7 @@ it("stops after one try on a link that does not match its escrow, and stays stop
   } as never
   const refused = () =>
     runOperation(
+      currentSession().operations,
       { operationId: nextOperationId("paylink-claim"), flow: "paylink-claim", summary: "" },
       async (op) => {
         await claimNote(
@@ -377,7 +378,7 @@ it("stops after one try on a link that does not match its escrow, and stays stop
   reloaded.start()
   reloaded.ready()
   await vi.advanceTimersByTimeAsync(120_000)
-  expect(session().operations.view.get().records).toHaveLength(1)
+  expect(currentSession().operations.view.get().records).toHaveLength(1)
 })
 
 it("waits for a transaction the user runs, then claims on a later pass", async () => {
@@ -412,7 +413,7 @@ it("starts no claim of a link another surface sent while the pass waited", async
   vi.useFakeTimers()
   const h = await harness({
     open: async () => {
-      await session().withdrawals.create({
+      await currentSession().withdrawals.create({
         networkId: "0xnet",
         localId: "w1",
         recipient: SIPA,

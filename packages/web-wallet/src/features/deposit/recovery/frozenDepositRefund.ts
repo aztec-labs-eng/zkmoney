@@ -9,7 +9,7 @@ import { readyValue, type SavingsMoves, type SipaDeposit } from "@obsidion/front
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { getConfig } from "../../../config/env"
 import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../../config/oxideTuple"
-import { session } from "../../../session/session"
+import { session as currentSession } from "../../../session/session"
 import { createWebMetadataMigration } from "../../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,
@@ -43,8 +43,8 @@ export interface FrozenDeposit {
  */
 export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDeposit | null> {
   const config = getConfig()
-  const own = session()
-  const { sipaDeposits, wallet, account, token, contractService, auth } = own
+  const session = currentSession()
+  const { sipaDeposits, wallet, account, token, contractService, auth } = session
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
@@ -75,8 +75,8 @@ export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDepo
             account: await readyValue(account),
             deposits: sipaDeposits,
             auth,
-            own,
-            handle: own.identity.get().value?.handle,
+            own: session,
+            handle: session.identity.get().value?.handle,
             contractService: await readyValue(contractService),
             toTokenService: await readyValue(token),
             historic: tuple,

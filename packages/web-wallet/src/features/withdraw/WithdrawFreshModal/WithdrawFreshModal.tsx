@@ -118,10 +118,11 @@ export function WithdrawFreshModal({
   onDone: () => void
 }) {
   const txAmountCap = useTxAmountCap()
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const tokenService = useResource(useSession().token)
-  const { balances, contacts, burnDurations } = useSession()
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
+  const tokenService = useResource(session.token)
+  const { balances, contacts, burnDurations } = session
   const { contractService } = useContractServiceContext()
   const wallet = useStore(balances.view)
   const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
@@ -280,6 +281,7 @@ export function WithdrawFreshModal({
           tokenService: tokenService!,
           contractService: contractService!,
           screener,
+          session,
         },
         {
           recipient,

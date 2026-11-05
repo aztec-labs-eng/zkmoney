@@ -182,7 +182,7 @@ export interface SessionDeps {
     oldVersionWithdrawals(): ReadonlyStore<Loaded<OldVersionWithdrawal>>
   }
   /** The feature tasks, services and views over the session's core (`app/sessionTasks.ts`). */
-  features(core: SessionCore): SessionFeatures
+  features(core: Core): SessionFeatures
   /** Builds the deps of the next session this page opens. */
   page: PageSessionDeps
 }
@@ -351,10 +351,45 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
 }
 
 /** What `app/sessionTasks.ts` builds a session's features over. */
-export type SessionCore = ReturnType<typeof openCore>
+type Core = ReturnType<typeof openCore>
+type Views = ReturnType<SessionFeatures["views"]>
+
+/**
+ * An open session: its stores, resources and tasks, and the feature services over them, which
+ * `app/sessionTasks.ts` declares. Deps a task builds take a `Pick` of it, which the core it is
+ * built over satisfies.
+ */
+export interface Session
+  extends Omit<Core, "deps" | "ended" | "rollup" | "sipaProcessingObserver" | "withdrawalTracker">,
+    Pick<
+      SessionDeps,
+      | "namespace"
+      | "page"
+      | "database"
+      | "auth"
+      | "device"
+      | "sessionLock"
+      | "leaving"
+      | "wallet"
+      | "contractService"
+    > {
+  readonly network: Network
+  readonly sipaProcessingObserver: SipaProcessingObserver | undefined
+  tasks: Pick<Core, "withdrawalTracker"> & SessionFeatures["named"]
+  readonly balances: Balances
+  readonly requests: Views["requests"]
+  readonly feedBase: Views["base"]
+  readonly reads: Views["reads"]
+  readonly homeRows: Views["homeRows"]
+  readonly feed: Views["feed"]
+  readonly contactActivity: Views["contactActivity"]
+  readonly bell: Views["bell"]
+  readonly accountHistory: Views["accountHistory"]
+  close(): void
+}
 
 /** Builds a session from its deps; `switchSession` makes one current. */
-export function openSession(deps: SessionDeps) {
+export function openSession(deps: SessionDeps): Session {
   const { namespace, wallet, contractService } = deps
   const core = openCore(
     deps,
@@ -507,8 +542,6 @@ export function openSession(deps: SessionDeps) {
   }
 }
 
-export type Session = ReturnType<typeof openSession>
-
 const current = memoryStore<Session | null>(null)
 /** The first account this page served: no other account's stores open before it reloads. */
 let pageAccount: string | undefined
@@ -560,11 +593,12 @@ export function switchSession(
   return next
 }
 
-/** Gives the account a sign-in built to the committed account's session, which it returns. */
-export function handOffAccount(account: ObsidionAccount): Session {
-  const open = session()
-  return switchSession(activeNamespace(open.device), open.page, account)
-}
+/**
+ * Gives the account a sign-in built to the committed account's session, which it returns: a flow
+ * that started in `session` carries on in that one.
+ */
+export const handOffAccount = (session: Session, account: ObsidionAccount): Session =>
+  switchSession(activeNamespace(session.device), session.page, account)
 
 /** Stops the open session's work for a page that is leaving; it stays current for the last render. */
 export function stopSession(): void {
@@ -615,9 +649,9 @@ export async function commitSecret(
   auth: WebAlphaAuthService,
   input: CommitSecretInput,
   stillOwns: () => boolean,
-): Promise<{ generation: number; own: Session } | false> {
+): Promise<{ generation: number; session: Session } | false> {
   const generation = await auth.commitSecret(input, stillOwns)
-  return generation === false ? false : { generation, own: opened(current.get()) }
+  return generation === false ? false : { generation, session: opened(current.get()) }
 }
 
 /** The open session's account record; none for a visitor or before a session opens. */
@@ -625,17 +659,16 @@ export const accountsOfSession = () => current.get()?.accountRecord ?? null
 
 /**
  * The committed account's record. A sign-in commits before the page switches to it, so a commit
- * of another account than the open session's writes to that account's own namespace.
+ * of another account than `session`'s writes to that account's own namespace.
  */
-export function signedInAccount(): AccountRecord {
-  const open = session()
-  const committed = activeNamespace(open.device)
+export function signedInAccount(session: Session): AccountRecord {
+  const committed = activeNamespace(session.device)
   const record =
-    open.namespace.prefix === committed.prefix
-      ? open.accountRecord
+    session.namespace.prefix === committed.prefix
+      ? session.accountRecord
       : committed.id === null
       ? null
-      : createAccountRecord({ db: open.database.scoped(committed.prefix) })
+      : createAccountRecord({ db: session.database.scoped(committed.prefix) })
   if (!record) throw new WalletError("wallet.notReady", "no account session")
   return record
 }

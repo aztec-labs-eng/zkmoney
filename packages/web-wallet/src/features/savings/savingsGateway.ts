@@ -80,7 +80,7 @@ import {
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 import { l2TokenService } from "../token/l2TokenService"
-import { session } from "../../session/session"
+import { session, type Session } from "../../session/session"
 
 const savingsAvailable = createExternalState(false)
 
@@ -240,6 +240,7 @@ export interface SavingsDeps {
   refreshBalance(): Promise<void>
   /** The session's Savings moves. */
   moves: SavingsMoves
+  session: Pick<Session, "operations">
 }
 
 export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | null> {
@@ -505,6 +506,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
           )
         : undefined
     return runOperation(
+      deps.session.operations,
       {
         operationId: nextOperationId("withdraw"),
         flow: "savings",

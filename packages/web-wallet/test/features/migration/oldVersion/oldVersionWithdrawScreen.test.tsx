@@ -75,7 +75,7 @@ vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
 vi.mock("../../../../src/features/operations/operations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/features/operations/operations")>()),
   isFlowCancelled: () => false,
-  runOperation: (_op: unknown, fn: () => Promise<unknown>) => fn(),
+  runOperation: (_ops: unknown, _op: unknown, fn: () => Promise<unknown>) => fn(),
 }))
 vi.mock("../../../../src/features/withdraw/frozenExitRun", () => ({
   frozenExitSummary: () => ({ refundable: 10n * 10n ** 18n, links: 0n, waiting: 0n }),

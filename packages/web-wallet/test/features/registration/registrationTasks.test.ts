@@ -40,7 +40,7 @@ import {
 } from "../../../src/features/registration/registrationTasks"
 import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
 import { sessionTasks } from "../../../src/app/sessionTasks"
-import { openSession, type SessionCore } from "../../../src/session/session"
+import { openSession, type SessionDeps } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
 import { pendingRecord } from "../../support/registrationFixtures"
@@ -146,37 +146,37 @@ describe("a session's detection", () => {
       every: "once",
       run: async () => void runs++,
     })
-    const features = (core: SessionCore) => {
+    const features = (core: Parameters<SessionDeps["features"]>[0]) => {
       const real = sessionTasks(core, testPage())
       return { ...real, tasks: [probe], named: { ...real.named, registrationDetection: probe } }
     }
     const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
-    const own = openSession(
+    const session = openSession(
       Object.assign(deps, { database: openDatabase(memoryBackend()), features }),
     )
-    ends.push(own.close)
-    await own.registrations.ready
+    ends.push(session.close)
+    await session.registrations.ready
     await flush()
     expect(runs).toBe(1)
     const { phase, broadcast, retries, startTime, ...record } = pendingRecord()
     void [phase, broadcast, retries, startTime]
-    await own.registrations.start({ type: "started", record })
+    await session.registrations.start({ type: "started", record })
     await flush()
     expect(runs).toBe(2)
-    await own.registrations.apply(record.sipaAddress, { type: "funded" })
+    await session.registrations.apply(record.sipaAddress, { type: "funded" })
     await flush()
     expect(runs).toBe(2)
     // Its address's first funds, as a SIPA pass saves them, and not a later rise.
     const fields = { sipaAddress: record.sipaAddress, networkId: "0xnet", amount: "0" }
-    await own.sipaDeposits.adopt({
+    await session.sipaDeposits.adopt({
       ...fields,
       phase: "resolved",
       startTime: 0,
       intent: "registration",
     } as never)
     const held = (heldBalance: string) =>
-      own.db.write((w) =>
-        own.sipaDeposits.applyAll(
+      session.db.write((w) =>
+        session.sipaDeposits.applyAll(
           [[record.sipaAddress, { type: "observed", fields: { heldBalance } }]],
           w,
         ),

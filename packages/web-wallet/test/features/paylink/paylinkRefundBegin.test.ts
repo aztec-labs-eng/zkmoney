@@ -13,7 +13,7 @@ import {
   type PaylinkTransaction,
 } from "@obsidion/front-core"
 import { recoverSponsoredLink } from "../../../src/features/paylink/sponsoredPaylink"
-import { closeSession, session } from "../../../src/session/session"
+import { closeSession, session as currentSession } from "../../../src/session/session"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { openTestSession } from "../../support/session"
 
@@ -33,8 +33,8 @@ afterEach(closeSession)
 
 it("reads the link as refunding from the tap, before any chain read", async () => {
   await seedBootConfig()
-  const own = openTestSession()
-  await own.transfers.importHistoricRows([
+  const session = openTestSession()
+  await session.transfers.importHistoricRows([
     {
       action: "Pay To Email",
       emailPaymentAction: "Pay To Email",
@@ -57,6 +57,7 @@ it("reads the link as refunding from the tap, before any chain read", async () =
       node: { getBlockData: () => new Promise((resolve) => (tip = resolve)) },
     },
     account: { getAddress: () => ({ toString: () => `0x${"22".repeat(32)}` }) },
+    session,
     tokenService: {
       fetchTokenInformation: async () => ({
         address: "0xdai",
@@ -67,9 +68,9 @@ it("reads the link as refunding from the tap, before any chain read", async () =
     },
   } as unknown as Parameters<typeof recoverSponsoredLink>[0]
   const run = recoverSponsoredLink(deps, fragment)
-  const ops = session().operations.view
+  const ops = currentSession().operations.view
   await expect.poll(() => ops.get().records.length).toBe(1)
-  const [link] = await loadRecords(session().paylinks.view)
+  const [link] = await loadRecords(currentSession().paylinks.view)
   expect(withOperation(link, operationIndex(ops.get().records)).refunding).toBeDefined()
   tip({ header: { globalVariables: { timestamp: BigInt(NOW) } } })
   await expect(run).rejects.toThrow()

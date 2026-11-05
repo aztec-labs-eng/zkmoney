@@ -109,7 +109,8 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
 }))
 vi.mock("../../../src/features/operations/operations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/operations/operations")>()),
-  runOperation: (_meta: unknown, run: (op: unknown) => unknown) => run({ operationId: "op-1" }),
+  runOperation: (_ops: unknown, _meta: unknown, run: (op: unknown) => unknown) =>
+    run({ operationId: "op-1" }),
 }))
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   noteSponsoredMine: () => {},
@@ -158,6 +159,7 @@ const source = () =>
         exitToL1PrivateSponsored: h.exit,
       },
       moves,
+      session: { operations: {} },
     } as never,
     TUPLE as never,
   )

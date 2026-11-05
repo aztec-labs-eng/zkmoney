@@ -132,16 +132,16 @@ export function DepositExitModal({
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const own = useSession()
-  const { auth } = own
-  const obsidionWallet = useResource(own.wallet)
+  const session = useSession()
+  const { auth } = session
+  const obsidionWallet = useResource(session.wallet)
   const { copied, copy: copyLink } = useCopy()
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ. The
   // submit reads the records again, and holds while they cannot be read.
-  const unread = useStore(own.registrations.view, (view) => view.failed)
+  const unread = useStore(session.registrations.view, (view) => view.failed)
   const registration = unread
     ? null
-    : registrationRecordForSipa(own.registrations, record.sipaAddress)
+    : registrationRecordForSipa(session.registrations, record.sipaAddress)
 
   const [destination, setDestination] = useState("")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
@@ -256,7 +256,7 @@ export function DepositExitModal({
     // while the sheet is open, and a stale record would sign a doomed sweep.
     const runRegistrationSweep = async () => {
       if (!obsidionWallet) throw new WalletError("wallet.notReady")
-      const reg = registrationRecordForSipa(own.registrations, record.sipaAddress)
+      const reg = registrationRecordForSipa(session.registrations, record.sipaAddress)
       if (!reg || !canManualRegistrationSweep(reg))
         throw new WalletError("deposit.registrationMoved")
       op.current?.abort()
@@ -264,27 +264,27 @@ export function DepositExitModal({
       const signal = op.current.signal
       const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
       attemptRef.current = signIn
-      const keys = await signIn.run((own) =>
+      const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
-          { auth, accounts: signedInAccount },
+          { auth, accounts: () => signedInAccount(session) },
           reg.l2Address,
           undefined,
           gate,
           signal,
-          own,
+          scope,
         ),
       )
       // The page is reloading: nothing settles before it goes.
-      if (reloadIfSessionSwitched(own, reg.l2Address)) return new Promise<never>(() => {})
-      return manualRegistrationSweep(own, reg, { keys, ...opts, onNotice: setNotice })
+      if (reloadIfSessionSwitched(session, reg.l2Address)) return new Promise<never>(() => {})
+      return manualRegistrationSweep(session, reg, { keys, ...opts, onNotice: setNotice })
     }
     try {
       request = prompt.begin()
       const hash =
         next === "recover"
           ? await recoverDeposit(record, opts)
-          : registrationRecordForSipa(own.registrations, record.sipaAddress)
+          : registrationRecordForSipa(session.registrations, record.sipaAddress)
           ? await runRegistrationSweep()
           : await selfSweep(record, opts)
       setTxHash(hash)
