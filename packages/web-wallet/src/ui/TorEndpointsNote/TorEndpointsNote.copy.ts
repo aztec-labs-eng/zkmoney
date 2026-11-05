@@ -1,5 +1,5 @@
 export default {
-  on: "Tor is on in zk.money Desktop. Ethereum RPC requests for each deposit address, each withdrawal and your account use Tor circuits of their own; everything else shares one.",
+  on: "Tor is on in zk.money Desktop. Ethereum RPC and Aztec node requests are split into groups, each on a Tor circuit of its own, so these services cannot link them by IP address.",
   off: "Tor is off. Turn it on in zk.money Desktop's Endpoint Settings to hide your IP address from these services.",
   outside:
     "Sends from your browser wallet open in your default browser, outside Tor: that wallet's RPC sees the deposit addresses you fund from it.",

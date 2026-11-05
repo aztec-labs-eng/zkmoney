@@ -112,7 +112,7 @@ Tor is a user setting, off by default, saved in `<userData>/endpoints.json`:
 
 With Tor on, `src/torProxy.js` checks the proxy before any local listener starts: it must answer a SOCKS5 greeting and accept username and password login. If it does not, a dialog offers to retry or quit, plus "Turn off Tor and relaunch" when the saved setting turned it on; there is no fallback to a direct connection. While the app runs, the launcher checks the proxy every 5 s. The launcher never starts, stops or restarts the proxy.
 
-The L1 proxy dials each group with its own SOCKS username. Chrome's other traffic and the launcher's own requests (`createTorRoute`: the configured proxies and the profile probe) share the proxy with no username. They fail closed: the proxies answer 503 while the Tor proxy is not answering, and the probe counts the profile as unreachable. Only a loopback target (the sandbox) is dialed directly. Under Tor the probe allows 30 s per attempt, follows at most three https redirects and reads at most 1 MiB.
+The L1 and node proxies (`/svc/l1`, `/svc/node`) dial each group with its own SOCKS username. Chrome's other traffic and the launcher's own requests (`createTorRoute`: the configured proxies and the profile probe) share the proxy with no username. They fail closed: the proxies answer 503 while the Tor proxy is not answering, and the probe counts the profile as unreachable. Only a loopback target (the sandbox) is dialed directly. Under Tor the probe allows 30 s per attempt, follows at most three https redirects and reads at most 1 MiB.
 
 ### The `/svc/<service>` proxy
 

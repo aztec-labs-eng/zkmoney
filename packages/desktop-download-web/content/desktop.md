@@ -156,9 +156,11 @@ With Tor on:
 
 - **Each deposit address, each withdrawal and your Ethereum account** reach the Ethereum RPC on a
   Tor circuit and connection of their own, so the provider cannot link them by IP address.
-- **Everything else**, the Aztec node, the enclave, zk.money's services and WalletConnect, shares
-  one Tor circuit. None of them sees your IP address, but the Aztec node can still link its
-  requests to each other.
+- **Aztec node requests are split the same way.** Each transaction, the lookups for each
+  counterparty's payments and each batch of note lookups use a circuit of their own, so the node
+  cannot link them by IP address.
+- **Everything else**, the enclave, zk.money's services and WalletConnect, shares one Tor circuit,
+  and none of them sees your IP address.
 - **The app is slower**, and it opens the wallet only once your Tor proxy answers. Keep Tor Browser
   or Tor running while you use the wallet.
 - **Nothing falls back to a direct connection.** If the proxy does not answer at startup, the app
