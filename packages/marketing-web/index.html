@@ -67,7 +67,7 @@
             </div>
             <ul class="pills" aria-label="At a glance">
               <li><img src="/icons/i-key.svg" alt="" width="16" height="16" />No seed phrase</li>
-              <li><img src="/icons/i-flash.svg" alt="" width="16" height="16" />No gas inside</li>
+              <li><img src="/icons/i-flash.svg" alt="" width="16" height="16" />Gas-free payments</li>
               <li><img src="/icons/i-shield.svg" alt="" width="16" height="16" />Self-custodial</li>
               <li><img src="/icons/i-code.svg" alt="" width="16" height="16" />Open source</li>
             </ul>
@@ -140,10 +140,10 @@
                 <li>Request funds by tag, and see when they are paid</li>
               </ul>
             </div>
-            <div class="panel panel--tag" aria-hidden="true">
-              <span class="panel__badge"><img src="/icons/i-user-search.svg" alt="" width="32" height="32" /></span>
-              <p class="panel__title panel__title--lg">Choose your zk.money @tag</p>
-              <div class="field">
+            <div class="panel panel--tag">
+              <span class="panel__badge" aria-hidden="true"><img src="/icons/i-user-search.svg" alt="" width="32" height="32" /></span>
+              <p class="panel__title panel__title--lg" aria-hidden="true">Choose your zk.money @tag</p>
+              <div class="field" aria-hidden="true">
                 <span class="field__label">Your tag</span>
                 <span class="field__input">
                   <span class="field__value">honktheg00se</span>
@@ -152,7 +152,7 @@
                 </span>
                 <span class="field__hint">Tag available</span>
               </div>
-              <span class="btn btn--primary btn--block">Open wallet</span>
+              <a class="btn btn--primary btn--block" data-cta="features_wallet" href="https://wallet.zk.money">Open wallet</a>
             </div>
           </div>
         </section>
@@ -161,10 +161,8 @@
           <div class="wrap feature__inner reveal">
             <div class="feature__text">
               <p class="step" aria-hidden="true"><span>02</span><i></i><span>03</span></p>
-              <h2 class="feature__title">Get paid by anyone,<br />with or without zk.money</h2>
-              <p class="feature__lede">
-                Share a link, a QR code or your @tag. Nobody needs your address, and the funds arrive privately.
-              </p>
+              <h2 class="feature__title">Pay or get paid<br />without sharing an address</h2>
+              <p class="feature__lede">Send a paylink to anyone, whether they’re on zk.money or not.</p>
               <ul class="checks">
                 <li>Each request gets a fresh deposit address, so payments can’t be linked</li>
                 <li>A live QR code for paying in person</li>
@@ -175,7 +173,7 @@
               <div class="panel__head">
                 <p class="eyebrow eyebrow--sm">Paylinks</p>
                 <p class="panel__title">Pay or get paid</p>
-                <p class="panel__sub">A link, a QR code or your @tag. Anyone can pay you, even without a zk.money account.</p>
+                <p class="panel__sub">A link, a QR code or your @tag.</p>
               </div>
               <div class="qr">
                 <div class="qr__code">
