@@ -37,8 +37,8 @@ env:
 concurrency:
   group:
     ci-web-wallet-preview-${{ github.ref }}-${{ ((contains(fromJSON('["labeled", "unlabeled"]'),
-    github.event.action) && !contains(fromJSON('["preview-full", "preview-wallet",
-    "preview-prod"]'), github.event.label.name)) || (github.event.action == 'edited' &&
+    github.event.action) && !contains(fromJSON('["preview-full", "preview-wallet", "preview-prod",
+    "preview-device-link"]'), github.event.label.name)) || (github.event.action == 'edited' &&
     github.event.changes.base == null)) && github.run_id || 'selected' }}
   cancel-in-progress: true
 
@@ -74,9 +74,10 @@ jobs:
       github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name ==
       github.repository && (github.event.action != 'edited' || github.event.changes.base != null) &&
       (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
-      contains(fromJSON('["preview-full", "preview-wallet", "preview-prod"]'),
-      github.event.label.name)) && (contains(github.event.pull_request.labels.*.name,
-      'preview-full') || contains(github.event.pull_request.labels.*.name, 'preview-wallet') ||
+      contains(fromJSON('["preview-full", "preview-wallet", "preview-prod",
+      "preview-device-link"]'), github.event.label.name)) &&
+      (contains(github.event.pull_request.labels.*.name, 'preview-full') ||
+      contains(github.event.pull_request.labels.*.name, 'preview-wallet') ||
       contains(github.event.pull_request.labels.*.name, 'preview-prod'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -191,6 +192,9 @@ jobs:
           VITE_METRICS_ENVIRONMENT: staging
           # Staging has no swap stack; previews still show the fresh-address screens for review.
           VITE_FRESH_ADDRESS_SHOWCASE: "true"
+          # `preview-device-link` turns on linking the zk.money keyboard from /link-device.
+          VITE_DEVICE_LINK:
+            ${{ contains(github.event.pull_request.labels.*.name, 'preview-device-link') }}
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
           # Contract artifacts ship without their debug data (vite.config.ts).
           STRIP_CONTRACT_DEBUG: "true"

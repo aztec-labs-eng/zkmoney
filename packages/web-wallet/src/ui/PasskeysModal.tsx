@@ -66,6 +66,13 @@ import {
   type BackupFlowDeps,
 } from "../features/backupPasskey/backupPasskeyRuntime"
 import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
+import {
+  deviceLinkWaiting,
+  dropDeviceLink,
+  keyboardLinkUrl,
+  pairingBackupDriver,
+  type DevicePairing,
+} from "../features/backupPasskey/deviceLink"
 import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
@@ -91,6 +98,8 @@ type Row = {
   signsHere: boolean
   /** The passkey manager, where this browser recorded it at creation. */
   provider?: string
+  /** A backup's sealed master key, hex. */
+  envelopeHex?: string
 }
 
 type AccountKeys = {
@@ -144,9 +153,13 @@ async function readAccountKeys(
   ).readAuthKeysCounted(identity.identity.account, MAX_PASSKEY_CANDIDATES)
   const rows = entries.map((entry): Row => {
     const pubkeyHex = authKeyPubkeyHex(entry) ?? `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`
+    const parsed = parseKeyMetadata(entry.metadata)
     return {
       pubkeyHex,
-      label: keyLabel(parseKeyMetadata(entry.metadata)),
+      label: keyLabel(parsed),
+      ...(parsed.kind === "envelope-prefixed"
+        ? { envelopeHex: Buffer.from(parsed.envelope).toString("hex") }
+        : {}),
       signsHere: pubkeyHex === session,
       provider: providerFor(authenticatorFor(device.get().passkeyMap, pubkeyHex)),
     }
@@ -190,10 +203,13 @@ function BackupEntry({
   attempt,
   onStarted,
   onAction,
+  pairing,
 }: {
   keys: AccountKeys | "unverified"
   wallet: ObsidionWallet
   contractService: ContractService | null
+  /** The keyboard to add in place of a new passkey. */
+  pairing?: DevicePairing | null
   /** The modal's slot for the add in flight; the modal aborts it when it closes. */
   attempt: { current: AbortController | undefined }
   onStarted: () => void
@@ -219,7 +235,8 @@ function BackupEntry({
   }, [])
   const session = useSession()
   const { auth } = session
-  const [laptop] = useState(() => currentDevicePosture() === "laptop")
+  // The keyboard's key is the backup, so there is nowhere to pick.
+  const [laptop] = useState(() => !pairing && currentDevicePosture() === "laptop")
   const [reach, setReach] = useState<PhoneReach>()
   const [picked, setPicked] = useState<BackupAddChoice>()
   const pickerLabel = useId()
@@ -291,6 +308,7 @@ function BackupEntry({
         wallet,
         owner: keys.owner,
         ...(option ? { choice: option.id } : {}),
+        ...(pairing ? { driver: pairingBackupDriver(pairing) } : {}),
       })
       await startBackupAdd(deps, abort.signal)
       onStarted()
@@ -369,7 +387,9 @@ function BackupEntry({
           <span className="zkm-settings-row__leading">
             <IconCircle name="plus" />
           </span>
-          <span className="zkm-settings-row__label">{entryCopy.row}</span>
+          <span className="zkm-settings-row__label">
+            {pairing ? keyboardCopy.add : entryCopy.row}
+          </span>
           {line ? (
             <span className="zkm-settings-row__description" data-testid="backup-entry-line">
               {line}
@@ -421,6 +441,63 @@ function BackupEntry({
           {error}
         </p>
       )}
+    </section>
+  )
+}
+
+const keyboardCopy = {
+  label: "zk.money keyboard",
+  add: "Add the zk.money keyboard",
+  waiting: "The keyboard links once the backup finishes.",
+  open: "Open the keyboard app",
+  ready: "Its key is on your account",
+}
+
+/** Sends the keyboard its keys once its key is on the account. */
+function KeyboardHandBack({
+  keys,
+  pairing,
+  address,
+  tag,
+  onDone,
+}: {
+  keys: AccountKeys
+  pairing: DevicePairing
+  address: string | undefined
+  tag?: string
+  onDone: () => void
+}) {
+  const own = keys.rows.find((row) => row.pubkeyHex.toLowerCase() === pairing.pubkey)
+  const root = keys.rows.find((row) => row.label === "Sign-up")
+  if (!own?.envelopeHex || !root || !address) return null
+  const href = keyboardLinkUrl({
+    owner: keys.owner,
+    root: root.pubkeyHex,
+    envelope: own.envelopeHex,
+    credentialId: pairing.credentialId,
+    address,
+    ...(tag ? { tag } : {}),
+  })
+  return (
+    <section className="ww-contacts__section" data-testid="keyboard-hand-back">
+      <span className="ww-contacts__label">{keyboardCopy.label}</span>
+      <div className="ww-contacts__group">
+        <a
+          className="zkm-btn-reset zkm-settings-row zkm-settings-row--described"
+          href={href}
+          onClick={onDone}
+          data-testid="keyboard-open"
+        >
+          <span className="zkm-settings-row__leading">
+            <IconCircle name="key" />
+          </span>
+          <span className="zkm-settings-row__label">{keyboardCopy.open}</span>
+          <span className="zkm-settings-row__description">{keyboardCopy.ready}</span>
+          <span className="zkm-settings-row__trailing">
+            <RowChevron />
+          </span>
+        </a>
+      </div>
     </section>
   )
 }
@@ -553,6 +630,7 @@ export function PasskeysModal({
   const [depsFailed, setDepsFailed] = useState(false)
   const [depsRun, setDepsRun] = useState(0)
   const [cancelled, setCancelled] = useState(false)
+  const [pairing, setPairing] = useState(deviceLinkWaiting)
   // Closing the modal ends the add in flight wherever it is: the creation, the seal or the record
   // write. The entry itself comes and goes with the record, so it cannot own the attempt.
   const attempt = useRef<AbortController | undefined>(undefined)
@@ -619,7 +697,7 @@ export function PasskeysModal({
   // be read, so it can always be finished or dropped. A new add starts only on a one-key account
   // whose saved records were read; an unregistered account gets the row with that condition named.
   const showEntry =
-    backupPasskeySettingsEnabled &&
+    (backupPasskeySettingsEnabled || pairing !== null) &&
     obsidionWallet &&
     (keys === "unverified" || (typeof keys === "object" && keys.authKeyCount === 1)) &&
     pending === null
@@ -739,6 +817,20 @@ export function PasskeysModal({
             attempt={attempt}
             onStarted={() => setCancelled(false)}
             onAction={onAction}
+            pairing={pairing}
+          />
+        )}
+        {pairing && record && <p className="ww-sheet__note">{keyboardCopy.waiting}</p>}
+        {pairing && typeof keys === "object" && (
+          <KeyboardHandBack
+            keys={keys}
+            pairing={pairing}
+            address={record?.plan?.address ?? identity.get().value?.address}
+            tag={identity.get().value?.handle}
+            onDone={() => {
+              dropDeviceLink()
+              setPairing(null)
+            }}
           />
         )}
       </div>

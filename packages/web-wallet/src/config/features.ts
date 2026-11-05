@@ -35,3 +35,10 @@ export const zkMoneyLinkHostEnabled = import.meta.env.VITE_ZK_MONEY_LINK_HOST ==
  * an empty Settings → Account history; a rotation already saved still shows and runs to the end.
  */
 export const backupPasskeySettingsEnabled = import.meta.env.VITE_BACKUP_PASSKEY_SETTINGS === "true"
+
+/**
+ * Lets the zk.money keyboard link to the account as a backup key from `/link-device`
+ * (`VITE_DEVICE_LINK`). Off by default; a PR preview turns it on with the `preview-device-link`
+ * label. The link runs the same rotation as a backup passkey.
+ */
+export const deviceLinkEnabled = import.meta.env.VITE_DEVICE_LINK === "true"

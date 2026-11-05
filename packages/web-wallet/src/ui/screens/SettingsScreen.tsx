@@ -36,6 +36,7 @@ import { useRegistrationTagChangeable } from "../../features/registration/openRe
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
 import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
 import { selectHistoryRow } from "../../features/backupPasskey/accountHistory"
+import { openDeviceLink } from "../../features/backupPasskey/deviceLink"
 import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 
@@ -91,7 +92,8 @@ export function SettingsScreen() {
     | "name"
     | "passkeys"
     | "history"
-  >()
+    | undefined
+  >(() => (openDeviceLink() ? "passkeys" : undefined))
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()
