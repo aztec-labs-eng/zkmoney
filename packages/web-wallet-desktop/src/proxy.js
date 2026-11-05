@@ -2,7 +2,6 @@
 
 const http = require("node:http")
 const https = require("node:https")
-const { pipeline, Transform } = require("node:stream")
 const { SocksClient } = require("socks")
 
 const HOP_BY_HOP = new Set([
@@ -103,9 +102,10 @@ const MAX_GROUP_AGENTS = 256
 const GROUP_PATTERN = /^[a-z]+(?::[A-Za-z0-9_-]{1,80})?$/
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 // Sent upstream; anything else (cookies, user agent, referrer) stays on the machine.
-const L1_REQUEST_HEADERS = ["content-type", "content-length", "accept", "accept-encoding", "origin"]
+// No accept-encoding: the answer is read to restore the page's JSON-RPC ids.
+const L1_REQUEST_HEADERS = ["content-type", "accept", "origin"]
 // Relayed to the page; anything else (cookies, Clear-Site-Data, CSP) is the upstream's business.
-const L1_RESPONSE_HEADERS = ["content-type", "content-length", "content-encoding"]
+const L1_RESPONSE_HEADERS = ["content-type", "content-encoding"]
 
 const NODE_PROXY_PREFIX = "/svc/node/"
 // Node groups nest one level deeper: `leaf:<tree>:<bucket>`.
@@ -269,6 +269,41 @@ function torFetch(tor, { bodyLimit = TOR_FETCH_BODY_LIMIT } = {}) {
   }
 }
 
+// viem numbers JSON-RPC ids from one page-wide counter, which would let the upstream join groups:
+// each group's requests take ids from a sequence of its own, and the answer gets the page's back.
+// A body that is not JSON passes unchanged. `ids` maps the sent ids to the page's.
+function renumber(body, entry, ids) {
+  const swap = (message) => {
+    if (message === null || typeof message !== "object" || !("id" in message)) return
+    ids.set(++entry.lastId, message.id)
+    message.id = entry.lastId
+  }
+  const parsed = parseJson(body)
+  if (parsed === undefined) return body
+  Array.isArray(parsed) ? parsed.forEach(swap) : swap(parsed)
+  return Buffer.from(JSON.stringify(parsed))
+}
+
+function restoreIds(body, ids) {
+  const parsed = ids.size ? parseJson(body) : undefined
+  if (parsed === undefined) return body
+  const back = (message) => {
+    if (message !== null && typeof message === "object" && ids.has(message.id)) {
+      message.id = ids.get(message.id)
+    }
+  }
+  Array.isArray(parsed) ? parsed.forEach(back) : back(parsed)
+  return Buffer.from(JSON.stringify(parsed))
+}
+
+function parseJson(buffer) {
+  try {
+    return JSON.parse(buffer.toString("utf8"))
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * The `POST /svc/l1/<group>` forwarder: one keep-alive agent per group, so groups never share a
  * connection. With `socksPort`, each agent dials Tor with the group as its SOCKS username (its own
@@ -313,7 +348,7 @@ function createIsolatingProxy({
       const agent = viaTor
         ? new SocksHttpsAgent({ ...options, socksPort, userId: group, password })
         : new (url.protocol === "https:" ? https : http).Agent(options)
-      entry = { agent, inFlight: 0, evicted: false }
+      entry = { agent, inFlight: 0, evicted: false, lastId: 0 }
       if (agents.size >= maxAgents) {
         const [oldestKey, oldest] = agents.entries().next().value
         agents.delete(oldestKey)
@@ -364,6 +399,7 @@ function createIsolatingProxy({
     }
     const entry = entryFor(group, url)
     let done = false
+    const ids = new Map()
     const finish = (statusCode, text) => {
       if (done) return
       done = true
@@ -389,14 +425,22 @@ function createIsolatingProxy({
           finish(502, "Upstream redirected")
           return
         }
-        const outHeaders = { "cache-control": "no-store" }
-        for (const name of L1_RESPONSE_HEADERS) {
-          if (upstreamResponse.headers[name] !== undefined) {
-            outHeaders[name] = upstreamResponse.headers[name]
+        const chunks = []
+        upstreamResponse.on("data", (chunk) => chunks.push(chunk))
+        upstreamResponse.on("error", () => finish(502, "Bad gateway"))
+        upstreamResponse.on("end", () => {
+          if (done) return
+          const answer = restoreIds(Buffer.concat(chunks), ids)
+          const outHeaders = { "cache-control": "no-store", "content-length": answer.length }
+          for (const name of L1_RESPONSE_HEADERS) {
+            if (upstreamResponse.headers[name] !== undefined) {
+              outHeaders[name] = upstreamResponse.headers[name]
+            }
           }
-        }
-        response.writeHead(status, outHeaders)
-        pipeline(upstreamResponse, response, (error) => finish(error ? 502 : null))
+          response.writeHead(status, outHeaders)
+          response.end(answer)
+          finish(null)
+        })
       },
     )
     const deadline = setTimeout(() => {
@@ -409,20 +453,23 @@ function createIsolatingProxy({
       if (!response.writableFinished) upstream.destroy()
     })
 
+    const chunks = []
     let size = 0
-    const limit = new Transform({
-      transform(chunk, _encoding, callback) {
-        size += chunk.length
-        callback(
-          size > bodyLimit ? Object.assign(new Error("too large"), { tooLarge: true }) : null,
-          chunk,
-        )
-      },
-    })
-    pipeline(request, limit, upstream, (error) => {
-      if (!error) return
+    request.on("data", (chunk) => {
+      size += chunk.length
+      if (size <= bodyLimit) return chunks.push(chunk)
       upstream.destroy()
-      finish(error.tooLarge ? 413 : 502, error.tooLarge ? "Body too large" : "Bad gateway")
+      finish(413, "Body too large")
+    })
+    request.on("error", () => {
+      upstream.destroy()
+      finish(502, "Bad gateway")
+    })
+    request.on("end", () => {
+      if (done) return
+      const body = renumber(Buffer.concat(chunks), entry, ids)
+      upstream.setHeader("content-length", body.length)
+      upstream.end(body)
     })
     return true
   }

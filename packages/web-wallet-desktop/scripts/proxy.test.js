@@ -179,7 +179,7 @@ function post(
   })
 }
 
-test("each group gets its own SOCKS username and connection; the body passes unchanged", async () => {
+test("each group gets its own SOCKS username and connection", async () => {
   const upstream = await startUpstream()
   const socks = await startSocks()
   const port = await startProxy({ socksPort: socks.port, password: "launch-secret" })
@@ -199,6 +199,27 @@ test("each group gets its own SOCKS username and connection; the body passes unc
   assert.equal(upstream.seen.connections, 2)
   assert.equal(upstream.seen.requests[0].path, "/v2/key?x=1")
   assert.equal(upstream.seen.requests[0].headers["x-obsidion-l1-upstream"], undefined)
+})
+
+test("each group numbers its JSON-RPC ids alone, and the page gets its own ids back", async () => {
+  const upstream = await startUpstream()
+  const port = await startProxy({})
+  const call = (group, ids) =>
+    post(
+      port,
+      `/svc/l1/${group}`,
+      upstream.url,
+      JSON.stringify(ids.map((id) => ({ jsonrpc: "2.0", id, method: "eth_chainId" }))),
+    )
+  const answers = [await call("a", [7, 8]), await call("b", [9]), await call("a", [10])]
+  assert.deepEqual(
+    upstream.seen.requests.map((r) => JSON.parse(r.body).map((m) => m.id)),
+    [[1, 2], [1], [3]],
+  )
+  assert.deepEqual(
+    answers.map((a) => JSON.parse(a.body).map((m) => m.id)),
+    [[7, 8], [9], [10]],
+  )
 })
 
 test("refuses a bad group or upstream", async () => {
