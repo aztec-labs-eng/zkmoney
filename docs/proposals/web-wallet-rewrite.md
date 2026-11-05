@@ -758,7 +758,7 @@ What the code still holds that the design above does not. A change that resolves
 
 | Debt | Resolved by |
 |---|---|
-| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: Savings moves, old-version withdrawals, upgrades. The legacy `WebStorageAdapter` (`IStorageAdapter`) still reads the storage id from `walletStorage` (`adapterAccount()`) for the stores not yet converted | Converting each domain; its adapter is deleted with it. `adapterAccount()` goes with the last `IStorageAdapter` store. |
+| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: old-version withdrawals, upgrades. The legacy `WebStorageAdapter` (`IStorageAdapter`) still reads the storage id from `walletStorage` (`adapterAccount()`) for the stores not yet converted | Converting each domain; its adapter is deleted with it. `adapterAccount()` goes with the last `IStorageAdapter` store. |
 | Page-wide legacy singletons (`ContactStorage.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
 | `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting that store. |
 | Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | ZKM-1628: a time-ordered `paying` activity index and a lower bound that moves with the oldest open request; nothing computed is stored (§4.4 rule 3). |

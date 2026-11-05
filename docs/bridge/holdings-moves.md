@@ -1,0 +1,39 @@
+---
+title: Holdings and moves
+---
+
+# Holdings and moves
+
+A holding is a bridge of the pinned deployment that the wallet shows beside Main: a `yield` holding holds a vault's shares (Savings), a `spot` holding holds a token (Invest). A move carries funds between a holding and its base, Main's bridge or, for a yield holding on a spot base, that spot holding's. It is a withdrawal from the source bridge into the deployment's `MultiStepExecutor`, whose route converts the funds, runs the holding's terms step and deposits the result into the destination portal. The burn and its release are the ones in [Withdrawals](withdrawals.md#the-burn); this page covers how holdings are found and how a move is tracked.
+
+The engine is in `packages/front-core`: the stores in `src/engine/`, the flows and tasks in `src/core/services/moves/` and `src/core/services/holdings/`. The routes, quotes and burn reads are in the sdk's `src/oxide/holdings/`. No code names a vault or an asset: a holding is data.
+
+## Where holdings are found
+
+Oxide lists each holding as a feature of the deployment with project `position`, binding its base (`main`) and held (`position`) bridges, and the executor as a `multi_step` feature with its adapters. `@obsidion/core/oxide` parses them (`holdingFeatures`, `multiStepFeature`); the id's segment names the kind, `fea-vault-…` for yield and `fea-token-…` for spot, and a malformed feature is left out without failing the others. The config profile's `holdings` names which features show, in what order, with their display text; `held` and `portal` must match what the feature binds. `holdingCatalog` (`engine/holdings.ts`) joins the two. A holding the account holds but the profile does not list shows as exit-only.
+
+## Stores
+
+- **`holdings`** (`createHoldings`): the session's holdings, one store per kind, each derived from the catalog and the balances. A holding holds a balance when the account's L2 token for it is above zero.
+- **`moves`** (`createMoveStore`): one persistent record per move under `acct/moves`, indexed by holding and by open or settled. Every change goes through `moveTransition`.
+
+`selectMoveState` (`engine/moveState.ts`) derives what a move shows from its record and its burn's withdrawal record: proving, submitting, pending, delayed (the vault is illiquid or full, or the relayer dropped the release), done or failed. A delayed move is never failed.
+
+## The transition
+
+`moveTransition(record, event, now)` is the one place a move record changes. Its phases run `burning → burned → released → depositSeen → claimed`, with `failed` as the other terminal phase:
+
+- `built` creates the record when this device builds the move; `replayed` creates one rebuilt from chain.
+- `burned`: the burn is mined. `released`: the release ran the route. `depositSeen`: the route's portal deposit is on L1, with its inbox index, amount and message key. `claimed`: the deposit is claimed into the destination bridge.
+- `observed` stores the terms' limits read while the release waits; the state selector reads them, never a stored conclusion.
+- Only a move not yet released can fail. After the release its funds sit in the destination portal, and only their claim remains.
+
+`runMove` (`moveFlows.ts`) seeds the move with its burn's withdrawal record and writes both in one `db.write`, before the node takes the burn. Each move's nonce derives the deposit's claim secret and the route's recovery salt from the master secret.
+
+## Tasks
+
+The moves run as runtime tasks:
+
+- **`movesSettle`**, every 10 s: carries each open move through every phase the chain allows. It reads the burn's withdrawal record, searches the destination portal for the deposit by its recipient commitment from the record's `scanFrom` block, and claims it.
+- **`movesReplay`**, once per session after the first balance: rebuilds the moves this device has no record of (`replayMoves`). Each burn's recovery events carry the move's nonce in its memo, and its route ends in a `portalDeposit` into the destination portal, so a fresh device finds every past move from the master secret and chain data, then settles them. It marks the `movesReplayed` milestone.
+- **`holdingsFigures`**, every minute: reads each holding's figure (share or token price, and a yield holding's rate) for the Savings and Invest values.
