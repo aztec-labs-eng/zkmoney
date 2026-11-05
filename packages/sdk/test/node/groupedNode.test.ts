@@ -2,6 +2,7 @@ import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { BlockParameter } from "@aztec-labs/stdlib/block"
@@ -142,6 +143,17 @@ describe("createGroupedNode", () => {
       "shared",
       "tags:bucket-N",
     ])
+  })
+
+  it("buckets blocks read by number, so a tx's block never joins shared", async () => {
+    const { calls, clientFor } = recordingClients()
+    const node = createGroupedNode({ clientFor })
+
+    await node.getBlockData(BlockNumber(37))
+    await node.getBlock(BlockNumber(69), { includeTransactions: true })
+    await node.getBlock("latest")
+
+    expect(calls.map((c) => c.group)).toEqual(["block:5", "block:5", "shared"])
   })
 
   it("gives two tagging secrets' log queries two groups through the patched PXE", async () => {

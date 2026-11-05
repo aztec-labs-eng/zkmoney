@@ -168,8 +168,8 @@ type GroupClient = {
  * counterparties and notes. A transaction's calls go to `tx:<hash>`; each queried leaf to
  * `leaf:<tree>:<bucket>` (block hashes to the archive tree's), with a bucket space per tree so a
  * note hash and its nullifier never share one; public storage and non-protocol instances to
- * `account`; tag queries to the group `forGroup` binds, else
- * `tags:bucket-<n>` per tag; everything else to `shared`. Per-leaf and per-tag calls are split and
+ * `account`; blocks named by number to `block:<n mod buckets>`; tag queries to the group `forGroup`
+ * binds, else `tags:bucket-<n>` per tag; everything else to `shared`. Per-leaf and per-tag calls are split and
  * their answers put back in order. Errors never name a group.
  */
 export function createGroupedNode({
@@ -244,6 +244,8 @@ export function createGroupedNode({
   const leafGroup = (tree: MerkleTreeId, value: Named) =>
     `leaf:${TREE_NAMES[tree]}:${bucketOf(value.toString(), bucketCount)}`
   const txGroup = (txHash: Named) => `tx:${txHash.toString()}`
+  const blockGroup = (block: unknown) =>
+    typeof block === "number" ? `block:${block % bucketCount}` : SHARED_NODE_GROUP
   const tagValue = (entry: TagEntry) => ("tag" in entry ? entry.tag : entry).toString()
 
   const build = (tagGroup: string | undefined): GroupedAztecNode => {
@@ -312,6 +314,12 @@ export function createGroupedNode({
         send(leafGroup(MerkleTreeId.ARCHIVE, blockHash), (n) =>
           n.getBlockHashMembershipWitnessAtArchive(reference, blockHash),
         ),
+
+      // A block named by number may be a user's tx's block. Not delayed: the PXE's sync reads them.
+      getBlock: (block, options) =>
+        send(blockGroup(block), (n) => n.getBlock(block, options), { jitter: false }),
+      getBlockData: (block) =>
+        send(blockGroup(block), (n) => n.getBlockData(block), { jitter: false }),
 
       // A protocol contract names no user; any other instance may be the user's own.
       getContract: (address, block) =>
