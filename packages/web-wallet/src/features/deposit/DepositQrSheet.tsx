@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Modal } from "../../ui/Modal"
 import { GradientText } from "@obsidion/web-ds"
-import { CornerButton } from "../../ui/flow/CornerButton"
+import { CornerButton } from "../../ui/flow/CornerButton/CornerButton"
 import walletLineIcon from "../../assets/deposit/wallet-line.svg"
 import { shortL1Addr } from "../../ui/format"
 import { GradientQrCard } from "../../ui/GradientQrCard"

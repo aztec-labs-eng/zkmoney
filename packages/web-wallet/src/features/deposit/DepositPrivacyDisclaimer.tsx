@@ -1,8 +1,9 @@
 import type { ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { CornerButton } from "../../ui/flow/CornerButton"
+import { CornerButton } from "../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../ui/Modal"
 import depositCopy from "./DepositScreen/DepositScreen.copy"
+import copy from "./DepositPrivacyDisclaimer.copy"
 
 /** The one rule of a private deposit, shown before an address is handed out. */
 export function DepositPrivacyDisclaimer({
@@ -21,7 +22,7 @@ export function DepositPrivacyDisclaimer({
     <Modal
       variant="bare"
       className="ww-deposit-warning ww-deposit-sheet ww-deposit-disclaimer"
-      label="Deposit privately"
+      label={copy.title}
       onClose={onClose}
     >
       {onBack && (
@@ -37,7 +38,7 @@ export function DepositPrivacyDisclaimer({
           i
         </span>
         <div className="ww-deposit-disclaimer__text">
-          <h2>Deposit privately</h2>
+          <h2>{copy.title}</h2>
           <p className="ww-deposit-disclaimer__body">
             Use this deposit address only once and don&apos;t save it for later.
           </p>
@@ -54,7 +55,7 @@ export function DepositPrivacyDisclaimer({
         </div>
       </div>
       <PrimaryGradientButton
-        title="Continue"
+        title={copy.continue}
         testId="deposit-privacy-continue"
         onClick={onContinue}
         className="ww-deposit-sheet__cta"

@@ -23,29 +23,30 @@ import type {
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/front-core"
 import type { BridgeOutQuote, BridgeOutToken } from "@obsidion/sdk"
-import { getConfig } from "../config/env"
-import { bridgeOutChains } from "../features/withdraw/bridgeOut"
-import type { BridgeOutChain } from "../features/withdraw/bridgeOut"
-import type { AddressFacts, AddressFactsRead } from "../features/withdraw/addressFacts"
-import { ETHERFI_CONTACT_NAME, ETHERFI_PROVIDER } from "../features/withdraw/etherfi"
-import type { EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
-import type { FreshQuote } from "../features/withdraw/freshAddressGateway"
-import type { LoadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
-import { ratePrivacy } from "../features/withdraw/useWalletPrivacy"
-import type { WalletPrivacy } from "../features/withdraw/useWalletPrivacy"
+import { getConfig } from "../../config/env"
+import { bridgeOutChains } from "../../features/withdraw/bridgeOut"
+import type { BridgeOutChain } from "../../features/withdraw/bridgeOut"
+import type { AddressFacts, AddressFactsRead } from "../../features/withdraw/addressFacts"
+import { ETHERFI_CONTACT_NAME, ETHERFI_PROVIDER } from "../../features/withdraw/etherfi"
+import type { EtherfiAddressVerdict } from "../../features/withdraw/etherfiCheck"
+import type { FreshQuote } from "../../features/withdraw/freshAddressGateway"
+import type { LoadFasterWithdrawal } from "../../features/withdraw/useFasterWithdrawal"
+import { ratePrivacy } from "../../features/withdraw/useWalletPrivacy"
+import type { WalletPrivacy } from "../../features/withdraw/useWalletPrivacy"
 import type {
   WithdrawFlowEntry,
   WithdrawFlowStep,
   WithdrawPlan,
-} from "../features/withdraw/WithdrawFlow/WithdrawFlow"
-import type { WithdrawalSpeed } from "../features/withdraw/WithdrawalSpeedPicker"
-import type { SavedL1Wallet } from "../session/savedL1Wallets"
-import type { WithdrawStage } from "../features/withdraw/withdrawGateway"
-import type { WithdrawalQuoteState } from "../features/withdraw/withdrawQuote"
-import type { WithdrawalReceiveAsset } from "../features/withdraw/withdrawAssets"
-import type { ScreeningVerdict, useScreenedAddress } from "../ui/screening"
-import { DEMO_OXIDE_TUPLE } from "./demoFixtures"
-import { isDemoMode } from "./demoFlag"
+} from "../../features/withdraw/WithdrawFlow/WithdrawFlow"
+import type { WithdrawalSpeed } from "../../features/withdraw/WithdrawalSpeedPicker"
+import type { SavedL1Wallet } from "../../session/savedL1Wallets"
+import type { WithdrawStage } from "../../features/withdraw/withdrawGateway"
+import type { WithdrawalQuoteState } from "../../features/withdraw/withdrawQuote"
+import type { WithdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
+import type { ScreeningVerdict, useScreenedAddress } from "../../ui/screening"
+import { DEMO_OXIDE_TUPLE } from "../demoFixtures"
+import { isDemoMode } from "../demoFlag"
+import copy from "./mockWithdraw.copy"
 
 const HANDLE = "brave-otter-42"
 const RECIPIENT: Address = "0x7B3e9c41Ad02f8B5c6e1d7a9f04C3b8e2A61D9f0"
@@ -842,7 +843,7 @@ export function WithdrawMockList() {
   )
   return (
     <div className="ww-move-landing" style={{ gap: 16 }}>
-      <h1>Withdraw mocks</h1>
+      <h1>{copy.title}</h1>
       {Object.entries(groups).map(([group, entries]) => (
         <section key={group}>
           <h2 style={{ fontSize: 16, margin: "8px 0" }}>{group}</h2>

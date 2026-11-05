@@ -146,7 +146,7 @@ vi.mock("../../../src/ui/screens/DepositDetailModal", () => ({
   ),
 }))
 // In the deposit flow a sent deposit still on its way shows the sent sheet.
-vi.mock("../../../src/features/deposit/DepositSentSheet", () => ({
+const depositSentSheetMock = vi.hoisted(() => () => ({
   DepositSentSheet: ({
     record,
     onClose,
@@ -160,6 +160,7 @@ vi.mock("../../../src/features/deposit/DepositSentSheet", () => ({
     </div>
   ),
 }))
+vi.mock("../../../src/features/deposit/DepositSentSheet", depositSentSheetMock) // slice-check-ignore: unmigrated screen, a stub like the DepositDetailModal one
 vi.mock("../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => ({
     account: null,
@@ -597,7 +598,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
       onShown: () => {},
     }
     await renderRouted()
-    await act(async () => buttonContaining("deposit from your browser")!.click())
+    await openSheet(SECOND)
     await click("sent")
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),

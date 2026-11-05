@@ -1,7 +1,9 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fmt } from "../../src/lib/fmt"
 import { PickerList } from "../../src/ui/PickerList"
+import copy from "../../src/ui/PickerList.copy"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -57,7 +59,9 @@ describe("PickerList", () => {
 
     await search("  shib ")
     expect(rows()).toEqual([])
-    expect(container.querySelector("[role='status']")!.textContent).toBe("No results for shib")
+    expect(container.querySelector("[role='status']")!.textContent).toBe(
+      fmt(copy.noResults, { query: "shib" }),
+    )
     expect(container.querySelector("[role='listbox']")).toBeNull()
 
     await search("")

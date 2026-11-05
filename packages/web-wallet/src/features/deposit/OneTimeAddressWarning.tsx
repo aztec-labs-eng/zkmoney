@@ -1,7 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useEffect, useState } from "react"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { CornerButton } from "../../ui/flow/CornerButton"
+import { CornerButton } from "../../ui/flow/CornerButton/CornerButton"
 import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
 
 export interface OneTimeAddressPoint {

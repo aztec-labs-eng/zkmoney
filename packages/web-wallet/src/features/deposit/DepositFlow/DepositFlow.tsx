@@ -2,13 +2,13 @@ import { Fragment, useState, type ReactNode } from "react"
 import { useStore } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
-import { Crumb } from "../../../ui/flow/Crumb"
-import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard"
+import { Crumb } from "../../../ui/flow/Crumb/Crumb"
+import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard/FlowCard"
 import flowCopy from "../../../ui/flow/flow.copy"
-import styles from "../../../ui/flow/flow.module.css"
-import { NetworkCoinPicker } from "../../../ui/flow/NetworkCoinPicker"
-import { WalletPill } from "../../../ui/flow/WalletPill"
-import type { Coin, PickerNetwork } from "../../../ui/flow/NetworkCoinPicker"
+import flowStyles from "../../../ui/flow/flow.module.css"
+import { NetworkCoinPicker } from "../../../ui/flow/NetworkCoinPicker/NetworkCoinPicker"
+import { WalletPill } from "../../../ui/flow/WalletPill/WalletPill"
+import type { Coin, PickerNetwork } from "../../../ui/flow/NetworkCoinPicker/NetworkCoinPicker"
 import { settleStep, useFlowSteps } from "../../../ui/flow/useFlowSteps"
 import { ModalSteps } from "../../../ui/Modal"
 import {
@@ -17,7 +17,7 @@ import {
 } from "../../../platform/storage/lastDepositNetwork"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { useSession } from "../../../session/session"
-import { tokenName } from "../../withdraw/withdrawAssets"
+import { tokenName } from "../../token/tokenName"
 import { preferredBridgeChain } from "../bridgeChains"
 import type { BridgeRoute } from "../bridgeChains"
 import { CoinIcon, OriginTokenIcon } from "../DepositAddressSheet/DepositAddressSheet"
@@ -26,6 +26,7 @@ import { mockDeposit } from "../../../dev/mockDeposit"
 import walletCopy from "../../../ui/flow/ChangeWalletPicker/ChangeWalletPicker.copy"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import copy from "./DepositFlow.copy"
+import styles from "./DepositFlow.module.css"
 
 type Step = "pick" | "intro" | "method" | "privacy"
 export type DepositFlowStep = Step
@@ -324,7 +325,7 @@ export function DepositFlow({
       type="button"
       className={[
         "zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet",
-        styles.row,
+        flowStyles.row,
         props.comingSoon && styles.soon,
       ]
         .filter(Boolean)
@@ -390,7 +391,7 @@ export function DepositFlow({
         copy.method.title,
         <>
           {head(copy.method.title)}
-          <div className={styles.rows}>
+          <div className={flowStyles.rows}>
             {row(
               {
                 icon: <Icon name="wallet" size={20} color="#fff" />,
@@ -416,7 +417,7 @@ export function DepositFlow({
               !addressReady,
             )}
             {!onL1 && (
-              <p className={styles.note}>
+              <p className={flowStyles.note}>
                 <Icon name="information-line" size={12} color="var(--text-secondary)" />
                 <span>
                   {fmt(copy.method.l1Only, { network: chainName })}{" "}
@@ -434,7 +435,7 @@ export function DepositFlow({
           </div>
         </>,
         true,
-        styles.method,
+        flowStyles.method,
       )
     if (step === "pick")
       return blocked ? (
@@ -502,7 +503,7 @@ export function DepositFlow({
     <ModalSteps
       label={copy.label}
       animateHeight
-      className={[styles.card, dir].join(" ")}
+      className={[flowStyles.card, dir].join(" ")}
       onAnimationEnd={settleStep}
     >
       <Fragment key={key}>{showPicker ? picker() : open ? open.node : own()}</Fragment>

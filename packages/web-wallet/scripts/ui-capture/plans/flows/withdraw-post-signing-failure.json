@@ -78,27 +78,39 @@
     },
     {
       "action": "screenshot",
-      "file": "handed-off.png",
-      "state": "Handed off to the bell after simulated signing"
-    },
-    {
-      "action": "wait",
-      "ms": 3500
-    },
-    {
-      "action": "screenshot",
-      "file": "notifications-result.png",
-      "state": "notifications result"
-    },
-    {
-      "action": "click",
-      "role": "button",
-      "name": "Notifications",
-      "exact": true
+      "file": "status.png",
+      "state": "The status step after simulated signing"
     },
     {
       "action": "waitFor",
-      "selector": ".ww-notifications__item:has-text(\"could not be submitted\")"
+      "role": "alertdialog"
+    },
+    {
+      "action": "screenshot",
+      "file": "submission-failure.png",
+      "state": "Submission failure over the withdraw sheet"
+    },
+    {
+      "action": "press",
+      "selector": "[role=\"alertdialog\"]",
+      "key": "Escape"
+    },
+    {
+      "action": "click",
+      "selector": "[role=\"dialog\"][aria-label=\"Withdraw\"] button[aria-label=\"Close\"]"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[role=\"dialog\"][aria-label=\"Withdraw\"]",
+      "state": "hidden"
+    },
+    {
+      "action": "click",
+      "selector": "button[aria-label^=\"Notifications\"]"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-notifications__item:has-text(\"Withdrawal failed\")"
     },
     {
       "action": "screenshot",

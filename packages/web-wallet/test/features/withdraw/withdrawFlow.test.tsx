@@ -1,7 +1,7 @@
 /** The withdraw flow from its amount step: the balance hold and the review's Fee row. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
@@ -13,22 +13,14 @@ const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const FEE = 10n ** 17n
 const h = vi.hoisted(() => ({ live: true }))
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
+const frontcoreMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: {} }),
   useEnsAddress: () => ({}),
   upsertSavedL1WalletContact: vi.fn(),
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox", l1ChainId: 1, l1RpcUrl: "http://l1" }),
-}))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-  amountBucket: () => "under_50",
-}))
-vi.mock("../../../src/session/l1Wallet", () => ({
+vi.mock("@obsidion/front-core", frontcoreMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
+const l1WalletMock = vi.hoisted(() => () => ({
   useL1Wallet: () => ({
     account: undefined,
     accounts: [],
@@ -40,39 +32,37 @@ vi.mock("../../../src/session/l1Wallet", () => ({
     switchAccount: vi.fn(),
   }),
 }))
-vi.mock("../../../src/session/savedL1Wallets", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/session/savedL1Wallets")>()),
-  useSavedL1Wallets: () => [],
-}))
-vi.mock("../../../src/features/withdraw/etherfi", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/withdraw/etherfi")>()),
-  useSavedEtherfiAddress: () => null,
-}))
-vi.mock("../../../src/features/withdraw/etherfiCheck", async (importOriginal) => ({
+vi.mock("../../../src/session/l1Wallet", l1WalletMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
+const etherfiCheckMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("../../../src/features/withdraw/etherfiCheck")>()),
   useEtherfiAddressVerdict: () => ({ kind: "rejected" }),
 }))
+vi.mock("../../../src/features/withdraw/etherfiCheck", etherfiCheckMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
 // The swap stack is off, so Ethereum pays DAI straight to the address with no gas step.
-vi.mock("../../../src/features/withdraw/freshAddressAvailability", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../src/features/withdraw/freshAddressAvailability")
-  >()),
-  useFreshAddressAvailable: () => false,
-}))
-vi.mock("../../../src/features/withdraw/addressFacts", async (importOriginal) => ({
+const freshAddressAvailabilityMock = vi.hoisted(
+  () => async (importOriginal: <T>() => Promise<T>) => ({
+    ...(await importOriginal<
+      typeof import("../../../src/features/withdraw/freshAddressAvailability")
+    >()),
+    useFreshAddressAvailable: () => false,
+  }),
+)
+vi.mock("../../../src/features/withdraw/freshAddressAvailability", freshAddressAvailabilityMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
+const addressFactsMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("../../../src/features/withdraw/addressFacts")>()),
   useAddressFacts: () => ({
     kind: "read",
     facts: { code: false, nonce: 0, balance: 0n, local: null, withdrawals: 0, localRead: true },
   }),
 }))
-vi.mock("../../../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => undefined }))
-vi.mock("../../../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
+vi.mock("../../../src/features/withdraw/addressFacts", addressFactsMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
+const useFasterWithdrawalMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("../../../src/features/withdraw/useFasterWithdrawal")>()),
   useFasterWithdrawal: () => ({ loading: false }),
 }))
+vi.mock("../../../src/features/withdraw/useFasterWithdrawal", useFasterWithdrawalMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
 // The direct route: the executor's fee and the release's relayer tip, the amount paid as typed.
-vi.mock("../../../src/features/withdraw/withdrawQuote", async (importOriginal) => ({
+const withdrawQuoteMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("../../../src/features/withdraw/withdrawQuote")>()),
   useSwapSimulation: ({ amountAtomic }: { amountAtomic?: bigint }) => {
     const floorAtomic = FEE + WITHDRAW_RELAYER_TIP
@@ -90,7 +80,9 @@ vi.mock("../../../src/features/withdraw/withdrawQuote", async (importOriginal) =
     return { status: "ready", fee, estimate }
   },
 }))
+vi.mock("../../../src/features/withdraw/withdrawQuote", withdrawQuoteMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
 
+const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { WithdrawFlow } = await import("../../../src/features/withdraw/WithdrawFlow/WithdrawFlow")
 const { default: copy } = await import(
   "../../../src/features/withdraw/WithdrawFlow/WithdrawFlow.copy"
@@ -100,6 +92,7 @@ const { default: balanceCopy } = await import("../../../src/ui/balance.copy")
 const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
 
 describe("WithdrawFlow", () => {
+  beforeAll(seedBootConfig)
   let container: HTMLDivElement
   let root: Root
 
@@ -166,7 +159,7 @@ describe("WithdrawFlow", () => {
     h.live = true
     await type("20.5")
     expect(balance().hasAttribute("aria-busy")).toBe(false)
-    expect(balance().textContent).toBe("100 DAI")
+    expect(balance().textContent).toBe("100 DAI") // slice-check-ignore: a figure, not copy
     expect(button("MAX")!.disabled).toBe(false)
     expect(continueButton().textContent).toBe(copy.continue)
     expect(continueButton().disabled).toBe(false)

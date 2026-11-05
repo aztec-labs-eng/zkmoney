@@ -13,6 +13,7 @@ cycle features/contacts -> features/migration
 cycle features/contacts -> features/operations
 cycle features/contacts -> features/paylink
 cycle features/contacts -> features/requests
+cycle features/contacts -> features/withdraw
 cycle features/cutover -> features/identity
 cycle features/deposit -> features/broadcasts
 cycle features/deposit -> features/cutover
@@ -77,14 +78,14 @@ dev features/contacts/registryResolution.ts -> dev/contactDemo.ts
 dev features/deposit/BridgeInModal.tsx -> dev/mockDeposit.tsx
 dev features/deposit/BridgeInModal.tsx -> dev/mockPay.tsx
 dev features/deposit/DepositFlow/DepositFlow.tsx -> dev/mockDeposit.tsx
-dev features/deposit/DepositFromWalletModal.tsx -> dev/mockDeposit.tsx
+dev features/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx -> dev/mockDeposit.tsx
 dev features/deposit/DepositScreen/DepositScreen.tsx -> dev/mockDeposit.tsx
 dev features/receive/useReceiveCode.ts -> dev/demoReceiveCode.ts
 dev features/requests/ExternalWalletPayModal.tsx -> dev/mockDeposit.tsx
 dev features/requests/ExternalWalletPayModal.tsx -> dev/mockPay.tsx
 dev features/requests/RequestLandingScreen.tsx -> dev/mockPay.tsx
-dev features/withdraw/WithdrawFlow/WithdrawFlow.tsx -> dev/mockWithdraw.tsx
-dev features/withdraw/WithdrawMethodScreen.tsx -> dev/mockWithdraw.tsx
+dev features/withdraw/WithdrawFlow/WithdrawFlow.tsx -> dev/mockWithdraw/mockWithdraw.tsx
+dev features/withdraw/WithdrawMethodScreen.tsx -> dev/mockWithdraw/mockWithdraw.tsx
 dev features/withdraw/selfFinalize.ts -> dev/demoFinalization.ts
 dev ui/BootErrorScreen.tsx -> dev/PreviewDraftRecovery.tsx
 dev ui/screens/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx

@@ -15,6 +15,13 @@ export const seedBootConfig = () => seedBootConfigWith({})
 export const seedTestnetBootConfig = () =>
   seed(testnetProfile(), "https://cdn.zk.money/profiles/v5/current.json")
 
+/** The testnet one with `bridge` as its version's bridge block. */
+export const seedBridgeBootConfig = (bridge: unknown) => {
+  const profile = testnetProfile()
+  profile.versions[profile.current].bridge = bridge
+  return seed(profile, "https://cdn.zk.money/profiles/v5/current.json")
+}
+
 async function seed(
   profile: { profileId: string; network: string },
   profileUrl: string,

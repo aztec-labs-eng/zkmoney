@@ -10,9 +10,10 @@ These captures show the production components, route guards, navigation, packet 
 | --- | --- |
 | `send.json` | Amount and note, confirmation with the keep-open note, simulated signing, the hand-off to the bell and its running row, simulated result. |
 | `send-retry.json` | Failed service response, reportable error above the send sheet, dismissal, retry and handoff. |
-| `send-post-signing-failure.json`, `withdraw-post-signing-failure.json` | Simulated submission failure after the hand-off to the bell; the failure lands only on its notification row. |
+| `send-post-signing-failure.json` | Simulated submission failure after the hand-off to the bell; the failure lands only on its notification row. |
+| `withdraw-post-signing-failure.json` | Simulated submission failure after signing: the withdraw sheet shows the error over its review, and the bell keeps a Withdrawal failed row. |
 | `send-cancel.json` | Cancel before proving begins; the service reaches the existing cancellation callback. |
-| `withdraw.json`, `withdraw-retry.json` | Recipient, its name and privacy card, amount and fee with the Fast/Standard speed cards, review, simulated signing, the hand-off to the bell and its running row, failure and retry. |
+| `withdraw.json`, `withdraw-retry.json` | Recipient, its name and privacy card, amount and fee with the Fast/Standard speed cards, review, simulated signing and the status step; after the sheet closes, the bell and its running row; failure and retry. |
 | `deposit.json` | Show deposit address from the landing: the coin on Ethereum, privacy notice and generated address; then Connect wallet from the landing: the coin, amount, review, simulated submission and the sent sheet waiting for the deposit. |
 | `withdraw-swap.json`, `withdraw-quote-states.json` | The To coin from the network and coin picker, illustrative quote, amount/review, simulated withdrawal handoff, loading and unavailable estimate. |
 | `withdraw-limits.json` | A 10,000 balance: the amount before typing, MAX at 5,000, one cent over with the limit notice and its disabled Continue scrolled into view, and Enter on "Use maximum" and Continue reaching the review at the limit. |

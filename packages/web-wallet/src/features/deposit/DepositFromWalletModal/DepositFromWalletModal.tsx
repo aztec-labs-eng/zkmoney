@@ -4,7 +4,7 @@ import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
 import { errorMessage } from "../../../errors/catalog"
 import { depositLimits, isHoldRefusal, type UsdValuation } from "@obsidion/front-core"
-import { CornerButton } from "../../../ui/flow/CornerButton"
+import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { getConfig } from "../../../config/env"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
@@ -520,9 +520,10 @@ export function DepositFromWalletModal({
   const typedText = sentText ?? amount
   const typedAny = !!typedText && !typedError && Number(typedText) > 0
   const places = displayDecimals(token.symbol)
-  // MAX shows the coin's display decimals; the amount behind it is exact.
-  const shown = (text: string | undefined) =>
-    maxed && text ? floorTo(parseUnits(text, token.decimals), token.decimals, places) : text
+  // A figure the sheet derived, or MAX, shows the coin's display decimals; the amount behind it is
+  // exact. Typed text shows as typed.
+  const floored = (text: string | undefined) =>
+    text ? floorTo(parseUnits(text, token.decimals), token.decimals, places) : text
   const swapped = capacitySymbol !== token.symbol
   const browserNote = stage === "awaiting-browser" && submitUrl && (
     <p className="ww-deposit__note">
@@ -567,7 +568,7 @@ export function DepositFromWalletModal({
         who: !bridgeMode && !account ? copy.connect : from,
         onPickWho: fromPick?.onPick,
         whoTestId: fromPick?.testId,
-        value: sentText ?? shown(sends) ?? "",
+        value: sentText ?? floored(sends) ?? "",
         onChange: fixedAmount ? undefined : enterSent,
         balance: showBalance
           ? {
@@ -598,7 +599,7 @@ export function DepositFromWalletModal({
       }}
       receive={{
         who: toName,
-        value: shown(amount) ?? "",
+        value: (sentText !== undefined || maxed ? floored(amount) : amount) ?? "",
         onChange: fixedAmount ? undefined : enterAmount,
         // Unswapped, what lands is the send less the fee, exactly.
         approx: sentText !== undefined && swapped,

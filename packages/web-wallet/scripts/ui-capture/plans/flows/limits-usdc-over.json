@@ -29,7 +29,7 @@
     },
     {
       "action": "hover",
-      "selector": "dialog[open] button:disabled:has-text(\"Review\")"
+      "selector": "dialog[open] :has(> button:disabled:has-text(\"Review\"))"
     },
     {
       "action": "screenshot",

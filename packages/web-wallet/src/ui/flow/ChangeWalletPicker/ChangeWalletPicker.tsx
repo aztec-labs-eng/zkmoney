@@ -4,9 +4,10 @@ import { fmt } from "../../../lib/fmt"
 import { shortL1Addr } from "../../format"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import type { useL1Wallet } from "../../../session/l1Wallet"
-import { WalletPill } from "../WalletPill"
+import { WalletPill } from "../WalletPill/WalletPill"
 import copy from "./ChangeWalletPicker.copy"
-import styles from "../flow.module.css"
+import flowStyles from "../flow.module.css"
+import styles from "./ChangeWalletPicker.module.css"
 
 type L1Wallet = ReturnType<typeof useL1Wallet>
 
@@ -71,7 +72,7 @@ export function ChangeWalletPicker({
   ) => (
     <button
       type="button"
-      className={`zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet ${styles.row}`}
+      className={`zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet ${flowStyles.row}`}
       data-testid={testId}
       disabled={waiting}
       aria-busy={busy || undefined}

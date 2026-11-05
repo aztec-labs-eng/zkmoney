@@ -32,7 +32,6 @@ vi.mock("wagmi", () => ({
   useSwitchChain: () => ({ switchChainAsync: vi.fn(), isPending: false }),
   useConfig: () => config,
 }))
-vi.mock("../../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("wagmi/actions", () => ({
   getAccount: () => ({}),
   switchChain: vi.fn(),

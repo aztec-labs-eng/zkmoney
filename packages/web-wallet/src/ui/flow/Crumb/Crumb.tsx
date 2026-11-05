@@ -1,8 +1,10 @@
 import type { ReactNode } from "react"
-import { fmt } from "../../lib/fmt"
-import { ChainIcon } from "../ChainIcon"
-import copy from "./flow.copy"
-import styles from "./flow.module.css"
+import { fmt } from "../../../lib/fmt"
+import { ChainIcon } from "../../ChainIcon"
+import flowCopy from "../flow.copy"
+import flowStyles from "../flow.module.css"
+import copy from "./Crumb.copy"
+import styles from "./Crumb.module.css"
 
 /**
  * The picked network and coin over a step. Unlocked it opens the picker; locked it only names them.
@@ -24,20 +26,18 @@ export function Crumb({
 }) {
   if (locked)
     return (
-      <div className={styles.crumbBar}>
-        <p className={styles.crumbLocked}>
-          {fmt(copy.crumb.locked, { network: network.name, coin })}
-        </p>
+      <div className={flowStyles.crumbBar}>
+        <p className={styles.crumbLocked}>{fmt(copy.locked, { network: network.name, coin })}</p>
       </div>
     )
   return (
-    <div className={styles.crumbBar}>
+    <div className={flowStyles.crumbBar}>
       <button
         type="button"
         className={`zkm-btn-reset ${styles.crumb}`}
         data-testid={testId}
         aria-haspopup="dialog"
-        aria-label={copy.crumb.change}
+        aria-label={copy.change}
         onClick={onOpen}
       >
         <span className={styles.crumbCoin}>
@@ -47,7 +47,7 @@ export function Crumb({
           </span>
         </span>
         <span className={styles.crumbText}>
-          {fmt(copy.crumb.label, { coin, network: network.name })}
+          {fmt(flowCopy.crumb.label, { coin, network: network.name })}
         </span>
       </button>
     </div>

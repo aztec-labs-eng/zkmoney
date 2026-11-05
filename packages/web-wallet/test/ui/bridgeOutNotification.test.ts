@@ -1,12 +1,27 @@
-import { describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/front-core"
 import type { NotificationEntry, WithdrawalRecord } from "@obsidion/front-core"
 import { notificationText } from "../../src/ui/notificationText"
 import copy from "../../src/ui/notifications.copy"
 import { fmt } from "../../src/lib/fmt"
+import { seedBridgeBootConfig } from "../support/seedBootConfig"
 
-vi.mock("../../src/features/deposit/bridgeChains", () => ({
-  profileBridge: () => ({ chains: [{ chainId: 8453, name: "Base" }] }),
-}))
+beforeAll(() =>
+  seedBridgeBootConfig({
+    provider: "across",
+    apiUrl: "https://across.example",
+    chains: [
+      {
+        chainId: 8453,
+        name: "Base",
+        etaMinutes: 7,
+        rpcUrl: "https://base.example",
+        in: [],
+        out: [],
+      },
+    ],
+  }),
+)
 
 const record = (phase: WithdrawalRecord["phase"]) =>
   ({
@@ -32,8 +47,8 @@ describe("bridge-out notifications", () => {
       item: { kind: "bridge.withdrawal", record: record("bridging") },
       migration: false,
     })
-    expect(live.title).toBe("Bridging to Base")
-    expect(live.description).toContain("Bridging")
+    expect(live.title).toBe(fmt(copy.bridge.bridgeOutLive, { chain: "Base" }))
+    expect(live.description).toContain(WITHDRAWAL_PHASE_COPY.bridging.live)
 
     const done = text({
       kind: "bridgeEnded",
@@ -41,8 +56,8 @@ describe("bridge-out notifications", () => {
       outcome: "done",
       migration: false,
     })
-    expect(done.title).toBe("Bridge out complete")
-    expect(done.description).toBe("$25 arrived on Base")
+    expect(done.title).toBe(fmt(copy.bridge.complete, { what: copy.bridge.bridgeOut }))
+    expect(done.description).toBe(fmt(copy.bridge.arrivedOn, { amount: "$25", chain: "Base" }))
   })
 
   it("calls a failed one a bridge out", () => {
@@ -52,7 +67,7 @@ describe("bridge-out notifications", () => {
       outcome: "failed",
       migration: false,
     })
-    expect(failed.title).toBe("Bridge out failed")
+    expect(failed.title).toBe(fmt(copy.bridge.failed, { what: copy.bridge.bridgeOut }))
   })
 })
 

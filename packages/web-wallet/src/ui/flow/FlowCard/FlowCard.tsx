@@ -1,8 +1,9 @@
 import type { ReactNode } from "react"
 import { GradientText } from "@obsidion/web-ds"
-import { Modal } from "../Modal"
-import { CornerButton } from "./CornerButton"
-import styles from "./flow.module.css"
+import { Modal } from "../../Modal"
+import { CornerButton } from "../CornerButton/CornerButton"
+import flowStyles from "../flow.module.css"
+import styles from "./FlowCard.module.css"
 
 /**
  * One step of a flow inside `ModalSteps`: the sheet with its close button, and back where set. With
@@ -31,14 +32,14 @@ export function FlowCard({
 }) {
   const cls = [
     "ww-deposit-warning ww-deposit-sheet",
-    styles.step,
-    title && styles.barred,
+    flowStyles.step,
+    title && flowStyles.barred,
     className,
   ]
   return (
     <Modal variant="bare" label={label} className={cls.filter(Boolean).join(" ")} onClose={onClose}>
       {title ? (
-        <div className={styles.bar}>
+        <div className={flowStyles.bar}>
           {onBack && <CornerButton kind="back" onClick={onBack} />}
           {titleAside ? (
             <div className={styles.barHead}>

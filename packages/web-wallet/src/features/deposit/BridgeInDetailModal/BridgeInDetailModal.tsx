@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom"
 import { bridgeInSentAs, useStore } from "@obsidion/front-core"
-import { CornerButton } from "../../../ui/flow/CornerButton"
+import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { getConfig } from "../../../config/env"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"

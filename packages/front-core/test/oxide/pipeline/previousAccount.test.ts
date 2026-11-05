@@ -16,6 +16,7 @@ const feed = (deposit: SipaDeposit, now: number) => {
     requests: [],
     deposits: { records: [deposit], loaded: true, failed: false },
     withdrawals: { records: [], hydrated: true },
+    bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set(), loaded: true },
     moves: { records: [], hydrated: true },
     oldVersionWithdrawals: [],
@@ -48,7 +49,10 @@ describe("a payment to the old account while signed out", () => {
     const kept = (await w.get(sipa.address))!
     expect(kept).toMatchObject({ phase: "claimed", amount: "0.9" })
     const later = Date.now() + STUCK_SWEEP_MS
-    expect(feed(kept, later)).toMatchObject([{ kind: "deposit", offer: null }])
+    // A replayed deposit shows once the bridge-in rebuild has read its funding receipt.
+    expect(feed({ ...kept, funding: "transfer" }, later)).toMatchObject([
+      { kind: "deposit", offer: null },
+    ])
 
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(later)

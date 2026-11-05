@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
-import { CornerButton } from "../../../ui/flow/CornerButton"
+import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { PickerList } from "../../../ui/PickerList"
 import { fmt } from "../../../lib/fmt"

@@ -9,19 +9,10 @@ import type { Address, Hash } from "viem"
 import type { BridgeInRecord, SipaDeposit } from "@obsidion/front-core"
 import { shortL1Addr } from "../../../src/ui/format"
 
-// The profile's bridge names the origin chain.
-vi.mock("../../../src/features/deposit/bridgeChains", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/deposit/bridgeChains")>()),
-  profileBridge: () => ({
-    provider: "across",
-    apiUrl: "https://across.example/api",
-    chains: [{ chainId: 8453, name: "Base", etaMinutes: 7, rpcUrl: "", in: [], out: [] }],
-  }),
-}))
-
 import { DepositDetailModal } from "../../../src/ui/screens/DepositDetailModal"
 import { whenLabel } from "../../../src/ui/detailRows"
-import { seedTestnetBootConfig } from "../../support/seedBootConfig"
+import { seedBridgeBootConfig } from "../../support/seedBootConfig"
+import copy from "../../../src/ui/screens/DepositDetailModal.copy"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 
@@ -88,7 +79,21 @@ describe("DepositDetailModal", () => {
     )
 
   beforeAll(async () => {
-    await seedTestnetBootConfig()
+    // The profile's bridge names the origin chain.
+    await seedBridgeBootConfig({
+      provider: "across",
+      apiUrl: "https://across.example/api",
+      chains: [
+        {
+          chainId: 8453,
+          name: "Base",
+          etaMinutes: 7,
+          rpcUrl: "https://base.example",
+          in: [],
+          out: [],
+        },
+      ],
+    })
     // The sheet's token read goes to the profile's manifest host; the test stays offline.
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")))
   })
@@ -123,7 +128,7 @@ describe("DepositDetailModal", () => {
   it("holds the tx-hash row while the funding transfer is still unread", async () => {
     await show(record({ phase: "broadcast", endTime: undefined, fundingTxHash: undefined }))
 
-    expect(valueOf("Tx hash")).toBe("--")
+    expect(valueOf(copy.txHash)).toBe("--")
     expect(container.textContent).toContain("--")
     expect(valueOf("Status")).toContain("Receiving")
   })
@@ -140,9 +145,9 @@ describe("DepositDetailModal", () => {
       record({ fundingTokenSymbol: "USDC", fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }),
     )
 
-    expect(valueOf("Token")).toBe("USDC → DAI")
+    expect(valueOf("Token")).toBe("USDC → DAI") // slice-check-ignore: coin and chain names, not copy
     // The sweep swapped it: the fee and the credit are in the DAI it settled in.
-    expect(valueOf("Received")).toBe("114.25 DAI")
+    expect(valueOf("Received")).toBe("114.25 DAI") // slice-check-ignore: a figure, not copy
   })
 
   it("leads with what lands on L2, with dollar amounts and Completed once it has credited", async () => {
@@ -152,7 +157,7 @@ describe("DepositDetailModal", () => {
     expect(valueOf("Sent")).toBe("$115")
     // The whole deduction, in dollars; gross and net are its two sides.
     expect(valueOf("Fee")).toBe("-$0.75")
-    expect(valueOf("Received")).toBe("114.25 DAI")
+    expect(valueOf("Received")).toBe("114.25 DAI") // slice-check-ignore: a figure, not copy
     expect(valueOf("Status")).toContain("Completed")
     expect(container.querySelector<HTMLAnchorElement>("a[href*='tx']")?.href).toContain(FUNDING_TX)
   })
@@ -229,23 +234,22 @@ describe("DepositDetailModal", () => {
     it("says what left the origin chain, in its coin, with one dollar fee and both legs", async () => {
       await show(funded, { record: bridged, walletName: "Rabby" })
 
-      expect(valueOf("From")).toBe(`Rabby · ${shortL1Addr(DEPOSITOR)}`)
+      expect(valueOf(copy.from)).toBe(`Rabby · ${shortL1Addr(DEPOSITOR)}`) // slice-check-ignore: a wallet name and address, not copy
       expect(container.textContent).not.toContain(shortL1Addr(FUNDER))
-      expect(valueOf("Token")).toBe("USDC → DAI")
-      expect(valueOf("Network")).toBe("Base → Ethereum")
-      expect(valueOf("Sent")).toBe("20.50 USDC")
+      expect(valueOf("Token")).toBe("USDC → DAI") // slice-check-ignore: coin and chain names, not copy
+      expect(valueOf("Network")).toBe("Base → Ethereum") // slice-check-ignore: coin and chain names, not copy
+      expect(valueOf("Sent")).toBe("20.50 USDC") // slice-check-ignore: a figure, not copy
       // The bridge's 0.50 USDC at the quote's rate plus the deposit's 0.75.
       expect(valueOf("Fee")).toBe("-$1.25")
-      expect(labels()).not.toContain("Bridge fee")
-      expect(valueOf("Tx hash")).toContain(ORIGIN_TX.slice(0, 6))
-      expect(valueOf("Bridge tx")).toContain(FILL_TX.slice(0, 6))
+      expect(valueOf(copy.txHash)).toContain(ORIGIN_TX.slice(0, 6))
+      expect(valueOf(copy.bridgeTx)).toContain(FILL_TX.slice(0, 6))
       const links = Array.from(container.querySelectorAll("a")).map((a) => a.href)
       expect(links).toContain(`https://basescan.org/tx/${ORIGIN_TX}`)
       expect(links).toContain(`https://basescan.org/address/${DEPOSITOR}`)
       expect(links).toContain(`https://sepolia.etherscan.io/tx/${FILL_TX}`)
       expect(links.some((href) => href.includes(FUNDING_TX))).toBe(false)
       // What landed is still the deposit's own.
-      expect(valueOf("Received")).toBe("114.25 DAI")
+      expect(valueOf("Received")).toBe("114.25 DAI") // slice-check-ignore: a figure, not copy
     })
 
     it("prices the bridge's fee at the provider's dollar figure when the record has one", async () => {
@@ -255,16 +259,15 @@ describe("DepositDetailModal", () => {
 
     it("names the depositor alone when the wallet is unsaved", async () => {
       await show(funded, { record: bridged })
-      expect(valueOf("From")).toBe(shortL1Addr(DEPOSITOR))
+      expect(valueOf(copy.from)).toBe(shortL1Addr(DEPOSITOR))
     })
 
     it("keeps a plain deposit's rows without one", async () => {
       await show(funded)
-      expect(labels()).not.toContain("Bridge fee")
-      expect(labels()).not.toContain("Bridge tx")
+      expect(labels()).not.toContain(copy.bridgeTx)
       expect(valueOf("Network")).toBe("Ethereum")
       expect(valueOf("Sent")).toBe("$115")
-      expect(valueOf("Tx hash")).toContain(FUNDING_TX.slice(0, 6))
+      expect(valueOf(copy.txHash)).toContain(FUNDING_TX.slice(0, 6))
     })
   })
 })

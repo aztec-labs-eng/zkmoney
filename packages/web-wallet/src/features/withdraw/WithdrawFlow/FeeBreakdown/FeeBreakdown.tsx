@@ -1,17 +1,16 @@
 import { useId, useState } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
-import { InfoButton } from "../../limits/InfoButton"
-import { Modal } from "../../../ui/Modal"
-import { DepositFact } from "../../../ui/screens/DepositFact"
-import { useMediaQuery } from "../../../ui/usePhoneLayout"
-import copy from "./WithdrawFlow.copy"
+import { InfoButton } from "../../../limits/InfoButton"
+import { Modal } from "../../../../ui/Modal"
+import { DepositFact } from "../../../../ui/screens/DepositFact"
+import { useMediaQuery } from "../../../../ui/usePhoneLayout"
+import copy from "./FeeBreakdown.copy"
+import styles from "./FeeBreakdown.module.css"
 
 export interface FeeRow {
   label: string
   value: string
 }
-
-const fb = copy.review.feeBreakdown
 
 /**
  * The fee's info icon: hovering or focusing it shows what the fee is made of, and on a device
@@ -26,7 +25,7 @@ export function FeeInfoButton({ rows, total }: { rows: FeeRow[]; total: string }
     return (
       <>
         <InfoButton
-          label={copy.review.feeInfo}
+          label={copy.info}
           testId="withdraw-fee-info"
           icon="information-line"
           className="ww-info-button--outline"
@@ -35,16 +34,16 @@ export function FeeInfoButton({ rows, total }: { rows: FeeRow[]; total: string }
         {open && (
           <Modal
             variant="bare"
-            label={fb.title}
+            label={copy.title}
             className="ww-deposit-warning ww-deposit-sheet"
             onClose={close}
           >
             <div className="ww-deposit-warning__close">
-              <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
+              <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
             </div>
             <div className="ww-deposit-sheet__head">
               <GradientText size={24} weight={700}>
-                {fb.title}
+                {copy.title}
               </GradientText>
             </div>
             <div className="ww-sheet__facts">
@@ -54,7 +53,7 @@ export function FeeInfoButton({ rows, total }: { rows: FeeRow[]; total: string }
                 </DepositFact>
               ))}
               <hr className="ww-divider" />
-              <DepositFact label={fb.total}>
+              <DepositFact label={copy.total}>
                 <b>{total}</b>
               </DepositFact>
             </div>
@@ -63,31 +62,31 @@ export function FeeInfoButton({ rows, total }: { rows: FeeRow[]; total: string }
               className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
               onClick={close}
             >
-              {fb.close}
+              {copy.close}
             </button>
           </Modal>
         )}
       </>
     )
   return (
-    <span className="ww-fee-info">
+    <span className={styles.info}>
       <InfoButton
-        label={copy.review.feeInfo}
+        label={copy.info}
         testId="withdraw-fee-info"
         icon="information-line"
         className="ww-info-button--outline"
         describedBy={id}
       />
-      <span id={id} className="ww-fee-pop" role="tooltip">
+      <span id={id} className={styles.pop} role="tooltip">
         {rows.map((row) => (
-          <span key={row.label} className="ww-fee-pop__row">
+          <span key={row.label} className={styles.row}>
             {row.label}
             <b>{row.value}</b>
           </span>
         ))}
         <hr className="ww-divider" />
-        <span className="ww-fee-pop__row">
-          {fb.total}
+        <span className={styles.row}>
+          {copy.total}
           <b>{total}</b>
         </span>
       </span>

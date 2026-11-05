@@ -42,7 +42,7 @@ export function MoveReview({
   feeLabel,
   fee,
   feeInfo,
-  totalLabel = "Total",
+  totalLabel = copy.total,
   total,
   network,
   note,
@@ -69,25 +69,25 @@ export function MoveReview({
     <>
       <div className="ww-sheet__facts">
         <div className={`ww-sheet__fact${toDetail ? " ww-fresh__fact--tall" : ""}`}>
-          <span>To</span>
+          <span>{copy.to}</span>
           <b className="ww-fresh__to">
             {toDetail ? <span>{to}</span> : to}
             {toDetail && <small>{toDetail}</small>}
           </b>
         </div>
-        <DepositFact label="Token">
+        <DepositFact label={copy.token}>
           <b>{token}</b>
         </DepositFact>
-        <DepositFact label="Send">
+        <DepositFact label={copy.send}>
           <b>{send}</b>
         </DepositFact>
         {receive && (
-          <DepositFact label="Receive">
+          <DepositFact label={copy.receive}>
             <b>{receive}</b>
           </DepositFact>
         )}
         {gas && (
-          <DepositFact label="Arrives as gas">
+          <DepositFact label={copy.gas}>
             <b>{gas}</b>
           </DepositFact>
         )}

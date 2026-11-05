@@ -4,6 +4,7 @@ import daiIcon from "../../assets/deposit/dai.svg"
 import usdcIcon from "../../assets/deposit/USDCToken.svg"
 import usdtIcon from "../../assets/deposit/USDTToken.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+import { tokenName } from "../token/tokenName"
 
 export type WithdrawalReceiveAsset = SwapEscrowOutput
 
@@ -17,16 +18,11 @@ export interface WithdrawalReceiveAssetOption {
 
 /** Output choices for the web withdrawal; the swap ones route through oxide's SwapEscrow. */
 export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] = [
-  { id: "DAI", symbol: "DAI", name: "Dai", icon: daiIcon, direct: true },
-  { id: "USDC", symbol: "USDC", name: "USD Coin", icon: usdcIcon, direct: false },
-  { id: "USDT", symbol: "USDT", name: "Tether USD", icon: usdtIcon, direct: false },
-  { id: "ETH", symbol: "ETH", name: "Ether", icon: ethIcon, direct: false },
+  { id: "DAI", symbol: "DAI", name: tokenName("DAI"), icon: daiIcon, direct: true },
+  { id: "USDC", symbol: "USDC", name: tokenName("USDC"), icon: usdcIcon, direct: false },
+  { id: "USDT", symbol: "USDT", name: tokenName("USDT"), icon: usdtIcon, direct: false },
+  { id: "ETH", symbol: "ETH", name: tokenName("ETH"), icon: ethIcon, direct: false },
 ]
-
-/** A token's full name, or its symbol where the wallet has none. */
-export function tokenName(symbol: string): string {
-  return WITHDRAWAL_RECEIVE_ASSETS.find((asset) => asset.symbol === symbol)?.name ?? symbol
-}
 
 /**
  * The choices to actually offer. A swap route needs the factory whose counterfactual escrow the

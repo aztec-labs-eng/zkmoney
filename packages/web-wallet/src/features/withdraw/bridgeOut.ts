@@ -4,6 +4,7 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   acrossBelowFee,
+  WalletError,
   deriveSwapEscrowRecoverySalt,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -54,7 +55,8 @@ export function acrossEscrowFactory(
 
 const requireAcrossEscrowFactory = (tuple: OxideEnvTuple): Address => {
   const factory = acrossEscrowFactory(tuple)
-  if (!factory) throw new Error("No Across escrow factory for this deployment")
+  if (!factory)
+    throw new WalletError("config.invalid", "No Across escrow factory for this deployment")
   return factory
 }
 
@@ -129,7 +131,7 @@ export async function quoteBridgeOut(args: {
   const proverTip = args.proverTip ?? 0n
   const tuple = await getOxideTuple(getConfig())
   const route = acrossBridgeRoute(args.token, args.chainId)
-  if (!route) throw new Error("Across has no route there")
+  if (!route) throw new WalletError("invariant", "Across has no route there")
   const { fee: withdrawalFee } = await withdrawalExecutor(tuple)
   const quote = await quoteAcrossBridgeOnWithdraw(
     l1PublicClient(getConfig()),
@@ -184,7 +186,7 @@ export async function planBridgeLeg(
   escrow: NonNullable<WithdrawalOptions["escrow"]>
 }> {
   const route = acrossBridgeRoute(args.token, args.chain.chainId)
-  if (!route) throw new Error("Across has no route there")
+  if (!route) throw new WalletError("invariant", "Across has no route there")
   const factory = requireAcrossEscrowFactory(tuple)
   const l2Broadcaster = requireTupleField(tuple, "l2Broadcaster")
   const [executor, broadcaster] = await Promise.all([

@@ -1,7 +1,7 @@
 import { Icon } from "@obsidion/web-ds"
-import { fmt } from "../../lib/fmt"
-import copy from "./flow.copy"
-import styles from "./flow.module.css"
+import { fmt } from "../../../lib/fmt"
+import copy from "./WalletPill.copy"
+import styles from "./WalletPill.module.css"
 
 /** The connected wallet a flow sends from. */
 export function WalletPill({
@@ -16,7 +16,7 @@ export function WalletPill({
 }) {
   return (
     <span className={[styles.walletPill, className].filter(Boolean).join(" ")}>
-      <span>{fmt(copy.walletPill, { wallet, address })}</span>
+      <span>{fmt(copy.label, { wallet, address })}</span>
       <Icon name="link-unlink" size={11} />
     </span>
   )

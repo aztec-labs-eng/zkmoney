@@ -87,8 +87,17 @@
     },
     {
       "action": "screenshot",
-      "file": "handed-off.png",
-      "state": "Handed off to the bell after simulated signing"
+      "file": "status.png",
+      "state": "The status step after simulated signing"
+    },
+    {
+      "action": "click",
+      "selector": "[role=\"dialog\"][aria-label=\"Withdraw\"] button[aria-label=\"Close\"]"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[role=\"dialog\"][aria-label=\"Withdraw\"]",
+      "state": "hidden"
     },
     {
       "action": "click",

@@ -1,6 +1,6 @@
-import { fmt } from "../../lib/fmt"
-import { ChainIcon, IconStack } from "../ChainIcon"
-import copy from "./flow.copy"
+import { fmt } from "../../../lib/fmt"
+import { ChainIcon, IconStack } from "../../ChainIcon"
+import copy from "./ChainStack.copy"
 
 /**
  * A route's chains as overlapping icons: at most `max`, then how many more. With none left over,

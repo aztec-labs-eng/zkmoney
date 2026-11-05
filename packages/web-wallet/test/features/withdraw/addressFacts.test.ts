@@ -21,10 +21,6 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => h.client }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  lookupEnsName: async () => null,
-}))
 
 const { readAddressFacts, useAddressFacts, verdictFromFacts } = await import(
   "../../../src/features/withdraw/addressFacts"

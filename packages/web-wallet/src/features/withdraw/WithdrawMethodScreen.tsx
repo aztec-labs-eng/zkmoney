@@ -2,11 +2,15 @@ import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { WithdrawMockList, endWithdrawMock, mockWithdraw } from "../../dev/mockWithdraw"
+import {
+  WithdrawMockList,
+  endWithdrawMock,
+  mockWithdraw,
+} from "../../dev/mockWithdraw/mockWithdraw"
 import { etherfiEntryShown } from "../../config/features"
 import { fireEvent } from "../../lib/analytics"
 import { IconStack } from "../../ui/ChainIcon"
-import { ChainStack } from "../../ui/flow/ChainStack"
+import { ChainStack } from "../../ui/flow/ChainStack/ChainStack"
 import { MethodOption } from "../../ui/MethodOption"
 import { shortL1Addr } from "../../ui/format"
 import { CoinIcon } from "../deposit/DepositAddressSheet/DepositAddressSheet"
@@ -21,6 +25,7 @@ import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, isEtherfiContact, useEtherfiAvailable } from "./etherfi"
 import { WithdrawFlow } from "./WithdrawFlow/WithdrawFlow"
 import type { WithdrawFlowEntry } from "./WithdrawFlow/WithdrawFlow"
+import copy from "./WithdrawMethodScreen.copy"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -133,7 +138,7 @@ export function WithdrawMethodScreen() {
 }
 
 function WithdrawLanding() {
-  // Dev `/withdraw?mock=<view>` (src/dev/mockWithdraw.tsx). Production drops it.
+  // Dev `/withdraw?mock=<view>` (src/dev/mockWithdraw/mockWithdraw.tsx). Production drops it.
   const mock = import.meta.env.DEV ? mockWithdraw() : undefined
   const freshAvailable = useFreshAddressAvailable()
   const available = mock ? true : freshAvailable
@@ -186,7 +191,7 @@ function WithdrawLanding() {
 
   return (
     <div className="ww-move-landing">
-      <h1>Withdraw</h1>
+      <h1>{copy.title}</h1>
       {available !== undefined && etherfi !== undefined && (
         <>
           {(available || routes.length > 0) && (
@@ -195,8 +200,8 @@ function WithdrawLanding() {
                 {available && (
                   <MethodOption
                     glow="green"
-                    title="Withdraw to a fresh address"
-                    body="Exit to a new Ethereum address with no history. Add gas simultaneously."
+                    title={copy.fresh.title}
+                    body={copy.fresh.body}
                     testId="withdraw-fresh"
                     onOpen={() => open("fresh", {})}
                   >
@@ -210,8 +215,8 @@ function WithdrawLanding() {
                 {routes.length > 0 && (
                   <MethodOption
                     glow="blue"
-                    title="Bridge out privately"
-                    body="Exit to another chain. Choose the token and the network it lands on."
+                    title={copy.bridge.title}
+                    body={copy.bridge.body}
                     testId="withdraw-bridge-out"
                     onOpen={() => open("bridge", { startChainId: bridgeStart!.chainId })}
                   >
@@ -238,7 +243,7 @@ function WithdrawLanding() {
             />
           )}
           <section className="ww-move-landing__wallets">
-            <span className="ww-move-landing__wallets-head">Saved wallets</span>
+            <span className="ww-move-landing__wallets-head">{copy.savedWallets}</span>
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet"
@@ -249,7 +254,7 @@ function WithdrawLanding() {
                 <Icon name="plus" size={20} color="#fff" />
               </span>
               <span>
-                <b>Withdraw to a new address</b>
+                <b>{copy.newAddress}</b>
                 <small>
                   <ChainStack
                     chains={withdrawChains}

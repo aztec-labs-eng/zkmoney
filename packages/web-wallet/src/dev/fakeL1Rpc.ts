@@ -289,6 +289,7 @@ export function createL1RpcHandler(chainId: number): RpcHandler {
         }
       case "eth_estimateGas":
         return quantity(120_000)
+      case "eth_getBalance":
       case "eth_getTransactionCount":
         return "0x0"
       // Every SIPA is counterfactual in the demo, so the self-sweep takes the

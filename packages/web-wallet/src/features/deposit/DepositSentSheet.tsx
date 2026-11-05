@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { depositAmounts, type SipaDeposit } from "@obsidion/front-core"
 import { GradientText, Icon } from "@obsidion/web-ds"
-import { CornerButton } from "../../ui/flow/CornerButton"
+import { CornerButton } from "../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../ui/Modal"
 import { shortL1Addr, tokenFigure } from "../../ui/format"
 import { fmt } from "../../lib/fmt"
@@ -10,7 +10,7 @@ import {
   settlementSymbol as settledSymbol,
   useDepositTokens,
 } from "../sipa/loadDepositFacts"
-import { WaitingBlock } from "./WaitingBlock"
+import { WaitingBlock } from "../../ui/WaitingBlock"
 import copy from "./sendFromWallet.copy"
 
 /**

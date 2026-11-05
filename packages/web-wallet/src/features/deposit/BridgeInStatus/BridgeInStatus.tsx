@@ -6,8 +6,9 @@ import { shortL1Addr, tokenFigure } from "../../../ui/format"
 import { coinFigure } from "../../../ui/coinDecimals"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { WaitingBlock } from "../WaitingBlock"
-import copy from "../sendFromWallet.copy"
+import { WaitingBlock } from "../../../ui/WaitingBlock"
+import sendCopy from "../sendFromWallet.copy"
+import copy from "./BridgeInStatus.copy"
 
 /** A bridge-in's figures: the origin token's, and the L1 coin it lands as. */
 export interface BridgeInUnits {
@@ -92,16 +93,16 @@ export function BridgeInStatus({
           {record.status === "pending"
             ? payee
               ? fmt(copy.paying.title, { payee })
-              : fmt(copy.waiting.title, { coin: record.symbol })
+              : fmt(sendCopy.waiting.title, { coin: record.symbol })
             : record.status === "filled"
             ? fmt(copy.arrived.bridgedTitle, { amount: outFigure(BigInt(record.outputAmount)) })
             : notSent
             ? copy.failed.notSentTitle
-            : copy.failed.title}
+            : sendCopy.failed.title}
         </GradientText>
         {record.status === "pending" && (
           <p className="ww-deposit-sheet__sub--sm">
-            {fmt(copy.from, { wallet: walletName, address: shortL1Addr(record.depositor) })}
+            {fmt(sendCopy.from, { wallet: walletName, address: shortL1Addr(record.depositor) })}
           </p>
         )}
         {!notSent && (
@@ -113,7 +114,7 @@ export function BridgeInStatus({
               : record.status === "filled"
               ? payee
                 ? fmt(copy.paying.arrivedBody, { network: l1ChainName, payee })
-                : fmt(copy.arrived.body, { network: l1ChainName })
+                : fmt(sendCopy.arrived.body, { network: l1ChainName })
               : fmt(record.status === "refunded" ? copy.failed.refunded : copy.failed.expired, {
                   amount: inFigure(BigInt(record.inputAmount)),
                   network: chainName,
@@ -139,13 +140,13 @@ export function BridgeInStatus({
           <div className="ww-deposit-sheet__status ww-deposit-sheet__status--spotted">
             <span className="ww-deposit-sheet__dot ww-deposit-sheet__dot--pulse" />
             <span className="ww-deposit-sheet__status-text">
-              <b>{payee ? fmt(copy.paying.status, { payee }) : copy.arrived.status}</b>
+              <b>{payee ? fmt(copy.paying.status, { payee }) : sendCopy.arrived.status}</b>
               <span>
                 {[
-                  fmt(copy.arrived.sent, { amount: outFigure(BigInt(record.outputAmount)) }),
+                  fmt(sendCopy.arrived.sent, { amount: outFigure(BigInt(record.outputAmount)) }),
                   arriving &&
-                    fmt(copy.arrived.arriving, {
-                      amount: fmt(copy.arrived.approx, { amount: arriving }),
+                    fmt(sendCopy.arrived.arriving, {
+                      amount: fmt(sendCopy.arrived.approx, { amount: arriving }),
                     }),
                 ]
                   .filter(Boolean)
@@ -155,14 +156,14 @@ export function BridgeInStatus({
           </div>
           <div className="ww-deposit-sheet__foot">
             <p className="ww-deposit-sheet__note">
-              {payee ? fmt(copy.paying.note, { payee }) : copy.arrived.note}
+              {payee ? fmt(copy.paying.note, { payee }) : sendCopy.arrived.note}
             </p>
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
               onClick={onClose}
             >
-              {copy.arrived.close}
+              {sendCopy.arrived.close}
             </button>
           </div>
         </>
@@ -171,7 +172,7 @@ export function BridgeInStatus({
           <div className="ww-deposit-sheet__status ww-deposit-sheet__status--held">
             <span className="ww-deposit-sheet__dot" />
             <span className="ww-deposit-sheet__status-text">
-              <b>{copy.failed.happened}</b>
+              <b>{sendCopy.failed.happened}</b>
               <span>
                 {notSent
                   ? fmt(copy.failed.notSent, { amount: inFigure(BigInt(record.inputAmount)) })
@@ -190,7 +191,7 @@ export function BridgeInStatus({
               className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
               onClick={onTryAgain}
             >
-              {copy.failed.retry}
+              {sendCopy.failed.retry}
             </button>
           </div>
         </>

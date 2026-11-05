@@ -15,19 +15,22 @@ const ORIGIN_TX = `0x${"0b".repeat(32)}` as Hex
 const DEPOSITOR = `0x${"a1".repeat(20)}` as Hex
 
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
+const capacityStoreMock = vi.hoisted(
+  () => async () => (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
+vi.mock("../../../src/features/deposit/capacityStore", capacityStoreMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
+const frontcoreMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: {} }),
 }))
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({
+vi.mock("@obsidion/front-core", frontcoreMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
+const sipaGatewayMock = vi.hoisted(() => () => ({
   getSipaDepositGateway: () => ({
     depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
   }),
 }))
-vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/deposit/sipaGateway", sipaGatewayMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
+const loadDepositFactsMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken(MANIFEST_TOKEN, "TEST")
   return mockLoadDepositFacts(
@@ -41,8 +44,9 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) =>
     }),
   )
 })
+vi.mock("../../../src/features/sipa/loadDepositFacts", loadDepositFactsMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
 // The profile bridges in from Base; the provider still sees the bridge-in as pending.
-vi.mock("../../../src/features/deposit/bridgeChains", async (importOriginal) => {
+const bridgeChainsMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => {
   const actual = await importOriginal<typeof import("../../../src/features/deposit/bridgeChains")>()
   const bridge = {
     provider: "across",
@@ -61,11 +65,13 @@ vi.mock("../../../src/features/deposit/bridgeChains", async (importOriginal) => 
   const provider = { quote: vi.fn(), status: vi.fn(async () => ({ status: "pending" })) }
   return { ...actual, profileBridge: () => bridge, bridgeInProvider: () => provider }
 })
-vi.mock("../../../src/features/deposit/BridgeInModal", () => ({
+vi.mock("../../../src/features/deposit/bridgeChains", bridgeChainsMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
+const bridgeInModalMock = vi.hoisted(() => () => ({
   BridgeInModal: () => <div data-testid="bridge-sheet" />,
   SwitchAccountModal: () => null,
 }))
-vi.mock("../../../src/session/l1Wallet", () => ({
+vi.mock("../../../src/features/deposit/BridgeInModal", bridgeInModalMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
+const l1WalletMock = vi.hoisted(() => () => ({
   useL1Wallet: () => ({
     account: null,
     accounts: [],
@@ -79,6 +85,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({
     wallets: [],
   }),
 }))
+vi.mock("../../../src/session/l1Wallet", l1WalletMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")

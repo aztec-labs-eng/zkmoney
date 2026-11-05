@@ -44,7 +44,24 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useRowTxAmountCap: () => 5166n * 10n ** 18n,
 }))
 vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
+  getConfig: () => ({
+    network: "sandbox",
+    l1ChainId: 31337,
+    bridge: {
+      provider: "across",
+      apiUrl: "https://across.example/api",
+      chains: [
+        {
+          chainId: 8453,
+          name: "Base",
+          etaMinutes: 7,
+          rpcUrl: "",
+          in: [{ symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" }],
+          out: [],
+        },
+      ],
+    },
+  }),
 }))
 // About limits reads the manifest for its policy section. The allowance hook is NOT mocked: the request page has no
 // AccountProvider, so the sheet must not reach useSponsoredAllowance here.
@@ -102,24 +119,6 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletM
 }))
 
 const bridgeSend = vi.hoisted(() => ({ props: undefined as Record<string, any> | undefined }))
-vi.mock("../../../src/features/deposit/bridgeChains", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/features/deposit/bridgeChains")>()
-  const bridge = {
-    provider: "across",
-    apiUrl: "https://across.example/api",
-    chains: [
-      {
-        chainId: 8453,
-        name: "Base",
-        etaMinutes: 7,
-        rpcUrl: "",
-        in: [{ symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" }],
-        out: [],
-      },
-    ],
-  }
-  return { ...actual, profileBridge: () => bridge, bridgeInProvider: () => ({}) }
-})
 vi.mock("../../../src/features/deposit/BridgeInModal", () => ({
   BridgeInModal: (props: Record<string, any>) => {
     bridgeSend.props = props

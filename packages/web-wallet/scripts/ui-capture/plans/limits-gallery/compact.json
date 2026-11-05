@@ -47,7 +47,7 @@
     },
     {
       "action": "click",
-      "selector": "[data-testid=\"address-limits\"] [data-testid=\"about-limits-link\"]"
+      "selector": "[data-testid=\"address-limits\"] [data-testid=\"about-limits-link\"][aria-label=\"About the deposit limit\"]"
     },
     {
       "action": "waitFor",

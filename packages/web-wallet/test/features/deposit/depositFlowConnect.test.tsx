@@ -16,20 +16,23 @@ const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
 
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
+const capacityStoreMock = vi.hoisted(
+  () => async () => (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
+vi.mock("../../../src/features/deposit/capacityStore", capacityStoreMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
+const frontcoreMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: {} }),
 }))
+vi.mock("@obsidion/front-core", frontcoreMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({
+const sipaGatewayMock = vi.hoisted(() => () => ({
   getSipaDepositGateway: () => gateway,
 }))
-vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/deposit/sipaGateway", sipaGatewayMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
+const loadDepositFactsMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken(MANIFEST_TOKEN, "TEST")
   return mockLoadDepositFacts(
@@ -43,13 +46,15 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) =>
     }),
   )
 })
+vi.mock("../../../src/features/sipa/loadDepositFacts", loadDepositFactsMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
 const bridge = vi.hoisted(() => ({ active: false }))
-vi.mock("../../../src/platform/desktopBridge", () => ({
+const desktopBridgeMock = vi.hoisted(() => () => ({
   isDesktopL1SubmitActive: () => bridge.active,
   getDesktopL1Bridge: () => null,
 }))
+vi.mock("../../../src/platform/desktopBridge", desktopBridgeMock) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
 // Which surface shows is the question; the sheet's own behaviour has its own suite.
-vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
+const sheet = vi.hoisted(() => () => ({
   DepositFromWalletModal: ({ onClose }: { onClose: () => void }) => (
     <div data-testid="fund-sheet">
       <button type="button" onClick={onClose}>
@@ -58,6 +63,7 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletM
     </div>
   ),
 }))
+vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", sheet) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
 // No WagmiProvider in the test tree. `connect` raises the picker in the same render as the click,
 // as RainbowKit's `openConnectModal` does; the tests move the rest of the lifecycle by hand.
 const l1 = vi.hoisted(() => ({
@@ -78,7 +84,7 @@ const l1 = vi.hoisted(() => ({
     l1.pickerOpen = true
   }),
 }))
-vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
+vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 })) // slice-check-ignore: unmigrated screen, the DepositScreen suites' seams
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")

@@ -3,7 +3,7 @@ import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import flowCopy from "../flow.copy"
 import { decimalInput } from "../../format"
 import { TransferWidget, type TransferAsset } from "../../TransferWidget"
-import { WalletPill } from "../WalletPill"
+import { WalletPill } from "../WalletPill/WalletPill"
 import copy from "./AmountStep.copy"
 import styles from "./AmountStep.module.css"
 

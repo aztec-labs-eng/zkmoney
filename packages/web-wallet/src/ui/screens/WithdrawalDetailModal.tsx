@@ -187,7 +187,7 @@ export function WithdrawalDetailModal({
   const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
   const estimate = !unpaid ? swap?.estimate : undefined
   const { bridgeOut } = record
-  const recipientLabel = record.phase === "done" ? "Recipient received" : "Recipient receives"
+  const recipientLabel = record.phase === "done" ? copy.recipientReceived : copy.recipientReceives
   // A bridge-out's recipient is on the destination chain, so its own explorer shows it.
   const recipientUrl = bridgeOut
     ? originAddressUrl(bridgeOut.chainId, record.recipient)
@@ -439,8 +439,8 @@ export function WithdrawalDetailModal({
                 !bridgeOut
                   ? recipientLabel
                   : bridgeOut.filledAmount
-                  ? "Recipient received"
-                  : "Minimum received"
+                  ? copy.recipientReceived
+                  : copy.minimumReceived
               }
             >
               <b>

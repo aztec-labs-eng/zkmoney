@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { Hops, MoveReview, type MoveHop, type MoveRoute } from "../../../ui/MoveReview"
-import { WalletCallout } from "../WaitingBlock"
+import { WalletCallout } from "../../../ui/WaitingBlock"
 import copy from "./DepositReview.copy"
 
 export interface DepositReviewProps {

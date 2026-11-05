@@ -95,8 +95,8 @@
     },
     {
       "action": "screenshot",
-      "file": "handed-off.png",
-      "state": "Handed off to the bell after simulated signing"
+      "file": "status.png",
+      "state": "The status step after simulated signing"
     },
     {
       "action": "wait",

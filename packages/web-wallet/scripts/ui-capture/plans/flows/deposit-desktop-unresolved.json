@@ -50,14 +50,6 @@
       "testId": "deposit-new-address"
     },
     {
-      "action": "click",
-      "testId": "deposit-chain-31337"
-    },
-    {
-      "action": "click",
-      "testId": "picker-DAI"
-    },
-    {
       "action": "waitFor",
       "label": "Amount to receive"
     },

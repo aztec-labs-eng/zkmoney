@@ -12,6 +12,7 @@ import { parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { BackupAddCost, WithdrawalRecord } from "@obsidion/front-core"
 import { costCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import copy from "../../../src/ui/screens/WithdrawalDetailModal.copy"
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const { WithdrawalDetailModal, withdrawalHeroAmount } = await import(
@@ -78,11 +79,11 @@ describe("WithdrawalDetailModal amount breakdown", () => {
       expect.arrayContaining([
         ["Sent", "120 DAI"],
         ["Fee", "-$0.10"],
-        ["Recipient received", "119.9 DAI"],
+        [copy.recipientReceived, "119.9 DAI"],
       ]),
     )
-    expect(labels().indexOf("Fee")).toBeLessThan(labels().indexOf("Recipient received"))
-    expect(labels().indexOf("Recipient received")).toBe(labels().length - 1)
+    expect(labels().indexOf("Fee")).toBeLessThan(labels().indexOf(copy.recipientReceived))
+    expect(labels().indexOf(copy.recipientReceived)).toBe(labels().length - 1)
   })
 
   it("renders a 6-decimal token's amounts in its own decimals and symbol", async () => {
@@ -99,7 +100,7 @@ describe("WithdrawalDetailModal amount breakdown", () => {
       expect.arrayContaining([
         ["Sent", "120 USDC"],
         ["Fee", "-$0.10"],
-        ["Recipient received", "119.9 USDC"],
+        [copy.recipientReceived, "119.9 USDC"],
       ]),
     )
   })
@@ -121,14 +122,14 @@ describe("WithdrawalDetailModal amount breakdown", () => {
         ["You'll receive", "~$119.60"],
       ]),
     )
-    expect(labels()).not.toContain("Recipient received")
+    expect(labels()).not.toContain(copy.recipientReceived)
     expect(labels()).not.toContain("Fee")
   })
 
   it("gives a migration with an unknown arrival fee no breakdown", async () => {
     await show(record({ intent: "migration" }))
     expect(labels()).not.toContain("You'll receive")
-    expect(labels()).not.toContain("Recipient received")
+    expect(labels()).not.toContain(copy.recipientReceived)
   })
 
   it("shows the breakdown while the burn is still being confirmed: the fee is fixed at the seed", async () => {
@@ -137,7 +138,7 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     expect(rows()).toEqual(
       expect.arrayContaining([
         ["Fee", "-$0.10"],
-        ["Recipient receives", "119.9 DAI"],
+        [copy.recipientReceives, "119.9 DAI"],
       ]),
     )
   })
@@ -146,20 +147,20 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     await show(record({ relayerTip: undefined }))
 
     expect(labels()).not.toContain("Fee")
-    expect(labels()).not.toContain("Recipient received")
+    expect(labels()).not.toContain(copy.recipientReceived)
     expect(labels()).toContain("To")
   })
 
   it("shows no breakdown for a failed withdrawal, which released nothing", async () => {
     await show(record({ phase: "failed", failure: { code: "withdrawal.reorged" } }))
 
-    expect(labels()).not.toContain("Recipient receives")
+    expect(labels()).not.toContain(copy.recipientReceives)
   })
 
   it("shows no breakdown when the fee takes the whole amount", async () => {
     await show(record({ amount: "0.1", rawAmount: TIP }))
 
-    expect(labels()).not.toContain("Recipient received")
+    expect(labels()).not.toContain(copy.recipientReceived)
   })
 
   // 100.25 gross − (0.1 tip + 0.15 relayer tip) = 100 swapped at the quoted 0.5 ETH → rate 0.005.
@@ -182,10 +183,10 @@ describe("WithdrawalDetailModal amount breakdown", () => {
         ["Sent", "100.25 DAI"],
         ["Exchange rate", "$1 = 0.005"],
         ["Fee", "-$0.25"],
-        ["Recipient received", "0.5 ETH"],
+        [copy.recipientReceived, "0.5 ETH"],
       ]),
     )
-    expect(labels().indexOf("Recipient received")).toBe(labels().length - 1)
+    expect(labels().indexOf(copy.recipientReceived)).toBe(labels().length - 1)
   })
 
   it("claims no output figure for a swap record without a quote", async () => {
@@ -199,7 +200,7 @@ describe("WithdrawalDetailModal amount breakdown", () => {
       ]),
     )
     expect(labels()).not.toContain("Exchange rate")
-    expect(labels()).not.toContain("Recipient received")
+    expect(labels()).not.toContain(copy.recipientReceived)
   })
 
   // 100.25 gross − (0.1 tip + 0.15 escrow tip + 0.5 Across fee) = 99.5 bridged.
@@ -226,14 +227,14 @@ describe("WithdrawalDetailModal amount breakdown", () => {
         ["Network", "Base"],
         ["Sent", "100.25 DAI"],
         ["Fee", "-$0.75"],
-        ["Minimum received", "99 USDC"],
+        [copy.minimumReceived, "99 USDC"],
       ]),
     )
 
     const bridgeOut = { ...bridgePatch.bridgeOut!, filledAmount: parseUnits("99.4", 6).toString() }
     await show(record({ ...bridgePatch, bridgeOut }))
-    expect(rows()).toEqual(expect.arrayContaining([["Recipient received", "99.4 USDC"]]))
-    expect(labels()).not.toContain("Minimum received")
+    expect(rows()).toEqual(expect.arrayContaining([[copy.recipientReceived, "99.4 USDC"]]))
+    expect(labels()).not.toContain(copy.minimumReceived)
   })
 
   it("prices a backup passkey add at its cost once the leftover is back, and shows each part", async () => {

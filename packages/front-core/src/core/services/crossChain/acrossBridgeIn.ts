@@ -1,4 +1,5 @@
 import { decodeFunctionData, encodeFunctionData, erc20Abi, type Address, type Hex } from "viem"
+import { WalletError } from "../../../engine/errors"
 import type {
   BridgeInDeposit,
   BridgeInDepositLookup,
@@ -55,10 +56,14 @@ const tx = ({ chainId, to, data, value }: AcrossTx): BridgeTx => ({
 function statusOf(body: AcrossDepositStatus): BridgeInStatus {
   switch (body.status) {
     case "filled":
-      if (!body.fillTx) throw new Error("Across reports a fill with no transaction")
+      if (!body.fillTx)
+        throw new WalletError("invariant", "Across reports a fill with no transaction")
       return { status: "filled", fillTxHash: body.fillTx }
     case "refunded":
-      return { status: "refunded", ...(body.depositRefundTxHash ? { refundTxHash: body.depositRefundTxHash } : {}) }
+      return {
+        status: "refunded",
+        ...(body.depositRefundTxHash ? { refundTxHash: body.depositRefundTxHash } : {}),
+      }
     case "expired":
       return { status: "expired" }
     default:
@@ -69,7 +74,8 @@ function statusOf(body: AcrossDepositStatus): BridgeInStatus {
 /** Across asks for an unlimited allowance; this grants only what the bridge call may pull. */
 function exactApproval(approval: AcrossTx, amount: bigint): AcrossTx {
   const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: approval.data })
-  if (functionName !== "approve") throw new Error(`Across sent a ${functionName} as an approval`)
+  if (functionName !== "approve")
+    throw new WalletError("invariant", `Across sent a ${functionName} as an approval`)
   return {
     ...approval,
     data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [args[0], amount] }),
@@ -110,7 +116,10 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
     const body = (await this.get(`/swap/approval?${params}`, "quote")) as AcrossSwapApproval
     const outputAmount = BigInt(body.minOutputAmount ?? body.expectedOutputAmount)
     if (exactOutput && outputAmount < request.outputAmount) {
-      throw new Error(`Across quoted ${outputAmount}, short of the ${request.outputAmount} asked for`)
+      throw new WalletError(
+        "invariant",
+        `Across quoted ${outputAmount}, short of the ${request.outputAmount} asked for`,
+      )
     }
     const pull = BigInt(body.maxInputAmount ?? body.inputAmount)
     const approvals = (body.approvalTxns ?? []).map((approval) => exactApproval(approval, pull))
@@ -130,24 +139,37 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
   }
 
   async status(originChainId: number, originTxHash: Hex): Promise<BridgeInStatus | undefined> {
-    const params = new URLSearchParams({ originChainId: String(originChainId), depositTxHash: originTxHash })
-    const body = (await this.get(`/deposit/status?${params}`, "deposit status")) as AcrossDepositStatus | undefined
+    const params = new URLSearchParams({
+      originChainId: String(originChainId),
+      depositTxHash: originTxHash,
+    })
+    const body = (await this.get(`/deposit/status?${params}`, "deposit status")) as
+      | AcrossDepositStatus
+      | undefined
     return body && statusOf(body)
   }
 
   async statusById(originChainId: number, depositId: string): Promise<BridgeInDeposit | undefined> {
     const params = new URLSearchParams({ originChainId: String(originChainId), depositId })
-    const body = (await this.get(`/deposit/status?${params}`, "deposit status")) as AcrossDepositStatus | undefined
+    const body = (await this.get(`/deposit/status?${params}`, "deposit status")) as
+      | AcrossDepositStatus
+      | undefined
     if (!body) return undefined
-    if (!body.depositTxHash) throw new Error("Across reports a deposit with no origin transaction")
+    if (!body.depositTxHash)
+      throw new WalletError("invariant", "Across reports a deposit with no origin transaction")
     return { originTxHash: body.depositTxHash, status: statusOf(body) }
   }
 
-  async token(chainId: number, address: Address): Promise<{ symbol: string; decimals: number } | undefined> {
-    this.tokens ??= (this.get("/token-list", "token list") as Promise<AcrossToken[]>).catch((e: unknown) => {
-      this.tokens = undefined
-      throw e
-    })
+  async token(
+    chainId: number,
+    address: Address,
+  ): Promise<{ symbol: string; decimals: number } | undefined> {
+    this.tokens ??= (this.get("/token-list", "token list") as Promise<AcrossToken[]>).catch(
+      (e: unknown) => {
+        this.tokens = undefined
+        throw e
+      },
+    )
     const found = (await this.tokens).find(
       (t) => t.chainId === chainId && t.address.toLowerCase() === address.toLowerCase(),
     )
@@ -156,11 +178,13 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
 
   /** `undefined` on 404, which Across answers for a deposit it has not indexed yet. */
   private async get(path: string, name: string): Promise<unknown> {
-    const response = await this.fetchImpl(`${this.apiUrl}${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+    const response = await this.fetchImpl(`${this.apiUrl}${path}`, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
     if (response.status === 404 && name === "deposit status") return undefined
     if (!response.ok) {
       const { message } = (await response.json().catch(() => ({}))) as { message?: string }
-      throw new Error(`Across ${name} returned ${response.status}${message ? `: ${message}` : ""}`)
+      throw new Error(`Across ${name} returned ${response.status}${message ? `: ${message}` : ""}`) // slice-check-ignore: no code fits an Across HTTP failure; its words stay until one is added
     }
     return response.json()
   }

@@ -1,9 +1,7 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
-
-const { belowFloorCost, bridgeFloor } = await import("../../../src/features/withdraw/bridgeOut")
+import { belowFloorCost, bridgeFloor } from "../../../src/features/withdraw/bridgeOut"
 
 describe("belowFloorCost", () => {
   it("reads the escrow relayer tip the SDK names, in DAI", () => {

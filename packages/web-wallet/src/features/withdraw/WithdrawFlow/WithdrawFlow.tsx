@@ -33,7 +33,7 @@ import {
   mockScreened,
   mockSwapQuote,
   mockWithdraw,
-} from "../../../dev/mockWithdraw"
+} from "../../../dev/mockWithdraw/mockWithdraw"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { ensClient } from "../../../lib/ens"
@@ -43,19 +43,12 @@ import { useSession } from "../../../session/session"
 import { beginSigning, endSigning } from "../../../platform/auth/signingAbort"
 import { l1AddressUrl } from "../../../ui/detailRows"
 import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
-import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard"
+import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard/FlowCard"
 import flowStyles from "../../../ui/flow/flow.module.css"
-import { NetworkCoinPicker } from "../../../ui/flow/NetworkCoinPicker"
-import type { Coin, PickerNetwork } from "../../../ui/flow/NetworkCoinPicker"
+import { NetworkCoinPicker } from "../../../ui/flow/NetworkCoinPicker/NetworkCoinPicker"
+import type { Coin, PickerNetwork } from "../../../ui/flow/NetworkCoinPicker/NetworkCoinPicker"
 import { settleStep, useFlowSteps } from "../../../ui/flow/useFlowSteps"
-import {
-  amountError,
-  floorTo,
-  floorToCents,
-  shortL1Addr,
-  tokenAmount,
-  usdFigure,
-} from "../../../ui/format"
+import { amountError, floorTo, shortL1Addr, tokenAmount, usdFigure } from "../../../ui/format"
 import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import { ModalSteps } from "../../../ui/Modal"
@@ -71,10 +64,10 @@ import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { ChangeWalletPicker } from "../../../ui/flow/ChangeWalletPicker/ChangeWalletPicker"
 import walletCopy from "../../../ui/flow/ChangeWalletPicker/ChangeWalletPicker.copy"
 import sendCopy from "../../deposit/sendFromWallet.copy"
-import { WalletPill } from "../../../ui/flow/WalletPill"
+import { WalletPill } from "../../../ui/flow/WalletPill/WalletPill"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"
-import { WaitingBlock } from "../../deposit/WaitingBlock"
+import { WaitingBlock } from "../../../ui/WaitingBlock"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
@@ -119,11 +112,14 @@ import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { submitSponsoredWithdrawal } from "../withdrawGateway"
 import type { WithdrawDeps, WithdrawStage } from "../withdrawGateway"
 import { FEE_UNAVAILABLE_COPY, settledFloor, useSwapSimulation } from "../withdrawQuote"
-import { WITHDRAWAL_RECEIVE_ASSETS, tokenName, withdrawalReceiveAsset } from "../withdrawAssets"
+import { tokenName } from "../../token/tokenName"
+import { WITHDRAWAL_RECEIVE_ASSETS, withdrawalReceiveAsset } from "../withdrawAssets"
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
-import { FeeInfoButton } from "./FeeBreakdown"
-import type { FeeRow } from "./FeeBreakdown"
-import { SpeedCards } from "./SpeedCards"
+import { FeeInfoButton } from "./FeeBreakdown/FeeBreakdown"
+import type { FeeRow } from "./FeeBreakdown/FeeBreakdown"
+import { connectedRecipient, followOutcome, walletPillName } from "./walletRecipient"
+import type { WalletFollow } from "./walletRecipient"
+import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "./WithdrawFlow.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import styles from "./WithdrawFlow.module.css"
@@ -184,6 +180,15 @@ export interface WithdrawPlan {
   proverTip: bigint
   route: WithdrawRoute
   fresh: boolean
+}
+
+/** A token amount floored to its coin's display decimals, grouped. */
+const shownAmount = (display: string, symbol: string) => {
+  const places = displayDecimals(symbol)
+  return tokenAmount(
+    floorTo(parseUnits(display, DEFAULT_DECIMALS), DEFAULT_DECIMALS, places),
+    places,
+  )
 }
 
 /** How long the address reads and the screening may run before they count as unanswered. */
@@ -296,7 +301,7 @@ export function WithdrawFlow({
   l1ChainId: number
   onClose: () => void
 }) {
-  // Dev `/withdraw?mock=` starts at the mocked view, on fakes (src/dev/mockWithdraw.tsx).
+  // Dev `/withdraw?mock=` starts at the mocked view, on fakes (src/dev/mockWithdraw/mockWithdraw.tsx).
   const mock = import.meta.env.DEV ? mockWithdraw() : undefined
   const seed = mock?.seed
   const config = getConfig()
@@ -329,9 +334,7 @@ export function WithdrawFlow({
   const [walletPicking, setWalletPicking] = useState(false)
   // The overlay last opened, still shown while it slides out.
   const [overlay, setOverlay] = useState<"network" | "wallet">("network")
-  // A wallet pick in flight: the recipient becomes the account the wallet lands on, `to` once
-  // granted, else any account other than `from`. Dropped once the wallet settles without one.
-  const [follow, setFollow] = useState<{ from: string | null; to?: string }>()
+  const [follow, setFollow] = useState<WalletFollow>()
   // Each opening remounts the picker, which starts it again from the current pick.
   const [opened, setOpened] = useState(0)
   const [query, setQuery] = useState<string>(seed?.query ?? entry.recipient ?? "")
@@ -477,15 +480,17 @@ export function WithdrawFlow({
   }
 
   const connected = l1.account
-  const walletLanded =
-    follow && connected && (follow.to ? same(connected, follow.to) : !same(connected, follow.from))
-  if (follow && walletLanded && step === "amount") {
-    setFollow(undefined)
-    setChosen({
-      recipient: getAddress(connected),
-      name: saved.find((w) => same(w.address, connected))?.name ?? l1.walletName ?? undefined,
+  const followed =
+    follow &&
+    followOutcome(follow, {
+      connected,
+      onAmount: step === "amount",
+      settling: l1.pickerOpen || l1.connecting,
     })
-  } else if (follow && (step !== "amount" || (!l1.pickerOpen && !l1.connecting))) {
+  if (followed === "land") {
+    setFollow(undefined)
+    setChosen(connectedRecipient(connected!, saved, l1.walletName))
+  } else if (followed === "drop") {
     setFollow(undefined)
   }
   if (wantsWallet && connected) {
@@ -755,7 +760,7 @@ export function WithdrawFlow({
     : bridgeQuote?.minReceived
   const received =
     receivedAtomic !== undefined ? formatUnits(receivedAtomic, toDecimals) : undefined
-  const receivedShown = received !== undefined ? tokenAmount(received) : undefined
+  const receivedShown = received !== undefined ? shownAmount(received, coin) : undefined
 
   /** The From a typed To starts at: its value in DAI plus the fee last quoted. */
   const guessFrom = (toAtomic: bigint): bigint => {
@@ -837,12 +842,16 @@ export function WithdrawFlow({
   const short4 = recipient ? shortL1Addr(recipient) : ""
   const who = name ? fmt(copy.amount.who, { name, address: short4 }) : short4
   // A saved wallet or the connected one: its pill names it and Change wallet can replace it.
+  const pillName = walletPillName(recipient, {
+    savedName: match?.name,
+    connected,
+    walletName: l1.walletName,
+    etherfi: etherfiContact,
+    fallback: walletCopy.pillFallback,
+  })
   const walletId =
-    recipient && !etherfiContact && (match || (connected && same(recipient, connected)))
-      ? {
-          name: match?.name ?? l1.walletName ?? walletCopy.pillFallback,
-          address: shortL1Addr(recipient),
-        }
+    pillName !== undefined && recipient
+      ? { name: pillName, address: shortL1Addr(recipient) }
       : undefined
   const walletPill = walletId && <WalletPill wallet={walletId.name} address={walletId.address} />
   const fastSpeed = proverTip > 0n || speed.settled
@@ -1035,10 +1044,7 @@ export function WithdrawFlow({
     setWalletPicking(false)
   }
   const pickConnected = (account: string) =>
-    setChosen({
-      recipient: getAddress(account),
-      name: saved.find((w) => same(w.address, account))?.name ?? l1.walletName ?? undefined,
-    })
+    setChosen(connectedRecipient(account, saved, l1.walletName))
   const choose = (nextChain: number, nextSymbol: string) => {
     setPicking(false)
     // A typed To stays; From solves again on the new route, from its first guess.
@@ -1447,7 +1453,7 @@ export function WithdrawFlow({
                 ? floorTo(maxAtomic, DEFAULT_DECIMALS, displayDecimals("DAI"))
                 : amount
               : fundsAtomic !== undefined
-              ? floorToCents(fundsAtomic, DEFAULT_DECIMALS)
+              ? floorTo(fundsAtomic, DEFAULT_DECIMALS, displayDecimals("DAI"))
               : "",
           onChange: (next) => {
             setMaxed(false)
@@ -1472,7 +1478,12 @@ export function WithdrawFlow({
           testId: "withdraw-to",
           inputTestId: "withdraw-receive",
           approx: side === "from" && !direct,
-          value: side === "to" ? amount : receivedShown?.replace(/,/g, "") ?? "",
+          value:
+            side === "to"
+              ? amount
+              : receivedAtomic !== undefined
+              ? floorTo(receivedAtomic, toDecimals, displayDecimals(coin))
+              : "",
           onChange: (next) => {
             setMaxed(false)
             setSide("to")
@@ -1606,7 +1617,7 @@ export function WithdrawFlow({
   }
 
   const reviewStep = () => {
-    const amountFigure = tokenAmount(charged ?? "0", 2)
+    const amountFigure = shownAmount(charged ?? "0", "DAI")
     const fb = copy.review.feeBreakdown
     // The whole fee: the amount step's, and on Ethereum what the gas adds.
     const whole = feeAtomic === undefined ? undefined : feeAtomic + (onL1 ? topUp : 0n)
@@ -1751,8 +1762,8 @@ export function WithdrawFlow({
 
     if (phase === "done") {
       // What left the wallet, gas share included, and what reached the recipient.
-      const amountFigure = tokenAmount(p.burnDisplay, 2)
-      const received = tokenAmount(p.receivedDisplay)
+      const amountFigure = shownAmount(p.burnDisplay, "DAI")
+      const received = shownAmount(p.receivedDisplay, p.coin)
       const gasFigure = Number(p.gasDisplay) > 0 ? usdFigure(p.gasDisplay) : undefined
       return card(
         copy.status.label,

@@ -1,12 +1,13 @@
 import { useState } from "react"
 import type { ReactNode } from "react"
-import { fmt } from "../../lib/fmt"
-import { ChainIcon } from "../ChainIcon"
-import { PickerList } from "../PickerList"
-import { usePhoneLayout } from "../usePhoneLayout"
-import { FlowCard } from "./FlowCard"
-import copy from "./flow.copy"
-import styles from "./flow.module.css"
+import { fmt } from "../../../lib/fmt"
+import { ChainIcon } from "../../ChainIcon"
+import { PickerList } from "../../PickerList"
+import { usePhoneLayout } from "../../usePhoneLayout"
+import { FlowCard } from "../FlowCard/FlowCard"
+import flowStyles from "../flow.module.css"
+import copy from "./NetworkCoinPicker.copy"
+import styles from "./NetworkCoinPicker.module.css"
 
 /** Longer coin lists get a search box on the phone. */
 const PHONE_COIN_SEARCH = 6
@@ -79,8 +80,8 @@ export function NetworkCoinPicker({
 
   const networkList = (
     <PickerList
-      searchLabel={copy.picker.searchNetworks}
-      section={(count) => fmt(copy.picker.networks, { count })}
+      searchLabel={copy.searchNetworks}
+      section={(count) => fmt(copy.networks, { count })}
       selected={String(shownChain)}
       items={networks.map((n) => ({
         id: String(n.chainId),
@@ -93,8 +94,8 @@ export function NetworkCoinPicker({
   )
   const coinList = (
     <PickerList
-      searchLabel={!phone || coins.length > PHONE_COIN_SEARCH ? copy.picker.searchCoins : undefined}
-      section={(count) => fmt(copy.picker.coinsOn, { network: shownNetwork.name, count })}
+      searchLabel={!phone || coins.length > PHONE_COIN_SEARCH ? copy.searchCoins : undefined}
+      section={(count) => fmt(copy.coinsOn, { network: shownNetwork.name, count })}
       selected={shownChain === currentNetwork.chainId ? current.symbol : undefined}
       items={coins.map((c) => ({
         id: c.symbol,
@@ -121,19 +122,19 @@ export function NetworkCoinPicker({
       titleAside={titleAside}
       onBack={phone && phoneCoins ? () => showCoins(false) : onBack}
       onClose={onClose}
-      className={styles.picker}
+      className={flowStyles.picker}
     >
       {phone ? (
         <div
           key={phoneCoins ? "coins" : "networks"}
-          className={`${styles.pane} ${swapped ? styles.fade : ""}`}
+          className={`${flowStyles.pane} ${swapped ? flowStyles.fade : ""}`}
         >
           {phoneCoins ? coinList : networkList}
         </div>
       ) : (
-        <div className={styles.panes}>
-          <div className={`${styles.pane} ${styles.networks}`}>{networkList}</div>
-          <div className={styles.pane}>{coinList}</div>
+        <div className={flowStyles.panes}>
+          <div className={`${flowStyles.pane} ${styles.networks}`}>{networkList}</div>
+          <div className={flowStyles.pane}>{coinList}</div>
         </div>
       )}
     </FlowCard>

@@ -52,6 +52,7 @@ import {
   upgradeRowStatusLabel,
 } from "../../screens/activityView"
 import copy from "../ActivityRow.copy"
+import styles from "./ActivityRow.module.css"
 import { backupFundingTitle, withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 
@@ -451,9 +452,9 @@ function BridgeAvatar({
 }) {
   const label = name ?? profileBridge()?.chains.find((c) => c.chainId === chainId)?.name ?? ""
   return (
-    <span className="ww-bridge-avatar">
+    <span className={styles.avatar}>
       <ChainIcon chainId={chainId} name={label} size={44} />
-      <span className="zkm-avatar__disc ww-bridge-avatar__badge">
+      <span className={`zkm-avatar__disc ${styles.badge}`}>
         <Icon name={badge} size={12} color="#fff" />
       </span>
     </span>

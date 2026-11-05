@@ -14,6 +14,7 @@ import {
   acrossFillIn,
   AcrossBridgeIn,
   createBridgeIn,
+  WalletError,
   type BridgeInDepositLookup,
   type BridgeInProvider,
   type FillReader,
@@ -108,7 +109,7 @@ export function originChainReader(chains: () => readonly ConfigBridgeChain[]): O
   const readers = new Map<number, PublicClient>()
   const on = (chainId: number) => {
     const chain = chains().find((c) => c.chainId === chainId)
-    if (!chain) throw new Error(`No bridge chain ${chainId} to read`)
+    if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
     let reader = readers.get(chainId)
     if (!reader) {
       reader = createPublicClient({ chain: bridgeChainFor(chain), transport: http() })

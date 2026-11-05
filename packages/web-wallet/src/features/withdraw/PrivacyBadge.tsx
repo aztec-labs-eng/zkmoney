@@ -8,6 +8,7 @@ import {
 import { Modal } from "../../ui/Modal"
 import type { PrivacyRing, RingTone } from "./privacyRing"
 import type { WalletPrivacy } from "./useWalletPrivacy"
+import copy from "./PrivacyBadge.copy"
 
 const TONE_COLOR: Record<RingTone, string> = {
   clear: "#56e79d",
@@ -41,11 +42,9 @@ export function PrivacyRingIcon({ ring, size = 18 }: { ring: PrivacyRing; size?:
   )
 }
 
-const QUESTIONS = [
-  ["Used with zk.money?", "Sending to a wallet you deposited from links the two.", "used"],
-  ["Has transactions?", "An address with no history has nothing to link to.", "transactions"],
-  ["Publicly named?", "ENS names, exchanges and known apps show who receives.", "named"],
-] as const
+const QUESTIONS = (["used", "transactions", "named"] as const).map(
+  (field) => [copy.questions[field].question, copy.questions[field].body, field] as const,
+)
 
 /** A saved wallet's ring and label; hovering opens what each segment found. */
 export function PrivacyBadge({
@@ -84,11 +83,11 @@ export function PrivacyBadge({
         <span className="ww-privacy__actions">
           <button type="button" className="zkm-btn-reset ww-move-landing__all" onClick={onRated}>
             <Icon name="info-circle" size={12} />
-            How privacy is rated
+            {copy.rated}
           </button>
           {onFresh && (
             <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={onFresh}>
-              Use a fresh address
+              {copy.fresh}
             </button>
           )}
         </span>
@@ -104,24 +103,24 @@ export function PrivacyRatedModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       variant="bare"
-      label="How privacy is rated"
+      label={copy.rated}
       className="ww-deposit-warning ww-deposit-sheet"
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className="ww-deposit-sheet__head">
         <PrivacyRingIcon ring={CLEAR} size={56} />
         <GradientText size={24} weight={700}>
-          How privacy is rated
+          {copy.rated}
         </GradientText>
-        <p>The ring rates the privacy level of each segment by answering a specific question.</p>
+        <p>{copy.ratedBody}</p>
       </div>
       <span className="ww-privacy__legend">
-        <span data-tone="clear">Clear</span>
-        <span data-tone="weak">At risk</span>
-        <span data-tone="direct">Exposed</span>
+        <span data-tone="clear">{copy.legend.clear}</span>
+        <span data-tone="weak">{copy.legend.weak}</span>
+        <span data-tone="direct">{copy.legend.direct}</span>
       </span>
       <div className="ww-deposit-coin__rows ww-privacy__questions">
         {QUESTIONS.map(([question, body], i) => (
@@ -144,18 +143,25 @@ export function PrivacyRatedModal({ onClose }: { onClose: () => void }) {
       <div className="ww-deposit-coin__rows ww-privacy__questions">
         <span className="ww-privacy__level">
           <PrivacyRingIcon ring={CLEAR} size={16} />
-          Fully private<small>3 green</small>
+          {copy.levels.full}
+          <small>{copy.levels.fullCount}</small>
         </span>
         <span className="ww-privacy__level">
           <PrivacyRingIcon ring={{ ...CLEAR, activity: "weak" }} size={16} />
-          Highly, partly or low<small>1 to 3 gold or grey</small>
+          {copy.levels.partial}
+          <small>{copy.levels.partialCount}</small>
         </span>
         <span className="ww-privacy__level" data-tone="direct">
           <PrivacyRingIcon ring={{ ...CLEAR, linked: "direct", activity: "weak" }} size={16} />
-          Exposed<small>1 or more pink</small>
+          {copy.levels.exposed}
+          <small>{copy.levels.exposedCount}</small>
         </span>
       </div>
-      <PrimaryGradientButton title="Got it" onClick={onClose} className="ww-deposit-sheet__cta" />
+      <PrimaryGradientButton
+        title={copy.gotIt}
+        onClick={onClose}
+        className="ww-deposit-sheet__cta"
+      />
     </Modal>
   )
 }

@@ -4,7 +4,7 @@
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import type { BridgeInRecord, FeedItem, SipaDeposit } from "@obsidion/front-core"
 
@@ -13,20 +13,16 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
-const host = vi.hoisted(() => ({ open: vi.fn(), depositDecimals: () => 18 }))
-vi.mock("../../../src/ui/activity/ActivityDetailHost/ActivityDetailHost", () => ({
-  useActivityHost: () => host,
-}))
-vi.mock("../../../src/features/deposit/bridgeChains", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/deposit/bridgeChains")>()),
-  profileBridge: () => ({
-    provider: "across",
-    apiUrl: "https://across.example/api",
-    chains: [{ chainId: 8453, name: "Base", etaMinutes: 7, rpcUrl: "", in: [], out: [] }],
-  }),
-}))
+// The real host mounts every activity sheet over the session; a row only calls `open`.
+const { host, hostModule } = vi.hoisted(() => {
+  const host = { open: vi.fn(), depositDecimals: () => 18 }
+  return { host, hostModule: () => ({ useActivityHost: () => host }) }
+})
+vi.mock("../../../src/ui/activity/ActivityDetailHost/ActivityDetailHost", hostModule) // slice-check-ignore: no host seam
 
 const { ActivityRow } = await import("../../../src/ui/activity/ActivityRow/ActivityRow")
+const { default: copy } = await import("../../../src/ui/activity/ActivityRow.copy")
+const { seedBridgeBootConfig } = await import("../../support/seedBootConfig")
 
 const ADDRESS = `0x${"d1".repeat(20)}` as Hex
 const ORIGIN_TX = `0x${"0b".repeat(32)}` as Hex
@@ -81,9 +77,26 @@ describe("bridge-in activity rows", () => {
   const show = (item: FeedItem) => act(async () => root.render(<ActivityRow item={item} />))
   const name = () => container.querySelector(".zkm-activity-row__name-line")?.textContent
   const amount = () => container.querySelector(".zkm-activity-row__amount")?.textContent
-  const chainAvatar = () => container.querySelector(".ww-bridge-avatar img.ww-chain-icon")
+  const chainAvatar = () => container.querySelector("img.ww-chain-icon")
   const press = () =>
     act(async () => container.querySelector<HTMLButtonElement>(".zkm-activity-row__top")!.click())
+
+  beforeAll(() =>
+    seedBridgeBootConfig({
+      provider: "across",
+      apiUrl: "https://across.example/api",
+      chains: [
+        {
+          chainId: 8453,
+          name: "Base",
+          etaMinutes: 7,
+          rpcUrl: "https://base.example",
+          in: [],
+          out: [],
+        },
+      ],
+    }),
+  )
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -100,7 +113,7 @@ describe("bridge-in activity rows", () => {
 
   it("labels a deposit a bridge-in paid Bridge in, with its origin chain, and opens the deposit", async () => {
     await show(depositItem(bridged()))
-    expect(name()).toBe("Bridge in")
+    expect(name()).toBe(copy.counterparty.bridgeIn)
     expect(chainAvatar()).not.toBeNull()
     expect(amount()).toBe("+$19.50")
     await press()
@@ -109,15 +122,15 @@ describe("bridge-in activity rows", () => {
 
   it("keeps a plain deposit's label and icon", async () => {
     await show(depositItem())
-    expect(name()).toBe("Deposit")
+    expect(name()).toBe(copy.counterparty.deposit)
     expect(chainAvatar()).toBeNull()
   })
 
   it("shows what lands while bridging, and opens the bridge-in", async () => {
     await show(bridgeInItem({ status: "pending" }))
-    expect(name()).toBe("Bridge in")
+    expect(name()).toBe(copy.counterparty.bridgeIn)
     expect(amount()).toBe("+$20")
-    expect(container.textContent).toContain("Pending")
+    expect(container.textContent).toContain(copy.status.pending)
     expect(chainAvatar()).not.toBeNull()
     await press()
     expect(host.open).toHaveBeenCalledWith({ kind: "bridgeIn", id: ORIGIN_TX })
@@ -129,7 +142,7 @@ describe("bridge-in activity rows", () => {
     ["failed", "Failed"],
   ] as const)("shows the origin amount once %s", async (status, label) => {
     await show(bridgeInItem({ status }))
-    expect(amount()).toBe("20.50 USDC")
+    expect(amount()).toBe("20.50 USDC") // slice-check-ignore: a figure, not copy
     expect(container.textContent).toContain(label)
   })
 })

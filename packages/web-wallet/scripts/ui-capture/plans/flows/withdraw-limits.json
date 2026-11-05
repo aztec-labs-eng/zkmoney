@@ -68,7 +68,7 @@
     },
     {
       "action": "hover",
-      "selector": "dialog[open] [data-testid=\"withdraw-amount-continue\"]:disabled"
+      "selector": "dialog[open] :has(> [data-testid=\"withdraw-amount-continue\"]:disabled)"
     },
     {
       "action": "screenshot",

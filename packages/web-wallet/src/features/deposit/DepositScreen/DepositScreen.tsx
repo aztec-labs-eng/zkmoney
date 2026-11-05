@@ -104,7 +104,7 @@ import { OneTimeAddressPoints, type OneTimeAddressPoint } from "../OneTimeAddres
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer"
 import { MethodOption } from "../../../ui/MethodOption"
 import { ChainIcon, IconStack } from "../../../ui/ChainIcon"
-import { ChainStack } from "../../../ui/flow/ChainStack"
+import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { BridgeInModal, SwitchAccountModal } from "../BridgeInModal"
 import { bridgeInProvider, bridgeLanding, bridgeRoutes, profileBridge } from "../bridgeChains"
 import {
@@ -117,7 +117,7 @@ import {
 } from "../DepositFlow/DepositFlow"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
-import { tokenName } from "../../withdraw/withdrawAssets"
+import { tokenName } from "../../token/tokenName"
 import {
   CoinIcon,
   DepositAddressSheet,
@@ -125,7 +125,7 @@ import {
   type DepositSheetPhase,
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
-import { CheckAgainPill } from "../WaitingBlock"
+import { CheckAgainPill } from "../../../ui/WaitingBlock"
 import type { DepositStage } from "../sipaAddresses"
 import type { ShownAddress } from "../../sipa/depositTarget"
 import { AddressesPublishingError, addressesPublishing } from "../addressesPublishing"
@@ -593,6 +593,10 @@ function DepositScreenBody({
   )
   /** Connects a new wallet, then opens the deposit modal to pick what it sends. */
   const connectThenPick = () => {
+    if (bridgeMode) {
+      setEntry({ intent: "wallet" })
+      return beginFunding()
+    }
     setOnConnect({ kind: "pick" })
     l1.connectAnother()
   }
@@ -1033,7 +1037,8 @@ function DepositScreenBody({
       ? undefined
       : (shown?.address as Address | undefined) ??
         ((await resolveAddress()) ? resolvedAddress.current : undefined)
-  const canBridge = !!bridge && !!bridgeIn && !owed
+  // The desktop launcher signs Ethereum sends only, through its helper page.
+  const canBridge = !!bridge && !!bridgeIn && !owed && !bridgeMode
   const bridgeChains = canBridge && bridge ? bridge.chains : []
   const tagLabel = handle ? `@${handle}` : depositCopy.tagFallback
   const walletLabel = l1.account
@@ -1466,6 +1471,11 @@ function DepositScreenBody({
     setEntry(undefined)
     carried.current = undefined
   }
+  const closeSent = () => {
+    closeEntry()
+    // A registration's deposit is in flight: asking for it again risks a second payment.
+    if (target) navigate("/")
+  }
   /** The sheet the deposit modal shows over its own steps, latest first. */
   const entrySheet = (nav: DepositFlowNav): DepositFlowSheet | undefined => {
     const inFlow = (onBack: () => void) => ({ onBack, onClose: closeEntry, crumb: nav.crumb })
@@ -1476,7 +1486,7 @@ function DepositScreenBody({
     }
     // A deposit that cannot credit shows its detail and exit.
     if (sentRecord && SENT_ENDED.includes(sentRecord.phase))
-      return { key: "sent", node: <DepositDetailModal record={sentRecord} onClose={closeEntry} /> }
+      return { key: "sent", node: <DepositDetailModal record={sentRecord} onClose={closeSent} /> }
     if (sentRecord)
       return {
         key: "sent",
@@ -1486,7 +1496,7 @@ function DepositScreenBody({
             network={chainName}
             minutes={arrivalMinutes}
             crumb={nav.crumb}
-            onClose={closeEntry}
+            onClose={closeSent}
           />
         ),
       }
@@ -1605,11 +1615,11 @@ function DepositScreenBody({
               </span>
               <span>
                 <b>{depositCopy.landing.connect}</b>
-                <small>{depositCopy.landing.bridgeFrom}</small>
+                {!bridgeMode && <small>{depositCopy.landing.bridgeFrom}</small>}
               </span>
               <RowChevron />
             </button>
-            {savedWallets.length > 0 && (
+            {!bridgeMode && savedWallets.length > 0 && (
               <div className="ww-move-landing__list">
                 {savedWallets.map((wallet) => (
                   <ContactRow
@@ -1656,23 +1666,27 @@ function DepositScreenBody({
             onAddress={() => openSheet(token)}
             onWallet={beginWallet}
             sheet={entrySheet}
-            walletPicker={(done) => (
-              <ChangeWalletPicker
-                l1={l1}
-                saved={savedWallets}
-                onSaved={(saved) => {
-                  done()
-                  if (permittedAccount(l1.accounts, saved.address))
-                    return void pickAccount(l1, saved.address)
-                  // An account of another wallet connects that wallet first.
-                  const inWallet = !!l1.account && savedInWallet(saved.entry, l1.walletName)
-                  if (inWallet) void l1.switchAccount(saved.address)
-                  else l1.connectAnother()
-                  setSwitching({ kind: fundOpen ? "fund" : "bridge", saved })
-                }}
-                onPicked={done}
-              />
-            )}
+            walletPicker={
+              bridgeMode
+                ? undefined
+                : (done) => (
+                    <ChangeWalletPicker
+                      l1={l1}
+                      saved={savedWallets}
+                      onSaved={(saved) => {
+                        done()
+                        if (permittedAccount(l1.accounts, saved.address))
+                          return void pickAccount(l1, saved.address)
+                        // An account of another wallet connects that wallet first.
+                        const inWallet = !!l1.account && savedInWallet(saved.entry, l1.walletName)
+                        if (inWallet) void l1.switchAccount(saved.address)
+                        else l1.connectAnother()
+                        setSwitching({ kind: fundOpen ? "fund" : "bridge", saved })
+                      }}
+                      onPicked={done}
+                    />
+                  )
+            }
             onClose={closeEntry}
           />
         )}

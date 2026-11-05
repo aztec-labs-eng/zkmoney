@@ -15,6 +15,7 @@ import {
 } from "viem"
 import {
   acrossBelowFee,
+  WalletError,
   bridgeInReported,
   bridgeInSentAs,
   isBridgeInPending,
@@ -27,7 +28,7 @@ import {
 import type { ConfigBridge } from "@obsidion/config-client"
 import { useConfig } from "wagmi"
 import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
-import { CornerButton } from "../../ui/flow/CornerButton"
+import { CornerButton } from "../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../ui/Modal"
 import { PickerList } from "../../ui/PickerList"
 import { ChainIcon } from "../../ui/ChainIcon"
@@ -54,7 +55,7 @@ import {
 import { getL1Clients, isWalletRejection, type useL1Wallet } from "../../session/l1Wallet"
 import type { DepositTokenOption } from "../sipa/loadDepositFacts"
 import type { CarriedAmount } from "./DepositFromWalletModal/DepositFromWalletModal"
-import { tokenName } from "../withdraw/withdrawAssets"
+import { tokenName } from "../token/tokenName"
 import { fmt } from "../../lib/fmt"
 import copy from "./sendFromWallet.copy"
 import { mockDeposit } from "../../dev/mockDeposit"
@@ -81,7 +82,7 @@ export function SwitchAccountModal({
   return (
     <Modal
       variant="bare"
-      label={`Switch account in ${walletName}`}
+      label={fmt(copy.switchAccount.title, { wallet: walletName })}
       className="ww-deposit-warning ww-deposit-sheet"
       onClose={onClose}
     >
@@ -97,27 +98,28 @@ export function SwitchAccountModal({
         <Icon name="refresh" size={44} color="var(--accent-gold)" />
         <div className="ww-deposit-switch__text">
           <GradientText size={24} weight={700}>
-            Switch account in {walletName}
+            {fmt(copy.switchAccount.title, { wallet: walletName })}
           </GradientText>
           <p className="ww-deposit-sheet__sub--sm">
-            {walletName} is connected with a different account. Switch to the saved one to deposit
-            from it.
+            {fmt(copy.switchAccount.body, { wallet: walletName })}
           </p>
         </div>
       </div>
       <div className="ww-deposit-sheet__status ww-deposit-sheet__status--pending">
         <Spinner size={14} color="var(--accent-gold)" />
         <span className="ww-deposit-sheet__status-text">
-          <b>Accounts</b>
+          <b>{copy.switchAccount.accounts}</b>
           <span>
-            Saved {shortL1Addr(saved)} · Connected {shortL1Addr(connected)}
+            {fmt(copy.switchAccount.pair, {
+              saved: shortL1Addr(saved),
+              connected: shortL1Addr(connected),
+            })}
           </span>
         </span>
       </div>
       <div className="ww-deposit-switch__foot">
         <p className="ww-deposit-sheet__note">
-          Switch accounts in {walletName} and this screen updates. Or deposit from the connected
-          account.
+          {fmt(copy.switchAccount.note, { wallet: walletName })}
         </p>
         <button
           type="button"
@@ -125,7 +127,7 @@ export function SwitchAccountModal({
           data-testid="bridge-in-use-connected"
           onClick={onUseConnected}
         >
-          Use connected account
+          {copy.switchAccount.useConnected}
         </button>
       </div>
     </Modal>
@@ -266,7 +268,7 @@ export function BridgeInModal({
   const [originDecimals, setOriginDecimals] = useState<number | undefined>(seed?.decimals)
   const [quote, setQuote] = useState<BridgeInQuote>()
   const [quoting, setQuoting] = useState(false)
-  const [quoteError, setQuoteError] = useState<string>()
+  const [quoteError, setQuoteError] = useState<{ error: unknown }>()
   // The last quote per origin, its fee shown faded while the next quote is out.
   const [lastQuote, setLastQuote] = useState<{ origin: string; quote: BridgeInQuote }>()
   // The send's fresh quote came back worse than the review: the review shows it instead.
@@ -395,7 +397,7 @@ export function BridgeInModal({
         })
         .catch((e: unknown) => {
           console.warn("[bridge-in] quote failed", e)
-          if (id === asked.current) setQuoteError(e instanceof Error ? e.message : String(e))
+          if (id === asked.current) setQuoteError({ error: e })
         })
         .finally(() => !stale && setQuoting(false))
     }, 400)
@@ -434,7 +436,7 @@ export function BridgeInModal({
       console.warn("[bridge-in] quote failed", e)
       if (id !== asked.current) return
       setQuote(undefined)
-      setQuoteError(e instanceof Error ? e.message : String(e))
+      setQuoteError({ error: e })
     } finally {
       setReviewing(false)
     }
@@ -517,7 +519,8 @@ export function BridgeInModal({
           value: tx.value,
         })
         const receipt = await reader.waitForTransactionReceipt({ hash })
-        if (receipt.status !== "success") throw new Error(`Approval ${hash} reverted`)
+        if (receipt.status !== "success")
+          throw new WalletError("tx.failed", `Approval ${hash} reverted`)
       }
       // The bridge call reverts about a minute after its quote: the approvals' time is not spent
       // from it. Its own approvals are ignored, as the ones just granted cover it.
@@ -662,7 +665,11 @@ export function BridgeInModal({
     setSide("to")
     setAmount(next)
   }
-  const fromShown = toTyped ? (quote ? formatUnits(charged(quote), inDecimals) : "") : amount
+  const fromShown = toTyped
+    ? quote
+      ? floorTo(charged(quote), inDecimals, fromPlaces)
+      : ""
+    : amount
   const toShown = toTyped ? amount : landed?.amount.replace(/,/g, "") ?? ""
   const short = balance !== undefined && !!quote && charged(quote) > balance
   const feeOrigin = route && originAddress && `${route.chain.chainId}:${originAddress}`
@@ -672,7 +679,7 @@ export function BridgeInModal({
   const fixed = fixedAmount !== undefined
   // Across refusing an amount under its fees names both in one unit: the fee is the typed amount
   // times their ratio, in dollars at the landing coin or the last quote's rate.
-  const refused = quoteError !== undefined ? acrossBelowFee(quoteError) : undefined
+  const refused = quoteError && acrossBelowFee(quoteError.error)
   const refusedFee = (() => {
     if (!refused || !typedAtomic || refused.amount === 0n) return undefined
     const share = (atomic: bigint) => (atomic * refused.fee) / refused.amount

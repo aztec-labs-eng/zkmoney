@@ -28,6 +28,7 @@ import { OriginTokenIcon } from "../../features/deposit/DepositAddressSheet/Depo
 import { ChainIcon } from "../ChainIcon"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
+import copy from "./DepositDetailModal.copy"
 import { DepositProcessingNotice } from "../../features/deposit/DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "../../features/deposit/sipaProcessing"
 import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
@@ -200,7 +201,7 @@ export function DepositDetailModal({
         )}
         {/* A direct migration deposit has no funder: the upgrade made it. */}
         {bridged ? (
-          <DepositFact label="From">
+          <DepositFact label={copy.from}>
             <b>
               {bridgeIn.walletName && `${bridgeIn.walletName} · `}
               {originAddressUrl(bridged.originChainId, bridged.depositor) ? (
@@ -218,7 +219,7 @@ export function DepositDetailModal({
           </DepositFact>
         ) : (
           !record.direct && (
-            <DepositFact label="From">
+            <DepositFact label={copy.from}>
               <b>
                 {title}
                 {title && address && " · "}
@@ -237,14 +238,14 @@ export function DepositDetailModal({
         )}
         {bridged ? (
           <DepositHashFact
-            label="Tx hash"
+            label={copy.txHash}
             hash={bridged.originTxHash}
             url={originTxUrl(bridged.originChainId, bridged.originTxHash)}
           />
         ) : fundingTxHash ? (
-          <DepositHashFact label="Tx hash" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
+          <DepositHashFact label={copy.txHash} hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
         ) : (
-          <DepositFact label="Tx hash">
+          <DepositFact label={copy.txHash}>
             <b>--</b>
           </DepositFact>
         )}
@@ -296,7 +297,7 @@ export function DepositDetailModal({
         )}
         {bridged?.fillTxHash && (
           <DepositHashFact
-            label="Bridge tx"
+            label={copy.bridgeTx}
             hash={bridged.fillTxHash}
             url={l1TxUrl(bridged.fillTxHash)}
           />

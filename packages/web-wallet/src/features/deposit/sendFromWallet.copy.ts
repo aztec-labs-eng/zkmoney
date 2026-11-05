@@ -18,6 +18,14 @@ export default {
   short: "Balance not enough",
   overspent: "Not enough funds in your wallet",
   send: "Send {coin}",
+  switchAccount: {
+    title: "Switch account in {wallet}",
+    body: "{wallet} is connected with a different account. Switch to the saved one to deposit from it.",
+    accounts: "Accounts",
+    pair: "Saved {saved} · Connected {connected}",
+    note: "Switch accounts in {wallet} and this screen updates. Or deposit from the connected account.",
+    useConnected: "Use connected account",
+  },
   progress: {
     switchChain: "Switch to {network} in your wallet",
     switchFailed: "Switch your wallet to {network}, then try again.",
@@ -27,17 +35,12 @@ export default {
   waiting: {
     title: "Waiting for your {coin}",
     body: "Approved in your wallet. From {route} → your private balance. You can close this; we'll notify you.",
-    bridgeBody: "Approved in your wallet. From {route} → your private balance.",
-    route: "{from} → {to}",
     confirming: "Confirming · step 1 of 2",
-    bridging: "Bridging · step 1 of 2",
     left: "{amount} left {place}",
-    bridgeLeft: "{amount} left {place} · on its way to {network}",
     yourWallet: "your wallet",
   },
   arrived: {
     sentTitle: "{amount} sent",
-    bridgedTitle: "{amount} bridged",
     body: "Your funds reached {network} and are on their way to your private balance.",
     bodyMinutes:
       "Your funds reached {network} and are on their way to your private balance, about {minutes} minutes.",
@@ -50,24 +53,9 @@ export default {
     note: "You can close this screen. We'll notify you when the deposit arrives.",
     close: "Close",
   },
-  paying: {
-    title: "Paying @{payee}",
-    body: "Approved in your wallet. From {route} → @{payee}.",
-    arrivedBody: "Your funds reached {network} and are on their way to @{payee}.",
-    status: "On its way to @{payee}",
-    note: "You can close this screen. The payment will reach @{payee} shortly.",
-    retryNote: "Try again, or pay from a wallet on {network}.",
-  },
   failed: {
     title: "Bridge didn't complete",
     happened: "What happened",
-    expired:
-      "The bridge didn't deliver your {amount} in time. It's being returned to your wallet on {network}.",
-    timedOut: "The bridge timed out · no fee charged",
-    refunded: "Your {amount} is back in your wallet on {network}.",
-    retryNote: "Try again, or deposit on {network} with a one-time address.",
     retry: "Try again",
-    notSentTitle: "Bridge didn't go through",
-    notSent: "The transaction didn't go through · your {amount} stayed in your wallet",
   },
 } as const

@@ -1,16 +1,16 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { fmt } from "../../../lib/fmt"
-import { usdFigure } from "../../../ui/format"
-import type { SpeedChoice, SpeedOutcome } from "../speedChoice"
+import { fmt } from "../../../../lib/fmt"
+import { usdFigure } from "../../../../ui/format"
+import type { SpeedChoice, SpeedOutcome } from "../../speedChoice"
 import {
   FASTER_WITHDRAWAL_CHECKING,
   FASTER_WITHDRAWAL_SETTLED_NOTE,
   etaLabel,
-} from "../WithdrawalSpeedPicker"
-import type { WithdrawalSpeed } from "../WithdrawalSpeedPicker"
-import copy from "./WithdrawFlow.copy"
-import styles from "./WithdrawFlow.module.css"
+} from "../../WithdrawalSpeedPicker"
+import type { WithdrawalSpeed } from "../../WithdrawalSpeedPicker"
+import copy from "./SpeedCards.copy"
+import styles from "./SpeedCards.module.css"
 
 interface Card {
   id: WithdrawalSpeed
@@ -29,36 +29,36 @@ interface Card {
  */
 export function SpeedCards({ choice, outcome }: { choice: SpeedChoice; outcome: SpeedOutcome }) {
   const { offer, loading, settled } = choice
-  const standard = (seconds: number) => [etaLabel(seconds), copy.speed.onceConfirmed]
+  const standard = (seconds: number) => [etaLabel(seconds), copy.onceConfirmed]
   const standardLines = choice.eta && standard(choice.eta.standardSeconds)
   let cards: Card[]
   let selected: WithdrawalSpeed | undefined
   if (!offer && loading) {
     cards = [
-      { id: "faster", title: copy.speed.fast, lines: [FASTER_WITHDRAWAL_CHECKING], disabled: true },
+      { id: "faster", title: copy.fast, lines: [FASTER_WITHDRAWAL_CHECKING], disabled: true },
       {
         id: "standard",
-        title: copy.speed.standard,
+        title: copy.standard,
         lines: standardLines ?? [FASTER_WITHDRAWAL_CHECKING],
         disabled: true,
       },
     ]
   } else if (!offer) {
     cards = [
-      { id: "faster", title: copy.speed.fast, lines: [copy.speed.unavailable], disabled: true },
-      { id: "standard", title: copy.speed.standard, lines: standardLines ?? [] },
+      { id: "faster", title: copy.fast, lines: [copy.unavailable], disabled: true },
+      { id: "standard", title: copy.standard, lines: standardLines ?? [] },
     ]
     selected = "standard"
   } else {
     cards = [
       {
         id: "faster",
-        title: copy.speed.fast,
+        title: copy.fast,
         lines: settled
           ? [etaLabel(offer.tippedEtaSeconds)]
           : [
               etaLabel(offer.tippedEtaSeconds),
-              fmt(copy.speed.tip, {
+              fmt(copy.tip, {
                 tip: usdFigure(formatUnits(offer.proverTip, DEFAULT_DECIMALS)),
               }),
             ],
@@ -67,7 +67,7 @@ export function SpeedCards({ choice, outcome }: { choice: SpeedChoice; outcome: 
       },
       {
         id: "standard",
-        title: copy.speed.standard,
+        title: copy.standard,
         lines: standard(offer.standardEtaSeconds),
         disabled: settled,
       },
@@ -75,7 +75,7 @@ export function SpeedCards({ choice, outcome }: { choice: SpeedChoice; outcome: 
     selected = settled ? "faster" : choice.speed
   }
   return (
-    <div className={styles.speeds} role="radiogroup" aria-label={copy.speed.label}>
+    <div className={styles.speeds} role="radiogroup" aria-label={copy.label}>
       {cards.map((card) => (
         <SpeedCard
           key={card.id}

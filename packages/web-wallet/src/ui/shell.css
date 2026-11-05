@@ -4266,55 +4266,6 @@
 .ww-privacy:focus-within .ww-privacy__pop {
   display: flex;
 }
-/* The review's fee breakdown: the privacy pop's look, spanning the fee row and opening upward. */
-.ww-sheet__fact:has(.ww-fee-pop) {
-  position: relative;
-}
-.ww-fee-pop {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 0;
-  width: max-content;
-  max-width: 100%;
-  z-index: 5;
-  display: none;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px;
-  border-radius: 12px;
-  background: #2c2c2c;
-  box-shadow: inset 0 0 0 1px #3a3a3a, 0 8px 24px rgba(0, 0, 0, 0.4);
-  font-size: 13px;
-  color: var(--text-secondary);
-  cursor: default;
-}
-/* Spans the gap below the popover, so the pointer keeps the hover on its way in. */
-.ww-fee-pop::before {
-  content: "";
-  position: absolute;
-  inset: 100% 0 -8px;
-}
-/* Beside the label, the icon centered on the capitals rather than the line box. */
-.ww-fee-info {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
-  margin-left: 4px;
-}
-.ww-fee-info > .ww-info-button {
-  position: relative;
-  top: -1px;
-}
-.ww-fee-info:hover .ww-fee-pop,
-.ww-fee-info:focus-within .ww-fee-pop {
-  display: flex;
-}
-.ww-fee-pop__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
 .ww-privacy__pop > b {
   display: flex;
   align-items: center;
@@ -8675,22 +8626,4 @@ details[open] .ww-withdraw__warning-chevron {
     top: 16px;
     left: 16px;
   }
-}
-
-/* A bridge-in's Activity avatar: the origin chain, badged as a deposit. */
-.ww-bridge-avatar {
-  position: relative;
-  display: flex;
-  flex: none;
-  width: 44px;
-  height: 44px;
-}
-.ww-bridge-avatar__badge {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 18px;
-  height: 18px;
-  background: var(--gradient-brand);
-  box-shadow: 0 0 0 2px var(--surface-canvas);
 }
