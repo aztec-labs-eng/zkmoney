@@ -1,6 +1,14 @@
 /** Live name policy and grant status while a tag is typed. `/domain/sign` remains authoritative. */
 import { useEffect, useState } from "react"
-import { AccountServiceClient, composeWireNameHash, normalizeTag } from "@obsidion/front-core"
+import {
+  AccountServiceClient,
+  composeWireNameHash,
+  debouncedLookup,
+  derived,
+  memoryStore,
+  normalizeTag,
+  type ReadonlyStore,
+} from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
@@ -92,6 +100,46 @@ export async function probeNameAvailability(
 
 /** A tag's answer, plus whether one is still being worked out. */
 export type NameCheck = NameProbe & { checking: boolean }
+
+/** A tag to probe, with the grant its probe validates. */
+export interface NameKey {
+  handle: string
+  grantToken?: string
+}
+
+const UNKNOWN: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
+
+/**
+ * The probe of the tag being typed; `key` is undefined while there is nothing to check. `check`
+ * reads "checking" from a key's change until its own answer lands, so the debounce and the request
+ * show as one spinner. `start` runs the probes until `signal` aborts.
+ */
+export function nameCheck(key: ReadonlyStore<NameKey | undefined>) {
+  const same = (a?: NameKey, b?: NameKey) =>
+    a?.handle === b?.handle && a?.grantToken === b?.grantToken
+  const stable = derived([key], (k) => k, same)
+  const answer = memoryStore<{ key: NameKey; probe: NameProbe } | undefined>(undefined)
+  const check = derived(
+    [stable, answer],
+    (k, a): NameCheck =>
+      a && same(a.key, k) ? { ...a.probe, checking: false } : { ...UNKNOWN, checking: !!k },
+  )
+  return {
+    check,
+    /** The last answer, with the key it answers; unset while a probe is due. */
+    answer: answer.readonly,
+    start(signal: AbortSignal) {
+      const lookup = debouncedLookup("nameCheck", stable, DEBOUNCE_MS, (k) =>
+        probeNameAvailability(k.handle, k.grantToken),
+      )
+      const off = lookup.subscribe(() => {
+        const [k, state] = [stable.get(), lookup.get()]
+        answer.set(k && state.status === "ready" ? { key: k, probe: state.value } : undefined)
+      })
+      signal.addEventListener("abort", () => (off(), lookup.close()))
+    },
+  }
+}
 type StoredNameCheck = NameCheck & { handle: string | null; grantToken?: string }
 
 /**

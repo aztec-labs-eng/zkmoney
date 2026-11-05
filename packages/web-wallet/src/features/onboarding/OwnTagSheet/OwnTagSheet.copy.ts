@@ -1,10 +1,8 @@
 export default {
   label: "Choose your zk.money @tag",
-  close: "Close",
   title: { lead: "Choose your", tag: "zk.money @tag" },
   tagLabel: "Your tag",
   tagPlaceholder: "tag",
-  at: "@",
   domain: ".zk.money",
   free: "Free",
   available: "Tag available",
