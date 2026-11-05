@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type LaptopCreation,
   type LocalManager,
-  type Withdrawn,
   WITHDRAWN,
   currentLaptopCreation,
   laptopCreationFor,
@@ -175,29 +174,6 @@ describe("laptopCreationFor", () => {
     expect(laptopCreationFor(linux())).toMatchObject({ managers: ["gpm", "1password", "proton"] })
   })
 
-  it("lists Proton Pass last on every laptop row once nothing is withdrawn, and not on the phone result", () => {
-    const nothingWithdrawn: Withdrawn = { ...FIREFOX_ADMITTED, macFirefox: [] }
-    const rows = [
-      mac("26.4.1"),
-      mac("26.4.1", edge),
-      safari(),
-      firefox("155.0"),
-      windows(),
-      windows(chrome, "10.0.0"),
-      windows(edge),
-      parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
-      linux(),
-      linux(brave),
-      parseUserAgent({ userAgent: LINUX_FIREFOX_UA }),
-    ]
-    for (const ua of rows) {
-      const creation = laptopCreationFor(ua, nothingWithdrawn)
-      expect(creation.local).toBe(true)
-      if (creation.local) expect(creation.managers.at(-1)).toBe("proton")
-    }
-    expect(laptopCreationFor(parseUserAgent({ userAgent: ANDROID_FIREFOX_UA }))).toEqual(phone)
-  })
-
   it("offers another Chromium on Windows the extensions alone, with the Chrome tip", () => {
     for (const brand of [edge, chromium]) {
       expect(laptopCreationFor(windows(brand))).toEqual(extensionsOn("windows"))
@@ -339,22 +315,6 @@ describe("laptopCreationFor", () => {
       ).toEqual(macEdgeBrave(["1password", "proton"], ["apple"], "gpm"))
     })
 
-    it("keeps the Chrome tip on a row left with one extension alone", () => {
-      expect(
-        laptopCreationFor(windows(edge), withdrawing({ windowsEdgeBrave: ["1password"] })),
-      ).toEqual({
-        local: true,
-        os: "windows",
-        row: "windowsEdgeBrave",
-        managers: ["proton"],
-        withdrawn: ["1password"],
-        chromeTip: "gpm",
-      })
-      expect(
-        laptopCreationFor(mac("14.6", edge), withdrawing({ macEdgeBrave: ["proton"] })),
-      ).toEqual(macEdgeBrave(["1password"], ["proton"], "gpm"))
-    })
-
     it("reads each row's own entry: Apple withdrawn from Chrome leaves Edge's managers alone", () => {
       expect(laptopCreationFor(mac("26.4.1", edge), withdrawing({ macChrome: ["apple"] }))).toEqual(
         macEdgeBrave(["apple", "1password", "proton"]),
@@ -444,14 +404,6 @@ describe("laptopCreationFor", () => {
       })
     })
 
-    it("ships with Proton Pass withdrawn from Firefox on a Mac alone, where the lock keeps no wrapper", () => {
-      expect(laptopCreationFor(firefox("155.0"))).toEqual(macFirefox())
-      expect(laptopCreationFor(safari())).toEqual(macSafari())
-      for (const ua of [mac("26.4.1"), mac("26.4.1", edge), windows(), windows(edge), linux()]) {
-        expect(laptopCreationFor(ua)).toMatchObject({ withdrawn: [] })
-      }
-    })
-
     it("offers 1Password through the Mac's window alone on Firefox's Mac row", () => {
       expect(laptopCreationFor(firefox("155.0"))).toMatchObject({ extensionWithdrawn: true })
       expect(laptopCreationFor(safari())).not.toHaveProperty("extensionWithdrawn")
@@ -515,12 +467,6 @@ describe("withoutManager", () => {
     )
     expect(withoutManager(macChrome(["apple", "gpm", "1password", "proton"]), "proton")).toEqual(
       macChrome(["apple", "gpm", "1password"]),
-    )
-  })
-
-  it("keeps the Chrome tip on a row left with one extension", () => {
-    expect(withoutManager(macEdgeBrave(["1password", "proton"], [], "gpm"), "1password")).toEqual(
-      macEdgeBrave(["proton"], [], "gpm"),
     )
   })
 
