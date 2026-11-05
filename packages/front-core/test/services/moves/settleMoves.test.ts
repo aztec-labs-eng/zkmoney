@@ -92,7 +92,7 @@ describe("settleMoves", () => {
 
     await settleMoves(h.deps)
     const { move: record, state } = await stateOf(h, id)
-    expect(record).toMatchObject({ phase: "burned", observed: { terms: { maxRedeem: 0n } } })
+    expect(record).toMatchObject({ phase: "burned", observed: { maxRedeem: 0n } })
     expect(state).toEqual({ kind: "delayed", reason: "illiquidVault", dropped: false })
 
     h.l1.limits = { ...h.l1.limits, maxRedeem: 100n }

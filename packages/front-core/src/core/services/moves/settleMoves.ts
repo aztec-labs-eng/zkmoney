@@ -47,7 +47,7 @@ async function settleMove(deps: SettleDeps, move: MoveRecord): Promise<void> {
       const seen = { inboxIndex, amount, messageKey }
       await apply({ type: "depositSeen", txHash: deposit.txHash, deposit: seen })
     } else if (releasing) {
-      await apply({ type: "observed", terms: await routes.limits(route) })
+      await apply({ type: "observed", limits: await routes.limits(route) })
     }
   }
   if (record.phase === "depositSeen" && record.deposit) {

@@ -68,7 +68,7 @@ export function MoveDetailSheet({
         ? copy.vaultFull
         : undefined
       : undefined
-  const fee = move.quote ? move.quote.amount - move.quote.routed : 0n
+  const fee = move.quote ? move.amount - move.quote.routed : 0n
   return (
     <Modal
       variant="create"

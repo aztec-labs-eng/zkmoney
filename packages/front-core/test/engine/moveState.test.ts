@@ -1,8 +1,7 @@
 /** A move that waits on an L1 condition reads as delayed, never failed. */
 import { describe, expect, it } from "vitest"
-import type { MoveQuote } from "@obsidion/sdk"
 import { RELAYER_MAX_PENDING_AGE_MS, selectMoveState } from "../../src/engine/moveState"
-import type { MoveRecord } from "../../src/engine/moveTransition"
+import type { MoveRecord, MoveRecordQuote } from "../../src/engine/moveTransition"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 
 const MINED = 10_000
@@ -11,7 +10,7 @@ const LIMITS = { maxDeposit: 1_000n, maxRedeem: 1_000n }
 const move = (over: Partial<MoveRecord> = {}) => ({
   phase: "burned" as const,
   direction: "out" as const,
-  quote: { routed: 100n } as MoveQuote,
+  quote: { routed: 100n } as MoveRecordQuote,
   ...over,
 })
 const burn = (phase: WithdrawalRecord["phase"], over: Partial<WithdrawalRecord> = {}) => ({
@@ -30,7 +29,7 @@ describe("selectMoveState", () => {
     ["released", burn("done"), "pending"],
     ["failed", burn("failed", { failure: { code: "withdrawal.dropped" } }), "failed"],
   ] as const)("reads the burn's %s withdrawal as %s", (_, withdrawal, kind) => {
-    const observed = { at: MINED, terms: LIMITS }
+    const observed = { at: MINED, ...LIMITS }
     expect(selectMoveState(move({ observed }), withdrawal, MINED).kind).toBe(kind)
   })
 
@@ -40,7 +39,7 @@ describe("selectMoveState", () => {
   ] as const)(
     "delays a move %s past the terms' limit, until it reads again",
     (direction, terms, reason) => {
-      const observed = { at: MINED, terms }
+      const observed = { at: MINED, ...terms }
       expect(selectMoveState(move({ direction, observed }), burn("finalizing_l1"), MINED)).toEqual({
         kind: "delayed",
         reason,
@@ -51,7 +50,7 @@ describe("selectMoveState", () => {
 
   it("marks the relayer's drop after its max pending age, and delays a move with no reason left", () => {
     const late = MINED + RELAYER_MAX_PENDING_AGE_MS
-    const illiquid = { at: late, terms: { ...LIMITS, maxRedeem: 0n } }
+    const illiquid = { at: late, ...LIMITS, maxRedeem: 0n }
     expect(selectMoveState(move({ observed: illiquid }), burn("finalizing_l1"), late)).toEqual({
       kind: "delayed",
       reason: "illiquidVault",

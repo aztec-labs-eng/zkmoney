@@ -51,12 +51,12 @@ export function selectMoveState(
   }
   if (withdrawal.phase !== "finalizing_l1") return PENDING
   const dropped = now - (withdrawal.minedAt ?? withdrawal.startTime) >= RELAYER_MAX_PENDING_AGE_MS
-  const terms = move.observed?.terms
+  const limits = move.observed
   const routed = move.quote?.routed
   const reason: MoveDelay | undefined =
-    terms && routed !== undefined && move.direction === "out" && terms.maxRedeem < routed
+    limits && routed !== undefined && move.direction === "out" && limits.maxRedeem < routed
       ? "illiquidVault"
-      : terms && routed !== undefined && move.direction === "in" && terms.maxDeposit < routed
+      : limits && routed !== undefined && move.direction === "in" && limits.maxDeposit < routed
       ? "vaultFull"
       : dropped
       ? "relayerDropped"

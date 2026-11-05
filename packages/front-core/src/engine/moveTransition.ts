@@ -1,4 +1,3 @@
-import type { TermsLimits, MoveQuote } from "@obsidion/sdk"
 import type { Hash, Hex } from "viem"
 import type { Failure } from "./errors"
 
@@ -11,6 +10,35 @@ export type MoveDirection = "in" | "out"
  */
 export type MovePhase = "burning" | "burned" | "released" | "depositSeen" | "claimed" | "failed"
 
+/** What a move was priced at when built, in base units. */
+export interface MoveRecordQuote {
+  /** What the route keeps: the burn less both tips and the bridge fee. */
+  routed: bigint
+  relayerTip: bigint
+  /** What the conversion returns, and the floor the route holds it to. */
+  conversionOut: bigint
+  conversionMinOut: bigint
+  /** What the terms step returns at the quoted rate, and the floor the route holds it to. */
+  expectedOut: bigint
+  minOut: bigint
+}
+
+/** What the holding's terms take now: a deposit in the asset, a redeem in the held token. */
+export interface MoveLimits {
+  maxDeposit: bigint
+  maxRedeem: bigint
+}
+
+/** The figures a record keeps of a quote that may carry more. */
+export const recordQuote = (quote: MoveRecordQuote): MoveRecordQuote => ({
+  routed: quote.routed,
+  relayerTip: quote.relayerTip,
+  conversionOut: quote.conversionOut,
+  conversionMinOut: quote.conversionMinOut,
+  expectedOut: quote.expectedOut,
+  minOut: quote.minOut,
+})
+
 /** One move: a burn to the deployment's `MultiStepExecutor`, keyed by its withdrawal's id. */
 export interface MoveRecord {
   id: string
@@ -20,7 +48,7 @@ export interface MoveRecord {
   /** What left the source: the base's token moving in, the holding's moving out. */
   amount: bigint
   /** Absent on a move replayed from chain, which keeps no quote. */
-  quote?: MoveQuote
+  quote?: MoveRecordQuote
   route: { steps: string[]; payloadBytes: number }
   /** With the master secret, derives the deposit's claim secret and the recovery salt. */
   nonce: Hex
@@ -32,7 +60,7 @@ export interface MoveRecord {
   startTime: number
   endTime?: number
   /** The terms' limits, read while the release waits. */
-  observed?: { at: number; terms: TermsLimits }
+  observed?: { at: number } & MoveLimits
   l1?: { releaseTx?: Hash; depositTx?: Hash }
   deposit?: { inboxIndex: bigint; amount: bigint; messageKey: Hex }
   failure?: Failure
@@ -44,7 +72,10 @@ export interface MoveRecord {
 export type ReplayedPhase = Extract<MovePhase, "released" | "depositSeen">
 
 export type MoveEvent =
-  | { type: "built"; record: Omit<MoveRecord, "phase" | "startTime"> }
+  | {
+      type: "built"
+      record: Omit<MoveRecord, "phase" | "startTime" | "quote"> & { quote: MoveRecordQuote }
+    }
   | {
       type: "replayed"
       record: Omit<MoveRecord, "phase" | "replayedFrom"> & {
@@ -60,7 +91,7 @@ export type MoveEvent =
       deposit: { inboxIndex: bigint; amount: bigint; messageKey: Hex }
     }
   | { type: "claimed" }
-  | { type: "observed"; terms: TermsLimits }
+  | { type: "observed"; limits: MoveLimits }
   | { type: "failed"; failure: Failure }
 
 const TERMINAL: ReadonlySet<MovePhase> = new Set(["claimed", "failed"])
@@ -70,8 +101,9 @@ export const isMoveSettled = (record: Pick<MoveRecord, "phase">) => TERMINAL.has
 
 /**
  * The one place a move record changes; `undefined` leaves it as it is. `built` and `replayed`
- * alone create one. Terminal phases take nothing. Only a move not yet released can fail: after the release its funds
- * sit in the destination portal, and only their claim remains.
+ * alone create one, and a record keeps only {@link recordQuote}'s figures of its quote. Terminal
+ * phases take nothing. Only a move not yet released can fail: after the release its funds sit in
+ * the destination portal, and only their claim remains.
  */
 export function moveTransition(
   record: MoveRecord | undefined,
@@ -79,7 +111,13 @@ export function moveTransition(
   now: number,
 ): MoveRecord | undefined {
   if (event.type === "built") {
-    return record ? undefined : { ...event.record, phase: "burning", startTime: now }
+    if (record) return undefined
+    return {
+      ...event.record,
+      quote: recordQuote(event.record.quote),
+      phase: "burning",
+      startTime: now,
+    }
   }
   if (event.type === "replayed") return record ? undefined : event.record
   if (!record || TERMINAL.has(record.phase)) return undefined
@@ -106,7 +144,14 @@ export function moveTransition(
       return { ...record, phase: "claimed", endTime: now }
     case "observed":
       if (!BEFORE_RELEASE.has(record.phase)) return undefined
-      return { ...record, observed: { at: now, terms: event.terms } }
+      return {
+        ...record,
+        observed: {
+          at: now,
+          maxDeposit: event.limits.maxDeposit,
+          maxRedeem: event.limits.maxRedeem,
+        },
+      }
     case "failed":
       if (!BEFORE_RELEASE.has(record.phase)) return undefined
       return { ...record, phase: "failed", failure: event.failure, endTime: now }

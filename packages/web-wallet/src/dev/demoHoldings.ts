@@ -9,7 +9,7 @@ import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import type { HoldingFigures, HoldingListing } from "@obsidion/front-core/holdings"
-import type { MoveEvent, MoveRecord } from "@obsidion/front-core/moves"
+import type { MoveEvent } from "@obsidion/front-core/moves"
 import type { Hash, Hex } from "viem"
 import fixture from "./demoHoldings.json"
 
@@ -92,7 +92,7 @@ const fill = (seed: string) => `0x${seed.repeat(32).slice(0, 64)}` as Hex
 /** A move with its burn, and the events that carry the move to its phase. */
 export interface DemoMove {
   burn: Omit<WithdrawalRecord, "networkId">
-  record: Omit<MoveRecord, "phase" | "startTime">
+  record: Extract<MoveEvent, { type: "built" }>["record"]
   events: MoveEvent[]
 }
 
@@ -125,23 +125,12 @@ function move(
       direction,
       amount,
       quote: {
-        direction,
-        amount,
-        proverTip: WITHDRAW_RELAYER_TIP,
-        relayerTip: WITHDRAW_RELAYER_TIP,
-        minPayout: WITHDRAW_RELAYER_TIP,
-        gasUsed: 400_000n,
-        maxFeePerGas: 2_000_000_000n,
-        usdPerEth: 300_000_000_000n,
-        baseFee: 1_000_000_000n,
-        priorityFee: 1_000_000_000n,
         routed: amount - tips,
-        conversionFee: 0n,
+        relayerTip: WITHDRAW_RELAYER_TIP,
         conversionOut: amount - tips,
         conversionMinOut: amount - tips,
         expectedOut: ((amount - tips) * 94n) / 100n,
         minOut: ((amount - tips) * 93n) / 100n,
-        routeGas: 250_000n,
       },
       route: { steps: ["convert", "deposit", "portalDeposit"], payloadBytes: 512 },
       nonce: fill("d1"),

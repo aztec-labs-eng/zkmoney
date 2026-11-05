@@ -1,8 +1,9 @@
 import type { Database, Write } from "./database"
-import { loadRecords, persistentStore } from "./persistentStore"
+import { WalletError } from "./errors"
+import { decodeRecord, encodeRecord, loadRecords, persistentStore } from "./persistentStore"
 import type { RecordSet } from "./persistentStore"
-import { isMoveSettled, moveTransition } from "./moveTransition"
-import type { MoveEvent, MoveRecord } from "./moveTransition"
+import { isMoveSettled, moveTransition, recordQuote } from "./moveTransition"
+import type { MoveEvent, MoveLimits, MoveRecord } from "./moveTransition"
 import type { Loaded } from "./recordSource"
 import { derived } from "./store"
 import type { ReadonlyStore } from "./store"
@@ -34,11 +35,43 @@ export interface MoveStore {
 
 const PREFIX = "acct/moves"
 
+/** A version-1 record: the quote and the limits as the sdk returned them, whole. */
+type MoveRecordV1 = Omit<MoveRecord, "observed"> & {
+  observed?: { at: number; terms: MoveLimits }
+}
+
+/** A version-1 record kept at version 2: only the quote's figures, and the limits flat. */
+function moveRecordFromV1({ quote, observed, ...rest }: MoveRecordV1): MoveRecord {
+  return {
+    ...rest,
+    ...(quote ? { quote: recordQuote(quote) } : {}),
+    ...(observed
+      ? {
+          observed: {
+            at: observed.at,
+            maxDeposit: observed.terms.maxDeposit,
+            maxRedeem: observed.terms.maxRedeem,
+          },
+        }
+      : {}),
+  }
+}
+
+/** Moves are funds in flight and the chain gives no quote back: each record carries over. */
+async function migrate(db: Database, from: number | undefined, w: Write): Promise<void> {
+  if (from === undefined) return
+  if (from !== 1) throw new WalletError("invariant", `moves: unknown version ${from}`)
+  for (const [key, raw] of await db.range(`${PREFIX}/`)) {
+    w.put(key, encodeRecord(moveRecordFromV1(decodeRecord(raw) as MoveRecordV1)))
+  }
+}
+
 export function createMoveStore({ db, now = Date.now }: MoveStoreDeps): MoveStore {
   const store = persistentStore<MoveRecord, "featureId" | "open">(db, {
     prefix: PREFIX,
-    version: 1,
+    version: 2,
     id: (record) => record.id,
+    migrate: (from, w) => migrate(db, from, w),
     indexes: {
       featureId: (record) => [record.featureId],
       open: (record) => [isMoveSettled(record) ? "closed" : "open"],
