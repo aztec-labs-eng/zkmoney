@@ -152,12 +152,12 @@ const identityMap = async () =>
 /** The boot over a page from this test's module graph. */
 const booted = async (): Promise<PageBoot> => ({
   ...boot,
-  page: (await import("../support/page")).testPage(),
+  page: (await import("../support/session")).sessionPage(),
 })
 
 async function render(resolveBoot?: () => Promise<PageBoot>) {
   const { BootGate } = await import("../../src/BootGate")
-  const page = (await import("../support/page")).testPage()
+  const page = (await import("../support/session")).sessionPage()
   const resolve = resolveBoot ?? (async () => ({ ...boot, page }))
   await act(async () => {
     root.render(
@@ -492,7 +492,7 @@ describe("BootGate", () => {
         fetchImpl,
         runtime: { configProfileUrl: "https://elsewhere.example/profile.json" },
       })),
-      page: (await import("../support/page")).testPage(),
+      page: (await import("../support/session")).sessionPage(),
     }))
     await render(resolve)
     expect(container.textContent).toContain("zk.money Desktop is refused")

@@ -37,10 +37,10 @@ import type { L1ExitStage } from "../sipa/l1ExitChannels"
 import {
   useWalletPrompt,
   useWalletPromptStall,
-  WalletPromptNote,
   WalletPromptOpenError,
-  type WalletPromptToken,
-} from "../deposit/walletPrompt"
+} from "../../session/walletPrompt"
+import type { WalletPromptToken } from "../../session/walletPrompt"
+import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
 import {
   executeSwapWithdrawal,

@@ -97,7 +97,6 @@ import {
   saveTicketSignupAccount,
 } from "../../paylink/ticketSignupAccount"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
-import { runUserFlow } from "../../provingGate"
 import { expectsEarned, hasDepositAdmission } from "../../registration/admission"
 import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
@@ -1444,7 +1443,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         "timeout",
         within(broadcastSettled(view, owed.address), "replace", { ms: REPLACE_SETTLE_MS }),
       )
-    return runUserFlow(async () => {
+    return session.page.proving.runUserFlow(async () => {
       if (inFlight()) throw new WalletError("registration.replaceWaiting")
       const current = latestRegistration(loadedRegistrations(session.registrations), rec.account)
       if (!current) return

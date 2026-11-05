@@ -4,6 +4,7 @@ import {
   loadRecords,
   task,
   TxInFlightError,
+  userFlowActive,
   within,
   type BackupRotations,
   type OperationRecord,
@@ -13,7 +14,6 @@ import {
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { claimVerdictNow } from "../actionGate"
 import { retryableFailure } from "../operations/operations"
-import { userFlowActive } from "../provingGate"
 import {
   CLAIM_IO,
   claimFailureReason,
@@ -172,6 +172,7 @@ export function ticketClaim(
   io = TICKET_CLAIM_IO,
 ): Task {
   const { claims } = own
+  const prover = own.page.proving.state
   return task("ticketClaim", {
     needs,
     every: TICKET_CLAIM_MS,
@@ -224,7 +225,7 @@ export function ticketClaim(
       // Read again after the waits: the run may have ended, or another surface claimed the link. A
       // transaction the user runs goes first: the prover takes one at a time, so the claim waits for
       // a later pass.
-      if (signal.aborted || ended() || signup() !== "ready" || userFlowActive()) return
+      if (signal.aborted || ended() || signup() !== "ready" || userFlowActive(prover.get())) return
       claims.start(fragment)
       const claiming = io
         .claim(own, deps, fragment, link)

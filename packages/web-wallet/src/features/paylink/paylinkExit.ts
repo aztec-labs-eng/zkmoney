@@ -63,7 +63,7 @@ import { chainOf, type Chain, type ChainSession, type Session } from "../../sess
 export interface PaylinkExitDeps {
   /** Active network's rollup address, a `paylinkPh` input; without it the claim is not reported. */
   rollupAddress?: string
-  session: ChainSession & BurnSession & Pick<Session, "owedClaims">
+  session: ChainSession & BurnSession & Pick<Session, "owedClaims" | "page">
 }
 
 /** The voucher rail's sponsor context plus the link's escrow, registered in this PXE. */
@@ -125,7 +125,7 @@ export function cashOutLink(
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
   swap?: SwapLeg,
 ): Promise<WithdrawalRecord> {
-  return runLinkBurn(deps.session.operations, fragment, "Cash-out to Ethereum", (op) =>
+  return runLinkBurn(deps.session, fragment, "Cash-out to Ethereum", (op) =>
     cashOutLinkFlow(op, deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
   )
 }

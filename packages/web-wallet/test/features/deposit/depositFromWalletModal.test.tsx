@@ -7,10 +7,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { clearWalletPrompt } from "../../../src/features/deposit/walletPrompt"
 
-// The wallet-request slot is page-wide; forget what a case left open.
-afterEach(clearWalletPrompt)
 import { formatUnits, parseUnits, type Hex } from "viem"
 import {
   createPortalCapacityStore,

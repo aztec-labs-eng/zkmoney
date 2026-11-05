@@ -364,6 +364,7 @@ export type PaylinkSession = Pick<
   Session,
   | "paylinks"
   | "operations"
+  | "page"
   | "db"
   | "withdrawals"
   | "owedClaims"
@@ -717,7 +718,7 @@ export function createSponsoredLink(
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
-    deps.session.operations,
+    deps.session,
     { operationId: nextOperationId("paylink-create"), flow: "paylink-create", summary },
     (op) => createSponsoredLinkFlow(op, deps, amountDisplay, onStage, opts),
     (created) => created.txHash,
@@ -880,7 +881,7 @@ export async function claimSponsoredLink(
   const release = opts?.fundRegistration ? holdSigningFlow("onboarding") : undefined
   try {
     return await runOperation(
-      deps.session.operations,
+      deps.session,
       {
         operationId: nextOperationId("paylink-claim"),
         flow: "paylink-claim",
@@ -1438,7 +1439,7 @@ export function claimLinkToL1(
   proverTip = 0n,
 ): Promise<WithdrawalRecord> {
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
-  return runLinkBurn(deps.session.operations, fragment, summary, (op) =>
+  return runLinkBurn(deps.session, fragment, summary, (op) =>
     claimLinkToL1Flow(
       op,
       deps,
@@ -1643,7 +1644,7 @@ export async function recoverSponsoredLink(
   const params = decodePaylinkInline(fragment)
   const deps = await readyPaylinkDeps(input)
   return runOperation(
-    deps.session.operations,
+    deps.session,
     {
       operationId: nextOperationId("paylink-refund"),
       flow: "paylink-reclaim",

@@ -20,7 +20,7 @@ import type { SipaIntentName } from "@obsidion/core/oxide"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../../config/env"
-import { useUserFlowActive } from "../../provingGate"
+import { useUserFlowActive } from "../../operations/operations"
 import { showReportableError } from "../../../errors/errorModal"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import {

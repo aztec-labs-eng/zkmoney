@@ -284,7 +284,7 @@ export function submitSponsoredWithdrawal(
 ): Promise<WithdrawalRecord> {
   const summary = `${usdBalance(amountDisplay)} to ${recipientAlias?.trim() || "Ethereum"}`
   return runOperation(
-    deps.session.operations,
+    deps.session,
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     (op) =>
       submitSponsoredWithdrawalFlow(

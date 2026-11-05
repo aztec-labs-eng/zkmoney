@@ -237,7 +237,7 @@ export interface SavingsDeps {
   /** The session the moves run in. */
   session: BurnSession &
     ClaimSponsorDeps["session"] &
-    Pick<Session, "auth" | "savingsMoves" | "contractService" | "account" | "token">
+    Pick<Session, "auth" | "savingsMoves" | "contractService" | "account" | "token" | "page">
 }
 
 export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | null> {
@@ -508,7 +508,7 @@ export function createSavingsSource(
           )
         : undefined
     return runOperation(
-      deps.session.operations,
+      deps.session,
       {
         operationId: nextOperationId("withdraw"),
         flow: "savings",

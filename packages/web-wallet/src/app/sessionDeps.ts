@@ -2,12 +2,13 @@
 import {
   contractServiceResource,
   createOxideTeeSignerSource,
-  BroadcastDeferred,
+  createProvingGate,
   openDatabase,
   resolveAssetConstants,
   syncCatchUp,
   type Database,
   type PersistentStore,
+  type ProvingGate,
   memoryStore,
   type ReadonlyStore,
   type Store,
@@ -44,14 +45,8 @@ import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
-import {
-  backgroundProveReserved,
-  onBackgroundProvesEnded,
-  onUserFlowsIdle,
-  trackBackgroundProve,
-  userFlowActive,
-} from "../features/provingGate"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
+import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
@@ -62,8 +57,9 @@ import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import {
   accountsOfSession,
   followSavedSession,
-  type BroadcastDeps,
+  switchSession,
   type PageSessionDeps,
+  type PageSessions,
 } from "../session/session"
 import { sessionTasks } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
@@ -100,42 +96,8 @@ async function seedTokenRow(token: TokenService, rows: PersistentStore<Token>) {
   await rows.apply(address, (stored) => (stored ? undefined : row))
 }
 
-/**
- * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
- * local proving is single-flight, so an attempt never starts under another proof.
- */
-const pageBroadcasts: BroadcastDeps = {
-  // Checked in the same synchronous block that registers the proof, so a user flow raised during
-  // the attempt's reads makes it wait instead of colliding with it.
-  runExclusive: async (attempt) => {
-    if (userFlowActive() || backgroundProveReserved()) throw new BroadcastDeferred(Date.now())
-    let result!: Awaited<ReturnType<typeof attempt>>
-    await trackBackgroundProve(async () => {
-      result = await attempt()
-    })
-    return result
-  },
-  busy: () => userFlowActive() || backgroundProveReserved(),
-  onIdle(listener) {
-    const offIdle = onUserFlowsIdle(listener)
-    const offEnded = onBackgroundProvesEnded(listener)
-    return () => {
-      offIdle()
-      offEnded()
-    }
-  },
-  describe: (job) =>
-    job.kind === "pool"
-      ? undefined
-      : {
-          flow: "deposit",
-          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
-          background: true,
-        },
-}
-
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
-export interface Page {
+export interface Page extends PageSessions {
   database: Database
   auth: WebAlphaAuthService
   visible: ReadonlyStore<boolean>
@@ -157,6 +119,10 @@ export interface Page {
   demoDepositAddress?: (tag: string) => ShownAddress
   /** Every session of the page reads these. */
   rollup: RollupMigrationStores
+  /** The one prover every session of the page shares: user flows go before background proofs. */
+  proving: ProvingGate
+  /** The one request a connected wallet holds for the page, whichever sheet asked. */
+  walletPrompt: WalletPrompt
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -198,6 +164,9 @@ export function openPage(
     pastUser: createPastUser(tabStash, wagmi, auth),
     claims: createClaims(),
     rollup: rollupMigrationStores(),
+    proving: createProvingGate(),
+    walletPrompt: createWalletPrompt(),
+    switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource: {
       get label() {
         return oxideSigner().label
@@ -260,11 +229,10 @@ export const pageSessionDeps =
         return activeTabSince()
       },
       withdrawalRails: () => withdrawalRails(getConfig()),
-      broadcasts: pageBroadcasts,
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
-      features: (core) => sessionTasks(core, page),
-      page: pageSessionDeps(page),
+      features: sessionTasks,
+      page,
       rollup: page.rollup,
       ...(namespace.id
         ? {

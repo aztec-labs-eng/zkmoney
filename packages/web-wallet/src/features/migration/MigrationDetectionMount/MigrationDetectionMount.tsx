@@ -91,8 +91,8 @@ import {
   runListedOperation,
   useBusyLabel,
   useLeavingLosesTransaction,
+  useUserFlowActive,
 } from "../../operations/operations"
-import { runUserFlow, useUserFlowActive } from "../../provingGate"
 import { upgradeVerdict } from "../../actionGate"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
@@ -215,7 +215,7 @@ export function MigrationDetectionMount() {
     session
   const named = useStore(identity, (s) => !!s.value?.handle)
   const { contractService } = useContractServiceContext()
-  const { notifications, milestones, operations } = session
+  const { notifications, milestones } = session
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
@@ -549,13 +549,13 @@ export function MigrationDetectionMount() {
               ? {
                   signal: observing.signal,
                   promptless: true,
-                  exclusive: backgroundSend(operations),
+                  exclusive: backgroundSend(session),
                 }
               : // A re-send of a late batch waits its turn on the prover too.
                 {
                   signal: observing.signal,
                   observeOnly: true,
-                  exclusive: backgroundSend(operations),
+                  exclusive: backgroundSend(session),
                 },
           )
           if (observing.signal.aborted || !record) return
@@ -1582,7 +1582,7 @@ export function MigrationDetectionMount() {
           // Only the prepare pass is a user flow; each send is its own background operation.
           let approved = false
           const sent = await runGatedMigrationQueue(
-            operations,
+            session,
             {
               operationId: `migration_${crypto.randomUUID()}`,
               flow: "migration",
@@ -1672,7 +1672,7 @@ export function MigrationDetectionMount() {
             beforeApproval(approved, total, run.signal),
         }
         const sent = await runListedOperation(
-          operations,
+          session,
           {
             operationId: `migration_${crypto.randomUUID()}`,
             flow: "migration",
@@ -1688,7 +1688,7 @@ export function MigrationDetectionMount() {
             }
             // The user's own pass asks for the approvals and builds the proofs. It sends
             // nothing, and it ends before the send pass starts.
-            const prepared = await runUserFlow(() =>
+            const prepared = await session.page.proving.runUserFlow(() =>
               runMetadataMigration(migration.controller, {
                 ...progress,
                 prepareOnly: true,
@@ -1707,7 +1707,7 @@ export function MigrationDetectionMount() {
               retry: true,
               prompts: false,
               untilArriving: true,
-              exclusive: backgroundSend(operations),
+              exclusive: backgroundSend(session),
               onPrepared: () => setPrepared(true),
             })
             stopped(record)
@@ -1720,7 +1720,7 @@ export function MigrationDetectionMount() {
             ? await runMetadataMigration(migration.controller, {
                 signal: run.signal,
                 observeOnly: true,
-                exclusive: backgroundSend(operations),
+                exclusive: backgroundSend(session),
               })
             : sent
         if (run.signal.aborted) return

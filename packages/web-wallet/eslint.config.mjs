@@ -152,6 +152,7 @@ export default migrated({
     "src/session/rabbyWallet.ts",
     "src/session/stillCommitted.ts",
     "src/session/wagmi.ts",
+    "src/session/walletPrompt.ts",
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
@@ -217,8 +218,12 @@ export default migrated({
     "src/features/registration/RegistrationAskLine/RegistrationAskLine.tsx",
     "src/features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx",
     "src/features/registration/VerifyPastUserModal/VerifyPastUserModal.tsx",
+    "src/features/deposit/WalletPromptNote/WalletPromptNote.tsx",
   ],
   tests: [
+    "test/app/sessionDeps.test.ts",
+    "test/features/deposit/walletPromptNote.test.tsx",
+    "test/session/walletPrompt.test.tsx",
     "test/features/accountTasks.test.ts",
     "test/platform/activityStore.test.ts",
     "test/ui/configNotice.test.tsx",
