@@ -51,9 +51,10 @@ function run_on_instance {
   local mode=$1
   export CI_DASHBOARD=${CI_DASHBOARD:-prs}
   export DENOISE=1 DENOISE_WIDTH=32
-  # The build instance's size: 64 vCPUs, else 32 when spot has no 64 (CI3 prefers 64), not CI3's default 192 or 128.
+  # The build instance's size: 64 vCPUs, else 96 when spot's capacity favours it, not CI3's default 192 or 128. Not 32:
+  # with SMT that is 16 tests at once, and a run's slow tests then queue for minutes.
   # A run keeps a fraction of them busy; its wall time is the build chain's and the slowest tests'.
-  export CPUS=${CPUS:-64,32}
+  export CPUS=${CPUS:-64,96}
   PARENT_LOG_ID=$RUN_ID JOB_ID=x-$mode INSTANCE_POSTFIX=x-$mode \
     DENOISE_DISPLAY_NAME="bootstrap_ec2 './bootstrap.sh ci-$mode'" \
     denoise "bootstrap_ec2 './bootstrap.sh ci-$mode' 2>&1 | add_timestamps" | DUP=1 cache_log "CI run" $RUN_ID
