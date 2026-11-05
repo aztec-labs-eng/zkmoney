@@ -24,6 +24,12 @@ const ready = (over: Partial<ClaimFpcAllowance>): Ready => {
   }
 }
 
+/** A snapshot with `count` uses known to be left. */
+const available = (count: number): Ready => ({
+  ...ready({ uses: count }),
+  state: { kind: "available", available: count, renews: true },
+})
+
 describe("sponsoredActionBlock", () => {
   it("blocks only a fresh stored zero on a rail that never renews", () => {
     expect(sponsoredActionBlock(ready({ maxTx: 1, refillPeriod: 0 }))).toBe(
@@ -68,6 +74,12 @@ describe("allowanceRowValue", () => {
       allowanceRowValue({ status: "loading", scope: "a" }),
     ]
     expect(new Set(values).size).toBe(values.length)
-    expect(values[0]).toContain("42")
+    expect(values[0]).toBe(allowanceRowValue(available(42)))
+  })
+
+  it("shows none left only for a rail that never renews, and no count for one that may", () => {
+    expect(allowanceRowValue(ready({ refillPeriod: 0 }))).toBe(allowanceRowValue(available(0)))
+    expect(allowanceRowValue(ready({}))).not.toBe(allowanceRowValue(available(0)))
+    expect(allowanceRowValue(ready({}))).not.toMatch(/\d/)
   })
 })
