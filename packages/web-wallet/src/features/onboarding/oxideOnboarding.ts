@@ -408,7 +408,7 @@ export const isRegistrationStage = (stage: SignupStage): stage is OxideRegistrat
  * tab never reaches this signup.
  */
 export async function redeemLinkedGoldenTicket(
-  device: TicketDevice,
+  session: TicketDevice & Pick<Session, "page">,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   wallet: ObsidionWallet | undefined,
@@ -422,7 +422,8 @@ export async function redeemLinkedGoldenTicket(
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
-    device,
+    device: session,
+    prepared: session.page.preparedTicket,
     covers: async (amount, advertised) =>
       linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
     onProving,

@@ -55,7 +55,6 @@ import {
 } from "../../../session/account"
 import { chainOf, handOffAccount, signedInAccount, type Session } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { peekPreBootCreate, takePreBootCreate } from "../../../ui/preBootTaps"
 import { isGateCancelled, PHONE_CREATION, type CeremonyGate } from "../../identity/ceremonyGate"
 import { isPasskeyNotOffered } from "../../identity/PasskeyRefusal"
 import { PasskeyMismatchError, reusePasskeyAccount } from "../../identity/passkeyAccount"
@@ -316,7 +315,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const restored =
     chosen && (chosen.route === "paid" || chosen.tag === draftTag) ? chosen : undefined
   // "Create Account", tapped while the wallet started: busy from the first frame.
-  const startedBeforeBoot = freshStart && peekPreBootCreate()
+  const startedBeforeBoot = freshStart && session.page.preBoot.taps.get().create
 
   const state = memoryStore<SignupState>({
     step:
@@ -1639,14 +1638,15 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       // The tap taken before boot runs once: a start StrictMode discards never takes it.
       if (startedBeforeBoot)
         void Promise.resolve().then(() => {
-          if (!signal.aborted && takePreBootCreate()) void createDrawnWallet()
+          if (!signal.aborted && session.page.preBoot.takeCreate()) void createDrawnWallet()
         })
       // The tag and welcome steps warm what the claim after the passkey needs.
       const { step } = s()
       if (fromPaylink && ticketFragment && !mock && (step === "tag" || step === "terms")) {
         const warm = async () => {
           const wallet = await readyValue(session.wallet, signal)
-          if (!peekTicketSignup(tabStash)?.paid) prewarmGoldenTicket(wallet, ticketFragment)
+          if (!peekTicketSignup(tabStash)?.paid)
+            prewarmGoldenTicket(session.page.preparedTicket, wallet, ticketFragment)
           await oxideEnvFor(config)
         }
         void bestEffort("unknown", warm())

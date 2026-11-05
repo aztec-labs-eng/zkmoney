@@ -15,7 +15,6 @@ import type { GateResult } from "../../../src/features/identity/ceremonyGate"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"
-import { __resetPreBootTapsForTests, setPreBootCreate } from "../../../src/ui/preBootTaps"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testCore } from "../../support/page"
 import {
@@ -49,7 +48,6 @@ let ended: AbortController
 
 beforeEach(async () => {
   await seedBootConfig()
-  __resetPreBootTapsForTests()
   sessionStorage.clear()
   events = []
 })
@@ -213,7 +211,7 @@ describe("the signup's passkey attempts", () => {
 
 describe("the signup's lifecycle", () => {
   it("takes the tap before boot once, in the start a replay keeps, and reports its landing once", async () => {
-    setPreBootCreate(true)
+    openTestSession().page.preBoot.setCreate(true)
     const { flow, io } = await open()
     // The first start is StrictMode's: aborted before its microtask runs.
     ended.abort()

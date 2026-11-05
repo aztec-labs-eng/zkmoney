@@ -12,6 +12,8 @@ import {
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
+import { createPreBoot } from "../../src/session/preBoot"
+import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
@@ -89,6 +91,8 @@ export function testPage(auth?: unknown): Page {
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(pageAuth),
+    preBoot: createPreBoot(),
+    preparedTicket: createPreparedTicket(),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },
