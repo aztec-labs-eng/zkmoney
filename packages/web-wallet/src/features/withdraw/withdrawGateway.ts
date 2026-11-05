@@ -152,6 +152,8 @@ export interface RescanDeps extends Pick<WithdrawalRescanDeps, "keep"> {
   l1Symbol(token: Address): Promise<string>
   /** Runs the tracker over the records a rescan rebuilt. */
   wake(): void
+  /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
+  strict?: boolean
 }
 
 /**
@@ -175,11 +177,16 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
       const key = token.tuple?.l2Token ?? "main"
       let pass = passes.get(key)
       if (!pass) {
+        let skipped = false
         const forget = () => {
           if (passes.get(key) === made) passes.delete(key)
         }
-        const made = scan(deps, wallet, owner, token, forget).then((records) => {
-          if (token.partial)
+        const skip = () => {
+          skipped = true
+          forget()
+        }
+        const made = scan(deps, wallet, owner, token, skip).then((records) => {
+          if (token.partial || (deps.strict && skipped))
             throw new WalletError(
               "scan.incomplete",
               `rescan ${token.label ?? key} ran without every executor`,

@@ -333,7 +333,11 @@ export function sessionTasks(
     const rescan = rescanWithdrawals(rescanDeps)
     // Sky burns stay out: the Savings settle would try to claim their deposits for the session's
     // account, but they were paid to the previous one.
-    const previousRescan = rescanWithdrawals({ ...rescanDeps, keep: (burn) => !burn.sky })
+    const previousRescan = rescanWithdrawals({
+      ...rescanDeps,
+      keep: (burn) => !burn.sky,
+      strict: true,
+    })
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
