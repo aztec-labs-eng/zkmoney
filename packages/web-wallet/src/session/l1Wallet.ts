@@ -187,7 +187,7 @@ interface L1WalletState {
 }
 
 /** React state for the wagmi-connected wallet. */
-export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }): L1WalletState {
+export function useL1Wallet(opts?: { expectedChainId?: number }): L1WalletState {
   const { addresses, chainId, connector, isConnecting, isReconnecting } = useAccount()
   const { switchChainAsync, isPending: switching } = useSwitchChain()
   const { openConnectModal, connectModalOpen } = useConnectModal()

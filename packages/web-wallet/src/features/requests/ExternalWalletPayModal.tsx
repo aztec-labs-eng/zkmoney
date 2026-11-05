@@ -98,7 +98,7 @@ export function ExternalWalletPayModal({
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // Copy or Show QR waiting on the capacity warning.
   const [warning, setWarning] = useState<"copy" | "qr">()
-  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId })
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account

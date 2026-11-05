@@ -132,7 +132,7 @@ export function DepositExitModal({
   const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const bridgeMode = isDesktopL1SubmitActive()
-  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId })
   const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)

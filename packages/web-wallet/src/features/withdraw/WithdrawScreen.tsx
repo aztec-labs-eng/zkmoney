@@ -98,7 +98,7 @@ export function WithdrawScreen() {
 
   const saved = useSavedL1Wallets(Infinity)
   const { records } = useWithdrawals()
-  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId })
   const freshOffered = useFreshAddressAvailable() === true
   const connected = l1.account
 

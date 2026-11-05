@@ -86,7 +86,7 @@ export function ManualExitSheet({
   const { l1TxUrl } = l1Links(config)
   const { copied, copy } = useCopy()
   const bridgeMode = isDesktopL1SubmitActive()
-  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId })
   const ready = bridgeMode || (!!l1.account && !l1.wrongChain)
 
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
