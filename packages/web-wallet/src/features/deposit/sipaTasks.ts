@@ -12,7 +12,6 @@ import {
   claimSipaDeposits,
   createTurn,
   createResolverWindow,
-  deploymentScanRange,
   derived,
   ensureDirectMigrationDepositRecords,
   loadRecords,
@@ -214,7 +213,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         upsertDepositL1WalletContact(deps.contacts, funder),
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
-        (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
+        (await deps.page.chain.scans.range(publicClient, inputs.tuple, head)).fromBlock,
       txAmountCap: (row: SipaRow) =>
         readyValue(deps.page.chain.txAmountCap(row.portal, publicClient)),
     }

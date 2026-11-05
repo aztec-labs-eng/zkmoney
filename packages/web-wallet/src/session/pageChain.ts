@@ -5,6 +5,7 @@ import type {
   PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
 import type {
+  DeploymentScans,
   EnsClient,
   EnsNames,
   RegistryTagResolution,
@@ -108,6 +109,8 @@ export interface PageChain {
   ensClient(): EnsClient | null
   /** ENS primary names over {@link ensClient}, read once per address. */
   ensName: EnsNames
+  /** Each deployment's start block and operator records, shared by every scan of the page. */
+  scans: DeploymentScans
 }
 
 /** What a page-wide read takes: the page's config and its memoized reads. */

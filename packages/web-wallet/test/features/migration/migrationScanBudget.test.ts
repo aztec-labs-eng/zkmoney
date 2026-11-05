@@ -22,7 +22,7 @@ import {
   fixed,
   memoryStore,
   registrationCommitments,
-  resetDeploymentScanRangeForTests,
+  deploymentScans,
 } from "@obsidion/front-core"
 import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
 
@@ -179,6 +179,11 @@ const h = vi.hoisted(() => ({
   identity: { current: null as { address: string; handle: string } | null },
 }))
 
+const pageChain = {
+  otherManifestSources: fixed("o", []),
+  savingsTuple: fixed("s", null),
+  scans: deploymentScans(),
+}
 /** The session the probe runs in. */
 const session = {
   page: {
@@ -191,7 +196,7 @@ const session = {
       l1ChainId: 11155111,
       assets: [],
     },
-    chain: { otherManifestSources: fixed("o", []), savingsTuple: fixed("s", null) },
+    pageChain,
   },
   namespace: { id: "acct" },
   device: { get: () => ({ storageId: "acct" }) },
@@ -299,8 +304,8 @@ async function boot(
 beforeEach(() => {
   vi.clearAllMocks()
   h.identity.current = null
-  // Every row here is the cost of a COLD boot; the deployment-block cache spans a session.
-  resetDeploymentScanRangeForTests()
+  // Every row here is the cost of a COLD boot; the deployment-block cache spans a page.
+  pageChain.scans = deploymentScans()
 })
 
 describe("migration scan budget of one wallet boot", () => {

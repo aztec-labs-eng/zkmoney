@@ -214,7 +214,7 @@ describe("createPageChain", () => {
     } satisfies Record<
       Exclude<
         keyof PageChain,
-        "invalidateDeployment" | "broadcasterArtifact" | "ensClient" | "ensName"
+        "invalidateDeployment" | "broadcasterArtifact" | "ensClient" | "ensName" | "scans"
       >,
       Resource<unknown>
     >

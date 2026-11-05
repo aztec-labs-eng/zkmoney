@@ -125,6 +125,7 @@ export function sipaDiscoveryResource(
         artifactFor: (address) => chain.broadcasterArtifact(wallet, address),
         pxe: wallet.pxe as never,
         node: wallet.node as never,
+        scans: chain.scans,
         publicClient: l1PublicClient(config),
         tuple,
         network: config.network,

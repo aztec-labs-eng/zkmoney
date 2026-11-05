@@ -44,7 +44,7 @@ export async function findFrozenDeposit(
   session: Session,
   record: SipaDeposit,
 ): Promise<FrozenDeposit | null> {
-  const { sipaDeposits, wallet, account, token, contractService, auth } = session
+  const { sipaDeposits, wallet, account, token, contractService, auth, page } = session
   const { config } = session.page
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
@@ -57,7 +57,7 @@ export async function findFrozenDeposit(
     // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
     if (!(await portalContract(publicClient, tuple.portal as Address).isFrozen())) continue
-    const { descriptors } = await sweptDepositsOf({ publicClient, tuple, scanHead: head }, [
+    const { descriptors } = await sweptDepositsOf({ page, publicClient, tuple, scanHead: head }, [
       {
         sipaAddress: record.sipaAddress,
         recipientL2Address: record.recipientL2Address,

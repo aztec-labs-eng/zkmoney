@@ -3,7 +3,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
 import {
-  deploymentScanRange,
   fetchSignupResolverRecord,
   oxideEnvFromTuple,
   readyValue,
@@ -52,7 +51,7 @@ export async function loadManifestDeployments(config: WebWalletConfig): Promise<
  * rollup sent is older, so a log scan about the rollup starts here. Undefined when the manifest cannot be read.
  */
 export async function rollupScanFloor(
-  reads: Pick<PageChain, "manifestDeployments">,
+  reads: Pick<PageChain, "manifestDeployments" | "scans">,
   publicClient: PublicClient,
   rollupVersion: string,
 ): Promise<bigint | undefined> {
@@ -66,7 +65,7 @@ export async function rollupScanFloor(
       .filter((tuple) => tuple.rollupVersion === rollupVersion)
     if (!tuples.length) return undefined
     const starts = await Promise.all(
-      tuples.map(async (tuple) => (await deploymentScanRange(publicClient, tuple, head)).fromBlock),
+      tuples.map(async (tuple) => (await reads.scans.range(publicClient, tuple, head)).fromBlock),
     )
     return starts.reduce((low, start) => (start < low ? start : low))
   } catch (error) {

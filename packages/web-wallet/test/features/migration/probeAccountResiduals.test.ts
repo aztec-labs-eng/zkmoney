@@ -55,7 +55,6 @@ vi.mock("@obsidion/front-core", async (original) => ({
   HISTORIC_ACTIVITY_IMPORTED_KEY: "imported",
   deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
   deriveRefundableSipaSources: h.derive,
-  deploymentScanRange: async () => ({ fromBlock: 1n, toBlock: 1n }),
   setupSipaDiscovery: h.setupSipaDiscovery,
   retiredDatabaseOf: (_version: string, db: unknown) => db,
   sourceTagResolver: () => undefined,
@@ -168,6 +167,7 @@ beforeEach(() => {
     invalidateDeployment: h.invalidate,
     savingsTuple: h.savingsTuple,
   })
+  page.chain.scans.range = async () => ({ fromBlock: 1n, toBlock: 1n })
   const deps = pageSessionDeps(page as never)
   session = switchSession({ id: "acct", prefix: "obsidion.acct." }, (namespace) => ({
     ...deps(namespace),

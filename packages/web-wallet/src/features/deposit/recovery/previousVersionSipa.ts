@@ -66,6 +66,7 @@ async function fromSourceGeneration(
     // A failed registration search still lets the history find a plain deposit address.
     let registrationFailure: unknown
     const registration = await registrationDeposit({
+      page: { config, chain: pageChain },
       session: chain.session,
       tuple,
       publicClient,
@@ -96,6 +97,7 @@ async function fromSourceGeneration(
 
 /** `sipa` as one of the account's registration addresses on `tuple`, announced on L2 or not. */
 async function registrationDeposit(o: {
+  page: PageFacts
   session: SourceGenerationSession
   tuple: OxideEnvTuple
   publicClient: PublicClient
