@@ -27,6 +27,8 @@ export interface SandboxVault {
   riskText: string
   conversion: PositionConversion
   share: VaultShare
+  /** What the position shows as, where it is not the share token's symbol. */
+  symbol?: string
 }
 
 /** A vault's share bridge, when the deploy made one, and its position feature. */
@@ -63,13 +65,17 @@ export function readSandboxVaults(path = SANDBOX_VAULTS_PATH): SandboxVault[] {
 }
 
 function sandboxVault(entry: unknown, where: string): SandboxVault {
-  const { tag, name, riskText, conversion, share } = (entry ?? {}) as Record<string, unknown>
+  const { tag, name, riskText, conversion, share, symbol } = (entry ?? {}) as Record<
+    string,
+    unknown
+  >
   const fail = (what: string): never => {
     throw new Error(`${where}: ${what}`)
   }
   if (typeof tag !== "string" || !TAG.test(tag)) fail(`tag ${String(tag)} is not kebab-case`)
   if (typeof name !== "string" || !name) fail("name is missing")
   if (typeof riskText !== "string" || !riskText) fail("riskText is missing")
+  if (symbol !== undefined && (typeof symbol !== "string" || !symbol)) fail("symbol is empty")
   if (!POSITION_CONVERSIONS.includes(conversion as PositionConversion)) {
     fail(`conversion ${String(conversion)} is none of ${POSITION_CONVERSIONS.join(", ")}`)
   }

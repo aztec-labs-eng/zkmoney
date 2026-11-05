@@ -120,12 +120,12 @@ it(
     expect(held - escrow.shares).toBeGreaterThanOrEqual(escrow.shares)
 
     const balance = await positions.balance(sky)
-    expect(balance.shares).toBe(held)
+    expect(balance.amount).toBe(held)
     // The savings position prices through one share, so it may round below the vault by a wei a share.
-    const { sharePrice } = await readSavingsPrice(session.l1, balance.vault)
+    const { sharePrice } = await readSavingsPrice(session.l1, balance.token)
     const value = savingsValue(held, sharePrice)
-    expect(balance.assets - value).toBeGreaterThanOrEqual(0n)
-    expect(balance.assets - value).toBeLessThanOrEqual(held / SHARE + 1n)
+    expect(balance.value - value).toBeGreaterThanOrEqual(0n)
+    expect(balance.value - value).toBeLessThanOrEqual(held / SHARE + 1n)
   },
   3 * MOVE_MS,
 )

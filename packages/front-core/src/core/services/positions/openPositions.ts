@@ -48,25 +48,26 @@ export function openPositions(open: OpenPositionsDeps): PositionsService {
     async balance(featureId) {
       const position = readyPosition(listed, featureId)
       const read = await routes.read(position, conversions)
-      const [shares, main] = await Promise.all([
+      const [amount, main] = await Promise.all([
         account.balance(position.position),
         account.balance(position.main),
       ])
       return {
         featureId,
-        vault: read.deployment.vault.address,
+        kind: position.kind,
+        token: read.deployment.vault.address,
         asset: read.deployment.vault.asset,
-        shares,
-        assets: await routes.assetsOf(read, shares),
+        amount,
+        value: await routes.assetsOf(read, amount),
         main,
       }
     },
     quote: async (featureId, direction, amount) =>
       routes.quote(await route(featureId), direction, amount),
-    add: async (featureId, assets) =>
-      runPositionMove(deps, await buildPositionMove(deps, featureId, "in", assets)),
-    withdraw: async (featureId, shares) =>
-      runPositionMove(deps, await buildPositionMove(deps, featureId, "out", shares)),
+    add: async (featureId, amount) =>
+      runPositionMove(deps, await buildPositionMove(deps, featureId, "in", amount)),
+    withdraw: async (featureId, amount) =>
+      runPositionMove(deps, await buildPositionMove(deps, featureId, "out", amount)),
     recover: (featureId, id) => recoverPositionMove(deps, featureId, id),
     moves: deps.moves.list,
     withdrawals: deps.withdrawals.list,

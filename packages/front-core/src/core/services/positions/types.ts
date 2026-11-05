@@ -1,6 +1,11 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { MultiStepFeature, OxideBridge, PositionConversion } from "@obsidion/core/oxide"
+import type {
+  MultiStepFeature,
+  OxideBridge,
+  PositionConversion,
+  PositionKind,
+} from "@obsidion/core/oxide"
 import type {
   BoundConversion,
   VaultConversions,
@@ -25,14 +30,16 @@ import type { VaultPosition } from "./listPositions"
 export type PositionQuote = VaultMoveQuote
 
 /**
- * `ready`: a listed vault whose conversion has an implementation. `noRoute`: a listed position no
- * vault move reaches. `unlisted`, `mismatch`: the profile names a feature the manifest lacks, or
+ * `ready`: a listed position whose route and conversion have an implementation. `noRoute`: a
+ * listed position no move reaches. `unlisted`, `mismatch`: the profile names a feature the manifest lacks, or
  * disagrees with it.
  */
 export type PositionAvailability = "ready" | "noRoute" | "unlisted" | "mismatch"
 
 export interface PositionSummary {
   featureId: string
+  /** Absent on an entry the manifest lacks. */
+  kind?: PositionKind | "sky"
   /** The profile's name, absent on an entry the manifest lacks. */
   name?: string
   conversion?: PositionConversion
@@ -42,13 +49,15 @@ export interface PositionSummary {
 
 export interface PositionBalance {
   featureId: string
-  vault: Address
-  /** The vault's asset. */
+  kind: PositionKind
+  /** The position bridge's L1 token: a vault's share, or the token itself. */
+  token: Address
+  /** What `token` is worth in: a vault's asset, or the token itself. */
   asset: Address
-  /** Shares held on L2. */
-  shares: bigint
-  /** What `shares` redeem for now, in `asset`. */
-  assets: bigint
+  /** `token` held on L2. */
+  amount: bigint
+  /** What `amount` is worth now, in `asset`. */
+  value: bigint
   /** Main's token held on L2. */
   main: bigint
 }
@@ -122,16 +131,16 @@ export interface PositionsAccount {
   moveBurns(bridge: OxideBridge): Promise<VaultMoveBurn[]>
 }
 
-/** One account's vault positions, by the profile's feature ids. */
+/** One account's positions, by the profile's feature ids. */
 export interface Positions {
   /** The profile's positions, in its order. */
   list(): PositionSummary[]
   balance(featureId: string): Promise<PositionBalance>
   quote(featureId: string, direction: PositionDirection, amount: bigint): Promise<PositionQuote>
-  /** Moves `assets` of Main's token into the vault; resolves once the burn is on L2. */
-  add(featureId: string, assets: bigint): Promise<PositionMoveRecord>
-  /** Moves `shares` of the vault back to Main; resolves once the burn is on L2. */
-  withdraw(featureId: string, shares: bigint): Promise<PositionMoveRecord>
+  /** Moves `amount` of Main's token into the position; resolves once the burn is on L2. */
+  add(featureId: string, amount: bigint): Promise<PositionMoveRecord>
+  /** Moves `amount` of the position's token back to Main; resolves once the burn is on L2. */
+  withdraw(featureId: string, amount: bigint): Promise<PositionMoveRecord>
   recover(featureId: string, id: string, to: Address): Promise<PositionMoveRecord>
   /** Newest first. */
   readonly moves: ReadonlyStore<Loaded<PositionMoveRecord>>

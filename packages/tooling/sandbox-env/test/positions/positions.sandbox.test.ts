@@ -26,13 +26,13 @@ describe.each(ready.map((p) => [p.featureId] as const))("%s", (featureId) => {
     async () => {
       const added = await positions.add(featureId, AMOUNT)
       await waitForMoveState(positions, added.id, "done", { ms: MOVE_MS })
-      const { shares } = await positions.balance(featureId)
+      const { amount: shares } = await positions.balance(featureId)
       expect(shares).toBeGreaterThanOrEqual(added.quote!.minOut)
 
       const withdrawn = await positions.withdraw(featureId, shares)
       await waitForMoveState(positions, withdrawn.id, "done", { ms: MOVE_MS })
       const after = await positions.balance(featureId)
-      expect(after.shares).toBe(0n)
+      expect(after.amount).toBe(0n)
     },
     2 * MOVE_MS,
   )

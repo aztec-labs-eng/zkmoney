@@ -24,14 +24,14 @@ describe("a fresh device", () => {
       const { positions } = first
       const featureId = positions.list().find((p) => p.availability === "ready")?.featureId
       if (!featureId) throw new Error("the sandbox profile lists no ready position")
-      let held: { main: bigint; shares: bigint }
+      let held: { main: bigint; amount: bigint }
       try {
         // The funding claim leaves a note only its own claim finds; moving it all spends it.
         await fundAccount(first, AMOUNT)
         const added = await positions.add(featureId, AMOUNT)
         await waitForMoveState(positions, added.id, "done", { ms: MOVE_MS })
-        const { shares } = await positions.balance(featureId)
-        const withdrawn = await positions.withdraw(featureId, shares / 2n)
+        const { amount } = await positions.balance(featureId)
+        const withdrawn = await positions.withdraw(featureId, amount / 2n)
         await waitForMoveState(positions, withdrawn.id, "done", { ms: MOVE_MS })
         held = await positions.balance(featureId)
         expect(held.main).toBeGreaterThan(0n)
@@ -44,9 +44,9 @@ describe("a fresh device", () => {
         await vi.waitFor(
           async () => {
             const read = await fresh.positions.balance(featureId)
-            expect({ main: read.main, shares: read.shares }).toEqual({
+            expect({ main: read.main, amount: read.amount }).toEqual({
               main: held.main,
-              shares: held.shares,
+              amount: held.amount,
             })
             const replayed = fresh.positions.moves.get().records
             expect(

@@ -33,21 +33,22 @@ function open(h: Harness, wallet = later<unknown>("wallet").resource): Positions
 describe("openPositions", () => {
   it("lists the profile's positions, ready where a conversion reaches the vault", () => {
     const listed = open(harness()).list()
-    expect(listed.map((p) => [p.featureId, p.name, p.conversion, p.availability])).toEqual([
-      ["fea-vault-mock", "fea-vault-mock", "None", "ready"],
-      ["fea-vault-psm", "fea-vault-psm", "Psm", "noRoute"],
-      ["fea-vault-absent", undefined, undefined, "unlisted"],
-      ["fea-vault-mock", undefined, undefined, "mismatch"],
+    expect(listed.map((p) => [p.featureId, p.kind, p.name, p.conversion, p.availability])).toEqual([
+      ["fea-vault-mock", "vault", "fea-vault-mock", "None", "ready"],
+      ["fea-vault-psm", "vault", "fea-vault-psm", "Psm", "noRoute"],
+      ["fea-vault-absent", undefined, undefined, undefined, "unlisted"],
+      ["fea-vault-mock", undefined, undefined, undefined, "mismatch"],
     ])
   })
 
   it("reads both bridges and prices the shares on the vault", async () => {
     expect(await open(harness()).balance("fea-vault-mock")).toEqual({
       featureId: "fea-vault-mock",
-      vault: VAULT,
+      kind: "vault",
+      token: VAULT,
       asset: DAI,
-      shares: 40n,
-      assets: 80n,
+      amount: 40n,
+      value: 80n,
       main: 500n,
     })
   })

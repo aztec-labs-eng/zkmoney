@@ -47,7 +47,7 @@ it(
     await fundAccount(opened, parseUnits("20", 18))
     const added = await positions.add(featureId, parseUnits("20", 18))
     await waitDone(added.id)
-    const { shares } = await positions.balance(featureId)
+    const { amount: shares } = await positions.balance(featureId)
 
     drainOnBurn = true
     const exit = await positions.withdraw(featureId, shares)
