@@ -648,25 +648,17 @@ async function configureSandboxDepositSubsidy(
   publicClient: ReturnType<typeof createPublicClient>,
   args: { depositSubsidy: EthAddress; token: Address; priceFeed: EthAddress },
 ): Promise<void> {
-  const subsidy = {
-    address: args.depositSubsidy.toString() as Address,
-    abi: DepositSubsidyAbi,
-  } as const
+  const subsidy = { address: args.depositSubsidy.toString() as Address, abi: DepositSubsidyAbi } as const
   const feed = { address: args.priceFeed.toString() as Address, abi: MockV3AggregatorAbi } as const
-  const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] =
-    await Promise.all([
-      publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_USER_OP_CEILING" }),
-      publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
-      publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
-      publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
-      publicClient.readContract({ ...feed, functionName: "decimals" }),
-      publicClient.readContract({
-        address: args.token,
-        abi: MintableTokenAbi,
-        functionName: "decimals",
-      }),
-      publicClient.getGasPrice(),
-    ])
+  const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] = await Promise.all([
+    publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_USER_OP_CEILING" }),
+    publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
+    publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
+    publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
+    publicClient.readContract({ ...feed, functionName: "decimals" }),
+    publicClient.readContract({ address: args.token, abi: MintableTokenAbi, functionName: "decimals" }),
+    publicClient.getGasPrice(),
+  ])
   const usdPerEth = round[1]
   const pricedGasPrice =
     gasPrice > SANDBOX_SUBSIDY_GAS_PRICE_FLOOR ? gasPrice : SANDBOX_SUBSIDY_GAS_PRICE_FLOOR
@@ -754,12 +746,10 @@ async function frozenFeed(
   const read = forkFeeds?.get(feed.toLowerCase())
   if (!read) return feed
   console.log(`Freezing price feed ${feed} at its fork-block answer ${read.answer}...`)
-  const { address } = await deployL1Contract(
-    client,
-    MockV3AggregatorAbi,
-    MockV3AggregatorBytecode,
-    [read.decimals, read.answer],
-  )
+  const { address } = await deployL1Contract(client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+    read.decimals,
+    read.answer,
+  ])
   return address.toString() as Address
 }
 
@@ -1551,12 +1541,15 @@ export async function deployLocalOxideSandbox(params: {
         })),
       ],
     })
-    const { depositSIPAImplementation, registrationSIPAImplementation, userOpSIPAImplementation } =
-      await deploySIPAImplementations(walletClient, publicClient, {
-        sipaFactory: shared.sipaFactory as Address,
-        forwardingTable,
-        nameRegistry: shared.registry as Address,
-      })
+    const {
+      depositSIPAImplementation,
+      registrationSIPAImplementation,
+      userOpSIPAImplementation,
+    } = await deploySIPAImplementations(walletClient, publicClient, {
+      sipaFactory: shared.sipaFactory as Address,
+      forwardingTable,
+      nameRegistry: shared.registry as Address,
+    })
     // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
     // manifest entry at boot.
     const operationExecutor = await deployOperationExecutor(extendedClient)
