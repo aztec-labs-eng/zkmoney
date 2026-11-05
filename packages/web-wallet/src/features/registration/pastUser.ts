@@ -8,6 +8,7 @@ import type { TabKey, tabStash } from "../../platform/storage/tabStash"
 import { getConfig } from "../../config/env"
 import { collectOnboardingKeys } from "../../session/account"
 import { isWalletRejection } from "../../session/l1Wallet"
+import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 import { useSession } from "../../session/session"
 import {
   claimPastUser,
@@ -73,7 +74,7 @@ const checkKey = (owner: string): TabKey => `zkm.pastUserCheck.${owner}`
  * reopens the modal. A passed check is kept for the tab, per account; before one, the owner-less
  * proof waits for a tag.
  */
-export function createPastUser(stash: typeof tabStash, wagmi: Config) {
+export function createPastUser(stash: typeof tabStash, wagmi: Config, auth: WebAlphaAuthService) {
   const state = memoryStore({
     check: undefined as (PastUserState & { owner?: string }) | undefined,
     running: false,
@@ -130,7 +131,7 @@ export function createPastUser(stash: typeof tabStash, wagmi: Config) {
         const signature = await signPastUserMessage(wagmi, account)
         dispatch(owner, { type: "signed" })
         if (obsidionAccount) {
-          const keys = await collectOnboardingKeys(obsidionAccount)
+          const keys = await collectOnboardingKeys({ auth }, obsidionAccount)
           await claimPastUser(signature, {
             keys,
             accountService: accountServiceFor(getConfig(), keys),

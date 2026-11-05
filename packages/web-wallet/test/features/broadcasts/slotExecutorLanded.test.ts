@@ -85,7 +85,9 @@ describe("a deposit address's broadcast", () => {
     expect(job).toMatchObject({ state: "queued", republishSince: 40 })
     const { wallet, getPrivateEvents } = walletWithEventsOf(PREVIOUS)
 
-    expect(await slotExecutor(wallet, null).landed({ ...job, source: { type: "slot" } })).toBe(true)
+    expect(
+      await slotExecutor(wallet, openTestSession()).landed({ ...job, source: { type: "slot" } }),
+    ).toBe(true)
     const [, filter] = getPrivateEvents.mock.calls[0]!
     expect(filter).toMatchObject({ contractAddress: AztecAddress.fromStringUnsafe(TUPLE.l2Token) })
     expect(String(filter.scopes[0])).toBe(PREVIOUS)
@@ -96,7 +98,9 @@ describe("a deposit address's broadcast", () => {
     await seedSipaDeposit({ sipaAddress: sipa(4), phase: "sweeping", ...recordFor() })
     const { wallet, getPrivateEvents } = walletWithEventsOf(SESSION)
 
-    expect(await slotExecutor(wallet, null).landed({ address: sipa(4) } as never)).toBe(true)
+    expect(
+      await slotExecutor(wallet, openTestSession()).landed({ address: sipa(4) } as never),
+    ).toBe(true)
     expect(String(getPrivateEvents.mock.calls[0]![1].scopes[0])).toBe(SESSION)
   })
 })

@@ -287,20 +287,21 @@ export class PreviousAccountWatcher {
 
   /** The previous account of the session's record. */
   private async find(life: Life): Promise<Previous | undefined> {
-    const keys = await unlockedSessionKeys(life.wallet)
+    const session = current()
+    const keys = await unlockedSessionKeys(session, life.wallet)
     if (!keys) {
       if (life === this.life && this.state.get() !== NONE) this.store.set(NONE)
       return undefined
     }
-    const session = keys.account.getAddress()
-    const record = await current().auth.accountRecord(session.toString())
+    const sessionAddress = keys.account.getAddress()
+    const record = await session.auth.accountRecord(sessionAddress.toString())
     const root = record && previousRootKey(record)
     if (!record || !root) {
       await this.forget(life)
       return undefined
     }
     const address = await life.wallet.deriveAccountAddress(keys.secretKey, [root])
-    if (address.equals(session)) {
+    if (address.equals(sessionAddress)) {
       await this.forget(life)
       return undefined
     }
@@ -453,11 +454,12 @@ async function moveDeps(
   signal: AbortSignal,
 ): Promise<PreviousMoveDeps> {
   const { wallet } = previous
-  const session = await unlockedSessionKeys(wallet)
-  if (!session) throw new WalletError("account.locked", "no unlocked session to move into")
-  if (session.authProvider !== previous.signer)
+  const session = current()
+  const keys = await unlockedSessionKeys(session, wallet)
+  if (!keys) throw new WalletError("account.locked", "no unlocked session to move into")
+  if (keys.authProvider !== previous.signer)
     throw new WalletError("aborted", "a new session took over")
-  const destination = session.account.getAddress()
+  const destination = keys.account.getAddress()
   const contractService = ContractService.getInstance()
   const node = walletOutcomeNode(wallet)
   let named: Promise<boolean> | undefined
@@ -476,7 +478,7 @@ async function moveDeps(
     send: async (amount, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
         sponsoredTokenService(wallet, account, token.l2Token),
-        claimSponsorContext({ wallet, account, contractService }, RAIL_REGISTERED),
+        claimSponsorContext({ session, wallet, account, contractService }, RAIL_REGISTERED),
       ])
       if (signal.aborted) throw new WalletError("aborted", "the move was stopped")
       await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
@@ -493,11 +495,11 @@ async function moveDeps(
     },
     outcome: (txHash, expiresAtMs) => txOutcome(node, txHash, expiresAtMs),
     destinationOk: async () => {
-      const record = await current().auth.accountRecord(destination.toString())
+      const record = await session.auth.accountRecord(destination.toString())
       if (!record?.passkeySet) return false
-      const derived = await wallet.deriveAccountAddress(session.secretKey, record.passkeySet)
+      const derived = await wallet.deriveAccountAddress(keys.secretKey, record.passkeySet)
       if (!derived.equals(destination) || destination.equals(previous.address)) return false
-      named ??= namedOnL1(wallet, session.secretKey, destination.toString())
+      named ??= namedOnL1(wallet, keys.secretKey, destination.toString())
       return named
     },
     sleep: (ms) => sleep(ms, signal),

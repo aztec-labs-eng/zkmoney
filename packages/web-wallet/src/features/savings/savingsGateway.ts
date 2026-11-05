@@ -61,7 +61,7 @@ import {
   sharesBurnLimitProblem,
   withdrawalLimitRefusal,
 } from "../limits/withdrawalLimit"
-import { claimSponsorContext } from "../registration/claimSponsorship"
+import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { runOperation, type OperationHandle } from "../operations/operations"
 import {
@@ -236,6 +236,7 @@ export interface SavingsDeps {
   refreshBalance(): Promise<void>
   /** The session the moves run in. */
   session: BurnSession &
+    ClaimSponsorDeps["session"] &
     Pick<Session, "auth" | "savingsMoves" | "contractService" | "account" | "token">
 }
 

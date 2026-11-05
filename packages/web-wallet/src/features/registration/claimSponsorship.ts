@@ -56,9 +56,10 @@ import {
 import { loadOxideGenerations } from "./oxideGenerations"
 import { generationAddresses } from "./generationAddresses"
 import { cacheNameClaimFromLog } from "./webRegistration"
-import { session } from "../../session/session"
+import type { Session } from "../../session/session"
 
 export interface SponsorLegDeps {
+  session: ClaimSponsorDeps["session"]
   wallet: ObsidionWallet
   account: ObsidionAccount
   config: WebWalletConfig
@@ -74,6 +75,7 @@ export interface ClaimSponsorRailDeps {
 }
 
 export interface ClaimSponsorDeps extends ClaimSponsorRailDeps {
+  session: Pick<Session, "auth" | "nameClaims" | "identity">
   account: ObsidionAccount
   /**
    * The accounts a batch on the registered instance `sponsor` names: the payer, whose note it
@@ -222,12 +224,13 @@ export async function claimSponsorContext(
 /** The leg deps of one account on one registered instance. */
 const legFor =
   (
-    deps: ClaimSponsorRailDeps,
+    deps: ClaimSponsorDeps,
     config: WebWalletConfig,
     sponsor: ClaimSponsorContext,
     rail: ClaimFpcRailPolicy,
   ) =>
   (account: ObsidionAccount): SponsorLegDeps => ({
+    session: deps.session,
     wallet: deps.wallet,
     account,
     config,
@@ -355,11 +358,15 @@ export async function subscribeContext(
 
 /** The leg for an account read as holding no note. */
 async function subscribeLeg(deps: SponsorLegDeps): Promise<ClaimSubscribeContext | undefined> {
-  const keys = await collectOnboardingKeys(deps.account)
+  const keys = await collectOnboardingKeys(deps.session, deps.account)
   const gate = await gateWitness(deps, keys)
   if (!gate) return undefined
   return { gate }
 }
+
+/** The NameClaim the session saved for the account, if it holds one. */
+export const savedNameClaim = (session: Pick<Session, "nameClaims">, account: ObsidionAccount) =>
+  session.nameClaims.get(account.getAddress().toString())
 
 /**
  * The witness this rail's gate consumes, or undefined when this device holds none. The registration
@@ -375,10 +382,10 @@ async function gateWitness(
   if (deps.rail.gate === "none") return undefined
 
   const address = deps.account.getAddress().toString()
-  const { nameClaims, identity } = session()
+  const { nameClaims, identity } = deps.session
   const tag = identity.get().value?.handle ?? ""
   const record =
-    (await nameClaims.get(address)) ??
+    (await savedNameClaim(deps.session, deps.account)) ??
     (await recoverNameClaim(nameClaims, keys.secretKey, { address, tag }, deps.config))
   if (!record) return undefined
 
@@ -480,7 +487,7 @@ async function registrationSponsor(
     if (holder) return withPayer(ctx.sponsor, holder, acting)
   }
 
-  const keys = await collectOnboardingKeys(acting)
+  const keys = await collectOnboardingKeys(deps.session, acting)
   const identity = await verifiedIdentityFor(deps, keys, ctx.config)
   const pinned = ctx.tuple ? ctx.sponsor.fpcAddress.toString() : undefined
   const targets = registrationTargets(ctx.sponsor, identity).filter(

@@ -656,7 +656,12 @@ describe("moving", () => {
       },
     )
     expect(h.sponsor).toHaveBeenCalledWith(
-      { wallet: pxe.wallet, account: pxe.previousAccount, contractService: { contracts: true } },
+      {
+        session: expect.objectContaining({ auth: h.auth }),
+        wallet: pxe.wallet,
+        account: pxe.previousAccount,
+        contractService: { contracts: true },
+      },
       "registered",
     )
     expect(h.tokenService.setTeeSigner).toHaveBeenCalled()

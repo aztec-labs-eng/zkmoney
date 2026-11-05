@@ -332,7 +332,7 @@ export function MigrationDetectionMount() {
     const answered = upgradeMovedFunds(account)
     if (answered !== undefined) decide(answered)
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
-    webAccountRecordStale(obsidionAccount)
+    webAccountRecordStale({ auth }, obsidionAccount)
       .then((stale) => {
         console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
         decide(stale)
@@ -345,7 +345,7 @@ export function MigrationDetectionMount() {
       live = false
       clearTimeout(wait)
     }
-  }, [obsidionAccount])
+  }, [auth, obsidionAccount])
   const chooseFirst =
     account === undefined
       ? undefined

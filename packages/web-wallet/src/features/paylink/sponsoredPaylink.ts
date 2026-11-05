@@ -1221,7 +1221,7 @@ async function registrationPublish(
 ) {
   const config = getConfig()
   const address = record.sipaAddress.toLowerCase()
-  const { sipaDeposits: store, holdBroadcast, nameClaims, registrationPayloads } = deps.session
+  const { sipaDeposits: store, holdBroadcast, registrationPayloads } = deps.session
   await store.ready
   const job = () => broadcastJob(store.view.get().records, address)
   try {
@@ -1259,7 +1259,7 @@ async function registrationPublish(
     contractService: deps.contractService,
     config,
     handle: record.tag,
-    nameClaims,
+    session: deps.session,
   }
   await cacheFreshClaim(sender, built.payload)
   const calls = batched ? await registrationBroadcastCalls(sender, built.payload) : undefined

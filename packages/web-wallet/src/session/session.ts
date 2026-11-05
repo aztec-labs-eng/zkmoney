@@ -47,7 +47,6 @@ import {
   useStore,
   withdrawalTracker,
   type AccountResource,
-  type BackupRotations,
   type Balances,
   type CatchUp,
   type Database,
@@ -207,14 +206,16 @@ export type BroadcastDeps = Pick<
   SipaBroadcastsDeps<ObsidionWallet>,
   "runExclusive" | "busy" | "describe"
 > & {
-  /** `rotations` is the session's; a visitor has none. */
   executors(
     wallet: ObsidionWallet,
-    rotations: BackupRotations | null,
+    session: ExecutorSession,
   ): Omit<BroadcastExecutors, "registration">
   /** Fires when a proof the task waited on ends. */
   onIdle(listener: () => void): () => void
 }
+
+/** The session's stores the page's executors send over: a visitor has no rotations. */
+export type ExecutorSession = Pick<Session, "backupRotations" | "auth" | "nameClaims" | "identity">
 
 const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
   records: [],
