@@ -847,7 +847,7 @@ async function createSponsoredLinkFlow(
         },
       },
     )
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     if (!link) throw new Error("sponsored paylink create never prepared its link")
@@ -1025,7 +1025,7 @@ async function claimSponsoredLinkFlow(
     }
     await publish?.landed()
     await burn?.mined(txHash)
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await bestEffort(
@@ -1611,7 +1611,7 @@ async function claimLinkToL1Flow(
         (await deps.session.withdrawals.apply(mined.localId, { type: "patch", fields: net })) ??
         mined
     }
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     await markLinkClaimed(deps.session, params, deps.account.getAddress().toString())
     if (deps.session.contacts)
@@ -1754,7 +1754,7 @@ async function recoverSponsoredLinkFlow(
         await saveRefundSubmitted(stores, operationId, params, account, hash, refundKind)
       },
     })
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await bestEffort("unknown", markLinkRefunded(stores, params, account, txHash, refundKind))

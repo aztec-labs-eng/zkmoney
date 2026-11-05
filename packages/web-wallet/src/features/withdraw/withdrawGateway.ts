@@ -677,12 +677,12 @@ export async function runSponsoredBurn(
 
 /** A sponsored burn mined: the subscription and the FPC's fuel are noted; nothing after the mine fails the burn. */
 export function noteSponsoredMine(
-  deps: Pick<AccountKit, "account" | "wallet" | "contractService">,
+  deps: Parameters<typeof noteSubscribed>[0] & Pick<AccountKit, "wallet" | "contractService">,
   sponsor: Awaited<ReturnType<typeof claimSponsorContext>>,
   what: string,
 ): void {
   try {
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   } catch (err) {
     console.warn(`[withdrawGateway] ${what} mined; sponsor bookkeeping failed:`, err)

@@ -19,7 +19,7 @@ import {
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
-import type { Session } from "../../session/session"
+import type { SponsorParts } from "../../session/session"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
 import { rememberReissuedClaim } from "../registration/registrationTerms"
@@ -41,7 +41,7 @@ export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number
 export type RegistrationPayloads = Map<string, RegistrationBroadcastPayload>
 
 /** What a session's registration broadcasts read: the payloads it signed, and its stores. */
-export interface RegistrationBroadcastStores extends DetectionStores, Pick<Session, "auth"> {
+export interface RegistrationBroadcastStores extends DetectionStores, SponsorParts {
   registrationPayloads: RegistrationPayloads
   accountRecord: Pick<AccountRecord, "get"> | null
 }

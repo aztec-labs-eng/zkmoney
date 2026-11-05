@@ -122,6 +122,7 @@ export function claimHarness(session: Session, tag = "demo") {
         getCode: async () => undefined,
       } as never,
       deriveRegistrationSipa: h.derive,
+      turn: session.page.registrationTurn,
       seedSipaDeposit: makeRegistrationDepositSeeder(session.sipaDeposits, {
         feeToken: TOKEN,
         l1ChainId: ENV.l1ChainId,

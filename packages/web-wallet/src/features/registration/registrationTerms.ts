@@ -34,7 +34,13 @@ export {
   type RegistrationOffer,
   type RegistrationQuote,
 } from "./registrationAsk"
-import { registrationOffer, wireTermsFundLink, wireTermsFundTicket } from "./registrationAsk"
+import {
+  registrationOffer,
+  reportShortAsk,
+  signedSchedule,
+  wireTermsFundLink,
+  wireTermsFundTicket,
+} from "./registrationAsk"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
 export const PAYLINK_TICKET_REFUSED_MESSAGE = errorWords["registration.ticketRefused"]
@@ -57,6 +63,14 @@ export function claimTerms(
         }
       : {}),
   }
+}
+
+/** The terms a claim writes onto its record; a short signed schedule is reported as it arrives. */
+export function receivedClaimTerms(claim: Pick<NameClaimResponse, "hold" | "terms">) {
+  const terms = claimTerms(claim)
+  const signed = signedSchedule(terms)
+  if (signed) reportShortAsk(signed)
+  return terms
 }
 
 /** The reservation ended, so the deposit needs a re-signed quote. A 0 deadline is unknown, never lapsed. */
@@ -146,7 +160,7 @@ export function rememberReissuedClaim(
   void bestEffort(
     "unknown",
     updateRegistrationTerms(registrations, record, {
-      ...claimTerms(claim),
+      ...receivedClaimTerms(claim),
       ...(funded && claim.terms ? { paylinkBlocked: !fundable } : {}),
     }),
   )

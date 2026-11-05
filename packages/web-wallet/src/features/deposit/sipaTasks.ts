@@ -10,6 +10,7 @@ import type { Address } from "viem"
 import {
   bestEffort,
   claimSipaDeposits,
+  createTurn,
   createResolverWindow,
   deploymentScanRange,
   derived,
@@ -102,19 +103,12 @@ export function createSyncFailureReporter(): (failed: number) => boolean {
  * whose `signal` aborted while it waited does not start.
  */
 export function passQueue() {
-  let last: Promise<unknown> = Promise.resolve()
-  return <T>(
-    label: string,
-    signal: AbortSignal | undefined,
-    pass: () => Promise<T>,
-  ): Promise<T> => {
-    const next = last.then(() => {
+  const turn = createTurn()
+  return <T>(label: string, signal: AbortSignal | undefined, pass: () => Promise<T>): Promise<T> =>
+    turn(() => {
       stopIfAborted(signal, label)
       return pass()
     })
-    last = Promise.allSettled([next])
-    return next
-  }
 }
 
 export interface SipaPipelineDeps {

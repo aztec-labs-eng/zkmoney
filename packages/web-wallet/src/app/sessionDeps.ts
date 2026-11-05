@@ -3,12 +3,14 @@ import {
   contractServiceResource,
   createOxideTeeSignerSource,
   createProvingGate,
+  createTurn,
   openDatabase,
   resolveAssetConstants,
   syncCatchUp,
   type Database,
   type PersistentStore,
   type ProvingGate,
+  type Turn,
   memoryStore,
   type ReadonlyStore,
   type Store,
@@ -47,6 +49,7 @@ import { fireOnboardingEvent } from "../lib/analytics"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
+import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
@@ -123,6 +126,10 @@ export interface Page extends PageSessions {
   proving: ProvingGate
   /** The one request a connected wallet holds for the page, whichever sheet asked. */
   walletPrompt: WalletPrompt
+  /** Every registration session and tick of the page's sessions, one at a time. */
+  registrationTurn: Turn
+  /** Who pays each sponsored batch, over the page's auth service. */
+  sponsors: PageSponsors
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -166,6 +173,8 @@ export function openPage(
     rollup: rollupMigrationStores(),
     proving: createProvingGate(),
     walletPrompt: createWalletPrompt(),
+    registrationTurn: createTurn(),
+    sponsors: pageSponsors(auth),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource: {
       get label() {

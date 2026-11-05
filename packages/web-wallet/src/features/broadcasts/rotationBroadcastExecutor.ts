@@ -182,7 +182,7 @@ export function rotationExecutor(
         additionalScopes: sponsor.payer ? [payer, user] : [user],
         fee: claimFpcSponsoredFee(policy, innerCalls),
       })
-      if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
+      if (subscribe) noteSubscribed({ session, account: keys.account }, fpcAddress, railId)
       maybeRefuelFpc({
         wallet,
         contractService,

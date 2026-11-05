@@ -674,7 +674,7 @@ export async function buildBackupFlowDeps(input: {
           }),
       )
       if (!result) return
-      noteSponsoredMine({ wallet, account: keys.account, contractService }, sponsor, "funding")
+      noteSponsoredMine(sponsorDeps, sponsor, "funding")
     },
     reroot: (record, checkpoint) =>
       rerootToPasskeySet(

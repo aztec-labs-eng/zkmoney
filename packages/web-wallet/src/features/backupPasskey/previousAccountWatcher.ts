@@ -338,8 +338,9 @@ export class PreviousAccountWatcher {
   }
 
   private register(previous: Previous): Promise<ObsidionAccount> {
+    const { auth, page } = previous.session
     return singleKeyAccount(
-      { wallet: previous.wallet, session: previous.session.auth },
+      { wallet: previous.wallet, session: auth, registering: page.sponsors.registering },
       previous.record,
       previous.root,
       previous.signs ? "sign" : "held",
