@@ -1,8 +1,9 @@
 /** How a move reads on a row and its sheet: its state, figure and the holding it names. */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { HoldingKind } from "@obsidion/core/oxide"
 import type { SavingsDirection } from "@obsidion/front-core"
 import { sharesUsd, toUsd } from "@obsidion/front-core/holdings"
-import type { HoldingFigure, YieldValues } from "@obsidion/front-core/holdings"
+import type { HoldingFigure, HoldingValue, YieldValues } from "@obsidion/front-core/holdings"
 import type { MoveRecord, MoveState } from "@obsidion/front-core/moves"
 import type { StatusLabel } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
@@ -14,11 +15,15 @@ export const needsRecovery = (state: MoveState): boolean =>
   state.kind === "delayed" && state.dropped
 
 /** The row's badge: none once claimed, the move's own words while it is on its way. */
-export function moveStatus(move: MoveRecord, state: MoveState): StatusLabel | undefined {
+export function moveStatus(
+  move: MoveRecord,
+  state: MoveState,
+  kind: HoldingKind,
+): StatusLabel | undefined {
   if (state.kind === "done") return undefined
   if (state.kind === "failed") return copy.status.failed
   if (needsRecovery(state)) return copy.status.needsRecovery
-  return copy.moving[move.direction]
+  return copy.moving[kind][move.direction]
 }
 
 /**
@@ -32,10 +37,19 @@ export function moveUsd(move: MoveRecord, figure: HoldingFigure | undefined): bi
   return sharesUsd(move.amount, figure)
 }
 
-/** The move's holding: its name and figure. */
-export const moveHolding = (holdings: YieldValues | undefined, move: MoveRecord) =>
-  holdings?.holdings.find((p) => p.featureId === move.featureId)
+/** The move's holding, yield or spot: its kind, name and figure. */
+export const moveHolding = (
+  values: { yield: YieldValues; spot: readonly HoldingValue[] },
+  move: MoveRecord,
+): HoldingValue | undefined =>
+  [...values.yield.holdings, ...values.spot].find((p) => p.featureId === move.featureId)
 
 /** What the tray and the bell call a move while it sends: a move in's dollar value, else its route. */
-export const moveSummary = (direction: SavingsDirection, amount: bigint): string =>
-  direction === "in" ? fmt(copy.summary.in, { amount: usdAtomicFloor(amount) }) : copy.summary.out
+export const moveSummary = (
+  direction: SavingsDirection,
+  amount: bigint,
+  kind: HoldingKind,
+): string =>
+  direction === "in"
+    ? fmt(copy.summary[kind].in, { amount: usdAtomicFloor(amount) })
+    : copy.summary[kind].out

@@ -1,6 +1,9 @@
 export default {
   label: {
-    main: { in: "To Savings", out: "From Savings" },
+    main: {
+      yield: { in: "To Savings", out: "From Savings" },
+      spot: { in: "To Invest", out: "From Invest" },
+    },
     savings: { in: "From Main Account", out: "To Main Account" },
   },
   /** Proposed: the position's name where the escrow row names the route. */

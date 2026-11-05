@@ -24,7 +24,7 @@ import moveCopy from "../moveView.copy"
 import copy from "./MoveDetailSheet.copy"
 import styles from "./MoveDetailSheet.module.css"
 
-/** One vault move: where it stands, what it moved, and its transactions. */
+/** One move: where it stands, what it moved, and its transactions. */
 export function MoveDetailSheet({
   move,
   burn,
@@ -38,13 +38,17 @@ export function MoveDetailSheet({
   onClose: () => void
 }) {
   const config = getConfig()
+  const session = useSession()
   const now = useStore(wallClock)
-  const holding = moveHolding(useStore(useSession().yieldValues), move)
+  const values = { yield: useStore(session.yieldValues), spot: useStore(session.spotValues) }
+  const holding = moveHolding(values, move)
+  const kind = holding?.kind ?? "yield"
   const [unavailable, setUnavailable] = useState(false)
   const state = selectMoveState(move, burn, now)
   const into = move.direction === "in"
-  const from = into ? copy.main : copy.savings
-  const to = into ? copy.savings : copy.main
+  const product = kind === "spot" ? copy.invest : copy.savings
+  const from = into ? copy.main : product
+  const to = into ? product : copy.main
   const moved = moveUsd(move, holding?.figure)
   const status: { label: string; badge: StatusBadgeStyle } =
     state.kind === "failed"
@@ -53,7 +57,7 @@ export function MoveDetailSheet({
       ? { label: copy.statusLabel.needsRecovery, badge: "failed" }
       : state.kind === "done"
       ? { label: copy.statusLabel.done, badge: "awaitingClaim" }
-      : { label: moveCopy.moving[move.direction], badge: "pending" }
+      : { label: moveCopy.moving[kind][move.direction], badge: "pending" }
   const delay =
     state.kind === "delayed" && !state.dropped
       ? state.reason === "illiquidVault"

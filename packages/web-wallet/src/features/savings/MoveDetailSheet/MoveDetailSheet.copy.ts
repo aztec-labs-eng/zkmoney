@@ -2,6 +2,7 @@ export default {
   label: "Move details",
   main: "Main Account",
   savings: "Savings",
+  invest: "Invest",
   unknownAmount: "—",
   title: "{from} → {to} · {when}",
   status: "Status",

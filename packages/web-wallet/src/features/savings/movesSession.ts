@@ -100,9 +100,9 @@ function browserAccount(
     salts: (nonce) => deriveMoveSalts(keys.secret, nonce),
     balance: async (bridge) => (await tokenOf(bridge.l2Token)).getBalance(),
     burn: (burn, onTxHash) => {
-      const { source, amount, direction, multiStep } = burn
+      const { source, amount, direction, kind, multiStep } = burn
       const onMain = source.portal.toLowerCase() === keys.mainPortal.toLowerCase()
-      const summary = moveSummary(direction, amount)
+      const summary = moveSummary(direction, amount, kind)
       return runOperation({ operationId: burn.operationId, flow: "savings", summary }, async () => {
         const token = await tokenOf(source.l2Token)
         // A burn of a holding's token needs its co-signer; Main's token has its own.

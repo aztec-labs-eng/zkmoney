@@ -12,7 +12,7 @@ import { moveHolding, moveStatus, moveUsd } from "../moveView"
 import copy from "./MoveRow.copy"
 import styles from "./MoveRow.module.css"
 
-/** One vault move as the account `perspective` sees it: a credit on the side the funds land. */
+/** One move as the account `perspective` sees it: a credit on the side the funds land. */
 export function MoveRow({
   move,
   burn,
@@ -24,8 +24,11 @@ export function MoveRow({
   perspective: SavingsAccount
   onOpen: () => void
 }) {
+  const session = useSession()
   const now = useStore(wallClock)
-  const holding = moveHolding(useStore(useSession().yieldValues), move)
+  const values = { yield: useStore(session.yieldValues), spot: useStore(session.spotValues) }
+  const holding = moveHolding(values, move)
+  const kind = holding?.kind ?? "yield"
   const credit = (move.direction === "in") === (perspective === "savings")
   const usd = moveUsd(move, holding?.figure)
   const amount =
@@ -34,13 +37,17 @@ export function MoveRow({
       : fmt(credit ? copy.credit : copy.debit, { amount: usdAtomicFloor(usd) })
   return (
     <ActivityListRow
-      counterparty={copy.label[perspective][move.direction]}
+      counterparty={
+        perspective === "savings"
+          ? copy.label.savings[move.direction]
+          : copy.label.main[kind][move.direction]
+      }
       timestamp={fmt(copy.subline, {
         name: holding?.name ?? copy.unnamed,
         time: rowTimestamp(move.startTime),
       })}
       amount={amount}
-      statusLabel={moveStatus(move, selectMoveState(move, burn, now))}
+      statusLabel={moveStatus(move, selectMoveState(move, burn, now), kind)}
       avatarIcon="earn"
       className={styles.row}
       onClick={onOpen}

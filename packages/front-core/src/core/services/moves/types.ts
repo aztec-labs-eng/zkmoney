@@ -90,6 +90,8 @@ export interface BurnRequest {
   amount: bigint
   /** `in` burns the base's token, `out` the holding's; a send burns `out`. */
   direction: MoveDirection
+  /** The holding moved: what a front calls the burn. */
+  kind: HoldingKind
   /** The withdrawal `buildMove` built, on the executor `feature` names; a send's pays `payee`. */
   multiStep: { feature: MultiStepFeature; operation: BuiltMove["operation"]; payee?: Address }
 }

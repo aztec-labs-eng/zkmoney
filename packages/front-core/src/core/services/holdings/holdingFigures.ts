@@ -1,6 +1,7 @@
 // What a holding's tokens are worth and earn: their price in the asset and rate, read on L1, and the
 // tokens the wallet's sync keeps in the balance store.
 import { bestEffort } from "@obsidion/core/errors"
+import type { HoldingKind } from "@obsidion/core/oxide"
 import { erc4626Abi } from "viem"
 import type { Address, PublicClient } from "viem"
 import type { BalanceRecords } from "../../../engine/balances"
@@ -103,6 +104,7 @@ export const USD_DECIMALS = 18
 
 export interface HoldingValue {
   featureId: string
+  kind: HoldingKind
   name?: string
   exitOnly: boolean
   /** Undefined until the balance store holds a read of the holding's token. */
@@ -162,6 +164,7 @@ function valueOf(
     (holding.kind === "spot" ? holding.display?.symbol : undefined) ?? figure?.asset.symbol
   return {
     featureId: holding.featureId,
+    kind: holding.kind,
     ...(holding.display ? { name: holding.display.name } : {}),
     exitOnly: holding.exitOnly,
     ...(shares === undefined ? {} : { shares }),

@@ -90,7 +90,7 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
   const title = migration
     ? copy.bridge.upgrading
     : savings
-    ? moveCopy.moving[savings.direction]
+    ? moveCopy.moving.yield[savings.direction]
     : withdrawal
     ? item.record.source === "paylink"
       ? copy.bridge.paylinkWithdrawalLive
@@ -122,7 +122,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
         : copy.bridge.upgradeFailed
       : savings
       ? done
-        ? moveCopy.moving[savings.direction]
+        ? moveCopy.moving.yield[savings.direction]
         : copy.bridge.moveFailed
       : item.kind === "bridge.withdrawal"
       ? fmt(recovered ? copy.bridge.recovered : done ? copy.bridge.complete : copy.bridge.failed, {

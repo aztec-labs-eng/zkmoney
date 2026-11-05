@@ -54,8 +54,9 @@ export const STATUS_STYLE = {
   "Pending": "pending",
   // A withdrawal between the burn and the payout: still in flight, so the pending orange.
   "Releasing": "pending",
-  // A Savings move's burn, the same leg in the move's words.
+  // A Savings or Invest move's burn, the same leg in the move's words.
   "Moving to Savings": "pending",
+  "Moving to Invest": "pending",
   "Moving to Main Account": "pending",
   "Swapping": "pending",
   // An upgrade batch before its refund is sent.

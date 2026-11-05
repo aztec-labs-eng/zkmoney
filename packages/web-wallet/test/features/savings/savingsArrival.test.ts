@@ -23,6 +23,7 @@ const holdings = (figured: boolean): YieldValues => ({
     ? [
         {
           featureId: "susds-vault",
+          kind: "yield",
           exitOnly: false,
           figure: {
             sharePrice: 2n * SHARE,
