@@ -1,3 +1,4 @@
+import { bestEffortSync } from "@obsidion/core/errors"
 import type { AccountServiceClient } from "@obsidion/front-core"
 import { deviceStorage } from "../../platform/storage/rollupStorage"
 
@@ -12,14 +13,13 @@ const FINAL_REFUSALS = new Set([400, 403, 404, 409])
 
 /** Keeps the code from `?invite=`; runs before routing, which can drop the query. */
 export function captureInboundInvite(href = window.location.href, now = Date.now()): void {
-  try {
+  // Without storage the invite is not credited.
+  bestEffortSync(() => {
     const code = new URL(href).searchParams.get("invite")
     if (code && INVITE_CODE.test(code)) {
       deviceStorage.setItem(STORAGE_KEY, JSON.stringify({ code, at: now }))
     }
-  } catch {
-    // Without storage the invite is not credited.
-  }
+  }, undefined)
 }
 
 export function inboundInvite(now = Date.now()): string | undefined {
@@ -34,11 +34,8 @@ export function inboundInvite(now = Date.now()): string | undefined {
 }
 
 function forget(): void {
-  try {
-    deviceStorage.removeItem(STORAGE_KEY)
-  } catch {
-    // Nothing kept.
-  }
+  // Nothing kept.
+  bestEffortSync(() => deviceStorage.removeItem(STORAGE_KEY), undefined)
 }
 
 /**

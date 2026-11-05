@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
   backupLinks,
   FUNDING_STATUS,
@@ -76,21 +76,18 @@ export function chainFacts(
   const { funding, shape, cap, others = [], refunds = [] } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
-  let moves = 0
-  let plan = false
-  try {
-    moves = moveCount([{ shape: withNotes(shape, refunds), cap }, ...others])
-    plan = true
-  } catch {
-    // No plan over this balance and cap; the entry says so.
-  }
+  // No plan over this balance and cap; the entry says so.
+  const moves = bestEffortSync<number | undefined>(
+    () => moveCount([{ shape: withNotes(shape, refunds), cap }, ...others]),
+    undefined,
+  )
   return {
     routeLive: funding !== undefined,
     balance: shape.balance,
     fundingAmount: amount,
     chunk: fundingFits(amount, cap, shape, deposits),
-    plan,
-    moves,
+    plan: moves !== undefined,
+    moves: moves ?? 0,
   }
 }
 

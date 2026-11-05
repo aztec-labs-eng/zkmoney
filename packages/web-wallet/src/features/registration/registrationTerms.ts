@@ -253,17 +253,15 @@ export async function scheduleSource(
   client: PublicClient,
 ): Promise<Address> {
   const registry = requireTupleField(await getOxideTuple(config), "registry") as Address
-  try {
-    const controller = await client.readContract({
+  const controller = await bestEffort(
+    "unknown",
+    client.readContract({
       address: registry,
       abi: REGISTRY_CONTROLLER_ABI,
       functionName: "registrationController",
-    })
-    if (controller && controller !== zeroAddress) return controller
-  } catch {
-    // Pre-split registry: it holds the immutables itself.
-  }
-  return registry
+    }),
+  )
+  return controller && controller !== zeroAddress ? controller : registry
 }
 
 const BENEFICIARY_ABI = parseAbi([

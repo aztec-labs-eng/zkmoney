@@ -1,3 +1,4 @@
+import { bestEffortSync } from "@obsidion/core/errors"
 import { currentIsInAppBrowser, currentIsXInAppBrowser } from "@obsidion/passkey-web"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { tabStash } from "../platform/storage/tabStash"
@@ -109,11 +110,11 @@ function readStored(now: number): Attribution {
 }
 
 function store(value: Attribution, now: number): void {
-  try {
-    deviceStorage.setItem(STORAGE_KEY, JSON.stringify({ ...value, at: now }))
-  } catch {
-    // Unstored attribution lasts the page.
-  }
+  // Unstored attribution lasts the page.
+  bestEffortSync(
+    () => deviceStorage.setItem(STORAGE_KEY, JSON.stringify({ ...value, at: now })),
+    undefined,
+  )
 }
 
 let landing: Attribution = NO_ATTRIBUTION

@@ -25,6 +25,11 @@ const NO_SWALLOW = [
       `${IGNORED}[body.body.length=1][body.body.0.type='ReturnStatement'][body.body.0.argument.type=${VALUE}]`,
     ].map((shape) => ({ selector: `${handler}${shape}`, message: SWALLOWED })),
   ),
+  // `no-empty` lets a comment fill a catch.
+  {
+    selector: "CatchClause > BlockStatement.body[body.length=0]",
+    message: "Do not swallow errors: log them through bestEffort or bestEffortSync.",
+  },
 ]
 const THROWN = 'Throw WalletError(code) instead of new Error("…")'
 const BUILTIN_ERRORS =

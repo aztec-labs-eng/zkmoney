@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import {
   updateSavedL1WalletContact,
   upsertSavedL1WalletContact,
@@ -40,17 +41,16 @@ export async function saveEtherfiAddress(
   previous?: Address,
 ): Promise<void> {
   if (previous && previous.toLowerCase() !== address.toLowerCase()) {
-    try {
-      await updateSavedL1WalletContact(contacts, {
+    const rewritten = await bestEffort(
+      "unknown",
+      updateSavedL1WalletContact(contacts, {
         originalAddress: previous,
         provider: ETHERFI_PROVIDER,
         address,
         name: ETHERFI_CONTACT_NAME,
-      })
-      return
-    } catch {
-      // fall through to a fresh save
-    }
+      }).then(() => true),
+    )
+    if (rewritten) return
   }
   await upsertSavedL1WalletContact(contacts, {
     address,

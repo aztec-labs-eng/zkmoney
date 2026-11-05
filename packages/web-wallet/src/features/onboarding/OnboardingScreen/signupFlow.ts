@@ -18,7 +18,7 @@ import {
   type PendingRegistrationRecord,
   type RegistrationRoute,
 } from "@obsidion/front-core"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
@@ -734,13 +734,12 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       signup.setChosenTag(undefined)
     } catch (err) {
       if (ran !== op || isGateCancelled(err) || signal.aborted) return
-      if (fromPaylink) {
-        try {
-          dispatch({ type: "ticketAttempt", attempt: readTicketAttempt() })
-        } catch {
-          /* The original error is shown below. */
-        }
-      }
+      // The original error is shown below.
+      if (fromPaylink)
+        bestEffortSync(
+          () => dispatch({ type: "ticketAttempt", attempt: readTicketAttempt() }),
+          undefined,
+        )
       const code = failureCode(err)
       if (s().keys) return claimFailed(err)
       io.fire("action_failed", { action: "create_account", code })
@@ -1477,12 +1476,8 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       dispatch({ type: "ticketAttempt", attempt: null })
       return true
     } catch (err) {
-      let attempt = s().ticketAttempt
-      try {
-        attempt = readTicketAttempt()
-      } catch {
-        /* Show the restart error. */
-      }
+      // Show the restart error.
+      const attempt = bestEffortSync(readTicketAttempt, s().ticketAttempt)
       fastRefusals = 0
       dispatch({ type: "ticketAttempt", attempt, error: err })
       return false

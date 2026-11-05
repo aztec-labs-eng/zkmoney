@@ -1,3 +1,4 @@
+import { bestEffortSync } from "@obsidion/core/errors"
 import { memoryStore, normalizeTag } from "@obsidion/front-core"
 import type { TabKey, tabStash } from "../../platform/storage/tabStash"
 
@@ -72,11 +73,10 @@ export function createSignupStash(stash: TabStash) {
     value ? stash.set(key, value) : stash.remove(key)
   const write = (next: Partial<SignupStashState>, keys: [TabKey, string | undefined][]) => {
     state.set({ ...state.get(), ...next })
-    try {
+    // The page keeps the values.
+    bestEffortSync(() => {
       for (const [key, value] of keys) put(key, value)
-    } catch {
-      // The page keeps the values.
-    }
+    }, undefined)
   }
   const setGrant = (grant?: { token: string; handle?: string }) =>
     write({ grant }, [

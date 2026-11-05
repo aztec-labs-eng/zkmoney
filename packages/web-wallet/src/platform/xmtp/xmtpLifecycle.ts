@@ -186,9 +186,11 @@ export class XmtpLifecycle {
     // Pending grant means another tab is leader.
     this.setState("another-tab")
     try {
-      await this.deps.locks.request(XMTP_LOCK_NAME, { signal: abort.signal }, () => this.lead())
-    } catch {
-      // AbortError — request withdrawn (hidden / stopped).
+      // An abort withdraws the request (hidden / stopped).
+      await bestEffort(
+        "aborted",
+        this.deps.locks.request(XMTP_LOCK_NAME, { signal: abort.signal }, () => this.lead()),
+      )
     } finally {
       this.requesting = false
       if (this.abort === abort) this.abort = null
