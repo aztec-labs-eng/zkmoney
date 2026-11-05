@@ -5,6 +5,7 @@
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { bestEffort } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
@@ -170,15 +171,13 @@ export async function probeAccountResiduals(
   const otherSources = await getOtherManifestSources(config).catch((error) => {
     throw new ManifestUnavailableError(error)
   })
-  const products = await (async () => {
+  const yieldHoldings = async () => {
     const { deployment, pinned } = await getOxideDeployment(config)
     return deploymentHoldings(deployment, pinned)
       .filter((p) => p.kind === "yield")
       .map((p) => ({ tuple: p.held.tuple, product: p.featureId }))
-  })().catch((error: unknown) => {
-    console.warn("[migration] the holdings failed to load:", error)
-    return []
-  })
+  }
+  const products = (await bestEffort("config.invalid", yieldHoldings())) ?? []
   const detected = await detectHistoricDeployments({
     ...config.oxideProfile,
     network: config.network,
