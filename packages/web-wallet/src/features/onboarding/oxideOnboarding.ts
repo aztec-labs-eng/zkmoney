@@ -527,6 +527,7 @@ export type ClaimSession = Pick<
   | "signup"
   | "database"
   | "device"
+  | "page"
 >
 
 /** `claimWith` over this browser's account service, chain reads and ticket. */

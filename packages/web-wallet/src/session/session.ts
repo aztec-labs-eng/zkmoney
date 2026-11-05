@@ -101,7 +101,7 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
   /** The session these parts are of: its keys sign and its record names the account. */
-  session: Pick<Session, "auth" | "nameClaims" | "identity">
+  session: SponsorParts
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -203,11 +203,14 @@ export interface SessionParts {}
 type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 type SessionPage = SessionParts extends { page: infer P } ? P : never
 
-/** The session's stores its executors send over: a visitor has no rotations. */
-export type ExecutorSession = Pick<
+/** What a sponsored batch reads of its session: the page's sponsors name the payer. */
+export type SponsorParts = Pick<
   Session,
-  "backupRotations" | "auth" | "nameClaims" | "identity" | "sipaDeposits"
+  "auth" | "nameClaims" | "identity" | "page" | "subscriptionChecks"
 >
+
+/** The session's stores its executors send over: a visitor has no rotations. */
+export type ExecutorSession = SponsorParts & Pick<Session, "backupRotations" | "sipaDeposits">
 
 const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
   records: [],
@@ -339,6 +342,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     account,
     token,
     page: deps.page,
+    /** Whether each (account, ClaimFPC, rail) holds its subscription. */
+    subscriptionChecks: new Map<string, Promise<boolean>>(),
     withdrawalTracker: withdrawalTracker({
       wallet,
       store: withdrawals,
@@ -413,6 +418,7 @@ export function openSession(deps: SessionDeps): Session {
     transfers,
     /** This namespace's user transactions. */
     operations: core.operations,
+    subscriptionChecks: core.subscriptionChecks,
     /** The links this account made. */
     paylinks,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */

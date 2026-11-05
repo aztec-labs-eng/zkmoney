@@ -71,6 +71,7 @@ import {
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
+import { selfPayingSession } from "../../support/sponsors"
 
 const tuple = (version: string, fpcBeneficiary: string) =>
   ({ version, fpcBeneficiary, l2Token: "0x" + "01".repeat(32) } as unknown as OxideEnvTuple)
@@ -84,9 +85,11 @@ const SPONSORED_RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", po
 
 const address = (s: string) => ({ toString: () => s } as never)
 
+const session = selfPayingSession()
 function deps(fpc: string, account: string) {
   loadClaimFpcPolicy.mockResolvedValue({ rail: SPONSORED_RAIL, fpcAddress: address(fpc) })
   return {
+    session,
     wallet: { pxe: {}, node: {} },
     account: { getAddress: () => address(account) },
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue(BUNDLED) },
@@ -206,12 +209,12 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
       "0xacc8",
     )) as Record<string, unknown>
     const acting = { getAddress: () => address("0xacc9") }
-    const sponsor = await claimSponsorContext(
-      { ...deps, payerFor: async () => ({ payer: deps.account, acting }) } as never,
-      RAIL_REGISTERED,
-    )
+    const own = deps.session as { page: { sponsors: object } }
+    const payers = { ...own.page.sponsors, accounts: async () => ({ payer: deps.account, acting }) }
+    const session = Object.assign(Object.create(own), { page: { sponsors: payers } })
+    const sponsor = await claimSponsorContext({ ...deps, session } as never, RAIL_REGISTERED)
     expect(sponsor.subscribe).toEqual({ gate: REGISTRATION_GATE })
-    expect(collectOnboardingKeys).toHaveBeenCalledWith(deps.session, acting)
+    expect(collectOnboardingKeys).toHaveBeenCalledWith(session, acting)
   })
 })
 

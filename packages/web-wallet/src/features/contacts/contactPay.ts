@@ -213,7 +213,7 @@ async function sendResolved(
   } finally {
     submission.stop()
   }
-  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+  if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   const txHash = result.txHash
   onStage("submitting")

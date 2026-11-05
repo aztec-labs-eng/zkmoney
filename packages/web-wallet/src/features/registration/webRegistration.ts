@@ -143,7 +143,7 @@ type NameClaimCache = Pick<Session["nameClaims"], "put">
 /** The session stores a detection tick reads and writes; a forced tick also owes broadcasts. */
 export type DetectionStores = Pick<
   Session,
-  "registrations" | "sipaDeposits" | "nameClaims" | "identity"
+  "registrations" | "sipaDeposits" | "nameClaims" | "identity" | "page"
 > &
   Pick<SessionDeps, "namespace" | "database" | "device"> & {
     oweRegistrationBroadcast?: OxideResumeDeps["oweBroadcast"]
@@ -180,6 +180,7 @@ export async function buildWebDetectionDeps(
       },
     }),
     registrations,
+    turn: session.page.registrationTurn,
     close: (record, event) => closeRegistration(session, record, event),
     nameClaims: session.nameClaims,
     database: session.database,

@@ -95,7 +95,7 @@ async function announceCode(
   } finally {
     submission.stop()
   }
-  if (subscribe) noteSubscribed(account, fpcAddress, railId)
+  if (subscribe) noteSubscribed({ session: deps.session, account }, fpcAddress, railId)
 }
 
 /** Resolves once the chain settles a sent operation; rejects once it fails. */

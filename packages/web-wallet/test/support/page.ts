@@ -3,6 +3,7 @@ import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
 import {
   createProvingGate,
+  createTurn,
   memoryStore,
   openDatabase,
   resource,
@@ -10,6 +11,7 @@ import {
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
+import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
@@ -85,6 +87,8 @@ export function testPage(auth?: unknown): Page {
     rollup: rollupMigrationStores(),
     proving: createProvingGate(),
     walletPrompt: createWalletPrompt(),
+    registrationTurn: createTurn(),
+    sponsors: pageSponsors(pageAuth),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },

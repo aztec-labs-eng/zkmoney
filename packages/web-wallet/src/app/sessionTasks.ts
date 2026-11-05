@@ -517,6 +517,8 @@ export function sessionTasks(session: Core) {
     identity: session.identity,
     auth: session.auth,
     signup: page.signup,
+    page,
+    subscriptionChecks: session.subscriptionChecks,
   }
   const registrationReads = resource(
     "registrationReads",
