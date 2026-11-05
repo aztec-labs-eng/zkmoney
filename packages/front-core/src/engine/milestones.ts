@@ -19,6 +19,8 @@ export type Milestone =
   | "firstBalance"
   | "depositsReplayed"
   | "movesReplayed"
+  /** The Sky escrow path's replay ran; a deployment without one marks it at once. */
+  | "escrowReplayed"
   | "oldVersionsRead"
   | "historyAtHead"
 
@@ -29,6 +31,7 @@ const BOUNDS: Record<Milestone, number> = {
   firstBalance: BOOT_WAIT_MS,
   depositsReplayed: DEPOSITS_WAIT_MS,
   movesReplayed: DEPOSITS_WAIT_MS,
+  escrowReplayed: DEPOSITS_WAIT_MS,
   oldVersionsRead: BALANCE_SYNC_WAIT_MS,
   historyAtHead: HISTORY_WAIT_MS,
 }
@@ -59,7 +62,7 @@ export interface BalanceSync {
 
 export interface Milestones {
   readonly sync: ReadonlyStore<BalanceSync>
-  /** A first balance with no boot sync open also reaches `movesReplayed`: nothing is replayed. */
+  /** A first balance with no boot sync open also reaches the replays: nothing is replayed. */
   mark(milestone: Milestone): void
   /** Ignored for deposits unless the boot sync is open, and for old versions once they are read. */
   progress(of: "deposits" | "oldVersions", done: number, total: number): void
@@ -72,13 +75,14 @@ export interface Milestones {
 
 const has = (s: MilestoneState, m: Milestone) => s.at[m] !== undefined
 
+const movesReplayed = (s: MilestoneState) => has(s, "movesReplayed") && has(s, "escrowReplayed")
+
 const settled = (s: MilestoneState) =>
   has(s, "firstBalance") &&
-  ((has(s, "depositsReplayed") && has(s, "movesReplayed")) || s.depositsWaitEnded)
+  ((has(s, "depositsReplayed") && movesReplayed(s)) || s.depositsWaitEnded)
 
 export function selectSync(s: MilestoneState): BalanceSync {
-  const replayed =
-    has(s, "depositsReplayed") && has(s, "movesReplayed") && has(s, "oldVersionsRead")
+  const replayed = has(s, "depositsReplayed") && movesReplayed(s) && has(s, "oldVersionsRead")
   const syncing = s.syncOpenedAt !== undefined && !s.syncWaitEnded && !(settled(s) && replayed)
   // An unreported pass counts as one unit not done.
   const deposits = s.deposits ?? { done: 0, total: 1 }
@@ -138,7 +142,8 @@ export function createMilestones(deps: {
     if (has(state.get(), m)) return
     write((s) => {
       const at = { ...s.at, [m]: now() }
-      if (m === "firstBalance" && s.syncOpenedAt === undefined) at.movesReplayed = at.firstBalance
+      if (m === "firstBalance" && s.syncOpenedAt === undefined)
+        at.movesReplayed = at.escrowReplayed = at.firstBalance
       const deposits = s.deposits?.total ?? 0
       const old = s.oldVersions?.total ?? 0
       if (m === "depositsReplayed") s = { ...s, deposits: { done: deposits, total: deposits } }

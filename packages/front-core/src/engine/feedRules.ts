@@ -25,6 +25,8 @@ import {
   type SipaDeposit,
 } from "./sipaDeposits"
 import type { PendingRegistrationRecord } from "./registrationRecord"
+import type { SavingsMoveRecord } from "../core/services/savings/types"
+import { canSelfRunSkyEscrow } from "../oxide/skyEscrowExit"
 
 export type BridgeActivityItem =
   /**
@@ -277,6 +279,30 @@ export function migrationAmounts(
   }
 }
 
+/** A move an old version's record shows unfinished when that version closed. It can't finish here. */
+export const isStrandedSavingsMove = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
+  !!move.retired && burn?.phase !== "failed" && !move.recovered && !move.deposit?.claimed
+
+/** Whether the move has its outcome: claimed, recovered, a burn that failed, or stranded on an old version. */
+export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
+  !!move.deposit?.claimed ||
+  !!move.recovered ||
+  burn?.phase === "failed" ||
+  isStrandedSavingsMove(move, burn)
+
+/**
+ * The exit a stalled escrow move offers: `finalize` when no relayer has sent its release, `run` when
+ * the release paid its escrow and nobody has run it since.
+ */
+export function savingsMoveExitOffer(
+  move: SavingsMoveRecord,
+  burn: WithdrawalRecord,
+  now: number,
+): "finalize" | "run" | null {
+  if (canSelfFinalizeWithdrawal(burn, now)) return "finalize"
+  return canSelfRunSkyEscrow(move, burn, now) ? "run" : null
+}
+
 /** What a registration's signed fee charged for the tag itself: the part above the sweep fee. */
 export function tagPriceOf(record: { registrationFee?: string }): bigint {
   const fee = BigInt(record.registrationFee ?? 0)
@@ -348,10 +374,14 @@ export function depositDetailItem(
   )
 }
 
-/** The detail a routed bridge row opens: a leg of a fresh withdrawal its group, a deposit its address. */
+/**
+ * The detail a routed bridge row opens: an escrow move's burn its Savings detail, a leg of a fresh
+ * withdrawal its group, a deposit its address.
+ */
 export function bridgeDetailTarget(
   hit: BridgeActivityItem,
-): { kind: "withdrawal"; id: string } | { kind: "deposit"; address: string } {
+): { kind: "savings" | "withdrawal"; id: string } | { kind: "deposit"; address: string } {
   if (hit.kind === "bridge.sipaDeposit") return { kind: "deposit", address: hit.record.sipaAddress }
+  if (hit.record.skyMove) return { kind: "savings", id: hit.record.localId }
   return { kind: "withdrawal", id: hit.record.groupId ?? hit.record.localId }
 }

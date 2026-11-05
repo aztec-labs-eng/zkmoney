@@ -48,6 +48,16 @@ export type ErrorCode =
   | "deposit.switchNetwork"
   | "deposit.mintUnavailable"
   | "savings.feeUnsettled"
+  /** The deployment lists no usable Sky escrow for the older Savings position. */
+  | "savings.escrowUnavailable"
+  /** The Savings bridge's co-signer did not answer. */
+  | "savings.signerUnreachable"
+  /** A move out of the older Savings position burns more than it holds. */
+  | "savings.balanceShort"
+  /** A move out of the older Savings position burns more than one transaction may. */
+  | "savings.overCap"
+  /** A move out's fees rose after its review; nothing was sent. */
+  | "savings.quoteChanged"
   | "deposit.alreadySwept"
   | "deposit.untrackedEmpty"
   | "account.unlockWithPasskey"

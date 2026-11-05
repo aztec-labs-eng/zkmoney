@@ -9,6 +9,7 @@ import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdra
 import { rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { swapEscrowTarget } from "../../../src/core/services/bridge/swapEscrowArgs"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"
+import { savingsMoveOfWithdrawal } from "../../../src/oxide/savingsMoves"
 import { syncCatchUp } from "../../../src/engine/catchUp"
 
 const RECIPIENT = getAddress(`0x${"b0".repeat(20)}`)
@@ -319,6 +320,15 @@ describe("rebuildWithdrawals", () => {
       relayerTip: TIP.toString(),
       nonce: NONCE,
     })
+    expect(savingsMoveOfWithdrawal(record)).toEqual({
+      direction: "out",
+      withdrawalLocalId: record.localId,
+      escrow: ESCROW,
+      factory: FACTORY,
+      nonce: NONCE,
+      recipientCommitment: sky.recipientCommitment,
+      amount: (6n * 10n ** 18n).toString(),
+    })
     expect(report).toHaveBeenCalledWith(expect.objectContaining({ savingsMoves: 1 }))
   })
 
@@ -353,7 +363,7 @@ describe("rebuildWithdrawals", () => {
       tokenSymbol: "DAI",
       tokenDecimals: 18,
     })
-    expect((await store.byHash(DIRECT_TX))!.skyMove).toBeUndefined()
+    expect(savingsMoveOfWithdrawal((await store.byHash(DIRECT_TX))!)).toBeUndefined()
   })
 
   it("stamps the fallback time on a burn whose block cannot be read, and creates nothing twice", async () => {

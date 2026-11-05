@@ -130,7 +130,7 @@ describe("milestones", () => {
     catchUp.set(false)
     expect(syncing()).toBe(true)
     expect(catchUp.status.get()).toBe(true) // bridges the gap before the next catch-up
-    mark("firstBalance", "depositsReplayed", "movesReplayed", "oldVersionsRead")
+    mark("firstBalance", "depositsReplayed", "movesReplayed", "escrowReplayed", "oldVersionsRead")
     await flush()
     expect(syncing()).toBe(false)
     expect(catchUp.ownHolds()).toBe(0)
@@ -139,7 +139,7 @@ describe("milestones", () => {
     expect(catchUp.ownHolds()).toBe(0)
   })
 
-  it("on a catching-up device, releases restore readers at the first balance and settles once the moves are replayed too", async () => {
+  it("on a catching-up device, releases restore readers at the first balance and settles once both move replays ran too", async () => {
     const { m, catchUp, mark, waiter, syncing } = boot()
     mark("oldVersionsRead")
     catchUp.set(true)
@@ -158,6 +158,10 @@ describe("milestones", () => {
 
     mark("movesReplayed")
     await flush()
+    expect(syncing()).toBe(true)
+
+    mark("escrowReplayed")
+    await flush()
     expect(settled.over).toBe(true)
     expect(syncing()).toBe(false)
   })
@@ -173,7 +177,7 @@ describe("milestones", () => {
     expect(syncing()).toBe(true)
     expect(catchUp.ownHolds()).toBe(1)
 
-    mark("depositsReplayed", "movesReplayed")
+    mark("depositsReplayed", "movesReplayed", "escrowReplayed")
     await flush()
     expect(syncing()).toBe(false)
     expect(catchUp.ownHolds()).toBe(0)
@@ -196,7 +200,7 @@ describe("milestones", () => {
       const { catchUp, mark, waiter, syncing } = boot({ sync: 3_000 })
       catchUp.set(true)
       const settled = waiter(SETTLED)
-      mark("firstBalance", "depositsReplayed", "movesReplayed")
+      mark("firstBalance", "depositsReplayed", "movesReplayed", "escrowReplayed")
       await vi.advanceTimersByTimeAsync(2_999)
       expect(settled.over).toBe(true)
       expect(syncing()).toBe(true)
@@ -227,7 +231,7 @@ describe("milestones", () => {
     expect(m.sync.get().progress).toBeNull() // total not known yet
     m.progress("deposits", 1, 4)
     expect(m.sync.get().progress).toBe(0.25)
-    mark("firstBalance", "depositsReplayed", "movesReplayed")
+    mark("firstBalance", "depositsReplayed", "movesReplayed", "escrowReplayed")
     await flush()
     expect(m.sync.get().progress).toBeNull()
     m.progress("deposits", 3, 4)

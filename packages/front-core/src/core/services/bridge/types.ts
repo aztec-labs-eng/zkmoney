@@ -152,8 +152,8 @@ export interface WithdrawalRecord {
   swapMinEthForGas?: string
 
   /**
-   * The retired Sky escrow move a rebuilt burn funded, read off the burn's recovery memo. The feed
-   * hides it.
+   * The Sky savings move a rebuilt burn funds: what its escrow, `recipient`, commits to, read off
+   * the burn's recovery memo. `savingsMoveOfWithdrawal` turns it back into the move.
    */
   skyMove?: {
     direction: "in" | "out"

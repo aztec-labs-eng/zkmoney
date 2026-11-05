@@ -13,6 +13,7 @@ import { startRuntime } from "../../src/engine/runtime"
 import type { HoldingCatalog } from "../../src/engine/holdings"
 import {
   holdingsLookup,
+  savingsLookup,
   transferScan,
   SAVINGS_LOOKUP_RETRY_MS,
 } from "../../src/engine/transferScan"
@@ -33,7 +34,9 @@ describe("transferScan task", () => {
     vi.useRealTimers()
   })
 
-  function start(opts: { lookupFails?: number; incomplete?: boolean; tag?: string } = {}) {
+  function start(
+    opts: { lookupFails?: number; incomplete?: boolean; tag?: string; escrow?: boolean } = {},
+  ) {
     const events: string[] = []
     const contexts: TransferScanContext[] = []
     let readBalances!: () => Promise<WalletBalanceRead>
@@ -75,13 +78,20 @@ describe("transferScan task", () => {
     }
     h.tasks.push(
       scan.task,
-      holdingsLookup({
-        wallet,
-        account: account.resource,
-        catalog: fixed("catalog", catalog),
-        reader: lookup,
-        scan,
-      }),
+      opts.escrow
+        ? savingsLookup({
+            wallet,
+            account: account.resource,
+            lookup: async () => ({ tokenService: await lookup() }),
+            scan,
+          })
+        : holdingsLookup({
+            wallet,
+            account: account.resource,
+            catalog: fixed("catalog", catalog),
+            reader: lookup,
+            scan,
+          }),
     )
     ends.push(h.end, scan.dispose)
     const read = () => readBalances()
@@ -137,21 +147,27 @@ describe("transferScan task", () => {
     )
   })
 
-  it("retries the holdings lookup, then reads their shares beside Main's, which survive a failed read", async () => {
-    const t = start({ lookupFails: 1 })
-    t.account.ready(ME)
-    t.token.ready(mainToken())
-    t.h.start()
-    const balances = async () => (await t.read()).balances
-    await flush()
-    await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n })
-    await vi.advanceTimersByTimeAsync(SAVINGS_LOOKUP_RETRY_MS)
-    // The balances alone, through the scan's coordinator.
-    expect(t.readBalanceCoalesced).toHaveBeenCalledTimes(1)
-    await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n, "0xshares": 7n })
-    t.shares.mockRejectedValueOnce(new Error("unreadable"))
-    await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n })
-  })
+  it.each([
+    ["holdings", false],
+    ["Sky escrow", true],
+  ])(
+    "retries the %s lookup, then reads its shares beside Main's, which survive a failed read",
+    async (_, escrow) => {
+      const t = start({ lookupFails: 1, escrow })
+      t.account.ready(ME)
+      t.token.ready(mainToken())
+      t.h.start()
+      const balances = async () => (await t.read()).balances
+      await flush()
+      await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n })
+      await vi.advanceTimersByTimeAsync(SAVINGS_LOOKUP_RETRY_MS)
+      // The balances alone, through the scan's coordinator.
+      expect(t.readBalanceCoalesced).toHaveBeenCalledTimes(1)
+      await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n, "0xshares": 7n })
+      t.shares.mockRejectedValueOnce(new Error("unreadable"))
+      await expect(balances()).resolves.toEqual({ [TOKEN.address]: 100n })
+    },
+  )
 
   it("stamps each balance with when its own read resolved", async () => {
     const t = start({ lookupFails: 0 })

@@ -134,6 +134,27 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
 
 type SavingsToken = { tokenService: BalanceReader & { tokenAddress: { toString(): string } } }
 
+/** The Sky escrow path's token, looked up after the first balance; from then on its shares are read beside Main's. */
+export function savingsLookup<W, A>(deps: {
+  wallet: Resource<W>
+  account: Resource<A>
+  lookup(wallet: W, account: A): Promise<SavingsToken | undefined>
+  scan: Pick<TransferScan, "alsoRead" | "refreshBalance">
+}): Task {
+  return task("savingsLookup", {
+    needs: { wallet: deps.wallet, account: deps.account },
+    after: { firstBalance: BOOT_WAIT_MS },
+    every: "once",
+    backoff: { baseMs: SAVINGS_LOOKUP_RETRY_MS, maxMs: SAVINGS_LOOKUP_RETRY_MS },
+    async run({ wallet, account, signal }) {
+      const found = await within(deps.lookup(wallet, account), "savingsLookup", { signal })
+      if (!found) return
+      deps.scan.alsoRead(found.tokenService.tokenAddress.toString(), found.tokenService)
+      await within(deps.scan.refreshBalance(), "refreshBalance", { signal })
+    },
+  })
+}
+
 /**
  * Every holding's token on the deployment, listed or not, read beside Main's from the first balance
  * on: the holdings registry sees what is held, and the figures read the tokens.

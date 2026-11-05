@@ -107,6 +107,41 @@ describe("selectYieldValues", () => {
     expect(held.hydrated).toBe(false)
     expect(held.total).toBeUndefined()
   })
+
+  const figures = {
+    [mock!.featureId]: figure({ apy: 0.04 }),
+    [psm!.featureId]: figure({ apy: 0.04 }),
+  }
+  const ESCROW_TOKEN = "0x00000000000000000000000000000000000000000000000000000000000e5c40"
+  const legacy = {
+    featureId: "fea-sky",
+    name: "Sky",
+    l2Token: ESCROW_TOKEN,
+    figure: figure({ apy: 0.04 }),
+  }
+
+  it("counts a legacy holding with shares as exit-only, in the total", () => {
+    const held = selectYieldValues(
+      registry,
+      { ...balances, entries: [...balances.entries, entry(ESCROW_TOKEN, 10n ** 18n)] },
+      "s",
+      figures,
+      [legacy],
+    )
+    expect(held.holdings.at(-1)).toMatchObject({ featureId: "fea-sky", exitOnly: true })
+    expect(held.total).toBe(8n * 10n ** 18n)
+  })
+
+  it("leaves out a legacy holding with no shares read, none held, or a listed holding's token", () => {
+    const without = (entries: typeof balances.entries, l2Token = ESCROW_TOKEN) =>
+      selectYieldValues(registry, { ...balances, entries }, "s", figures, [
+        { ...legacy, l2Token },
+      ]).holdings.map((p) => p.featureId)
+    const listed = ["fea-vault-mock", "fea-vault-psm"]
+    expect(without(balances.entries)).toEqual(listed)
+    expect(without([...balances.entries, entry(ESCROW_TOKEN, 0n)])).toEqual(listed)
+    expect(without(balances.entries, mock!.held.l2Token)).toEqual(listed)
+  })
 })
 
 describe("selectSpotValues", () => {

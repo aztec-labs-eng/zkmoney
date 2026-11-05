@@ -144,25 +144,41 @@ export function fromUsd(usd: bigint, decimals: number): bigint {
     : usd * 10n ** BigInt(decimals - USD_DECIMALS)
 }
 
+/** What `valueOf` reads of a holding: its token, and how it shows. */
+interface Valued {
+  featureId: string
+  l2Token: string
+  name?: string
+  exitOnly: boolean
+  symbol?: string
+}
+
+const valued = (holding: Holding): Valued => ({
+  featureId: holding.featureId,
+  l2Token: holding.held.l2Token,
+  ...(holding.display ? { name: holding.display.name } : {}),
+  exitOnly: holding.exitOnly,
+  ...(holding.kind === "spot" && holding.display?.symbol ? { symbol: holding.display.symbol } : {}),
+})
+
 function valueOf(
-  holding: Holding,
+  holding: Valued,
   balances: BalanceRecords,
   scope: string | null,
   figure: HoldingFigure | undefined,
 ): HoldingValue {
   const entry = balances.entries.find(
-    (e) => e.scope === scope && sameAddress(e.token, holding.held.l2Token),
+    (e) => e.scope === scope && sameAddress(e.token, holding.l2Token),
   )
   const shares = entry?.atomic
   const assets =
     shares !== undefined && figure
       ? (shares * figure.sharePrice) / 10n ** BigInt(figure.shareDecimals)
       : undefined
-  const symbol =
-    (holding.kind === "spot" ? holding.display?.symbol : undefined) ?? figure?.asset.symbol
+  const symbol = holding.symbol ?? figure?.asset.symbol
   return {
     featureId: holding.featureId,
-    ...(holding.display ? { name: holding.display.name } : {}),
+    ...(holding.name ? { name: holding.name } : {}),
     exitOnly: holding.exitOnly,
     ...(shares === undefined ? {} : { shares }),
     ...(entry?.readAt === undefined ? {} : { sharesReadAt: entry.readAt }),
@@ -177,16 +193,34 @@ const valuesOf = (
   balances: BalanceRecords,
   scope: string | null,
   figures: HoldingFigures,
-) => (registry?.holdings ?? []).map((h) => valueOf(h, balances, scope, figures[h.featureId]))
+) =>
+  (registry?.holdings ?? []).map((h) => valueOf(valued(h), balances, scope, figures[h.featureId]))
 
-/** The yield holdings with what each holds, their total and its rate. */
+/** A position outside the registry that the wallet still values and moves out of. */
+export interface LegacyHolding {
+  featureId: string
+  name: string
+  l2Token: string
+  figure?: HoldingFigure
+}
+
+/**
+ * The yield holdings with what each holds, their total and its rate. A legacy holding counts only
+ * once its shares are read above zero, and never where a listed holding holds its token.
+ */
 export function selectYieldValues(
   registry: HoldingsRegistry<YieldHolding> | undefined,
   balances: BalanceRecords,
   scope: string | null,
   figures: HoldingFigures,
+  legacy: readonly LegacyHolding[] = [],
 ): YieldValues {
-  const holdings = valuesOf(registry, balances, scope, figures)
+  const listed = registry?.holdings ?? []
+  const legacyValues = legacy
+    .filter((l) => !listed.some((h) => sameAddress(h.held.l2Token, l.l2Token)))
+    .map((l) => valueOf({ ...l, exitOnly: true }, balances, scope, l.figure))
+    .filter((v) => (v.shares ?? 0n) > 0n)
+  const holdings = [...valuesOf(registry, balances, scope, figures), ...legacyValues]
   const hydrated = !!registry && holdings.every((h) => h.usd !== undefined)
   if (!hydrated) return { holdings, hydrated }
   const total = holdings.reduce((sum, h) => sum + h.usd!, 0n)

@@ -3,6 +3,7 @@ import type { Hex } from "viem"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import type { SavingsMoveRecord } from "../../src/core/services/savings/types"
 import type { MoveRecord } from "../../src/engine/moveTransition"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { ContactRow } from "../../src/hooks/useContactsDirectory"
@@ -99,6 +100,7 @@ function feedOf(
     upgradesLoaded: boolean
     oldVersionWithdrawals: OldVersionWithdrawal[]
     moves: MoveRecord[]
+    escrowMoves: SavingsMoveRecord[]
     catchingUp: boolean
   }> = {},
   ctx: Partial<FeedContext> = {},
@@ -115,6 +117,7 @@ function feedOf(
     },
     moves: { records: [], hydrated: true },
     moves: { records: over.moves ?? [], hydrated: true },
+    escrowMoves: { records: over.escrowMoves ?? [], hydrated: true },
     oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
     processing: new Map(),
     refunding: new Set(),
@@ -143,6 +146,32 @@ describe("selectFeed", () => {
     expect(feed.items.map((i) => [i.kind, i.direction, i.pending])).toEqual([["move", "out", true]])
     expect(feed.moves.items.map((i) => [i.id, i.direction, i.pending])).toEqual([
       ["w1", "in", true],
+    ])
+  })
+
+  it("shows a Sky escrow move's burn as its move, and lists the move on Savings", () => {
+    const skyMove = {
+      direction: "out",
+      factory: addr("fa"),
+      recipientCommitment: `0x${"01".repeat(32)}`,
+      recoveryCommitment: `0x${"02".repeat(32)}`,
+      relayerTip: "1",
+      nonce: `0x${"03".repeat(32)}`,
+    } as WithdrawalRecord["skyMove"]
+    const rebuilt = feedOf({ withdrawals: [burn({ phase: "finalizing_l1", skyMove })] })
+    expect(rebuilt.items.map((i) => [i.kind, i.direction, i.pending])).toEqual([
+      ["escrowMove", "in", true],
+    ])
+    const move = {
+      direction: "out",
+      withdrawalLocalId: "w1",
+      startTime: NOW - 4 * HOUR,
+      deposit: { inboxIndex: "1", amount: "1", claimed: true },
+    } as SavingsMoveRecord
+    const stored = feedOf({ withdrawals: [burn({ skyMove })], escrowMoves: [move] })
+    expect(stored.items.map((i) => [i.kind, i.pending])).toEqual([["escrowMove", false]])
+    expect(stored.escrow.items.map((i) => [i.id, i.direction, i.pending])).toEqual([
+      ["w1", "out", false],
     ])
   })
 
