@@ -89,10 +89,6 @@ const fakeAuth = () => ({
 vi.mock("../../../src/platform/auth/oxideAccountPasskey", () => ({
   oxideAccountPasskey: h.oxideAccountPasskey,
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
-}))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({ token: TOKEN }),
@@ -178,7 +174,10 @@ beforeEach(async () => {
   h.signMessage.mockReset().mockResolvedValue(`0x${"05".repeat(65)}`)
   h.connected.current = RECIPIENT
   h.sendTransaction.mockReset().mockResolvedValue(HASH)
-  session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
+  session = switchSession(
+    activeNamespace(testCore().device),
+    pageSessionDeps(testPage(fakeAuth(), { l1ChainId: 11155111 } as never)),
+  )
   await session.withdrawals.create({ ...record(), networkId: "0xnet" })
   h.bridgeActive.current = false
 })
