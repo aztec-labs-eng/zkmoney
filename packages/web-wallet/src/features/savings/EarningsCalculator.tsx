@@ -169,7 +169,7 @@ export function EarningsCalculator({
   const touched = useRef(false)
   useEffect(() => {
     if (!touched.current) setStart(calculatorStart(balances))
-  }, [balances?.savings, balances?.main])  
+  }, [balances?.savings, balances?.main])
   const [monthly, setMonthly] = useState(50)
   // The assumed rate follows the live APY until the user types one; Reset hands it back.
   const [rate, setRate] = useState(apy)

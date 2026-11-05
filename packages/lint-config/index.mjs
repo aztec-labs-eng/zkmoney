@@ -158,7 +158,7 @@ const EFFECT = "Effect state (ZKM-1720): run the work in a screen flow, a runtim
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect", "useInsertionEffect"]
 // Outside the useDomEffect wrappers, which hold the DOM-only effects.
 const EFFECT_IMPORTS = [{ name: "react", importNames: EFFECT_HOOKS, message: EFFECT }]
-const DOM_EFFECTS = "/^(useDomEffect|useDomLayoutEffect)$/"
+const DOM_EFFECTS = "^(useDomEffect|useDomLayoutEffect)$"
 const DEBT_PROPERTIES = [
   { object: "ContractService", property: "getInstance", message: SINGLETON },
   ...EFFECT_HOOKS.map((property) => ({ object: "React", property, message: EFFECT })),
@@ -243,11 +243,13 @@ const local = {
             if (spec.importKind === "type" || (!whole && !names.includes(spec.imported?.name))) continue
             for (const { references } of context.sourceCode.getDeclaredVariables(spec))
               for (const { identifier: id } of references) {
+                let type = id.parent
+                while (type.type === "TSQualifiedName") type = type.parent
+                if (type.type === "TSTypeQuery") continue
                 const member = id.parent.type === "MemberExpression" && id.parent.object === id
-                if (id.parent.type === "TSTypeQuery") continue
+                const key = member && (id.parent.property.name ?? id.parent.property.value)
                 if (!whole || !member) context.report({ node: id, messageId: "read" })
-                else if (names.includes(id.parent.property.name))
-                  context.report({ node: id.parent, messageId: "read" })
+                else if (names.includes(key)) context.report({ node: id.parent, messageId: "read" })
               }
           }
         },
@@ -332,9 +334,10 @@ export function migrated({
           files: [...SOURCE, ...all],
           plugins: { local },
           linterOptions: { reportUnusedDisableDirectives: "error" },
-          rules: { "local/tagged-disable": "error", "local/page-singleton": "error" },
+          rules: { "local/tagged-disable": "error" },
         }
       : { files: SOURCE, ignores: all, linterOptions: { reportUnusedDisableDirectives: "off" } },
+    debt && { files: SOURCE, rules: { "local/page-singleton": "error" } },
     {
       files: all,
       extends: [js.configs.recommended, ...tseslint.configs.recommended],

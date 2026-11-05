@@ -1,4 +1,4 @@
-import { type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { useAccountModal, useChainModal, useConnectModal } from "@rainbow-me/rainbowkit"
 import { ModalSuspension } from "../../ui/Modal"
 import { useDomEffect } from "../../ui/useDomEffect"

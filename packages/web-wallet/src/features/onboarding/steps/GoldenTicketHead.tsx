@@ -137,7 +137,6 @@ export function GoldenTicketIntro({
     }
     const timer = setTimeout(open, INTRO_MS)
     return () => clearTimeout(timer)
-     
   }, [state])
   // Past the art breakpoint the intro is hidden and nothing it waits for happens: hand back now.
   useEffect(() => {
@@ -148,7 +147,6 @@ export function GoldenTicketIntro({
     }
     wide.addEventListener("change", widened)
     return () => wide.removeEventListener("change", widened)
-     
   }, [])
   // Inside the sheet, a fixed intro takes the sheet's box until its slide-in ends, then jumps to the
   // screen's: it renders in the dialog itself, which never moves, so it covers the screen from its

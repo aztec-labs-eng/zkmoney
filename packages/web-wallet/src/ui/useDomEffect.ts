@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, type DependencyList, type EffectCallback } from "react"
+import { useEffect, useLayoutEffect } from "react"
+import type { DependencyList, EffectCallback } from "react"
 
 /**
  * An effect for DOM-only work: focus, DOM or `window` listeners, measuring, `document.title`. It
