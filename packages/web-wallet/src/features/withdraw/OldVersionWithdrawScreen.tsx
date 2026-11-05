@@ -5,15 +5,15 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { formatUnits, isAddress, type Address, type Hex } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { isAddress, type Address, type Hex } from "viem"
+import { WALLET_TOKEN_SYMBOL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { tokenFigure, usdAtomicFloor } from "../../ui/format"
+import { tokenAtomicFloor, usdAtomicFloor } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection, useL1Wallet } from "../../session/l1Wallet"
 import {
@@ -46,7 +46,12 @@ import { TextButton } from "../cutover/parts"
 import { WINDOW_ENDS } from "../../upgradeFreeze"
 import { DestinationSheet, ReviewSheet } from "../cutover/withdrawSheets"
 import { WalletProgress, WithdrawChoice, WithdrawDone, ZkProgress } from "./withdrawScreens"
-import { zkMoneyExit, type ZkMoneyExitStage, type ZkMoneyQuote } from "./zkMoneyExit"
+import {
+  zkMoneyExit,
+  type AccountAmounts,
+  type ZkMoneyExitStage,
+  type ZkMoneyQuote,
+} from "./zkMoneyExit"
 import { useSession } from "../../session/session"
 
 const NONE: FrozenSourceFunds = { refundable: 0n, links: 0n, waiting: 0n }
@@ -131,7 +136,6 @@ export function OldVersionWithdrawScreen() {
   const home = () => navigate("/")
   const networkReady = useNetworkReady()
   const funds = scanned?.funds
-  const savingsSymbol = scanned?.savingsSymbol ?? "sUSDS"
 
   useEffect(() => {
     let live = true
@@ -349,6 +353,16 @@ export function OldVersionWithdrawScreen() {
         ? total
         : WITHDRAW_RELAYER_TIP
       : fee
+  const zkReceive =
+    !scanned || zkFee === undefined || !quote
+      ? "…"
+      : received(
+          {
+            main: net(quote.moving.main, quote.tips.main),
+            savings: net(quote.moving.savings, quote.tips.savings),
+          },
+          scanned.savingsSymbol,
+        )
   const zkReview = to && (
     <ReviewSheet
       route="zk-money"
@@ -358,14 +372,7 @@ export function OldVersionWithdrawScreen() {
         spendable: usd(quote?.moving.main),
         savings: usd(quote && shareUsd(quote.moving.savings)),
         fee: zkFee === undefined ? "…" : `-${usdAtomicFloor(zkFee)}`,
-        receive:
-          zkFee === undefined || !quote
-            ? "…"
-            : received(
-                net(quote.moving.main, quote.tips.main),
-                net(quote.moving.savings, quote.tips.savings),
-                savingsSymbol,
-              ),
+        receive: zkReceive,
       }}
       failed={unread || feeFailed}
       disabled={zkFee === undefined || moving === 0n}
@@ -380,8 +387,11 @@ export function OldVersionWithdrawScreen() {
   const missing =
     funds && funds.openLinks > funds.main.links ? funds.openLinks - funds.main.links : 0n
   const waiting = funds ? funds.main.waiting + shareUsd(savingsFunds?.waiting ?? 0n) : 0n
-  const receive = funds
-    ? received(funds.main.refundable, savingsFunds?.refundable ?? 0n, savingsSymbol)
+  const walletReceive = scanned
+    ? received(
+        { main: scanned.funds.main.refundable, savings: savingsFunds?.refundable ?? 0n },
+        scanned.savingsSymbol,
+      )
     : "…"
   const notes = [
     ...(missing
@@ -405,7 +415,7 @@ export function OldVersionWithdrawScreen() {
         spendable: usd(funds?.main.refundable),
         savings: usd(funds && shareUsd(savingsFunds?.refundable ?? 0n)),
         fee: gasUsd === undefined ? "Gas in ETH" : `~${usdAtomicFloor(gasUsd)}`,
-        receive,
+        receive: walletReceive,
       }}
       notes={
         <div className="ww-cutover__notes">
@@ -474,11 +484,8 @@ export function OldVersionWithdrawScreen() {
 
 const net = (gross: bigint, tip: bigint) => (gross > tip ? gross - tip : 0n)
 
-const figure = (atomic: bigint, symbol: string) =>
-  tokenFigure(formatUnits(atomic, DEFAULT_DECIMALS), symbol)
-
-const received = (dai: bigint, shares: bigint, symbol: string) =>
+const received = ({ main, savings }: AccountAmounts, savingsSymbol: string) =>
   [
-    ...(dai || !shares ? [figure(dai, "DAI")] : []),
-    ...(shares ? [figure(shares, symbol)] : []),
+    ...(main || !savings ? [tokenAtomicFloor(main, WALLET_TOKEN_SYMBOL)] : []),
+    ...(savings ? [tokenAtomicFloor(savings, savingsSymbol)] : []),
   ].join(" + ")
