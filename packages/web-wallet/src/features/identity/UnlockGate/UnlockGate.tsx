@@ -305,7 +305,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     attempt.current?.abort()
     attemptRef.current?.userCancelled()
     void run(async () => {
-      await signOut(session)
+      await signOut(session.page)
       await leavePage(
         avoid ? `/enter?choose=1&avoid=${encodeURIComponent(avoid)}` : "/enter?choose=1",
       )
@@ -317,7 +317,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     attempt.current?.abort()
     attemptRef.current?.userCancelled()
     void run(async () => {
-      await signOut(session)
+      await signOut(session.page)
       await leavePage(`/enter?pick=${encodeURIComponent(credentialId!)}`)
     }, "identity:choose-passkey")
   }

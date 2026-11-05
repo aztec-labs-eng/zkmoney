@@ -10,7 +10,7 @@ import type { Config } from "wagmi"
 import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } from "@obsidion/web-ds"
 import { lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { HashRow, l1TxUrl } from "../../ui/detailRows"
+import { HashRow, l1Links } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { isWalletRejection, useL1Wallet } from "../../session/l1Wallet"
 import { useSession } from "../../session/session"
@@ -83,6 +83,7 @@ export function ManualExitSheet({
 }) {
   const { page, pace } = useSession()
   const { config } = page
+  const { l1TxUrl } = l1Links(config)
   const { copied, copy } = useCopy()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })

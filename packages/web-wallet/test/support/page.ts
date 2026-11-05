@@ -92,6 +92,7 @@ export function testPage(auth?: unknown, config: WebWalletConfig = seededConfig)
     ...testCore(),
     config,
     chain: createPageChain(config),
+    liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible: memoryStore(true).readonly,
     pace: createPace(),

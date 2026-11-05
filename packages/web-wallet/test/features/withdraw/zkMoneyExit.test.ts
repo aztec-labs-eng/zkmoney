@@ -92,7 +92,7 @@ beforeEach(() => {
     return { phase: "done" }
   })
   // The portals run the refunds on the second look.
-  m.settle.mockReset().mockImplementation(async (_moves: unknown, id: string) => {
+  m.settle.mockReset().mockImplementation(async (_config: unknown, _moves: unknown, id: string) => {
     const record = m.saved.at(-1)!
     expect(record.id).toBe(id)
     return m.settle.mock.calls.length < 2

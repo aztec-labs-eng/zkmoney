@@ -249,7 +249,7 @@ export function ActivityDetailHost({
     savingsToken: savingsSource?.assetAddress,
     sharePrice,
     runToken: (run) =>
-      upgradeRunToken(run, {
+      upgradeRunToken(session.page.config, run, {
         main: depositTokens?.settlement.address,
         savings: savingsSource?.assetAddress,
       }),
@@ -570,7 +570,7 @@ export function ActivityDetailHost({
         return run ? (
           <UpgradeRunDetailModal
             run={run}
-            title={upgradeRunTitle[upgradeRunAccount(run.run)]}
+            title={upgradeRunTitle[upgradeRunAccount(session.page.config, run.run)]}
             pricing={upgradePricing}
             onViewDeposit={(deposit) =>
               setSheet({

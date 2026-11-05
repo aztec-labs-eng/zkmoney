@@ -12,7 +12,7 @@ import {
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { l2TxUrl } from "../../lib/explorer"
-import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
+import { l1Links, whenLabel } from "../../ui/detailRows"
 import { rowTimestamp, tokenAmount, usdAtomic, usdAtomicFloor } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { DepositFact } from "../../ui/screens/DepositFact"
@@ -99,6 +99,7 @@ export function SavingsMoveDetailModal({
   onClose: () => void
 }) {
   const { config } = useSession().page
+  const { l1TxUrl, l1AddressUrl } = l1Links(config)
   const into = move.direction === "in"
   const from = into ? "Main Account" : "Savings"
   const to = into ? "Savings" : "Main Account"

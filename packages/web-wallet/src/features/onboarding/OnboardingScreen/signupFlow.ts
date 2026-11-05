@@ -1061,7 +1061,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     }
     dispatch({ type: "entry", failed: false })
     // An account created here is new on this version: nothing older to upgrade.
-    if (s().created === address) markNewAccountHere(address)
+    if (s().created === address) markNewAccountHere(config, address)
     if (confirmed) signup.clearGrant(tag)
     // A deposit cannot recreate missing passkey metadata: the account is recovered on /enter.
     if (
@@ -1136,7 +1136,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     dispatch({ type: "opEnded" })
     dispatch({ type: "keys", keys: undefined, recovered: false })
     // Steering can leave for the campaign, so it waits until the sign-out is saved.
-    void signOut(session, { keepPointers: true, ...(lost ? { localOnly: true } : {}) }).then(
+    void signOut(session.page, { keepPointers: true, ...(lost ? { localOnly: true } : {}) }).then(
       () => steerToInvite(lost ? { kind: "taken", handle: lost } : undefined),
       (e) => io.report(e, "onboarding:sign-out"),
     )

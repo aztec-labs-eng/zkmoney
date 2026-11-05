@@ -50,8 +50,8 @@ describe("sponsored spends during a backup passkey's balance move", () => {
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
-    await checkUpgradeLock(TWO_KEY)
-    await checkUpgradeLock(ONE_KEY)
+    await checkUpgradeLock({ oxideProfile: { portal: "0x" + "11".repeat(20) } } as never, TWO_KEY)
+    await checkUpgradeLock({ oxideProfile: { portal: "0x" + "11".repeat(20) } } as never, ONE_KEY)
     localStorage.clear()
     rotations = testRotations()
     openTestSession({ backupRotations: rotations })

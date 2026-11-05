@@ -707,7 +707,7 @@ export async function buildBackupFlowDeps(input: {
                 address: account.getAddress().toString(),
               })
             // New on this version: nothing older to upgrade.
-            markCreatedHere(account.getAddress().toString())
+            markCreatedHere(session.page.config, account.getAddress().toString())
           },
           switchAccount: input.switchAccount ?? (() => {}),
         },

@@ -230,8 +230,8 @@ export function ClaimToL1Modal({
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const readSource = useCallback(async () => {
     if (!link.tokenAddress) throw new Error("The link token is not available yet")
-    return paylinkTuple(chain, link.tokenAddress)
-  }, [link.tokenAddress, chain])
+    return paylinkTuple({ config, chain }, link.tokenAddress)
+  }, [link.tokenAddress, config, chain])
   const simulateSourceSwap = useCallback<SimulateSwap>(
     async (args, page) => simulateSwapForTuple(args, await readSource(), page),
     [readSource],

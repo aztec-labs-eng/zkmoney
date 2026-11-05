@@ -15,6 +15,7 @@ import {
   linkedActivity,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
+  readyValue,
 } from "@obsidion/front-core"
 import {
   detectHistoricDeployments,
@@ -24,14 +25,13 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
 import {
   getOtherManifestSources,
   getOxideDeployment,
-  invalidateOxideDeployment,
   l1MulticallClient,
 } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import type { PageChain } from "../../session/pageChain"
 import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { latestChainSeconds } from "../paylink/chainTime"
@@ -124,10 +124,9 @@ export interface FeatureWait {
  * Whether one of `waiting` has a usable migration route now. It drops the cached manifest and reads
  * it again, and reads nothing else. A failed read throws.
  */
-export async function migrationFeatureListed(waiting: readonly FeatureWait[]): Promise<boolean> {
-  invalidateOxideDeployment()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { deployment } = await getOxideDeployment(getConfig())
+export async function migrationFeatureListed(reads: PageChain, waiting: readonly FeatureWait[]) {
+  reads.invalidateDeployment()
+  const { deployment } = await reads.oxideDeployment()
   return waiting.some(({ source, destination }) =>
     hasMigrationRoute(deployment, source, destination),
   )
@@ -157,8 +156,7 @@ export async function probeAccountResiduals(
   /** The chain tip was unreadable, so no paylink was judged against its claim window. */
   chainTimeUnknown: boolean
 } | null> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = session.page
   // A previous generation whose profile boot could not read is missing from the config, so its
   // sources would read as no history too. Only a reload reads its profile again.
   const unread = config.sourceRollupIssues ?? []
@@ -205,10 +203,10 @@ export async function probeAccountResiduals(
   const offRollup = (tuple: OxideEnvTuple) => tuple.rollupVersion !== current.rollupVersion
   // A settled source on another rollup is not read, so its rollup's node, PXE and bundle stay unloaded.
   const settled = listed.filter(
-    (tuple) => offRollup(tuple) && retiredSourceSettled(accountId, tuple.portal),
+    (tuple) => offRollup(tuple) && retiredSourceSettled(config, accountId, tuple.portal),
   )
   const reading = listed.filter((tuple) => !settled.includes(tuple))
-  const readable = await Promise.all(reading.map((tuple) => isReadableSource(current, tuple)))
+  const readable = await Promise.all(reading.map((t) => isReadableSource(config, current, t)))
   const historic = reading.filter((_, i) => readable[i])
   const awaiting = reading.filter((_, i) => !readable[i])
   if (historic.length === 0 && awaiting.length === 0) {
@@ -242,7 +240,7 @@ export async function probeAccountResiduals(
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
   // A retired deployment on another rollup is read through that rollup's node and PXE.
   const chainFor = (tuple: OxideEnvTuple) =>
-    sourceChain({ wallet, account }, current, tuple, session.auth)
+    sourceChain(config, { wallet, account }, current, tuple, session.auth)
   const found = await probeHistoricResiduals({
     wallet,
     account,
@@ -275,7 +273,13 @@ export async function probeAccountResiduals(
           tuple,
           depositDescriptors: allDescriptors,
           escrows: async () =>
-            sourceFrozenEscrows({ chain, tuple, masterSecret: msk, rows: await paylinkRows() }),
+            sourceFrozenEscrows({
+              chain,
+              contractService: await readyValue(session.contractService),
+              tuple,
+              masterSecret: msk,
+              rows: await paylinkRows(),
+            }),
         })
         return summary && { ...summary, ...unverifiedMoves() }
       }
@@ -298,6 +302,7 @@ export async function probeAccountResiduals(
       scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) =>
         sourceSipaSources({
+          page: session.page,
           chain: await chainFor(tuple),
           tuple,
           publicClient,
@@ -339,6 +344,7 @@ export async function probeAccountResiduals(
           key,
           read: () =>
             readSourceHistory({
+              page: session.page,
               session: migration,
               tuple,
               publicClient,
@@ -430,7 +436,7 @@ export async function probeAccountResiduals(
   for (const r of found) {
     if (!offRollup(r.tuple) || !r.frozen || r.incomplete) continue
     if (r.hasResiduals || r.unverifiedMoves) {
-      recordRetiredSourceRead(accountId, r.tuple.portal, { empty: false })
+      recordRetiredSourceRead(config, accountId, r.tuple.portal, { empty: false })
       continue
     }
     void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
@@ -438,10 +444,10 @@ export async function probeAccountResiduals(
         if (!done || !stillCommitted(session)) return
         // Read once the source's reads are done, so it is past every refund they saw.
         const tip = await publicClient.getBlock({ blockTag: "latest" })
-        recordRetiredSourceRead(accountId, r.tuple.portal, {
+        recordRetiredSourceRead(config, accountId, r.tuple.portal, {
           empty: true,
           tip: { number: tip.number, hash: tip.hash },
-          priorFinal: await onFinalChain(retiredSourceCandidate(accountId, r.tuple.portal)),
+          priorFinal: await onFinalChain(retiredSourceCandidate(config, accountId, r.tuple.portal)),
         })
       })
       .catch((error) => console.warn(`[migration] settling ${r.tuple.portal} failed:`, error))

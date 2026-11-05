@@ -1475,7 +1475,7 @@ export async function planLinkClaimSwap(
   proverTip = 0n,
 ): Promise<SwapLeg | undefined> {
   const chain = await chainOf(session)
-  const { note, tuple } = await readPaylinkSource(chain, fragment, session.page.chain)
+  const { note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   return planSwapLeg(
     session.page.chain,
@@ -1505,10 +1505,10 @@ async function claimLinkToL1Flow(
 ): Promise<WithdrawalRecord> {
   const startedAt = Date.now()
   onStage("building")
-  const { config, chain } = input.session.page
+  const { config } = input.session.page
   const liveDeps = await readyPaylinkDeps(input)
-  const { params, note, tuple } = await readPaylinkSource(liveDeps, fragment, chain)
-  const sourceContext = await historicTokenContext(liveDeps.wallet, liveDeps.account, tuple)
+  const { params, note, tuple } = await readPaylinkSource(liveDeps, fragment, input.session.page)
+  const sourceContext = await historicTokenContext(config, liveDeps.wallet, liveDeps.account, tuple)
   const deps = { ...liveDeps, ...sourceContext }
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
@@ -1697,11 +1697,12 @@ export async function refundDepsForRow(
   if (!tokenAddress || !current || tokenAddress.toLowerCase() === current.toLowerCase()) {
     return { deps }
   }
-  const historic = await findHistoricTuple(tokenAddress)
+  const { config } = deps.session.page
+  const historic = await findHistoricTuple(config, tokenAddress)
   if (!historic) {
     throw new Error(`The refund token ${tokenAddress} has no available deployment`)
   }
-  const context = await historicTokenContext(deps.wallet, deps.account, historic)
+  const context = await historicTokenContext(config, deps.wallet, deps.account, historic)
   return { deps: { ...deps, ...context }, tuple: historic }
 }
 

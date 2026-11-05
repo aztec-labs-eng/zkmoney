@@ -46,8 +46,8 @@ describe("gates on the wallet's flows", () => {
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
-    await checkUpgradeLock("0xabc")
-    await checkUpgradeLock("0xdef")
+    await checkUpgradeLock({ oxideProfile: { portal: "0x" + "11".repeat(20) } } as never, "0xabc")
+    await checkUpgradeLock({ oxideProfile: { portal: "0x" + "11".repeat(20) } } as never, "0xdef")
     await openTestSession().registrations.ready
     window.history.replaceState({}, "", "/")
     sessionStorage.removeItem("webwallet.demo")
@@ -129,7 +129,7 @@ describe("gates on the wallet's flows", () => {
 
     it("never holds an account current on this version", async () => {
       await setIdentity({ address: "0xdef", handle: "tagb" })
-      markCreatedHere("0xdef")
+      markCreatedHere({ oxideProfile: { portal: "0x" + "11".repeat(20) } } as never, "0xdef")
       setUpgradeStatus({ state: "checking", registration: false })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("send screen")

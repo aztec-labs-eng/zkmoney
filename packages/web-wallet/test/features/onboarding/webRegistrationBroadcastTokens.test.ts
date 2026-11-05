@@ -68,15 +68,15 @@ const {
   buildSipaSweepBroadcasts,
   sendTx,
   readSipaDeployed,
-  getWebBroadcasterArtifact,
-  getSipaDeploymentTable,
+  broadcasterArtifact,
+  sipaDeploymentTable,
 } = vi.hoisted(() => ({
   assertSubsidySweepsSipa: vi.fn(),
   buildSipaSweepBroadcasts: vi.fn(),
   sendTx: vi.fn(),
   readSipaDeployed: vi.fn(),
-  getWebBroadcasterArtifact: vi.fn(async (..._args: unknown[]) => ({})),
-  getSipaDeploymentTable: vi.fn(),
+  broadcasterArtifact: vi.fn(async (..._args: unknown[]) => ({})),
+  sipaDeploymentTable: vi.fn(),
 }))
 
 vi.mock("../../../src/features/sipa/sipaSweep", () => ({ readSipaDeployed }))
@@ -101,7 +101,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   l1PublicClient: () => ({}),
 }))
 vi.mock("../../../src/config/classArtifacts", () => ({
-  getWebBroadcasterArtifact,
+  webBroadcasterArtifact: () => broadcasterArtifact,
   getWebOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
 }))
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
@@ -140,7 +140,7 @@ const PAYLOAD = {
 const session = (config: object) =>
   ({
     nameClaims: { put: async () => {} },
-    page: { config, chain: { sipaDeploymentTable: getSipaDeploymentTable } },
+    page: { config, chain: { sipaDeploymentTable, broadcasterArtifact } },
   } as never)
 
 function broadcaster(network: Network) {
@@ -182,7 +182,7 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
     buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
     sendTx.mockReset().mockResolvedValue({ receipt: { txHash: { toString: () => "0x01" } } })
     readSipaDeployed.mockReset().mockResolvedValue(false)
-    getSipaDeploymentTable.mockReset().mockResolvedValue(twoRows(MANIFEST_TOKEN))
+    sipaDeploymentTable.mockReset().mockResolvedValue(twoRows(MANIFEST_TOKEN))
   })
 
   it("omits the deploy call for a SIPA that already has code", async () => {
@@ -230,14 +230,14 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
         MANIFEST_TOKEN.toLowerCase(),
       ])
       expect(notifier).toEqual({ l2Token: TUPLE.l2Token })
-      expect(getSipaDeploymentTable).toHaveBeenCalledWith(FORWARDING_TABLE)
+      expect(sipaDeploymentTable).toHaveBeenCalledWith(FORWARDING_TABLE)
       expect(sendTx).toHaveBeenCalledTimes(1)
     },
   )
 
   it("sweeps the mainnet swap inputs through the DAI fee row's subsidy", async () => {
     const table = twoRows(MAINNET_DAI.toString())
-    getSipaDeploymentTable.mockResolvedValue(table)
+    sipaDeploymentTable.mockResolvedValue(table)
     const { params } = await broadcastCall(Network.MAINNET)
     const subsidy = table.rows[0]!.bridge.tuple.depositSubsidy
     expect(

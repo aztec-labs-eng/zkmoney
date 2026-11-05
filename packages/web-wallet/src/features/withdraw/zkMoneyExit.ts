@@ -83,9 +83,14 @@ async function inFlight() {
   return pendingRefundIds(records.list())
 }
 
-async function settled(moves: SavingsMoves, id: string, pace: Pick<Pace, "wait">) {
+async function settled(
+  config: WebWalletConfig,
+  moves: SavingsMoves,
+  id: string,
+  pace: Pick<Pace, "wait">,
+) {
   for (const end = Date.now() + CONFIRM_TIMEOUT_MS; ; await pace.wait(POLL_MS)) {
-    const record = await settleOldVersionWithdrawal(moves, id)
+    const record = await settleOldVersionWithdrawal(config, moves, id)
     if (record?.phase === "done") return record
     if (record?.phase === "failed")
       throw new Error("Your withdrawal didn't go through. Nothing moved.")
@@ -179,7 +184,7 @@ export function zkMoneyExit(
         throw new Error("Nothing is left to send. A withdrawal on its way shows in Activity.")
       // Every refund is broadcast, so closing the app now loses nothing.
       onStage("sending")
-      const done = await settled(moves, base.id, pace)
+      const done = await settled(config, moves, base.id, pace)
       const hash = done.refunds.at(-1)?.l1TxHash as Hex | undefined
       return { sent: withdrawalSent(done), left, ...(hash ? { hash } : {}) }
     },

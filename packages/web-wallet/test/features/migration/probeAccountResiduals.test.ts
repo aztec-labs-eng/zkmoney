@@ -26,9 +26,9 @@ const h = vi.hoisted(() => ({
   sourceLinkRows: vi.fn(async () => [{ link: "row" }]),
   markRefundedSourceLinks: vi.fn(async () => {}),
   importOnce: vi.fn(async (_session: unknown, _storageId: string, _from?: never) => null),
-  settled: vi.fn<(account: string, source: string) => boolean>(() => false),
+  settled: vi.fn<(config: unknown, account: string, source: string) => boolean>(() => false),
   recordRead: vi.fn(),
-  candidate: vi.fn<(account: string, source: string) => unknown>(),
+  candidate: vi.fn<(config: unknown, account: string, source: string) => unknown>(),
   getBlock: vi.fn(),
   getItem: vi.fn<(key: string) => Promise<string | null>>(async () => null),
   serviceDeps: [] as unknown[],
@@ -70,7 +70,6 @@ vi.mock("@obsidion/sdk", async (original) => ({
   readSipaDepositsConsumed: h.readSipaDepositsConsumed,
   migrationRouteFor: h.route,
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => h.config }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({
     getBlockNumber: async () => 1n,
@@ -128,6 +127,7 @@ const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks 
 )
 const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
 const { closeSession, switchSession } = await import("../../../src/session/session")
+const { fixed } = await import("@obsidion/front-core")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 const NETWORK = "0xrollup"
@@ -165,6 +165,8 @@ beforeEach(() => {
   closeSession()
   // The account's session, its own tasks left out; `h.storageId` is the device's committed account.
   const page = { ...testPage(fakeAuth()), device: { get: () => ({ storageId: h.storageId }) } }
+  page.contractService = () => fixed("contractService", {} as never)
+  page.config = h.config as never
   const deps = pageSessionDeps(page as never)
   session = switchSession({ id: "acct", prefix: "obsidion.acct." }, (namespace) => ({
     ...deps(namespace),
@@ -178,7 +180,7 @@ beforeEach(() => {
   h.setupSipaDiscovery.mockResolvedValue({ broadcaster: "0xbroadcaster" })
   h.fetchSipaEvents.mockResolvedValue([])
   h.derive.mockResolvedValue([])
-  h.sourceChain.mockImplementation(async (active) => ({ kind: "pxe", ...active }))
+  h.sourceChain.mockImplementation(async (_config, active) => ({ kind: "pxe", ...active }))
   h.isReadableSource.mockResolvedValue(true)
   h.otherSources.mockResolvedValue([])
   h.savingsTuple.mockResolvedValue(undefined)
@@ -246,6 +248,7 @@ describe("probeAccountResiduals — frozen sources", () => {
     expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, own: expect.anything() })
     expect(h.sourceFrozenEscrows).toHaveBeenCalledWith({
       chain: { kind: "pxe", wallet, account },
+      contractService: expect.anything(),
       tuple,
       masterSecret: "0x01",
       rows: [{ link: "row" }],
@@ -362,8 +365,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
   it("fails, rather than reads no history, when boot could not read a previous generation's profile", async () => {
     // Boot leaves the unread generation out of the config's source rollups, so another
     // generation's manifests resolve to none, as they do for an account with no history.
-    h.config = {
-      ...h.config,
+    Object.assign(h.config, {
       sourceRollupIssues: [
         {
           profileUrl: "https://config.example/profiles/v5/0.44.0.json",
@@ -371,7 +373,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
           message: "profile fetch failed: no complete response within 15000ms",
         },
       ],
-    }
+    })
     await expect(probeAccountResiduals(session, wallet, account, undefined)).rejects.toBeInstanceOf(
       ManifestUnavailableError,
     )
@@ -526,7 +528,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         h.getItem.mockResolvedValue("{}")
         await probeAccountResiduals(session, wallet, account, undefined)
         await vi.waitFor(() =>
-          expect(h.recordRead).toHaveBeenCalledWith("0xacct", v5.portal, {
+          expect(h.recordRead).toHaveBeenCalledWith(h.config, "0xacct", v5.portal, {
             empty: true,
             tip: { number: 9n, hash: "0xtip" },
             priorFinal,
@@ -559,7 +561,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         historic: [v5, v5Savings],
         destinations: new Map([["0xv5susds", savings]]),
       })
-      h.settled.mockImplementation((...[, source]) => source === v5Savings.portal)
+      h.settled.mockImplementation((...[, , source]) => source === v5Savings.portal)
       const history = vi.fn<(scan: { deployments: unknown[] }) => Promise<object>>(async () => ({
         entries: {},
         short: [],
@@ -603,7 +605,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         h.probe.mockResolvedValue([{ ...empty, ...over }])
         h.getItem.mockResolvedValue("{}")
         await probeAccountResiduals(session, wallet, account, undefined)
-        expect(h.recordRead).toHaveBeenCalledWith("0xacct", v5.portal, { empty: false })
+        expect(h.recordRead).toHaveBeenCalledWith(h.config, "0xacct", v5.portal, { empty: false })
         expect(h.recordRead).toHaveBeenCalledTimes(1)
       },
     )
@@ -734,26 +736,23 @@ describe("probeAccountResiduals — historic SIPA derivation", () => {
 describe("migrationFeatureListed", () => {
   const source = { ...tuple, portal: "0xv5portal" } as never
   const destination = { ...current, operationExecutor: "0xexec" } as never
+  const listed = () => migrationFeatureListed(session.page.chain, [{ source, destination }])
 
   it("reads the manifest again, and only it, for a route of a waiting source", async () => {
-    h.deployment.mockResolvedValue({ deployment: { features: [], bridges: [] } })
+    const deployment = { features: [], bridges: [] }
+    h.deployment.mockResolvedValue({ deployment })
     h.route.mockReturnValue(undefined)
-    expect(await migrationFeatureListed([{ source, destination }])).toBe(false)
+    expect(await listed()).toBe(false)
     expect(h.invalidate).toHaveBeenCalledTimes(1)
-    expect(h.route).toHaveBeenCalledWith(
-      { features: [], bridges: [] },
-      "0xv5portal",
-      "0xcurrent",
-      "0xexec",
-    )
+    expect(h.route).toHaveBeenCalledWith(deployment, "0xv5portal", "0xcurrent", "0xexec")
     h.route.mockReturnValue({ executor: "0xexec" })
-    expect(await migrationFeatureListed([{ source, destination }])).toBe(true)
+    expect(await listed()).toBe(true)
     expect(h.probe).not.toHaveBeenCalled()
   })
 
   it("throws when the manifest can't be read", async () => {
     const failed = new Error("fetch failed")
     h.deployment.mockRejectedValue(failed)
-    await expect(migrationFeatureListed([{ source, destination }])).rejects.toBe(failed)
+    await expect(listed()).rejects.toBe(failed)
   })
 })

@@ -107,6 +107,7 @@ export interface Page extends PageSessions {
   /** The resolved config ContractService was built from. */
   config: WebWalletConfig
   chain: PageChain
+  liveProfilePortal: WebBootConfig["liveProfilePortal"]
   database: Database
   auth: WebAlphaAuthService
   visible: ReadonlyStore<boolean>
@@ -156,7 +157,7 @@ export interface Page extends PageSessions {
 export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(
-  { config, contractServiceOptions }: WebBootConfig,
+  { config, contractServiceOptions, liveProfilePortal }: WebBootConfig,
   dev: Pick<Page, "onboardingMock" | "demoDepositAddress"> = {},
 ): Page {
   const database = openDatabase(opfsBackend)
@@ -183,7 +184,8 @@ export function openPage(
   const wagmi = wagmiConfig(config)
   const page: Page = {
     config,
-    chain: createPageChain(config),
+    chain: createPageChain(config, contractServiceOptions.resolveClassArtifact),
+    liveProfilePortal,
     ...core,
     auth,
     visible: documentVisible,

@@ -66,7 +66,7 @@ export interface PaylinkExitDeps {
 /** The voucher rail's sponsor context plus the link's escrow, registered in this PXE. */
 async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string) {
   const chain = await chainOf(session)
-  const source = await readPaylinkSource(chain, fragment, session.page.chain)
+  const source = await readPaylinkSource(chain, fragment, session.page)
   const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple: source.tuple })
   return { ...chain, sponsor, ...source }
 }
@@ -88,8 +88,8 @@ export async function linkVoucherUses(
   const params = decodePaylinkInline(fragment)
   const chain = await chainOf(session)
   const tuple = tokenAddress
-    ? await paylinkTuple(session.page.chain, tokenAddress)
-    : (await readPaylinkSource(chain, fragment, session.page.chain)).tuple
+    ? await paylinkTuple(session.page, tokenAddress)
+    : (await readPaylinkSource(chain, fragment, session.page)).tuple
   const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple })
   return withTimeout(paylinkVoucherUses({ ...chain, sponsor }, params), VOUCHER_READ_TIMEOUT_MS)
 }
@@ -143,7 +143,7 @@ export async function planCashOutSwap(
 ): Promise<SwapLeg | undefined> {
   const chain = await chainOf(session)
   const reads = session.page.chain
-  const { params, note, tuple } = await readPaylinkSource(chain, fragment, reads)
+  const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   const recoverer = { account: recipient, secret: params.secret }
   return planSwapLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
@@ -185,7 +185,7 @@ async function cashOutLinkFlow(
   }
   const tokenAddress = note.tokenAddress
   const [signer, token] = await Promise.all([
-    historicTeeSigner(tuple),
+    historicTeeSigner(deps.session.page.config, tuple),
     deps.session.page.chain.tokenImmutablesOf(tuple.l2Token),
   ])
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.

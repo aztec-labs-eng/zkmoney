@@ -30,7 +30,6 @@ import {
   type Resource,
   type SipaRow,
 } from "@obsidion/front-core"
-import { getWebBroadcasterArtifact } from "../../config/classArtifacts"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
@@ -123,7 +122,7 @@ export function sipaDiscoveryResource(
         DEFAULT_CONTRACTS.claimFpc,
       )
       await setupSipaDiscovery({
-        artifactFor: (address) => getWebBroadcasterArtifact(wallet, address),
+        artifactFor: (address) => chain.broadcasterArtifact(wallet, address),
         pxe: wallet.pxe as never,
         node: wallet.node as never,
         publicClient: l1PublicClient(config),
@@ -135,7 +134,7 @@ export function sipaDiscoveryResource(
       // `.at()` registers the contract in the PXE, so it is built once per wallet.
       const broadcaster = BroadcasterContract.at(
         AztecAddress.fromStringUnsafe(address),
-        await getWebBroadcasterArtifact(wallet, address),
+        await chain.broadcasterArtifact(wallet, address),
         wallet as never,
       )
       return { broadcaster }

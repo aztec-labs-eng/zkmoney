@@ -111,7 +111,6 @@ import {
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
-import { ensClient } from "../lib/ens"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
@@ -276,7 +275,7 @@ export function sessionTasks(session: Core) {
           rows: derived([built.reads.paying], (rows) => rows.records),
           approve: (address) => contacts.approveAutoAdded(address),
         }),
-        nameL1ContactsByEns(contacts, ensClient),
+        nameL1ContactsByEns(contacts, session.page.chain.ensClient),
       )
     }
     return built
@@ -387,7 +386,7 @@ export function sessionTasks(session: Core) {
         wallet,
         records: session.rollup.oldVersionWithdrawals(),
         settle: (id, wallet) =>
-          settleOldVersionWithdrawal(session.savingsMoves, id, (hash) =>
+          settleOldVersionWithdrawal(session.page.config, session.savingsMoves, id, (hash) =>
             broadcastState(wallet, hash),
           ),
       }),

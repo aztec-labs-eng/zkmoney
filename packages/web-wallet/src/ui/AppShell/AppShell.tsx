@@ -173,7 +173,7 @@ export function SidebarLayout({
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const finishLogout = useCallback(
-    () => logout(session, () => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
+    () => logout(session.page, () => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
     [session, obsidionWallet],
   )
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications

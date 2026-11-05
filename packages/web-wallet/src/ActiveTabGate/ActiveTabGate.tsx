@@ -26,7 +26,6 @@ import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/acti
 import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
 import { originWasFresh } from "../platform/storage/freshOrigin"
 import { carryRetiredConfig } from "../platform/storage/retiredConfig"
-import { activeRollup } from "../platform/storage/rollupStorage"
 import { removeOldWalletKeys } from "../platform/storage/storageMigrations/oldLocalStorage"
 import {
   closeWalletStore,
@@ -109,8 +108,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       if (!isPayPath(location.pathname)) warmPxe()
       // The fresh-origin check must not see this page's own database.
       await originWasFresh()
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      await openWalletStore(activeRollup(), { persistent: await opfsAvailable() })
+      await openWalletStore(config.profileRollupVersion, { persistent: await opfsAvailable() })
       try {
         // A retired database's preferences first: the device load carries older builds'
         // `localStorage` copies only into keys still absent.
@@ -151,7 +149,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
     // Nothing reads those keys, so a failed removal is left to the next activation or logout.
     prepare: async (opened) => {
       try {
-        removeOldWalletKeys()
+        removeOldWalletKeys(config.profileRollupVersion)
       } catch (e) {
         console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
       }

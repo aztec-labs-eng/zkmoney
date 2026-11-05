@@ -115,7 +115,7 @@ describe("session commit against the wallet database", () => {
     const commit = service.commitSecret(input, () => true)
     await held.entered
     service.lockOut()
-    const out = signOut({ ...testPage(), auth: service })
+    const out = signOut({ ...testPage(), auth: service, config: { profileRollupVersion: "r" } })
     held.open()
     expect(await commit).toBe(false)
     await out
@@ -129,7 +129,7 @@ describe("session commit against the wallet database", () => {
     const commit = service.commitSecret(input, () => true)
     await held.entered
     service.lockOut()
-    const out = signOut({ ...testPage(), auth: service })
+    const out = signOut({ ...testPage(), auth: service, config: { profileRollupVersion: "r" } })
     held.fail(new Error("disk"))
     await expect(commit).rejects.toThrow("disk")
     await out

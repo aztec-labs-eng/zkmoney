@@ -39,7 +39,6 @@ const DAI = 10n ** 18n
 vi.mock("../../../src/features/token/oxideToken", () => ({
   currentTxAmountCap: async () => 5n * DAI,
 }))
-vi.mock("../../../src/config/classArtifacts", () => ({ getWebOxideToken: async () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getFeeTokenBridgeTuple: async () => ({}),
   l1PublicClient: () => ({}),

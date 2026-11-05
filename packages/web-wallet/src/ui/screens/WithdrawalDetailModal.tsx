@@ -36,7 +36,7 @@ import {
 } from "../../features/withdraw/withdrawAssets"
 import { l2TxUrl } from "../../lib/explorer"
 import rowCopy from "../activity/ActivityRow.copy"
-import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
+import { l1Links, whenLabel } from "../detailRows"
 import copy from "./WithdrawalDetailModal.copy"
 import { tokenAmount, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
@@ -145,6 +145,7 @@ export function WithdrawalDetailModal({
   onClose: () => void
 }) {
   const { config } = useSession().page
+  const { l1TxUrl, l1AddressUrl } = l1Links(config)
   const note = recovery ? recoveryCopy.activity.line[recovery.state] : waitingNote(record)
   const recoveryLabel = recovery && recoveryCopy.badge[recovery.state]
   const deposited = recovery?.deposited

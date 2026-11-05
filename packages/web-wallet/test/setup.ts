@@ -2,7 +2,6 @@
 // previously re-declared per test file.
 import { beforeEach } from "vitest"
 import { activateTab } from "../src/platform/storage/activeTab"
-import { setActiveRollup } from "../src/platform/storage/rollupStorage"
 import {
   __setWalletDbBackendForTests,
   closeWalletStore,
@@ -13,12 +12,9 @@ import { testWalletDbs } from "./support/fakeWalletDb"
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-// The storage partition a booted wallet would have, so suites that never boot a profile can use
-// storage, and one that boots the sandbox fixture later lands on the same partition.
-setActiveRollup(sandboxProfile().shared.rollupVersion)
-
-// Every test starts on an empty in-memory wallet database for that rollup. Suites that need
-// persistence, failures or several rollups reopen through `testWalletDbs()`.
+// Every test starts on an empty in-memory wallet database for the sandbox fixture's rollup, which a
+// suite that boots that fixture lands on. Suites that need persistence, failures or several rollups
+// reopen through `testWalletDbs()`.
 const walletDbs = testWalletDbs()
 const TEST_PAGE = Symbol.for("zk.money/test-page")
 __setWalletDbBackendForTests(walletDbs)

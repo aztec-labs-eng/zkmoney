@@ -18,13 +18,13 @@ export function useL2TxUrl(networkId: string | undefined): ((txHash: string) => 
   useEffect(() => {
     if (current) return
     let cancelled = false
-    void retiredRollupMajor(networkId).then(
+    void retiredRollupMajor(session.page.config, networkId).then(
       (major) => !cancelled && setResolved({ networkId, major }),
     )
     return () => {
       cancelled = true
     }
-  }, [current, networkId])
+  }, [session.page.config, current, networkId])
   if (!current && resolved?.networkId !== networkId) return null
   const base = l2ExplorerTxEffectsBase(network, nodeUrl, current ? undefined : resolved?.major)
   return (txHash) => `${base}${txHash}`

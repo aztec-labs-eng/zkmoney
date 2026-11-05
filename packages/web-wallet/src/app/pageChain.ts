@@ -1,4 +1,6 @@
-import type { WebWalletConfig } from "../config/env"
+import { createPublicClient } from "viem"
+import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
+import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import {
   getDeploymentTable,
   getFeeTokenBridgeTuple,
@@ -29,8 +31,8 @@ import { withdrawalReads } from "../features/withdraw/executorReads"
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const savings = () => import("../features/savings/savingsGateway")
 
-/** The page's reads over `config`. */
-export function createPageChain(config: WebWalletConfig): PageChain {
+/** The page's reads over `config`, and the profile's class catalog `resolve`. */
+export function createPageChain(config: WebWalletConfig, resolve?: WebClassArtifactResolver) {
   return {
     // eslint-disable-next-line local/page-singleton -- ZKM-1778
     oxideTuple: () => getOxideTuple(config),
@@ -66,5 +68,11 @@ export function createPageChain(config: WebWalletConfig): PageChain {
     // Loaded on first read, so building the reads loads no Savings code.
     skySavings: async () => (await savings()).getSkySavings(config),
     savingsTuple: async () => (await savings()).getSavingsTuple(config),
-  }
+    broadcasterArtifact: webBroadcasterArtifact(resolve),
+    ensClient: () => {
+      const chain = l1ChainFor(config.l1ChainId)
+      if (!chain.contracts?.ensUniversalResolver) return null
+      return createPublicClient({ chain, transport: l1Transport(config) })
+    },
+  } satisfies PageChain
 }

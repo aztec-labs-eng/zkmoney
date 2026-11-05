@@ -16,7 +16,7 @@ const { readPaylinkSource, assertPaylinkSwapSource } = await import(
   "../../../src/features/paylink/paylinkSource"
 )
 
-const reads = { oxideTuple: async () => active } as never
+const page = { config: {}, chain: { oxideTuple: async () => active } } as never
 
 beforeEach(() => {
   readNote.mockReset()
@@ -25,15 +25,15 @@ beforeEach(() => {
 it("uses the escrow token to select its historical deployment", async () => {
   readNote.mockResolvedValue({ tokenAddress: { toString: () => "0xOLDTOKEN" }, amount: 12n })
   findHistoric.mockResolvedValue(historic)
-  const result = await readPaylinkSource({} as never, "fragment", reads)
+  const result = await readPaylinkSource({} as never, "fragment", page)
   expect(result.tuple).toBe(historic)
   expect(result.note.amount).toBe(12n)
-  expect(findHistoric).toHaveBeenCalledWith("0xOLDTOKEN")
+  expect(findHistoric).toHaveBeenCalledWith({}, "0xOLDTOKEN")
 })
 it("refuses a delisted source instead of substituting active services", async () => {
   readNote.mockResolvedValue({ tokenAddress: { toString: () => historic.l2Token } })
   findHistoric.mockResolvedValue(null)
-  await expect(readPaylinkSource({} as never, "fragment", reads)).rejects.toThrow(
+  await expect(readPaylinkSource({} as never, "fragment", page)).rejects.toThrow(
     "deployment is unavailable",
   )
 })

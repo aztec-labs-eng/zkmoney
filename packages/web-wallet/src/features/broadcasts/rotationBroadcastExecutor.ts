@@ -128,7 +128,7 @@ export function rotationExecutor(
       const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
         getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
-        registeredBroadcaster(wallet, tuple),
+        registeredBroadcaster(chain, wallet, tuple),
         readSipaDeployed(l1PublicClient(config), sipa),
         getSipaSweepRoutes(
           session.page,

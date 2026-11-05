@@ -30,7 +30,7 @@ import {
   CopyableValue,
   DetectingRow,
   HashRow,
-  l1TxUrl,
+  useL1Links,
   whenLabel,
 } from "../../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -152,6 +152,7 @@ export function RegistrationDepositDetailModal({
   }
   onClose: () => void
 }) {
+  const { l1TxUrl } = useL1Links()
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const depositAdmitted = useDepositAdmission(record)
   const seen = useDepositShown(record)
