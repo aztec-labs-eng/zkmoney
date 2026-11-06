@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Files each test that failed on main as a test-failure issue, assigned to the commit's author.
+"""Files each test that failed on main in Linear, assigned to the commit's author.
 
 ci3.yml calls this after a failed run on main (docs/conventions/test-all.md#flaky-tests). It never
 fails the job.
@@ -9,9 +9,10 @@ import os
 import subprocess
 import sys
 
+import ci_linear
 import ci_owners
 
-LABEL = "test-failure"
+LABELS = ("test-failure",)
 
 
 def run_gh(*args):
@@ -31,7 +32,7 @@ def failed_tests(repo, sha, since, gh):
             and "scripts/run_test.sh" in status["context"] and status["created_at"] >= since}
 
 
-def file_failures(env, gh):
+def file_failures(env, gh, query):
     repo, sha = env["GITHUB_REPOSITORY"], env["COMMIT_HASH"]
     since = json.loads(gh("api", f"repos/{repo}/actions/runs/{env['RUN_ID']}"))["run_started_at"]
     failures = failed_tests(repo, sha, since, gh)
@@ -39,36 +40,34 @@ def file_failures(env, gh):
         print("file_main_failures: no ci/ failure statuses, so no test failed")
         return
     run = f"https://github.com/{repo}/actions/runs/{env['RUN_ID']}"
-    _, by_marker = ci_owners.open_issues(repo, gh)
     suspect = ci_owners.commit_author(repo, sha, gh)
-    ci_owners.create_labels(repo, ((LABEL, "b60205"),), gh)
+    user = ci_owners.linear_user(suspect)
     new = []
     for cmd, log in failures.items():
         occurrence = f"Run: {run}\nCommit: {sha}\nLog: {log or 'none'}"
-        if number := by_marker.get(ci_owners.marker(cmd)):
-            gh("issue", "comment", str(number), "-R", repo, "--body", f"Failed on main.\n\n{occurrence}")
-            print(f"#{number}: {cmd}")
+        if issue := ci_linear.find(cmd, query):
+            ci_linear.comment(issue, f"Failed on main.\n\n{occurrence}", query)
+            print(f"{issue['identifier']}: {cmd}")
             continue
-        body = (f"{ci_owners.marker(cmd)}\nThis test failed on main.\n\n```\n{cmd}\n```\n\n{occurrence}\n\n"
+        body = (f"This test failed on main.\n\n```\n{cmd}\n```\n\n{occurrence}\n\n"
                 "The issue is assigned to the commit's author. Rerun it from the repository root with the "
-                "command above. Each later failure on main adds a comment.")
-        url = gh("issue", "create", "-R", repo, "--title", f"Test failed on main: {cmd[-200:]}",
-                 "--body", body, "--label", LABEL, "--label", ci_owners.LABSBOX_LABEL[0]).strip()
-        print(f"test-failure {url}: {cmd}")
-        if suspect:
+                "command above. Each later flake or failure on main adds a comment.")
+        issue = ci_linear.create(cmd, f"Test failed on main: {cmd[-200:]}", body, LABELS, query)
+        print(f"{issue['identifier']}: {cmd}")
+        if user:
             try:
-                ci_owners.assign(repo, url.rsplit("/", 1)[-1], suspect, gh)
-            except subprocess.CalledProcessError as error:
-                print(f"file_main_failures: could not assign {url}: {error.stderr}", file=sys.stderr)
-        new.append(f"• `{cmd}`: {url} (log: {log or 'none'})")
+                ci_linear.assign(issue, user, query)
+            except (OSError, ValueError) as error:
+                print(f"file_main_failures: could not assign {issue['url']}: {error}", file=sys.stderr)
+        new.append(f"• `{cmd}`: {issue['url']} (log: {log or 'none'})")
     if new:
         ci_owners.post_slack(f"{ci_owners.mention(suspect)}: {len(new)} test(s) failed on main at {sha[:10]} "
                              f"({run}). Assigned to you:\n" + "\n".join(new), env)
 
 
-def main(env=os.environ, gh=run_gh):
+def main(env=os.environ, gh=run_gh, query=None):
     try:
-        file_failures(env, gh)
+        file_failures(env, gh, query or ci_linear.linear(env))
     except (OSError, subprocess.CalledProcessError, KeyError, ValueError) as error:
         print(f"file_main_failures: could not file the failures: {getattr(error, 'stderr', '') or error}",
               file=sys.stderr)

@@ -112,22 +112,23 @@ A test command that matches a `.test_patterns.yml` entry with `retry: true` runs
 fails, and passing then makes it a flake, which does not fail the build. A command that matches no
 such entry fails on its first failure.
 
-After each run, CI3 calls `scripts/process_flake_log.py` with the run's FLAKED lines. On `main` it
-keeps one open issue labeled `flaky-test` per flaked command and comments on it for each flake. A
-new issue is also labeled `deflake-wanted`, and the script dispatches
-`.github/workflows/flake-deflake.yml`. LabsBox starts a session when that workflow succeeds, and
-the session opens a draft PR that fixes each `deflake-wanted` test. LabsBox also starts a session
-when a CI3 run on `main` fails: it tells a flake from a real break, and for a flake it adds the
-retry entry and fixes the test. Both triggers are LabsBox `workflow_triggers` entries.
+Each test command that flakes or fails on `main` gets one open Linear issue in ZKM, found by the
+command's key at the end of its description. A later flake or failure of that command adds a
+comment to it, whichever came first. Each new issue is assigned to a suspect, who is pinged in
+#obsidion-ci. The suspect for a failure is the commit's author. The suspect for a flake is the last
+author of its test file, else the commit's author. `.github/ci-people.json` maps GitHub logins to
+Slack member ids and Linear users. Add yourself there to be tagged and assigned.
 
-When a CI3 run on `main` fails, `scripts/file_main_failures.py` reads the `ci/<command>` failure
-statuses that CI3 posts, and keeps one open issue labeled `test-failure` per failed command. A
-command has one open issue either way: a flake of a test with an open `test-failure` issue, or a
-failure of one with an open `flaky-test` issue, adds a comment to that issue. Each
-new issue, for a flake or a failure, is assigned to a suspect, who is pinged in #obsidion-ci. The
-suspect for a failure is the commit's author. The suspect for a flake is the last author of its
-test file, else the commit's author. `.github/slack-ids.json` maps GitHub logins to Slack member
-ids. Add yourself there to be tagged.
+- After each run on `main`, CI3 calls `scripts/process_flake_log.py` with the run's FLAKED lines.
+  The build instance has no Linear key, so the script dispatches `.github/workflows/file-flakes.yml`,
+  which files the flakes from a GitHub runner (`scripts/file_flakes.py`). A new flake is labeled
+  `flaky-test` and `deflake-wanted`, and the workflow then dispatches `flake-deflake.yml`.
+- When a CI3 run on `main` fails, `scripts/file_main_failures.py` reads the `ci/<command>` failure
+  statuses that CI3 posts, and labels a new issue `test-failure`.
+- LabsBox starts a session when `flake-deflake.yml` succeeds, and the session opens a draft PR that
+  fixes each `deflake-wanted` test. LabsBox also starts a session when a CI3 run on `main` fails:
+  it tells a flake from a real break, and opens a fix PR. Each PR says "Fixes ZKM-<n>". Both
+  triggers are LabsBox `workflow_triggers` entries.
 
 A retry entry sets `notify_on: []`. The scripts above already ping the suspect, and without it CI3
 also posts each flake, by default to Aztec's `#aztec3-ci`.

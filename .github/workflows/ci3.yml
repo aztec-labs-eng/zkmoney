@@ -23,8 +23,7 @@ jobs:
       id-token: write # OIDC assume-role with AWS
       contents: read
       statuses: write # per-job commit statuses posted with github.token
-      issues: write # scripts/process_flake_log.py files flaky-test issues on main
-      actions: write # and dispatches flake-deflake.yml
+      actions: write # scripts/process_flake_log.py dispatches file-flakes.yml
     steps:
       # No submodules here: ./bootstrap.sh init fetches ci3, and the build instance clones the rest itself.
       - name: Checkout
@@ -78,11 +77,12 @@ jobs:
       - name: Post-Actions
         run: ./.github/ci3_success.sh
 
-      # Each test that failed gets an issue assigned to the commit's author, and a Slack ping.
+      # Each test that failed gets a Linear issue assigned to the commit's author, and a Slack ping.
       - name: File the tests that failed on main
         if: failure() && github.event_name != 'pull_request' && github.ref_name == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           COMMIT_HASH: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}

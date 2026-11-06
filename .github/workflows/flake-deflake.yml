@@ -1,6 +1,6 @@
-# Asks LabsBox to deflake the open flaky-test issues labeled deflake-wanted. scripts/process_flake_log.py
-# dispatches it after it files a new issue on main, and LabsBox starts a session when a run succeeds
-# (its workflow_triggers entry for this file). The run itself does nothing.
+# Asks LabsBox to deflake the open Linear issues labeled deflake-wanted. scripts/file_flakes.py
+# dispatches it after it files a new flake, and LabsBox starts a session when a run succeeds (its
+# workflow_triggers entry for this file). The run itself does nothing.
 name: Flake deflake
 
 on:
