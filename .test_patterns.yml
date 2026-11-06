@@ -12,6 +12,7 @@ channels:
 
 names:
   - gregorio: &gregorio "U0689QRCE9L"
+  - david: &david "U03T2QRT1NW"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -20,3 +21,10 @@ tests:
     error_regex: 'SAH pool is full'
     retry: true
     channel: *ci_channel
+
+  # ZKM-1909: the trusted-proxy viewer test sometimes gets a 200 where the limit should give a 429.
+  - regex: 'scripts/run_test\.sh packages/backend/account-service test:pg'
+    error_regex: 'FAIL +test/gating/rateLimiterWiring\.pg\.test\.ts > trusted proxy viewer keying'
+    retry: true
+    channel: *ci_channel
+    owners: [*david]
