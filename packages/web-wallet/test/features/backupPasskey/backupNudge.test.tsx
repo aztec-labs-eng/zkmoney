@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
-import { HomeBackupNudge } from "../../../src/features/backupPasskey/BackupNudge/BackupNudge"
+import { BackupNudge } from "../../../src/features/backupPasskey/BackupNudge/BackupNudge"
 import { backupSeenOnChain } from "../../../src/features/backupPasskey/backupReminder"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { createBackupNudges, memoryBackend, openDatabase } from "@obsidion/front-core"
@@ -18,19 +18,19 @@ import { openTestSession } from "../../support/session"
 const KEY = "ab".repeat(64)
 const DOLLAR = 10n ** 18n
 
-describe("HomeBackupNudge", () => {
+describe("BackupNudge", () => {
   let root: Root | undefined
   let container: HTMLDivElement
 
-  /** A session on a passkey that may sync, the account's only one. */
-  async function signIn() {
+  /** A session on the account's only passkey, one that may sync unless `oneDevice`. */
+  async function signIn(oneDevice = false) {
     const map = new WebPasskeyIdentityMap(testCore().database, "localhost")
     await map.upsert({
       credentialId: "cred",
       l2Address: "0xacct",
       pubkey: KEY,
       isMskRoot: true,
-      backupEligible: true,
+      backupEligible: !oneDevice,
     })
     await seedDeviceKeys({ credentialId: "cred" })
   }
@@ -49,16 +49,15 @@ describe("HomeBackupNudge", () => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    await act(async () => root!.render(<HomeBackupNudge />))
+    await act(async () => root!.render(<BackupNudge />))
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
   }
 
   const card = () => container.querySelector('[data-testid="backup-nudge"]')
 
-  beforeEach(async () => {
+  beforeEach(() => {
     localStorage.clear()
     backupSeenOnChain.set(false)
-    await signIn()
   })
 
   afterEach(async () => {
@@ -67,6 +66,7 @@ describe("HomeBackupNudge", () => {
   })
 
   it("stays hidden while a saved add does not read, never reading it as none", async () => {
+    await signIn()
     open()
     await show()
     expect(card()).not.toBeNull()
@@ -81,17 +81,35 @@ describe("HomeBackupNudge", () => {
     expect(card()).toBeNull()
   })
 
+  async function dismiss() {
+    const button = card()?.querySelector(".zkm-nudge-card__dismiss")
+    await act(async () => (button as HTMLButtonElement).click())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  }
+
   it("keeps the balance card put off in the next session", async () => {
+    await signIn()
     const backend = memoryBackend()
     open(backend)
     await show()
-    const dismiss = card()?.querySelector(".zkm-nudge-card__dismiss")
-    await act(async () => (dismiss as HTMLButtonElement).click())
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    await dismiss()
     expect(card()).toBeNull()
 
     open(backend)
     await show()
     expect(card()).toBeNull()
+  })
+
+  it("puts a one-device passkey's card off for the session only", async () => {
+    await signIn(true)
+    const backend = memoryBackend()
+    open(backend)
+    await show()
+    await dismiss()
+    expect(card()).toBeNull()
+
+    open(backend)
+    await show()
+    expect(card()).not.toBeNull()
   })
 })

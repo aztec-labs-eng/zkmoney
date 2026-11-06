@@ -1,13 +1,8 @@
 import { useSyncExternalStore } from "react"
-import {
-  memoryStore,
-  useStore,
-  type BackupNudgePutOff,
-  type BalanceView,
-  type RecordSet,
-} from "@obsidion/front-core"
-import { backupPasskeySettingsEnabled } from "../../config/features"
+import { bestEffort } from "@obsidion/core/errors"
+import { memoryStore, useStore, type BalanceView, type RotationDrive } from "@obsidion/front-core"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
+import type { DeviceState } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 import { savingsMoving, withdrawalInFlight } from "./backupPasskeyFacts"
 import {
@@ -21,21 +16,25 @@ import {
 import { useBackupRotation } from "./backupRotations"
 import { awaitsApproval, useRotationDrives } from "./rotationDrive"
 
-const NO_PUT_OFF = memoryStore<RecordSet<BackupNudgePutOff>>({
-  records: [],
-  loaded: true,
-  failed: false,
-}).readonly
+const NOT_PUT_OFF = memoryStore<bigint | null | "unread">(null).readonly
 const SHOWN = memoryStore(false).readonly
+
+/** Whether a saved add waits on the user's tap to move on. */
+export const approvalWaiting = (drives: ReadonlyMap<string, RotationDrive>) =>
+  [...drives.values()].some((drive) => awaitsApproval(drive) && !drive.approving)
+
+// At module scope, so the store's cache parses the passkey map once per change.
+const sessionRecord = ({ credentialId, passkeyMap }: DeviceState) =>
+  credentialId ? backupRecordFor(passkeyMap, credentialId) : undefined
 
 function useNudgeFacts(): BackupNudgeFacts {
   const session = useSession()
   const saved = useBackupRotation()
   const backupOnChain = useSyncExternalStore(backupSeenOnChain.subscribe, backupSeenOnChain.get)
-  const { credentialId, passkeyMap } = useStore(session.device)
+  const record = useStore(session.device, sessionRecord)
   return {
-    enabled: backupPasskeySettingsEnabled && session.backupNudges !== null,
-    record: credentialId ? backupRecordFor(passkeyMap, credentialId) : undefined,
+    enabled: session.backupNudges !== null,
+    record,
     noAddSaved: saved === null,
     backupOnChain,
   }
@@ -46,19 +45,14 @@ export const useBackupNudge = (): BackupNudge | undefined => backupNudge(useNudg
 
 const mainBalance = ({ known, main }: BalanceView) => (known ? main?.atomic ?? 0n : undefined)
 
-const putOffAt = ({ records, loaded, failed }: RecordSet<BackupNudgePutOff>) =>
-  failed || !loaded ? "unread" : records[0]?.threshold ?? null
-
-/** Home's card for the session's account. */
-export function useHomeNudge(): HomeNudge | undefined {
+/** Home's card for the session's account, and its "Not now". */
+export function useHomeNudge(): { nudge: HomeNudge | undefined; dismiss: () => void } {
   const session = useSession()
-  const facts = useNudgeFacts()
   const nudges = session.backupNudges
   const withdrawals = useStore(session.withdrawals.list)
   const moves = useStore(session.savingsMoves.view)
-  const drives = useRotationDrives()
-  return homeNudge({
-    ...facts,
+  const nudge = homeNudge({
+    ...useNudgeFacts(),
     balance: useStore(session.balances.view, mainBalance),
     busy:
       !withdrawals.hydrated ||
@@ -66,8 +60,14 @@ export function useHomeNudge(): HomeNudge | undefined {
       moves.failed ||
       withdrawalInFlight(withdrawals.records) ||
       savingsMoving(moves.records, withdrawals.records),
-    putOffAt: useStore(nudges?.putOff ?? NO_PUT_OFF, putOffAt),
-    hiddenForPage: useStore(nudges?.hiddenForPage ?? SHOWN),
-    awaitsApproval: [...drives.values()].some((drive) => awaitsApproval(drive) && !drive.approving),
+    putOffAt: useStore(nudges?.putOffAt ?? NOT_PUT_OFF),
+    hiddenForSession: useStore(nudges?.hiddenForSession ?? SHOWN),
+    awaitsApproval: approvalWaiting(useRotationDrives()),
   })
+  const dismiss = () => {
+    if (nudge?.kind === "oneDevice") nudges?.hideForSession()
+    if (nudge?.kind === "oneKey" && nudges)
+      void bestEffort("unknown", nudges.putOffUntilAbove(nudge.threshold))
+  }
+  return { nudge, dismiss }
 }

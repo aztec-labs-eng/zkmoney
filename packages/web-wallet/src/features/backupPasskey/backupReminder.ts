@@ -24,8 +24,7 @@ const DOLLAR = 10n ** BigInt(DEFAULT_DECIMALS)
 /**
  * The balance threshold Main's balance has reached, atomic; undefined below the first. Home's
  * balance card shows at $100 and, once put off, again at each tenfold step. Only Main's last read
- * balance counts: not Savings, nor funds still arriving. Product has yet to choose between $100
- * and $1,000, and the step after a "Not now".
+ * balance counts: not Savings, nor funds still arriving.
  */
 export function balanceThreshold(main: bigint): bigint | undefined {
   let threshold = 100n * DOLLAR
@@ -35,7 +34,7 @@ export function balanceThreshold(main: bigint): bigint | undefined {
 }
 
 export type BackupNudgeFacts = {
-  /** The build offers the backup add, to an account. */
+  /** The session has the add: the build offers it, to an account. */
   enabled: boolean
   /** The session passkey's record. */
   record: BackupRecord | undefined
@@ -58,12 +57,11 @@ export function backupNudge(facts: BackupNudgeFacts): BackupNudge | undefined {
 export type HomeNudgeFacts = BackupNudgeFacts & {
   /** Main's last read balance; undefined until it is known. */
   balance: bigint | undefined
-  /** A withdrawal or Savings move under way, which the add waits for. */
+  /** A withdrawal or Savings move under way, or not read yet, which the add waits for. */
   busy: boolean
-  /** The threshold a saved "Not now" put the balance card off at; `unread` until it reads. */
+  /** From the account's `BackupNudges`. */
   putOffAt: bigint | null | "unread"
-  /** The one-device card was put off on this page. */
-  hiddenForPage: boolean
+  hiddenForSession: boolean
   /** A saved add waits on the user's last approval. */
   awaitsApproval: boolean
 }
@@ -79,9 +77,9 @@ export function homeNudge(facts: HomeNudgeFacts): HomeNudge | undefined {
   const nudge = backupNudge(facts)
   const { balance, putOffAt } = facts
   if (!nudge || balance === undefined) return undefined
-  // From the first deposit, every session.
+  // Once Main holds funds, every session.
   if (nudge === "oneDevice")
-    return balance > 0n && !facts.hiddenForPage ? { kind: "oneDevice" } : undefined
+    return balance > 0n && !facts.hiddenForSession ? { kind: "oneDevice" } : undefined
   const threshold = balanceThreshold(balance)
   if (threshold === undefined || facts.busy || putOffAt === "unread") return undefined
   return putOffAt === null || threshold > putOffAt ? { kind: "oneKey", threshold } : undefined

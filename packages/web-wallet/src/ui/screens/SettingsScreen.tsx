@@ -122,7 +122,7 @@ export function SettingsScreen() {
           <span className="ww-settings__domain">.zk.money</span>
         </div>
 
-        <SettingsBackupNudge />
+        <SettingsBackupNudge onAdd={() => setModal("passkeys")} />
 
         <div className="ww-settings__banners">
           <button

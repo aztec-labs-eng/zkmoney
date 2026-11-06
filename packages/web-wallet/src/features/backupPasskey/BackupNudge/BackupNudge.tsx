@@ -1,49 +1,54 @@
 import { useState } from "react"
-import { bestEffort } from "@obsidion/core/errors"
 import { AlertBadge, NudgeCard } from "@obsidion/web-ds"
-import { useSession } from "../../../session/session"
 import { PasskeysSheet } from "../../../ui/PasskeysSheet/PasskeysSheet"
 import { useBackupNudge, useHomeNudge } from "../useBackupNudge"
 import copy from "./BackupNudge.copy"
 import styles from "./BackupNudge.module.css"
 
+function Card({
+  kind,
+  className,
+  onOpen,
+  onDismiss,
+}: {
+  kind: "finish" | "oneDevice" | "oneKey"
+  className?: string
+  onOpen: () => void
+  onDismiss?: () => void
+}) {
+  return (
+    <div
+      className={[styles.card, className].filter(Boolean).join(" ")}
+      data-testid="backup-nudge"
+      aria-live={kind === "finish" ? "polite" : undefined}
+    >
+      <NudgeCard
+        title={copy[kind].title}
+        body={copy[kind].body}
+        action={{ label: kind === "finish" ? copy.finish.approve : copy.add, onClick: onOpen }}
+        dismissLabel={copy.notNow}
+        onDismiss={onDismiss}
+      />
+    </div>
+  )
+}
+
 /**
  * Home's card: approve a waiting add's last step, or add a backup passkey. Each opens the Passkeys
  * sheet, which shows the add's current step.
  */
-export function HomeBackupNudge() {
-  const nudge = useHomeNudge()
-  const nudges = useSession().backupNudges
+export function BackupNudge() {
+  const { nudge, dismiss } = useHomeNudge()
   const [sheet, setSheet] = useState(false)
-  const open = () => setSheet(true)
   return (
     <>
       {nudge && (
-        <div
-          className={styles.card}
-          data-testid="backup-nudge"
-          aria-live={nudge.kind === "finish" ? "polite" : undefined}
-        >
-          {nudge.kind === "finish" ? (
-            <NudgeCard
-              title={copy.finish.title}
-              body={copy.finish.body}
-              action={{ label: copy.finish.approve, onClick: open }}
-            />
-          ) : (
-            <NudgeCard
-              title={copy[nudge.kind].title}
-              body={copy[nudge.kind].body}
-              action={{ label: copy.add, onClick: open }}
-              dismissLabel={copy.notNow}
-              onDismiss={() => {
-                if (nudge.kind === "oneDevice") nudges?.hideForPage()
-                else if (nudges)
-                  void bestEffort("unknown", nudges.putOffUntilAbove(nudge.threshold))
-              }}
-            />
-          )}
-        </div>
+        <Card
+          kind={nudge.kind}
+          onOpen={() => setSheet(true)}
+          // A step under way can't be put off.
+          onDismiss={nudge.kind === "finish" ? undefined : dismiss}
+        />
       )}
       {/* Stays open once the add it starts saves its record and the card steps aside. */}
       {sheet && <PasskeysSheet onClose={() => setSheet(false)} />}
@@ -52,23 +57,9 @@ export function HomeBackupNudge() {
 }
 
 /** Settings' card under the avatar, while the account has one passkey. */
-export function SettingsBackupNudge() {
+export function SettingsBackupNudge({ onAdd }: { onAdd: () => void }) {
   const nudge = useBackupNudge()
-  const [sheet, setSheet] = useState(false)
-  return (
-    <>
-      {nudge && (
-        <div className={styles.card} data-testid="backup-nudge">
-          <NudgeCard
-            title={copy[nudge].title}
-            body={copy[nudge].body}
-            action={{ label: copy.add, onClick: () => setSheet(true) }}
-          />
-        </div>
-      )}
-      {sheet && <PasskeysSheet onClose={() => setSheet(false)} />}
-    </>
-  )
+  return nudge ? <Card kind={nudge} className={styles.settings} onOpen={onAdd} /> : null
 }
 
 /** The "!" on Settings and its Passkeys row while the account has one passkey. */

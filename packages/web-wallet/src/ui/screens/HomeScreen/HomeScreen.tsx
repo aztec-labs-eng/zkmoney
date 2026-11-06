@@ -59,7 +59,7 @@ import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/Acti
 import earnCoin from "../../../assets/home/earn-coin.webp"
 import gift from "../../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
-import { HomeBackupNudge } from "../../../features/backupPasskey/BackupNudge/BackupNudge"
+import { BackupNudge } from "../../../features/backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
 import { useOldVersionHoldings } from "../../../features/migration/oldVersionBalance"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
@@ -554,7 +554,7 @@ function Home() {
         )}
       </div>
       <UpgradeBanner />
-      {backupPasskeySettingsEnabled ? <HomeBackupNudge /> : <RotationApprovalLine />}
+      {backupPasskeySettingsEnabled ? <BackupNudge /> : <RotationApprovalLine />}
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (

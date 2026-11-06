@@ -1,9 +1,9 @@
 import type { Database } from "./database"
-import { persistentStore, type RecordSet } from "./persistentStore"
-import { memoryStore, type ReadonlyStore } from "./store"
+import { persistentStore } from "./persistentStore"
+import { derived, memoryStore, type ReadonlyStore } from "./store"
 
 /** The balance card's "Not now": the threshold it was showing for. */
-export interface BackupNudgePutOff {
+interface BackupNudgePutOff {
   id: typeof CURRENT
   /** Main's balance threshold, atomic. */
   threshold: bigint
@@ -11,13 +11,13 @@ export interface BackupNudgePutOff {
 
 /** When the account's nudges to add a backup passkey were put off. */
 export interface BackupNudges {
-  /** The saved "Not now". A failed read is never none. */
-  readonly putOff: ReadonlyStore<RecordSet<BackupNudgePutOff>>
-  /** The one-device card was put off on this page; it returns in the next session. */
-  readonly hiddenForPage: ReadonlyStore<boolean>
+  /** The threshold a saved "Not now" put the balance card off at; `unread` until it reads. */
+  readonly putOffAt: ReadonlyStore<bigint | null | "unread">
+  /** The one-device card was put off in this session. */
+  readonly hiddenForSession: ReadonlyStore<boolean>
   /** Keeps the balance card hidden until Main's balance reaches a threshold above `threshold`. */
   putOffUntilAbove(threshold: bigint): Promise<void>
-  hideForPage(): void
+  hideForSession(): void
 }
 
 const CURRENT = "current"
@@ -31,9 +31,12 @@ export function createBackupNudges({ db }: { db: Database }): BackupNudges {
   })
   const hidden = memoryStore(false)
   return {
-    putOff: store.view,
-    hiddenForPage: hidden.readonly,
+    // A failed read is never none.
+    putOffAt: derived([store.view], ({ records, loaded, failed }) =>
+      failed || !loaded ? "unread" : records[0]?.threshold ?? null,
+    ),
+    hiddenForSession: hidden.readonly,
     putOffUntilAbove: (threshold) => store.put({ id: CURRENT, threshold }),
-    hideForPage: () => hidden.set(true),
+    hideForSession: () => hidden.set(true),
   }
 }

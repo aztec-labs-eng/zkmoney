@@ -25,7 +25,7 @@ const home = (over: Partial<HomeNudgeFacts>) =>
     balance: 0n,
     busy: false,
     putOffAt: null,
-    hiddenForPage: false,
+    hiddenForSession: false,
     awaitsApproval: false,
     ...over,
   })
@@ -42,6 +42,8 @@ describe("backupNudge", () => {
     expect(nudge({ backupEligible: true, prfAaguid: GPM_AAGUID })).toBe("oneKey")
     // An adopted or older record carries no id.
     expect(nudge({ backupEligible: true })).toBe("oneKey")
+    expect(nudge({ ...proton, backup: { account: "0xowner", envelope: "0x01" } })).toBeUndefined()
+    expect(nudge({ ...proton, passkeySet: ["ab", "cd"] })).toBeUndefined()
   })
 
   it("counts a record without the flag as one device only when it is a security key", () => {
@@ -52,9 +54,9 @@ describe("backupNudge", () => {
   it("never nudges a two-key account or one with a backup", () => {
     expect(nudge({ backupEligible: false, passkeySet: ["ab"] })).toBe("oneDevice")
     expect(nudge({ backupEligible: false, passkeySet: ["ab", "cd"] })).toBeUndefined()
-    expect(
-      nudge({ backupEligible: true, backup: { account: "0xowner", envelope: "0x01" } }),
-    ).toBeUndefined()
+    const backup = { account: "0xowner", envelope: "0x01" }
+    expect(nudge({ backupEligible: false, backup })).toBeUndefined()
+    expect(nudge({ backupEligible: true, backup })).toBeUndefined()
   })
 
   it("nudges no one while the build lacks the add, or once a backup or add exists", () => {
@@ -91,18 +93,18 @@ describe("homeNudge", () => {
     expect(home({ awaitsApproval: true, enabled: false })).toBeUndefined()
   })
 
-  it("shows a passkey on one device from the first deposit, until put off for the page", () => {
+  it("shows a passkey on one device once Main holds funds, until put off for the session", () => {
     const oneDevice = { record: { backupEligible: false } }
     expect(home({ ...oneDevice, balance: 0n })).toBeUndefined()
     expect(home({ ...oneDevice, balance: undefined })).toBeUndefined()
     expect(home({ ...oneDevice, balance: 1n, putOffAt: "unread" })).toEqual({ kind: "oneDevice" })
-    expect(home({ ...oneDevice, balance: 1n, hiddenForPage: true })).toBeUndefined()
+    expect(home({ ...oneDevice, balance: 1n, hiddenForSession: true })).toBeUndefined()
   })
 
   it("shows any other one-passkey account at a threshold, and after a Not now only at a higher one", () => {
     expect(home({ balance: 99n * DOLLAR })).toBeUndefined()
     expect(home({ balance: 150n * DOLLAR })).toEqual({ kind: "oneKey", threshold: 100n * DOLLAR })
-    expect(home({ balance: 150n * DOLLAR, hiddenForPage: true })).toEqual({
+    expect(home({ balance: 150n * DOLLAR, hiddenForSession: true })).toEqual({
       kind: "oneKey",
       threshold: 100n * DOLLAR,
     })
