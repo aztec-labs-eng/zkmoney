@@ -88,7 +88,7 @@ copy/  errors/  telemetry/  dev/
 
 **Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
 
-**Lint and format:** every file you migrate is added to its package's `eslint.config.mjs` (from `@obsidion/lint-config`). ESLint runs inside the package's `typecheck`. `node scripts/slice-check.mjs` checks every line the slice adds, on a lint list or not. Each rule above has these checks:
+**Lint and format:** every file you migrate is added to its package's `eslint.config.mjs` (from `@obsidion/lint-config`). ESLint runs inside the package's `typecheck`. `node scripts/slice-check.mjs` checks every line the slice adds since its merge base with the branch it targets (`origin/main` by default), on a lint list or not, and CI3 runs it (`scripts/run_test.sh slice-check`). Each rule above has these checks:
 
 | Rule | Check |
 | --- | --- |
@@ -226,7 +226,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - Work in the slice's worktree under `.claude/worktrees/`, and keep the main checkout on `main`.
 - Each PR in the stack deletes the old path it replaces. No old and new paths coexist past the stack.
 - Before pushing, run `pnpm typecheck` (types, lint and format) for the touched packages, `npx vitest run` for the touched suites, and `pnpm graph:check`. Rebase on `origin/main` first.
-- Before pushing, run `node scripts/slice-check.mjs` and fix every hit, including in files not on the lint lists.
+- Before pushing, run `node scripts/slice-check.mjs` and fix every hit, including in files not on the lint lists. CI fails on any hit.
 - PRs are drafts (`gh pr create --draft`).
 - Rewrite the CLAUDE.md sections your change invalidates, in the same PR.
 

@@ -111,6 +111,9 @@ for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.pus
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
 for (const check of ["graph-check", "tf-check", "stand-ins-only"]) medium.push(`scripts/run_test.sh ${check}`)
+// The debt check's result depends on the branch it compares against, not only on the tree, so CI3
+// never serves it from its test cache: a command whose text holds disabled-cache always runs.
+medium.push("CI3_CACHE=disabled-cache scripts/run_test.sh slice-check")
 }
 
 if (want("e2e")) {
