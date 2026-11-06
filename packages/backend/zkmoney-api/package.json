@@ -12,6 +12,7 @@
     "test:provisioner": "vitest run --config vitest.provisioner.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "posthog:seed": "tsx src/posthog/seedCli.ts",
+    "posthog:migration-facts": "tsx src/posthog/migrationFactsCli.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
     "reports:maintenance": "tsx src/maintenance/errorReportsCli.ts"

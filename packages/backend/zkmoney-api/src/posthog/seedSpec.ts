@@ -172,10 +172,18 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "migration_step_failed",
   "migration_resumed",
   "migration_completed",
+  // The daily chain totals (migrationFacts.ts).
+  "migration_facts",
 ])
 
 /** Event properties referenced by seeded analytics panels. */
 export const KNOWN_PROPS: ReadonlySet<string> = new Set([
+  "v5_escrow_dai",
+  "v6_escrow_dai",
+  "v6_escrow_susds",
+  "migrations_24h",
+  "migrated_dai_24h",
+  "migrated_susds_24h",
   "platform",
   "app_version",
   "account",
@@ -3026,6 +3034,45 @@ from (
     description:
       "The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only.",
     insights: [
+      {
+        name: "Value in the portals",
+        description:
+          "The value left in the v5 portal and the value in the v6 portal at the end of each day, from the L1 observer. Production only.",
+        query: trends([
+          ev("migration_facts", { math: "avg", mathProperty: "v5_escrow_dai", label: "v5 DAI" }),
+          ev("migration_facts", { math: "avg", mathProperty: "v6_escrow_dai", label: "v6 DAI" }),
+          ev("migration_facts", {
+            math: "avg",
+            mathProperty: "v6_escrow_susds",
+            label: "v6 sUSDS",
+          }),
+        ]),
+      },
+      {
+        name: "Migrations on chain",
+        description:
+          "Migrations into the v6 portal each day, from the L1 observer, on every device. Production only.",
+        query: trends([
+          ev("migration_facts", {
+            math: "avg",
+            mathProperty: "migrations_24h",
+            label: "Migrations",
+          }),
+        ]),
+      },
+      {
+        name: "Value migrated on chain",
+        description:
+          "Value moved into the v6 portal each day, from the L1 observer. Production only.",
+        query: trends([
+          ev("migration_facts", { math: "avg", mathProperty: "migrated_dai_24h", label: "DAI" }),
+          ev("migration_facts", {
+            math: "avg",
+            mathProperty: "migrated_susds_24h",
+            label: "sUSDS",
+          }),
+        ]),
+      },
       {
         name: "Upgrade funnel",
         description:

@@ -501,6 +501,16 @@ Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value
 
 Panels: the funnel by `source`, prompt answers by `action`, median and p90 duration, median time to each stage, failures by `step`, `kind` and `code`, and restarts.
 
+`migration_facts` is the chain side, on the production project only. `.github/workflows/migration-facts.yml` sends one event per UTC day at 00:30, from the L1 observer's metrics in Grafana (`packages/backend/zkmoney-api/src/posthog/migrationFacts.ts`). It carries totals under the constant distinct id `migration`, so it ties to no person and does not join the wallet events. Its panels are the value in the portals, migrations on chain and value migrated on chain. To send a missed day or fill history, run the workflow with `date`. A resent day keeps its uuid, and PostHog merges the copies eventually.
+
+| Property | Value |
+| --- | --- |
+| `v5_escrow_dai`, `v6_escrow_dai`, `v6_escrow_susds` | Portal balance at the end of the day |
+| `migrations_total`, `migrations_24h` | Migrations into the v6 portal, in total and that day |
+| `migrated_dai_total`, `migrated_dai_24h`, `migrated_susds_total`, `migrated_susds_24h` | Value moved into the v6 portal, in total and that day |
+
+The workflow needs two repository secrets: `MIGRATION_FACTS_GRAFANA_TOKEN`, a read-only Grafana service account token, and `MIGRATION_FACTS_POSTHOG_KEY`, the production project API key.
+
 ### 10. Marketing site
 
 The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifier-free pings with `platform = marketing-web`: no id, cookie or stored value, no consent prompt, and only closed values, the same terms as the paylink-web landing beacon. The apex `zk.money` and `www.zk.money` report to production; every other host, previews and localhost included, reports to staging. They carry no geography. The page keeps working when a ping fails or JavaScript is off; with JavaScript off it sends nothing.

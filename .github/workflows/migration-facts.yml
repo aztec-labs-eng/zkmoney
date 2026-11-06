@@ -1,0 +1,55 @@
+# Sends each day's migration_facts event to the production PostHog project. See
+# docs/analytics/dashboards.md, section 9.
+name: Migration facts
+
+on:
+  schedule:
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "UTC day to send, YYYY-MM-DD. Empty sends yesterday."
+        type: string
+        default: ""
+      dry_run:
+        description: "Print the event without sending it"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-facts
+  cancel-in-progress: false
+
+jobs:
+  send:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter @obsidion/zkmoney-api...
+
+      - name: Build the API's dependencies
+        run: pnpm --filter "@obsidion/zkmoney-api^..." build
+
+      - name: Send
+        working-directory: packages/backend/zkmoney-api
+        env:
+          OBSIDION_TIER: prod
+          GRAFANA_READ_TOKEN: ${{ secrets.MIGRATION_FACTS_GRAFANA_TOKEN }}
+          POSTHOG_PRODUCTION_API_KEY: ${{ secrets.MIGRATION_FACTS_POSTHOG_KEY }}
+          FACTS_DATE: ${{ inputs.date }}
+          FACTS_DRY: ${{ inputs.dry_run && '--dry' || '' }}
+        run: pnpm posthog:migration-facts ${FACTS_DATE:+--date "$FACTS_DATE"} $FACTS_DRY

@@ -205,6 +205,7 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
       "campaign_invite_reserved",
       "campaign_push_delivered",
       "campaign_push_clicked",
+      "migration_facts",
     ])
     for (const event of KNOWN_EVENTS) {
       expect(FORWARDED_EVENTS.has(event) || serverMade.has(event), event).toBe(true)
