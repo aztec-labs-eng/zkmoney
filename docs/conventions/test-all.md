@@ -127,8 +127,8 @@ suspect for a failure is the commit's author. The suspect for a flake is the las
 test file, else the commit's author. `.github/slack-ids.json` maps GitHub logins to Slack member
 ids. Add yourself there to be tagged.
 
-A retry entry names `channel: "#obsidion-ci"`. Without it, CI3's Slack posts go to Aztec's
-`#aztec3-ci`.
+A retry entry sets `notify_on: []`. The scripts above already ping the suspect, and without it CI3
+also posts each flake, by default to Aztec's `#aztec3-ci`.
 
 ## The commands
 
