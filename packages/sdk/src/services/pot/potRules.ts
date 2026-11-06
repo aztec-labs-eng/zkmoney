@@ -121,10 +121,7 @@ export function potCloseDownMembers(invitees: Fr[], members: PotMember[]): Aztec
   return accounts
 }
 
-/**
- * What `shares` of `totalShares` take of `balance` when they leave: the floor of their part, as
- * `withdraw` pays it.
- */
+/** What `shares` of `totalShares` take of `balance`: the floor of their part, as `refund` pays it. */
 export function potRefund(shares: bigint, totalShares: bigint, balance: bigint): bigint {
   if (shares < 0n || balance < 0n || shares > totalShares || totalShares === 0n) {
     throw new Error("a refund takes shares of a nonzero total and a balance")

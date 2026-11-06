@@ -14,8 +14,8 @@ mod test;
 /// payouts made before it existed.
 ///
 /// A join or contribution touches only the member's own note, sent on the member's own delivery
-/// sequence, so members join in parallel. Runs, `close_down` and refunds share the pot's state and
-/// its sequence, so they land one per block per pot.
+/// sequence, so members join in parallel. Runs, `close_down` and refunds send on the pot's own
+/// sequence, so they land one per block per pot.
 /// `approve` and `propose` touch neither.
 #[aztec]
 pub contract Pot {
@@ -89,7 +89,7 @@ pub contract Pot {
         state: SinglePrivateMutable<StateNote, Context>,
         shares: Map<AztecAddress, SinglePrivateMutable<ShareNote, Context>, Context>,
         /// Set by `close_down`.
-        refunds: SinglePrivateMutable<RefundNote, Context>,
+        refunds: SinglePrivateImmutable<RefundNote, Context>,
         /// Invitee -> the invite is claimed, or burned by `close_down`.
         claimed_invites: Map<Field, Owned<SingleUseClaim<Context>, Context>, Context>,
         members: Map<AztecAddress, Owned<SingleUseClaim<Context>, Context>, Context>,
@@ -367,7 +367,7 @@ pub contract Pot {
         self
             .storage
             .refunds
-            .initialize(RefundNote { shares: total, balance }, self.address)
+            .initialize(RefundNote { shares: total, balance })
             .deliver(to_pot(self.address));
     }
 
@@ -394,7 +394,8 @@ pub contract Pot {
     }
 
     /// Refunds every share of `account` once the pot is closed down: the floor of their part of
-    /// the balance. Anyone can send it: the funds go only to `account`.
+    /// the balance, so less than a unit per member stays in the pot. Anyone can send it: the funds
+    /// go only to `account`.
     #[external("private")]
     fn refund(account: AztecAddress) {
         let config = self.storage.config.get_note();
@@ -416,24 +417,8 @@ pub contract Pot {
         let shares = held;
         assert(shares > 0, "nothing to refund");
 
-        let mut refunded: u128 = 0;
-        let refunded_out = &mut refunded;
-        self
-            .storage
-            .refunds
-            .replace(
-                |refunds: RefundNote| {
-                    let amount = refund_amount(shares, refunds.shares, refunds.balance);
-                    *refunded_out = amount;
-                    RefundNote {
-                        shares: refunds.shares - shares,
-                        balance: refunds.balance - amount,
-                    }
-                },
-                self.address,
-            )
-            .deliver(to_pot(self.address));
-        let amount = refunded;
+        let refunds = self.storage.refunds.get_note();
+        let amount = refund_amount(shares, refunds.shares, refunds.balance);
 
         if amount > 0 {
             self.call(OxideToken::at(config.token).transfer(

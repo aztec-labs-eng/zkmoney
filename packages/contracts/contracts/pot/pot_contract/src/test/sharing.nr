@@ -57,7 +57,7 @@ unconstrained fn late_joiner_shares_earlier_payouts() {
     refund(w, c.pot, w.dave);
     assert_eq(wallet(w, w.alice), 92);
     assert_eq(wallet(w, w.bob), 92);
-    assert_eq(wallet(w, w.carol), 93);
-    assert_eq(wallet(w, w.dave), 93);
-    assert_eq(wallet(w, c.pot), 0);
+    assert_eq(wallet(w, w.carol), 92);
+    assert_eq(wallet(w, w.dave), 92);
+    assert_eq(wallet(w, c.pot), 2);
 }

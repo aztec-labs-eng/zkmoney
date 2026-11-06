@@ -24,8 +24,8 @@ unconstrained fn anyone_refunds_everyone_at_expiry() {
     assert_eq(wallet(w, c.pot), 0);
     let s = state(w, c.pot);
     assert(s.closed_down);
-    assert_eq(s.shares, 0);
-    assert_eq(s.balance, 0);
+    assert_eq(s.shares, 60);
+    assert_eq(s.balance, 60);
 }
 
 // 30 paid: 30 left over 60 shares.

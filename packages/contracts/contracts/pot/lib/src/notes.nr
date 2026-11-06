@@ -29,8 +29,7 @@ pub struct ShareNote {
     pub shares: u128,
 }
 
-/// What the refunds still split once the pot is closed down: the shares not yet refunded and the
-/// tokens left for them.
+/// What `close_down` counted: every member's shares and the tokens left for them.
 #[derive(Deserialize, Eq, Packable, Serialize)]
 #[note]
 pub struct RefundNote {

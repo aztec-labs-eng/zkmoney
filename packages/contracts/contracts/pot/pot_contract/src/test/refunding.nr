@@ -23,13 +23,13 @@ unconstrained fn members_get_their_part_after_close_down() {
     assert_eq(wallet(w, w.carol), 90);
     assert_eq(wallet(w, c.pot), 0);
     let s = state(w, c.pot);
-    assert_eq(s.shares, 0);
-    assert_eq(s.balance, 0);
+    assert_eq(s.shares, 60);
+    assert_eq(s.balance, 30);
 }
 
-// 50 over 60 shares: 16.67 each. Each refund rounds down and the last takes the rest.
+// 50 over 60 shares: 16.67 each. Each refund rounds down and 2 stay in the pot.
 #[test]
-unconstrained fn refunds_round_down_and_the_last_takes_the_rest() {
+unconstrained fn refunds_round_down() {
     let c = cast();
     let w = c.w;
     run(w, c.pot, pay(w, w.vendor, 10));
@@ -38,10 +38,10 @@ unconstrained fn refunds_round_down_and_the_last_takes_the_rest() {
     refund(w, c.pot, w.alice);
     assert_eq(wallet(w, w.alice), 96);
     refund(w, c.pot, w.bob);
-    assert_eq(wallet(w, w.bob), 97);
+    assert_eq(wallet(w, w.bob), 96);
     refund(w, c.pot, w.carol);
-    assert_eq(wallet(w, w.carol), 97);
-    assert_eq(wallet(w, c.pot), 0);
+    assert_eq(wallet(w, w.carol), 96);
+    assert_eq(wallet(w, c.pot), 2);
 }
 
 #[test(should_fail_with = "Failed to get a note")]
@@ -90,6 +90,6 @@ unconstrained fn spent_pot_refunds_nothing() {
     assert_eq(wallet(w, w.alice), 80);
     assert_eq(shares(w, c.pot, w.alice), 0);
     let s = state(w, c.pot);
-    assert_eq(s.shares, 40);
+    assert_eq(s.shares, 60);
     assert_eq(s.balance, 0);
 }

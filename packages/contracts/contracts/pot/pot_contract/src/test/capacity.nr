@@ -1,6 +1,6 @@
 use crate::test::utils::{
     approve, close_down, deploy_pot, execute, expire, invite_claimed, join, link, MIN, new_member,
-    no_invites, open, open_with, pay, pot_config, POT_SECRET, propose, refund, state, wallet, World,
+    no_invites, open, open_with, pay, pot_config, POT_SECRET, propose, refund, wallet, World,
     world,
 };
 use aztec::protocol::address::AztecAddress;
@@ -47,7 +47,7 @@ unconstrained fn full_pot(threshold: u8) -> (World, AztecAddress, [AztecAddress;
     (w, setup.address, members)
 }
 
-// 147 over 160 shares: 18.375 each. Early refunds round down; the rest reaches the last.
+// 147 over 160 shares: 18.375 each. Each refund rounds down and 3 stay in the pot.
 #[test]
 unconstrained fn full_pot_refunds_every_member() {
     let (w, pot, members) = full_pot(2);
@@ -56,17 +56,13 @@ unconstrained fn full_pot_refunds_every_member() {
     approve(w, pot, w.bob, p);
     execute(w, pot, w.bob, p, [w.alice, w.bob]);
 
-    let refunds: [u128; MAX_MEMBERS] = [18, 18, 18, 18, 18, 19, 19, 19];
     expire(w, pot);
     close_down(w, pot);
     for i in 0..MAX_MEMBERS {
         refund(w, pot, members[i]);
-        assert_eq(wallet(w, members[i]), 80 + refunds[i]);
+        assert_eq(wallet(w, members[i]), 98);
     }
-    assert_eq(wallet(w, pot), 0);
-    let s = state(w, pot);
-    assert_eq(s.shares, 0);
-    assert_eq(s.balance, 0);
+    assert_eq(wallet(w, pot), 3);
 }
 
 unconstrained fn approved_by_everyone() -> (World, AztecAddress, [AztecAddress; MAX_MEMBERS], Proposal) {

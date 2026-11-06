@@ -74,9 +74,10 @@ unconstrained fn pot_accounts_for_every_move() {
     assert_pot_accounts(w, c.pot);
     for account in [w.frank, w.alice, w.bob, w.carol] {
         refund(w, c.pot, account);
-        assert_pot_accounts(w, c.pot);
+        assert_eq(shares(w, c.pot, account), 0);
     }
-    assert_eq(wallet(w, c.pot), 0);
+    // 26 + 14 + 23 + 14: each refund rounds down.
+    assert_eq(wallet(w, c.pot), 3);
 }
 
 // The pot refunds only what it was paid through its calls.

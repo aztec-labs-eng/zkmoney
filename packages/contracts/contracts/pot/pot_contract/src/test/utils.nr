@@ -443,8 +443,8 @@ pub struct PotState {
     pub balance: u128,
 }
 
-/// Before `close_down`, the members' shares and what the runs left of them; after, what the
-/// refunds still split.
+/// Before `close_down`, the members' shares and what the runs left of them; after, what
+/// `close_down` counted.
 pub unconstrained fn state(w: World, pot: AztecAddress) -> PotState {
     let state = w.env.execute_utility(Pot::at(pot).get_state());
     let mut members = 0;

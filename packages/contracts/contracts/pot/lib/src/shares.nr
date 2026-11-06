@@ -9,9 +9,8 @@ pub global MAX_SHARES: u128 = 0x1000000000000000000000000000000;
 /// reads the others, and 8 members stay under `MAX_SHARES`.
 pub global MAX_MEMBER_SHARES: u128 = 0x100000000000000000000000000000;
 
-/// What `shares` of `total` take of `balance` when they leave: the floor of their part. Each
-/// refund rounds down, so the pot never pays more than it holds, and whoever leaves last, holding
-/// every remaining share, takes the whole remaining balance.
+/// What `shares` of `total` take of `balance`: the floor of their part, so the refunds never pay
+/// out more than the balance.
 pub fn refund(shares: u128, total: u128, balance: u128) -> u128 {
     assert(total <= MAX_SHARES, "shares above the cap");
     assert(balance <= MAX_SHARES, "balance above the cap");
@@ -127,48 +126,19 @@ mod test {
         }
     }
 
-    // Members leave in turn, each taking the floor of their part of what is left.
-    unconstrained fn leave_in_turn<let N: u32>(shares: [u128; N], balance: u128) -> [u128; N] {
-        let mut total = 0;
-        for s in shares {
-            total += s;
-        }
-        let mut left = balance;
-        let mut remaining = total;
-        let mut out = [0; N];
-        for i in 0..N {
-            out[i] = refund(shares[i], remaining, left);
-            left -= out[i];
-            remaining -= shares[i];
-        }
-        assert_eq(remaining, 0);
-        assert_eq(left, 0);
-        out
-    }
-
+    // Three members' refunds never pass the balance and leave less than a unit per member.
     #[test]
-    unconstrained fn refunds_pay_out_the_whole_balance() {
-        // 60 shares over 50: fair parts of 16.67 each.
-        assert_eq(leave_in_turn([20, 20, 20], 50), [16, 17, 17]);
-        assert_eq(leave_in_turn([7, 11, 13], 23), [5, 8, 10]);
-        assert_eq(leave_in_turn([13, 11, 7], 23), [9, 8, 6]);
-        assert_eq(leave_in_turn([BIG, 1], BIG), [BIG - 1, 1]);
-    }
-
-    // Whatever the order, refunds add up to the balance and nobody gets less than the floor of
-    // their fair part.
-    #[test]
-    unconstrained fn no_member_gets_less_than_the_floor_of_their_part() {
+    unconstrained fn refunds_leave_less_than_a_unit_per_member() {
         for a in 1..6 {
             for b in 1..6 {
                 for c in 1..6 {
                     for balance in 0..25 {
-                        let shares = [a, b, c];
                         let total = a + b + c;
-                        let paid = leave_in_turn(shares, balance);
-                        for i in 0..3 {
-                            assert(paid[i] >= shares[i] * balance / total);
-                        }
+                        let paid = refund(a, total, balance)
+                            + refund(b, total, balance)
+                            + refund(c, total, balance);
+                        assert(paid <= balance);
+                        assert(balance - paid < 3);
                     }
                 }
             }
