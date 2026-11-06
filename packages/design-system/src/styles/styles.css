@@ -523,6 +523,25 @@
   font-weight: 500;
 }
 
+.zkm-alert-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--gradient-brand);
+}
+.zkm-alert-badge::before {
+  content: "!";
+  color: #fff;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 /* ============================================================
    Rows
    ============================================================ */

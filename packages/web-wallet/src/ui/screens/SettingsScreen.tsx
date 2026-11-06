@@ -23,6 +23,10 @@ import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
 import { useBackupRotation } from "../../features/backupPasskey/backupRotations"
+import {
+  BackupNudgeBadge,
+  SettingsBackupNudge,
+} from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
@@ -118,6 +122,8 @@ export function SettingsScreen() {
           <span className="ww-settings__domain">.zk.money</span>
         </div>
 
+        <SettingsBackupNudge />
+
         <div className="ww-settings__banners">
           <button
             type="button"
@@ -194,6 +200,7 @@ export function SettingsScreen() {
                 {backupRotation && typeof backupRotation === "object" && (
                   <StatusBadge label="Pending" badgeStyle="pending" />
                 )}
+                <BackupNudgeBadge />
                 <RowChevron />
               </>
             }

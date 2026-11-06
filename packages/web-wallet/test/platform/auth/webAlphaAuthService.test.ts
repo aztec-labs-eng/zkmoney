@@ -35,7 +35,7 @@ import {
   type UserAgentInfo,
   parseUserAgent,
 } from "@obsidion/passkey-web"
-import { backupReminderApplies } from "../../../src/features/backupPasskey/backupReminder"
+import { backupNudge } from "../../../src/features/backupPasskey/backupReminder"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -612,14 +612,8 @@ describe("a Windows Hello account from Chrome on Windows 11", () => {
     const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
     expect(entry?.backupEligible).toBe(false)
     expect(
-      backupReminderApplies({
-        enabled: true,
-        record: entry,
-        noAddSaved: true,
-        backupOnChain: false,
-        dismissed: false,
-      }),
-    ).toBe(true)
+      backupNudge({ enabled: true, record: entry, noAddSaved: true, backupOnChain: false }),
+    ).toBe("oneDevice")
   })
 
   it("signs back in with the same secret on Windows: on its record, by tag, and with no record", async () => {
@@ -704,13 +698,7 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
       userAgent: on(userAgent),
     })
   const reminded = (record: BackupRecord | undefined) =>
-    backupReminderApplies({
-      enabled: true,
-      record,
-      noAddSaved: true,
-      backupOnChain: false,
-      dismissed: false,
-    })
+    backupNudge({ enabled: true, record, noAddSaved: true, backupOnChain: false }) === "oneDevice"
   /** The record a sign-in writes, as the app does: no provider id of its own. */
   const signedIn = (recovered: { credentialId: string; pubkey: string }) =>
     ({

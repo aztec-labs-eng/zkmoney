@@ -29,6 +29,7 @@ import { ActivationHome } from "../../../features/onboarding/ActivationHome/Acti
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
 import { getConfig } from "../../../config/env"
+import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
@@ -58,7 +59,7 @@ import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/Acti
 import earnCoin from "../../../assets/home/earn-coin.webp"
 import gift from "../../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
-import { BackupReminderLine } from "../../../features/backupPasskey/BackupReminderLine/BackupReminderLine"
+import { HomeBackupNudge } from "../../../features/backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
 import { useOldVersionHoldings } from "../../../features/migration/oldVersionBalance"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
@@ -553,8 +554,7 @@ function Home() {
         )}
       </div>
       <UpgradeBanner />
-      <RotationApprovalLine />
-      <BackupReminderLine />
+      {backupPasskeySettingsEnabled ? <HomeBackupNudge /> : <RotationApprovalLine />}
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (

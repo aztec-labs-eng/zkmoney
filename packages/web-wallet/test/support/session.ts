@@ -22,6 +22,7 @@ export interface SessionValues {
   accountRecord?: unknown
   contacts?: unknown
   backupRotations?: unknown
+  backupNudges?: unknown
   sweepFee?: unknown
   registrationSchedule?: unknown
   receiveCodes?: unknown
@@ -39,6 +40,7 @@ const PLAIN = new Set([
   "accountRecord",
   "contacts",
   "backupRotations",
+  "backupNudges",
   "receiveCodes",
   "railPending",
 ])

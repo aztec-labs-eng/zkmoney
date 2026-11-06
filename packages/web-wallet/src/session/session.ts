@@ -12,6 +12,7 @@ import {
   type OldVersionWithdrawal,
   type UpgradeActivity,
   createAccountRecord,
+  createBackupNudges,
   createBackupRotations,
   createBalanceStore,
   createContacts,
@@ -283,6 +284,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const accountRecord = signIn ? createAccountRecord({ db }) : null
   const contacts = signIn ? createContacts({ db }) : null
   const backupRotations = signIn ? createBackupRotations({ db }) : null
+  const backupNudges = signIn ? createBackupNudges({ db }) : null
   const savingsMoves = createSavingsMoves({ db })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
@@ -334,6 +336,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     accountRecord,
     contacts,
     backupRotations,
+    backupNudges,
     savingsMoves,
     receiveCodes,
     xmtpCursors,
@@ -463,6 +466,8 @@ export function openSession(deps: SessionDeps): Session {
     contacts: core.contacts,
     /** The account's pending backup passkey rotations; a visitor has none. */
     backupRotations: core.backupRotations,
+    /** When the account's nudges to add a backup passkey were put off; a visitor has none. */
+    backupNudges: core.backupNudges,
     /** The account's Savings moves; a visitor's stays empty. */
     savingsMoves: core.savingsMoves,
     /** The account's Receive codes; a visitor has none. */
