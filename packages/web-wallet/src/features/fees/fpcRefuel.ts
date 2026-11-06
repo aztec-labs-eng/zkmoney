@@ -12,7 +12,8 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
+import { l1ChainFor, l1Transport } from "../../config/env"
+import type { Session } from "../../session/session"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let service: FpcRefuelService | undefined
@@ -25,6 +26,7 @@ async function resolveFpc(contractService: ContractService): Promise<FpcRefuelTa
 }
 
 export function maybeRefuelFpc(deps: {
+  session: Pick<Session, "page">
   wallet: ObsidionWallet
   contractService: ContractService
   /**
@@ -34,8 +36,7 @@ export function maybeRefuelFpc(deps: {
   fpc?: FpcRefuelTarget
 }): void {
   try {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const config = getConfig()
+    const { config } = deps.session.page
     service ??= new FpcRefuelService(
       deps.wallet,
       deps.wallet.node,

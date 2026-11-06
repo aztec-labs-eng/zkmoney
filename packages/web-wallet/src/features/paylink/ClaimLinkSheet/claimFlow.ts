@@ -253,7 +253,9 @@ export function openClaimFlow(
   const statusDeps = (): ViewLinkDeps | undefined => {
     const wallet = valueOf(session.wallet)
     const contractService = valueOf(session.contractService)
-    return wallet && contractService ? { wallet, contractService, account: account() } : undefined
+    return wallet && contractService
+      ? { session, wallet, contractService, account: account() }
+      : undefined
   }
   let watched: ViewLinkDeps | undefined
   const watch = () => {
@@ -360,7 +362,7 @@ export function openClaimFlow(
       )
       let link: PaymentLink
       try {
-        link = seededLink(fragment)
+        link = seededLink(session.page.config, fragment)
       } catch {
         // A fragment that doesn't decode has nothing to prompt for.
         clearClaimStash(tabStash, fragment)

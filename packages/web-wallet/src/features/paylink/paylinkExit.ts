@@ -136,7 +136,7 @@ export function cashOutLink(
  * secret, so the destination can take back a swap the route cannot deliver.
  */
 export async function planCashOutSwap(
-  session: ChainSession,
+  session: ChainSession & Pick<Session, "page">,
   fragment: string,
   amount: bigint,
   recipient: Address,
@@ -147,7 +147,8 @@ export async function planCashOutSwap(
   const { params, note, tuple } = await readPaylinkSource(chain, fragment)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   const recoverer = { account: recipient, secret: params.secret }
-  return planSwapLeg(async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
+  const reads = session.page.chain
+  return planSwapLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
 }
 
 async function cashOutLinkFlow(
@@ -186,7 +187,7 @@ async function cashOutLinkFlow(
     "link",
     decimals,
   )
-  const withdrawalFee = await withdrawalExecutorFee(tuple)
+  const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple)
   if (amount <= withdrawalFee + WITHDRAW_RELAYER_TIP) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
@@ -201,7 +202,7 @@ async function cashOutLinkFlow(
     planned ??
     (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote))
   assertPaylinkSwapSource(swap, tuple)
-  const withdrawal = withdrawalOptions(tuple, swap)
+  const withdrawal = withdrawalOptions(deps.session.page.config, tuple, swap)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
   op.describe(`$${net} to Ethereum`)

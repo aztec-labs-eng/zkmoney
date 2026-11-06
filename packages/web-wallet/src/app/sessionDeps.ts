@@ -16,6 +16,7 @@ import {
   type Store,
   type Resource,
   type TeeSignerSource,
+  valueOf,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
@@ -38,6 +39,7 @@ import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserv
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "../features/paylink/claims"
+import { verifyTag } from "../features/contacts/registryResolution"
 import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import type { ShownAddress } from "../features/sipa/depositTarget"
@@ -45,6 +47,7 @@ import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
+import { liveSavingsApy, type LiveApy } from "../features/savings/savingsGateway"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
@@ -61,6 +64,7 @@ import {
   switchSession,
   type PageSessionDeps,
   type PageSessions,
+  type SessionDeps,
 } from "../session/session"
 import { sessionTasks } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
@@ -119,9 +123,13 @@ export interface Page extends PageSessions {
   signup: SignupStash
   pastUser: PastUser
   claims: Claims
+  /** A tag's registry binding over a fresh manifest. */
+  verifyTag: (tag: string) => ReturnType<typeof verifyTag>
   teeSignerSource: TeeSignerSource
   wagmi: Config
   contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
+  /** Why an account's deposits wait for their sweeps; a test page has none. */
+  sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
   onboardingMock?: () => OnboardingMock | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
@@ -136,6 +144,8 @@ export interface Page extends PageSessions {
   registrationTurn: Turn
   /** Who pays each sponsored batch, over the page's auth service. */
   sponsors: PageSponsors
+  /** Sky's live rate the landing advertises; the boot demands it. */
+  landingRate: Resource<LiveApy>
   /** The taps the pre-boot screen took before the wallet's router was up. */
   preBoot: PreBoot
   /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
@@ -166,6 +176,8 @@ export function openPage(
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
       connect: connectFleetSigner,
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
+      oxideClient: () => valueOf(page.contractService(pageWallet()))?.getOxideClient(),
     }))
   // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
   const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
@@ -183,11 +195,13 @@ export function openPage(
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash, wagmi, auth),
     claims: createClaims(),
+    verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
     proving: createProvingGate(),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(auth),
+    landingRate: liveSavingsApy(config),
     preBoot: createPreBoot(),
     preparedTicket: createPreparedTicket(),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
@@ -215,6 +229,7 @@ export function openPage(
       }
       return service
     },
+    sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,
   }
   const sessions = pageSessionDeps(page)
@@ -247,7 +262,7 @@ export const pageSessionDeps =
       rollup: page.rollup,
       ...(namespace.id
         ? {
-            sipaProcessingObserver,
+            sipaProcessingObserver: page.sipaProcessingObserver,
             signIn: {
               storageId: namespace.id,
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),

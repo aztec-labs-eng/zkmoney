@@ -24,6 +24,8 @@ import {
   type WithdrawalQuoteState,
 } from "../../../src/features/withdraw/withdrawQuote"
 import type { WithdrawalReceiveAsset } from "../../../src/features/withdraw/withdrawAssets"
+import { openTestSession } from "../../support/session"
+import { sandboxConfig } from "../../support/seedBootConfig"
 
 const TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */
@@ -110,7 +112,8 @@ describe("useSwapSimulation", () => {
   let container: HTMLDivElement
   let root: Root
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    openTestSession({ config: await sandboxConfig() })
     vi.useFakeTimers()
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -152,12 +155,15 @@ describe("useSwapSimulation", () => {
     expect(container.textContent).toContain("Loading…")
 
     await tick(300)
-    expect(simulate).toHaveBeenLastCalledWith({
-      output: "USDC",
-      amountAtomic: 2_000_000_000_000_000_000n,
-      recipient: RECIPIENT,
-      proverTip: 0n,
-    })
+    expect(simulate).toHaveBeenLastCalledWith(
+      {
+        output: "USDC",
+        amountAtomic: 2_000_000_000_000_000_000n,
+        recipient: RECIPIENT,
+        proverTip: 0n,
+      },
+      expect.anything(),
+    )
     await act(async () => pending.resolve(usdc(1_999_123n)))
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("1.99912 USDC")

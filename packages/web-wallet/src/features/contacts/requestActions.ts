@@ -11,11 +11,14 @@ import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { verifyTag } from "./registryResolution"
 import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
 
-export async function resolveXmtpAddress(tag: string): Promise<string | null> {
-  return (await verifyTag(tag))?.xmtpAddress ?? null
+export async function resolveXmtpAddress(
+  session: Pick<Session, "page">,
+  tag: string,
+): Promise<string | null> {
+  return (await verifyTag(session.page, tag))?.xmtpAddress ?? null
 }
 
-type RequestSession = Pick<Session, "requests" | "wallet" | "network">
+type RequestSession = Pick<Session, "requests" | "wallet" | "network" | "page">
 
 export async function declineRequestById(session: RequestSession, id: string): Promise<boolean> {
   const { requests, wallet } = session
@@ -26,7 +29,7 @@ export async function declineRequestById(session: RequestSession, id: string): P
   const declined = await declineIncomingRequest(id, {
     store: requests,
     broadcaster: getRequestBroadcaster(),
-    resolveXmtpAddress,
+    resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
     networkId,
   })
   if (declined) {
@@ -66,7 +69,7 @@ export async function remindRequestById(
   const walletAsset = resolveAssetConstants(session.network).DAI
   const delivered = await announceOutgoingRequest(target, {
     broadcaster,
-    resolveXmtpAddress,
+    resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
     requesterTag,
     networkId,
     token: { address: tokenAddress, symbol: walletAsset.symbol, decimals: walletAsset.decimals },

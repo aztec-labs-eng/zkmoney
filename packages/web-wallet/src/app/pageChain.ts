@@ -24,6 +24,7 @@ import {
   txAmountCap,
 } from "../features/token/oxideToken"
 import type { PageChain } from "../session/pageChain"
+import { withdrawalReads } from "../features/withdraw/executorReads"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const savings = () => import("../features/savings/savingsGateway")
@@ -62,6 +63,7 @@ export function createPageChain(config: WebWalletConfig): PageChain {
     portalDomain: (portal) => portalDomain(portal),
     bridgeOfToken: (token) => bridgeOfToken(token),
     teeSignerOfToken: (token) => teeSignerOfToken(token),
+    ...withdrawalReads(() => l1PublicClient(config)),
     // Loaded on first read, so building the reads loads no Savings code.
     skySavings: async () => (await savings()).getSkySavings(config),
     savingsTuple: async () => (await savings()).getSavingsTuple(config),

@@ -12,6 +12,7 @@ import {
   memoryStore,
   movePreviousBalance,
   previousRootKey,
+  readyValue,
   resolveOxideIdentity,
   txOutcome,
   valueOf,
@@ -19,7 +20,6 @@ import {
   type PreviousMoveResult,
 } from "@obsidion/front-core"
 import {
-  ContractService,
   normalizePubkeyHex,
   readSpendShape,
   type AlphaAuthProvider,
@@ -28,7 +28,6 @@ import {
   type RecoveryMetadata,
 } from "@obsidion/sdk"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import { getConfig } from "../../config/env"
 import type { PreviousAccountParts } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -461,8 +460,7 @@ async function moveDeps(
   if (keys.authProvider !== previous.signer)
     throw new WalletError("aborted", "a new session took over")
   const destination = keys.account.getAddress()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const contractService = ContractService.getInstance()
+  const contractService = await readyValue(session.contractService)
   const node = walletOutcomeNode(wallet)
   let named: Promise<boolean> | undefined
   return {
@@ -490,6 +488,7 @@ async function moveDeps(
         signal,
       })
       maybeRefuelFpc({
+        session,
         wallet,
         contractService,
         fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
@@ -501,7 +500,7 @@ async function moveDeps(
       if (!record?.passkeySet) return false
       const derived = await wallet.deriveAccountAddress(keys.secretKey, record.passkeySet)
       if (!derived.equals(destination) || destination.equals(previous.address)) return false
-      named ??= namedOnL1(wallet, keys.secretKey, destination.toString())
+      named ??= namedOnL1(previous, keys.secretKey, destination.toString())
       return named
     },
     sleep: (ms) => pace.wait(ms, signal),
@@ -511,12 +510,12 @@ async function moveDeps(
 
 /** Whether the L1 user record of the MSK's bootstrap owner names `l2Address` on this rollup. */
 async function namedOnL1(
-  wallet: ObsidionWallet,
+  { wallet, session }: Previous,
   secretKey: Fr,
   l2Address: string,
 ): Promise<boolean> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const generations = await loadOxideGenerations(wallet, ContractService.getInstance(), getConfig())
+  const contractService = await readyValue(session.contractService)
+  const generations = await loadOxideGenerations(wallet, contractService, session.page.config)
   const outcome = await resolveOxideIdentity(
     { ...generations, admissibleRollupVersions: new Set([generations.rollupVersion]) },
     deriveBootstrapKey(secretKey).address,

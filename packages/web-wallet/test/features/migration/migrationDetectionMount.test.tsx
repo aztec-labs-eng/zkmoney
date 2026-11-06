@@ -134,6 +134,7 @@ vi.mock("../../../src/session/session", async () => {
     get token() {
       return core.fixed("token", h.asset.current.tokenService)
     },
+    contractService: core.fixed("contractService", h.contracts.contractService),
     get balances() {
       return balancesOf(h.balance)
     },
@@ -155,7 +156,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
       refresh: () => h.asset.current.loadAssets(),
     }),
     useSavingsPosition: () => h.savings,
-    useContractServiceContext: () => h.contracts,
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),

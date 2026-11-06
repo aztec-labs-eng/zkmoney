@@ -98,7 +98,6 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   getOxideTuple: async () => TUPLE,
   getFeeTokenBridgeTuple: async () => TUPLE,
-  getSipaDeploymentTable,
   l1PublicClient: () => ({}),
 }))
 vi.mock("../../../src/config/classArtifacts", () => ({
@@ -138,8 +137,15 @@ const PAYLOAD = {
   r1Install: {},
 }
 
-async function broadcastCall(network: Network) {
-  const broadcast = createWebRegistrationBroadcaster({
+const session = (config: object) =>
+  ({
+    nameClaims: { put: async () => {} },
+    page: { config, chain: { sipaDeploymentTable: getSipaDeploymentTable } },
+  } as never)
+
+function broadcaster(network: Network) {
+  const config = { network, l1ChainId: network === Network.MAINNET ? 1 : 31337 }
+  return createWebRegistrationBroadcaster({
     wallet: {
       pxe: { registerContractClass: async () => {}, registerContract: async () => {} },
       node: { getContract: async () => ({}) },
@@ -147,10 +153,14 @@ async function broadcastCall(network: Network) {
     } as never,
     account: { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"07".repeat(32)}`) } as never,
     contractService: {} as never,
-    config: { network, l1ChainId: network === Network.MAINNET ? 1 : 31337 } as never,
+    config: config as never,
     handle: "alice",
-    session: { nameClaims: { put: async () => {} } } as never,
+    session: session(config),
   })
+}
+
+async function broadcastCall(network: Network) {
+  const broadcast = broadcaster(network)
   await broadcast(PAYLOAD as never)
   expect(buildSipaSweepBroadcasts).toHaveBeenCalledTimes(1)
   const [notifier, , params] = buildSipaSweepBroadcasts.mock.calls[0]
@@ -206,18 +216,7 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
   it("does not publish when the subsidy would deploy another SIPA", async () => {
     assertSubsidySweepsSipa.mockRejectedValue(new Error("would deploy"))
     // The PXE is readied beside the L1 checks, so the wallet answers that half.
-    const broadcast = createWebRegistrationBroadcaster({
-      wallet: {
-        pxe: { registerContractClass: async () => {}, registerContract: async () => {} },
-        node: { getContract: async () => ({}) },
-        sendTx,
-      } as never,
-      account: { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"07".repeat(32)}`) } as never,
-      contractService: {} as never,
-      config: { network: Network.SANDBOX, l1ChainId: 31337 } as never,
-      handle: "alice",
-      session: { nameClaims: { put: async () => {} } } as never,
-    })
+    const broadcast = broadcaster(Network.SANDBOX)
     await expect(broadcast(PAYLOAD as never)).rejects.toThrow("would deploy")
     expect(buildSipaSweepBroadcasts).not.toHaveBeenCalled()
     expect(sendTx).not.toHaveBeenCalled()
@@ -231,7 +230,7 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
         MANIFEST_TOKEN.toLowerCase(),
       ])
       expect(notifier).toEqual({ l2Token: TUPLE.l2Token })
-      expect(getSipaDeploymentTable).toHaveBeenCalledWith(expect.anything(), FORWARDING_TABLE)
+      expect(getSipaDeploymentTable).toHaveBeenCalledWith(FORWARDING_TABLE)
       expect(sendTx).toHaveBeenCalledTimes(1)
     },
   )

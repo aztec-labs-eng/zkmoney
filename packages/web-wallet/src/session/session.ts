@@ -8,6 +8,7 @@
 import {
   WalletError,
   accountResource,
+  manifestGate,
   type Loaded,
   type OldVersionWithdrawal,
   type UpgradeActivity,
@@ -101,7 +102,7 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
   /** The session these parts are of: its keys sign and its record names the account. */
-  session: SponsorParts & Pick<Session, "pace">
+  session: SponsorParts & Pick<Session, "contractService" | "pace">
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -206,7 +207,8 @@ export type SponsorParts = Pick<
 >
 
 /** The session's stores its executors send over: a visitor has no rotations. */
-export type ExecutorSession = SponsorParts & Pick<Session, "backupRotations" | "sipaDeposits">
+export type ExecutorSession = SponsorParts &
+  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService">
 
 const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
   records: [],
@@ -367,6 +369,8 @@ export interface Session
     Pick<SessionDeps, "namespace" | "database" | "device" | "sessionLock" | "leaving"> {
   readonly network: Network
   readonly sipaProcessingObserver: SipaProcessingObserver | undefined
+  /** Fails on a mainnet manifest the contract service refused. */
+  manifestGate: Resource<true>
   tasks: Pick<Core, "withdrawalTracker"> & SessionFeatures["named"]
   readonly balances: Balances
   readonly requests: Views["requests"]
@@ -383,6 +387,7 @@ export interface Session
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps): Session {
   const { namespace, wallet, contractService } = deps
+  const gate = manifestGate(contractService)
   const core = openCore(
     deps,
     (task) => runtime.wake(task),
@@ -446,6 +451,7 @@ export function openSession(deps: SessionDeps): Session {
     milestones,
     wallet,
     contractService,
+    manifestGate: gate,
     /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
     tasks,
     withdrawalTracker: tracker,
@@ -533,6 +539,7 @@ export function openSession(deps: SessionDeps): Session {
       token?.close()
       account?.close()
       teeSigner.close()
+      gate.close()
       core.ended.abort()
     },
   }

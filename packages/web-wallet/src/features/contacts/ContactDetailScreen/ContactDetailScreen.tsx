@@ -235,7 +235,7 @@ function ContactDetail() {
     setAdding(true)
     setAddError("")
     try {
-      const result = await saveUnsavedContact(accountContacts(session), entry)
+      const result = await saveUnsavedContact(session, accountContacts(session), entry)
       if (!sameVisit()) return
       if (result === "changed") setAddError(copy.errors.changed)
     } catch (e) {
@@ -337,7 +337,7 @@ function ContactDetail() {
       if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {
         broadcaster,
-        resolveXmtpAddress,
+        resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
         requesterTag,
         // The wire value peers compare on receive.
         networkId,

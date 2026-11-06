@@ -137,7 +137,7 @@ export async function registrationBroadcastCalls(
   const tuple = await getFeeTokenBridgeTuple(config)
   const l1 = l1PublicClient(config)
   const routes = getSipaSweepRoutes(
-    config,
+    deps.session.page,
     tuple,
     payload.sipaArgs,
     "registration",

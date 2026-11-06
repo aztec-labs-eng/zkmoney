@@ -26,7 +26,6 @@ import {
   type After,
   dataKey,
   loadRecords,
-  useContractServiceContext,
   useSavingsPosition,
   useStore,
   retryableStop,
@@ -217,8 +216,8 @@ export function MigrationDetectionMount() {
   const { auth, balances, balanceStore, sipaDeposits, registrations, device, namespace, identity } =
     session
   const named = useStore(identity, (s) => !!s.value?.handle)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1625
+  const contractService = useResource(session.contractService)
   const { notifications, milestones } = session
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()

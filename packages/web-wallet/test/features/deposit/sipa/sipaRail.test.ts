@@ -49,6 +49,7 @@ describe("sipaKeysResource", () => {
 
     const keys = await readyValue(
       sipaKeysResource(
+        { config: getConfig(), chain: { oxideTuple: async () => TUPLE } } as never,
         fixed("wallet", undefined as unknown as ObsidionWallet),
         fixed("account", account),
         async () => msk,

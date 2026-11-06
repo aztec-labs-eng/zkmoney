@@ -326,7 +326,7 @@ export function sessionTasks(session: Core) {
           transactionStore: transfers,
           operations: session.operations,
           // A fresh manifest: the contact cache never vouches for a sender.
-          tags: createTagForwardResolver(resolveTagForCommit),
+          tags: createTagForwardResolver((tag) => resolveTagForCommit(deps.page, tag)),
           contacts: createContactsByL2(contacts),
           token: token.metadata,
           balance: {
@@ -364,6 +364,7 @@ export function sessionTasks(session: Core) {
       deployment: () => session.page.chain.oxideTuple(),
       l1Symbol: (token) => tokenMetadata(session.page.config, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
+      readExecutor: session.page.chain.withdrawalExecutorAt,
     }
     const rescan = rescanWithdrawals(rescanDeps)
     // Sky burns stay out: the Savings settle would try to claim their deposits for the session's
@@ -376,10 +377,10 @@ export function sessionTasks(session: Core) {
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
-      savingsLookup({ wallet, account, scan, lookup: savingsRescanToken }),
+      savingsLookup({ wallet, account, scan, lookup: savingsRescanToken(session.page.config) }),
       savingsMovesReplay({ wallet, account, token, savings }, milestones, {
         rescan,
-        savingsToken: savingsRescanToken,
+        savingsToken: savingsRescanToken(session.page.config),
       }),
       oldVersionWithdrawalTask({
         wallet,
@@ -420,7 +421,7 @@ export function sessionTasks(session: Core) {
               }),
               db,
               transactionStore: transfers,
-              tags: createTagForwardResolver(resolveTagForCommit),
+              tags: createTagForwardResolver((tag) => resolveTagForCommit(deps.page, tag)),
               contacts: createContactsByL2(contacts),
               token: token.metadata,
               // Its rows land live: the account's own scan holds the activity skeleton.
@@ -462,10 +463,10 @@ export function sessionTasks(session: Core) {
       ? accountWork(signIn, account, token, contacts, balanceStore)
       : null
   const sipaKeys = account
-    ? sipaKeysResource(wallet, account, () => deps.auth.getSecretKey())
+    ? sipaKeysResource(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
-  const sipaDiscovery = sipaDiscoveryResource(wallet)
-  const resolverDeployments = sipaKeys && resolverDeploymentsResource(sipaKeys)
+  const sipaDiscovery = sipaDiscoveryResource(deps.page, wallet, session.contractService)
+  const resolverDeployments = sipaKeys && resolverDeploymentsResource(deps.page, sipaKeys)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const pipeline =
     work && account && token && contacts && sipaKeys && resolverDeployments
@@ -487,6 +488,7 @@ export function sessionTasks(session: Core) {
           upgrades: session.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
           wakeBroadcasts,
+          page: deps.page,
         })
       : null
   const previous = signIn?.previousAccount
@@ -504,6 +506,7 @@ export function sessionTasks(session: Core) {
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
+      page: deps.page,
       store: sipaDeposits,
       wallet,
       keys: sipaKeys,
@@ -572,7 +575,7 @@ export function sessionTasks(session: Core) {
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...gate,
     executors: (wallet) => ({
-      rotation: rotationExecutor(wallet, session.page.config, session),
+      rotation: rotationExecutor(wallet, session),
       slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
       registration: registrationExecutor(
         wallet,
@@ -697,11 +700,12 @@ export function sessionTasks(session: Core) {
           deposits: sipaDeposits,
           wakeBroadcasts,
           tuple: () => session.page.chain.oxideTuple(),
+          config,
           publicClient: l1PublicClient(config),
           pace: deps.pace,
           tokenMetadata: (token) => tokenMetadata(config, token),
-          displayFacts: loadDepositDisplayFacts,
-          balance: readL1DepositTokenBalance,
+          displayFacts: (token) => loadDepositDisplayFacts(session.page, token),
+          balance: (account, token) => readL1DepositTokenBalance(account, token, session.page),
           l1Clients: (chainId, from) => getL1Clients(page.wagmi, chainId, from),
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })

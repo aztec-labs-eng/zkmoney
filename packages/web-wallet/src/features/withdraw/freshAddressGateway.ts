@@ -80,6 +80,7 @@ export async function submitFreshAddressWithdrawal(
     const { proverTip = 0n } = quote
     const recoverer = await sessionSwapRecoverer(deps.session, ctx.tuple)
     const swap = await planSwapLeg(
+      deps.session.page.chain,
       async () => recoverer,
       fundsAsset,
       recipient,

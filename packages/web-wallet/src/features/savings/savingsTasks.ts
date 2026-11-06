@@ -61,7 +61,7 @@ export function savingsMovesReplay(
   milestones: Pick<Milestones, "mark">,
   chain: {
     rescan: ReturnType<typeof rescanWithdrawals>
-    savingsToken: typeof savingsRescanToken
+    savingsToken: ReturnType<typeof savingsRescanToken>
   },
 ): Task {
   return task("savingsMovesReplay", {

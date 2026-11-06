@@ -11,6 +11,7 @@
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
+import type { PageFacts } from "../../session/pageChain"
 import { refundedEntry } from "../registration/admission"
 import { assertEarnedQuote } from "../registration/earnedQuote"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -41,6 +42,7 @@ import {
   type RegistrationRoute,
   type RegistrationStore,
   type RegistrationTerms,
+  readyValue,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
@@ -167,8 +169,8 @@ export interface EnteredClaim {
   ensDomain: string
 }
 
-export async function getClaimStatus(handle: string): Promise<ClaimStatus> {
-  const resolution = await resolveTagForCommit(handle)
+export async function getClaimStatus(page: PageFacts, handle: string): Promise<ClaimStatus> {
+  const resolution = await resolveTagForCommit(page, handle)
   // Unclaimed names are reserved for whoever typed them; a claimed one (incl. a
   // stale-rollup record) routes to /enter, where the passkey proves ownership.
   return resolution.status === "notFound" ? "reserved" : "claimed"
@@ -408,7 +410,7 @@ export const isRegistrationStage = (stage: SignupStage): stage is OxideRegistrat
  * tab never reaches this signup.
  */
 export async function redeemLinkedGoldenTicket(
-  session: TicketDevice & Pick<Session, "page">,
+  session: TicketDevice & Pick<Session, "page" | "contractService">,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   wallet: ObsidionWallet | undefined,
@@ -419,14 +421,14 @@ export async function redeemLinkedGoldenTicket(
   if (!wallet) throw new WalletError("wallet.notReady")
   const outcome = await redeemGoldenTicketForLink({
     wallet,
+    contractService: await readyValue(session.contractService),
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
     device: session,
     prepared: session.page.preparedTicket,
     covers: async (amount, advertised) =>
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
+      linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee(session.page.chain)),
     onProving,
   })
   if (outcome.amount !== undefined)
@@ -508,8 +510,7 @@ export interface LinkDeposit {
 export async function linkCoversDeposit(
   link: LinkDeposit,
   terms: NameClaimResponse["terms"],
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  readWithdrawalFee: () => Promise<bigint> = activeWithdrawalFee,
+  readWithdrawalFee: () => Promise<bigint>,
 ): Promise<boolean> {
   if (!terms || !wireTermsFundLink(terms)) return false
   const withdrawalFee = await bestEffort("unknown", readWithdrawalFee())
@@ -531,6 +532,7 @@ export type ClaimSession = Pick<
   | "database"
   | "device"
   | "page"
+  | "contractService"
 >
 
 /** `claimWith` over this browser's account service, chain reads and ticket. */
@@ -560,8 +562,7 @@ export function claimTag(
     },
     redeemTicket: (onProving) =>
       redeemLinkedGoldenTicket(session, keys, config, wallet, ticket, onProving),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    withdrawalFee: activeWithdrawalFee,
+    withdrawalFee: () => activeWithdrawalFee(session.page.chain),
   }
   const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }
   return claimWith(deps, { ...request, ticket, linkDeposit, route })

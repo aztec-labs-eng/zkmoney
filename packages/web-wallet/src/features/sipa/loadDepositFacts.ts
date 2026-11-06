@@ -1,4 +1,5 @@
 import { WalletError, bestEffort } from "@obsidion/core/errors"
+import type { PageFacts } from "../../session/pageChain"
 import { useCallback, useEffect, useState } from "react"
 import { erc20Abi, formatUnits, type Address } from "viem"
 import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
@@ -10,7 +11,7 @@ import {
 } from "@obsidion/core/oxide"
 import { depositRows, depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
-import { getConfig, type WebWalletConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { useSession } from "../../session/session"
 import { isDemoMode } from "../../dev/demoFlag"
 import { getDeploymentTable, getOxideDeployment, l1PublicClient } from "../../config/oxideTuple"
@@ -280,13 +281,11 @@ export interface DepositDisplayFacts {
  * fee is stamped on the record a deposit creates, so the detail sheet can reproduce it.
  */
 export async function loadDepositDisplayFacts(
+  { config, chain }: PageFacts,
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositDisplayFacts> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { deployment, pinned } = await getOxideDeployment(config)
+  const { deployment, pinned } = await chain.oxideDeployment()
   const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
   const bridge = bridgeByToken(deployment, settlesIn)
   if (!bridge || !deployment.forwardingTable) {

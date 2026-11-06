@@ -30,6 +30,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { sepolia } from "viem/chains"
 import {
   benchmarkRegistry,
+  ContractService,
   DEFAULT_CONTRACTS,
   nextOperationId,
   PaylinkService,
@@ -76,7 +77,11 @@ const RELAYER_HEADERS: Record<string, string> | undefined = RELAYER_CLIENT_SECRE
 const skip = skipUnlessTestnet() || process.env.RUN_PAYLINK_TEE_SMOKE !== "1" || !CREATOR_SK
 
 const loadTeeSigner = (l1RpcUrl: string) =>
-  createOxideTeeSignerSource({ l1RpcUrl, l1Chain: sepolia }).load()
+  createOxideTeeSignerSource({
+    l1RpcUrl,
+    l1Chain: sepolia,
+    oxideClient: () => ContractService.getInstance().getOxideClient(),
+  }).load()
 
 describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () => {
   let creator: TestnetSetupResult

@@ -5,7 +5,6 @@ import { profileFetch } from "./config/profilePrefetch"
 import { demoScenario } from "./dev/demoFlag"
 import { markInAppBrowser } from "./features/identity/inAppHost"
 import { warmBoot } from "./bootWarmup"
-import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
 import { openPage, type PageBoot } from "./app/sessionDeps"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
@@ -51,8 +50,7 @@ async function resolveAndSeed(): Promise<PageBoot> {
 /** The landing's rate needs only the config, so its read starts with it rather than with the app. */
 async function resolveAndPrefetch(): Promise<PageBoot> {
   const resolved = await resolveAndSeed()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  prefetchLiveSavingsApy()
+  resolved.page.landingRate.demand()
   return resolved
 }
 

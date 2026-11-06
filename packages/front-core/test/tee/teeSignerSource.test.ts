@@ -17,9 +17,6 @@ vi.mock("@obsidion/sdk", async () => {
   const actual = await vi.importActual<typeof import("@obsidion/sdk")>("@obsidion/sdk")
   return {
     ...actual,
-    ContractService: {
-      getInstance: () => ({ getOxideClient: () => oxideClientHolder.current }),
-    },
     loadTeeSigner: loadTeeSignerMock,
   }
 })
@@ -52,7 +49,11 @@ function makeFakeClient(tuple: any = null) {
   }
 }
 
-const L1_OPTS = { l1RpcUrl: "http://l1.rpc", l1Chain: sepolia }
+const L1_OPTS = {
+  l1RpcUrl: "http://l1.rpc",
+  l1Chain: sepolia,
+  oxideClient: () => oxideClientHolder.current,
+}
 
 describe("createOxideTeeSignerSource", () => {
   beforeEach(() => {

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react"
 import { decodePaylinkInline, encodeLinkFragment, LinkKind, Network } from "@obsidion/sdk"
-import { getConfig } from "../config/env"
 import { zkMoneyLinkHostEnabled } from "../config/features"
 import { requestLinkOrigin } from "./requests/requestLinkCreation"
 
@@ -18,10 +17,9 @@ function seedOf(fragment: string): Uint8Array | undefined {
   }
 }
 
-function shortPaylinkUrl(seed: Uint8Array): string {
+function shortPaylinkUrl(seed: Uint8Array, network: Network): string {
   const short = encodeLinkFragment(LinkKind.Paylink, seed)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const host = apex(getConfig().network)
+  const host = apex(network)
   return host ? `${host}/p#${short}` : `${location.origin}/link#${short}`
 }
 
@@ -31,15 +29,15 @@ export function paylinkRowUrl(fragment: string): string {
 }
 
 /** The URL to share for a row's stored full link: its short link, or the link as stored. */
-export function paylinkRowShareUrl(stored: string): string {
+export function paylinkRowShareUrl(stored: string, network: Network): string {
   const seed = seedOf(stored.slice(stored.indexOf("#") + 1))
-  return seed ? shortPaylinkUrl(seed) : stored
+  return seed ? shortPaylinkUrl(seed, network) : stored
 }
 
 /** The URL to share for a paylink fragment: the short link when the fragment carries its seed. */
-export function paylinkShareUrl(fragment: string): string {
+export function paylinkShareUrl(fragment: string, network: Network): string {
   const seed = seedOf(fragment)
-  return seed ? shortPaylinkUrl(seed) : `${location.origin}/link#${fragment}`
+  return seed ? shortPaylinkUrl(seed, network) : `${location.origin}/link#${fragment}`
 }
 
 /** No tag in the path: a path reaches the host and link-preview bots, and the payload names the payee. */

@@ -323,7 +323,7 @@ function DepositScreenBody({
     let stale = false
     setFacts(undefined)
     setFactsFailed(false)
-    void loadDepositDisplayFacts(token, intent)
+    void loadDepositDisplayFacts(session.page, token, intent)
       .then((next) => {
         if (!stale) setFacts(next)
       })

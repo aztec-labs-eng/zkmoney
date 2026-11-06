@@ -42,11 +42,13 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   oxideProfileKey: () => "profile",
   ASSET_TUPLE_TIMEOUT_MS: 20_000,
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ oxideProfile: { manifestUrl: "http://manifest.test", portal: MAIN.portal } }),
-}))
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { savingsRescanToken } from "../../../src/features/savings/savingsGateway"
+import type { WebWalletConfig } from "../../../src/config/env"
+
+const rescanToken = savingsRescanToken({
+  oxideProfile: { manifestUrl: "http://manifest.test", portal: MAIN.portal },
+} as WebWalletConfig)
 
 const account = (address: string) =>
   ({ getAddress: () => ({ toString: () => address }) } as unknown as ObsidionAccount)
@@ -55,17 +57,18 @@ describe("the Savings token service", () => {
   it("is created once per wallet and account, and again after a failed create", async () => {
     const wallet = {} as ObsidionWallet
     const service = { id: "susds" }
-    h.create.mockRejectedValueOnce(new Error("node down")).mockResolvedValue(service)
+    const down = new Error("node down")
+    h.create.mockRejectedValueOnce(down).mockResolvedValue(service)
 
-    await expect(savingsRescanToken(wallet, account("0xa"))).rejects.toThrow("node down")
-    const first = await savingsRescanToken(wallet, account("0xa"))
-    const second = await savingsRescanToken(wallet, account("0xa"))
+    await expect(rescanToken(wallet, account("0xa"))).rejects.toBe(down)
+    const first = await rescanToken(wallet, account("0xa"))
+    const second = await rescanToken(wallet, account("0xa"))
     expect(first?.tokenService).toBe(service)
     expect(second?.tokenService).toBe(service)
     expect(h.create).toHaveBeenCalledTimes(2)
 
-    await savingsRescanToken(wallet, account("0xb"))
-    await savingsRescanToken({} as ObsidionWallet, account("0xa"))
+    await rescanToken(wallet, account("0xb"))
+    await rescanToken({} as ObsidionWallet, account("0xa"))
     expect(h.create).toHaveBeenCalledTimes(4)
   })
 })
@@ -73,7 +76,7 @@ describe("the Savings token service", () => {
 describe("the Savings rescan", () => {
   it("reads a burn through a Sky executor the manifest knows as a move out, and any other as plain", async () => {
     h.create.mockResolvedValue({ id: "susds" })
-    const token = await savingsRescanToken({} as ObsidionWallet, account("0xc"))
+    const token = await rescanToken({} as ObsidionWallet, account("0xc"))
 
     expect(token?.executorKind?.(SKY_EXECUTOR.toUpperCase().replace("0X", "0x") as never)).toBe(
       "sky",
@@ -91,7 +94,7 @@ describe("the Savings rescan with no manifest", () => {
     h.manifestDown = true
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {
-      const token = await savingsRescanToken({} as ObsidionWallet, account("0xd"))
+      const token = await rescanToken({} as ObsidionWallet, account("0xd"))
 
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining("manifest read failed"),

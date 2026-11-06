@@ -344,7 +344,6 @@ export function OnboardingScreen({
         min: BigInt(ticketStash.schedule.minDeposit),
       }
     : undefined
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const ticketWithdrawalFee = useActiveWithdrawalFee(!mock && ticketStash !== null)
   const ticketSpeed = useRegistrationSpeed({
     active: !mock && ticketStash !== null,

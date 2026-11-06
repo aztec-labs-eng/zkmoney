@@ -47,7 +47,6 @@ vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
   activeWithdrawalFee: async () => 0n,
   activeWithdrawalExecutor: async () => ({ fee: 0n }),
   withdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutorAt: (...args: unknown[]) => executorAt(...args),
   useActiveWithdrawalFee: () => 0n,
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
@@ -118,7 +117,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "../../../src/features/withdraw/withdrawGateway"
 )
-const { activeNamespace, closeSession, switchSession } = await import("../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/session/session"
+)
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(
   () =>
@@ -163,6 +164,7 @@ const rescanDeps = () => ({
   deployment: async () => WIRED_TUPLE as never,
   l1Symbol,
   wake: () => {},
+  readExecutor: (...args: unknown[]) => executorAt(...args) as never,
 })
 
 describe("submitSponsoredWithdrawal", () => {
@@ -576,6 +578,7 @@ describe("planSwapLeg", () => {
     readContract.mockClear()
     const secret = { toString: () => `0x${"22".repeat(32)}` }
     const leg = await planSwapLeg(
+      { oxideTuple: async () => mockTuple() } as never,
       async () => ({ account: RECIPIENT, secret }),
       "USDC",
       RECIPIENT,

@@ -83,7 +83,7 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   noteSubscribed: () => {},
 }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagForCommit: async (tag: string) =>
+  resolveTagForCommit: async (_page: unknown, tag: string) =>
     tag === "stale"
       ? { status: "staleRollup" }
       : { status: "resolved", l2Address: "0xabc", xmtpAddress: "0xxmtp" },

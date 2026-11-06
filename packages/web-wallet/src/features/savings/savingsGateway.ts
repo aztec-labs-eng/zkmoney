@@ -40,11 +40,15 @@ import {
   type SkySavings,
   type WithdrawalRecord,
   type Withdrawals,
+  resource,
+  type ReadonlyStore,
+  type Resource,
+  type ResourceState,
 } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
 import { formatUnits, type Address, type Hex } from "viem"
 import { usdAtomicFloor } from "../../ui/format"
-import { getConfig, type WebWalletConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   getManifestDeployments,
@@ -71,11 +75,6 @@ import {
   type BurnSession,
   type RescanToken,
 } from "../withdraw/withdrawGateway"
-import {
-  executorSubsidyAt,
-  skyFactoryPortalsAt,
-  withdrawalExecutorAt,
-} from "../withdraw/withdrawalFee"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 import { l2TokenService } from "../token/l2TokenService"
@@ -136,9 +135,7 @@ export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple 
   return tuple
 }
 
-export async function readLiveSavingsApy(): Promise<number | undefined> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+export async function readLiveSavingsApy(config: WebWalletConfig): Promise<number | undefined> {
   const tuple = await getSavingsTuple(config)
   if (!tuple) return undefined
   const client = l1PublicClient(config)
@@ -149,29 +146,21 @@ export async function readLiveSavingsApy(): Promise<number | undefined> {
 /** How long the landing waits on the live rate before it shows without one. */
 const LIVE_APY_WAIT_MS = 2_000
 
-type LiveApy = { settled: false } | { settled: true; apy: number | undefined }
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
-export const liveApy = createExternalState<LiveApy>({ settled: false })
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
-let liveApyStarted = false
+export type LiveApy = { apy: number | undefined }
+export type LandingRate = ReadonlyStore<ResourceState<LiveApy>>
 
 /**
- * Sky's live savings rate, with no account: what the landing advertises. Read once per page, as
- * soon as the config is up, so the landing it holds usually has it by the time the PXE is.
+ * Sky's live savings rate, with no account: what the landing advertises. Read once per page, on
+ * the boot's demand as soon as the config is up, so the landing usually has it by the time the
+ * PXE is. A failed or slow read settles without a rate.
  */
-export function prefetchLiveSavingsApy(): void {
-  if (liveApyStarted) return
-  liveApyStarted = true
-  withTimeout(readLiveSavingsApy(), LIVE_APY_WAIT_MS).then(
-    (apy) => liveApy.set({ settled: true, apy }),
-    () => liveApy.set({ settled: true, apy: undefined }),
+export const liveSavingsApy = (config: WebWalletConfig): Resource<LiveApy> =>
+  resource("landingRate", { from: [], lazy: true, backoff: "manual" }, () =>
+    withTimeout(readLiveSavingsApy(config), LIVE_APY_WAIT_MS).then(
+      (apy) => ({ apy }),
+      () => ({ apy: undefined }),
+    ),
   )
-}
-
-export function useLiveSavingsApy(): LiveApy {
-  prefetchLiveSavingsApy()
-  return useSyncExternalStore(liveApy.subscribe, liveApy.get)
-}
 
 /**
  * The Savings token for the withdrawal rescan and the wallet's sync, with its deployment: a fresh
@@ -179,26 +168,26 @@ export function useLiveSavingsApy(): LiveApy {
  * A burn through a Sky executor the manifest knows is a move out; any other is a plain withdrawal.
  * Undefined where the pinned deployment has no Savings.
  */
-export async function savingsRescanToken(
-  wallet: ObsidionWallet,
-  account: ObsidionAccount,
-): Promise<(RescanToken & { tokenService: TokenService }) | undefined> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const tuple = await getSavingsTuple(config)
-  if (!tuple) return undefined
-  const [tokenService, skyExecutors] = await Promise.all([
-    l2TokenService(wallet, account, tuple.l2Token),
-    knownSkyExecutors(config),
-  ])
-  return {
-    tokenService,
-    tuple,
-    executorKind: (executor) =>
-      skyExecutors.executors.has(executor.toLowerCase()) ? "sky" : "plain",
-    ...(skyExecutors.complete ? {} : { partial: true }),
+export const savingsRescanToken =
+  (config: WebWalletConfig) =>
+  async (
+    wallet: ObsidionWallet,
+    account: ObsidionAccount,
+  ): Promise<(RescanToken & { tokenService: TokenService }) | undefined> => {
+    const tuple = await getSavingsTuple(config)
+    if (!tuple) return undefined
+    const [tokenService, skyExecutors] = await Promise.all([
+      l2TokenService(wallet, account, tuple.l2Token),
+      knownSkyExecutors(config),
+    ])
+    return {
+      tokenService,
+      tuple,
+      executorKind: (executor) =>
+        skyExecutors.executors.has(executor.toLowerCase()) ? "sky" : "plain",
+      ...(skyExecutors.complete ? {} : { partial: true }),
+    }
   }
-}
 
 /**
  * The Sky executors a Savings burn may name: today's, and each one a Sky feature of the manifest lists. A failed read of
@@ -384,7 +373,10 @@ export function createSavingsSource(
     client,
     deployments: await deployments(),
     factory: await factory(),
-    executorReads: { executor: withdrawalExecutorAt, subsidy: executorSubsidyAt },
+    executorReads: {
+      executor: chain.withdrawalExecutorAt,
+      subsidy: chain.executorSubsidyAt,
+    },
   })
   const quote = async (direction: SavingsDirection, amount: bigint) => {
     const result = await quoteSavingsMove(await quoteDeps(), direction, amount)
@@ -403,7 +395,11 @@ export function createSavingsSource(
     const { main, savings } = deployed
     // Before anything is signed: the escrow must deposit into the bridges the manifest pairs.
     const { address: factoryAddress } = await factory()
-    assertSkyFactoryPortals(await skyFactoryPortalsAt(factoryAddress), deployed, factoryAddress)
+    assertSkyFactoryPortals(
+      await chain.skyFactoryPortalsAt(factoryAddress),
+      deployed,
+      factoryAddress,
+    )
     const source = direction === "in" ? main : savings
     const sourceToken = direction === "in" ? deps.tokenService : await savingsToken()
     if (direction === "out") sourceToken.setTeeSigner(await savingsSigner())
@@ -434,7 +430,7 @@ export function createSavingsSource(
       priced,
     )
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-    const options = withdrawalOptions(source)
+    const options = withdrawalOptions(config, source)
     const token = await sourceToken.fetchTokenInformation()
     // The escrow's deposit lands after the burn, so its search starts here. A move rebuilt from the
     // burn searches from the burn's time instead.

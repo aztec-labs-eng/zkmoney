@@ -67,7 +67,11 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<PageBoot>
   return (
     <>
       <ActiveTabGate boot={boot} />
-      <PreBootLayer preBoot={boot.page.preBoot} />
+      <PreBootLayer
+        preBoot={boot.page.preBoot}
+        config={boot.config}
+        landingRate={boot.page.landingRate}
+      />
     </>
   )
 }
