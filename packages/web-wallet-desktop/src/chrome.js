@@ -171,9 +171,10 @@ function buildChromeArguments({
     : `https://${hostname}${startPath}`
   const resolverRules = [
     ...(isLocalhost ? [] : [`MAP ${hostname}:443 127.0.0.1:${localPort}`]),
-    // With Tor on, only loopback resolves locally: socks5 resolves proxied names inside Tor, and
-    // this stops what resolves on its own, like the DNS prefetcher. The first matching MAP wins,
-    // and an EXCLUDE applies to every MAP, so the proxy's loopback address still resolves.
+    // With Tor on, Chrome resolves only loopback names itself. Tor resolves proxied names through
+    // socks5; this rule blocks lookups Chrome would make outside the proxy, such as DNS prefetch.
+    // The first matching MAP wins, and an EXCLUDE applies to every MAP, so the proxy's loopback
+    // address still resolves.
     ...(tor ? ["MAP * ~NOTFOUND", "EXCLUDE 127.0.0.1", "EXCLUDE ::1"] : []),
   ]
   const argumentsList = [
