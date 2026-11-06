@@ -37,9 +37,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: submit,
 }))
-vi.mock("../../../src/config/env", () => ({
-  l1Transport: () => ({}),
-}))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),

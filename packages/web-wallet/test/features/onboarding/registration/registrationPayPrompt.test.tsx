@@ -70,9 +70,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   TopNavIconButton: () => null,
 }))
-vi.mock("../../../../src/config/env", () => ({
-  l1ChainFor: () => ({ name: "Sepolia" }),
-}))
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
