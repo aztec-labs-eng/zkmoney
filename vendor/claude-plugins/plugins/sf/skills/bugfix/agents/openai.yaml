@@ -1,7 +1,0 @@
-interface:
-  display_name: "SF: Bugfix"
-  short_description: "Fix a triaged bug reproduction-first: failing regression test, root-cause fix, validation, review"
-  default_prompt: "Use $sf:bugfix to fix this triaged bug."
-
-policy:
-  allow_implicit_invocation: true

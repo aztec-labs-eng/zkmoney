@@ -1,7 +1,0 @@
-interface:
-  display_name: "SF: Skill Usage"
-  short_description: "Report the skills this session called and the tokens attributed to each"
-  default_prompt: "Use $sf:skill-usage to show which skills this session used and their token cost."
-
-policy:
-  allow_implicit_invocation: false

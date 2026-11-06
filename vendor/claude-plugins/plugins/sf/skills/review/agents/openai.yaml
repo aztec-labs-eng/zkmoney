@@ -1,7 +1,0 @@
-interface:
-  display_name: "SF: Review"
-  short_description: "Run the project's checks and review skills on a change, fix what is worth fixing, and optionally open a PR"
-  default_prompt: "Use $sf:review to review my changes."
-
-policy:
-  allow_implicit_invocation: true

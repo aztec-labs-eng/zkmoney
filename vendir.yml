@@ -11,3 +11,12 @@ directories:
           ref: sf--v0.4.1
           depth: 1
         newRootPath: plugins/sf
+        excludePaths:
+          - plugins/sf/LICENSE
+          - plugins/sf/README.md
+          - plugins/sf/config/sf.example.json
+          - plugins/sf/diagrams/**/*
+          - plugins/sf/tests/**/*
+          - plugins/sf/skills/*/agents/openai.yaml
+          - plugins/sf/skills/triage/evals/adjudicated.json
+          - plugins/sf/skills/triage/examples/triage-runbook.md

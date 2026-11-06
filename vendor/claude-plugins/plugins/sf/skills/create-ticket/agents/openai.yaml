@@ -1,7 +1,0 @@
-interface:
-  display_name: "SF: Create Ticket"
-  short_description: "Create a short outcome-based Linear issue in the repository's configured team and project"
-  default_prompt: "Use $sf:create-ticket to create a Linear ticket for this."
-
-policy:
-  allow_implicit_invocation: true

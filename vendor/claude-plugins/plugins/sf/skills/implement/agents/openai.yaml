@@ -1,7 +1,0 @@
-interface:
-  display_name: "SF: Implement"
-  short_description: "Implement a change from a plain prompt, a Linear issue, or both"
-  default_prompt: "Use $sf:implement to implement this change."
-
-policy:
-  allow_implicit_invocation: true

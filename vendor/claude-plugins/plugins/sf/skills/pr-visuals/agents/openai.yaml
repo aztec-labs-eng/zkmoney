@@ -1,7 +1,0 @@
-interface:
-  display_name: "SF: PR Visuals"
-  short_description: "Add before/after screen recordings, annotated screenshots, or a diagram to a PR"
-  default_prompt: "Use $sf:pr-visuals to add before/after visuals to this PR."
-
-policy:
-  allow_implicit_invocation: true

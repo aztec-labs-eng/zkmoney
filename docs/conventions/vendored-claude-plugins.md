@@ -9,6 +9,9 @@ whatever each person has installed. [vendir](https://carvel.dev/vendir) copies i
 [aztec-labs-eng/skills](https://github.com/aztec-labs-eng/skills/tree/main/plugins/sf) into
 `vendor/claude-plugins/plugins/sf`, as `vendir.yml` at the repository root configures, and
 `vendir.lock.yml` records the commit the pin resolved to. The vendored files are committed.
+`vendir.yml` leaves out the files sessions don't need, such as the plugin's README, license,
+diagrams and tests. It excludes files by path, and a folder whole only when nothing in it is used,
+so a runtime file a release adds still arrives. Add each new unneeded file there.
 
 ## How Claude Code loads it
 
@@ -22,12 +25,12 @@ accepted, which headless and agent sessions such as Conductor's never show. `pnp
 every session: it registers the marketplace in your Claude Code configuration, installs
 `sf@obsidion-wallet` at local scope, and turns off every other enabled `sf` plugin, such as
 `sf@aztec-labs`, in this repository's `.claude/settings.local.json`, so only the pinned copy loads.
-Until it runs, sessions that never accepted the trust prompt keep whatever `sf` you installed
-yourself.
+Until a clone runs it, its sessions keep loading whatever `sf` you installed yourself.
 
 Claude Code keeps one `obsidion-wallet` marketplace per machine. Sessions that never accepted the
 trust prompt load the copy in the clone that last ran `pnpm sf:sync`, and the script says when it
-moves the marketplace from another clone.
+moves the marketplace from another clone. When that copy loads beside your own `sf`, Claude Code
+runs only one of their session hooks.
 
 In a git worktree, Claude Code resolves the marketplace path against the main checkout, so a
 worktree's sessions load the main checkout's copy. To try a pin you changed in a worktree, start

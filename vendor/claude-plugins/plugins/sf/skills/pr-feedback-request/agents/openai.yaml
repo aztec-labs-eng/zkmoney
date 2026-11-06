@@ -1,7 +1,0 @@
-interface:
-  display_name: "SF: PR feedback request"
-  short_description: "Ask a PR's reviewers, once, how easy it was to review"
-  default_prompt: "Use $sf:pr-feedback-request to ask this PR's reviewers how easy it was to review."
-
-policy:
-  allow_implicit_invocation: true

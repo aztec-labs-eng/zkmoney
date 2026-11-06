@@ -1,7 +1,0 @@
-interface:
-  display_name: "SF: Design Principles"
-  short_description: "Load the project's design-system-guidelines.md before editing UI"
-  default_prompt: "Use $sf:design-principles before changing the UI."
-
-policy:
-  allow_implicit_invocation: true

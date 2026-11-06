@@ -1,7 +1,0 @@
-interface:
-  display_name: "SF: Version"
-  short_description: "Report the exact version and commit of the sf plugin in use"
-  default_prompt: "Use $sf:version to show which version of sf is loaded."
-
-policy:
-  allow_implicit_invocation: true

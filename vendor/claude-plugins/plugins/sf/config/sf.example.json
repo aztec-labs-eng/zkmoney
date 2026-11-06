@@ -1,6 +1,0 @@
-{
-  "linear": {
-    "teamId": "<linear-team-id>",
-    "projectId": "<linear-project-id or null>"
-  }
-}
