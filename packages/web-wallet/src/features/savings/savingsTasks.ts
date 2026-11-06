@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import {
   memoryStore,
@@ -10,10 +9,10 @@ import {
   type SavingsHolding,
   type SavingsPrice,
   type SavingsSource,
-  type Task,
+  useStore,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
-import { createExternalState } from "../../lib/externalState"
+import { useSession } from "../../session/session"
 import type { rescanWithdrawals } from "../withdraw/withdrawGateway"
 import type { savingsRescanToken } from "./savingsGateway"
 
@@ -99,23 +98,15 @@ export function savingsSettle(savings: Resource<SavingsSource | null>, due: () =
 /** A visitor's: it holds no Savings. */
 export const NO_HOLDING = memoryStore<SavingsHolding>({ position: null, hydrated: false }).readonly
 
-/** The latest replay on this page: the account it ran for and whether it ended clean. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
-const replayed = createExternalState<{ account: string; complete: boolean } | undefined>(undefined)
+/** A visitor's: it replays nothing. */
+export const NO_REPLAY = memoryStore<boolean | undefined>(undefined).readonly
 
 /**
- * Whether this page replayed `account`'s Savings moves: undefined before a replay ended, false
- * while the latest one failed. Its milestone is marked either way, so it can't tell them apart.
+ * Whether the session replayed its Savings moves: undefined before a replay ended, false while the
+ * latest one failed. Its milestone is marked either way, so it can't tell them apart.
  */
-export function savingsMovesReplayed(account: string | undefined): boolean | undefined {
-  const latest = replayed.get()
-  return account && latest?.account === account.toLowerCase() ? latest.complete : undefined
-}
-
-export function useSavingsMovesReplayed(account: string | undefined): boolean | undefined {
-  useSyncExternalStore(replayed.subscribe, replayed.get, replayed.get)
-  return savingsMovesReplayed(account)
-}
+export const useSavingsMovesReplayed = (): boolean | undefined =>
+  useStore(useSession().savingsReplayed)
 
 /**
  * Replays the moves this browser has no record of: both tokens' burns are rebuilt, then a settle
@@ -129,8 +120,9 @@ export function savingsMovesReplay(
     savingsToken: ReturnType<typeof savingsRescanToken>
   },
   settle: ReturnType<typeof savingsSettle>,
-): Task {
-  return task("savingsMovesReplay", {
+) {
+  const replayed = memoryStore<boolean | undefined>(undefined)
+  const replay = task("savingsMovesReplay", {
     needs,
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
     every: "once",
@@ -156,9 +148,10 @@ export function savingsMovesReplay(
       } finally {
         if (!signal.aborted) {
           milestones.mark("movesReplayed")
-          replayed.set({ account: account.getAddress().toString().toLowerCase(), complete })
+          replayed.set(complete)
         }
       }
     },
   })
+  return { task: replay, replayed: replayed.readonly }
 }

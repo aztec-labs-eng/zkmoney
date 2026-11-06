@@ -109,6 +109,7 @@ import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
 import {
   NO_HOLDING,
+  NO_REPLAY,
   savingsMovesReplay,
   savingsPrice,
   savingsResource,
@@ -398,18 +399,19 @@ export function sessionTasks(session: Core) {
       keep: (burn) => !burn.sky,
       strict: true,
     })
+    const replay = savingsMovesReplay(
+      { wallet, account, token, savings },
+      milestones,
+      { rescan, savingsToken: savingsRescanToken(session.page) },
+      settle,
+    )
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
       savingsLookup({ wallet, account, scan, lookup: savingsRescanToken(session.page) }),
       price.task,
       settle.task,
-      savingsMovesReplay(
-        { wallet, account, token, savings },
-        milestones,
-        { rescan, savingsToken: savingsRescanToken(session.page) },
-        settle,
-      ),
+      replay.task,
       oldVersionWithdrawalTask({
         wallet,
         records: session.rollup.oldVersionWithdrawals(),
@@ -484,7 +486,7 @@ export function sessionTasks(session: Core) {
         }),
       )
     }
-    return { scan, savings, price, settle, settleDue, holding, paylinks, claim, tasks }
+    return { scan, savings, price, settle, settleDue, replay, holding, paylinks, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -744,6 +746,8 @@ export function sessionTasks(session: Core) {
       savings: work?.savings ?? null,
       /** The Savings shares at the vault's price; a visitor holds none. */
       savingsHolding: work?.holding ?? NO_HOLDING,
+      /** Whether this session replayed its Savings moves; a visitor's never does. */
+      savingsReplayed: work?.replay.replayed ?? NO_REPLAY,
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
     },
@@ -790,6 +794,7 @@ declare module "../session/session" {
     fundDeposit: Services["fundDeposit"]
     savings: Services["savings"]
     savingsHolding: Services["savingsHolding"]
+    savingsReplayed: Services["savingsReplayed"]
     paylinkSweep: Services["paylinkSweep"]
   }
 }

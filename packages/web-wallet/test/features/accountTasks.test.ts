@@ -10,7 +10,6 @@ import { testCore } from "../support/page"
 import {
   SAVINGS_RETRY_MS,
   savingsMovesReplay,
-  savingsMovesReplayed,
   savingsResource,
   savingsSettle,
 } from "../../src/features/savings/savingsTasks"
@@ -56,12 +55,20 @@ describe("savingsMovesReplay", () => {
     }
     // The settle task passes once at its own start, and once more on the replay's wake.
     const settleTask = savingsSettle(savings.resource as never, () => false)
-    h.tasks.push(
-      settleTask.task,
-      savingsMovesReplay(needs, { mark }, { rescan, savingsToken } as never, settleTask),
-    )
+    const built = savingsMovesReplay(needs, { mark }, { rescan, savingsToken } as never, settleTask)
+    h.tasks.push(settleTask.task, built.task)
     const ready = () => savings.ready({ settle })
-    return { h, settle, mark, rescan, savingsToken, ready, none: () => savings.ready(null) }
+    const replayed = () => built.replayed.get()
+    return {
+      h,
+      settle,
+      mark,
+      rescan,
+      savingsToken,
+      ready,
+      replayed,
+      none: () => savings.ready(null),
+    }
   }
 
   it("rebuilds both tokens' burns at its milestones, then one settle pass, then movesReplayed", async () => {
@@ -96,12 +103,11 @@ describe("savingsMovesReplay", () => {
     expect(r.settle).toHaveBeenCalledTimes(1)
     expect(r.mark).not.toHaveBeenCalled()
 
-    expect(savingsMovesReplayed(ADDRESS)).toBeUndefined()
+    expect(r.replayed()).toBeUndefined()
     rebuilt()
     await flush()
     expect(r.mark.mock.calls).toEqual([["movesReplayed"]])
-    expect(savingsMovesReplayed(ADDRESS.toUpperCase())).toBe(true)
-    expect(savingsMovesReplayed(`0x${"0b".repeat(32)}`)).toBeUndefined()
+    expect(r.replayed()).toBe(true)
     expect(r.settle).toHaveBeenCalledTimes(2)
     expect(r.settle.mock.invocationCallOrder[1]).toBeLessThan(r.mark.mock.invocationCallOrder[0]!)
   })
@@ -122,12 +128,12 @@ describe("savingsMovesReplay", () => {
     r.h.start()
     await flush()
     expect(r.mark).toHaveBeenCalledWith("movesReplayed")
-    expect(savingsMovesReplayed(ADDRESS)).toBe(false)
+    expect(r.replayed()).toBe(false)
     expect(r.settle).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(SAVINGS_RETRY_MS)
     expect(r.savingsToken).toHaveBeenCalledTimes(2)
     expect(r.settle).toHaveBeenCalledTimes(2)
-    expect(savingsMovesReplayed(ADDRESS)).toBe(true)
+    expect(r.replayed()).toBe(true)
   })
 
   it("fails the replay when its settle pass fails, and tries the replay again", async () => {
@@ -136,9 +142,9 @@ describe("savingsMovesReplay", () => {
     r.ready()
     r.h.start()
     await flush()
-    expect(savingsMovesReplayed(ADDRESS)).toBe(false)
+    expect(r.replayed()).toBe(false)
     await vi.advanceTimersByTimeAsync(SAVINGS_RETRY_MS)
-    expect(savingsMovesReplayed(ADDRESS)).toBe(true)
+    expect(r.replayed()).toBe(true)
   })
 
   it("replays once per session, once Savings is ready", async () => {

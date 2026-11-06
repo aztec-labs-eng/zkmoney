@@ -214,7 +214,7 @@ export function useBackupEntryFacts(
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
   const synced = useAfter(useSession().milestones, READ_AFTER)
   const savingsMoves = useStore(useSession().savingsMoves.view)
-  const replayed = useSavingsMovesReplayed(identity)
+  const replayed = useSavingsMovesReplayed()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!active || !wallet || !contractService || !synced) return
