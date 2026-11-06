@@ -4,27 +4,15 @@ import {
   entryBlocks,
   entryLine,
   type EntryConditions,
+  type OpenEntryBlock,
 } from "../../../src/features/backupPasskey/backupPasskeyEntry"
+import { ENTRY_READY } from "../../support/backupAdd"
 
 const DAI = 10n ** 18n
 
-const ready: EntryConditions = {
-  sessionIsRoot: true,
-  verified: true,
-  registering: false,
-  routeLive: true,
-  savingsMoving: false,
-  withdrawalInFlight: false,
-  historicBalance: false,
-  balance: 10n * DAI,
-  fundingAmount: 2n * DAI,
-  chunk: { kind: "fits" },
-  plan: true,
-  usesLeft: true,
-}
-
-const blocks = (over: Partial<EntryConditions>) => entryBlocks({ ...ready, ...over })
-const open = (over: Partial<EntryConditions>) => blocks(over).filter((block) => !block.done)
+const blocks = (over: Partial<EntryConditions>) => entryBlocks({ ...ENTRY_READY, ...over })
+const open = (over: Partial<EntryConditions>) =>
+  blocks(over).filter((block): block is OpenEntryBlock => !block.done)
 
 describe("the add entry's conditions", () => {
   it("lists every condition, all done when nothing holds the add", () => {
@@ -82,6 +70,11 @@ describe("the add entry's conditions", () => {
     expect(open({ savingsMoving: true, withdrawalInFlight: true })).toMatchObject([
       { id: "savings" },
     ])
+  })
+
+  it("names a balance short of the funding once, not as small pieces too", () => {
+    const short = { kind: "short", chunk: DAI } as const
+    expect(open({ balance: DAI, chunk: short }).map((b) => b.id)).toEqual(["balance"])
   })
 
   it("a balance exactly at the funding amount is enough", () => {

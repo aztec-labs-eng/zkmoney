@@ -9,13 +9,12 @@ import { PasskeysModal } from "../PasskeysModal"
 
 /**
  * The Passkeys sheet with the links a blocked add offers, each opening what clears the block.
- * Signing out swaps the sheet for the logout prompt.
+ * Signing out opens the logout prompt over the sheet, so backing out of it finds the sheet as it was.
  */
 export function PasskeysSheet({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
   const session = useSession()
   const [logout, setLogout] = useState<"confirm" | "blocked">()
-  if (logout) return <LogoutPrompt blocked={logout === "blocked"} onClose={onClose} />
   const act = (action: EntryAction) => {
     switch (action) {
       case "signOut":
@@ -30,5 +29,10 @@ export function PasskeysSheet({ onClose }: { onClose: () => void }) {
         return void navigate(`/${action}`)
     }
   }
-  return <PasskeysModal onClose={onClose} onAction={act} />
+  return (
+    <>
+      <PasskeysModal onClose={onClose} onAction={act} />
+      {logout && <LogoutPrompt kind={logout} onClose={() => setLogout(undefined)} />}
+    </>
+  )
 }

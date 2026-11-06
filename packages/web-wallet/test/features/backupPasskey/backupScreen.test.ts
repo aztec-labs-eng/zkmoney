@@ -124,6 +124,11 @@ describe("selectBackupScreen, a saved rotation", () => {
       id: "loading",
       rotation: false,
     })
+    // With no wallet the keys did not read either: their sheet stands rather than a blank one.
+    expect(select({ keys: "unreadable", saved: signedRecord(), deps: "none" })).toEqual({
+      id: "unreadable",
+      read: "keys",
+    })
   })
 
   it("puts approving and paying on one step, the sign named for the session's key", () => {

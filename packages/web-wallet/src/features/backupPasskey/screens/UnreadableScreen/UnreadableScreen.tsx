@@ -1,4 +1,4 @@
-import { SheetShell } from "@obsidion/web-ds"
+import { InfoBox, SheetShell } from "@obsidion/web-ds"
 import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { panelCopy } from "../../backupPasskeyCopy"
 import { BackupStandIn } from "../../BackupPasskeyPanel"
@@ -23,7 +23,7 @@ export function UnreadableScreen({ screen, actions }: BackupScreenProps<"unreada
     <SheetShell
       hero="error"
       title={copy.title[read]}
-      lead={copy.lead}
+      lead={read === "records" ? copy.lead.device : copy.lead.online}
       primary={{
         label: copy.tryAgain,
         onClick: () => actions.retryRead(read),
@@ -33,11 +33,7 @@ export function UnreadableScreen({ screen, actions }: BackupScreenProps<"unreada
         secondary: { label: copy.close, onClick: () => actions.start() },
       })}
     >
-      {screen.cancelled && (
-        <p className="ww-sheet__note" data-testid="backup-cancelled">
-          {panelCopy.cancelled} {panelCopy.leftoverPasskey}
-        </p>
-      )}
+      {screen.cancelled && <InfoBox title={copy.cancelled}>{panelCopy.leftoverPasskey}</InfoBox>}
     </SheetShell>
   )
 }

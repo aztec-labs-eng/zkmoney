@@ -34,7 +34,8 @@ import {
   stepIndex,
   type NamedLine,
 } from "./backupPasskeyCopy"
-import { entryLine, type EntryAction } from "./backupPasskeyEntry"
+import { entryLine } from "./backupPasskeyEntry"
+import type { EntryAction } from "./backupPasskeyEntry"
 import type {
   BackupActions,
   BackupPayFacts,

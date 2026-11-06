@@ -501,12 +501,7 @@ export function SidebarLayout({
         </main>
         {tabBar}
         {unlocked && <AnalyticsConsentPrompt />}
-        {logoutPrompt && (
-          <LogoutPrompt
-            blocked={logoutPrompt === "blocked"}
-            onClose={() => setLogoutPrompt(null)}
-          />
-        )}
+        {logoutPrompt && <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />}
         {scanShare.session?.surface === "scan" && (
           <ScannerModal
             key={scanShare.session.id}

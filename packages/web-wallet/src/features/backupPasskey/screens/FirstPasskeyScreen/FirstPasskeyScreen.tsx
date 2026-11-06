@@ -1,48 +1,56 @@
 import { ChecklistRow, SheetCard, SheetShell } from "@obsidion/web-ds"
+import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { fmt } from "../../../../lib/fmt"
-import type { BackupKey, BackupScreenProps } from "../../backupScreen"
+import { BackupStandIn } from "../../BackupPasskeyPanel"
+import { keyName, type BackupScreenProps } from "../../backupScreen"
 import copy from "./FirstPasskeyScreen.copy"
-
-/** What the user calls a passkey: their name for it, else its manager. */
-const where = (key: BackupKey | undefined) => key && (key.name || key.provider)
 
 /**
  * B4, signed in with the backup: entered from A1's button, or raised over the step only the first
  * passkey can sign. Names the key signed in and the one to sign in with. A one-key account does not
- * list the session's key, so that row may have no name.
+ * list the session's key, so that row may have no name. With the flag off, a saved attempt keeps
+ * today's line.
  */
 export function FirstPasskeyScreen({ screen, actions }: BackupScreenProps<"firstPasskey">) {
-  const signing = where(screen.keys.find((key) => key.signsHere))
-  const needed = where(
-    screen.keys.find((key) => key.role === "sign-up") ?? screen.keys.find((key) => !key.signsHere),
-  )
+  if (!backupPasskeySettingsEnabled) return <BackupStandIn screen={screen} actions={actions} />
+  const { keys } = screen
+  const signing = keys.find((key) => key.signsHere)
+  const needed =
+    keys.find((key) => key.role === "sign-up" && !key.signsHere) ??
+    keys.find((key) => !key.signsHere)
+  const signingName = signing && keyName(signing)
+  const neededName = needed && keyName(needed)
+  const close = {
+    label: copy.close,
+    onClick: () => (screen.under ? actions.dismiss() : actions.start()),
+  }
   return (
     <SheetShell
       hero="warning"
       title={copy.title}
       lead={copy.lead}
-      {...(actions.act && {
-        primary: {
-          label: copy.signOut,
-          onClick: () => actions.act?.("signOut"),
-          testId: "backup-first-passkey-sign-out",
-        },
-      })}
-      secondary={{
-        label: copy.close,
-        onClick: () => (screen.under ? actions.dismiss() : actions.start()),
-      }}
+      // A host with nowhere to send the user leaves Close as the one way on.
+      {...(actions.act
+        ? {
+            primary: {
+              label: copy.signOut,
+              onClick: () => actions.act?.("signOut"),
+              testId: "backup-first-passkey-sign-out",
+            },
+            secondary: close,
+          }
+        : { primary: { ...close, style: "plain" as const } })}
     >
       <SheetCard>
         <ChecklistRow
           done
           label={copy.backup}
-          detail={signing ? fmt(copy.signedIn.at, { where: signing }) : copy.signedIn.plain}
+          detail={signingName ? fmt(copy.signedIn.at, { where: signingName }) : copy.signedIn.plain}
         />
         <ChecklistRow
           done={false}
           label={copy.signUp}
-          detail={needed ? fmt(copy.needed.at, { where: needed }) : copy.needed.plain}
+          detail={neededName ? fmt(copy.needed.at, { where: neededName }) : copy.needed.plain}
         />
       </SheetCard>
     </SheetShell>

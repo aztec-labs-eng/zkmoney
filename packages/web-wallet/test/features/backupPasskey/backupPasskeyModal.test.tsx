@@ -143,6 +143,7 @@ import {
   loadRecords,
   memoryBackend,
   memoryStore,
+  RootPasskeyRequiredError,
   type BackupRotations,
   type MemoryBackend,
   type Store,
@@ -161,6 +162,8 @@ import {
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
+const { PasskeysSheet } = await import("../../../src/ui/PasskeysSheet/PasskeysSheet")
+const { MemoryRouter } = await import("react-router-dom")
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}`
 const L2_ADDRESS = `0x${"12".repeat(32)}`
@@ -492,7 +495,7 @@ describe("the Passkeys modal's add entry", () => {
     await mount()
     await flush(2)
     expect(text()).toContain(unreadableCopy.title.keys)
-    expect(text()).not.toContain("Couldn't read the account's keys.")
+    expect(container.querySelector('[data-testid="keys-retry"]')).toBeNull()
     expect(text()).not.toContain("not registered yet")
     expect(entry()).toBeNull()
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-keys-retry"]')
@@ -508,10 +511,50 @@ describe("the Passkeys modal's add entry", () => {
     await flush(2)
     expect(panel()).toBeNull()
     expect(text()).toContain(unreadableCopy.title.deps)
-    expect(text()).toContain(unreadableCopy.lead)
+    expect(text()).toContain(unreadableCopy.lead.online)
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-deps-retry"]')
     await act(async () => retry!.click())
     await flush(2)
     expect(panel()).not.toBeNull()
+  })
+})
+
+describe("the Passkeys sheet's sign-out", () => {
+  it("opens the logout prompt from B4 when only the first passkey can approve, and backs out", async () => {
+    await rotations.put(createdRecord())
+    const flow = makeFlowDeps({ store: rotations }).deps
+    vi.mocked(flow.prepare).mockRejectedValueOnce(new RootPasskeyRequiredError())
+    h.flowDeps = flow
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <PasskeysSheet onClose={onClose} />
+        </MemoryRouter>,
+      )
+    })
+    await flush(3)
+    await act(async () => approveButton()!.click())
+    await flush(3)
+    const signOut = () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="backup-first-passkey-sign-out"]')
+    await act(async () => signOut()!.click())
+    await flush()
+    const prompt = () => document.querySelector('[aria-label="Log out"]')
+    expect(prompt()).not.toBeNull()
+    expect(panel()).toBeNull()
+    // Cancel goes back to B4, and B4's Close back to the step it was raised over.
+    const cancel = [...prompt()!.querySelectorAll("button")].find((b) => b.textContent === "Cancel")
+    await act(async () => cancel!.click())
+    await flush()
+    expect(prompt()).toBeNull()
+    expect(signOut()).not.toBeNull()
+    const close = [...container.querySelectorAll("button")].find((b) => b.textContent === "Close")
+    await act(async () => close!.click())
+    await flush()
+    expect(approveButton()).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })
