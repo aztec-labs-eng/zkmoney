@@ -1,8 +1,7 @@
 """The issue tracker side of the CI scripts: one open Linear issue in ZKM per test command.
 
 Each issue's description ends with the command's key (marker()), so a flake and a failure of the same
-command find the same issue, labeled or not. Every call goes through query(), the one place that
-knows the tracker, so a test passes a fake in its place.
+command find the same issue, labeled or not. Every call takes a query function, so a test passes a fake.
 """
 import hashlib
 import json

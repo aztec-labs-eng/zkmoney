@@ -384,7 +384,7 @@ function cleanup {
     wait $make_pid
     make_pid=
   fi
-  # parallelize files the run's flakes only when every test passed.
+  # parallelize runs the flake hook only when every test passed.
   if [ "$code" -ne 0 ] && [ "${CI:-0}" -eq 1 ] && [ -f "$repo/.logged_test_flakes" ]; then
     "$repo/scripts/process_flake_log.py" "$repo/.logged_test_flakes" --post-comment
   fi
