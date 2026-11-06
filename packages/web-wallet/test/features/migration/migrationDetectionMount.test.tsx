@@ -64,14 +64,14 @@ vi.mock("../../../src/session/session", async () => {
   // Watched, as the session's are, so its loaded records follow its writes.
   bell.state.subscribe(() => {})
   bell.events.subscribe(() => {})
-  const none = { records: [], hydrated: true }
   const sources = {
     rows: [],
     links: [],
     oldVersionWithdrawals: [],
     deposits: { records: [], loaded: true, failed: false },
-    withdrawals: none,
+    withdrawals: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+    upgradePricing: { settled: true },
     processing: new Map(),
     registrations: [],
     operations: { ended: [], running: [] },

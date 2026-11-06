@@ -475,5 +475,6 @@ export default migrated({
     "test/features/savings/savingsEstimate.test.ts",
     "test/features/savings/savingsPrice.test.ts",
     "test/features/savings/savingsSettle.test.ts",
+    "test/features/migration/upgrade/upgradePricing.test.ts",
   ],
 })

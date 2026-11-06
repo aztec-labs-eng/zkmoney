@@ -41,6 +41,8 @@ import {
   type ProvingGate,
   type ReadonlyStore,
   type Resource,
+  type SavingsSource,
+  type UpgradePricing,
   type SipaBroadcastsDeps,
   type SipaProcessingState,
 } from "@obsidion/front-core"
@@ -86,6 +88,7 @@ import {
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
 import { followProving } from "../features/operations/operations"
 import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
+import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
@@ -167,7 +170,7 @@ function accountHistory(session: Core): ReadonlyStore<AccountHistory> {
 }
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
-function views(session: Core) {
+function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
   const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = session
   const processing = session.sipaProcessingObserver()?.states ?? NOTHING_WAITS
   const reads = activityReads(transfers, paylinks, session.operations)
@@ -211,6 +214,7 @@ function views(session: Core) {
     session.registrations.view,
     session.operations,
     session.savedPreviousAccount.address,
+    pricing,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
@@ -274,10 +278,23 @@ export function sessionTasks(session: Core) {
       void wake(broadcasts.task)
     }
   }
+  // The account's Savings, whose share price the bell values upgrade runs at.
+  const savings: Resource<SavingsSource | null> | null =
+    signIn && account && token && contacts && balanceStore
+      ? savingsResource([wallet, account, token, contractService], () =>
+          openSavings({
+            network: page.config.network,
+            refreshBalance: async (): Promise<void> => work?.scan.refreshBalance(),
+            session,
+          }),
+        )
+      : null
+  const price = savings && savingsPrice(savings)
+  const runPricing = upgradePricing(page, savings, price)
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(session)
+    built = views(session, runPricing)
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (contacts) {
       stops.push(
@@ -300,6 +317,8 @@ export function sessionTasks(session: Core) {
     token: Resource<TokenService>,
     contacts: Contacts,
     balanceStore: BalanceStore,
+    savings: Resource<SavingsSource | null>,
+    price: ReturnType<typeof savingsPrice>,
   ) => {
     const claim = ticketClaim(
       { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
@@ -351,14 +370,6 @@ export function sessionTasks(session: Core) {
           milestones,
         }),
     })
-    const savings = savingsResource([wallet, account, token, contractService], () =>
-      openSavings({
-        network: deps.page.config.network,
-        refreshBalance: () => scan.refreshBalance(),
-        session,
-      }),
-    )
-    const price = savingsPrice(savings)
     const settleDue = derived(
       [session.savingsMoves.view, withdrawals.list],
       (moves, burns) => selectSettleDue(moves.records, burns),
@@ -489,8 +500,8 @@ export function sessionTasks(session: Core) {
     return { scan, savings, price, settle, settleDue, replay, holding, paylinks, claim, tasks }
   }
   const work =
-    signIn && account && token && contacts && balanceStore
-      ? accountWork(signIn, account, token, contacts, balanceStore)
+    signIn && account && token && contacts && balanceStore && savings && price
+      ? accountWork(signIn, account, token, contacts, balanceStore, savings, price)
       : null
   const sipaKeys = account
     ? sipaKeysResource(deps.page, wallet, account, () => deps.auth.getSecretKey())
@@ -746,6 +757,8 @@ export function sessionTasks(session: Core) {
       savings: work?.savings ?? null,
       /** The Savings shares at the vault's price; a visitor holds none. */
       savingsHolding: work?.holding ?? NO_HOLDING,
+      /** What values an upgrade run: the tokens it credits and the Savings share price. */
+      upgradePricing: runPricing,
       /** Whether this session replayed its Savings moves; a visitor's never does. */
       savingsReplayed: work?.replay.replayed ?? NO_REPLAY,
       /** The sent links' rescan and claim sweep. */
@@ -795,6 +808,7 @@ declare module "../session/session" {
     savings: Services["savings"]
     savingsHolding: Services["savingsHolding"]
     savingsReplayed: Services["savingsReplayed"]
+    upgradePricing: Services["upgradePricing"]
     paylinkSweep: Services["paylinkSweep"]
   }
 }

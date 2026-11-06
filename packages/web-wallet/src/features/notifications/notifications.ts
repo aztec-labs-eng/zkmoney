@@ -23,6 +23,7 @@ import {
   type Sourced,
   type WalletIdentity,
   type Transaction,
+  type UpgradePricing,
 } from "@obsidion/front-core"
 import { mergedRows } from "../../ui/activity/feedSources"
 import { wallClock } from "../../lib/clock"
@@ -132,6 +133,7 @@ export function notificationSources(
   registrationRecords: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
   operations: Pick<Operations, "ended" | "running">,
   previousAccount: ReadonlyStore<string | undefined>,
+  upgradePricing: ReadonlyStore<UpgradePricing>,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -143,8 +145,9 @@ export function notificationSources(
       operations.running,
       waitsOver(milestones, BELL_AFTER),
       previousAccount,
+      upgradePricing,
     ] as const,
-    (feed, rows, registrations, identity, ended, running, started, previousAccount) => ({
+    (feed, rows, registrations, identity, ended, running, started, previousAccount, pricing) => ({
       rows: rows.records,
       links: rows.links,
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
@@ -156,6 +159,7 @@ export function notificationSources(
       registrations: [...registrations.records].sort((a, b) => b.startTime - a.startTime),
       account: identity.value?.address,
       previousAccount,
+      upgradePricing: pricing,
       operations: {
         ended: ended.filter(listsEnding),
         // A sent withdrawal is already its own record's live row.

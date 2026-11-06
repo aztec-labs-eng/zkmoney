@@ -21,6 +21,7 @@ import {
   type BridgeEntry,
   type BridgeSources,
   type BridgeTarget,
+  upgradeValueOutstanding,
 } from "./notificationBridge"
 import {
   isOld,
@@ -332,6 +333,8 @@ export function notificationsStamped(
   const known = (id: string) => state.has(id) || stamped.has(id)
   return (
     sources.loaded &&
+    // A finished upgrade run priced after this must not read as new.
+    !upgradeValueOutstanding(sources, now) &&
     deriveNotifications(sources, events, now).every((e) => known(e.id) || isOld(e, known, now))
   )
 }

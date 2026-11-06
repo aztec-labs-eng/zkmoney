@@ -216,8 +216,8 @@ export function notificationText(entry: Pick<NotificationEntry, "about">): Notif
     case "bridgeEnded":
       return bridgeEnded(about)
     case "upgradeRun": {
-      const { run, done } = about
-      const figure = dollars(run.total)
+      const { run, done, value } = about
+      const figure = dollars(value ?? run.total)
       const n = run.legs.length
       if (!done)
         return {
