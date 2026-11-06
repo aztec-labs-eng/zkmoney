@@ -1,0 +1,17 @@
+{
+  "description": "sf routing policy: one fast SessionStart hook that injects a short skill-routing policy as additional context on startup, resume, clear, and compact. No network, no state; fails open.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/session-start.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+apiVersion: vendir.k14s.io/v1alpha1
+directories:
+- contents:
+  - git:
+      commitTitle: 'chore(sf): release 0.4.1 (#22)'
+      sha: 3fc41a558bcf93760a49f7b9820e075a59dbdbcb
+      tags:
+      - sf--v0.4.1
+    path: sf
+  path: vendor/claude-plugins/plugins
+kind: LockConfig

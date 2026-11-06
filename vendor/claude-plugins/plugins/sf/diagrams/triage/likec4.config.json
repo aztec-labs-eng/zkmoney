@@ -1,0 +1,62 @@
+{
+  "$schema": "https://likec4.dev/schemas/config.json",
+  "name": "sf-triage",
+  "title": "/sf:triage",
+  "manualLayouts": {
+    "outDir": ".likec4"
+  },
+  "styles": {
+    "theme": {
+      "colors": {
+        "card": {
+          "elements": { "fill": "#222222", "stroke": "#3a3a3a", "hiContrast": "#f0f0f0", "loContrast": "#b4b4b4" },
+          "relationships": { "line": "#3a3a3a", "label": "#b4b4b4", "labelBg": "rgba(0, 0, 0, 0)" }
+        },
+        "note": {
+          "elements": { "fill": "#1c1c1c", "stroke": "#5a5a5a", "hiContrast": "#f0f0f0", "loContrast": "#b4b4b4" },
+          "relationships": { "line": "#5a5a5a", "label": "#b4b4b4", "labelBg": "rgba(0, 0, 0, 0)" }
+        },
+        "lane-coord": {
+          "elements": { "fill": "#2a1537", "stroke": "#4c2663", "hiContrast": "#ffffff", "loContrast": "#b0b0b0" },
+          "relationships": { "line": "#4c2663", "label": "#ffffff", "labelBg": "rgba(0, 0, 0, 0)" }
+        },
+        "lane-review": {
+          "elements": { "fill": "#172a36", "stroke": "#294c61", "hiContrast": "#ffffff", "loContrast": "#b0b0b0" },
+          "relationships": { "line": "#294c61", "label": "#ffffff", "labelBg": "rgba(0, 0, 0, 0)" }
+        },
+        "teal": {
+          "elements": { "fill": "#193943", "stroke": "#2ec4b6", "hiContrast": "#62d3c8", "loContrast": "#b4b4b4" },
+          "relationships": { "line": "#2ec4b6", "label": "#2ec4b6", "labelBg": "rgba(0, 0, 0, 0)" }
+        },
+        "accent-red": {
+          "elements": { "fill": "#222222", "stroke": "#e2575c", "hiContrast": "#f0f0f0", "loContrast": "#b4b4b4" },
+          "relationships": { "line": "#e2575c", "label": "#f08a8d", "labelBg": "rgba(0, 0, 0, 0)" }
+        },
+        "accent-green": {
+          "elements": { "fill": "#222222", "stroke": "#5dd39e", "hiContrast": "#f0f0f0", "loContrast": "#b4b4b4" },
+          "relationships": { "line": "#5dd39e", "label": "#5dd39e", "labelBg": "rgba(0, 0, 0, 0)" }
+        },
+        "accent-yellow": {
+          "elements": { "fill": "#222222", "stroke": "#e5c84a", "hiContrast": "#f0f0f0", "loContrast": "#b4b4b4" },
+          "relationships": { "line": "#e5c84a", "label": "#e5c84a", "labelBg": "rgba(0, 0, 0, 0)" }
+        },
+        "flow-grey": {
+          "elements": { "fill": "#222222", "stroke": "#b9b3d6", "hiContrast": "#f0f0f0", "loContrast": "#b4b4b4" },
+          "relationships": { "line": "#b9b3d6", "label": "#b9b3d6", "labelBg": "rgba(0, 0, 0, 0)" }
+        },
+        "flow-blue": {
+          "elements": { "fill": "#222222", "stroke": "#a9c1dc", "hiContrast": "#f0f0f0", "loContrast": "#b4b4b4" },
+          "relationships": { "line": "#a9c1dc", "label": "#a9c1dc", "labelBg": "rgba(0, 0, 0, 0)" }
+        },
+        "connector-purple": {
+          "elements": { "fill": "#222222", "stroke": "#a855f7", "hiContrast": "#f0f0f0", "loContrast": "#b4b4b4" },
+          "relationships": { "line": "#a855f7", "label": "#ffffff", "labelBg": "#151515" }
+        },
+        "connector-indigo": {
+          "elements": { "fill": "#222222", "stroke": "#6f78f2", "hiContrast": "#f0f0f0", "loContrast": "#b4b4b4" },
+          "relationships": { "line": "#6f78f2", "label": "#ffffff", "labelBg": "#151515" }
+        }
+      }
+    }
+  }
+}

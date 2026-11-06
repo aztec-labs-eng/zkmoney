@@ -1,0 +1,607 @@
+// /sf:triage: canonical model of the triage skill.
+//
+// This file is the source of truth for how /sf:triage behaves. Rules live in
+// `metadata` blocks so tools and agents can read them; the visible text lives
+// in titles and descriptions. This folder is a LikeC4 project, so LikeC4
+// viewers and editors open it as it is, and show what triage.svg shows:
+//  - .likec4/triage.likec4.snap is the view's manual layout: where every node
+//    sits and how every edge runs. Move nodes in a LikeC4 editor; after adding
+//    or removing elements, place them there or run render.ts --relayout.
+//  - likec4.config.json gives every colour its roles: fill, border, title and
+//    body text for elements; line and label for relationships.
+// scripts/diagrams/render.ts draws triage.svg and triage.png from all three.
+//
+// Conventions
+//  - Element kinds: lane (who acts), reviewers (one sub-agent, repeated N
+//    times), step, check, verdict, outcome, action, strip (early stop), note.
+//  - Tags: #coordinator / #subagent say who runs a step; #deterministic marks
+//    steps done by a script or helper, not judgement; #linear-write marks the
+//    only steps that change Linear; #no-linear-write marks paths that must not.
+//  - Relationship kinds: flow (next step), check (on to the next check),
+//    fail (a NO or a failure), pass / unsure (ACCEPT / UNCERTAIN paths),
+//    handoff (from one lane to the next).
+//
+// Rendering hints, read only by the renderer (not part of the behaviour):
+//  - metadata { highlight '<colour>' } colours *emphasis* text with that
+//    colour's label colour.
+//  - In descriptions, a new line starts a new line on the card, a blank line
+//    leaves a small gap, `code` is a tag, and a `code` word matching an
+//    outcome's title (ACCEPT, REJECT, UNCERTAIN) takes that outcome's colour.
+//  - Notes, strips, and descriptions starting in lower case run on from the
+//    title ("Move to Todo · add validated findings…").
+//  - A NO edge with metadata { bases '…' } lists those bases beside its arrow.
+
+specification {
+  color card             #222222
+  color note             #1c1c1c
+  color lane-coord       #2a1537
+  color lane-review      #172a36
+  color teal             #2ec4b6
+  color accent-red       #e2575c
+  color accent-green     #5dd39e
+  color accent-yellow    #e5c84a
+  color flow-grey        #b9b3d6
+  color flow-blue        #a9c1dc
+  color connector-purple #a855f7
+  color connector-indigo #6f78f2
+
+  tag coordinator
+  tag subagent
+  tag deterministic
+  tag read-only
+  tag linear-write
+  tag no-linear-write
+
+  element lane {
+    notation "Swimlane: who acts"
+    style {
+      color lane-coord
+      border solid
+      opacity 100%
+    }
+  }
+  element reviewers {
+    notation "One reviewer sub-agent, repeated N times"
+    style {
+      color teal
+      multiple true
+      border solid
+      opacity 100%
+    }
+  }
+  element step {
+    notation "A step in the flow"
+    style {
+      color card
+      textSize sm
+      padding sm
+    }
+  }
+  element check {
+    notation "A reviewer check: YES, NO or UNCERTAIN, always with evidence"
+    style {
+      color card
+      textSize sm
+      padding sm
+    }
+  }
+  element verdict {
+    notation "How one reviewer's checks become a verdict"
+    style {
+      color card
+      textSize sm
+      padding sm
+    }
+  }
+  element outcome {
+    notation "The aggregated verdict"
+    style {
+      textSize sm
+      padding sm
+    }
+  }
+  element action {
+    notation "What the coordinator does in Linear"
+    style {
+      color card
+      textSize sm
+      padding sm
+    }
+  }
+  element strip {
+    notation "Early stop"
+    style {
+      color accent-red
+      textSize sm
+      padding sm
+    }
+  }
+  element note {
+    notation "Applies to every outcome"
+    style {
+      color note
+      textSize sm
+      padding sm
+      border dashed
+    }
+  }
+
+  relationship flow {
+    color flow-grey
+    line solid
+    head normal
+  }
+  relationship check {
+    color flow-blue
+    line solid
+    head normal
+  }
+  relationship fail {
+    color accent-red
+    line solid
+    head normal
+  }
+  relationship pass {
+    color accent-green
+    line solid
+    head normal
+  }
+  relationship unsure {
+    color accent-yellow
+    line solid
+    head normal
+  }
+  relationship handoff {
+    color connector-purple
+    line solid
+    head normal
+  }
+}
+
+model {
+
+  // ── Lane 1: inputs ──────────────────────────────────────────────────────
+  lane inputs 'Inputs' {
+    #coordinator
+    technology '/sf:triage'
+    description 'Fail fast, change nothing'
+
+    step invoke 'Invoke the skill' {
+      #coordinator
+      description '''
+        `/sf:triage ENG-123`
+        `--reviewers N` default 3
+        `--fix` or `--dry-run`
+        `--no-runbook`
+      '''
+      metadata {
+        command '/sf:triage <issue>'
+        helper 'triage.js args parses the raw arguments and reports linearApi, whether LINEAR_API_KEY is set; the coordinator never reads or prints the key'
+        issue 'Linear issue ID or URL, or one unambiguous issue from the invocation context'
+        arg_reviewers '--reviewers N: number of reviewer sub-agents; positive integer; default 3'
+        arg_fix '--fix: optional; after ACCEPT and a successful publish, hand off to sf:bugfix; not with --dry-run'
+        arg_dry_run '--dry-run: optional; Linear stays read-only and the result is only reported in the session; not with --fix'
+        arg_no_runbook '--no-runbook: optional; triage a repository without a committed triage-runbook.md, and /run works out how to start the stack'
+        requires 'a Git repository; Node 18+; Linear access: a personal API key from the issue\'s workspace in LINEAR_API_KEY, else a Linear integration in the session; sub-agents, never simulated in one context'
+        fails_when 'a usage error, such as --reviewers that is not a positive integer, or --fix with --dry-run; any requirement missing'
+        literal_flags '--fix, --dry-run and --no-runbook count only when literal, never inferred from prose; the coordinator never adds --no-runbook itself'
+        invocation 'runs only when the user invokes it'
+      }
+    }
+    step locate 'Locate the issue' {
+      #coordinator
+      description 'Linear ID or URL, or one unambiguous issue from context'
+      metadata {
+        from_context 'the conversation names exactly one Linear issue, or the current branch name contains exactly one issue identifier; never guess'
+        fetch 'without LINEAR_API_KEY, the issue and its relations are fetched here through the Linear integration; with it, triage.js fetch does it in the capture step'
+        fails_when 'not found; inaccessible; ambiguous'
+      }
+    }
+    step capture 'Capture the review bundle' {
+      #coordinator #deterministic #read-only
+      technology 'script or Linear MCP'
+      description '''
+        *Deterministic, then read-only*
+        The commit, the runtime profile and the issue verbatim: title, description, comments, attachments, linked specs and PRs; gaps flagged; sealed.
+      '''
+      metadata {
+        output 'review bundle (frozen; reviewers never refetch the ticket)'
+        bundle_contents 'commit ref; title; description; comments with authors and timestamps; attachments (screenshots, logs, files); linked specs and PRs'
+        gaps 'anything unavailable or inaccessible is listed in the bundle, never silently dropped'
+        verbatim 'source material is stored as-is, never summarised'
+        commit 'the checked-out HEAD; never fetches, switches or checks out anything'
+        profile 'the runbook profile whose Use when covers the full reported path, recorded with the reason; without a runbook, /run decides'
+        other_repos 'every other repository the runbook lists is recorded at its HEAD; a dirty one stops triage'
+        api_capture 'with LINEAR_API_KEY, triage.js fetch writes the issue, every page of comments, Linear-hosted files and linked issues; external links stay pending until captured or marked unavailable'
+        attachments 'downloaded at once, since Linear signed URLs expire after five minutes'
+        preflight 'with a runbook, its capability checks run once into preflight.json'
+        seal 'triage.js seal hashes every file and makes the bundle read-only; it refuses while any source is pending'
+        runbook_path 'init takes --runbook <path> when CLAUDE.md or AGENTS.md names the runbook'
+        fails_when 'uncommitted changes, tracked or untracked; no committed triage-runbook.md unless --no-runbook; several triage-runbook.md files and no --runbook; with LINEAR_API_KEY, the issue is missing or the key is rejected or malformed'
+      }
+    }
+    step validate 'Validate' {
+      #coordinator
+      description 'Assess the bundle: a real bug, not a feature or question? Clear enough to test? N a positive integer?'
+      metadata {
+        passes_when 'the bundle describes a bug; it is clear enough to test; --reviewers is a positive integer'
+        fails_when 'a feature request, chore, question or task; no named trigger or no named failure'
+      }
+    }
+    step exit 'Exit with one reason' {
+      #coordinator #no-linear-write
+      description '''
+        Bad arguments, a missing requirement, no issue, a dirty tree, no runbook, or not a testable bug
+        *No reviewers, verdict or Linear changes*
+      '''
+      style {
+        color accent-red
+      }
+      metadata {
+        output 'one concise reason'
+        record 'the run directory stays as the local record of the exit'
+        launches_reviewers 'no'
+        verdict 'none'
+        linear_changes 'none'
+      }
+    }
+
+    invoke -[flow]-> locate
+    locate -[flow]-> capture
+    capture -[flow]-> validate
+    capture -[fail]-> exit 'dirty tree or no runbook'
+    validate -[fail]-> exit 'fails'
+    locate -[fail]-> exit 'not found or ambiguous'
+    invoke -[fail]-> exit 'bad args or missing requirement'
+  }
+
+  // ── Lane 2: spawn ───────────────────────────────────────────────────────
+  lane spawn 'Spawn' {
+    #coordinator
+    technology 'coordinator'
+    description 'Stack up, then a new worktree per reviewer'
+
+    step stack 'Start full local stack' {
+      #coordinator
+      technology '/run skill'
+      description '''
+        Run the `/run` skill to bring up the full local stack once, shared by **all reviewer sub-agents**. This allows the agent to *probe*, *screenshot* and *query logs* against a real local stack and not just mocks, providing runtime visibility to help reproduce the bug.
+
+        If it fails to start, triage goes on: reviewers settle check 1 statically and report check 2 as UNCERTAIN.
+      '''
+      metadata {
+        skill '/run'
+        instances 'one stack, shared by all reviewers'
+        gives 'probing; screenshots; queryable logs'
+        on_failure 'recorded as failed, or unavailable when a capability is missing; reviewers settle check 1 statically and report check 2 as UNCERTAIN, never as evidence against the bug'
+        profile 'started for the chosen profile from the runbook\'s Stack section; without a runbook, /run works out how'
+        record 'stack.json: status, access, observability, and how to stop it'
+      }
+    }
+    step reviewers 'Spawn N reviewer sub-agents' {
+      #coordinator
+      technology 'Agent tool, isolation: "worktree"'
+      description '''
+        Agent tool with `isolation: "worktree"`, all in one message, each in its *own new worktree*, which it first moves to the pinned commit. Each is handed the frozen review bundle and asked to verify the bug exists, reproduce it, and always collect verification evidence, whatever the outcome. One that errors or stalls is relaunched once.
+        `--reviewers N` default 3
+      '''
+      metadata {
+        count '--reviewers N (default 3)'
+        agent 'general-purpose sub-agents, inheriting the coordinator\'s model'
+        worktree 'a new Git worktree per reviewer; the reviewer checks out the pinned commit as its first step, since Claude Code starts these worktrees from the remote default branch, and on failure replies setup failed: <error>, which triggers the relaunch'
+        input 'the frozen review bundle'
+        asked_to 'verify the bug exists; reproduce it; always collect verification evidence, whatever the outcome'
+        returns 'a verdict with verification evidence'
+        parallel 'all N launched in one message, with the same prompt'
+        relaunch 'once, in a new worktree, when a reviewer errors, stalls or replies with anything but submitted <RN>'
+        hidden 'until all return, the coordinator opens no reviewer\'s files, passes nothing between them, and tells the user only how many have submitted'
+      }
+    }
+
+    stack -[flow]-> reviewers
+  }
+
+  // ── Lane 3: review ──────────────────────────────────────────────────────
+  lane review 'Review ×N' {
+    #subagent
+    technology 'sub-agents'
+    description 'Independent, blind until all submit'
+    style {
+      color lane-review
+    }
+
+    reviewers reviewer 'Each sub-agent, in its own worktree: three checks in order, each YES · NO · UNCERTAIN, always with verification evidence' {
+      #subagent
+      metadata {
+        independence 'reviewers do not see each other\'s verdicts until all have submitted'
+        check_results 'YES | NO | UNCERTAIN'
+        evidence 'required for every check result, whatever the outcome'
+        evidence_kinds 'observed: seen at this commit; inferred: reasoned, never called reproduced; missing: the exact fact not established'
+        snapshot 'the package is the ticket; never refetch it from Linear'
+        writes 'result and evidence only under .sf-triage/review/; reproduction tests, scripts and temporary instrumentation may sit anywhere in its own worktree, with any it relies on copied into evidence/'
+        no_fix 'never fixes the bug, commits, pushes or merges'
+        shared_stack 'never stops, restarts, resets or reconfigures it; creates its own records, named with its reviewer ID'
+        fault_injection 'only for failures that can really happen in the configuration under test, stated in the evidence'
+        established_facts 'facts the comments settled stay settled unless the code at this commit contradicts them'
+        acceptance_criteria 'when all three checks are YES, the observable outcomes a fix must achieve, starting with the reproduction'
+        submits 'result.json, checked with triage.js validate until it passes, then replies submitted <RN>'
+      }
+
+      check present '1 · Present?' {
+        description '''
+          Static evidence establishes the relevant code and its trigger paths
+
+          Not finding it is UNCERTAIN, not NO
+        '''
+        metadata {
+          position '1'
+          on_yes 'go to check 2'
+          on_uncertain 'go to check 2; the UNCERTAIN is carried forward and blocks ACCEPT'
+          on_no 'REJECT; checks 2 and 3 are skipped; a basis is required; no runtime work'
+          not_finding 'searching that establishes neither answer is UNCERTAIN, with what was searched as observed evidence'
+          scope 'the reported failure, under its trigger, in the code that produces it; cited path:line is where that code was, so line shifts, renames and file moves carry the bug; the suggested fix, stated principle and recommended preventive checks do not widen it'
+          on_yes_when 'the reported code, wherever it lives now, can still fail on the trigger path, or a fix there was reverted'
+          related_findings 'the same kind of defect in code that does not descend from the reported code and plays a different role goes in relatedFindings, never a YES; unclear provenance is decided by role'
+        }
+      }
+      check repro '2 · Reproducible?' {
+        description '''
+          Reproduce on the real stack with assertions; the full stack if it crosses services
+
+          A broken setup is UNCERTAIN, not NO
+        '''
+        metadata {
+          position '2'
+          on_yes 'go to check 3'
+          on_uncertain 'go to check 3; the UNCERTAIN is carried forward and blocks ACCEPT'
+          on_no 'REJECT (disproved); check 3 is skipped'
+          no_only_when 'setup is ok, the exact reported steps ran under the reported conditions, the expected behaviour was asserted and held, and the report is specific enough that this settles it'
+          setup 'a stack or setup that is not ok makes this UNCERTAIN, never evidence against the bug'
+          reproduction 'once setup is ok, whatever the outcome: command, expected and observed, plus artifacts when there are any'
+        }
+      }
+      check worth '3 · Worth fixing?' {
+        description '''
+          One shared policy: residual harm, mitigations, recovery burden, fix cost and risk
+
+          Cites `WF-Y`, `WF-N` or `WF-U` rules
+        '''
+        metadata {
+          position '3'
+          policy 'the shared worth-fixing policy: residual harm, mitigations, recovery burden, fix cost and risk'
+          on_no 'REJECT'
+          on_yes_or_uncertain 'go to the reviewer verdict'
+          rules 'YES cites WF-Y1 to WF-Y5; NO cites WF-N1 to WF-N3; UNCERTAIN cites WF-U1 to WF-U3, naming the decision a human must make'
+          unreproduced 'if reproduction is UNCERTAIN, judge the harm the report describes as if it were real and mark that reasoning inferred'
+          no_evidence 'a NO settles the issue even with reproduction UNCERTAIN, so it needs evidence of its own'
+        }
+      }
+      verdict verdict 'Reviewer verdict' {
+        description '''
+          `REJECT` any check NO
+          `ACCEPT` only if all three YES, with acceptance criteria
+          `UNCERTAIN` if any was UNCERTAIN
+
+          An UNCERTAIN on check 1 or 2 is *carried forward* and blocks ACCEPT, so a YES on check 3 alone isn't enough.
+        '''
+        metadata {
+          highlight 'accent-yellow'
+          reject_when 'any check is NO'
+          accept_when 'all three checks are YES'
+          uncertain_when 'no check is NO and at least one is UNCERTAIN'
+        }
+      }
+      strip stop 'NO → REJECT and stop.' {
+        description 'A NO on check 1 rejects before any runtime starts.'
+        metadata {
+          effect 'the reviewer verdict is REJECT; remaining checks are skipped'
+        }
+      }
+
+      present -[check]-> repro 'YES or UNCERTAIN'
+      repro -[check]-> worth 'YES or UNCERTAIN'
+      worth -[check]-> verdict 'YES or UNCERTAIN'
+      present -[fail]-> stop 'NO' {
+        metadata {
+          skips 'checks 2 and 3'
+          bases 'not-found, already-fixed, code-unreachable, out-of-scope, other'
+          basis_required 'exactly one'
+          not_found 'the code or feature the report describes does not exist at this commit; this has to be shown, not just unfound'
+          already_fixed 'a cited commit changed the code so the failure cannot happen; a deleted file counts only once the code that took over its job is checked'
+          code_unreachable 'the trigger cannot reach the code in any supported configuration; cite the guards or configuration'
+          out_of_scope 'the trigger is outside the project\'s declared scope, such as a documented trust assumption; cite the document in a ref'
+          other 'only when no other basis fits'
+        }
+      }
+      repro -[fail]-> stop 'NO' {
+        metadata {
+          skips 'check 3'
+          bases 'disproved'
+        }
+      }
+      worth -[fail]-> stop 'NO'
+      stop -[fail]-> verdict
+    }
+  }
+
+  // ── Lane 4: decide and publish ──────────────────────────────────────────
+  lane decide 'Decide & publish' {
+    #coordinator
+    technology 'coordinator'
+    description 'Deterministic helpers, idempotent Linear writes'
+    metadata {
+      coordinator 'never investigates or fixes the bug, never lets its own view replace the reviewers\' evidence or the helpers\' rules, and never edits a reviewer\'s result'
+    }
+
+    step aggregate 'Aggregate the N verdicts' {
+      #coordinator #deterministic
+      description '''
+        *Deterministic helper, not a vote*
+        `ACCEPT` if all ACCEPT
+        `REJECT` if all REJECT
+        `UNCERTAIN` anything else
+
+        Any contradiction makes it `UNCERTAIN`: a check one reviewer found YES and another NO, or one the coordinator records.
+        A missing or invalid result, after one fix round, counts as `UNCERTAIN`.
+      '''
+      metadata {
+        accept_when 'every reviewer verdict is ACCEPT and there is no contradiction'
+        reject_when 'every reviewer verdict is REJECT and there is no contradiction'
+        uncertain_when 'anything else: mixed verdicts, any contradiction, or a missing or invalid result'
+        collect 'triage.js collect copies each result from its worktree; validate checks it'
+        invalid 'the reviewer gets the validator errors and one chance to fix; then, or with no result, its slot counts as UNCERTAIN; a worktree off the pinned commit invalidates it'
+        contradictions 'two sources: the helper flags every check one reviewer found YES and another NO, naming them; the coordinator records material contradictions the rules cannot see, one sentence each; either can only lead to UNCERTAIN'
+        sealed 'refuses if the bundle changed after sealing; triage then stops without touching Linear'
+        comment 'comment.md from templates/<verdict>.md, or reject-static.md when every reviewer rejected on check 1; executed evidence ranks first'
+      }
+    }
+
+    outcome accept 'ACCEPT' {
+      description 'Real, reproduced and worth fixing'
+      style {
+        color accent-green
+      }
+    }
+    outcome reject 'REJECT' {
+      description 'Not found, fixed, unreachable, out of scope, disproved or not worth it'
+      style {
+        color accent-red
+      }
+    }
+    outcome uncertain 'UNCERTAIN' {
+      description 'Unknowns, split verdicts or a policy call'
+      style {
+        color accent-yellow
+      }
+    }
+
+    action todo 'Move to Todo' {
+      #coordinator #linear-write
+      description 'comment with the validated findings, the reproduction and acceptance criteria. A fix starts only with `--fix`.'
+      metadata {
+        linear_status 'Todo, only from a Triage state'
+        linear_comment 'validated findings; the reproduction; acceptance criteria'
+        priority 'set separately, not by triage'
+        then 'a fix starts only with --fix, after a successful publish (see Finish)'
+      }
+    }
+    action canceled 'Move to Canceled' {
+      #coordinator #linear-write
+      description 'comment with the reason and evidence, and apply a label for each reason, such as `already-fixed` or `not-worth-fixing`.'
+      metadata {
+        linear_status 'Canceled, only from a Triage state'
+        linear_labels 'one per reason: not-found; already-fixed; code-unreachable; out-of-scope; rejected-other; disproven; not-worth-fixing'
+        linear_comment 'reason and evidence'
+      }
+    }
+    action keepOpen 'Keep open, label `needs-human`' {
+      #coordinator #linear-write
+      description 'comment with reason and evidence, and name the exact missing fact or policy decision that would settle it.'
+      metadata {
+        linear_status 'unchanged (stays open)'
+        linear_labels 'needs-human'
+        linear_comment 'reason and evidence; the exact missing fact or policy decision'
+      }
+    }
+
+    note footer 'Every outcome:' {
+      description 'only the coordinator writes to Linear, idempotently: the comment first, confirmed, then labels and status, which moves only from a Triage state. One comment with the check matrix, verdict, expected vs observed and repro command (Verification instead if all reject on check 1), evidence, limitations and the open question. With `--dry-run`, nothing is written and the planned changes are reported instead.'
+      metadata {
+        linear_writer 'coordinator only'
+        idempotent 'yes'
+        status_changes 'only from a Triage state; never priority, assignee, estimate or the description'
+        dry_run 'with --dry-run, nothing is written to Linear; the plan is made and reported in the session'
+        comment_contents 'check matrix; verdict; expected vs observed; repro command; evidence; limitations; related findings, never part of the verdict; open question; when every reviewer rejected on check 1 no reproduction ran, so a Verification section (what reviewers executed and the fix commits they cited) replaces expected vs observed and the repro command'
+        plan 'with LINEAR_API_KEY, triage.js linear-plan reads the issue, comments, team states and labels; publish re-reads and re-plans right before applying, so a rerun applies only what is missing'
+        plan_integration 'without LINEAR_API_KEY, narrow reads into linear-state.json, then linear-plan --state; the coordinator applies the plan with save_comment and save_issue, re-reads the issue and writes publish.json itself'
+        write_order 'post or update the comment; confirm this run\'s footer in it, or stop; then labels then status as separate writes with LINEAR_API_KEY, or both in one save_issue call through the integration'
+        label_removal 'a triage label this verdict does not call for is removed only when the latest earlier sf:triage comment shows triage applied it'
+        target_states 'ACCEPT: Todo, else the first unstarted state; REJECT: Canceled, else the first canceled state, never Duplicate; none found: status unchanged'
+        record 'publish.json: what was applied and any failed step, reported exactly'
+      }
+    }
+
+    aggregate -[pass]-> accept
+    aggregate -[fail]-> reject
+    aggregate -[unsure]-> uncertain
+    accept -[pass]-> todo
+    reject -[fail]-> canceled
+    uncertain -[unsure]-> keepOpen
+  }
+
+  // ── Lane 5: finish ──────────────────────────────────────────────────────
+  lane finish 'Finish' {
+    #coordinator
+    technology 'coordinator'
+    description 'Clean up, report, then an optional fix'
+
+    step cleanup 'Clean up' {
+      #coordinator #deterministic
+      description 'Stop the stack, then remove the reviewer worktrees. The run directory keeps the bundle, results, evidence and Linear records.'
+      metadata {
+        stack 'stopped with the stop command recorded in stack.json'
+        worktrees 'triage.js cleanup removes only the ones this run collected from, and their branches when no commit would be lost'
+        kept 'the run directory: bundle, stack record, structured results, reproduction evidence, Linear records'
+      }
+    }
+    step report 'Report' {
+      #coordinator
+      description '''
+        Verdict first, then the check matrix, decisive evidence, repro command, open question, Linear actions completed, comment link and run directory.
+
+        A dry run says so first and adds the comment and planned changes.
+      '''
+      metadata {
+        leads_with 'the verdict'
+        contents 'check matrix; decisive evidence; reproduction command; the open question for UNCERTAIN; Linear actions actually completed; comment link; run directory'
+        dry_run 'says first that Linear was not changed, then adds comment.md and the planned comment, labels and status'
+        adjudication 'when the bundle holds a human decision resolving an earlier UNCERTAIN policy question, propose an Adjudications entry and an eval case; never edit the installed plugin'
+      }
+    }
+    step fix 'Hand off to `sf:bugfix`' {
+      #coordinator
+      description 'only after a published ACCEPT. Otherwise say why no fix started.'
+      metadata {
+        when 'the verdict is ACCEPT, --fix was passed and the comment was published; never in a dry run'
+        handoff 'triage.js handoff writes handoff.json, then sf:bugfix <ID> --handoff <path>'
+        separate 'the fix never changes the triage comment or verdict'
+        otherwise 'for REJECT or UNCERTAIN, or a failed publish, say that no fix was started and why'
+      }
+    }
+
+    cleanup -[flow]-> report
+    report -[flow]-> fix 'with --fix'
+  }
+
+  // ── Hand-offs between lanes ─────────────────────────────────────────────
+  inputs.validate -[handoff]-> spawn.stack 'Valid bug report'
+  spawn.reviewers -[handoff]-> review.reviewer 'Fan out to N reviewers' {
+    style {
+      color connector-indigo
+    }
+  }
+  review.reviewer -[handoff]-> decide.aggregate 'All N have returned' {
+    style {
+      color connector-indigo
+    }
+  }
+  decide.footer -[handoff]-> finish.cleanup 'Published, failed, or planned in a dry run'
+}
+
+views {
+  view triage {
+    title 'Triage Skill Flow'
+    description 'Independent reviewers prove whether a Linear bug is real and worth fixing; the coordinator publishes one deterministic verdict.'
+    routing ortho
+
+    include
+      *,
+      inputs.*,
+      spawn.*,
+      review.*,
+      review.reviewer.*,
+      decide.*,
+      finish.*
+    autoLayout TopBottom 60 36
+  }
+}

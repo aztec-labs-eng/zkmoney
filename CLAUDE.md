@@ -76,6 +76,10 @@ Several agents share one host, and a package's full suite uses every core: the w
 - Write the full run's output to a log file and read the log: `LOG=<scratch dir>/test.log; pnpm test > "$LOG" 2>&1; echo rc=$?`, then `grep -E "FAIL|Test Files|Tests " "$LOG"`. Do not rerun a suite to see other lines of its output.
 - If a failure may predate your change, rerun only the failing files with your change reverted. Do not rerun the full suite for that.
 
+## Workflow rule: vendored Claude Code plugins
+
+The `sf` plugin is vendored under `vendor/claude-plugins/` at the release `vendir.yml` pins ([vendored Claude Code plugins](./docs/conventions/vendored-claude-plugins.md)). Run `pnpm sf:sync` in each clone you work in so every session loads it, headless ones included. Never edit it in place: change it in aztec-labs-eng/skills, release it there, then run `pnpm sf:update`.
+
 ## Style
 
 **US spelling everywhere** — product copy, documentation, comments and identifiers alike. Write
@@ -122,6 +126,8 @@ pnpm bump                  # Update Aztec SDK versions + rebuild contracts
 pnpm build-contracts       # Compile Noir contracts and generate TS artifacts
 ENABLE_NIX=1 pnpm build-contracts  # The same, compiling the contracts with Nix in Docker; setting NIMBUS_CACHE adds that Nimbus cache; development machines only (docs/conventions/noir-nix-build.md)
 pnpm codegen               # Re-run codegen alone
+pnpm sf:sync               # Restore the vendored sf Claude Code plugin to its pin and load it in every session
+pnpm sf:update [version]   # Pin and vendor another sf release (the latest when omitted)
 ```
 
 ### Per-package

@@ -1,0 +1,13 @@
+{
+  "name": "obsidion-wallet",
+  "description": "Claude Code plugins vendored into obsidion-wallet at the versions vendir.yml pins",
+  "owner": {
+    "name": "Aztec Labs"
+  },
+  "plugins": [
+    {
+      "name": "sf",
+      "source": "./plugins/sf"
+    }
+  ]
+}

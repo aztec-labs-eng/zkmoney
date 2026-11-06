@@ -1,0 +1,7 @@
+interface:
+  display_name: "SF: Merge requirements"
+  short_description: "Keep a PR's must-fix merge requirements and install the CI check that enforces them"
+  default_prompt: "Use $sf:merge-requirements to check this PR's merge requirements."
+
+policy:
+  allow_implicit_invocation: true

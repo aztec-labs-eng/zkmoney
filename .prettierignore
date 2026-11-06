@@ -12,6 +12,7 @@ packages/contracts/src/artifacts/*.ts
 # parse import attributes.
 packages/contracts/src/artifacts/lazy/*.ts
 
-# Build output and vendored sources.
+# Build output and vendored sources, and vendir's lock file.
 **/dist/
 vendor/
+vendir.lock.yml

@@ -36,7 +36,10 @@
     "sandbox:down": "./packages/tooling/sandbox-env/scripts/dev-env/sandbox-down.sh",
     "e2e:shared": "pnpm --filter @obsidion/e2e-harness run shared",
     "fund:sipa": "pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-sipa",
-    "deployctl": "packages/tooling/deployctl/bin/deployctl"
+    "deployctl": "packages/tooling/deployctl/bin/deployctl",
+    "vendir": "scripts/vendir.sh",
+    "sf:sync": "scripts/sf-plugin.sh sync",
+    "sf:update": "scripts/sf-plugin.sh update"
   },
   "engines": {
     "node": ">=20.10.0"

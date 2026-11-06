@@ -1,0 +1,7 @@
+interface:
+  display_name: "SF: Triage"
+  short_description: "Triage a Linear bug with independent reviewers and publish ACCEPT, REJECT, or UNCERTAIN"
+  default_prompt: "Use $sf:triage to triage this Linear bug."
+
+policy:
+  allow_implicit_invocation: false

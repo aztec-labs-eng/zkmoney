@@ -1,0 +1,13 @@
+# Synced by `pnpm sf:sync` and `pnpm sf:update`: docs/conventions/vendored-claude-plugins.md.
+apiVersion: vendir.k14s.io/v1alpha1
+kind: Config
+directories:
+  - path: vendor/claude-plugins/plugins
+    contents:
+      - path: sf
+        git:
+          url: https://github.com/aztec-labs-eng/skills.git
+          # `pnpm sf:update` moves this ref.
+          ref: sf--v0.4.1
+          depth: 1
+        newRootPath: plugins/sf

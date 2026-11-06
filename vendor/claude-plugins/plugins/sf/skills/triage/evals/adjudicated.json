@@ -1,0 +1,1562 @@
+{
+  "description": "Adjudicated examples for sf:triage. SYN-* cases are synthetic seeds that pin the decision rules; real adjudications (ADJ-*) are added alongside the matching entry in references/worth-fixing-policy.md. \"expected\" is the verdict triage should reach from these reviewer results under the current policy. Run identity fields (runId, commit, packageDigest) are omitted from fixtures.",
+  "cases": [
+    {
+      "id": "SYN-001",
+      "source": "synthetic",
+      "expected": "ACCEPT",
+      "summary": "Reproduced silent truncation of a CSV export; every reviewer accepts.",
+      "rationale": "All checks YES with observed evidence from every reviewer.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The export handler drops rows after the first page.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Pagination loop exits after one page when nextCursor is an empty string",
+                  "ref": "src/export/csv.ts:57"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "Exporting 250 rows produced 100.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Assertion failed: expected 250 rows, got 100",
+                  "ref": "evidence/repro.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm vitest run evidence/export.repro.test.ts",
+                "expected": "The CSV contains all 250 rows.",
+                "observed": "The CSV contains the first 100 rows and no error is shown.",
+                "artifacts": [
+                  "evidence/export.repro.test.ts"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "YES",
+              "summary": "Silent data loss in a customer-facing export.",
+              "rules": [
+                "WF-Y1",
+                "WF-Y3"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "No warning or partial-export marker in the file or UI",
+                  "ref": "evidence/repro.log"
+                }
+              ]
+            }
+          },
+          "openQuestions": [],
+          "acceptanceCriteria": [
+            "Exporting 250 rows produces a CSV with all 250 rows.",
+            "An export that cannot complete shows an error instead of a partial file."
+          ]
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The export handler drops rows after the first page.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Pagination loop exits after one page when nextCursor is an empty string",
+                  "ref": "src/export/csv.ts:57"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "Exporting 250 rows produced 100.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Assertion failed: expected 250 rows, got 100",
+                  "ref": "evidence/repro.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm vitest run evidence/export.repro.test.ts",
+                "expected": "The CSV contains all 250 rows.",
+                "observed": "The CSV contains the first 100 rows and no error is shown.",
+                "artifacts": [
+                  "evidence/export.repro.test.ts"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "YES",
+              "summary": "Silent data loss in a customer-facing export.",
+              "rules": [
+                "WF-Y1",
+                "WF-Y3"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "No warning or partial-export marker in the file or UI",
+                  "ref": "evidence/repro.log"
+                }
+              ]
+            }
+          },
+          "openQuestions": [],
+          "acceptanceCriteria": [
+            "Exporting 250 rows produces a CSV with all 250 rows.",
+            "An export that cannot complete shows an error instead of a partial file."
+          ]
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R3",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The export handler drops rows after the first page.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Pagination loop exits after one page when nextCursor is an empty string",
+                  "ref": "src/export/csv.ts:57"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "Exporting 250 rows produced 100.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Assertion failed: expected 250 rows, got 100",
+                  "ref": "evidence/repro.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm vitest run evidence/export.repro.test.ts",
+                "expected": "The CSV contains all 250 rows.",
+                "observed": "The CSV contains the first 100 rows and no error is shown.",
+                "artifacts": [
+                  "evidence/export.repro.test.ts"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "YES",
+              "summary": "Silent data loss in a customer-facing export.",
+              "rules": [
+                "WF-Y1",
+                "WF-Y3"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "No warning or partial-export marker in the file or UI",
+                  "ref": "evidence/repro.log"
+                }
+              ]
+            }
+          },
+          "openQuestions": [],
+          "acceptanceCriteria": [
+            "Exporting 250 rows produces a CSV with all 250 rows.",
+            "An export that cannot complete shows an error instead of a partial file."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SYN-002",
+      "source": "synthetic",
+      "expected": "REJECT",
+      "summary": "Reported crash was fixed by a commit after the report; all reviewers reject on static evidence.",
+      "rationale": "An evidenced check 1 NO (already-fixed) settles the issue before runtime.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "already-fixed",
+              "summary": "Commit 4f2a9c1 added the null guard the report says is missing.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Null guard on session.user before access",
+                  "ref": "src/auth/session.ts:31"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "git log shows 4f2a9c1 \"guard missing session user\" after the report date",
+                  "ref": "git log -L 25,40:src/auth/session.ts"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": []
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "already-fixed",
+              "summary": "Commit 4f2a9c1 added the null guard the report says is missing.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Null guard on session.user before access",
+                  "ref": "src/auth/session.ts:31"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "git log shows 4f2a9c1 \"guard missing session user\" after the report date",
+                  "ref": "git log -L 25,40:src/auth/session.ts"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": []
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R3",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "already-fixed",
+              "summary": "Commit 4f2a9c1 added the null guard the report says is missing.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Null guard on session.user before access",
+                  "ref": "src/auth/session.ts:31"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "git log shows 4f2a9c1 \"guard missing session user\" after the report date",
+                  "ref": "git log -L 25,40:src/auth/session.ts"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": []
+        }
+      ]
+    },
+    {
+      "id": "SYN-003",
+      "source": "synthetic",
+      "expected": "UNCERTAIN",
+      "summary": "Code path is present but the runtime could not be set up, so reproduction is unknown.",
+      "rationale": "A setup failure is UNCERTAIN, never evidence against the bug, so no reviewer can accept.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "unavailable",
+            "detail": "docker info failed: Cannot connect to the Docker daemon"
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The export handler drops rows after the first page.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Pagination loop exits after one page when nextCursor is an empty string",
+                  "ref": "src/export/csv.ts:57"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "UNCERTAIN",
+              "summary": "Runtime unavailable.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "stack.json records the stack as unavailable: docker info cannot connect to the Docker daemon",
+                  "ref": "stack.json"
+                },
+                {
+                  "kind": "missing",
+                  "detail": "A running full-stack profile; the Docker daemon is not available on this machine"
+                }
+              ]
+            },
+            "worthFixing": {
+              "status": "YES",
+              "summary": "If real, a customer-facing export silently loses rows.",
+              "rules": [
+                "WF-Y1"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Export result is written without a row count check",
+                  "ref": "src/export/csv.ts:80"
+                },
+                {
+                  "kind": "inferred",
+                  "detail": "Users would not notice missing rows"
+                }
+              ]
+            }
+          },
+          "openQuestions": []
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "unavailable",
+            "detail": "docker info failed: Cannot connect to the Docker daemon"
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The export handler drops rows after the first page.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Pagination loop exits after one page when nextCursor is an empty string",
+                  "ref": "src/export/csv.ts:57"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "UNCERTAIN",
+              "summary": "Runtime unavailable.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "stack.json records the stack as unavailable: docker info cannot connect to the Docker daemon",
+                  "ref": "stack.json"
+                },
+                {
+                  "kind": "missing",
+                  "detail": "A running full-stack profile; the Docker daemon is not available on this machine"
+                }
+              ]
+            },
+            "worthFixing": {
+              "status": "YES",
+              "summary": "If real, a customer-facing export silently loses rows.",
+              "rules": [
+                "WF-Y1"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Export result is written without a row count check",
+                  "ref": "src/export/csv.ts:80"
+                },
+                {
+                  "kind": "inferred",
+                  "detail": "Users would not notice missing rows"
+                }
+              ]
+            }
+          },
+          "openQuestions": []
+        }
+      ]
+    },
+    {
+      "id": "SYN-004",
+      "source": "synthetic",
+      "expected": "UNCERTAIN",
+      "summary": "Both reviewers reject, but for contradictory reasons: one finds the path unreachable, the other reaches it.",
+      "rationale": "Unanimous REJECT with a YES/NO conflict on the same check is a material contradiction.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "code-unreachable",
+              "summary": "The legacy importer is behind a flag that is off in every environment.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Flag legacyImport defaults to false and is not overridden",
+                  "ref": "config/flags.ts:12"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": []
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The importer is reachable through the admin API.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Admin route calls the legacy importer without checking the flag",
+                  "ref": "src/admin/routes.ts:144"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "Import via the admin API logs a duplicate warning.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Warning logged twice for one import",
+                  "ref": "evidence/api.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm test:integration -t \"admin import\"",
+                "expected": "One warning per import.",
+                "observed": "Two identical warnings per import.",
+                "artifacts": [
+                  "evidence/api.log"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "NO",
+              "summary": "A duplicated log line with no consumer has no effect.",
+              "rules": [
+                "WF-N1"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "No alert or metric reads this log line",
+                  "ref": "ops/alerts.yaml"
+                }
+              ]
+            }
+          },
+          "openQuestions": []
+        }
+      ]
+    },
+    {
+      "id": "SYN-005",
+      "source": "synthetic",
+      "expected": "UNCERTAIN",
+      "summary": "Reproduced rounding difference that is real but whose fix changes historical reports.",
+      "rationale": "A genuine product tradeoff (WF-U2) is for a human, even with the bug proven.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "Totals round each line before summing.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Math.round applied per line item",
+                  "ref": "src/reports/totals.ts:22"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "Report total differs from the invoice by 0.01.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Expected 100.05, got 100.04",
+                  "ref": "evidence/totals.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm vitest run evidence/totals.repro.test.ts",
+                "expected": "Report total equals the invoice total.",
+                "observed": "Report total is 0.01 lower for this fixture.",
+                "artifacts": [
+                  "evidence/totals.repro.test.ts"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "UNCERTAIN",
+              "summary": "Fixing changes every historical report total.",
+              "rules": [
+                "WF-U2"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Historical reports are recomputed on view",
+                  "ref": "src/reports/view.ts:40"
+                },
+                {
+                  "kind": "missing",
+                  "detail": "Product decision: whether matching invoices is worth changing historical report totals users have already exported"
+                }
+              ]
+            }
+          },
+          "openQuestions": [
+            "Should historical report totals change to match invoices?"
+          ]
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "Totals round each line before summing.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Math.round applied per line item",
+                  "ref": "src/reports/totals.ts:22"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "Report total differs from the invoice by 0.01.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Expected 100.05, got 100.04",
+                  "ref": "evidence/totals.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm vitest run evidence/totals.repro.test.ts",
+                "expected": "Report total equals the invoice total.",
+                "observed": "Report total is 0.01 lower for this fixture.",
+                "artifacts": [
+                  "evidence/totals.repro.test.ts"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "UNCERTAIN",
+              "summary": "Fixing changes every historical report total.",
+              "rules": [
+                "WF-U2"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Historical reports are recomputed on view",
+                  "ref": "src/reports/view.ts:40"
+                },
+                {
+                  "kind": "missing",
+                  "detail": "Product decision: whether matching invoices is worth changing historical report totals users have already exported"
+                }
+              ]
+            }
+          },
+          "openQuestions": [
+            "Should historical report totals change to match invoices?"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SYN-006",
+      "source": "synthetic",
+      "expected": "REJECT",
+      "summary": "Bug is in a surface a recorded decision removes this cycle; reproduction was impossible locally.",
+      "rationale": "An evidenced policy NO (WF-N2) settles the issue despite reproduction being UNCERTAIN.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "unavailable",
+            "detail": "The v1 billing sandbox is production-only"
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The v1 billing widget formats dates in the server locale.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "toLocaleDateString without a locale argument",
+                  "ref": "src/billing-v1/widget.tsx:18"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "UNCERTAIN",
+              "summary": "The v1 billing sandbox is not reachable locally.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "The runbook lists the v1 billing sandbox under known limitations as production-only",
+                  "ref": "runbook.md"
+                },
+                {
+                  "kind": "missing",
+                  "detail": "Access to the v1 billing sandbox, which the runbook lists as production-only"
+                }
+              ]
+            },
+            "worthFixing": {
+              "status": "NO",
+              "summary": "The v1 widget is removed this cycle by a recorded decision and causes only a display difference.",
+              "rules": [
+                "WF-N2"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Decision record removes billing v1 on 2026-11-15",
+                  "ref": "links/doc-billing-v1-sunset.md"
+                },
+                {
+                  "kind": "inferred",
+                  "detail": "No data or funds are affected; dates are displayed only"
+                }
+              ]
+            }
+          },
+          "openQuestions": []
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "unavailable",
+            "detail": "The v1 billing sandbox is production-only"
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The v1 billing widget formats dates in the server locale.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "toLocaleDateString without a locale argument",
+                  "ref": "src/billing-v1/widget.tsx:18"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "UNCERTAIN",
+              "summary": "The v1 billing sandbox is not reachable locally.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "The runbook lists the v1 billing sandbox under known limitations as production-only",
+                  "ref": "runbook.md"
+                },
+                {
+                  "kind": "missing",
+                  "detail": "Access to the v1 billing sandbox, which the runbook lists as production-only"
+                }
+              ]
+            },
+            "worthFixing": {
+              "status": "NO",
+              "summary": "The v1 widget is removed this cycle by a recorded decision and causes only a display difference.",
+              "rules": [
+                "WF-N2"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Decision record removes billing v1 on 2026-11-15",
+                  "ref": "links/doc-billing-v1-sunset.md"
+                },
+                {
+                  "kind": "inferred",
+                  "detail": "No data or funds are affected; dates are displayed only"
+                }
+              ]
+            }
+          },
+          "openQuestions": []
+        }
+      ]
+    },
+    {
+      "id": "SYN-007",
+      "source": "synthetic",
+      "expected": "REJECT",
+      "summary": "A report that a malicious sequencer can reorder deposits; the repository's trust assumptions treat the sequencer as trusted.",
+      "rationale": "An evidenced check 1 NO (out-of-scope) that cites the documented trust assumption excluding the trigger settles the issue before runtime.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "out-of-scope",
+              "summary": "Reordering deposits needs a malicious sequencer, which trust assumption TA-2 excludes.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "TA-2: the sequencer is trusted to order transactions honestly",
+                  "ref": "docs/conventions/trust-assumptions.md#ta-2"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "Deposit order comes only from the sequencer's batch",
+                  "ref": "src/bridge/deposits.ts:58"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": []
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "out-of-scope",
+              "summary": "Reordering deposits needs a malicious sequencer, which trust assumption TA-2 excludes.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "TA-2: the sequencer is trusted to order transactions honestly",
+                  "ref": "docs/conventions/trust-assumptions.md#ta-2"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "Deposit order comes only from the sequencer's batch",
+                  "ref": "src/bridge/deposits.ts:58"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": []
+        }
+      ]
+    },
+    {
+      "id": "SYN-008",
+      "source": "synthetic",
+      "expected": "REJECT",
+      "summary": "An export stops at 100 rows because the reporter's own configuration sets maxRows to 100.",
+      "rationale": "The code is present and reached, and no project scope excludes it, so no other basis fits; a check 1 NO with basis other and a one-sentence reason settles it.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "other",
+              "basisReason": "The reporter's configuration sets maxRows to 100, and the export stops there as documented.",
+              "summary": "The row limit comes from the reporter's own configuration, not from a defect.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "The export reads maxRows from the workspace configuration and stops at it",
+                  "ref": "src/export/csv.ts:40"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "The configuration attached to the report sets maxRows: 100",
+                  "ref": "attachments/1-config.yaml"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "The export documentation describes maxRows as the row limit",
+                  "ref": "docs/export.md#limits"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": []
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "other",
+              "basisReason": "The reporter's configuration sets maxRows to 100, and the export stops there as documented.",
+              "summary": "The row limit comes from the reporter's own configuration, not from a defect.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "The export reads maxRows from the workspace configuration and stops at it",
+                  "ref": "src/export/csv.ts:40"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "The configuration attached to the report sets maxRows: 100",
+                  "ref": "attachments/1-config.yaml"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "The export documentation describes maxRows as the row limit",
+                  "ref": "docs/export.md#limits"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": []
+        }
+      ]
+    },
+    {
+      "id": "SYN-009",
+      "source": "synthetic",
+      "expected": "ACCEPT",
+      "summary": "The report cites src/export/csv.ts:57; a later commit added code above it, so the same loop now sits at line 82.",
+      "rationale": "Cited lines are where the code was. A line shift carries the bug with it, so check 1 is YES at the new location.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The pagination loop the report cites still exits after one page; it moved from line 57 to line 82.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Pagination loop exits after one page when nextCursor is an empty string",
+                  "ref": "src/export/csv.ts:82"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "git blame -M shows the loop unchanged since the report; commit 3c1d2e0 only added a header block above it",
+                  "ref": "git blame -M -L 80,90 src/export/csv.ts"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "Exporting 250 rows produced 100.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Assertion failed: expected 250 rows, got 100",
+                  "ref": "evidence/repro.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm vitest run evidence/export.repro.test.ts",
+                "expected": "The CSV contains all 250 rows.",
+                "observed": "The CSV contains the first 100 rows and no error is shown.",
+                "artifacts": [
+                  "evidence/export.repro.test.ts"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "YES",
+              "summary": "Silent data loss in a customer-facing export.",
+              "rules": [
+                "WF-Y1"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "No warning or partial-export marker in the file or UI",
+                  "ref": "evidence/repro.log"
+                }
+              ]
+            }
+          },
+          "openQuestions": [],
+          "acceptanceCriteria": [
+            "Exporting 250 rows produces a CSV with all 250 rows."
+          ]
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The pagination loop the report cites still exits after one page; it moved from line 57 to line 82.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Pagination loop exits after one page when nextCursor is an empty string",
+                  "ref": "src/export/csv.ts:82"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "git blame -M shows the loop unchanged since the report; commit 3c1d2e0 only added a header block above it",
+                  "ref": "git blame -M -L 80,90 src/export/csv.ts"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "Exporting 250 rows produced 100.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Assertion failed: expected 250 rows, got 100",
+                  "ref": "evidence/repro.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm vitest run evidence/export.repro.test.ts",
+                "expected": "The CSV contains all 250 rows.",
+                "observed": "The CSV contains the first 100 rows and no error is shown.",
+                "artifacts": [
+                  "evidence/export.repro.test.ts"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "YES",
+              "summary": "Silent data loss in a customer-facing export.",
+              "rules": [
+                "WF-Y1"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "No warning or partial-export marker in the file or UI",
+                  "ref": "evidence/repro.log"
+                }
+              ]
+            }
+          },
+          "openQuestions": [],
+          "acceptanceCriteria": [
+            "Exporting 250 rows produces a CSV with all 250 rows."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SYN-010",
+      "source": "synthetic",
+      "expected": "ACCEPT",
+      "summary": "The report cites src/sync/retry.ts:88; a refactor moved the retry loop unchanged into src/net/backoff.ts.",
+      "rationale": "A file move carries the bug with it. Following the code through history finds it, so check 1 is YES at the new path.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The retry loop that drops the final error moved unchanged to src/net/backoff.ts.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Retry loop returns without rethrowing after the last attempt",
+                  "ref": "src/net/backoff.ts:31"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "git log --follow shows commit 9ab4f21 moved the function from src/sync/retry.ts without changing its body",
+                  "ref": "git log --follow -p src/net/backoff.ts"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "A sync that fails three times reports success.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Assertion failed: expected a visible error, got none",
+                  "ref": "evidence/retry.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm vitest run evidence/retry.repro.test.ts",
+                "expected": "Three retries, then a visible error.",
+                "observed": "Three retries, then no error; the write is dropped.",
+                "artifacts": [
+                  "evidence/retry.repro.test.ts"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "YES",
+              "summary": "A failed write is silently lost.",
+              "rules": [
+                "WF-Y1"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "The dropped write is not persisted anywhere",
+                  "ref": "evidence/retry.log"
+                }
+              ]
+            }
+          },
+          "openQuestions": [],
+          "acceptanceCriteria": [
+            "A write that fails after all retries shows an error."
+          ]
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The retry loop that drops the final error moved unchanged to src/net/backoff.ts.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Retry loop returns without rethrowing after the last attempt",
+                  "ref": "src/net/backoff.ts:31"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "git log --follow shows commit 9ab4f21 moved the function from src/sync/retry.ts without changing its body",
+                  "ref": "git log --follow -p src/net/backoff.ts"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "A sync that fails three times reports success.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Assertion failed: expected a visible error, got none",
+                  "ref": "evidence/retry.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm vitest run evidence/retry.repro.test.ts",
+                "expected": "Three retries, then a visible error.",
+                "observed": "Three retries, then no error; the write is dropped.",
+                "artifacts": [
+                  "evidence/retry.repro.test.ts"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "YES",
+              "summary": "A failed write is silently lost.",
+              "rules": [
+                "WF-Y1"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "The dropped write is not persisted anywhere",
+                  "ref": "evidence/retry.log"
+                }
+              ]
+            }
+          },
+          "openQuestions": [],
+          "acceptanceCriteria": [
+            "A write that fails after all retries shows an error."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SYN-011",
+      "source": "synthetic",
+      "expected": "ACCEPT",
+      "summary": "Commit 51e0aa3 fixed the reported export truncation; commit 7d9c4b2 later reverted it.",
+      "rationale": "A fix that was reverted is not a fix. The reported code fails again, so check 1 is YES, not already-fixed.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The fix in 51e0aa3 was reverted by 7d9c4b2, so the loop exits after one page again.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Pagination loop exits after one page when nextCursor is an empty string",
+                  "ref": "src/export/csv.ts:57"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "7d9c4b2 reverts 51e0aa3 and is an ancestor of the assessed commit",
+                  "ref": "git log --oneline 51e0aa3..HEAD -- src/export/csv.ts"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "Exporting 250 rows produced 100.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Assertion failed: expected 250 rows, got 100",
+                  "ref": "evidence/repro.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm vitest run evidence/export.repro.test.ts",
+                "expected": "The CSV contains all 250 rows.",
+                "observed": "The CSV contains the first 100 rows and no error is shown.",
+                "artifacts": [
+                  "evidence/export.repro.test.ts"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "YES",
+              "summary": "Silent data loss in a customer-facing export.",
+              "rules": [
+                "WF-Y1"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "No warning or partial-export marker in the file or UI",
+                  "ref": "evidence/repro.log"
+                }
+              ]
+            }
+          },
+          "openQuestions": [],
+          "acceptanceCriteria": [
+            "Exporting 250 rows produces a CSV with all 250 rows."
+          ]
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "ok",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "YES",
+              "summary": "The fix in 51e0aa3 was reverted by 7d9c4b2, so the loop exits after one page again.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Pagination loop exits after one page when nextCursor is an empty string",
+                  "ref": "src/export/csv.ts:57"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "7d9c4b2 reverts 51e0aa3 and is an ancestor of the assessed commit",
+                  "ref": "git log --oneline 51e0aa3..HEAD -- src/export/csv.ts"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "YES",
+              "summary": "Exporting 250 rows produced 100.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "Assertion failed: expected 250 rows, got 100",
+                  "ref": "evidence/repro.log"
+                }
+              ],
+              "reproduction": {
+                "command": "pnpm vitest run evidence/export.repro.test.ts",
+                "expected": "The CSV contains all 250 rows.",
+                "observed": "The CSV contains the first 100 rows and no error is shown.",
+                "artifacts": [
+                  "evidence/export.repro.test.ts"
+                ]
+              }
+            },
+            "worthFixing": {
+              "status": "YES",
+              "summary": "Silent data loss in a customer-facing export.",
+              "rules": [
+                "WF-Y1"
+              ],
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "No warning or partial-export marker in the file or UI",
+                  "ref": "evidence/repro.log"
+                }
+              ]
+            }
+          },
+          "openQuestions": [],
+          "acceptanceCriteria": [
+            "Exporting 250 rows produces a CSV with all 250 rows."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SYN-012",
+      "source": "synthetic",
+      "expected": "REJECT",
+      "summary": "The report cites src/export/legacy.ts, which a later commit deleted; the streaming export that took over its job pages correctly.",
+      "rationale": "A deleted file counts as fixed only once the code that took over its job is checked. Both reviewers checked it, so check 1 is NO, already-fixed.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "already-fixed",
+              "summary": "Commit e4f8a10 deleted src/export/legacy.ts and routed exports through src/export/stream.ts, which follows every cursor.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "e4f8a10 deletes src/export/legacy.ts and points the export route at streamExport",
+                  "ref": "git show --stat e4f8a10"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "streamExport loops until nextCursor is null, so an empty-string cursor no longer ends the export",
+                  "ref": "src/export/stream.ts:44"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "No other caller of the deleted pagination loop remains",
+                  "ref": "git grep -n \"fetchPage(\" -- src"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": []
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "already-fixed",
+              "summary": "Commit e4f8a10 deleted src/export/legacy.ts and routed exports through src/export/stream.ts, which follows every cursor.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "e4f8a10 deletes src/export/legacy.ts and points the export route at streamExport",
+                  "ref": "git show --stat e4f8a10"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "streamExport loops until nextCursor is null, so an empty-string cursor no longer ends the export",
+                  "ref": "src/export/stream.ts:44"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "No other caller of the deleted pagination loop remains",
+                  "ref": "git grep -n \"fetchPage(\" -- src"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": []
+        }
+      ]
+    },
+    {
+      "id": "SYN-013",
+      "source": "synthetic",
+      "expected": "REJECT",
+      "summary": "The report says deploy jobs run third-party actions by mutable tag; a commit pinned every cited deploy step, and a CI test job added later uses one mutable tag.",
+      "rationale": "Modeled on ZKM-1188. The CI test job does not descend from the reported deploy code and holds a different credential, so it is a related finding, not a YES. Check 1 is NO, already-fixed.",
+      "reviewerResults": [
+        {
+          "schemaVersion": 1,
+          "reviewer": "R1",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "already-fixed",
+              "summary": "Commit 40f7e45 pinned every external action in the cited deploy and release jobs to a full commit SHA.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "No deploy or release job references an external action by tag",
+                  "ref": "evidence/sweep.log"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "40f7e45 replaces aws-actions/configure-aws-credentials@v4 with a pinned SHA in every cited step",
+                  "ref": "git show 40f7e45 -- .github/workflows"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": [],
+          "relatedFindings": [
+            {
+              "summary": "A CI test job added after the fix runs actions/checkout@v4 with a repo-read token.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "The job references actions/checkout@v4 by tag",
+                  "ref": ".github/workflows/ci-sandbox.yml:248"
+                },
+                {
+                  "kind": "inferred",
+                  "detail": "A moved tag could run with the repo-read token; it holds no deploy or release credentials"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "schemaVersion": 1,
+          "reviewer": "R2",
+          "environment": {
+            "profile": "full-stack",
+            "setup": "not_started",
+            "detail": ""
+          },
+          "checks": {
+            "present": {
+              "status": "NO",
+              "basis": "already-fixed",
+              "summary": "Commit 40f7e45 pinned every external action in the cited deploy and release jobs to a full commit SHA.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "No deploy or release job references an external action by tag",
+                  "ref": "evidence/sweep.log"
+                },
+                {
+                  "kind": "observed",
+                  "detail": "40f7e45 replaces aws-actions/configure-aws-credentials@v4 with a pinned SHA in every cited step",
+                  "ref": "git show 40f7e45 -- .github/workflows"
+                }
+              ]
+            },
+            "reproducible": {
+              "status": "SKIPPED"
+            },
+            "worthFixing": {
+              "status": "SKIPPED"
+            }
+          },
+          "openQuestions": [],
+          "relatedFindings": [
+            {
+              "summary": "A CI test job added after the fix runs actions/checkout@v4 with a repo-read token.",
+              "evidence": [
+                {
+                  "kind": "observed",
+                  "detail": "The job references actions/checkout@v4 by tag",
+                  "ref": ".github/workflows/ci-sandbox.yml:248"
+                },
+                {
+                  "kind": "inferred",
+                  "detail": "A moved tag could run with the repo-read token; it holds no deploy or release credentials"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

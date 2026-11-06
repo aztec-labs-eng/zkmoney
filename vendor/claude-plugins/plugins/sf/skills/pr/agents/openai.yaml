@@ -1,0 +1,7 @@
+interface:
+  display_name: "SF: Pull Request"
+  short_description: "Commit, push, and open or update a PR with a description a reviewer can approve from"
+  default_prompt: "Use $sf:pr to open a pull request for my changes."
+
+policy:
+  allow_implicit_invocation: true

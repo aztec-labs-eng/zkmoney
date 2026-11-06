@@ -13,6 +13,12 @@
         "repo": "anthropics/knowledge-work-plugins"
       },
       "autoUpdate": true
+    },
+    "obsidion-wallet": {
+      "source": {
+        "source": "directory",
+        "path": "./vendor/claude-plugins"
+      }
     }
   },
   "enabledPlugins": {
@@ -21,7 +27,8 @@
     "code-review@claude-plugins-official": true,
     "github@claude-plugins-official": true,
     "design@knowledge-work-plugins": true,
-    "engineering@knowledge-work-plugins": true
+    "engineering@knowledge-work-plugins": true,
+    "sf@obsidion-wallet": true
   },
   "hooks": {
     "PreToolUse": [

@@ -1,0 +1,12 @@
+{
+  "name": "sf",
+  "description": "Software factory workflow: implement from a plain prompt or a Linear ticket, review changes against the requested outcomes, apply design-system guidance and UI review to cosmetic work, show PR changes with before/after screen recordings, annotated screenshots, or diagrams, create outcome-based Linear tickets on request, move the Linear issue being worked on to In Progress and link its PR, assigning it to the session's user when nobody has it, and triage Linear bugs with independent reviewers before a reproduction-first fix",
+  "version": "0.4.1",
+  "author": {
+    "name": "Michael Elliot"
+  },
+  "homepage": "https://github.com/aztec-labs-eng/skills/tree/main/plugins/sf",
+  "repository": "https://github.com/aztec-labs-eng/skills",
+  "license": "MIT",
+  "keywords": ["workflow", "implementation", "code-review", "ui-review", "design-system", "pr-visuals", "screen-recording", "linear", "tickets", "pull-requests", "triage", "bugfix"]
+}

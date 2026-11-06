@@ -1,0 +1,7 @@
+interface:
+  display_name: "SF: UI Review"
+  short_description: "Review changed UI against the design guidelines and the requested outcome"
+  default_prompt: "Use $sf:ui-review to review the UI changes."
+
+policy:
+  allow_implicit_invocation: true

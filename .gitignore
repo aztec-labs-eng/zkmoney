@@ -97,6 +97,8 @@ res
 
 # seed-{staging,prod}-secrets.sh key backups — NEVER commit (fresh private keys)
 *-secrets-backup-*.txt
+# vendir fetch staging, which can hold git credentials (scripts/vendir.sh)
+.vendir-tmp*
 # name-grant output — bearer tokens for reserved names
 *name-grants*.json
 *grants*.json

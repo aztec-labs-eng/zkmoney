@@ -1,0 +1,7 @@
+interface:
+  display_name: "SF: Linear Sync"
+  short_description: "Move a Linear issue to In Progress, link its PR, and assign the session user when nobody is"
+  default_prompt: "Use $sf:linear-sync start to move this Linear issue to In Progress."
+
+policy:
+  allow_implicit_invocation: true
