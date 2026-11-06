@@ -168,7 +168,7 @@ describe("l1Transport", () => {
   })
 })
 
-describe("l1Transport under the launcher's /svc/l1 proxy", () => {
+describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
   const ORIGIN = "https://wallet.test"
 
   function underLauncher(capabilities: string[]) {
@@ -189,7 +189,7 @@ describe("l1Transport under the launcher's /svc/l1 proxy", () => {
     )
 
   it("sends each group, and each client made without one, to its own path, with the RPC in a header", async () => {
-    underLauncher(["recheck", "l1-proxy"])
+    underLauncher(["recheck", "l1-proxy", "tor"])
     await sameTick()
 
     expect(posts).toHaveLength(3)
@@ -202,7 +202,7 @@ describe("l1Transport under the launcher's /svc/l1 proxy", () => {
   })
 
   it("names the baked RPC `default`", async () => {
-    underLauncher(["l1-proxy"])
+    underLauncher(["l1-proxy", "tor"])
     vi.stubEnv("VITE_L1_RPC_URL", `${RPC}/baked`)
     const transport = l1Transport({ l1RpcUrl: `${RPC}/baked` } as WebWalletConfig, SHARED)
     await transport({ chain: foundry, retryCount: 0 }).request({ method: "eth_chainId" })
@@ -210,7 +210,7 @@ describe("l1Transport under the launcher's /svc/l1 proxy", () => {
     expect(posts.map((p) => [p.url, p.upstream])).toEqual([[`${ORIGIN}/svc/l1/shared`, "default"]])
   })
 
-  it("with Tor on, allows 30 s per request", async () => {
+  it("allows 30 s per request", async () => {
     underLauncher(["l1-proxy", "tor"])
     vi.useFakeTimers()
     try {

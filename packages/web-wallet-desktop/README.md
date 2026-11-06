@@ -108,7 +108,7 @@ With Tor on, `src/torProxy.js` checks the proxy before any local listener starts
 
 `createServiceProxy` (`src/proxy.js`) serves `POST /svc/<service>/<group>` for each service it is given. Each service has its own rules for which upstream it may reach.
 
-- **Groups.** For `l1`, the wallet sends each L1 RPC request to its isolation group: `shared`, `account`, `deposit:<address>`, `withdrawal:<id>`, or `once:<random id>` for a client made without a group.
+- **Groups.** With Tor on, the wallet sends each L1 RPC request to its isolation group: `shared`, `account`, `deposit:<address>`, `withdrawal:<id>`, or `once:<random id>` for a client made without a group. With Tor off, it sends L1 RPC direct, as the hosted wallet does.
 - **Upstream.** The RPC URL goes in the `X-Obsidion-L1-Upstream` header. It must be an https URL, plain http on loopback (the sandbox), or `default`, which means the bundle's `VITE_L1_RPC_URL` (`bakedL1RpcUrl` in the build metadata).
 - **Connections.** Each (service, group) pair gets its own keep-alive agent, so two groups never share a connection. The proxy keeps at most 256 agents and evicts the least recently used idle one. An agent closes after 10 minutes, or after 2 minutes idle. Each agent also numbers JSON-RPC ids on its own, so the upstream cannot link groups by the page's ids.
 - **Tor.** With Tor on, each agent connects to the SOCKS port with `<service>/<group>` as its username and `<launch password>#<agent number>` as its password, so Tor gives each agent its own circuit. Requests get 503 while Tor is not connected.
