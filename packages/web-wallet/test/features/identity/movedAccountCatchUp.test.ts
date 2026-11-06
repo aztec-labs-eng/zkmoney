@@ -1,0 +1,483 @@
+// @vitest-environment node
+/**
+ * The boot catch-up: a session opened from its cached key adopts the two-key account a backup add on
+ * another device moved the wallet to, and nothing else moves it.
+ */
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { createPace } from "@obsidion/core/cadence"
+import {
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  startRuntime,
+  type BackupRotationRecord,
+  type RecordSet,
+} from "@obsidion/front-core"
+import { AUTH_TYPE, type AlphaAuthProvider } from "@obsidion/sdk"
+import type { Address } from "viem"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { later } from "../../../../front-core/test/engine/taskTable"
+
+const h = vi.hoisted(() => ({
+  unlocked: undefined as unknown,
+  record: undefined as unknown,
+  held: true,
+  identity: vi.fn(),
+  authKeys: vi.fn(),
+  commitSecret: vi.fn(),
+  recordRecoveryMetadata: vi.fn(),
+  markRecordsStale: vi.fn(),
+  saveIdentity: vi.fn(),
+  reload: vi.fn(),
+  /** A signer over a key set: the fake wallet reads the set back off it. */
+  providerFor: vi.fn((passkey: { passkeys: readonly string[] }) => ({
+    getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)],
+    passkeys: passkey.passkeys,
+  })),
+}))
+
+vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../src/features/registration/registrationResume")
+  >()),
+  unlockedSessionKeys: async () => h.unlocked,
+}))
+vi.mock("../../../src/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/config/env")>()),
+  getConfig: () => ({ network: "sandbox", rpId: "localhost" }),
+}))
+vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
+  l1PublicClient: () => ({}),
+}))
+vi.mock("../../../src/features/registration/oxideGenerations", () => ({
+  loadOxideGenerations: async () => GENERATIONS,
+}))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  resolveOxideIdentity: h.identity,
+  createOxideL1Reader: () => ({ readAuthKeysCounted: h.authKeys }),
+}))
+vi.mock("../../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
+  saveIdentity: h.saveIdentity,
+}))
+vi.mock("../../../src/session/sessionReload", () => ({ reloadIfSessionSwitched: h.reload }))
+
+const { catchUpMovedAccount, movedAccountCatchUp } = await import(
+  "../../../src/features/identity/movedAccountCatchUp"
+)
+const { isGateCancelled } = await import("../../../src/features/identity/ceremonyGate")
+const { isCommittedFailure } = await import("../../../src/features/identity/passkeyAccount")
+const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
+const { openTestSession } = await import("../../support/session")
+const { giveAccountRecord } = await import("../../support/accountRecord")
+const { seedDeviceKeys } = await import("../../support/page")
+const { setIdentity } = await import("../../support/identity")
+const { signedRecord, storedRotation } = await import("../../support/backupAdd")
+
+const msk = Fr.random()
+const OLD = `0x${"aa".repeat(32)}`
+const NEW = `0x${"bb".repeat(32)}`
+const ROOT = "ab".repeat(64)
+const BACKUP = "ef".repeat(64)
+const ACCOUNT = `0x${"11".repeat(20)}` as Address
+const GENERATIONS = { rollupVersion: "1", admissibleRollupVersions: new Set(["1", "0"]) }
+const IDENTITY = { account: ACCOUNT, nameHash: `0x${"5a".repeat(32)}`, generations: [] }
+const MARK = "zkm.once.movedAccount"
+
+const accountAt = (address: string) => ({
+  getAddress: () => ({ toString: () => address }),
+  getCompleteAddress: () => ({ toString: () => `${address}:complete` }),
+})
+/** The address exists under the session's key and a set holding its signing key: two keys derive the new one. */
+const wallet = {
+  deriveAccountAddress: async (candidate: Fr, passkeys: readonly string[]) => ({
+    toString: () =>
+      candidate.toString() !== msk.toString() || !passkeys.includes(ROOT)
+        ? "0xother"
+        : passkeys.includes(BACKUP)
+        ? NEW
+        : OLD,
+  }),
+  createObsidionAccount: async (_msk: Fr, provider: { passkeys?: readonly string[] }) =>
+    provider.passkeys?.includes(BACKUP) ? accountAt(NEW) : accountAt(OLD),
+} as never
+const listing = (keys: string[], authKeyCount = keys.length) => ({
+  entries: keys.map((key) => ({
+    key: { qx: `0x${key.slice(0, 64)}`, qy: `0x${key.slice(64)}` },
+    metadata: "0x",
+  })),
+  authKeyCount,
+})
+const sessionKeys = () => ({
+  account: accountAt(OLD),
+  secretKey: msk,
+  authProvider: {} as AlphaAuthProvider,
+  pubkeyHex: `0x${ROOT}`,
+})
+const oldRecord = () => ({
+  credentialId: "cred",
+  l2Address: OLD,
+  pubkey: ROOT,
+  prfSlot: "first" as const,
+  isMskRoot: true,
+  transports: ["internal"],
+})
+/** A backup add on this device, signed but not yet switched, over the session's account. */
+const pendingReroot = () =>
+  signedRecord({
+    rotation: storedRotation({
+      builtOver: { ...storedRotation().builtOver, l2Address: OLD as `0x${string}` },
+    }),
+  })
+
+const fakeAuth = () => ({
+  rpId: "localhost",
+  accountRecord: async (address: string) =>
+    (h.record as { l2Address?: string } | undefined)?.l2Address === address ? h.record : undefined,
+  providerFor: h.providerFor,
+  commitSecret: h.commitSecret,
+  sessionHeld: () => h.held,
+  sessionAddress: async () => OLD,
+  markRecordsStale: h.markRecordsStale,
+  recordRecoveryMetadata: h.recordRecoveryMetadata,
+  recordsStale: () => true,
+})
+
+type Rotations = readonly BackupRotationRecord[] | "loading" | "unreadable"
+const rotationsOf = (state: Rotations) =>
+  memoryStore<RecordSet<BackupRotationRecord>>(
+    state === "loading"
+      ? { records: [], loaded: false, failed: false }
+      : state === "unreadable"
+      ? { records: [], loaded: true, failed: true }
+      : { records: state, loaded: true, failed: false },
+  )
+
+let stash: Map<string, string>
+let rotations: ReturnType<typeof rotationsOf>
+let session: ReturnType<typeof openTestSession>
+let snapshot: Awaited<ReturnType<typeof giveAccountRecord>>
+
+async function open(state: Rotations = []) {
+  rotations = rotationsOf(state)
+  session = openTestSession({
+    auth: fakeAuth(),
+    backupRotations: { view: rotations.readonly },
+  })
+  snapshot = await giveAccountRecord(undefined, session)
+  await setIdentity({ address: OLD, handle: "alice" })
+}
+
+const run = (signal = new AbortController().signal) =>
+  catchUpMovedAccount(session, wallet, {} as never, signal)
+
+/** The session on the two-key account with its record rewritten under it. */
+const switchedToNew = () => {
+  h.unlocked = { ...sessionKeys(), account: accountAt(NEW) }
+  h.record = { ...oldRecord(), l2Address: NEW, passkeySet: [ROOT, BACKUP] }
+}
+
+/** Another account's sign-in committed on this page: the device points at its namespace. */
+const anotherAccountCommitted = () => seedDeviceKeys({ storageId: "other", credentialId: "cred" })
+
+beforeEach(async () => {
+  vi.clearAllMocks()
+  stash = new Map()
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => stash.get(key) ?? null,
+    setItem: (key: string, value: string) => void stash.set(key, value),
+    removeItem: (key: string) => void stash.delete(key),
+  })
+  h.unlocked = sessionKeys()
+  h.record = oldRecord()
+  h.held = true
+  h.commitSecret.mockImplementation(async (_input: unknown, stillOwns: () => boolean) =>
+    stillOwns() ? 1 : false,
+  )
+  // The tag's record names the two-key address: the old one is unverified, the new one verified.
+  h.identity.mockImplementation(async (_deps: unknown, _bootstrap: unknown, l2Address: string) =>
+    l2Address === OLD
+      ? { kind: "unverified", accounts: [ACCOUNT] }
+      : l2Address === NEW
+      ? { kind: "verified", identity: IDENTITY }
+      : { kind: "none" },
+  )
+  h.authKeys.mockResolvedValue(listing([ROOT, BACKUP]))
+  await seedDeviceKeys({ storageId: "acct", credentialId: "cred" })
+  await open()
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+const nothingWritten = async () => {
+  expect(h.commitSecret).not.toHaveBeenCalled()
+  expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
+  expect(await snapshot.get()).toBeUndefined()
+  expect(h.saveIdentity).not.toHaveBeenCalled()
+  expect(h.reload).not.toHaveBeenCalled()
+  expect(stash.get(MARK)).toBeUndefined()
+}
+
+const nothingRead = () => {
+  expect(h.identity).not.toHaveBeenCalled()
+  expect(h.authKeys).not.toHaveBeenCalled()
+}
+
+describe("catchUpMovedAccount", () => {
+  it("adopts the two-key account: commit, then the record and snapshot under it, the identity moved, the page reloaded", async () => {
+    await run()
+    expect(h.providerFor).toHaveBeenCalledWith({
+      credentialId: "cred",
+      pubkeyHex: ROOT,
+      passkeys: [ROOT, BACKUP],
+    })
+    expect(h.commitSecret).toHaveBeenCalledWith(
+      { secretKey: msk, authProvider: h.providerFor.mock.results[0]!.value },
+      expect.any(Function),
+    )
+    expect(h.commitSecret.mock.invocationCallOrder[0]).toBeLessThan(
+      h.recordRecoveryMetadata.mock.invocationCallOrder[0]!,
+    )
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
+      {
+        credentialId: "cred",
+        l2Address: NEW,
+        pubkey: ROOT,
+        prfSlot: "first",
+        isMskRoot: true,
+        passkeySet: [ROOT, BACKUP],
+        authenticatorType: "platform",
+        transports: ["internal"],
+      },
+      expect.any(Function),
+    )
+    expect(h.markRecordsStale).toHaveBeenCalled()
+    expect(await snapshot.get()).toEqual({
+      completeAddress: `${NEW}:complete`,
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: { credentialId: "cred", pubkey: ROOT, authenticatorType: "platform" },
+      },
+    })
+    expect(h.saveIdentity).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ address: NEW, handle: "alice" }),
+      expect.any(Function),
+    )
+    expect(stash.get(MARK)).toBe(NEW)
+    expect(h.reload).toHaveBeenCalledWith(expect.anything(), NEW)
+  })
+
+  it("an identity write that failed is finished by a later run, with no second commit", async () => {
+    h.saveIdentity.mockRejectedValueOnce(new Error("disk full"))
+    await expect(run()).rejects.toSatisfy(isCommittedFailure)
+    expect(await snapshot.get()).toMatchObject({ completeAddress: `${NEW}:complete` })
+    expect(stash.get(MARK)).toBeUndefined()
+    expect(h.reload).not.toHaveBeenCalled()
+    // The next run finds the session on the two-key account, its record rewritten, and the
+    // identity row still naming the one before.
+    switchedToNew()
+    await run()
+    expect(h.commitSecret).toHaveBeenCalledTimes(1)
+    expect(h.authKeys).toHaveBeenCalledTimes(1)
+    expect(h.saveIdentity).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ address: NEW, handle: "alice" }),
+      expect.any(Function),
+    )
+    expect(stash.get(MARK)).toBeUndefined()
+    expect(h.reload).toHaveBeenCalledWith(expect.anything(), NEW)
+  })
+
+  it("an identity verified for the session's address reads no keys and writes nothing", async () => {
+    h.identity.mockResolvedValue({ kind: "verified", identity: IDENTITY })
+    await run()
+    expect(h.authKeys).not.toHaveBeenCalled()
+    await nothingWritten()
+  })
+
+  it.each([
+    ["one key", listing([ROOT])],
+    ["three keys", listing([ROOT, BACKUP, "cd".repeat(64)])],
+    ["two keys without the session's", listing(["cd".repeat(64), BACKUP])],
+  ])("a list of %s is no move", async (_shape, list) => {
+    h.authKeys.mockResolvedValue(list)
+    await run()
+    await nothingWritten()
+  })
+
+  it("waits for the rotation records to read: the run fails and backs off", async () => {
+    await open("loading")
+    await expect(run()).rejects.toMatchObject({ code: "wallet.notReady" })
+    nothingRead()
+  })
+
+  it("unreadable rotation records end the run with nothing read", async () => {
+    await open("unreadable")
+    await run()
+    nothingRead()
+    await nothingWritten()
+  })
+
+  it("a backup add on this device ahead of its switch leaves the account to it", async () => {
+    await open([pendingReroot()])
+    await run()
+    nothingRead()
+    await nothingWritten()
+  })
+
+  it("a backup add saved during the key read ends the attempt before the commit", async () => {
+    h.authKeys.mockImplementation(async () => {
+      rotations.set({ records: [pendingReroot()], loaded: true, failed: false })
+      return listing([ROOT, BACKUP])
+    })
+    await expect(run()).rejects.toSatisfy(isGateCancelled)
+    await nothingWritten()
+  })
+
+  it("a record opened by another credential than the session's is left alone", async () => {
+    h.record = { ...oldRecord(), credentialId: "other" }
+    await run()
+    nothingRead()
+    await nothingWritten()
+  })
+
+  it("a record without a PRF slot is left alone", async () => {
+    h.record = { ...oldRecord(), prfSlot: undefined }
+    await run()
+    nothingRead()
+    await nothingWritten()
+  })
+
+  it("a locked wallet reads nothing", async () => {
+    h.unlocked = undefined
+    await run()
+    nothingRead()
+    await nothingWritten()
+  })
+
+  it("a failed key read fails the run, with nothing written", async () => {
+    const failure = new Error("rpc down")
+    h.authKeys.mockRejectedValue(failure)
+    await expect(run()).rejects.toBe(failure)
+    await nothingWritten()
+  })
+
+  it("the run's abort during the reads ends in the cancel, with nothing written", async () => {
+    const controller = new AbortController()
+    h.authKeys.mockImplementation(async () => {
+      controller.abort()
+      return listing([ROOT, BACKUP])
+    })
+    await expect(run(controller.signal)).rejects.toSatisfy(isGateCancelled)
+    await nothingWritten()
+  })
+
+  it("a newer commit before the record write ends the run as committed, with no snapshot, mark or reload", async () => {
+    h.held = false
+    await expect(run()).rejects.toSatisfy(isCommittedFailure)
+    expect(h.commitSecret).toHaveBeenCalled()
+    expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
+    expect(await snapshot.get()).toBeUndefined()
+    expect(h.saveIdentity).not.toHaveBeenCalled()
+    expect(stash.get(MARK)).toBeUndefined()
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+
+  it("a newer commit once the snapshot is saved gets no identity, mark or reload from this run", async () => {
+    const lock = session.sessionLock
+    // The session changes hands at the first lock taken after the snapshot landed.
+    Object.defineProperty(session, "sessionLock", {
+      configurable: true,
+      value: (work: () => Promise<unknown>) =>
+        lock(async () => {
+          if ((await snapshot.get()) !== undefined) h.held = false
+          return work()
+        }),
+    })
+    try {
+      await expect(run()).rejects.toSatisfy(isCommittedFailure)
+    } finally {
+      Object.defineProperty(session, "sessionLock", { configurable: true, value: lock })
+    }
+    expect(await snapshot.get()).toMatchObject({ completeAddress: `${NEW}:complete` })
+    expect(h.saveIdentity).not.toHaveBeenCalled()
+    expect(stash.get(MARK)).toBeUndefined()
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+
+  it("a newer commit during the identity write ends the run with no mark or reload", async () => {
+    h.saveIdentity.mockImplementationOnce(async () => void (h.held = false))
+    await expect(run()).rejects.toSatisfy(isCommittedFailure)
+    expect(h.saveIdentity).toHaveBeenCalledTimes(1)
+    expect(stash.get(MARK)).toBeUndefined()
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+
+  it("a session another account's sign-in replaced reads nothing", async () => {
+    await anotherAccountCommitted()
+    await run()
+    nothingRead()
+    await nothingWritten()
+  })
+
+  it("another account committed during the key read ends the attempt before the commit", async () => {
+    h.authKeys.mockImplementation(async () => {
+      await anotherAccountCommitted()
+      return listing([ROOT, BACKUP])
+    })
+    await expect(run()).rejects.toSatisfy(isGateCancelled)
+    await nothingWritten()
+  })
+
+  it("another account committed during the identity read gets no identity from the finish", async () => {
+    switchedToNew()
+    h.identity.mockImplementation(async () => {
+      await anotherAccountCommitted()
+      return { kind: "verified", identity: IDENTITY }
+    })
+    await expect(run()).rejects.toBeInstanceOf(SessionChangedError)
+    expect(h.saveIdentity).not.toHaveBeenCalled()
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+})
+
+describe("movedAccountCatchUp", () => {
+  it("runs once the wallet, the account and the contracts are ready", async () => {
+    const needs = {
+      wallet: later("wallet"),
+      account: later("account"),
+      contractService: later("cs"),
+    }
+    const reloaded = new Promise<void>((resolve) => h.reload.mockImplementation(() => resolve()))
+    const runtime = startRuntime(
+      [
+        movedAccountCatchUp({
+          session,
+          wallet: needs.wallet.resource as never,
+          account: needs.account.resource as never,
+          contractService: needs.contractService.resource as never,
+        }),
+      ],
+      {
+        db: openDatabase(memoryBackend()),
+        milestones: { after: async () => true, reached: () => false },
+        visible: memoryStore(true).readonly,
+        pace: createPace(),
+      },
+    )
+    try {
+      needs.wallet.ready(wallet)
+      needs.account.ready(accountAt(OLD))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(h.identity).not.toHaveBeenCalled()
+      needs.contractService.ready({})
+      await reloaded
+      expect(stash.get(MARK)).toBe(NEW)
+    } finally {
+      runtime.stop()
+    }
+  })
+})

@@ -32,6 +32,20 @@ export interface SignInDeps {
   accounts: AccountsOf
 }
 
+/** The key an adoption commits and records: a ceremony's result, or a record the session already holds. */
+export type AdoptedKey = Pick<
+  WebRecoverResult,
+  | "credentialId"
+  | "pubkey"
+  | "authProvider"
+  | "passkeys"
+  | "backup"
+  | "backupFacts"
+  | "transports"
+  | "staleSet"
+  | "expectedAddress"
+>
+
 /** Persist the account so a reload's session can unlock it. */
 async function persistAccount(
   accounts: AccountsOf,
@@ -75,7 +89,7 @@ async function persistAccount(
 export async function adoptRecoveredAccount(
   wallet: ObsidionWallet,
   { session: start, accounts }: SignInDeps,
-  recovered: WebRecoverResult,
+  recovered: AdoptedKey,
   msk: Fr,
   slot: PrfSlot,
   derived: string,
@@ -156,7 +170,7 @@ export async function adoptRecoveredAccount(
 export const isCommittedFailure = (err: unknown): boolean =>
   typeof err === "object" && err !== null && (err as { committed?: boolean }).committed === true
 
-const markCommitted = (err: unknown): unknown =>
+export const markCommitted = (err: unknown): unknown =>
   typeof err === "object" && err !== null ? Object.assign(err, { committed: true }) : err
 
 /** `derive` computed once per key, and every address it produced, in derivation order. */

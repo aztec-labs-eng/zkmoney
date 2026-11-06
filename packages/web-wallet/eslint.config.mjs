@@ -115,6 +115,7 @@ export default migrated({
     "src/features/identity/inAppUpFront.ts",
     "src/features/identity/passkeyAccount.ts",
     "src/features/identity/movedAccount.ts",
+    "src/features/identity/movedAccountCatchUp.ts",
     "src/features/onboarding/onboardingErrorCopy.ts",
     "src/features/onboarding/oxideOnboarding.ts",
     "src/features/onboarding/recoveryProbes.ts",
