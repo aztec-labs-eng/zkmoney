@@ -106,7 +106,7 @@ export interface SipaDiscovery {
 /**
  * Registers the broadcaster contract, the resolver and the sponsor senders in the PXE. The tagging
  * pass needs their preimages to read this wallet's own `SIPA` events, so a broadcast needs it too.
- * Built on first demand.
+ * Built on its first start.
  */
 export function sipaDiscoveryResource(
   { config, chain }: PageFacts,
@@ -149,7 +149,7 @@ export interface ResolverDeploymentsRead {
   deployments: ResolverDeployment[]
 }
 
-/** Read on first demand. Its reader rebuilds it once stale or failed: `retry()`. */
+/** Read on its first start. Its reader rebuilds it once stale or failed: `retry()`. */
 export function resolverDeploymentsResource(
   page: PageFacts,
   keys: Resource<SipaKeys>,

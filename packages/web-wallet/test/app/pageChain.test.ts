@@ -176,9 +176,9 @@ describe("createPageChain", () => {
     expect(fetchMock.mock.calls.length).toBeGreaterThan(calls)
   })
 
-  it("demands no wallet, whatever read a page demands", async () => {
+  it("starts no wallet, whatever read a page starts", async () => {
     vi.useFakeTimers()
-    const { openWallet, walletDemanded } = createPageWallet({} as never)
+    const { openWallet, walletStarted } = createPageWallet({} as never)
     openWallet({} as never, {} as never, () => Promise.reject(new Error("booted")))
     const reads = createPageChain(config)
     const every = {
@@ -223,6 +223,6 @@ describe("createPageChain", () => {
     )
     await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
     await settled
-    expect(walletDemanded.get()).toBe(false)
+    expect(walletStarted.get()).toBe(false)
   })
 })

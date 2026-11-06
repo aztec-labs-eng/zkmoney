@@ -65,7 +65,7 @@ export function contractServiceResource(
 /**
  * Fails once the contract service's manifest client refuses a mainnet manifest (wrong schema,
  * missing field or gitSha mismatch), so the wallet never runs on empty registry rows. A failed
- * fetch is not fatal: the client retries it. Builds without demanding the service.
+ * fetch is not fatal: the client retries it. Builds without starting the service.
  */
 export function manifestGate(contractService: Resource<ContractService>): Resource<true> {
   return resource<[Resource<ContractService>], true>(

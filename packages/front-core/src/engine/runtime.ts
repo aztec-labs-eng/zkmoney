@@ -35,7 +35,7 @@ export interface RunBase {
 export type RunCtx<N extends Needs> = Ready<N> & RunBase
 
 export interface TaskSpec<N extends Needs> {
-  /** Runs only while every one is ready, and receives their values; never demands them. */
+  /** Runs only while every one is ready, and receives their values; never starts them. */
   needs: N
   after?: After
   /** Ms between runs; "once": one clean run per runtime. */

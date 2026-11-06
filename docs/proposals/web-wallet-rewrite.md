@@ -425,7 +425,7 @@ Derived values are selectors (`select*`), never state: the activity feed, arrivi
 
 **Resources and tasks**
 
-- **A resource is built, never fetched.** `resource(name, { from, lazy, backoff }, build)` builds its value from its `from` resources and rebuilds it when one changes. A `lazy` one builds on its first `demand()`. Screens read one with `useResource`.
+- **A resource is built, never fetched.** `resource(name, { from, lazy, backoff }, build)` builds its value from its `from` resources and rebuilds it when one changes. A `lazy` one builds on its first `start()`. Screens read one with `useResource`.
 - **A task runs while its needs are ready.** `task(name, spec)` declares its `needs` (resources), the milestones it waits for (`after`), its cadence (`every` ms or `"once"`), its pace while hidden (`whenHidden`, default `"pause"`) and its `backoff`. A run receives the need values. A task never builds a resource and never reads a global.
 - **The runtime runs every background job.** `startRuntime(tasks, { db, milestones, visible })` owns timers, visibility, single flight, persisted backoff and the abort signal. A need leaving ready aborts the run in flight. `wake(task)` runs a task now, or after the run in flight. A run started by a wake, the start, a show or its needs arriving sees `woken`.
 - **Runs are idempotent.** Running one twice gives the same state.
@@ -456,7 +456,7 @@ session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins 
 
 - **The tasks:** transfer scan, SIPA observe, resolver payments, withdrawal tracker, reorg, operations settle, broadcast ledger, paylink rescan, the registration tasks (detection, rederive, heal, refund reconcile, entry and sponsored-rail readiness), migration probe, savings, XMTP inbox, XMTP device sync, and others.
 - **The registration rederive derives, then seeds.** It derives every address the account's tag could have used and seeds each into the SIPA deposit store. The SIPA pass then watches them at no extra cost per address.
-- **The sweep fee and the registration schedule are lazy session resources.** A screen demands them, and a failed read retries on the resource's backoff.
+- **The sweep fee and the registration schedule are lazy session resources.** A screen starts them, and a failed read retries on the resource's backoff.
 - **No `*Mount` components.** `openSession` starts the session's runtime. A visitor's session runs the tasks that need no account, such as the withdrawal tracker and the reorg pass.
 - **Task state feeds a store,** so "Syncing deposits" and progress rows are selectors.
 - **One sponsored-transaction primitive** (`runSponsored(op, build)`) with one stage type replaces the six copies.

@@ -2,7 +2,7 @@ import { useState } from "react"
 import { OnboardingScreen, type OnboardingScreenProps } from "../onboarding/OnboardingScreen/OnboardingScreen"
 import { pendingTicketRegistration } from "./ticketContinuation"
 import { usePaylinkKit } from "./usePaylinkDeps"
-import { useAssetDemand, useSession } from "../../session/session"
+import { useStartAssets, useSession } from "../../session/session"
 
 /**
  * The signup wizard with the paylink services a ticket-funded signup claims its link with. For a
@@ -23,6 +23,6 @@ export function PaylinkOnboardingScreen(props: Omit<OnboardingScreenProps, "payl
 export function ClaimRoute() {
   const session = useSession()
   const [ticketFunded] = useState(() => pendingTicketRegistration(session))
-  useAssetDemand(ticketFunded)
+  useStartAssets(ticketFunded)
   return ticketFunded ? <PaylinkOnboardingScreen /> : <OnboardingScreen />
 }

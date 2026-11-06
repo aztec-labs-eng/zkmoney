@@ -167,7 +167,7 @@ export interface Page extends PageSessions, PageWallet {
   registrationTurn: Turn
   /** Who pays each sponsored batch, over the page's auth service. */
   sponsors: PageSponsors
-  /** Sky's live rate the landing advertises; the boot demands it. */
+  /** Sky's live rate the landing advertises; the boot starts it. */
   landingRate: Resource<LiveApy>
   /** The taps the pre-boot screen took before the wallet's router was up. */
   preBoot: PreBoot
@@ -201,7 +201,7 @@ export function openPage(
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(config, contractServiceOptions.resolveClassArtifact, primed)
-  // The Main token's co-signer, built on first demand; it shares every token's fleet signers.
+  // The Main token's co-signer, built on its first start; it shares every token's fleet signers.
   let oxideSource: TeeSignerSource | undefined
   const oxideSigner = (): TeeSignerSource =>
     (oxideSource ??= createOxideTeeSignerSource({

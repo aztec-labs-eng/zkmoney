@@ -103,7 +103,7 @@ export interface PageChain {
   /** The Savings bridge; null where the pinned deployment has none. */
   savingsTuple: Resource<OxideEnvTuple | null>
   broadcasterArtifact: ReturnType<typeof webBroadcasterArtifact>
-  /** `tag`'s Registry resolution; a demand once it settles reads again. */
+  /** `tag`'s Registry resolution; a start once it settles reads again. */
   tagResolution(tag: string): Resource<RegistryTagResolution>
   /** The L1's ENS client, or null when that chain has no ENS registry (a local chain). */
   ensClient(): EnsClient | null

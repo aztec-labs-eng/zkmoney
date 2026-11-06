@@ -65,7 +65,7 @@ async function page(create: CreateWallet) {
   const tab = await import("../../src/platform/storage/activeTab")
   const pageWallet = wallet.createPageWallet({} as never)
   pageWallet.openWallet({} as AztecNode, TARGET, create)
-  pageWallet.wallet.demand()
+  pageWallet.wallet.start()
   return {
     built: pageWallet.wallet,
     revokeTab: tab.revokeTab,
