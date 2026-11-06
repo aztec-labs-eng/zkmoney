@@ -48,7 +48,7 @@ import {
   readWithRetry,
 } from "../features/token/oxideToken"
 import type { PageChain, PageFacts } from "../session/pageChain"
-import { loadArrivalGrid, type ArrivalGrid } from "../features/deposit/depositArrival"
+import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { activeCapacityKey } from "../features/deposit/capacityStore"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
@@ -61,6 +61,7 @@ import { withTimeout } from "../lib/withTimeout"
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const savings = () => import("../features/savings/savingsGateway")
 const depositFacts = () => import("../features/sipa/loadDepositFacts")
+const depositArrival = () => import("../features/deposit/depositArrival")
 
 /**
  * The slot grid off the node of `wallet` once it opens; a demand reads a failed one again. A
@@ -70,7 +71,7 @@ export function slotGrid(wallet: Resource<{ node: AztecNode }>): Resource<Arriva
   const spec = { ...ON_DEMAND, changes: wallet.subscribe }
   return resource("slotGrid", spec, async () => {
     const node = valueOf(wallet)?.node
-    return node && loadArrivalGrid(node)
+    return node && (await depositArrival()).loadArrivalGrid(node)
   })
 }
 
