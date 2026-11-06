@@ -127,6 +127,7 @@ interface HostProps {
   onAction?: (action: EntryAction) => void
   /** Reads the account's keys again: after a failed read, and once an attempt ends. */
   onReadKeys: () => void
+  onClose?: () => void
 }
 
 /**
@@ -161,10 +162,12 @@ export function BackupPasskeyScreens({
   walletBuilt,
   onAction,
   onReadKeys,
+  onClose,
 }: HostProps & { saved: BackupRotationState; flow: FlowDeps; walletBuilt: boolean }) {
   const session = useSession()
   const record = pendingRecord(keys, saved)
   const drive = useRotationDrive(record?.owner ?? "")
+  const now = useStore(session.page.wallClock)
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
@@ -279,6 +282,7 @@ export function BackupPasskeyScreens({
     dismiss: () => setFailure(undefined),
     retryRead,
     ...(onAction && { act: onAction }),
+    ...(onClose && { close: onClose }),
   }
   const input: BackupScreenInput = {
     keys,
@@ -293,6 +297,7 @@ export function BackupPasskeyScreens({
     busy,
     ...(emptyUnder && { emptyUnder }),
     cancelled,
+    now,
   }
   return (
     <>

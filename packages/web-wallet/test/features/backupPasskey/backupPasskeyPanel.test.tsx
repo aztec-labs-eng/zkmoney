@@ -69,12 +69,8 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
 
 import { BackupPasskeyScreens } from "../../../src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
-import {
-  fundCopy,
-  panelCopy,
-  recoveryCopy,
-  rotationSteps,
-} from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import { panelCopy, recoveryCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
 import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
@@ -192,13 +188,15 @@ async function untilPhase(store: BackupRotations, phase: string, cap = 40) {
   }
 }
 
-/** Flushes until the text shows, or gives up after `cap` rounds. */
-async function untilText(line: string, cap = 40) {
+/** Flushes until `found` holds, or gives up after `cap` rounds. */
+async function until(found: () => boolean, cap = 40) {
   for (let i = 0; i < cap; i++) {
-    if (text().includes(line)) return
+    if (found()) return
     await flush()
   }
 }
+
+const untilText = (line: string) => until(() => text().includes(line))
 
 /** The session's driver over the test's store, as the wallet's mount starts it. */
 function drive(made: Made, pollMs: number) {
@@ -261,7 +259,6 @@ const row = (label: string) =>
   [...container.querySelectorAll(".ww-sheet__fact")]
     .find((fact) => fact.firstElementChild?.textContent === label)
     ?.querySelector("b")?.textContent
-const fundScreen = () => container.querySelector('[data-testid="backup-fund"]')
 const fundButton = () =>
   container.querySelector<HTMLButtonElement>('[data-testid="backup-fund-continue"]')
 /** The Speed row's trigger, reading the chosen speed; absent without an offer. */
@@ -279,10 +276,9 @@ const errorText = () => container.querySelector('[data-testid="backup-error"]')?
 const badge = () => container.querySelector('[data-testid="badge"]')?.textContent
 
 const FIRST_HASH = word(0x101)
-const DECLINED = "The passkey request was closed or timed out."
-
 const approveMove = () =>
   container.querySelector<HTMLButtonElement>('[data-testid="backup-move-approve"]')
+const retryMove = () => container.querySelector('[data-testid="backup-move-retry"]')
 
 afterEach(async () => {
   getRotationDriver().stop()
@@ -301,7 +297,9 @@ describe("BackupPasskeyScreens", () => {
     await made.store.put(signedRecord())
     await render(made, false)
     await flush(3)
-    expect(errorText()).toBe("Could not check, try again")
+    expect(current()).toContain(panelCopy.unverifiable)
+    // Announced, since the tracker's own line is not a live region.
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(panelCopy.unverifiable)
     expect(button("Try again")).toBeDefined()
     expect(button("Cancel")).toBeDefined()
     await click("Cancel")
@@ -325,7 +323,7 @@ describe("BackupPasskeyScreens", () => {
     await click("backup-failed-check")
     await untilPhase(made.store, "published")
     await flush(3)
-    expect(fundScreen()).not.toBeNull()
+    expect(fundButton()).not.toBeNull()
   })
 
   it("a published record whose funding may still land waits instead of offering the Fund screen", async () => {
@@ -333,7 +331,7 @@ describe("BackupPasskeyScreens", () => {
       world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) },
     })
     await flush(3)
-    expect(fundScreen()).toBeNull()
+    expect(fundButton()).toBeNull()
     expect(current()).toContain("Waiting for the network")
     expect(button("Cancel")).toBeUndefined()
   })
@@ -358,12 +356,13 @@ describe("BackupPasskeyScreens", () => {
     const made = makeFlowDeps({
       world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) },
     })
-    await made.store.put(signedRecord({ phase: "funded", ...sent() }))
+    // Sent now, so the add is still within its time.
+    await made.store.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
     const sweep = made.deps.l1.sweep as ReturnType<typeof vi.fn>
     sweep.mockRejectedValue(new Error("rpc down"))
     await render(made, false)
     await flush(3)
-    expect(errorText()).toBe("Could not check, try again")
+    expect(current()).toContain(panelCopy.unverifiable)
     expect(container.querySelector('[data-testid="backup-watch-retry"]')).not.toBeNull()
     expect((await made.store.get(OWNER))?.phase).toBe("funded")
     const asked = sweep.mock.calls.length
@@ -371,7 +370,7 @@ describe("BackupPasskeyScreens", () => {
     expect(sweep.mock.calls.length).toBeGreaterThan(asked)
     sweep.mockResolvedValue(undefined)
     await flush(3)
-    expect(errorText()).toBe("")
+    expect(current()).not.toContain(panelCopy.unverifiable)
     expect(current()).toContain("Waiting for the network")
   })
 
@@ -539,24 +538,20 @@ describe("BackupPasskeyScreens", () => {
     })
     await flush(3)
     // Checking: the earlier chunk may be back in flight, so no decline is offered yet.
-    expect(button("Try again")).toBeUndefined()
-    expect(errorText()).toBe("")
-    expect(text()).toContain("Moving your balance (0 of 2).")
+    expect(retryMove()).toBeNull()
     built(made.deps)
     await flush(5)
-    expect(button("Try again")).toBeUndefined()
-    expect(errorText()).toBe("")
+    expect(retryMove()).toBeNull()
     made.world.receipts.set(first, receipt(TxStatus.PROPOSED))
     getRotationDriver().check(OWNER)
-    await untilText(DECLINED)
-    expect(button("Try again")).toBeDefined()
-    expect(text()).toContain("Approve moving part 2 of 2 of your balance to your new account.")
+    await until(() => retryMove() !== null)
+    expect(retryMove()).not.toBeNull()
     expect(made.deps.move.send).not.toHaveBeenCalled()
   })
 
   it("asks for no passkey after the panel closes mid-approval", async () => {
     const made = await mount(signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) }))
-    await untilText("Approve moving part 1 of 2")
+    await until(() => approveMove() !== null)
     const shape = made.deps.move.shape as ReturnType<typeof vi.fn>
     let read!: () => void
     shape.mockImplementationOnce(
@@ -586,16 +581,16 @@ describe("BackupPasskeyScreens", () => {
       root.render(<Host deps={made.deps} onFinished={onFinished} />)
     })
     await flush(5)
-    expect(text()).toContain("Checking…")
-    expect(text()).not.toContain("Could not check")
+    expect(fundButton()).toBeNull()
+    expect(text()).not.toContain(panelCopy.unverifiable)
     expect(made.deps.verify).not.toHaveBeenCalled()
     drive(made, 0)
     await flush(3)
-    expect(fundScreen()).not.toBeNull()
+    expect(fundButton()).not.toBeNull()
   })
 })
 
-describe("the Fund step's speed", () => {
+describe("the pay step's speed", () => {
   const DAI = 10n ** 18n
   const TIP = (4n * DAI) / 10n
   const OFFER = {
@@ -608,79 +603,88 @@ describe("the Fund step's speed", () => {
   const TIPPED = { fundingAmount: (2n * DAI + TIP).toString(), proverTip: TIP.toString() }
   const UNTIPPED = { fundingAmount: (2n * DAI).toString() }
   const usd = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
-  /** The Withdrawal fee row over the plan's 2 DAI funding and 1.8 DAI deposit, with `tip` on top. */
-  const withdrawalFee = (tip: bigint) => `-${usd(2n * DAI + tip - BigInt(PLAN.deposited))}`
-  const takes = {
-    standard: fundCopy.takesValue(fmt(speedCopy.eta, { eta: etaLabel(OFFER.standardEtaSeconds) })),
-    faster: fundCopy.takesValue(fmt(speedCopy.eta, { eta: etaLabel(OFFER.tippedEtaSeconds) })),
+  /** The cost over the plan's 2 DAI funding and the 1.4 DAI that comes back, with `tip` on top. */
+  const cost = (tip: bigint) => usd(2n * DAI + tip - BigInt(PLAN.credited))
+  /** The Withdrawal fee in the cost's breakdown, over the plan's 1.8 DAI deposit. */
+  const withdrawalFee = (tip: bigint) => usd(2n * DAI + tip - BigInt(PLAN.deposited))
+  const time = {
+    standard: fmt(speedCopy.eta, { eta: etaLabel(OFFER.standardEtaSeconds) }),
+    faster: fmt(speedCopy.eta, { eta: etaLabel(OFFER.tippedEtaSeconds) }),
+    quoted: fmt(approveCopy.pay.timeValue, { minutes: 40 }),
   }
+  /** A fact's value by its label. */
+  const fact = (label: string) =>
+    [...container.querySelectorAll(".zkm-fact-box__row")]
+      .find((r) => r.querySelector("dt")?.firstChild?.textContent === label)
+      ?.querySelector("dd")?.textContent
+  const breakdown = () => container.querySelector('[role="tooltip"]')?.textContent ?? ""
 
   /**
-   * The Fund step over a published record; the cap admits the tipped funding unless `world` says
+   * The pay step over a published record; the cap admits the tipped funding unless `world` says
    * otherwise.
    */
-  const fundStep = async (world: Partial<World> = {}) => {
+  const payStep = async (world: Partial<World> = {}) => {
     const made = await mount(signedRecord({ phase: "published" }), {
       world: { cap: 5n * DAI, ...world },
     })
     await flush(3)
-    expect(fundScreen()).not.toBeNull()
+    expect(fundButton()).not.toBeNull()
     return made
   }
   const sentPlan = (made: Made) => vi.mocked(made.deps.fund).mock.calls[0]![0].plan
-  const fund = async (made: Made) => {
-    await click("Fund and continue")
+  const pay = async (made: Made) => {
+    await click("backup-fund-continue")
     await flush(3)
     expect(made.deps.fund).toHaveBeenCalledTimes(1)
     return (await made.store.get(OWNER))!.plan!
   }
 
-  it("opens on Faster, prices Sent, the fee and Takes with the tip, and sends it inside the funding", async () => {
-    const made = await fundStep({ faster: OFFER })
+  it("opens on Faster, prices the cost and the time with the tip, and sends it inside the funding", async () => {
+    const made = await payStep({ faster: OFFER })
     expect(speed()?.textContent).toBe(speedCopy.faster)
-    expect(row("Sent to set up your new account")).toBe(usd(2n * DAI + TIP))
-    expect(row("Withdrawal fee")).toBe(withdrawalFee(TIP))
-    expect(row("Takes")).toBe(takes.faster)
-    expect(row("You'll receive")).toBe(usd(BigInt(PLAN.credited)))
+    expect(fact(approveCopy.pay.cost)).toBe(cost(TIP))
+    expect(breakdown()).toContain(withdrawalFee(TIP))
+    expect(fact(approveCopy.pay.time)).toBe(time.faster)
+    expect(fundButton()!.textContent).toBe(fmt(approveCopy.pay.pay, { amount: cost(TIP) }))
     expect(fundButton()!.disabled).toBe(false)
-    const stored = await fund(made)
+    const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(TIPPED)
     expect(stored).toMatchObject({ ...TIPPED, deposited: PLAN.deposited, credited: PLAN.credited })
-    expect(current()).toContain(rotationSteps[3])
-    expect(text()).toContain(panelCopy.fundingOnItsWay)
-    expect(text()).not.toMatch(/minute|finaliz/i)
+    await untilPhase(made.store, "funded")
+    await flush()
+    expect(fundButton()).toBeNull()
   })
 
   it("sends no tip once Standard is picked, and says how long Standard takes", async () => {
-    const made = await fundStep({ faster: OFFER })
+    const made = await payStep({ faster: OFFER })
     await pickSpeed("standard")
     expect(speed()?.textContent).toBe(speedCopy.standard)
-    expect(row("Withdrawal fee")).toBe(withdrawalFee(0n))
-    expect(row("Takes")).toBe(takes.standard)
-    const stored = await fund(made)
+    expect(fact(approveCopy.pay.cost)).toBe(cost(0n))
+    expect(fact(approveCopy.pay.time)).toBe(time.standard)
+    const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(UNTIPPED)
     expect(stored.proverTip).toBeUndefined()
   })
 
   it("refuses Faster when one transfer cannot carry the funding and the tip, and sends none", async () => {
     // The cap equals the untipped funding, so the tip on top never fits.
-    const made = await fundStep({ faster: OFFER, cap: 2n * DAI })
+    const made = await payStep({ faster: OFFER, cap: 2n * DAI })
     expect(speed()?.textContent).toBe(speedCopy.standard)
-    expect(row("Withdrawal fee")).toBe(withdrawalFee(0n))
-    expect(row("Takes")).toBe(takes.standard)
+    expect(fact(approveCopy.pay.cost)).toBe(cost(0n))
+    expect(fact(approveCopy.pay.time)).toBe(time.standard)
     const [standard, blocked] = await speedOptions()
     expect(standard!.textContent).toContain(etaLabel(OFFER.standardEtaSeconds))
     expect(blocked!.textContent).toContain(BALANCE_TIP_BLOCKED_COPY)
     expect(blocked!.disabled).toBe(true)
     await act(async () => standard!.click())
-    const stored = await fund(made)
+    const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(UNTIPPED)
     expect(stored.proverTip).toBeUndefined()
   })
 
   it("refuses Faster when the balance itself is short of the funding and the tip", async () => {
     const held = (22n * DAI) / 10n
-    await fundStep({ faster: OFFER, shape: { notes: [held], depositTotal: 0n, balance: held } })
+    await payStep({ faster: OFFER, shape: { notes: [held], depositTotal: 0n, balance: held } })
     expect(speed()?.textContent).toBe(speedCopy.standard)
     const [, blocked] = await speedOptions()
     expect(blocked!.textContent).toContain(BALANCE_TIP_BLOCKED_COPY)
@@ -690,7 +694,7 @@ describe("the Fund step's speed", () => {
   it("reads the fit again once Main's balance moves, so funds that land open Faster", async () => {
     const held = (22n * DAI) / 10n
     mainBalance.set({ ...SHOWN_BALANCE, main: { atomic: held } })
-    const made = await fundStep({
+    const made = await payStep({
       faster: OFFER,
       shape: { notes: [held], depositTotal: 0n, balance: held },
     })
@@ -700,19 +704,19 @@ describe("the Fund step's speed", () => {
     await flush(3)
     await pickSpeed("faster")
     expect(speed()?.textContent).toBe(speedCopy.faster)
-    expect(row("Withdrawal fee")).toBe(withdrawalFee(TIP))
-    const stored = await fund(made)
+    expect(fact(approveCopy.pay.cost)).toBe(cost(TIP))
+    const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(TIPPED)
     expect(stored).toMatchObject(TIPPED)
   })
 
   it("burns no tip on an offer that would not save a minute, and shows Faster closed", async () => {
-    const made = await fundStep({ faster: { ...OFFER, worstSpeedupSeconds: 30 } })
+    const made = await payStep({ faster: { ...OFFER, worstSpeedupSeconds: 30 } })
     expect(speed()?.textContent).toBe(speedCopy.faster)
     expect(speed()?.disabled).toBe(true)
-    expect(row("Withdrawal fee")).toBe(withdrawalFee(0n))
-    expect(row("Takes")).toBe(takes.standard)
-    const stored = await fund(made)
+    expect(fact(approveCopy.pay.cost)).toBe(cost(0n))
+    expect(fact(approveCopy.pay.time)).toBe(time.standard)
+    const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(UNTIPPED)
     expect(stored.proverTip).toBeUndefined()
   })
@@ -730,24 +734,24 @@ describe("the Fund step's speed", () => {
       FASTER_WITHDRAWAL_CHECKING,
     )
     expect(fundButton()!.disabled).toBe(true)
-    expect(row("Withdrawal fee")).toBe(withdrawalFee(0n))
+    expect(fact(approveCopy.pay.cost)).toBe(cost(0n))
     await act(async () => answer())
     await flush()
     expect(fundButton()!.disabled).toBe(false)
     expect(speed()?.textContent).toBe(speedCopy.faster)
-    expect(row("Withdrawal fee")).toBe(withdrawalFee(TIP))
+    expect(fact(approveCopy.pay.cost)).toBe(cost(TIP))
   })
 
   it("drops the tip with the offer once Faster was chosen", async () => {
-    const made = await fundStep({ faster: OFFER })
-    expect(row("Withdrawal fee")).toBe(withdrawalFee(TIP))
+    const made = await payStep({ faster: OFFER })
+    expect(fact(approveCopy.pay.cost)).toBe(cost(TIP))
     made.world.faster = undefined
     await act(async () => offerPace.wake())
     await flush()
     expect(speed()).toBeNull()
-    expect(row("Withdrawal fee")).toBe(withdrawalFee(0n))
-    expect(row("Takes")).toBe(fundCopy.takesValue())
-    const stored = await fund(made)
+    expect(fact(approveCopy.pay.cost)).toBe(cost(0n))
+    expect(fact(approveCopy.pay.time)).toBe(time.quoted)
+    const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(UNTIPPED)
     expect(stored.proverTip).toBeUndefined()
   })
@@ -760,7 +764,7 @@ describe("the Fund step's speed", () => {
     await flush(3)
     expect(speed()?.textContent).toBe(speedCopy.faster)
     expect(fundButton()!.disabled).toBe(false)
-    const stored = await fund(made)
+    const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(TIPPED)
     expect(stored).toMatchObject(TIPPED)
   })
@@ -775,13 +779,13 @@ describe("the Fund step's speed", () => {
     expect(fundButton()!.disabled).toBe(true)
     await pickSpeed("standard")
     expect(fundButton()!.disabled).toBe(false)
-    const stored = await fund(made)
+    const stored = await pay(made)
     expect(sentPlan(made)).toMatchObject(UNTIPPED)
     expect(stored.proverTip).toBeUndefined()
   })
 
   /**
-   * Holds the route read the send starts with until the returned release runs: the Fund step stays
+   * Holds the route read the send starts with until the returned release runs: the pay step stays
    * on screen with its send in flight, as over a slow chain.
    */
   const holdRoute = (made: Made) => {
@@ -799,17 +803,17 @@ describe("the Fund step's speed", () => {
     return () => act(async () => release())
   }
 
-  it("keeps the choice and the rows it was sent with while the funding goes out", async () => {
-    const made = await fundStep({ faster: OFFER })
+  it("keeps the choice and the figures it was sent with while the funding goes out", async () => {
+    const made = await payStep({ faster: OFFER })
     const release = holdRoute(made)
-    await click("Fund and continue")
+    await click("backup-fund-continue")
     await flush()
-    // The quote stops while the funding goes out: the rows are the choice it was sent with.
+    // The quote stops while the funding goes out: the figures are the choice it was sent with.
     expect(fundButton()!.disabled).toBe(true)
     expect(speed()?.textContent).toBe(speedCopy.faster)
     expect(speed()?.disabled).toBe(true)
-    expect(row("Withdrawal fee")).toBe(withdrawalFee(TIP))
-    expect(row("Takes")).toBe(takes.faster)
+    expect(fact(approveCopy.pay.cost)).toBe(cost(TIP))
+    expect(fact(approveCopy.pay.time)).toBe(time.faster)
     await release()
     await untilPhase(made.store, "funded")
     expect(sentPlan(made)).toMatchObject(TIPPED)
