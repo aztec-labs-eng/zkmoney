@@ -671,8 +671,13 @@ function RotationStandIn({
   const { current, detail } = stepsOf(screen)
   return (
     <section className="ww-contacts__section ww-backup" data-testid="backup-panel">
-      <span className="ww-contacts__label">{panelCopy.title}</span>
-      {screen.id !== "recovery" && <Steps current={current} detail={detail} />}
+      {/* The recovery sheet's own title names the section. */}
+      {screen.id !== "recovery" && (
+        <>
+          <span className="ww-contacts__label">{panelCopy.title}</span>
+          <Steps current={current} detail={detail} />
+        </>
+      )}
       <p
         className="ww-search__error ww-backup__error"
         aria-live="assertive"

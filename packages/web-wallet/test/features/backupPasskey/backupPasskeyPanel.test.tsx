@@ -1,5 +1,6 @@
 /** Guards: the backup screens offer only safe actions, publish once, and stop once closed. */
 import { createPace } from "@obsidion/core/cadence"
+import type { ReactNode } from "react"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -32,6 +33,12 @@ vi.mock("@obsidion/web-ds", () => ({
   IconCircle: () => null,
   Spinner: () => null,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="badge">{label}</span>,
+  SheetShell: ({ title, children }: { title: string; children?: ReactNode }) => (
+    <div className="zkm-sheet-shell">
+      <h2>{title}</h2>
+      {children}
+    </div>
+  ),
 }))
 
 /** The explorer links read the booted app's config, which a unit test has none of. */
@@ -64,7 +71,7 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
 
 import { BackupPasskeyScreens } from "../../../src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
-import { recoveryCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import { panelCopy, recoveryCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
 import { EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
@@ -330,6 +337,7 @@ describe("BackupPasskeyScreens", () => {
     )
     await untilText("Adding this backup stopped.")
     expect(container.querySelector(".ww-backup__step")).toBeNull()
+    expect(container.querySelector(".zkm-sheet-shell h2")?.textContent).toBe(panelCopy.title)
     expect(badge()).toBe("Needs recovery")
     // What reached the address, not the 2.00 DAI sent: the withdrawal kept its charges.
     expect(row("Funding")).toBe("1.80 DAI")
