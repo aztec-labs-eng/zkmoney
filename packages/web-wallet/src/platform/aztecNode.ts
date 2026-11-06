@@ -1,6 +1,7 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createGroupedNode, createNode } from "@obsidion/sdk"
-import { desktopNodeProxyActive, desktopTorEnabled } from "./desktopBridge"
+import { desktopNodeProxyActive } from "./desktopBridge"
+import { groupsIsolated } from "./groupFetch"
 
 /** The wallet's node poll interval, over which one sync's per-group requests are spread. */
 const NODE_SPREAD_MS = 5_000
@@ -12,10 +13,7 @@ const NODE_SPREAD_MS = 5_000
  * headers: Aztec's fetch errors carry the URL, and a group can name a tx or a tag.
  */
 export function walletNode(url: string, apiKey?: string): AztecNode {
-  // config/isolation.ts groupsIsolated(), inline: platform/ imports only platform/.
-  const desktopBuild = import.meta.env.VITE_DESKTOP_BUILD === "true"
-  if (!desktopBuild || !desktopTorEnabled() || !desktopNodeProxyActive())
-    return createNode(url, apiKey)
+  if (!groupsIsolated() || !desktopNodeProxyActive()) return createNode(url, apiKey)
   return createGroupedNode({
     clientFor: (group) =>
       createNode(`${globalThis.location.origin}/svc/node`, apiKey, undefined, {
