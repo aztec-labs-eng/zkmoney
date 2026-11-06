@@ -194,6 +194,29 @@ const DEBT_SYNTAX = [
   },
 ]
 
+// The tagged disables cover every package file; the session rule skips the test directories.
+const PACKAGE = ["**/*.{ts,tsx,js,mjs}"]
+const TESTS = ["test/**", "e2e/**"]
+// Build and test output a package may hold untracked.
+const OUTPUT = [
+  ...["dist", "dest", ".vercel", "coverage", "storybook-static"],
+  ...["test-results", "playwright-report", "test-artifacts"],
+].map((dir) => `${dir}/**`)
+const CURRENT = "Take the session the code runs in, not the current one (openedSession.get(), session())."
+// The session module, from anywhere or from its own directory.
+const SESSION_MODULE = /(^|\/)session\/session$|^\.\/session$/
+const importOf = (node) => {
+  const expr = node?.type === "AwaitExpression" ? node.argument : node
+  return expr?.type === "ImportExpression" && SESSION_MODULE.test(expr.source.value ?? "")
+}
+const calledAt = (node) => node.parent.type === "CallExpression" && node.parent.callee === node
+// `x.get()` on the node.
+const gotAt = (node) =>
+  node.parent.type === "MemberExpression" &&
+  node.parent.object === node &&
+  memberKey(node.parent) === "get" &&
+  calledAt(node.parent)
+
 const memberKey = (member) => member.property.name ?? member.property.value
 /**
  * The nodes `pick` returns for each use of react's default or namespace binding ("react") or an
@@ -231,56 +254,59 @@ function reactBindings(context, node, pick) {
   return found
 }
 const RANGE = "Disable one line, with eslint-disable-next-line."
-// A block or file-wide disable silences every rule after it, `local/tagged-disable` included, so
-// that rule records each one and this processor reports it after ESLint applies the disables.
-const wideComments = new Map()
-const wideDisables = {
-  meta: { name: "wide-disables" },
+const UNTAGGED = "Name the issue that removes this disable: `-- ZKM-<n>`."
+const RULELESS = "Name the rules this disable turns off."
+const INLINE = "Do not configure rules in a comment."
+// Each comment that disables or configures rules and breaks the rules above.
+function disableProblems(text, filename) {
+  let comments
+  try {
+    comments = tseslint.parser.parseForESLint(text, { jsx: /x$/.test(filename), comment: true, loc: true }).ast.comments
+  } catch {
+    // ESLint reports the parse error itself.
+    return []
+  }
+  const problems = []
+  for (const comment of comments) {
+    const [head, reason = ""] = comment.value.trim().split(/\s--+\s/, 2)
+    const report = (message) => problems.push({ loc: comment.loc, message })
+    // No comment reconfigures a rule, quoted or not.
+    if (/^eslint\s/.test(head)) report(INLINE)
+    const disable = /^eslint-disable(-next-line|-line)?(?:\s+(\S.*))?$/s.exec(head)
+    if (!disable) continue
+    if (!disable[1]) report(RANGE)
+    else if (!disable[2]) report(RULELESS)
+    else if (!/^ZKM-\d+\b/.test(reason.trim())) report(UNTAGGED)
+  }
+  return problems
+}
+// A disable can hide a report on its own line or the next, a wide one every report after it, and an
+// inline config can turn a rule off. So this processor checks the comments itself, after ESLint
+// applies them, and reports as `local/tagged-disable`.
+const sources = new Map()
+const disableChecks = {
+  meta: { name: "disable-checks" },
   supportsAutofix: true,
-  preprocess: (text) => [text],
+  preprocess(text, filename) {
+    sources.set(filename, text)
+    return [text]
+  },
   postprocess([messages], filename) {
-    const found = (wideComments.get(filename) ?? []).map(({ start }) => ({
+    const found = disableProblems(sources.get(filename) ?? "", filename).map(({ loc: { start }, message }) => ({
       ruleId: "local/tagged-disable",
       severity: 2,
-      message: RANGE,
+      message,
       line: start.line,
       column: start.column + 1,
     }))
-    wideComments.delete(filename)
+    sources.delete(filename)
     return [...messages, ...found]
   },
 }
-// Every disable turns named rules off for one line and names the issue that removes it.
+// The processor reports for this rule, so a disable that names it suppresses nothing.
 const local = {
   rules: {
-    "tagged-disable": {
-      meta: {
-        type: "problem",
-        schema: [],
-        messages: {
-          untagged: "Name the issue that removes this disable: `-- ZKM-<n>`.",
-          ruleless: "Name the rules this disable turns off.",
-          inline: "Do not configure rules in a comment.",
-        },
-      },
-      create: (context) => ({
-        Program() {
-          const wide = []
-          wideComments.set(context.filename, wide)
-          for (const comment of context.sourceCode.getAllComments()) {
-            const [head, reason = ""] = comment.value.trim().split(/\s--+\s/, 2)
-            const report = (messageId) => context.report({ loc: comment.loc, messageId })
-            // No comment reconfigures a rule, quoted or not.
-            if (/^eslint\s/.test(head)) report("inline")
-            const disable = /^eslint-disable(-next-line|-line)?(?:\s+(\S.*))?$/s.exec(head)
-            if (!disable) continue
-            if (!disable[1]) wide.push(comment.loc)
-            else if (!disable[2]) report("ruleless")
-            else if (!/^ZKM-\d+\b/.test(reason.trim())) report("untagged")
-          }
-        },
-      }),
-    },
+    "tagged-disable": { meta: { type: "problem", schema: [] }, create: () => ({}) },
     // A rejection handler that only yields a value and never reads its error.
     "no-swallow": {
       meta: { type: "problem", schema: [], messages: { swallowed: SWALLOWED } },
@@ -411,6 +437,77 @@ const local = {
         },
       }),
     },
+    // Each read of the current session outside React: a call of the module's `session()`, or
+    // `openedSession.get()`, through a named, aliased, namespace or dynamic import.
+    "session-accessor": {
+      meta: { type: "problem", schema: [], messages: { current: CURRENT } },
+      create: (context) => {
+        if (/export const openedSession\b/.test(context.sourceCode.text)) return {}
+        const report = (node) => context.report({ node, messageId: "current" })
+        // A read through the whole module: `ns.session()` or `ns.openedSession.get()`.
+        const fromModule = (node) => {
+          const member = node.parent.type === "MemberExpression" && node.parent.object === node && node.parent
+          if (!member) return
+          if (memberKey(member) === "session" && calledAt(member)) report(member.parent)
+          if (memberKey(member) === "openedSession" && gotAt(member)) report(member.parent.parent)
+        }
+        const bound = (variable, name) => {
+          for (const { identifier: id } of variable.references) {
+            if (name === "module") fromModule(id)
+            else if (name === "session" && calledAt(id)) report(id.parent)
+            else if (name === "openedSession" && gotAt(id)) report(id.parent.parent)
+          }
+        }
+        return {
+          ImportDeclaration(node) {
+            if (node.importKind === "type" || !SESSION_MODULE.test(node.source.value)) return
+            for (const spec of node.specifiers) {
+              if (spec.importKind === "type") continue
+              const name = spec.type === "ImportSpecifier" ? (spec.imported.name ?? spec.imported.value) : "module"
+              for (const variable of context.sourceCode.getDeclaredVariables(spec)) bound(variable, name)
+            }
+          },
+          VariableDeclarator(node) {
+            if (!importOf(node.init)) return
+            if (node.id.type === "Identifier")
+              for (const variable of context.sourceCode.getDeclaredVariables(node)) bound(variable, "module")
+            if (node.id.type !== "ObjectPattern") return
+            const declared = context.sourceCode.getDeclaredVariables(node)
+            for (const prop of node.id.properties) {
+              if (prop.type !== "Property" || prop.value.type !== "Identifier") continue
+              const variable = declared.find((v) => v.name === prop.value.name)
+              if (variable) bound(variable, prop.key.name ?? prop.key.value)
+            }
+          },
+          // `m = await import(…)` or `({ session: o } = await import(…))`.
+          AssignmentExpression(node) {
+            if (!importOf(node.right)) return
+            const scope = context.sourceCode.getScope(node)
+            const resolve = (id) => {
+              for (let s = scope; s; s = s.upper) {
+                const ref = s.references.find((r) => r.identifier === id)
+                if (ref) return ref.resolved
+              }
+              return undefined
+            }
+            if (node.left.type === "Identifier") {
+              const variable = resolve(node.left)
+              if (variable) bound(variable, "module")
+            }
+            if (node.left.type !== "ObjectPattern") return
+            for (const prop of node.left.properties) {
+              if (prop.type !== "Property" || prop.value.type !== "Identifier") continue
+              const variable = resolve(prop.value)
+              if (variable) bound(variable, prop.key.name ?? prop.key.value)
+            }
+          },
+          // `(await import("…/session/session")).session()`.
+          AwaitExpression(node) {
+            if (importOf(node)) fromModule(node)
+          },
+        }
+      },
+    },
   },
 }
 const jsxCopy = (selector) => ({ selector, message: "Render copy from the component's Foo.copy.ts." })
@@ -435,7 +532,7 @@ const NO_JSX_COPY = [
  * @param {string[]} [migrated.platformStorage] the platform storage code, which may touch storage directly
  * @param {string[]} [migrated.storageBaseline] migrated files that still touch storage directly; may only shrink
  * @param {string[]} [migrated.browserStorage] dev code, which may touch browser storage but not walletStorage
- * @param {boolean} [migrated.debt] the refactor's debt rules and tagged disables cover all of `src/`
+ * @param {boolean} [migrated.debt] the debt rules cover all of `src/`, and the tagged disables every package file
  * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  */
@@ -474,7 +571,7 @@ export function migrated({
   ]
   const imports = (...patterns) => ["error", { patterns }]
   return tseslint.config(
-    { ignores: ["dist/**"] },
+    { ignores: OUTPUT },
     {
       files: SOURCE,
       languageOptions: { parser: tseslint.parser },
@@ -488,9 +585,10 @@ export function migrated({
     },
     debt
       ? {
-          files: [...SOURCE, ...all],
-          plugins: { local },
-          processor: wideDisables,
+          files: [...PACKAGE, ...all],
+          languageOptions: { parser: tseslint.parser },
+          plugins: { "@typescript-eslint": tseslint.plugin, "react-hooks": reactHooks, local },
+          processor: disableChecks,
           linterOptions: { reportUnusedDisableDirectives: "error" },
           rules: { "local/tagged-disable": "error" },
         }
@@ -498,6 +596,11 @@ export function migrated({
     debt && {
       files: SOURCE,
       rules: { "local/page-singleton": "error", "local/effect-hook": "error", "local/held-service": "error" },
+    },
+    debt && {
+      files: ["**/*.{ts,tsx}"],
+      ignores: TESTS,
+      rules: { "local/session-accessor": "error" },
     },
     debt &&
       domEffects.length + effectPrimitives.length > 0 && {

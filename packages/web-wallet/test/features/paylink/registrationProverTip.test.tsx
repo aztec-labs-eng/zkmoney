@@ -14,7 +14,6 @@ import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
