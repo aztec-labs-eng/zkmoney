@@ -1406,7 +1406,9 @@ async function resumeAttention(
       if (await nothingLanding(deps, record)) {
         const recovery = await currentRecovery(deps, record)
         if (recovery) {
-          if (!(await recoveryFinal(deps, recovery))) return awaitRecovery(deps, record, recovery)
+          if (!(await recoveryFinal(deps, recovery))) {
+            return awaitRecovery(deps, record, recovery, true)
+          }
           const rotation = whole(record)
           const live = rotation ? await readFundability(deps, rotation) : undefined
           if (live !== "applied" && live !== "applied-pending") {
@@ -1445,8 +1447,9 @@ async function resumeAttention(
       // returns a `wait`, so a recovery still settling must return one.
       const recovery = await currentRecovery(deps, record)
       if (!recovery) return { record }
-      if (!(await nothingLanding(deps, record)) || !(await recoveryFinal(deps, recovery))) {
-        return awaitRecovery(deps, record, recovery)
+      const emptied = await nothingLanding(deps, record)
+      if (!emptied || !(await recoveryFinal(deps, recovery))) {
+        return awaitRecovery(deps, record, recovery, emptied)
       }
       return { record: await save(deps, record, endRecovered(record, recovery)) }
     }
@@ -1499,14 +1502,19 @@ async function recoveryFinal(
 
 /**
  * Waits on a recovery still settling. One read from the chain is kept, as `noteRecovery` keeps one
- * the tab saw, so the card shows it as sent rather than offering a recovery again.
+ * the tab saw, so the card shows it as sent rather than offering a recovery again. Once the address
+ * is `emptied`, that read is the recovery that took the money, so it replaces a saved one that
+ * never landed; before then, the chain's latest may be older than a saved one still pending.
  */
 async function awaitRecovery(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
   recovery: NonNullable<BackupRotationRecord["recovery"]>,
+  emptied: boolean,
 ): Promise<FlowResult> {
-  if (record.recovery || !recoverable(record)) return { record, wait: "recovery" }
+  const saved = record.recovery
+  const kept = saved && (!emptied || saved.txHash.toLowerCase() === recovery.txHash.toLowerCase())
+  if (kept || !recoverable(record)) return { record, wait: "recovery" }
   const noted = await save(deps, record, (c) => (unmoved(c, record) ? { recovery } : null))
   return { record: noted, wait: "recovery" }
 }
@@ -1553,7 +1561,7 @@ async function strandedStanding(
   if (!sipa || inFlight(record) || (await depositHeld(deps, sipa))) return { record }
   const recovery = await currentRecovery(deps, record)
   if (recovery && !(await recoveryFinal(deps, recovery))) {
-    return awaitRecovery(deps, record, recovery)
+    return awaitRecovery(deps, record, recovery, true)
   }
   return {
     record: await save(deps, record, (c) =>

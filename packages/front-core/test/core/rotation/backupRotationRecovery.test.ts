@@ -166,8 +166,10 @@ describe("recovery", () => {
       )
       dropped(deps, world)
       const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
-      expect(waiting).toMatchObject({ record: { phase: "attention" }, wait: "recovery" })
-      expect(deps.l1.txBlock).toHaveBeenCalledWith(LATER)
+      expect(waiting).toMatchObject({
+        record: { phase: "attention", recovery: { txHash: LATER } },
+        wait: "recovery",
+      })
       world.l1Finalized = 130
       const ended = (await resumeRotation(deps, waiting.record)).record
       expect(ended).toMatchObject({ phase: "recovered", recovered: { txHash: LATER } })
@@ -183,6 +185,19 @@ describe("recovery", () => {
       balances(deps, 0n, 0n)
       const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
       expect(ended).toMatchObject({ phase: "recovered", recovered: { txHash: LATER } })
+    })
+
+    // The chain's latest recovery may predate a saved one still pending.
+    it("keeps the saved recovery while the address still holds money", async () => {
+      const { deps, store, world } = await stranded(
+        { recovery: LATER },
+        { attention: "corrupt", recovery: { txHash: RECOVERY } },
+      )
+      dropped(deps, world)
+      expect(await resumeRotation(deps, (await store.get(OWNER))!)).toMatchObject({
+        record: { phase: "attention", recovery: { txHash: RECOVERY } },
+        wait: "recovery",
+      })
     })
   })
 
