@@ -13,7 +13,7 @@ use aztec::{
 };
 use oxide_token_contract::OxideToken;
 use pot_lib::{
-    config::{compute_invites_hash, Invite, PotConfig},
+    config::{compute_invites_hash, compute_link_invitee, PotConfig},
     MAX_INVITES,
     MAX_MEMBERS,
     notes::StateNote,
@@ -24,10 +24,8 @@ pub global START: u128 = 100;
 pub global MIN: u128 = 20;
 pub global DAY: u64 = 86_400;
 pub global POT_SECRET: Field = 0x907;
-pub global FRANK_SECRET: Field = 0xf4a2c;
 pub global META: [Field; 7] = [1, 2, 3, 4, 5, 6, 7];
 pub global TAG: Field = 0x746167;
-global FRANK_NOTE: Field = 0x4672616e6b;
 
 pub struct World {
     pub env: TestEnvironment,
@@ -46,7 +44,7 @@ pub struct World {
 pub struct PotSetup {
     pub address: AztecAddress,
     pub config: PotConfig,
-    pub invites: [Invite; MAX_INVITES],
+    pub invites: [Field; MAX_INVITES],
 }
 
 /// Members and Eve hold contract accounts, which can give authwits; each wallet holds 100.
@@ -134,17 +132,26 @@ pub unconstrained fn scoped(pot: AztecAddress) -> CallPrivateOptions<1, 0> {
 // POTS
 // =============================================
 
-pub unconstrained fn no_invites() -> [Invite; MAX_INVITES] {
-    std::mem::zeroed()
+pub unconstrained fn no_invites() -> [Field; MAX_INVITES] {
+    [0; MAX_INVITES]
 }
 
-/// Bob, Carol and Dave by tag, and a link for Frank.
-pub unconstrained fn cast_invites(w: World) -> [Invite; MAX_INVITES] {
+/// The secret of the link `account` gets.
+pub fn secret(account: AztecAddress) -> Field {
+    account.to_field() + 0x5ec
+}
+
+pub fn link(account: AztecAddress) -> Field {
+    compute_link_invitee(secret(account))
+}
+
+/// Links for Bob, Carol, Dave and Frank.
+pub unconstrained fn cast_invites(w: World) -> [Field; MAX_INVITES] {
     let mut invites = no_invites();
-    invites[0] = Invite::tag(w.bob, 0x626f62);
-    invites[1] = Invite::tag(w.carol, 0x6361726f6c);
-    invites[2] = Invite::tag(w.dave, 0x64617665);
-    invites[3] = Invite::link(FRANK_SECRET, FRANK_NOTE);
+    invites[0] = link(w.bob);
+    invites[1] = link(w.carol);
+    invites[2] = link(w.dave);
+    invites[3] = link(w.frank);
     invites
 }
 
@@ -154,7 +161,7 @@ pub unconstrained fn pot_config(
     threshold: u8,
     max_members: u8,
     refund_at: u64,
-    invites: [Invite; MAX_INVITES],
+    invites: [Field; MAX_INVITES],
 ) -> PotConfig {
     PotConfig {
         creator,
@@ -167,20 +174,15 @@ pub unconstrained fn pot_config(
     }
 }
 
-/// The counterfactual escrow: keys from `secret`, the config as its immutables.
+/// The counterfactual escrow, its keys from `secret`.
 pub unconstrained fn deploy_pot(
     w: &mut World,
     secret: Field,
     config: PotConfig,
-    invites: [Invite; MAX_INVITES],
+    invites: [Field; MAX_INVITES],
 ) -> PotSetup {
-    let address = w
-        .env
-        .deploy_opts(
-            DeployOptions::new().with_secret(secret).with_immutables_hash(config.hash()),
-            "Pot",
-        )
-        .without_initializer();
+    let address =
+        w.env.deploy_opts(DeployOptions::new().with_secret(secret), "Pot").without_initializer();
     PotSetup { address, config, invites }
 }
 
@@ -202,8 +204,8 @@ pub unconstrained fn cast() -> Cast {
     let mut w = world();
     let setup = cast_pot(&mut w, POT_SECRET);
     open(w, setup, MIN);
-    join(w, setup, w.bob, 0, MIN);
-    join(w, setup, w.carol, 0, MIN);
+    join(w, setup, w.bob, MIN);
+    join(w, setup, w.carol, MIN);
     Cast { w, pot: setup.address, setup }
 }
 
@@ -230,12 +232,12 @@ pub unconstrained fn open(w: World, setup: PotSetup, amount: u128) {
     open_with(w, setup, setup.config, setup.invites, amount);
 }
 
-/// Opens with terms other than the address may commit to.
+/// Opens with `config` and `invites` in place of the setup's.
 pub unconstrained fn open_with(
     w: World,
     setup: PotSetup,
     config: PotConfig,
-    invites: [Invite; MAX_INVITES],
+    invites: [Field; MAX_INVITES],
     amount: u128,
 ) {
     let creator = setup.config.creator;
@@ -248,8 +250,13 @@ pub unconstrained fn open_with(
     );
 }
 
+/// Joins with `account`'s link.
+pub unconstrained fn join(w: World, setup: PotSetup, account: AztecAddress, amount: u128) {
+    join_with(w, setup, account, secret(account), amount);
+}
+
 /// Joins with the invites the pot's `Invites` events carry.
-pub unconstrained fn join(
+pub unconstrained fn join_with(
     w: World,
     setup: PotSetup,
     account: AztecAddress,

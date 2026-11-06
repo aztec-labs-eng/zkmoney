@@ -1,5 +1,5 @@
 /**
- * The pot's rules (`pot/lib` in `@obsidion/contracts`): the hashes its address and approvals
+ * The pot's rules (`pot/lib` in `@obsidion/contracts`): the hashes its invites and approvals
  * commit to, the argument layouts its calls take, and its approval rule. Domain types are
  * camelCase; each `pot*Args` maps one to the snake_case shape the binding takes.
  */
@@ -7,7 +7,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
-  DOM_SEP__POT_CONFIG,
   DOM_SEP__POT_LINK,
   DOM_SEP__POT_PROPOSAL,
   DOM_SEP__POT_INVITES,
@@ -17,25 +16,7 @@ export const POT_MAX_MEMBERS = 16
 export const POT_MAX_INVITES = POT_MAX_MEMBERS - 1
 export const POT_MAX_PAYMENTS = 2
 
-export const POT_TAG_INVITE = 1
-export const POT_LINK_INVITE = 2
-
-export interface PotInvite {
-  kind: typeof POT_TAG_INVITE | typeof POT_LINK_INVITE
-  /** The tag's L2 address, or the link's `potLinkInvitee`. */
-  invitee: Fr
-  /** The tag, or the creator's note on who the link is for. */
-  label: Fr
-}
-
-/** An invite as `open` and `join` take it; padding has kind 0. */
-export interface PotInviteArgs {
-  kind: number
-  invitee: Fr
-  label: Fr
-}
-
-/** The pot's terms. Their hash is the instance's immutables hash. */
+/** The pot's terms. */
 export interface PotConfig {
   creator: AztecAddress
   token: AztecAddress
@@ -87,7 +68,6 @@ export interface PotProposalArgs {
   payments: PotPayment[]
 }
 
-const NO_INVITE: PotInviteArgs = { kind: 0, invitee: Fr.ZERO, label: Fr.ZERO }
 const NO_CHANGE: PotChange = { account: AztecAddress.ZERO, credit: 0n, debit: 0n }
 const NO_PAYMENT: PotPayment = { recipient: AztecAddress.ZERO, amount: 0n }
 
@@ -96,31 +76,16 @@ function padded<T>(items: T[], length: number, pad: T, what: string): T[] {
   return [...items, ...Array<T>(length - items.length).fill(pad)]
 }
 
-export function potTagInvite(account: AztecAddress, tag: Fr): PotInvite {
-  return { kind: POT_TAG_INVITE, invitee: account.toField(), label: tag }
+/** The invitees, each a `potLinkInvitee`, as `open` and `join` take them, zero-padded. */
+export function potInvitesArgs(invitees: Fr[]): Fr[] {
+  return padded(invitees, POT_MAX_INVITES, Fr.ZERO, "invites")
 }
 
-export async function potLinkInvite(inviteSecret: Fr, note: Fr): Promise<PotInvite> {
-  return { kind: POT_LINK_INVITE, invitee: await potLinkInvitee(inviteSecret), label: note }
+export function potInvitesHash(invitees: Fr[]): Promise<Fr> {
+  return poseidon2HashWithSeparator(potInvitesArgs(invitees), DOM_SEP__POT_INVITES)
 }
 
-/** The invites as `open` and `join` take them, zero-padded. */
-export function potInvitesArgs(invites: PotInvite[]): PotInviteArgs[] {
-  return padded<PotInviteArgs>(invites, POT_MAX_INVITES, NO_INVITE, "invites")
-}
-
-export function potInvitesHash(invites: PotInvite[]): Promise<Fr> {
-  return poseidon2HashWithSeparator(
-    potInvitesArgs(invites).flatMap((invite) => [
-      new Fr(invite.kind),
-      invite.invitee,
-      invite.label,
-    ]),
-    DOM_SEP__POT_INVITES,
-  )
-}
-
-/** A link invite's invitee. Only the holder of the link knows `inviteSecret`. */
+/** An invite's invitee. Only the holder of its link knows `inviteSecret`. */
 export function potLinkInvitee(inviteSecret: Fr): Promise<Fr> {
   return poseidon2HashWithSeparator([inviteSecret], DOM_SEP__POT_LINK)
 }
@@ -135,21 +100,6 @@ export function potConfigArgs(config: PotConfig): PotConfigArgs {
     refund_at: config.refundAt,
     invites_hash: config.invitesHash,
   }
-}
-
-export function potConfigHash(config: PotConfig): Promise<Fr> {
-  return poseidon2HashWithSeparator(
-    [
-      config.creator.toField(),
-      config.token.toField(),
-      new Fr(config.minContribution),
-      new Fr(config.threshold),
-      new Fr(config.maxMembers),
-      new Fr(config.refundAt),
-      config.invitesHash,
-    ],
-    DOM_SEP__POT_CONFIG,
-  )
 }
 
 export function potProposalArgs(proposal: PotProposal): PotProposalArgs {

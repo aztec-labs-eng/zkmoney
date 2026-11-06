@@ -44,7 +44,7 @@ tag: FieldLike
     
 
       export type Invites = {
-        invites: { kind: (bigint | number), invitee: FieldLike, label: FieldLike }[]
+        invites: FieldLike[]
       }
     
 
@@ -185,13 +185,13 @@ closed: {
     is_member: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** join(account: struct, invite_secret: field, invites: array, tag: field, amount: integer, meta: array, transfer_nonce: field) */
-    join: ((account: AztecAddressLike, invite_secret: FieldLike, invites: { kind: (bigint | number), invitee: FieldLike, label: FieldLike }[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    join: ((account: AztecAddressLike, invite_secret: FieldLike, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** open(config: struct, invites: array, tag: field, amount: integer, meta: array, transfer_nonce: field) */
-    open: ((config: { creator: AztecAddressLike, token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), refund_at: (bigint | number), invites_hash: FieldLike }, invites: { kind: (bigint | number), invitee: FieldLike, label: FieldLike }[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    open: ((config: { creator: AztecAddressLike, token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), refund_at: (bigint | number), invites_hash: FieldLike }, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** propose(member: struct, proposal: struct, authwit_nonce: field) */
     propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, changes: { account: AztecAddressLike, credit: (bigint | number), debit: (bigint | number) }[], payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -452,39 +452,16 @@ Invites: {
             "name": "invites",
             "type": {
                 "kind": "array",
-                "length": 3,
+                "length": 10,
                 "type": {
-                    "kind": "struct",
-                    "fields": [
-                        {
-                            "name": "kind",
-                            "type": {
-                                "kind": "integer",
-                                "sign": "unsigned",
-                                "width": 8
-                            }
-                        },
-                        {
-                            "name": "invitee",
-                            "type": {
-                                "kind": "field"
-                            }
-                        },
-                        {
-                            "name": "label",
-                            "type": {
-                                "kind": "field"
-                            }
-                        }
-                    ],
-                    "path": "pot_lib::config::Invite"
+                    "kind": "field"
                 }
             }
         }
     ],
     "path": "Pot::Invites"
 },
-        eventSelector: EventSelector.fromString("0x4093fd53"),
+        eventSelector: EventSelector.fromString("0x3fefbd93"),
         fieldNames: ["invites"],
       },
 Executed: {

@@ -1,6 +1,6 @@
-//! The pot's pure rules: what its address commits to, what a well-formed proposal is, and how
-//! many approvals run one. The contract applies them; `@obsidion/core` and the sdk mirror the
-//! separators and hashes, pinned by the vectors in the tests.
+//! The pot's pure rules: what a well-formed config and proposal are, and how many approvals run
+//! one. The contract applies them; `@obsidion/core` and the sdk mirror the separators and hashes,
+//! pinned by the vectors in the tests.
 
 pub mod approvals;
 pub mod config;
@@ -14,14 +14,13 @@ pub global MAX_PAYMENTS: u32 = 2;
 
 /// An `Invites` event carries this many invites, a `ProposedChanges` event this many changes: an
 /// event holds at most 10 fields.
-pub global INVITES_PER_EVENT: u32 = 3;
+pub global INVITES_PER_EVENT: u32 = 10;
 pub global CHANGES_PER_EVENT: u32 = 3;
 
 /// Balance changes are applied in calls of their own, each with its own per-call limits.
 pub global CHANGES_PER_CALL: u32 = 8;
 
-/// "POTC", "POTI", "POTL", "POTP". `@obsidion/core/constants` pins the same values.
-pub global DOM_SEP__POT_CONFIG: u32 = 0x504f5443;
+/// "POTI", "POTL", "POTP". `@obsidion/core/constants` pins the same values.
 pub global DOM_SEP__POT_INVITES: u32 = 0x504f5449;
 pub global DOM_SEP__POT_LINK: u32 = 0x504f544c;
 pub global DOM_SEP__POT_PROPOSAL: u32 = 0x504f5450;

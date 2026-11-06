@@ -40,7 +40,7 @@ unconstrained fn unsettled_game_refunds_buy_ins() {
 #[test(should_fail_with = "refund date has passed")]
 unconstrained fn no_join_after_refund_date() {
     let c = past_refund_date();
-    join(c.w, c.setup, c.w.dave, 0, MIN);
+    join(c.w, c.setup, c.w.dave, MIN);
 }
 
 #[test(should_fail_with = "refund date has passed")]

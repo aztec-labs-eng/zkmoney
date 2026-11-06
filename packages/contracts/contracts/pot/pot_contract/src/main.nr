@@ -2,11 +2,10 @@ use aztec::macros::aztec;
 
 mod test;
 
-/// A private escrow a group of friends pays into. The address commits to the config and the
-/// invites, so nothing is set up on chain but `open`. Each friend claims an invite by joining with
-/// at least the minimum contribution; a proposal moves balances or pays from them once enough
-/// members approve, each in their own transaction; once the pot closes, or from the refund date,
-/// anyone can pay a balance out to its member.
+/// A private escrow a group of friends pays into. Nothing is set up on chain but `open`. Each
+/// friend claims an invite by joining with at least the minimum contribution; a proposal moves
+/// balances or pays from them once enough members approve, each in their own transaction; once the
+/// pot closes, or from the refund date, anyone can pay a balance out to its member.
 ///
 /// Notes and the other constrained messages form one delivery sequence, so the calls that send
 /// them land one per block per pot. `approve` and `propose` stay off it.
@@ -22,8 +21,7 @@ pub contract Pot {
         messages::delivery::{
             MessageDelivery, OnchainConstrainedDelivery, OnchainUnconstrainedDelivery,
         },
-        oracle::get_contract_instance::get_contract_instance,
-        protocol::{address::AztecAddress, traits::ToField},
+        protocol::address::AztecAddress,
         state_vars::{Map, Owned, SinglePrivateImmutable, SinglePrivateMutable, SingleUseClaim},
     };
     use oxide_token_contract::OxideToken;
@@ -31,10 +29,7 @@ pub contract Pot {
         approvals::{approval_met, count_approvers},
         CHANGES_PER_CALL,
         CHANGES_PER_EVENT,
-        config::{
-            check_config, compute_invites_hash, compute_link_invitee, Invite, LINK_INVITE,
-            PotConfig, TAG_INVITE,
-        },
+        config::{check_config, compute_invites_hash, compute_link_invitee, PotConfig},
         INVITES_PER_EVENT,
         MAX_INVITES,
         MAX_MEMBERS,
@@ -46,10 +41,11 @@ pub contract Pot {
 
     global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
     global CHANGE_PAGES: u32 = (MAX_MEMBERS + CHANGES_PER_EVENT - 1) / CHANGES_PER_EVENT;
+    global INVITE_PAGES: u32 = (MAX_INVITES + INVITES_PER_EVENT - 1) / INVITES_PER_EVENT;
 
     #[event]
     pub struct Invites {
-        pub invites: [Invite; INVITES_PER_EVENT],
+        pub invites: [Field; INVITES_PER_EVENT],
     }
 
     /// `tag` is the joiner's claim; wallets check it against the Registry before showing it.
@@ -144,21 +140,23 @@ pub contract Pot {
     // OPEN AND JOIN
     // =============================================
 
-    /// Checks the config and the invites against the address, publishes the invites, and adds the
-    /// creator as a member with `amount`. The creator's transfer authwit is the consent.
+    /// Checks the config and the invites, publishes the invites, and adds the creator as a member
+    /// with `amount`. The creator's transfer authwit is the consent. The creator sends it before
+    /// sharing the pot: until it lands, anyone holding the instance can open it on other terms.
+    ///
+    /// Not an `#[initializer]`: every other function already proves `open` ran, by reading the
+    /// config note or a member claim, so the macro's init check would be a redundant nullifier
+    /// read, one past the limit in `count_approvals`. Initializing `config` and `state` already
+    /// makes `open` run once.
     #[external("private")]
     fn open(
         config: PotConfig,
-        invites: [Invite; MAX_INVITES],
+        invites: [Field; MAX_INVITES],
         tag: Field,
         amount: u128,
         meta: [Field; TRANSFER_META_LEN],
         transfer_nonce: Field,
     ) {
-        assert(
-            config.hash() == get_contract_instance(self.address).immutables_hash,
-            "config does not match this pot",
-        );
         assert(
             compute_invites_hash(invites) == config.invites_hash,
             "invites do not match this pot",
@@ -174,7 +172,15 @@ pub contract Pot {
             .initialize(StateNote { members: 1, closed: false }, self.address)
             .deliver(to_pot(self.address));
 
-        self.call_self.publish_invites(invites);
+        for page in 0..INVITE_PAGES {
+            let first = page * INVITES_PER_EVENT;
+            if invites[first] != 0 {
+                self.emit(Invites { invites: window(invites, first) }).deliver_to(
+                    self.address,
+                    to_pot(self.address),
+                );
+            }
+        }
 
         self.internal.add_member(config.creator, amount, tag);
         self.call(OxideToken::at(config.token).transfer(
@@ -186,29 +192,14 @@ pub contract Pot {
         ));
     }
 
-    /// Its own call, so its events' nullifiers, two each, get their own per-call limit of 16.
-    #[external("private")]
-    #[only_self]
-    fn publish_invites(invites: [Invite; MAX_INVITES]) {
-        for page in 0..MAX_INVITES / INVITES_PER_EVENT {
-            let first = page * INVITES_PER_EVENT;
-            if invites[first].invitee != 0 {
-                self.emit(Invites { invites: window(invites, first) }).deliver_to(
-                    self.address,
-                    to_pot(self.address),
-                );
-            }
-        }
-    }
-
-    /// Claims the tag invite naming `account`, or the link invite whose link carries
-    /// `invite_secret`, with at least the minimum contribution. `invites` are the pot's, as its
-    /// `Invites` events carry them. The joiner's transfer authwit is the consent.
+    /// Claims the invite whose link carries `invite_secret`, with at least the minimum
+    /// contribution. `invites` are the pot's, as its `Invites` events carry them. The joiner's
+    /// transfer authwit is the consent.
     #[external("private")]
     fn join(
         account: AztecAddress,
         invite_secret: Field,
-        invites: [Invite; MAX_INVITES],
+        invites: [Field; MAX_INVITES],
         tag: Field,
         amount: u128,
         meta: [Field; TRANSFER_META_LEN],
@@ -225,15 +216,11 @@ pub contract Pot {
             "invites do not match this pot",
         );
 
-        let (kind, invitee) = if invite_secret == 0 {
-            (TAG_INVITE, account.to_field())
-        } else {
-            (LINK_INVITE, compute_link_invitee(invite_secret))
-        };
-        // Committed invitees are distinct and non-zero; `invitee` is never zero.
+        let invitee = compute_link_invitee(invite_secret);
+        // A hash, so never the zero padding.
         let mut listed = false;
         for i in 0..MAX_INVITES {
-            listed |= (invites[i].kind == kind) & (invites[i].invitee == invitee);
+            listed |= invites[i] == invitee;
         }
         assert(listed, "not invited");
         self.storage.claimed_invites.at(invitee).at(self.address).claim();

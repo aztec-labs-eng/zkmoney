@@ -1,23 +1,23 @@
 use crate::test::utils::{
-    approve, balance, change, closing, DAY, deploy_pot, execute, invite_claimed, join, MIN,
+    approve, balance, change, closing, DAY, deploy_pot, execute, invite_claimed, join, link, MIN,
     new_member, no_invites, now, open, pot_config, POT_SECRET, proposal, propose, wallet, withdraw,
     World, world,
 };
 use aztec::protocol::address::AztecAddress;
-use pot_lib::{config::Invite, MAX_INVITES, MAX_MEMBERS, proposal::Proposal};
+use pot_lib::{config::compute_link_invitee, MAX_INVITES, MAX_MEMBERS, proposal::Proposal};
 
 #[test]
 unconstrained fn full_pot_opens() {
     let mut w = world();
     let mut invites = no_invites();
     for i in 0..MAX_INVITES {
-        invites[i] = Invite::link(0x1000 + i as Field, 0x2000 + i as Field);
+        invites[i] = compute_link_invitee(0x1000 + i as Field);
     }
     let config = pot_config(w, w.alice, 2, 16, now(w) + 30 * DAY, invites);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, MIN);
     for i in 0..MAX_INVITES {
-        assert(!invite_claimed(w, setup.address, invites[i].invitee));
+        assert(!invite_claimed(w, setup.address, invites[i]));
     }
 }
 
@@ -36,13 +36,13 @@ unconstrained fn full_pot(threshold: u8) -> (World, AztecAddress, [AztecAddress;
     }
     let mut invites = no_invites();
     for i in 0..MAX_INVITES {
-        invites[i] = Invite::tag(members[i + 1], 1 + i as Field);
+        invites[i] = link(members[i + 1]);
     }
     let config = pot_config(w, w.alice, threshold, 16, now(w) + 30 * DAY, invites);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, MIN);
     for i in 1..MAX_MEMBERS {
-        join(w, setup, members[i], 0, MIN);
+        join(w, setup, members[i], MIN);
     }
     (w, setup.address, members)
 }

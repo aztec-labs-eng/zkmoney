@@ -528,11 +528,9 @@ export const L1_SWEEP_RECHECK_DEPTH = 32
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
 
 /**
- * The pot's hashes: "POTC" its config (the instance's immutables hash), "POTI" its invites, "POTL"
- * a link invite's invitee, "POTP" a proposal. `pot/lib` in `@obsidion/contracts` uses the same
- * values.
+ * The pot's hashes: "POTI" its invites, "POTL" a link invite's invitee, "POTP" a proposal.
+ * `pot/lib` in `@obsidion/contracts` uses the same values.
  */
-export const DOM_SEP__POT_CONFIG = 0x504f5443
 export const DOM_SEP__POT_INVITES = 0x504f5449
 export const DOM_SEP__POT_LINK = 0x504f544c
 export const DOM_SEP__POT_PROPOSAL = 0x504f5450

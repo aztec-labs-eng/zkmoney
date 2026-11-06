@@ -1,13 +1,12 @@
 use crate::{
     Pot,
     test::utils::{
-        authorize_transfer, balance, cast_invites, cast_pot, DAY, deploy_pot, FRANK_SECRET,
-        invite_claimed, is_member, join, META, MIN, no_invites, now, open, open_with, pot_config,
-        POT_SECRET, scoped, state, TAG, wallet, World, world,
+        authorize_transfer, balance, cast_invites, cast_pot, DAY, deploy_pot, invite_claimed,
+        is_member, join, link, META, MIN, no_invites, now, open, open_with, pot_config, POT_SECRET,
+        scoped, state, TAG, wallet, World, world,
     },
 };
-use aztec::protocol::traits::ToField;
-use pot_lib::{config::{compute_link_invitee, Invite}, MAX_INVITES};
+use pot_lib::{config::compute_link_invitee, MAX_INVITES};
 
 #[test]
 unconstrained fn creator_opens_pot_with_buy_in() {
@@ -23,13 +22,10 @@ unconstrained fn creator_opens_pot_with_buy_in() {
     let s = state(w, pot);
     assert_eq(s.members, 1);
     assert(!s.closed);
-    for invitee in [
-        w.bob.to_field(),
-        w.carol.to_field(),
-        w.dave.to_field(),
-        compute_link_invitee(FRANK_SECRET),
-    ] {
-        assert(!invite_claimed(w, pot, invitee));
+    for invitee in setup.invites {
+        if invitee != 0 {
+            assert(!invite_claimed(w, pot, invitee));
+        }
     }
 }
 
@@ -56,7 +52,7 @@ unconstrained fn open_bad(threshold: u8, max_members: u8, min: u128, refund_in: 
         invites = no_invites();
         for i in 0..15 {
             if i + 1 < max_members as u32 {
-                invites[i] = Invite::link(0x1000 + i as Field, 0);
+                invites[i] = compute_link_invitee(0x1000 + i as Field);
             }
         }
     }
@@ -98,7 +94,7 @@ unconstrained fn open_rejects_past_refund_date() {
     open_bad(2, 5, MIN, 0);
 }
 
-unconstrained fn open_with_invites(w: World, invites: [Invite; MAX_INVITES]) {
+unconstrained fn open_with_invites(w: World, invites: [Field; MAX_INVITES]) {
     let mut w = w;
     let config = pot_config(w, w.alice, 2, 5, now(w) + 30 * DAY, invites);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
@@ -109,7 +105,7 @@ unconstrained fn open_with_invites(w: World, invites: [Invite; MAX_INVITES]) {
 unconstrained fn open_rejects_three_invites_for_five() {
     let w = world();
     let mut invites = cast_invites(w);
-    invites[3] = std::mem::zeroed();
+    invites[3] = 0;
     open_with_invites(w, invites);
 }
 
@@ -117,41 +113,24 @@ unconstrained fn open_rejects_three_invites_for_five() {
 unconstrained fn open_rejects_five_invites_for_five() {
     let w = world();
     let mut invites = cast_invites(w);
-    invites[4] = Invite::tag(w.eve, 1);
+    invites[4] = link(w.eve);
     open_with_invites(w, invites);
 }
 
 #[test(should_fail_with = "repeated invite")]
-unconstrained fn open_rejects_a_repeated_tag_invite() {
+unconstrained fn open_rejects_a_repeated_invite() {
     let w = world();
     let mut invites = cast_invites(w);
-    invites[1].invitee = w.dave.to_field();
+    invites[2] = invites[1];
     open_with_invites(w, invites);
-}
-
-#[test(should_fail_with = "repeated invite")]
-unconstrained fn open_rejects_a_repeated_link_invite() {
-    let w = world();
-    let mut invites = cast_invites(w);
-    invites[2] = Invite::link(FRANK_SECRET, 0);
-    open_with_invites(w, invites);
-}
-
-#[test(should_fail_with = "config does not match this pot")]
-unconstrained fn open_rejects_a_minimum_the_address_does_not_commit_to() {
-    let mut w = world();
-    let setup = cast_pot(&mut w, POT_SECRET);
-    let mut config = setup.config;
-    config.min_contribution = 10;
-    open_with(w, setup, config, setup.invites, MIN);
 }
 
 #[test(should_fail_with = "invites do not match this pot")]
-unconstrained fn open_rejects_an_invite_the_address_does_not_commit_to() {
+unconstrained fn open_rejects_an_invite_the_config_does_not_hash() {
     let mut w = world();
     let setup = cast_pot(&mut w, POT_SECRET);
     let mut invites = setup.invites;
-    invites[2].invitee = w.eve.to_field();
+    invites[2] = link(w.eve);
     open_with(w, setup, setup.config, invites, MIN);
 }
 
@@ -174,7 +153,7 @@ unconstrained fn opening_needs_the_creator() {
 unconstrained fn joining_fails_before_open() {
     let mut w = world();
     let setup = cast_pot(&mut w, POT_SECRET);
-    join(w, setup, w.bob, 0, MIN);
+    join(w, setup, w.bob, MIN);
 }
 
 #[test(should_fail_with = "Failed to get a note")]
