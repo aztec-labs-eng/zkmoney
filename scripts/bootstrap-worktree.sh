@@ -185,14 +185,23 @@ else
   # build_contracts.sh stamps only an unfiltered build; the desktop build rebuilds every contract without it.
   echo "$NOIR_KEY" > "$NOIR_STAMP"
 fi
-# A build skips codegen for pinned packages, so regenerate every binding before the check.
-step "contract artifacts: regenerating bindings"
-pnpm codegen
-rm -f codegenCache.json
+# A build skips codegen for pinned packages, so regenerate the bindings before the check. The stamp holds the inputs
+# and bindings of the last run that matched, so an unchanged tree skips the regeneration.
+CODEGEN_STAMP=packages/contracts/src/artifacts/target/.codegen-key
+CODEGEN_KEY=$({ echo "$NOIR_KEY"; readlink -f "$(command -v aztec)"
+  git hash-object packages/contracts/pinned/pins.json packages/contracts/scripts/{codegen.sh,transform-artifact.cjs}
+  git ls-files -s packages/contracts/src/artifacts; git status --porcelain packages/contracts/src/artifacts
+} | git hash-object --stdin)
+if [ "$(cat "$CODEGEN_STAMP" 2>/dev/null)" != "$CODEGEN_KEY" ]; then
+  step "contract artifacts: regenerating bindings"
+  pnpm codegen
+  rm -f codegenCache.json
+fi
 # A bad cache, a different toolchain or uncommitted contract changes all show up as generated bindings that differ
 # from the commit.
 step "contract artifacts: drift check"
 .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
+echo "$CODEGEN_KEY" > "$CODEGEN_STAMP"
 step "pinned contract class ids"
 node packages/contracts/scripts/pinned-contracts.mjs verify
 
