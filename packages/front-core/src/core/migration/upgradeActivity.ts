@@ -72,6 +72,7 @@ const RUNS_KEY = "metadata-migration/runs"
  * reports each write through `changed`.
  */
 export class UpgradeActivity {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
   private static instances = new WeakMap<object, UpgradeActivity>()
   private listeners = new Set<() => void>()
   private cached: UpgradeBatchItem[] = []

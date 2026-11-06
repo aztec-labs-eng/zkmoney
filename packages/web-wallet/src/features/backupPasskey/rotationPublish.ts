@@ -29,7 +29,7 @@ export interface RotationDepositInput {
  */
 export async function seedRotationDeposit(input: RotationDepositInput): Promise<SipaDeposit> {
   const { plan, rotation } = input.record
-  if (!rotation) throw new Error("nothing signed to publish")
+  if (!rotation) throw new WalletError("invariant", "nothing signed to publish")
   const origin = rotationDepositOrigin(rotation, input)
   const sipa = rotation.sipa
   const deposits = input.session.sipaDeposits
@@ -42,7 +42,8 @@ export async function seedRotationDeposit(input: RotationDepositInput): Promise<
     } as const
     return (await deposits.apply(sipa, event)) ?? existing
   }
-  if (!plan || !rotation.sharedSecretSalt) throw new Error("nothing signed to publish")
+  if (!plan || !rotation.sharedSecretSalt)
+    throw new WalletError("invariant", "nothing signed to publish")
   const fields = {
     sipaAddress: sipa,
     phase: "broadcast" as const,
@@ -57,7 +58,7 @@ export async function seedRotationDeposit(input: RotationDepositInput): Promise<
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     startTime: Date.now(),
     tokenAddress: input.token,
-    intent: "user-op" as const,
+    intent: "add-passkey" as const,
   }
   return (await deposits.apply(sipa, { type: "rotationSeeded", fields })) ?? fields
 }

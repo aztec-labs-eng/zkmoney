@@ -142,7 +142,7 @@ describe("complete", () => {
     expect(claimed).toMatchObject({ claimed: 1, failed: 0 })
   })
 
-  it("is cleared when the blessed user-op list cannot be read", async () => {
+  it("is cleared when the blessed add-passkey list cannot be read", async () => {
     const w = await pipelineWorld()
     await w.announced(1, { intentHash: `0x${"88".repeat(32)}`, implementation: REGISTRATION_IMPL })
     w.l1.failing = (c) =>

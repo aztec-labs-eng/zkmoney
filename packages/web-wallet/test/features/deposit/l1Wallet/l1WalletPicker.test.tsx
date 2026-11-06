@@ -1,8 +1,4 @@
-/**
- * The deposit screen holds a funding click only while the wallet picker is up, so the adapter has
- * to say when it is: `pickerOpen` mirrors RainbowKit's connect-modal state, and `connect` raises
- * that modal while nothing is connected.
- */
+/** Guard: `pickerOpen` holds a funding click only while the wallet picker is up. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

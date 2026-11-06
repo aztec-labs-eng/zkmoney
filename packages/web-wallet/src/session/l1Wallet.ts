@@ -2,7 +2,6 @@
  * L1 wallet connection over wagmi/RainbowKit: exposes the connected account and a viem
  * walletClient for the ERC-20 transfer that funds a SIPA deposit address.
  */
-import { foreignPollMs } from "@obsidion/core/cadence"
 import {
   BaseError,
   ChainMismatchError,
@@ -139,7 +138,6 @@ export async function getL1Clients(wagmi: Config, chainId: number, from?: Hex): 
   await ensureChain(wagmi, provider, chainId)
   const chain = l1ChainFor(chainId)
   const walletClient = createWalletClient({
-    pollingInterval: foreignPollMs(4_000),
     chain,
     transport: custom(withoutWalletNamespace(provider)),
   })

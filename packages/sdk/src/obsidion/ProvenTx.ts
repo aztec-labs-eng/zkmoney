@@ -6,6 +6,7 @@ import {
   type TxReceipt,
 } from "@aztec-labs/stdlib/tx"
 import { type AztecNode } from "@aztec-labs/aztec.js/node"
+import type { Pace } from "@obsidion/core/cadence"
 import { waitForTx } from "../utils/waitForTx.js"
 import { NO_WAIT, type NoWait, type WaitOpts } from "@aztec-labs/aztec.js/contracts"
 import { SimulationError } from "@aztec-labs/stdlib/errors"
@@ -26,6 +27,7 @@ export type ProvenTxSendReturn<T extends NoWait | WaitOpts | undefined> = T exte
 export class ProvenTx extends Tx {
   constructor(
     private node: AztecNode,
+    private pace: Pick<Pace, "wait">,
     tx: Tx,
     public offchainEffects: OffchainEffect[],
     public stats?: ProvingStats,
@@ -57,7 +59,12 @@ export class ProvenTx extends Tx {
       }
 
       const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
-      const receipt = await waitForTx(this.node, txHash, { ...this.defaultWaitOpts, ...waitOpts })
+      const receipt = await waitForTx(
+        this.node,
+        txHash,
+        { ...this.defaultWaitOpts, ...waitOpts },
+        this.pace,
+      )
       provingProgress.emitStageComplete(ProvingStage.Mining)
       return receipt
     } catch (err) {

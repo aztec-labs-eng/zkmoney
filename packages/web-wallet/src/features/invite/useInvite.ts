@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react"
-import { getConfig } from "../../config/env"
 import { accountServiceFor } from "../registration/registrationDeps"
 import { useSession, type Session } from "../../session/session"
 
@@ -15,10 +14,10 @@ export interface Invite {
   credited: boolean
 }
 
-async function loadInvite(session: Pick<Session, "auth">): Promise<Invite> {
+export async function loadInvite(session: Pick<Session, "auth" | "page">): Promise<Invite> {
   const secretKey = await session.auth.getSecretKey()
   if (!secretKey) return { credited: false }
-  const client = accountServiceFor(getConfig(), { secretKey })
+  const client = accountServiceFor(session.page.config, { secretKey })
   const [code, status] = await Promise.all([client.inviteCode(), client.inviteStatus()])
   return { code, credited: status.credited > 0 }
 }
@@ -27,6 +26,7 @@ async function loadInvite(session: Pick<Session, "auth">): Promise<Invite> {
 export function useInvite(enabled = true): Invite {
   const [invite, setInvite] = useState<Invite>({ credited: false })
   const session = useSession()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!enabled) return
     let alive = true

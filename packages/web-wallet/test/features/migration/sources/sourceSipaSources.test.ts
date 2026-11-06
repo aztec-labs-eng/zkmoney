@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import {
   composeWireNameHash,
@@ -7,7 +7,6 @@ import {
   directDepositKey,
   registrationCommitments,
 } from "@obsidion/front-core"
-import { seedBootConfig } from "../../../support/seedBootConfig"
 
 const h = vi.hoisted(() => ({
   keys: vi.fn(async () => [] as unknown[]),
@@ -17,14 +16,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   fetchHistoricalSipaResolverOperators: async () => [],
   fetchHistoricalResolverKeys: h.keys,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  deploymentScanRange: async () => ({ fromBlock: 1n, toBlock: 42n }),
-}))
-
 const { sourceSipaSources } = await import("../../../../src/features/migration/sourceSipaSources")
 
-beforeAll(seedBootConfig)
 beforeEach(() => {
   h.keys.mockReset().mockResolvedValue([])
 })
@@ -44,6 +37,10 @@ const scan = (announced: unknown[]) => {
   return {
     sipaSources,
     params: {
+      page: {
+        config: { network: "sandbox" },
+        chain: { scans: { range: async () => ({ fromBlock: 1n, toBlock: 42n }) } },
+      } as never,
       chain: { kind: "generation", session: { address: ACCOUNT, sipaSources } } as never,
       tuple: TUPLE as never,
       publicClient: {} as never,

@@ -180,7 +180,10 @@ function providerOver(
   return new WebAuthnAlphaAuthProvider(
     bytes.subarray(0, 32),
     bytes.subarray(32, 64),
-    () => Promise.reject(new Error("this session's passkey cannot sign for the fee payer")),
+    () =>
+      Promise.reject(
+        new WalletError("invariant", "this session's passkey cannot sign for the fee payer"),
+      ),
     [passkey],
   )
 }

@@ -74,6 +74,7 @@ export function SavingsProvider({
       price: price ?? (prev?.source === source ? prev.price : null),
     }))
   }, [source])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!source) return
     void refresh()

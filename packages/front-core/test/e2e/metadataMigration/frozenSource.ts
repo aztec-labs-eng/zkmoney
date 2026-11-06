@@ -67,11 +67,9 @@ export async function createPasskeyUsers(
   const signer = (await alphaPasskeySet(set)).keys[1] === passkey.pubkeyHex ? passkey : other
   return Promise.all(
     chains.map(async ({ wallet, node }) => {
-      const user = await new PasskeyAccountWallet(
-        wallet.pxe,
-        node,
-        wallet.networkId,
-      ).createObsidionAccount(secret, signer.provider(set))
+      const user = await new PasskeyAccountWallet(wallet.pxe, node, wallet.networkId, {
+        contractService: () => wallet.contractService,
+      }).createObsidionAccount(secret, signer.provider(set))
       await wallet.setAccounts([user], "alpha")
       return user
     }),

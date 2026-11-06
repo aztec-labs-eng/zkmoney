@@ -4,7 +4,7 @@
  * close that retracts the identity in the same write.
  */
 import { act, createElement } from "react"
-import { testCore, testPage } from "../../support/page"
+import { testCore, testPage, defaultConfig } from "../../support/page"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { WalletError, type PendingRegistrationRecord } from "@obsidion/front-core"
@@ -32,6 +32,7 @@ import {
 import {
   openRegistration,
   registrationCustody,
+  registrationTagConfirmed,
 } from "../../../src/features/registration/openRegistration"
 import { useOwedRegistration } from "../../../src/features/registration/owedRegistration"
 import { holdAtSipa } from "../../support/sipaDeposits"
@@ -44,8 +45,6 @@ import {
   seedRegistrationRail,
   storedRegistration,
 } from "../../support/registrationFixtures"
-import { seedBootConfig } from "../../support/seedBootConfig"
-import { getConfig } from "../../../src/config/env"
 
 const deviceDb = testPage().database
 
@@ -53,8 +52,7 @@ const OTHER_SIPA = "0x00000000000000000000000000000000000000c9"
 const NS = "a1"
 let record: PendingRegistrationRecord
 beforeAll(async () => {
-  await seedBootConfig()
-  record = pendingRecord({ l1ChainId: getConfig().l1ChainId })
+  record = pendingRecord({ l1ChainId: defaultConfig.l1ChainId })
 })
 const identity = { handle: "taga", address: L2_ADDRESS, claimedAt: 1 }
 
@@ -407,5 +405,22 @@ describe("openRegistration and custody", () => {
     await act(async () => void (await seed({ route: "random", phase: "funded" })))
     expect(owed).toMatchObject({ needsCheck: true })
     await act(async () => root.unmount())
+  })
+})
+
+describe("registrationTagConfirmed", () => {
+  beforeEach(() => open())
+
+  it("waits on the user for an unpublished random tag still owed its deposit", () => {
+    const random = { ...record, route: "random", broadcast: false } as const
+    expect(registrationTagConfirmed(openTestSession(), random)).toBe(false)
+    expect(registrationTagConfirmed(openTestSession(), { ...random, tagConfirmed: true })).toBe(
+      true,
+    )
+  })
+
+  it("is settled once the stage owes no deposit", () => {
+    const registered = { ...record, route: "random", broadcast: false, phase: "confirmed" } as const
+    expect(registrationTagConfirmed(openTestSession(), registered)).toBe(true)
   })
 })

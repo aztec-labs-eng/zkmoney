@@ -4,7 +4,7 @@
  * rebuilds them from chain, so the fact waits for a complete pass and follows the rows after it.
  */
 import { describe, expect, it } from "vitest"
-import type { PaylinkRecord, RecordSet } from "@obsidion/front-core"
+import type { OperationRecord, PaylinkRecord, RecordSet } from "@obsidion/front-core"
 import { selectBackupLinks } from "../../../src/features/backupPasskey/backupPasskeyFacts"
 
 const ACCOUNT = `0x${"11".repeat(32)}`
@@ -60,5 +60,35 @@ describe("selectBackupLinks", () => {
   it("waits for the moved token before it reads the links", () => {
     const noToken = { ...opts(), token: undefined }
     expect(selectBackupLinks(true, rows([rebuilt]), NO_OPS, noToken)).toBe(undefined)
+  })
+
+  it("holds the add on a link whose create operation has not been sent", () => {
+    const draft = { ...rebuilt, operationId: "create-1", txHash: undefined }
+    const op = {
+      operationId: "create-1",
+      flow: "paylink-create",
+      summary: "$1",
+      state: "local",
+      startedAt: 1,
+    } as OperationRecord
+    const ops = { records: [op], loaded: true, failed: false }
+    expect(selectBackupLinks(true, rows([rebuilt, draft]), ops, opts())).toMatchObject({
+      open: [rebuilt],
+      hold: { kind: "creating" },
+    })
+  })
+
+  it("holds the add on a link past its cancel window until it expires, then takes it back", () => {
+    const closing = { ...rebuilt, refundableUntil: NOW + 10, untilClaimable: NOW + 60 }
+    expect(selectBackupLinks(true, rows([closing]), NO_OPS, opts())).toEqual({
+      open: [],
+      claimed: [],
+      hold: { kind: "expiry", until: NOW + 60 },
+    })
+    const later = { ...opts(), nowSec: NOW + 61 }
+    expect(selectBackupLinks(true, rows([closing]), NO_OPS, later)).toEqual({
+      open: [closing],
+      claimed: [],
+    })
   })
 })

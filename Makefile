@@ -6,7 +6,8 @@
 # as they arrive, so each kind starts as soon as what it needs is built.
 #
 #   make fast    everything a pull request's CI runs
-#   make full    that and the v5 migration suite (the ci-full label, and every push to main)
+#   make full    that, the v5 migration suite and the reader provisioner's suites (the ci-full label, and every push
+#                to main)
 #   make build   every build step, no tests queued
 #
 # The graph. Keep this diagram in step with the targets below whenever you change one:
@@ -17,6 +18,7 @@
 #         │               │               ├─ e2e-world (also waits for web-deps) ── wallet-dist ── e2e-tests
 #         │               │               └─ v5-tests (full only; also waits for web-deps and v5-deps)
 #         │               └─ v5-deps (its runner fetch imports @oxide/migration-lib)
+#         ├─ isolated-tests (full only)
 #         └─ desktop-deps
 #
 # oxide-build (the vendored oxide packages, rebuilt only when the pin moves) and contracts are what e2e-runtime builds
@@ -62,7 +64,7 @@ endef
 
 fast: unit-tests chain-tests e2e-tests app-builds
 
-full: fast v5-tests
+full: fast v5-tests isolated-tests
 
 build: oxide-build web-deps desktop-deps e2e-runtime e2e-world wallet-dist app-builds
 
@@ -125,10 +127,14 @@ chain-tests: web-deps e2e-runtime
 e2e-tests: wallet-dist
 	$(call test,$@,e2e)
 
+# The reader provisioner's suites, in a container of their own that installs psql and a server.
+isolated-tests: deps
+	$(call test,$@,isolated)
+
 # The v5 migration suite, on a local network in a container of its own.
 v5-tests: web-deps e2e-runtime v5-deps
 	$(call test,$@,v5)
 
 .PHONY: fast full build deps desktop-deps contracts oxide-build web-deps app-builds e2e-runtime e2e-world wallet-dist \
 	v5-deps \
-	unit-tests chain-tests e2e-tests v5-tests
+	unit-tests chain-tests e2e-tests v5-tests isolated-tests

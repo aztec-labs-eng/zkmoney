@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { BackendType, Barretenberg, BarretenbergSync } from "@aztec-foundation/bb.js"
 import { barretenbergWasm, iosSettings } from "../../src/platform/bbWasmPath"
+import { warmBarretenberg } from "../../src/platform/bbWasm"
 
 const MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15"
@@ -57,5 +58,15 @@ describe("barretenbergWasm", () => {
     const iphone = await bbSettings()
     onDevice(MAC, 5)
     expect(await bbSettings()).not.toEqual(iphone)
+  })
+})
+
+describe("warmBarretenberg", () => {
+  it("starts bb.js on the page's options and keeps a failed start for the PXE to report", async () => {
+    const start = vi.spyOn(BarretenbergSync, "initSingleton").mockRejectedValue(new Error("wasm"))
+    await expect(warmBarretenberg()).resolves.toBeUndefined()
+    expect(start).toHaveBeenCalledWith(barretenbergWasm())
+    start.mockResolvedValue(undefined as never)
+    await expect(warmBarretenberg()).resolves.toBeUndefined()
   })
 })

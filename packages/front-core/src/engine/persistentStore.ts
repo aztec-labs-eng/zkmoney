@@ -256,13 +256,7 @@ export function persistentStore<R, I extends string = never>(
   const inLane = <T>(w: Write, fn: (w: Write) => Promise<T>): Promise<T> => {
     const run = (lanes.get(w) ?? Promise.resolve()).then(() => fn(w))
     // The next change waits for this one, whatever its outcome; the caller hears the outcome.
-    lanes.set(
-      w,
-      run.then(
-        () => undefined,
-        () => undefined,
-      ),
-    )
+    lanes.set(w, Promise.allSettled([run]))
     return run
   }
   const writing = async <T>(w: Write | undefined, fn: (w: Write) => Promise<T>): Promise<T> => {

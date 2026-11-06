@@ -50,6 +50,18 @@ describe("the laptop's own route refusals", () => {
     expect(new LaptopPasskeyRefusedError("not-local", managers).message).not.toBe(unnamed.message)
   })
 
+  it("names Windows Hello for an unnamed answer on its row, and retries without it", () => {
+    const others = ["gpm", "1password"] as const
+    const hello = new LaptopPasskeyRefusedError("windows-hello", others)
+    expect(hello.message).toContain(WINDOWS_HELLO)
+    expect(hello.message).toContain(localManagersClause(others))
+    expect(hello.message).not.toBe(new LaptopPasskeyRefusedError("unnamed", others).message)
+    expect(hello.appleRefusedHere).toBe(false)
+    const phoneOnly = new LaptopPasskeyRefusedError("windows-hello")
+    expect(phoneOnly.message).toContain(WINDOWS_HELLO)
+    expect(phoneOnly.message).not.toContain(localManagersClause(others))
+  })
+
   it("gives the existing refusals a local-route message built from the managers", () => {
     const local = { localManagers: managers }
     const localRoute = new UnsupportedProviderError("manager", {

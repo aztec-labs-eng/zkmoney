@@ -233,10 +233,7 @@ export function createL1Provider(chain: L1Chain): L1Provider {
   const exclusive = <T>(step: () => Promise<T>): Promise<T> => {
     const run = queue.then(step)
     // The tail only orders the steps; each caller's promise carries its own step's failure.
-    queue = run.then(
-      () => undefined,
-      () => undefined,
-    )
+    queue = Promise.allSettled([run])
     return run
   }
   return {

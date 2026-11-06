@@ -27,8 +27,6 @@ import {
 } from "../../../support/registrationFixtures"
 import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
 
-await (await import("../../../support/seedBootConfig")).seedBootConfig()
-
 const fresh = (over: Partial<PaymentLink> = {}): PaymentLink => ({
   url: "u",
   fragment: PAYLINK_FRAGMENT,

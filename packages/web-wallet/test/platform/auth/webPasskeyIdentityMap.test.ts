@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   WebPasskeyIdentityMap,
+  answerRecordFor,
   backupRecordFor,
   hasOpeningBreadcrumb,
   hasRecordFor,
@@ -384,6 +385,18 @@ describe("WebPasskeyIdentityMap answered", () => {
       usertag: "alice",
       l2Address: "0xmoved",
     })
+  })
+})
+
+describe("answerRecordFor", () => {
+  beforeEach(() => localStorage.clear())
+
+  it("reads where a credential's passkey answered from, under any RP", async () => {
+    await new WebPasskeyIdentityMap(deviceDb, "other.example").upsert(entry("a"))
+    await new WebPasskeyIdentityMap(deviceDb, "other.example").setAnswered("a", "remote")
+    expect(answerRecordFor(committed().passkeyMap, "a")).toMatchObject({ answered: "remote" })
+    expect(answerRecordFor(committed().passkeyMap, "missing")).toBeUndefined()
+    expect(answerRecordFor(null, "a")).toBeUndefined()
   })
 })
 
