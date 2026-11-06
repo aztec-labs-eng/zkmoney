@@ -72,7 +72,7 @@ export function ConnectReceiveScreen() {
     const identity = own.get().value
     previewConnect(stashToPayload(stash), {
       decodeInline,
-      verifyTag,
+      verifyTag: (tag) => verifyTag(session.page, tag),
       ownTag: identity?.handle,
       ownL2Address: identity?.address,
     })

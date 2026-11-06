@@ -1,10 +1,11 @@
 // @vitest-environment node
 // The landing's live Savings rate: the pinned deployment's Sky vault, read over L1 once per page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { apyFromSsr } from "@obsidion/front-core"
+import { apyFromSsr, readyValue } from "@obsidion/front-core"
 import { encodeAbiParameters, toFunctionSelector, type Hex } from "viem"
 import { PORTAL } from "../../fixtures/sandboxProfile"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { createPageChain } from "../../../src/app/pageChain"
+import { sandboxConfig } from "../../support/seedBootConfig"
 
 const MANIFEST_URL = "http://profile-oxide.test/sandbox.json"
 const L1_URL = "http://profile-l1.test"
@@ -62,6 +63,7 @@ const json = (body: unknown) =>
 
 let sky: boolean
 let calls: string[]
+let config: Awaited<ReturnType<typeof sandboxConfig>>
 /** Whether the L1 node refuses every read, and how many it was asked. */
 let l1Down: boolean
 let l1Asked: number
@@ -93,56 +95,45 @@ beforeEach(async () => {
   })
   // A fresh module per test: its caches and its one read per page start empty.
   vi.resetModules()
-  await seedBootConfig()
+  config = await sandboxConfig()
 })
 afterEach(() => vi.unstubAllGlobals())
+
+/** A page over the sandbox config, with chain reads of its own. */
+const page = () => ({ config, chain: createPageChain(config) })
 
 const gateway = () => import("../../../src/features/savings/savingsGateway")
 
 describe("readLiveSavingsApy", () => {
   it("is the yearly rate of the vault behind the pinned deployment's Sky portal", async () => {
     const { readLiveSavingsApy } = await gateway()
-    await expect(readLiveSavingsApy()).resolves.toBe(apyFromSsr(SSR))
+    await expect(readLiveSavingsApy(page())).resolves.toBe(apyFromSsr(SSR))
     expect(calls).toEqual([UNDERLYING, SSR_CALL])
   })
 
   it("is nothing, with no L1 read, where the deployment names no Sky savings", async () => {
     sky = false
     const { readLiveSavingsApy } = await gateway()
-    await expect(readLiveSavingsApy()).resolves.toBeUndefined()
+    await expect(readLiveSavingsApy(page())).resolves.toBeUndefined()
     expect(calls).toEqual([])
   })
 })
 
-describe("prefetchLiveSavingsApy", () => {
+describe("liveSavingsApy", () => {
   it("reads the rate once per page, however often it is asked", async () => {
-    const { prefetchLiveSavingsApy } = await gateway()
-    prefetchLiveSavingsApy()
-    prefetchLiveSavingsApy()
-    await vi.waitFor(() => expect(calls).toEqual([UNDERLYING, SSR_CALL]))
-    prefetchLiveSavingsApy()
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    const rate = (await gateway()).liveSavingsApy(page())
+    await readyValue(rate)
+    await readyValue(rate)
     expect(calls).toEqual([UNDERLYING, SSR_CALL])
   })
 
   it("settles with the rate it read, or with none when the read fails", async () => {
-    const read = await gateway()
-    read.prefetchLiveSavingsApy()
-    await vi.waitFor(() =>
-      expect(read.liveApy.get()).toEqual({ settled: true, apy: apyFromSsr(SSR) }),
-    )
-
+    const { liveSavingsApy } = await gateway()
+    await expect(readyValue(liveSavingsApy(page()))).resolves.toEqual({ apy: apyFromSsr(SSR) })
     l1Down = true
     l1Asked = 0
-    vi.resetModules()
-    await seedBootConfig()
-    const failed = await gateway()
-    failed.prefetchLiveSavingsApy()
     // The L1 client retries before the read fails.
-    await vi.waitFor(
-      () => expect(failed.liveApy.get()).toEqual({ settled: true, apy: undefined }),
-      { timeout: 5_000 },
-    )
+    await expect(readyValue(liveSavingsApy(page()))).resolves.toEqual({ apy: undefined })
     expect(l1Asked).toBeGreaterThan(0)
   })
 })

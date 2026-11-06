@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react"
 import { Network } from "@obsidion/core/constants"
 import { useResource } from "@obsidion/front-core"
 import { formatGwei, parseGwei } from "viem"
-import { getConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { pauseWhenHidden } from "../platform/visibilityScheduler"
 import { Warning } from "./Warning"
@@ -38,14 +37,13 @@ function usePolled<T>(read: (() => Promise<T>) | undefined): T | null {
 
 /** Warns while L1 gas is high, since deposits, withdrawals and L2 fees all pay for it. */
 export function HighGasNotice() {
+  const { config } = useSession().page
   const read = useMemo(() => {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const config = getConfig()
     // The sandbox L1's price says nothing about real fees.
     if (config.network === Network.SANDBOX) return undefined
     const client = l1PublicClient(config)
     return () => client.getGasPrice()
-  }, [])
+  }, [config])
   const gasPrice = usePolled(read)
 
   if (gasPrice === null || gasPrice <= HIGH_GAS) return null

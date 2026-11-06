@@ -28,7 +28,6 @@ import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeC
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
-import { getConfig } from "../../../config/env"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
@@ -399,11 +398,10 @@ function Home() {
   const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
   // An activation surface asked for the claim of a link that funds the pending name: its review
   // opens whatever the claim's state, as the place that reports it.
-  const { claims } = useSession()
+  const { claims, page } = useSession()
   const requestedClaim = useStore(claims.state, (s) => s.requested)
   const shownClaim = requestedClaim ?? claimFragment
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const customEndpoints = customEndpointsLabel(getConfig().endpoints)
+  const customEndpoints = customEndpointsLabel(page.config.endpoints)
   const { requests: requestItems, feed: feedItems } = selectHome(feed)
 
   const receive: HomeAction = {

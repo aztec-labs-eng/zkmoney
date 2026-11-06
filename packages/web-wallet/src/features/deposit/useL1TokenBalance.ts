@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Address } from "viem"
+import { useSession } from "../../session/session"
 import { readL1DepositTokenBalance, type L1TokenBalance } from "./l1DepositTokenBalance"
 import type { Pace } from "@obsidion/core/cadence"
 
@@ -21,6 +22,7 @@ export function useL1TokenBalance(opts: {
   pace: Pick<Pace, "every">
 }): L1TokenBalance | undefined {
   const { account, wrongChain, token, pace } = opts
+  const { page } = useSession()
   const [balance, setBalance] = useState<L1TokenBalance>()
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
@@ -35,7 +37,7 @@ export function useL1TokenBalance(opts: {
       // A failed refresh keeps the last balance read.
       return bestEffort(
         "balance.unread",
-        readL1DepositTokenBalance(account, token).then((next) => {
+        readL1DepositTokenBalance(account, token, page).then((next) => {
           // A new object on every read, so it clears any shortfall a rejected transfer reported.
           if (live && id === latest) setBalance(next)
         }),
@@ -54,7 +56,7 @@ export function useL1TokenBalance(opts: {
       window.removeEventListener("focus", read)
       document.removeEventListener("visibilitychange", onVisible)
     }
-  }, [account, wrongChain, token, pace])
+  }, [account, wrongChain, token, page, pace])
 
   return balance
 }

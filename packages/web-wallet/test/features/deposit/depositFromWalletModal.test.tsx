@@ -77,7 +77,7 @@ const capacity = vi.hoisted(() => ({
   rowTokens: [] as (string | undefined)[],
 }))
 vi.mock("../../../src/features/deposit/capacityStore", () => ({
-  activeCapacityKey: async (rowToken?: string) => {
+  activeCapacityKey: async (_page: unknown, rowToken?: string) => {
     capacity.rowTokens.push(rowToken)
     return {
       chainId: 11155111,
@@ -97,15 +97,7 @@ const snapshot = (): PortalCapacitySnapshot => ({
   availableAtomic: capacity.availableAtomic,
   txAmountCapAtomic: TX_AMOUNT_CAP,
 })
-// Not sandbox: the balance ceiling only applies where nothing is minted on the way.
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "testnet", l1Chain: { name: "Sepolia" } }),
-}))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-// About limits reads these for its policy and allowance sections; this suite covers its capacity.
-vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideTuple: () => Promise.reject(new Error("no manifest in this suite")),
-}))
 vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
   mockLoadDepositFacts(importOriginal, () => (rowCap.twoRows ? twoRowTokens() : mainnetTokens())),
 )
@@ -125,7 +117,9 @@ const { DepositFromWalletModal } = await import(
 )
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ fundDeposit: deposit }))
+// Not sandbox: the balance ceiling only applies where nothing is minted on the way.
+const config = await (await import("../../support/seedBootConfig")).testnetConfig()
+beforeEach(() => void openTestSession({ config, fundDeposit: deposit }))
 afterEach(closeSession)
 
 const l1 = {

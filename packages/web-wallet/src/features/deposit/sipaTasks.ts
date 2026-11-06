@@ -12,7 +12,6 @@ import {
   claimSipaDeposits,
   createTurn,
   createResolverWindow,
-  deploymentScanRange,
   derived,
   ensureDirectMigrationDepositRecords,
   loadRecords,
@@ -50,12 +49,12 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
+import type { Session } from "../../session/session"
 import { fireEvent } from "../../lib/analytics"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
-import { txAmountCap } from "../token/oxideToken"
 import {
   pinnedToken,
   railRows,
@@ -136,15 +135,14 @@ export interface SipaPipelineDeps {
   wakeBroadcasts(): void
   /** The upgrade runs, whose direct deposits each get a record. */
   upgrades: Pick<UpgradeActivity, "directBatches">
+  page: Pick<Session["page"], "config" | "chain" | "tokenServices">
 }
 
 /** A pass's inputs read once per run. */
-async function railInputs(store: SipaDeposits, networkId: string) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(config)
-  const [meta, rows] = await Promise.all([pinnedToken(config, tuple), railRows(config)])
+async function railInputs(page: PageFacts, store: SipaDeposits, networkId: string) {
+  const { config } = page
+  const tuple = await readyValue(page.chain.oxideTuple)
+  const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
   // Every sweep recorded before rows was claimed through the pinned bridge.
   await store.stampSweepRows(networkId, {
     portal: requireTupleField(tuple, "portal") as Address,
@@ -215,8 +213,9 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         upsertDepositL1WalletContact(deps.contacts, funder),
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
-        (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
-      txAmountCap: (row: SipaRow) => txAmountCap(publicClient, row.portal),
+        (await deps.page.chain.scans.range(publicClient, inputs.tuple, head)).fromBlock,
+      txAmountCap: (row: SipaRow) =>
+        readyValue(deps.page.chain.txAmountCap(row.portal, publicClient)),
     }
   }
 
@@ -291,13 +290,13 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     async run({ wallet, keys, account, token, signal }) {
       const result: SipaClaimResult = await within(
         oneAtATime("sipaClaim", signal, async () => {
-          const inputs = await railInputs(store, wallet.networkId)
+          const inputs = await railInputs(deps.page, store, wallet.networkId)
           const pinnedL2Token = requireTupleField(inputs.tuple, "l2Token").toLowerCase()
           return claimSipaDeposits({
             ...claimDeps(wallet, keys.recipient, inputs, (l2Token) =>
               l2Token.toLowerCase() === pinnedL2Token
                 ? Promise.resolve(token)
-                : l2TokenService(wallet, account, l2Token),
+                : l2TokenService(deps.page, wallet, account, l2Token),
             ),
             refreshBalance: deps.refreshBalance,
             onProgress: (done, total) => deps.milestones.progress("deposits", done, total),
@@ -343,7 +342,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     async run({ wallet, keys, pace, signal, wake }) {
       const result: SipaScanResult = await within(
         oneAtATime("sipaCheck", signal, async () => {
-          const inputs = await railInputs(store, wallet.networkId)
+          const inputs = await railInputs(deps.page, store, wallet.networkId)
           return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: false,
@@ -371,7 +370,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       await readyValue(deps.discovery, signal)
       const result: SipaScanResult = await within(
         oneAtATime("sipaScan", signal, async () => {
-          const inputs = await railInputs(store, wallet.networkId)
+          const inputs = await railInputs(deps.page, store, wallet.networkId)
           await bestEffort(
             "scan.incomplete",
             discoverDirectDeposits(keys, wallet.networkId, inputs),
@@ -437,7 +436,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       if (wallet.status !== "ready" || keys.status !== "ready") return { completed: false }
       await readyValue(deps.discovery)
       return oneAtATime("passFor", undefined, async () => {
-        const inputs = await railInputs(store, wallet.value.networkId)
+        const inputs = await railInputs(deps.page, store, wallet.value.networkId)
         const scanned = await scanPass({
           ...scanDeps(wallet.value, keys.value, recipient, inputs),
           discover: true,
@@ -459,7 +458,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       if (wallet.status !== "ready" || keys.status !== "ready") return { completed: false }
       await readyValue(deps.discovery)
       return oneAtATime("historyFor", undefined, async () => {
-        const inputs = await railInputs(store, wallet.value.networkId)
+        const inputs = await railInputs(deps.page, store, wallet.value.networkId)
         const scanned = await scanSipaDeposits({
           ...scanDeps(wallet.value, keys.value, recipient, inputs),
           republishes: false,

@@ -32,7 +32,7 @@ export function useCutoverAccount(): CutoverAccount | undefined {
         tag,
         logout: {
           blocked: () => isLogoutBlockedByRegistration(session),
-          run: () => logout(session, () => stopPxe()),
+          run: () => logout(session.page, () => stopPxe()),
         },
       }
     : undefined

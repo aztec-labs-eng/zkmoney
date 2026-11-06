@@ -7,6 +7,7 @@
  * of them.
  */
 import { useCallback, useEffect, useRef } from "react"
+import type { WebWalletConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { showErrorModal } from "../errors/errorModal"
 import {
@@ -171,10 +172,11 @@ export function useActionState(): ActionState {
 
 /** A claim's verdict outside a render: it waits only on the upgrade and a balance move. */
 export async function claimVerdictNow(
+  config: WebWalletConfig,
   account: string,
   rotations: BackupRotations | null,
 ): Promise<ActionVerdict> {
-  const lock = upgradeLockNow(account)
+  const lock = upgradeLockNow(config, account)
   return actionVerdict("claim", {
     named: true,
     claimPending: false,

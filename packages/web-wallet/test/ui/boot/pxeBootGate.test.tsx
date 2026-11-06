@@ -25,10 +25,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readPortalChainIdentity: (...args: unknown[]) => h.readPortal(...args),
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => h.config,
-}))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => "l1-client",
@@ -121,7 +117,7 @@ async function check(): Promise<{ identity?: ChainIdentity; thrown?: unknown; er
   try {
     return { identity: await verifiedIdentity(h.config as never, node) }
   } catch (thrown) {
-    return { thrown, error: describeBootError(thrown) }
+    return { thrown, error: describeBootError(thrown, h.config as never) }
   }
 }
 
@@ -295,7 +291,7 @@ describe("assertCustomL1RpcSimulates", () => {
       await assertCustomL1RpcSimulates(h.config as never)
       return {}
     } catch (thrown) {
-      return { thrown, error: describeBootError(thrown) }
+      return { thrown, error: describeBootError(thrown, h.config as never) }
     }
   }
   const UNSUPPORTED = { jsonrpc: "2.0", id: 1, error: { code: -32601, message: "not available" } }
@@ -343,7 +339,7 @@ describe("assertCustomL1RpcSimulates", () => {
 describe("reportBootFailure", () => {
   const report = async (e: unknown) => {
     const { reportBootFailure } = await import("../../../src/ui/PxeBoot")
-    reportBootFailure(e, { bootStartedAt: undefined, attempts: 0 })
+    reportBootFailure(e, h.config as never, { bootStartedAt: undefined, attempts: 0 })
   }
   const bootFailedCode = () =>
     h.fireEvent.mock.calls.find(([event]) => event === "pxe_boot_failed")?.[1]?.code

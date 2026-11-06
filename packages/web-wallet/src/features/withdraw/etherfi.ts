@@ -8,7 +8,6 @@ import {
   type RecordSet,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { getConfig } from "../../config/env"
 import { contactBook } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import { networkHasSwapStack, SWAP_ROUTE_SHOWCASE } from "./freshAddressAvailability"
@@ -65,8 +64,7 @@ export async function saveEtherfiAddress(
  * `undefined` until the manifest answers; one that cannot be read fails closed.
  */
 export function useEtherfiAvailable(): boolean | undefined {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const swapStack = networkHasSwapStack(getConfig().network)
+  const swapStack = networkHasSwapStack(useSession().page.config.network)
   const tuple = useOxideTuple(!SWAP_ROUTE_SHOWCASE && swapStack)
   if (SWAP_ROUTE_SHOWCASE) return true
   if (!swapStack) return false

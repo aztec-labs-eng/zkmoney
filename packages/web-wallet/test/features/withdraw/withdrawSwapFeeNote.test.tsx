@@ -27,7 +27,6 @@ vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
   activeWithdrawalFee: async () => 0n,
   activeWithdrawalExecutor: async () => ({ fee: 0n }),
   withdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutorAt: async () => ({ fee: 0n }),
   useActiveWithdrawalFee: () => 0n,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => {
@@ -35,25 +34,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   const { fakeSwapSimulator } = await import("../../fixtures/fakeSwapSimulator")
   return { ...sdk, SwapOnWithdrawSimulator: fakeSwapSimulator(sdk, control) }
 })
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: submit,
 }))
 vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox" }),
   l1Transport: () => ({}),
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({
-    portal: `0x${"70".repeat(20)}`,
-    token: `0x${"da".repeat(20)}`,
-    swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
-    operationExecutor: `0x${"e0".repeat(20)}`,
-  }),
   l1PublicClient: () => ({}),
 }))
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({
@@ -100,14 +88,22 @@ declare global {
 }
 
 const RECIPIENT = `0x${"dd".repeat(20)}` as const
+const TUPLE = {
+  portal: `0x${"70".repeat(20)}`,
+  token: `0x${"da".repeat(20)}`,
+  swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
+  operationExecutor: `0x${"e0".repeat(20)}`,
+} as never
 const HIGH_TIP_WARNING = /over 20% of this amount/
 
 beforeEach(() => {
   openTestSession({
     wallet: {},
+    contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
     balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
+    primed: { tuple: TUPLE },
   })
 })
 

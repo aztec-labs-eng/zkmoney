@@ -26,18 +26,17 @@ import {
 } from "@obsidion/core/constants"
 import {
   bestEffort,
+  readyValue,
   withdrawalRecipients,
   paylinkIdentity,
   type AddressScreener,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
-import { getConfig } from "../../config/env"
 import type { OperationHandle } from "../operations/operations"
 import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../registration/claimSponsorship"
 import { RAIL_VOUCHER } from "../registration/rails"
-import { l1PublicClient } from "../../config/oxideTuple"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
 import { linkIdentity } from "./linkIdentity"
@@ -56,8 +55,7 @@ import {
   type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
-import { oxideTokenImmutablesOf, txAmountCap } from "../token/oxideToken"
-import { chainOf, type Chain, type ChainSession, type Session } from "../../session/session"
+import { chainOf, type ChainSession, type Session } from "../../session/session"
 
 /** What a bearer exit needs beside the session's wallet and contracts: no account. */
 export interface PaylinkExitDeps {
@@ -67,8 +65,9 @@ export interface PaylinkExitDeps {
 }
 
 /** The voucher rail's sponsor context plus the link's escrow, registered in this PXE. */
-async function voucherDeps(chain: Chain, fragment: string) {
-  const source = await readPaylinkSource(chain, fragment)
+async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string) {
+  const chain = await chainOf(session)
+  const source = await readPaylinkSource(chain, fragment, session.page)
   const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple: source.tuple })
   return { ...chain, sponsor, ...source }
 }
@@ -83,15 +82,15 @@ const VOUCHER_READ_TIMEOUT_MS = 10_000
  * the note's token as a read already found it, so the note is not read again for it.
  */
 export async function linkVoucherUses(
-  session: ChainSession,
+  session: ChainSession & Pick<Session, "page">,
   fragment: string,
   tokenAddress?: string,
 ): Promise<number> {
   const params = decodePaylinkInline(fragment)
   const chain = await chainOf(session)
   const tuple = tokenAddress
-    ? await paylinkTuple(tokenAddress)
-    : (await readPaylinkSource(chain, fragment)).tuple
+    ? await paylinkTuple(session.page, tokenAddress)
+    : (await readPaylinkSource(chain, fragment, session.page)).tuple
   const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple })
   return withTimeout(paylinkVoucherUses({ ...chain, sponsor }, params), VOUCHER_READ_TIMEOUT_MS)
 }
@@ -136,7 +135,7 @@ export function cashOutLink(
  * secret, so the destination can take back a swap the route cannot deliver.
  */
 export async function planCashOutSwap(
-  session: ChainSession,
+  session: ChainSession & Pick<Session, "page">,
   fragment: string,
   amount: bigint,
   recipient: Address,
@@ -144,10 +143,11 @@ export async function planCashOutSwap(
   quote?: SwapCommit,
 ): Promise<SwapLeg | undefined> {
   const chain = await chainOf(session)
-  const { params, note, tuple } = await readPaylinkSource(chain, fragment)
+  const reads = session.page.chain
+  const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   const recoverer = { account: recipient, secret: params.secret }
-  return planSwapLeg(async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
+  return planSwapLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
 }
 
 async function cashOutLinkFlow(
@@ -162,8 +162,6 @@ async function cashOutLinkFlow(
   planned?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const network = getConfig().network
 
   // Re-screen at the commit point, before the burn: oxide's relayer enforces the same policy when
   // it batches, where a blocked recipient means a burned-but-never-finalized withdrawal. A screener
@@ -173,27 +171,23 @@ async function cashOutLinkFlow(
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
 
-  const { params, note, tuple, ...voucher } = await voucherDeps(
-    await chainOf(deps.session),
-    fragment,
-  )
+  const { params, note, tuple, ...voucher } = await voucherDeps(deps.session, fragment)
   const { amount } = note
-  const decimals = tokenDecimalsForNetwork(network)
+  const decimals = tokenDecimalsForNetwork(deps.session.page.config.network)
   assertWithinWithdrawalLimit(
     amount,
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    await txAmountCap(l1PublicClient(getConfig()), tuple.portal as Address),
+    await readyValue(deps.session.page.chain.txAmountCap(tuple.portal as Address)),
     "link",
     decimals,
   )
-  const withdrawalFee = await withdrawalExecutorFee(tuple)
+  const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple)
   if (amount <= withdrawalFee + WITHDRAW_RELAYER_TIP) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
   const tokenAddress = note.tokenAddress
   const [signer, token] = await Promise.all([
-    historicTeeSigner(tuple),
-    oxideTokenImmutablesOf(tuple.l2Token),
+    historicTeeSigner(deps.session.page.chain, tuple),
+    readyValue(deps.session.page.chain.tokenImmutablesOf(tuple.l2Token)),
   ])
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns escrow recovery.
@@ -201,7 +195,7 @@ async function cashOutLinkFlow(
     planned ??
     (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote))
   assertPaylinkSwapSource(swap, tuple)
-  const withdrawal = withdrawalOptions(tuple, swap)
+  const withdrawal = withdrawalOptions(deps.session.page.config, tuple, swap)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
   op.describe(`$${net} to Ethereum`)
@@ -238,8 +232,6 @@ async function cashOutLinkFlow(
       ...swapRecordFields(swap, quote),
     },
     burn: (seeded, onTxHash) => {
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
       onStage?.("proving")
       return exitPaylinkWithVoucher({
         ...voucher,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { GradientText } from "@obsidion/web-ds"
-import { useContractServiceContext, useResource } from "@obsidion/front-core"
+import { useResource } from "@obsidion/front-core"
 import { PER_INSTANCE_CONTRACTS } from "@obsidion/config-client"
 import { DEFAULT_CONTRACTS_NAME } from "@obsidion/core/constants"
 import type { ContractName, OxideEnvTuple } from "@obsidion/core/types"
@@ -123,8 +123,8 @@ function AddressRow({ row }: { row: Row }) {
 
 /** Deployment contracts the wallet points at: profile L2 set, oxide manifest tuple, Aztec protocol. */
 export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(useSession().contractService)
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const node = obsidionWallet?.node

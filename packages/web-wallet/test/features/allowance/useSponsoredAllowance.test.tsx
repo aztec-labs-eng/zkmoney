@@ -5,20 +5,10 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WebWalletConfig } from "../../../src/config/env"
 
 const { readSponsoredAllowance } = vi.hoisted(() => ({
   readSponsoredAllowance: vi.fn(),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({
-    network: "sandbox",
-    oxideProfile: { portal: "0xportal" },
-    claimFpcAddress: "0xfpc",
-  }),
 }))
 vi.mock("../../../src/features/allowance/readAllowance", () => ({ readSponsoredAllowance }))
 vi.mock("../../../src/features/allowance/readAllowanceUsage", () => ({
@@ -31,10 +21,16 @@ const { useSponsoredAllowance } = await import(
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
+const config = {
+  network: "sandbox",
+  oxideProfile: { portal: "0xportal" },
+  claimFpcAddress: "0xfpc",
+} as WebWalletConfig
+
 /** The session `account` is signed in to; none is signed out. */
 const signIn = (account?: { getAddress: () => { toString: () => string } }) => {
   closeSession()
-  openTestSession({ wallet: {}, account })
+  openTestSession({ wallet: {}, contractService: {}, account, config })
 }
 
 const account = (address: string) => ({ getAddress: () => ({ toString: () => address }) })

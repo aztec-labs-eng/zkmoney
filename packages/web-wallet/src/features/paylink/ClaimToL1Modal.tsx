@@ -9,7 +9,6 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { getConfig } from "../../config/env"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -17,6 +16,8 @@ import { usdFigure, shortL1Addr } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../../session/l1Wallet"
+import { useSession } from "../../session/session"
+import type { PageChain } from "../../session/pageChain"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
@@ -114,8 +115,8 @@ export function ClaimToL1Modal({
   const txAmountCap = useTxAmountCap()
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { page } = useSession()
+  const { config, chain } = page
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const saved = useSavedL1Wallets()
   const [recipient, setRecipient] = useState("")
@@ -195,6 +196,7 @@ export function ClaimToL1Modal({
     setEmailError(undefined)
     try {
       const proof = await obtainEmailL1Proof(
+        page,
         caller,
         {
           paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
@@ -229,14 +231,14 @@ export function ClaimToL1Modal({
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const readSource = useCallback(async () => {
     if (!link.tokenAddress) throw new Error("The link token is not available yet")
-    return paylinkTuple(link.tokenAddress)
-  }, [link.tokenAddress])
+    return paylinkTuple({ config, chain }, link.tokenAddress)
+  }, [link.tokenAddress, config, chain])
   const simulateSourceSwap = useCallback<SimulateSwap>(
-    async (args) => simulateSwapForTuple(args, await readSource()),
+    async (args, page) => simulateSwapForTuple(args, await readSource(), page),
     [readSource],
   )
   const readSourceExecutor = useCallback(
-    async () => withdrawalExecutor(await readSource()),
+    async (reads: PageChain) => withdrawalExecutor(reads, await readSource()),
     [readSource],
   )
   // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user

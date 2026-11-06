@@ -99,17 +99,14 @@ const h = vi.hoisted(() => ({
   depsBuilt: 0,
   identity: null as { address: string; handle?: string } | null,
   authenticators: {} as Record<string, AuthenticatorRecord | undefined>,
-  contractService: {},
   obsidionWallet: {},
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: h.contractService }),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
   resolveOxideIdentity: h.resolveOxideIdentity,
   deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => GENERATIONS,
@@ -237,6 +234,7 @@ function listKeys(count: number) {
 let backend: MemoryBackend
 let rotations: BackupRotations
 let rail: Store<RailPending>
+const chain = () => ({ wallet: h.obsidionWallet, contractService: {} })
 
 beforeEach(async () => {
   backend = memoryBackend()
@@ -244,7 +242,7 @@ beforeEach(async () => {
   rail = memoryStore<RailPending>(false)
   openTestSession({
     auth: fakeAuth(),
-    wallet: h.obsidionWallet,
+    ...chain(),
     backupRotations: rotations,
     railPending: rail.readonly,
   })
@@ -457,7 +455,7 @@ describe("the Passkeys modal's add entry", () => {
       JSON.stringify({ owner: OWNER, phase: "typo" }),
     )
     rotations = testRotations(backend)
-    openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet, backupRotations: rotations })
+    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
     h.deps = makeBackupAddDeps({ store: rotations }).deps
     await mount()
     await flush(2)

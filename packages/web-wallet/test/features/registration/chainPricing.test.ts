@@ -1,13 +1,11 @@
 // @vitest-environment node
 /** The registration sweep fee, as the deployment's forwarding table prices it on L1. */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, encodeFunctionResult, getAddress, parseAbi, type Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { OxideSipaIntent } from "@obsidion/sdk"
-import { getConfig } from "../../../src/config/env"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import { chainPricing } from "../../../src/features/registration/registrationPricing"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { defaultConfig, testPage } from "../../support/page"
 
 const TABLE = `0x${"aa".repeat(20)}` as const
 const FEE_TOKEN = `0x${"fe".repeat(20)}` as const
@@ -16,8 +14,6 @@ const abi = parseAbi([
   "function rowFor(address token, uint8 intent) view returns (address, address, uint128, uint128)",
   "function TX_AMOUNT_CAP() view returns (uint256)",
 ])
-
-beforeAll(seedBootConfig)
 afterEach(() => vi.unstubAllGlobals())
 
 /** An L1 node that answers the table's row and the portal's cap, and records each row read. */
@@ -41,14 +37,16 @@ function l1Node() {
 
 describe("chainPricing", () => {
   it("reads the sweep fee off the fee token's registration row: its fee plus its tip", async () => {
-    primeOxideTuple(getConfig(), {
-      rollupVersion: "1",
-      forwardingTable: TABLE,
-      token: `0x${"22".repeat(20)}`,
-      feeToken: FEE_TOKEN,
-    } as OxideEnvTuple)
+    const page = testPage(undefined, defaultConfig, {
+      tuple: {
+        rollupVersion: "1",
+        forwardingTable: TABLE,
+        token: `0x${"22".repeat(20)}`,
+        feeToken: FEE_TOKEN,
+      } as OxideEnvTuple,
+    })
     const rows = l1Node()
-    await expect(chainPricing(getConfig).sweepFee()).resolves.toBe(7n)
+    await expect(chainPricing(() => page).sweepFee()).resolves.toBe(7n)
     expect(rows).toEqual([[getAddress(FEE_TOKEN), OxideSipaIntent.Registration]])
   })
 })

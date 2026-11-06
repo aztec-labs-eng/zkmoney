@@ -253,7 +253,9 @@ export function openClaimFlow(
   const statusDeps = (): ViewLinkDeps | undefined => {
     const wallet = valueOf(session.wallet)
     const contractService = valueOf(session.contractService)
-    return wallet && contractService ? { wallet, contractService, account: account() } : undefined
+    return wallet && contractService
+      ? { session, wallet, contractService, account: account() }
+      : undefined
   }
   let watched: ViewLinkDeps | undefined
   const watch = () => {
@@ -347,20 +349,16 @@ export function openClaimFlow(
         "unknown",
         readyValue(session.wallet, signal).then((wallet) => {
           if (signal.aborted) return
-          const stop = io.chainSeconds(
-            wallet.node,
-            (seconds) => {
-              ticked = seconds
-              react()
-            },
-            session.pace,
-          )
+          const stop = io.chainSeconds(session.page.chainClock(wallet.node), (seconds) => {
+            ticked = seconds
+            react()
+          })
           signal.addEventListener("abort", stop)
         }),
       )
       let link: PaymentLink
       try {
-        link = seededLink(fragment)
+        link = seededLink(session.page.config, fragment)
       } catch {
         // A fragment that doesn't decode has nothing to prompt for.
         clearClaimStash(tabStash, fragment)
@@ -370,7 +368,7 @@ export function openClaimFlow(
       // Already claiming: the notification row owns it, unless the review was asked for.
       if (running() && !live().requested) return live().onDone()
       shown = true
-      set({ link, seedOnly: readBefore(fragment) })
+      set({ link, seedOnly: readBefore(session.page.config, fragment) })
       const detect = setTimeout(
         () => live().detecting && set({ detectExpired: true }),
         DETECT_BUDGET_MS,

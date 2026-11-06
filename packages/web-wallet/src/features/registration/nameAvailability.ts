@@ -7,11 +7,13 @@ import {
   memoryStore,
   normalizeTag,
   type ReadonlyStore,
+  readyValue,
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
-import { getConfig } from "../../config/env"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import type { WebWalletConfig } from "../../config/env"
+import { requireTupleField } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
 import type { SignupStash } from "./signupStash"
 
 export type NameAvailability = "available" | "reserved" | "blocked" | "blocked-reserved" | "unknown"
@@ -35,43 +37,37 @@ function isStatus(value: unknown): value is "available" | "reserved" | "blocked"
 }
 
 /** Credential-free: the probe is an open route, and typing a name must not need keys. */
-const accountServiceReader = (config: ReturnType<typeof getConfig>) =>
+const accountServiceReader = (config: WebWalletConfig) =>
   new AccountServiceClient(config.accountServiceUrl, { readOnly: true, timeoutMs: TIMEOUT_MS })
 
 export type NameProbe = { status: NameAvailability; grantValid: boolean; grantBound: boolean }
 
-async function readAvailability(handle: string, grantToken?: string) {
+async function readAvailability(page: PageFacts, handle: string, grantToken?: string) {
   const bare = normalizeTag(handle)
   if (bare === null) throw new WalletError("name.invalid", handle)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(config)
+  const tuple = await readyValue(page.chain.oxideTuple)
   const nameHash = composeWireNameHash(bare, requireTupleField(tuple, "ensDomain"))
-  return accountServiceReader(config).availableNameDetails(nameHash, grantToken)
+  return accountServiceReader(page.config).availableNameDetails(nameHash, grantToken)
 }
 
 /** A tag the claim server draws for a visitor with no passkey yet, with the grant its claim spends. */
-export function drawTag(): Promise<DrawnNameResponse> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  return getOxideTuple(config).then((tuple) =>
-    new AccountServiceClient(config.accountServiceUrl, { readOnly: true }).drawName(
-      requireTupleField(tuple, "ensDomain"),
-    ),
+export async function drawTag({ config, chain }: PageFacts): Promise<DrawnNameResponse> {
+  const tuple = await readyValue(chain.oxideTuple)
+  return new AccountServiceClient(config.accountServiceUrl, { readOnly: true }).drawName(
+    requireTupleField(tuple, "ensDomain"),
   )
 }
 
 /** A route grant is usable until revoked, including after it is bound to a passkey. */
-export async function routeGrantIsCurrent(handle: string, token: string): Promise<boolean> {
-  const details = await readAvailability(handle, token)
+export async function routeGrantIsCurrent(page: PageFacts, handle: string, token: string) {
+  const details = await readAvailability(page, handle, token)
   if (!isStatus(details.status)) throw new WalletError("name.statusUnread", String(details.status))
   return details.grantValid === true || details.grantBound === true
 }
 
 /** Fold the tag before probing; failures read as unknown with no validated grant. */
 export async function probeNameAvailability(
+  page: PageFacts,
   handle: string,
   grantToken?: string,
 ): Promise<NameProbe> {
@@ -86,7 +82,7 @@ export async function probeNameAvailability(
   })
   try {
     const { status, blocked, grantValid, grantBound } = await Promise.race([
-      readAvailability(handle, grantToken),
+      readAvailability(page, handle, grantToken),
       deadline,
     ])
     if (!isStatus(status)) return unknown
@@ -120,7 +116,7 @@ const UNKNOWN: NameProbe = { status: "unknown", grantValid: false, grantBound: f
  * reads "checking" from a key's change until its own answer lands, so the debounce and the request
  * show as one spinner. `start` runs the probes until `signal` aborts.
  */
-export function nameCheck(key: ReadonlyStore<NameKey | undefined>) {
+export function nameCheck(page: PageFacts, key: ReadonlyStore<NameKey | undefined>) {
   const same = (a?: NameKey, b?: NameKey) =>
     a?.handle === b?.handle && a?.grantToken === b?.grantToken
   const stable = derived([key], (k) => k, same)
@@ -136,7 +132,7 @@ export function nameCheck(key: ReadonlyStore<NameKey | undefined>) {
     answer: answer.readonly,
     start(signal: AbortSignal) {
       const lookup = debouncedLookup("nameCheck", stable, DEBOUNCE_MS, (k) =>
-        probeNameAvailability(k.handle, k.grantToken),
+        probeNameAvailability(page, k.handle, k.grantToken),
       )
       const off = lookup.subscribe(() => {
         const [k, state] = [stable.get(), lookup.get()]
@@ -155,6 +151,7 @@ export type TagField = NameCheck & { typed: string; handle: string | null; grant
  * tag is probed while `probing` holds of `state`.
  */
 export function tagField<S>(
+  page: PageFacts,
   typed: ReadonlyStore<string>,
   { signup, routeHandle }: { signup: Pick<SignupStash, "state">; routeHandle?: string },
   state: ReadonlyStore<S>,
@@ -166,6 +163,7 @@ export function tagField<S>(
     return { typed: text, handle, grantToken: routed ? grant.token : undefined }
   })
   const names = nameCheck(
+    page,
     derived([entry, state], ({ handle, grantToken }, s) =>
       handle !== null && probing(s) ? { handle, grantToken } : undefined,
     ),

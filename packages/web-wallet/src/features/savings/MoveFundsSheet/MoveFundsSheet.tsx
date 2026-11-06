@@ -56,8 +56,6 @@ import { apyPercent } from "../EarningsCalculator"
 import { SavingsQuoteChangedError } from "../quoteChanged"
 import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { getConfig } from "../../../config/env"
-import { getSavingsTuple } from "../savingsGateway"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "./MoveFundsSheet.copy"
@@ -103,9 +101,6 @@ export function sharesFor(
  * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
  * proof and the send carry on under the bell. Cancel is honored only while the burn is still building.
  */
-// eslint-disable-next-line local/page-singleton -- ZKM-1778
-const savingsDeployment = () => getSavingsTuple(getConfig())
-
 export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
@@ -116,7 +111,7 @@ export function MoveFundsSheet({
   onClose: () => void
 }) {
   const txAmountCap = useTxAmountCap()
-  const savingsCap = useTxAmountCap(savingsDeployment)
+  const savingsCap = useTxAmountCap(useSession().page.chain.savingsTuple)
   const { position, quote, move } = useSavings()
   const wallet = useStore(useSession().balances.view)
   const [direction, setDirection] = useState(initialDirection)

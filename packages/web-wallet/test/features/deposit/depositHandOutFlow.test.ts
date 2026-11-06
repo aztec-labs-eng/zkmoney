@@ -16,8 +16,6 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { getConfig } from "../../../src/config/env"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
 import { AddressesPublishingError } from "../../../src/features/deposit/addressesPublishing"
 import { openDepositHandOutFlow } from "../../../src/features/deposit/depositHandOutFlow"
@@ -27,7 +25,7 @@ import {
 } from "../../../src/features/deposit/sipaAddresses"
 import type { SipaKeys } from "../../../src/features/deposit/sipaRail"
 import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { defaultConfig } from "../../support/page"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const ADDRESS = "0x00000000000000000000000000000000000000c1" as Address
@@ -213,10 +211,9 @@ describe("depositHandOutFlow", () => {
 describe("the fake address source", () => {
   /** The real source over an empty store, with the account's keys never ready. */
   async function realSource(): Promise<Source> {
-    await seedBootConfig()
-    primeOxideTuple(getConfig(), TUPLE)
     const keys = memoryStore<ResourceState<SipaKeys>>({ status: "pending" })
     return createSipaAddresses({
+      page: { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
       store: createSipaDeposits({ db: openDatabase(memoryBackend()), account: true }),
       wallet: fixed("wallet", {} as never),
       keys: { ...keys.readonly, name: "sipaKeys", demand() {}, retry() {}, close() {} },

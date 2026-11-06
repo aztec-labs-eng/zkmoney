@@ -1,12 +1,12 @@
 import { formatUnits } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { bestEffortSync } from "@obsidion/core/errors"
-import { getConfig } from "../../config/env"
 import { tabStash, type TabKey } from "../../platform/storage/tabStash"
 import { latestChainSeconds } from "./chainTime"
 import { peekClaimStash, peekTicketSignup } from "./claimStash"
 import { withExpiry } from "./claimWindow"
 import { linkIdentity } from "./linkIdentity"
+import type { WebWalletConfig } from "../../config/env"
 import { decodeLink, viewLink, type ViewLinkDeps } from "./sponsoredPaylink"
 import type { PaymentLink } from "./types"
 
@@ -61,14 +61,14 @@ function writeRead(fragment: string, read: NoteRead | null): void {
 }
 
 /** What the visitor page read before a ticket signup, off its marker. */
-function markerRead(fragment: string): KnownRead | null {
+function markerRead(config: WebWalletConfig, fragment: string): KnownRead | null {
   const marker = peekTicketSignup(tabStash)
   if (!marker || marker.fragment !== fragment) return null
   const read = noteRead({
     amount:
       marker.amount === undefined
         ? undefined
-        : formatUnits(BigInt(marker.amount), tokenDecimalsForNetwork(getConfig().network)), // eslint-disable-line local/page-singleton -- ZKM-1778
+        : formatUnits(BigInt(marker.amount), tokenDecimalsForNetwork(config.network)),
     claimableFrom: marker.claimableFrom,
     claimableUntil: marker.claimableUntil,
     memo: marker.memo,
@@ -79,24 +79,24 @@ function markerRead(fragment: string): KnownRead | null {
 }
 
 /** What this tab knows of the note before reading it: its own last read over the signup's marker. */
-function knownRead(fragment: string): KnownRead | null {
-  const marker = markerRead(fragment)
+function knownRead(config: WebWalletConfig, fragment: string): KnownRead | null {
+  const marker = markerRead(config, fragment)
   const cached = cachedRead(fragment)
   return marker || cached ? { ...marker, ...cached } : null
 }
 
 /** Whether this tab holds an earlier read of the link, which {@link seededLink} shows. */
-export function readBefore(fragment: string): boolean {
-  return knownRead(fragment) !== null
+export function readBefore(config: WebWalletConfig, fragment: string): boolean {
+  return knownRead(config, fragment) !== null
 }
 
 /**
  * The decoded link with what this tab last read of its escrow note, so a reload or the hand-off to
  * Home shows the amount and the window at once while the link is read again. Throws as `decodeLink`.
  */
-export function seededLink(fragment: string): PaymentLink {
-  const link = decodeLink(fragment)
-  const read = knownRead(fragment)
+export function seededLink(config: WebWalletConfig, fragment: string): PaymentLink {
+  const link = decodeLink(config, fragment)
+  const read = knownRead(config, fragment)
   return read ? { ...link, ...read } : link
 }
 
@@ -121,7 +121,7 @@ export function watchLink(
 ): () => void {
   let cancelled = false
   let timer: ReturnType<typeof setTimeout> | undefined
-  let known = knownRead(fragment)
+  let known = knownRead(deps.session.page.config, fragment)
   const read = (attempt: number) =>
     viewLink(deps, fragment)
       .then((fresh) => {
@@ -163,7 +163,7 @@ export async function openStashedLink(deps: ViewLinkDeps): Promise<string | null
       viewLink(deps, fragment),
       latestChainSeconds(deps.wallet.node),
     ])
-    const known = knownRead(fragment)
+    const known = knownRead(deps.session.page.config, fragment)
     const missed = fresh.claimableFrom == null && known
     const link = withExpiry(missed ? { ...fresh, ...known } : fresh, chainNow)
     return link.status === "unclaimed" ? fragment : null

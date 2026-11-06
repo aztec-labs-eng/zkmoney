@@ -2,10 +2,16 @@ import { fixed, type Balances } from "@obsidion/front-core"
 import { activeNamespace, switchSession, type Session } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
+import type { WebWalletConfig } from "../../src/config/env"
+import type { PrimedReads } from "../../src/app/pageChain"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {
   auth?: unknown
+  /** The page's config; the sandbox default otherwise. */
+  config?: WebWalletConfig
+  /** What the page's reads start from in place of the manifest. */
+  primed?: PrimedReads
   wallet?: unknown
   contractService?: unknown
   account?: unknown
@@ -51,9 +57,9 @@ const isResource = (value: unknown) => typeof value === "object" && !!value && "
  * A test page, `over` in place, whose `switchTo` opens real sessions. `testPage` stubs it, so it
  * imports no app graph.
  */
-export function sessionPage(auth?: unknown, over: Partial<Page> = {}): Page {
+export function sessionPage(auth?: unknown, over: Partial<Page> = {}, primed?: PrimedReads): Page {
   const page: Page = {
-    ...testPage(auth),
+    ...testPage(auth, over.config, primed),
     ...over,
     switchTo: (namespace, handoff) => switchSession(namespace, pageSessionDeps(page), handoff),
   }
@@ -66,9 +72,10 @@ export function sessionPage(auth?: unknown, over: Partial<Page> = {}): Page {
  * session's own resource.
  */
 export function openTestSession(values: SessionValues = {}): Session {
-  const session = sessionPage(values.auth).switchTo(activeNamespace(testCore().device))
+  const page = sessionPage(values.auth, values.config && { config: values.config }, values.primed)
+  const session = page.switchTo(activeNamespace(testCore().device))
   for (const [name, value] of Object.entries(values)) {
-    if (value === undefined) continue
+    if (value === undefined || name === "config" || name === "primed") continue
     Object.defineProperty(session, name, {
       configurable: true,
       value: PLAIN.has(name) || isResource(value) ? value : fixed(name, value),
