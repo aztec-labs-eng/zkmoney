@@ -79,7 +79,7 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   // STORED_ONLY_PROPS: kept in Postgres, never sent to PostHog.
   "backup_passkey_add",
   "backup_passkey_sign_in",
-  // A saved backup rotation the wallet cannot read: its phase and latest funding outcome only.
+  // A saved backup rotation the wallet cannot read: only what it tells of funds.
   "backup_rotation_unreadable",
   // The v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts).
   "migration_prompted",
@@ -673,6 +673,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   transport: enumOf("sealed", "plain"),
   // campaign_wallet_handoff: a click, or a departure nobody clicked.
   trigger: enumOf("click", "auto"),
+  // backup_rotation_unreadable: the row marks funds held at its deposit address.
+  unswept: BOOL,
   user_witgen_ms: INT,
   // campaign_landing_view / campaign_reserved: a page load reached from the in-app card's link
   // outside an app's browser, or a phone's page load reached from the laptop help card's link.

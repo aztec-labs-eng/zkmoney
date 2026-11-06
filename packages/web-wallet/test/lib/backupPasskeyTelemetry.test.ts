@@ -330,14 +330,20 @@ describe("the backup ceremony", () => {
 })
 
 describe("reportBackupRotationUnreadable", () => {
-  it("reports the row's phase and latest funding outcome, behind consent", async () => {
+  it("reports what the row tells of funds, behind consent", async () => {
     const { telemetry } = await load()
-    telemetry.reportBackupRotationUnreadable({ phase: "funded", outcome: "mined" })
-    expect(rows("backup_rotation_unreadable")).toEqual([{ phase: "funded", outcome: "mined" }])
+    telemetry.reportBackupRotationUnreadable({ phase: "funded", outcome: "mined", unswept: true })
+    expect(rows("backup_rotation_unreadable")).toEqual([
+      { phase: "funded", outcome: "mined", unswept: true },
+    ])
 
     fetchSpy.mockClear()
     const refused = await load(false)
-    refused.telemetry.reportBackupRotationUnreadable({ phase: "unknown", outcome: "none" })
+    refused.telemetry.reportBackupRotationUnreadable({
+      phase: "unknown",
+      outcome: "none",
+      unswept: false,
+    })
     expect(posted("backup_rotation_unreadable")).toEqual([])
   })
 })
@@ -367,5 +373,6 @@ describe("values", () => {
     }
     expect(FORWARDED_PROPS.device_bound).toEqual({ kind: "bool" })
     expect(FORWARDED_PROPS.prf_at_create).toEqual({ kind: "bool" })
+    expect(FORWARDED_PROPS.unswept).toEqual({ kind: "bool" })
   })
 })

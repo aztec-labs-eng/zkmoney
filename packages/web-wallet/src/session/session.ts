@@ -65,6 +65,7 @@ import {
   type SipaProcessingObserver,
   type Task,
   type TeeSignerSource,
+  type UnreadableRotationRow,
   type Withdrawals,
 } from "@obsidion/front-core"
 import type {
@@ -126,6 +127,8 @@ export interface SignInDeps {
   ): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
+  /** Hears a saved backup rotation that fails its check: telemetry's source. */
+  backupRotationUnreadable?(row: UnreadableRotationRow): void
   /** A rotated wallet's previous account, whose history its own scans read. */
   previousAccount?: {
     /** Serves the session whose parts these are; the answer lets go of it. */
@@ -272,7 +275,9 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const teeSigner = teeSignerResource(deps.teeSignerSource)
   const accountRecord = signIn ? createAccountRecord({ db }) : null
   const contacts = signIn ? createContacts({ db }) : null
-  const backupRotations = signIn ? createBackupRotations({ db }) : null
+  const backupRotations = signIn
+    ? createBackupRotations({ db, onUnreadable: signIn.backupRotationUnreadable })
+    : null
   const savingsMoves = createSavingsMoves({ db })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null

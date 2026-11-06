@@ -5,7 +5,7 @@ import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../storageMigrations/backupRotations"
 import type { Database } from "./database"
-import { bestEffort, WalletError } from "./errors"
+import { bestEffort, bestEffortSync, WalletError } from "./errors"
 import { loadRecords, type RecordSet } from "./persistentStore"
 import type { SipaOrigin } from "./sipaDeposits"
 import type { ReadonlyStore } from "./store"
@@ -395,7 +395,7 @@ const APPROVED: readonly BackupRotationPhase[] = [
 const PLANNED: readonly BackupRotationPhase[] = [...APPROVED, "done"]
 /** Phases where the envelope may already have left the record. */
 const STRIPPED: readonly BackupRotationPhase[] = ["done", "recovered", "attention"]
-const FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = [
+export const BACKUP_FUNDING_OUTCOMES: readonly BackupFundingOutcome[] = [
   "pending",
   "never-sent",
   "mined",
@@ -506,7 +506,7 @@ function isFunding(v: unknown): v is BackupFunding {
     isStr(v.session) &&
     optional(v.txHash, isWord) &&
     optional(v.expiresAtMs, isNum) &&
-    oneOf(FUNDING_OUTCOMES, v.outcome)
+    oneOf(BACKUP_FUNDING_OUTCOMES, v.outcome)
   )
 }
 
@@ -764,18 +764,62 @@ export interface BackupRotations extends StrictRecords<BackupRotationRecord> {
   remove(owner: string): Promise<void>
 }
 
+/**
+ * What telemetry learns of a saved row that fails its check: whether funds may hang on it, never
+ * the row, which may hold a salt.
+ */
+export interface UnreadableRotationRow {
+  phase: BackupRotationPhase | "unknown"
+  /** The latest funding's outcome; `none` when the row lists no funding. */
+  outcome: BackupFundingOutcome | "none" | "unknown"
+  /** The row's `unswept` flag; absent when the row holds one that is not a flag. */
+  unswept?: boolean
+}
+
+function lastOutcome(fundings: unknown): UnreadableRotationRow["outcome"] {
+  if (!Array.isArray(fundings)) return "unknown"
+  if (fundings.length === 0) return "none"
+  const last: unknown = fundings.at(-1)
+  return isObj(last) && oneOf(BACKUP_FUNDING_OUTCOMES, last.outcome) ? last.outcome : "unknown"
+}
+
+function unreadableRow(v: unknown): UnreadableRotationRow {
+  const row = isObj(v) ? v : {}
+  return {
+    phase: oneOf(BACKUP_ROTATION_PHASES, row.phase) ? row.phase : "unknown",
+    outcome: isObj(v) ? lastOutcome(row.fundings) : "unknown",
+    unswept: row.unswept === undefined ? false : row.unswept === true ? true : undefined,
+  }
+}
+
+const damaged = (key: string) => new WalletError("unknown", `backup rotation ${key} is damaged`)
+
 /** A stored record every reader can act on, or a throw that fails the read. */
 export function rotationRecordOf(value: unknown, key: string): BackupRotationRecord {
-  if (!isRecord(value, key)) throw new WalletError("unknown", `backup rotation ${key} is damaged`)
+  if (!isRecord(value, key)) throw damaged(key)
   return value
 }
 
-export function createBackupRotations({ db }: { db: Database }): BackupRotations {
+export function createBackupRotations({
+  db,
+  onUnreadable,
+}: {
+  db: Database
+  /** Hears a saved row that fails its check, before the read fails. */
+  onUnreadable?(row: UnreadableRotationRow): void
+}): BackupRotations {
+  const saved = (value: unknown, key: string): BackupRotationRecord => {
+    if (isRecord(value, key)) return value
+    // A hook that throws must not replace the damaged-row error the read fails with.
+    bestEffortSync(() => onUnreadable?.(unreadableRow(value)), undefined)
+    throw damaged(key)
+  }
   const records = strictRecords(db, {
     prefix: "acct/backupRotations",
     field: "owner",
     check: rotationRecordOf,
-    migrate: (from, w, store) => migrateBackupRotations(from, w, store, rotationRecordOf),
+    checkSaved: saved,
+    migrate: (from, w, store) => migrateBackupRotations(from, w, store, saved),
   })
   return {
     ...records,

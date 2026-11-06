@@ -47,6 +47,7 @@ import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/sig
 import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
+import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import { liveSavingsApy, type LiveApy } from "../features/savings/savingsGateway"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
@@ -303,6 +304,7 @@ export const pageSessionDeps =
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
               createToken: tokenCreator(page.config),
               handoff,
+              backupRotationUnreadable: reportBackupRotationUnreadable,
               previousAccount: getPreviousAccountWatcher(),
             },
           }
