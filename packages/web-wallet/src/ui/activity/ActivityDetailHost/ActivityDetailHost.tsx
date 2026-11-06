@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import type { Network } from "@obsidion/sdk"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -176,6 +177,8 @@ export interface ActivityHost {
   remindState(id: string, remindedAt?: number): RemindState
   shareLink(url: string, text: string): void
   copyLink(id: string, url: string): void
+  /** The page's network, which names the short-link host. */
+  network: Network
   copiedLinkId: string | null
   registration?: RegistrationDepositEntry
   sharePrice?: bigint
@@ -246,7 +249,7 @@ export function ActivityDetailHost({
     savingsToken: savingsSource?.assetAddress,
     sharePrice,
     runToken: (run) =>
-      upgradeRunToken(run, {
+      upgradeRunToken(session.page.config, run, {
         main: depositTokens?.settlement.address,
         savings: savingsSource?.assetAddress,
       }),
@@ -450,6 +453,7 @@ export function ActivityDetailHost({
     remindState: stateOf,
     shareLink,
     copyLink: (id, url) => void copyLink(id, url),
+    network: session.network,
     copiedLinkId,
     registration: registrationDeposit ?? undefined,
     sharePrice,
@@ -566,7 +570,7 @@ export function ActivityDetailHost({
         return run ? (
           <UpgradeRunDetailModal
             run={run}
-            title={upgradeRunTitle[upgradeRunAccount(run.run)]}
+            title={upgradeRunTitle[upgradeRunAccount(session.page.config, run.run)]}
             pricing={upgradePricing}
             onViewDeposit={(deposit) =>
               setSheet({
@@ -751,7 +755,7 @@ export function ActivityDetailHost({
             record={sheet.record}
             deployment={
               sheet.savings && obsidionWallet
-                ? () => savingsFinalizeDeployment(sheet.record)
+                ? () => savingsFinalizeDeployment(session, sheet.record)
                 : undefined
             }
             onClose={close}

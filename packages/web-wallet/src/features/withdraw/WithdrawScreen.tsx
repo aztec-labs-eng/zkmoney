@@ -10,9 +10,7 @@ import {
   type RecordSet,
 } from "@obsidion/front-core"
 import { Card, GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
-import { ensClient } from "../../lib/ens"
 import { shortL1Addr } from "../../ui/format"
 import { Blockie, L1AddressText } from "../../ui/L1AddressText"
 import { useBack } from "../../ui/hooks"
@@ -77,8 +75,7 @@ const VERDICT_WAIT_MS = 5_000
  * next step on its own once its address clears screening and its history is read.
  */
 export function WithdrawScreen() {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config, chain } = useSession().page
   const navigate = useNavigate()
   const close = useBack("/withdraw")
   // Prefill from contact-detail navigation.
@@ -106,7 +103,7 @@ export function WithdrawScreen() {
   const connected = l1.account
 
   const search = query.trim()
-  const ens = useEnsAddress(search, ensClient)
+  const ens = useEnsAddress(search, chain.ensClient)
   const raw = ens.name
     ? ens.address ?? ""
     : search || (picked === "connected" ? connected : picked) || ""

@@ -17,10 +17,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   registerSponsorFpc,
   hasClaimFpcSubscription,
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox" }),
-}))
 const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => ({
   collectOnboardingKeys: vi.fn(),
   buildClaimSubscribeWitness: vi.fn(),

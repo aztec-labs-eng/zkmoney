@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   normalizeTag,
   useInlineAddContact,
@@ -59,6 +59,10 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
 
   const session = useSession()
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
+  const resolveTag = useCallback(
+    (tag: string) => resolveTagViaRegistry(session.page, tag),
+    [session.page],
+  )
   const book = useMemo(
     () => ({
       addContact: (name: string, address: string, email?: string, verified?: boolean, tag?: string) =>
@@ -69,7 +73,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
   )
   const inline = useInlineAddContact({
     ...book,
-    resolveTag: resolveTagViaRegistry,
+    resolveTag,
     ownTag,
   })
 
@@ -99,7 +103,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
     setVerifying(true)
     setVerificationError("")
     try {
-      const fresh = await resolveTagForCommit(tag)
+      const fresh = await resolveTagForCommit(session.page, tag)
       if (!active()) return null
       if (!freshResolutionConfirms(inline.lastResolved, tag, fresh)) {
         setVerificationError("Contact details changed. Check the result and try again.")
@@ -125,7 +129,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
     setAnswer(null)
     if (missedTag === null) return
     let live = true
-    void probeNameAvailability(missedTag).then(({ status }) => {
+    void probeNameAvailability(session.page, missedTag).then(({ status }) => {
       if (live) {
         setAnswer({
           tag: missedTag,
@@ -136,7 +140,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
     return () => {
       live = false
     }
-  }, [missedTag])
+  }, [missedTag, session.page])
   const held = answer !== null && answer.tag === missedTag ? answer.reserved : null
 
   return {

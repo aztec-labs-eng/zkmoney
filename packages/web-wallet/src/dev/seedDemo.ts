@@ -10,7 +10,7 @@
 import SCENARIO_HELP from "./demoScenarios.json"
 import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
+import { EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
   WalletError,
   fundingOf,
@@ -22,8 +22,7 @@ import {
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { getConfig } from "../config/env"
-import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
+import type { WebBootConfig } from "../config/env"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
@@ -31,6 +30,7 @@ import { writeDeviceKeys } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page } from "../app/sessionDeps"
+import type { PrimedReads } from "../app/pageChain"
 import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import type { Session } from "../session/session"
 import {
@@ -97,12 +97,10 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
     pubkey: DEMO_PASSKEY_PUBKEY_HEX,
     isMskRoot: true,
   })
-  await signedInAccount(committed.session).save({
+  await signedInAccount(committed.session).apply({
+    type: "saved",
     completeAddress: DEMO_COMPLETE_ADDRESS,
-    signKeyConfig: {
-      type: AUTH_TYPE.WEB_AUTHN,
-      webauthnData: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
-    },
+    signer: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
   })
   await saveIdentity(page, { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
   return committed.session
@@ -216,13 +214,16 @@ function demoHelp(): string {
 }
 
 /**
- * Seeds the scenario on a page it builds; null when this origin holds a real wallet and was left
- * untouched.
+ * Seeds the scenario on a page it builds, its reads `primed`; null when this origin holds a real
+ * wallet and was left untouched.
  */
-export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const page = openPage(config, { onboardingMock, demoDepositAddress })
+export async function seedDemo(
+  scenario: DemoScenario,
+  boot: WebBootConfig,
+  primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
+): Promise<Page | null> {
+  const { config } = boot
+  const page = openPage(boot, { onboardingMock, demoDepositAddress, primed })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
   const foreign = await foreignWalletState(page, config.rpId)
@@ -246,8 +247,6 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   await page.device.load()
   // A hidden-balance pref the load carried in would blank the seeded figure.
   await writeDeviceKeys(page.database, { hideBalances: "false" })
-  primeOxideTuple(config, DEMO_OXIDE_TUPLE)
-  primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
   await sessionLoaded(page.switchTo(activeNamespace(page.device)))
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.

@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   type PendingRegistrationRecord,
   type RegistrationTerms,
@@ -28,7 +28,6 @@ const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: { networkId: "0xnet" } }
-const contracts = { contractService: {} }
 
 const navigate = vi.hoisted(() => vi.fn())
 // What the rail observes at the address.
@@ -51,10 +50,6 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => contracts,
 }))
 // One instance, like the session's: the screen keys effects off its identity.
 const gateway = { depositAddress }
@@ -120,9 +115,8 @@ const { seedRegistration } = await import("../../support/registrationFixtures")
 const { AddressesPublishingError } = await import(
   "../../../src/features/deposit/addressesPublishing"
 )
-const { getConfig } = await import("../../../src/config/env")
+const { defaultConfig } = await import("../../support/page")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { PAID_ASK, RANDOM, usd } from "../../support/registrationPrices"
 
 /**
@@ -140,6 +134,7 @@ beforeEach(async () => {
   await writeDeviceKeys(deviceDb, { storageId: "a1" })
   await openTestSession({
     wallet: aztec.obsidionWallet,
+    contractService: {},
     account: { getAddress: () => "0xaztec" },
     sipaAddresses: gateway,
   }).registrations.ready
@@ -147,8 +142,6 @@ beforeEach(async () => {
 afterEach(closeSession)
 
 describe("DepositScreen — claiming gate", () => {
-  beforeAll(seedBootConfig)
-
   let container: HTMLDivElement
   let root: Root
 
@@ -285,7 +278,7 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("shows the registration's own address from the coins while the name is owed its deposit", async () => {
-    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId, broadcast: false })
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId, broadcast: false })
     await render()
     await dismissDisclaimer()
 
@@ -323,7 +316,7 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("goes Home when the registration's funds land, instead of turning into a plain deposit", async () => {
-    const store = await seedPendingClaim({ l1ChainId: getConfig().l1ChainId, broadcast: false })
+    const store = await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId, broadcast: false })
     await render()
     expect(tagRow()).not.toBeNull()
     expect(navigate).not.toHaveBeenCalledWith("/", { replace: true })
@@ -336,7 +329,7 @@ describe("DepositScreen — claiming gate", () => {
 
   it("sends an owed registration the deposit screen cannot take to its pending step", async () => {
     // A lapsed quote needs a re-sign, which only the pending step runs.
-    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
     await saveTerms({ deadline: 1 })
     await render()
 
@@ -361,12 +354,12 @@ describe("DepositScreen — claiming gate", () => {
     // Desktop layout: the code sits in the sheet.
     const qr = container.querySelector("[aria-label='Deposit address QR code']")
     expect(qr?.innerHTML).toContain(
-      `ethereum:${MANIFEST_TOKEN}@${getConfig().l1ChainId}/transfer?address=0xdeadbeef`,
+      `ethereum:${MANIFEST_TOKEN}@${defaultConfig.l1ChainId}/transfer?address=0xdeadbeef`,
     )
   })
 
   it("keeps a registration address short of its floor waiting instead of spotting it", async () => {
-    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
     // The earned schedule's minimum is above the 0.1 cut, so its floor is the fee plus the minimum.
     const floor = RANDOM.fee + RANDOM.min
     await saveTerms({
@@ -423,8 +416,6 @@ describe("DepositScreen — claiming gate", () => {
  * to send, and hears when funds land.
  */
 describe("DepositScreen — a target", () => {
-  beforeAll(seedBootConfig)
-
   let container: HTMLDivElement
   let root: Root
   const onFunded = vi.fn()

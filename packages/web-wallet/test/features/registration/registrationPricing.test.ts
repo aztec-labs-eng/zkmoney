@@ -1,6 +1,6 @@
 // The sweep fee and the schedule as session resources: read once something asks, retried on their
 // backoff or at once, and built for a visitor's session too.
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { readyValue } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
@@ -11,10 +11,7 @@ import {
 import { closeSession, namespaceOf, switchSession } from "../../../src/session/session"
 import { testPage } from "../../support/page"
 import { PAID } from "../../support/registrationPrices"
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { fakeClock, flush } from "../../../../front-core/test/engine/taskTable"
-
-beforeAll(seedBootConfig)
 fakeClock()
 const ends: (() => void)[] = []
 afterEach(() => {

@@ -179,7 +179,7 @@ describe("PaylinkEmail: claim_to_l1", () => {
     )
 
     // Enforce recursive zkJWT verification, including the destination-binding negative case.
-    const receiverSetup = await setupAdditionalPXE(node, undefined, { proverEnabled: true })
+    const receiverSetup = await setupAdditionalPXE(wallet, undefined, { proverEnabled: true })
     recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]!
     receiverWallet = receiverSetup.wallet
     receiverTokenService = await TokenService.create(

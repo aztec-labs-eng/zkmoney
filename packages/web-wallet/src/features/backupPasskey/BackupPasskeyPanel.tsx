@@ -10,7 +10,7 @@ import {
 import { BACKUP_ADD_SHEET_COPY, windowsHelloBackupWarning } from "@obsidion/passkey-web"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
+import { useL1Links, whenLabel } from "../../ui/detailRows"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
@@ -217,6 +217,7 @@ function RecoveryCard({
   onRecover: () => void
   onDone: () => void
 }) {
+  const { l1TxUrl, l1AddressUrl } = useL1Links()
   const { state, extra, busy, empty, recoveryTx, sipa } = screen
   const line =
     state !== "held"

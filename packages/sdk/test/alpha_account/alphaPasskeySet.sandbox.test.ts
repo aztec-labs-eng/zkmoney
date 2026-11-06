@@ -93,9 +93,10 @@ async function completeAddressOf(secret: Fr, provider: AlphaAuthProvider) {
     secret,
     await provider.getPasskeySet(),
     {
-      artifact: await ContractService.getInstance().getArtifactForContract(contractName),
+      artifact: await wallet.contractService.getArtifactForContract(contractName),
       contractName,
       pxe: wallet.pxe,
+      contractService: wallet.contractService,
     },
   )
   return manager.getCompleteAddress()

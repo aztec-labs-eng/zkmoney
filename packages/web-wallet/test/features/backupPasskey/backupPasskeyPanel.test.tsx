@@ -188,8 +188,8 @@ function drive(made: Made, pollMs: number) {
 }
 
 async function render(made: Made, strict: boolean, pollMs = 0, approver?: string) {
-  // The deposit address's broadcast row reads the session's deposit records.
-  openTestSession()
+  // The deposit address's broadcast row reads the session's deposit records, its links the L1.
+  openTestSession({ config: { l1ChainId: 31337 } as never })
   drive(made, pollMs)
   container = document.createElement("div")
   document.body.appendChild(container)

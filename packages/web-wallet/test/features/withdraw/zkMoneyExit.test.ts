@@ -22,12 +22,11 @@ vi.mock("@obsidion/sdk", () => ({
       .filter((c) => BigInt(c.amount) >= o.minimumAmount)
       .map((c) => ({ amount: BigInt(c.amount) })),
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
 }))
 // Ethereum is read again at once rather than after a live network's interval.
-const exit = () => zkMoneyExit({} as never, createPace({ maxMs: 0 }))
+const exit = () => zkMoneyExit({} as never, {} as never, createPace({ maxMs: 0 }))
 vi.mock("../../../src/features/withdraw/oldVersionWithdrawals", () => ({
   getOldVersionWithdrawalStore: () => ({
     load: async () => {},
@@ -93,7 +92,7 @@ beforeEach(() => {
     return { phase: "done" }
   })
   // The portals run the refunds on the second look.
-  m.settle.mockReset().mockImplementation(async (_moves: unknown, id: string) => {
+  m.settle.mockReset().mockImplementation(async (_config: unknown, _moves: unknown, id: string) => {
     const record = m.saved.at(-1)!
     expect(record.id).toBe(id)
     return m.settle.mock.calls.length < 2

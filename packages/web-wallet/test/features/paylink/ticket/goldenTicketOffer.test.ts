@@ -2,9 +2,12 @@
 /** The golden ticket offer read from `/domain/info`, and the prefetch a page's first read takes. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DomainInfoResponse } from "@obsidion/front-core"
-import { seedBootConfig } from "../../../support/seedBootConfig"
+import { sandboxConfig } from "../../../support/seedBootConfig"
 
 const load = () => import("../../../../src/features/paylink/goldenTicketOffer")
+/** A fresh page's offer reads over the sandbox config. */
+const offers = async () =>
+  (await import("../../../../src/features/paylink/ticketOffer")).pageTicketOffer(config)
 
 const schedule = { fee: "500000", minDeposit: "0" }
 
@@ -21,31 +24,35 @@ function serve(goldenTicket: DomainInfoResponse["goldenTicket"]) {
 }
 
 // Each case gets a fresh module, so a prefetch from one never serves another.
+let config: Awaited<ReturnType<typeof sandboxConfig>>
 beforeEach(async () => {
   vi.resetModules()
-  await seedBootConfig()
+  config = await sandboxConfig()
 })
 afterEach(() => vi.unstubAllGlobals())
 
-describe("fetchGoldenTicketOffer", () => {
+describe("the page's offer fetch", () => {
   it("returns the threshold and the schedule it buys", async () => {
     serve({ threshold: "2000000", schedule })
-    const { fetchGoldenTicketOffer } = await load()
-    await expect(fetchGoldenTicketOffer()).resolves.toEqual({ threshold: "2000000", schedule })
+    const page = await offers()
+    await expect(page.fetch()).resolves.toEqual({
+      threshold: "2000000",
+      schedule,
+    })
   })
 
   it("offers nothing where tickets are off or the server sends no schedule", async () => {
-    const { fetchGoldenTicketOffer } = await load()
+    const page = await offers()
     serve(null)
-    await expect(fetchGoldenTicketOffer()).resolves.toBeNull()
+    await expect(page.fetch()).resolves.toBeNull()
     serve({ threshold: "2000000" })
-    await expect(fetchGoldenTicketOffer()).resolves.toBeNull()
+    await expect(page.fetch()).resolves.toBeNull()
   })
 
   it("fails on a threshold that is not base units", async () => {
     serve({ threshold: "2.5", schedule })
-    const { fetchGoldenTicketOffer } = await load()
-    await expect(fetchGoldenTicketOffer()).rejects.toThrow()
+    const page = await offers()
+    await expect(page.fetch()).rejects.toThrow()
   })
 })
 
@@ -53,8 +60,9 @@ describe("prefetchGoldenTicketOffer", () => {
   it("reads once while a prefetch is held", async () => {
     const fetch = serve({ threshold: "2000000", schedule })
     const { prefetchGoldenTicketOffer } = await load()
-    prefetchGoldenTicketOffer()
-    prefetchGoldenTicketOffer()
+    const page = await offers()
+    prefetchGoldenTicketOffer(page)
+    prefetchGoldenTicketOffer(page)
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
   })
 
@@ -65,7 +73,7 @@ describe("prefetchGoldenTicketOffer", () => {
     process.on("unhandledRejection", unhandled)
     try {
       const { prefetchGoldenTicketOffer } = await load()
-      prefetchGoldenTicketOffer()
+      prefetchGoldenTicketOffer(await offers())
       await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
       await new Promise((r) => setTimeout(r, 0))
       expect(unhandled).not.toHaveBeenCalled()

@@ -65,7 +65,7 @@ export type ActiveTabState<T> =
    * has held one too long. `ready` once this tab has opened them and is marked active.
    */
   | { kind: "opening"; takeover: boolean; stalled: boolean }
-  | { kind: "ready"; opened: T; activeSince: number }
+  | { kind: "ready"; opened: T }
   /** Another tab took over from `opening` or `ready`: this page closes its databases and reloads. */
   | { kind: "displaced" }
   /** Missing Web Locks or any unexpected error. The page stays inactive until it reloads. */
@@ -171,7 +171,7 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
       await this.deps.prepare(opened)
       if (!attempt.live) return
       this.clearTimers(attempt)
-      this.set({ kind: "ready", opened, activeSince: Date.now() })
+      this.set({ kind: "ready", opened })
     } catch (error) {
       this.fail(attempt, error)
     }

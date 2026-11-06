@@ -47,7 +47,6 @@ function startWallet() {
   const missing = missingBrowserFeatures()
   captureLandingSource()
   captureInboundInvite()
-  if (location.pathname !== RESET_PATH && missing.length === 0) prefetchProfile()
 
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
@@ -62,7 +61,7 @@ function startWallet() {
           <UnsupportedBrowser missing={missing} />
         ) : (
           <React.Suspense fallback={null}>
-            <WalletBoot />
+            <WalletBoot profileFetch={prefetchProfile()} />
           </React.Suspense>
         )}
       </RootErrorBoundary>

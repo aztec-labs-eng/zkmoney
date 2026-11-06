@@ -15,7 +15,6 @@ import {
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
-import { getConfig } from "../../config/env"
 import { backupPasskeySettingsEnabled } from "../../config/features"
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
@@ -73,9 +72,8 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
 /** Settings card: identity, feedback banner, general/others/socials groups, version. */
 export function SettingsScreen() {
   const navigate = useNavigate()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const { database, device, identity: entered } = useSession()
+  const { database, device, identity: entered, page } = useSession()
+  const { config } = page
   const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
@@ -347,7 +345,9 @@ export function SettingsScreen() {
       {modal === "limits" && (
         <WalletAboutLimitsSheet capacity={false} onClose={() => setModal(undefined)} />
       )}
-      {modal === "endpoints" && <EndpointsModal onClose={() => setModal(undefined)} />}
+      {modal === "endpoints" && (
+        <EndpointsModal config={config} onClose={() => setModal(undefined)} />
+      )}
       {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />
       )}
