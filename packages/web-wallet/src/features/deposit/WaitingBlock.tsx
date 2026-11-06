@@ -22,17 +22,14 @@ export function CheckAgainPill({
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (pressedAt === undefined) return
-    setSpun(false)
     const timer = setTimeout(() => setSpun(true), CHECK_SPIN_MS)
     return () => clearTimeout(timer)
   }, [pressedAt])
   const busy = checking || (pressedAt !== undefined && !spun)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (pressedAt === undefined || busy) return
+  if (pressedAt !== undefined && !busy) {
     setChecked(true)
     setPressedAt(undefined)
-  }, [pressedAt, busy])
+  }
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!checked) return
@@ -47,6 +44,7 @@ export function CheckAgainPill({
       aria-busy={busy || undefined}
       onClick={() => {
         setChecked(false)
+        setSpun(false)
         setPressedAt(Date.now())
         onClick()
       }}

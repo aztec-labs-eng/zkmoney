@@ -101,6 +101,12 @@ export function WithdrawScreen() {
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const freshOffered = useFreshAddressAvailable() === true
   const connected = l1.account
+  // Connecting is a pick, and only while nothing else is chosen.
+  const [account, setAccount] = useState<Address | null>(null)
+  if (account !== connected) {
+    setAccount(connected)
+    if (connected) setPicked((current) => current ?? "connected")
+  }
 
   const search = query.trim()
   const ens = useEnsAddress(search, chain.ensClient)
@@ -140,12 +146,6 @@ export function WithdrawScreen() {
   useEffect(() => {
     fireEvent("withdraw_opened", { method: "existing" })
   }, [])
-
-  // Connecting is a pick, and only while nothing else is chosen.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (connected) setPicked((current) => current ?? "connected")
-  }, [connected])
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
