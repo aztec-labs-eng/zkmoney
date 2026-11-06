@@ -21,7 +21,8 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
-import type { Address } from "viem"
+import type { Address, PublicClient } from "viem"
+import type { WebWalletConfig } from "../../config/env"
 import { l1ApartClient, l1MulticallClient } from "../../config/oxideTuple"
 import { proverBackend } from "../../platform/noirProver"
 import { withSourceSigner } from "../../platform/sourceGeneration"
@@ -89,9 +90,11 @@ export async function createWebMetadataMigration(params: {
   tipRecipient?: Address
   /** Swept deposits the account's own scan misses, such as an address no `SIPA` event announced. */
   extraDeposits?: FrozenDepositDescriptor[]
+  /** The L1 client for reads that each name one deposit or note. */
+  apartClient?: (config: WebWalletConfig) => PublicClient
 }) {
   const { config, chain: pageChain } = params.own.page
-  const client = l1ApartClient(config)
+  const client = (params.apartClient ?? l1ApartClient)(config)
   const keys = await collectOnboardingKeys(params, params.account)
   const { own } = params
   const storageId = own.namespace.id

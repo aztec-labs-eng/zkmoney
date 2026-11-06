@@ -6,7 +6,7 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address } from "viem"
+import type { Address, PublicClient } from "viem"
 import {
   type After,
   type CheckSpent,
@@ -15,6 +15,7 @@ import {
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
   readyValue,
+  type SipaScanDeps,
 } from "@obsidion/front-core"
 import {
   detectHistoricDeployments,
@@ -24,6 +25,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
+import type { WebWalletConfig } from "../../config/env"
 import { groupsIsolated } from "../../config/isolation"
 import { l1ApartClient, l1MulticallClient, sipaReadsApart } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -134,12 +136,19 @@ export interface ResidualDestination {
   symbol?: string
 }
 
+/** The L1 reads that each name one deposit, note or SIPA. */
+export interface ApartReads {
+  client: (config: WebWalletConfig) => PublicClient
+  sipas: (config: WebWalletConfig) => Pick<SipaScanDeps, "clientFor" | "spread">
+}
+
 export async function probeAccountResiduals(
   session: Session,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined,
+  apart: ApartReads = { client: l1ApartClient, sipas: sipaReadsApart },
 ): Promise<{
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
@@ -165,7 +174,7 @@ export async function probeAccountResiduals(
     )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = l1MulticallClient(config)
-  const apart = groupsIsolated() ? l1ApartClient(config) : publicClient
+  const apartClient = groupsIsolated() ? apart.client(config) : publicClient
   const storageId = session.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
   const otherSources = await readyValue(pageChain.otherManifestSources).catch((error) => {
@@ -253,7 +262,7 @@ export async function probeAccountResiduals(
           chain,
           tuple,
           sourceTuples: listed,
-          publicClient: apart,
+          publicClient: apartClient,
           masterSecret: msk,
           scanHead,
           onUnverified: (move) => unverified.add(move.nonce.toLowerCase()),
@@ -263,7 +272,7 @@ export async function probeAccountResiduals(
       const paylinkRows = () => sourceLinkRows({ tuple, current, own: session })
       if (chain.kind === "pxe") {
         const summary = await frozenSourceSummary({
-          client: apart,
+          client: apartClient,
           ...chain,
           tuple,
           depositDescriptors: allDescriptors,
@@ -293,7 +302,7 @@ export async function probeAccountResiduals(
         }
       )
     },
-    sipaReads: sipaReadsApart(config),
+    sipaReads: apart.sipas(config),
     sipaDiscovery: {
       scanRange: (tuple) => pageChain.scans.range(publicClient, tuple, scanHead),
       sources: async (tuple) =>
