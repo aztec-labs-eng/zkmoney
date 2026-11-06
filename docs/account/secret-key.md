@@ -776,8 +776,9 @@ What's true about the security-key path on the web:
   (Safari, Firefox, and every browser on Windows), the merged
   "phone or a security key" option, including where the key is the only option because the browser
   reaches no phone. Each carries an "About security keys" line whose tip, opened on a press, says
-  before the ceremony that the key keeps the only copy, that a second key is no backup, that there
-  is no account recovery, and that YubiKey 5 series keys are the supported ones. This computer,
+  before the ceremony that the key keeps the only copy, that there is no account recovery, that a
+  backup passkey can be added in Settings once signed in, and that YubiKey 5 series keys are the
+  supported ones. This computer,
   1Password and the phone, and a phone's own sign-up button, carry no loss warning: a laptop that
   picks a key inside the browser's prompt under one of those options, and a phone that picks one in
   its browser's sheet, are not warned before the ceremony.
