@@ -247,10 +247,6 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
   distribution of this app as security-critical: whoever can modify the bundle can act as the wallet
   origin. `--host-resolver-rules` / `--ignore-certificate-errors-spki-list` / `--test-type` are
   Chrome testing mechanisms; this needs a dedicated security review before consumer distribution.
-- **The `electron` pin sets the Node.js that runs `src/`**, which includes the HTTPS server and the
-  proxy. The CI Node.js pins do not change it. For each Node.js security release, update `electron`
-  to a release that contains the fixed Node.js; `releases.electronjs.org/releases.json` gives the
-  `node` version of each Electron release.
 - **The basic-auth gate does not apply locally** — it's Vercel edge middleware, intentionally absent
   from the static bundle.
 - **Signing**: unsigned builds need right-click → Open past Gatekeeper (macOS) or a SmartScreen
