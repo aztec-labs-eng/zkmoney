@@ -1,6 +1,7 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
+import { bestEffort } from "@obsidion/core/errors"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 
 /**
@@ -50,19 +51,20 @@ function nodeClock(node: AztecNode, pace: Pick<Pace, "every">): ReadonlyStore<nu
     // A node slower than the tick must not accumulate overlapping reads.
     if (reading) return
     reading = true
-    try {
-      if (Number(await node.getBlockNumber()) === block) return
-      const header = (await node.getBlockData("latest"))?.header
-      if (!header || watchers === 0) return
-      // The header's own number, not the one probed above: a block landing between the two reads
-      // would otherwise leave the clock claiming a tip it never read.
-      block = Number(header.globalVariables.blockNumber)
-      seconds.set(Number(header.globalVariables.timestamp))
-    } catch {
-      // Transient; the next tick retries.
-    } finally {
-      reading = false
-    }
+    // A failed read is transient; the next tick retries.
+    await bestEffort(
+      "unknown",
+      (async () => {
+        if (Number(await node.getBlockNumber()) === block) return
+        const header = (await node.getBlockData("latest"))?.header
+        if (!header || watchers === 0) return
+        // The header's own number, not the one probed above: a block landing between the two
+        // reads would otherwise leave the clock claiming a tip it never read.
+        block = Number(header.globalVariables.blockNumber)
+        seconds.set(Number(header.globalVariables.timestamp))
+      })(),
+    )
+    reading = false
   }
 
   const start = () => {

@@ -355,6 +355,7 @@ export function PxeBootProvider({
   children: ReactNode
 }) {
   const state = useStore(wallet)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (state.status === "failed" && pxeBoot.kind === "pxe")
       reportBootFailure(state.error, config, pxeBoot)
