@@ -54,7 +54,7 @@ When adding or moving tests, follow [write-tests](.claude/skills/write-tests/SKI
 
 The wallet is being refactored in place, one vertical slice at a time ([plan](./docs/proposals/web-wallet-rewrite.md#10-in-place-refactor-path-recommended-2026-10-22)). Every prompt or change that builds a slice starts from [the refactor preamble](./docs/proposals/web-wallet-refactor-preamble.md): its architecture rules, the invariants that must survive, the test policy and the stop-and-report cases.
 
-Migrated code meets one criterion: ESLint rules plus the repo's Prettier format, from `@obsidion/lint-config`, run by the package's `typecheck`. A slice adds the paths it migrated to its package's `eslint.config.mjs`; it never weakens the rules. The debt rules (module state, effect hooks, page singletons) cover all of `src/` in web-wallet, front-core and passkey-web: each existing case carries an `eslint-disable` comment that names its rule and `-- ZKM-<n>`, slice-check fails when an issue's count rises, and a slice deletes its issue's disables.
+Migrated code meets one criterion: ESLint rules plus the repo's Prettier format, from `@obsidion/lint-config`, run by the package's `typecheck`. A slice adds the paths it migrated to its package's `eslint.config.mjs`; it never weakens the rules. The debt rules (module state, effect hooks, page singletons, held services, view timers, legacy stores) cover all of `src/` in web-wallet, front-core and passkey-web: each existing case carries an `eslint-disable` comment that names its rule and `-- ZKM-<n>`, `scripts/debt-check.mjs` (run in CI3) fails when an issue's count rises, and a slice deletes its issue's disables.
 
 ## Workflow rule: public wallet export
 
@@ -293,8 +293,8 @@ moves the code it converts into it:
   `registration` is the headless registration rail, and `onboarding` holds its screens. `sipa` is
   the SIPA L1 code that registration and deposit share.
 
-`node scripts/slice-check.mjs` fails on an import that breaks these rules unless
-`scripts/slice-check-layout-baseline.txt` lists it.
+`node scripts/debt-check.mjs` fails on an import that breaks these rules unless
+`scripts/debt-check-layout-baseline.txt` lists it.
 
 Feed rows render from `selectFeed` items (`ui/activity/`), and `ActivityDetailHost` owns every
 detail and exit sheet a row opens, plus the router deep links into them. Migrated views take their

@@ -1,7 +1,5 @@
-// The legacy store scan shared by `store-map.mjs` and `slice-check.mjs`. A legacy store is a source
-// file that owns persisted state through a legacy channel (ZKM-1763 plan, "store-map script").
-// Tests: `node --test scripts/storeMap.test.mjs`.
-import { execFileSync } from "node:child_process"
+// The legacy store scan: a legacy store is a source file that owns persisted state through a legacy
+// channel. Lint reports each channel (`local/legacy-store`), and `scripts/store-map.mjs` counts them.
 
 const PACKAGES = ["front-core", "web-wallet", "passkey-web"]
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)
@@ -374,23 +372,26 @@ const KEYED_CALL = new RegExp(
 const keyLabel = (key) => (key.startsWith(UNKNOWN) ? "?" : key)
 
 /**
- * The legacy channels a file persists state through, sorted; empty when the file is no legacy
- * store or is excluded.
+ * Each legacy channel a file persists state through, with the offset of its first use; empty when
+ * the file is no legacy store or is excluded.
  */
-export function storeChannels(file, text) {
+export function storeSites(file, text) {
   if (!isWalletSource(file) || isStorageMigration(file)) return []
   if (CHANNEL_IMPLEMENTATIONS.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p)))
     return []
   const { bare } = lex(text)
-  const channels = new Set()
-  if (/:\s*(?:[\w$]+\s*<\s*)?IStorageAdapter\b|\bimplements\s+IStorageAdapter\b/.test(bare))
-    channels.add("adapter")
-  if (/\b(?:new|extends)\s+RecordStorage\b/.test(bare)) channels.add("recordStorage")
-  if (/(?<![.\w$])webStorage\s*\.\s*(?:getItem|setItem|removeItem)\s*\(/.test(bare))
-    channels.add("webStorage")
-  if (/(?<![.\w$])walletStorage\s*\??\./.test(bare)) channels.add("walletStorage")
-  if (/:\s*StringStore\s*=\s*(?:window\.|globalThis\.)?sessionStorage\b/.test(bare))
-    channels.add("stringStoreDefault")
+  const channels = new Map()
+  const add = (channel, at) => channels.has(channel) || channels.set(channel, at)
+  for (const [channel, pattern] of [
+    ["adapter", /:\s*(?:[\w$]+\s*<\s*)?IStorageAdapter\b|\bimplements\s+IStorageAdapter\b/],
+    ["recordStorage", /\b(?:new|extends)\s+RecordStorage\b/],
+    ["webStorage", /(?<![.\w$])webStorage\s*\.\s*(?:getItem|setItem|removeItem)\s*\(/],
+    ["walletStorage", /(?<![.\w$])walletStorage\s*\??\./],
+    ["stringStoreDefault", /:\s*StringStore\s*=\s*(?:window\.|globalThis\.)?sessionStorage\b/],
+  ]) {
+    const at = pattern.exec(bare)?.index
+    if (at !== undefined) add(channel, at)
+  }
 
   let scope
   const keyAt = (open) => {
@@ -400,7 +401,7 @@ export function storeChannels(file, text) {
   for (const m of bare.matchAll(KEYED_CALL)) {
     const channel = m[1] ?? m[2]
     const key = keyAt(m.index + m[0].length - 1)
-    if (!isAllowedKey(channel, key)) channels.add(`${channel}:${keyLabel(key)}`)
+    if (!isAllowedKey(channel, key)) add(`${channel}:${keyLabel(key)}`, m.index)
   }
   const aliases = [...bare.matchAll(/\btype\s+([\w$]+)\s*=\s*typeof\s+tabStash\b/g)].map(
     (m) => m[1],
@@ -415,45 +416,16 @@ export function storeChannels(file, text) {
   )
   for (const m of bare.matchAll(stashCall)) {
     const key = keyAt(m.index + m[0].length - 1)
-    if (!isAllowedKey("tabStash", key)) channels.add(`tabStash:${keyLabel(key)}`)
+    if (!isAllowedKey("tabStash", key)) add(`tabStash:${keyLabel(key)}`, m.index)
   }
   for (const m of bare.matchAll(/(?<![.\w$])w\s*\.\s*put\s*\(/g))
-    if (keyAt(m.index + m[0].length - 1).startsWith("@obsidion/")) channels.add("rootCursor")
-  return [...channels].sort()
+    if (keyAt(m.index + m[0].length - 1).startsWith("@obsidion/")) add("rootCursor", m.index)
+  return [...channels].map(([channel, at]) => ({ channel, at }))
 }
 
-// Paths are the repository's, wherever the caller runs.
-let root
-const git = (args, input) => {
-  root ??= execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim()
-  return execFileSync("git", args, { cwd: root, input, maxBuffer: 1 << 29 })
-}
+/** The legacy channels a file persists state through, sorted. */
+export const storeChannels = (file, text) => storeSites(file, text).map((s) => s.channel).sort()
 
-/** The text of each file at `rev` that `keep` selects, read in one `git cat-file --batch`. */
-export function readTree(rev, keep) {
-  const files = git(["ls-tree", "-r", "--name-only", rev])
-    .toString("utf8")
-    .split("\n")
-    .filter((f) => f && keep(f))
-  const texts = new Map()
-  if (files.length === 0) return texts
-  const out = git(["cat-file", "--batch"], files.map((f) => `${rev}:${f}`).join("\n") + "\n")
-  let at = 0
-  for (const f of files) {
-    const eol = out.indexOf(10, at)
-    const size = Number(out.subarray(at, eol).toString().split(" ")[2])
-    texts.set(f, out.subarray(eol + 1, eol + 1 + size).toString("utf8"))
-    at = eol + 1 + size + 1
-  }
-  return texts
-}
-
-/** Each legacy store at `rev` with its channels, by path. */
-export function storeMap(rev, texts = readTree(rev, isWalletSource)) {
-  const stores = new Map()
-  for (const [file, text] of texts) {
-    const channels = storeChannels(file, text)
-    if (channels.length > 0) stores.set(file, channels)
-  }
-  return stores
-}
+/** A file's repository path, from its path on disk. */
+export const repoPath = (file) =>
+  /(?:^|[\\/])(packages[\\/](?:front-core|web-wallet|passkey-web)[\\/].*)$/.exec(file)?.[1].replace(/\\/g, "/")

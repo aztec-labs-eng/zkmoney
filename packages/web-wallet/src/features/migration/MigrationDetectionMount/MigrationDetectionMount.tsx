@@ -609,6 +609,7 @@ export function MigrationDetectionMount() {
         // Its run waits with the source: the source shows as waiting, and nothing offers to continue
         // the run until the migration route is back.
         if (awaitsFeature(source)) continue
+        // eslint-disable-next-line local/legacy-store -- ZKM-1625
         const raw = await webStorage.getItem(
           webMetadataMigrationKey(destinationOf(source) ?? current, source, obsidionAccount),
         )

@@ -5,6 +5,7 @@ import js from "@eslint/js"
 import prettier from "eslint-plugin-prettier"
 import reactHooks from "eslint-plugin-react-hooks"
 import tseslint from "typescript-eslint"
+import { repoPath, storeSites } from "./legacyStores.mjs"
 
 // A rejection handler swallows when its body is empty, or when it only yields a value without
 // reading its error (local/no-swallow). `(e) => e` hands the error on.
@@ -203,6 +204,7 @@ const OUTPUT = [
   ...["test-results", "playwright-report", "test-artifacts"],
 ].map((dir) => `${dir}/**`)
 const CURRENT = "Take the session the code runs in, not the current one (openedSession.get(), session())."
+const STORE = "A legacy store ({{channel}}): keep its records in a persistent store on the Database."
 const HEADER = 'Open a storage migration with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
 const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
 const TIMER = "No timer or poll in a view or hook: run it as a runtime task, or read the clock store."
@@ -486,6 +488,17 @@ const local = {
         },
       }),
     },
+    // Each legacy channel a wallet source file persists state through, at its first use.
+    "legacy-store": {
+      meta: { type: "problem", schema: [], messages: { store: STORE } },
+      create: (context) => ({
+        Program() {
+          const file = repoPath(context.filename)
+          for (const { channel, at } of file ? storeSites(file, context.sourceCode.text) : [])
+            context.report({ loc: context.sourceCode.getLocFromIndex(at), messageId: "store", data: { channel } })
+        },
+      }),
+    },
     // A storage migration's first comment, before any code, names it and states when it goes.
     // Each read of an error's `message` in a view, but the one a `return` hands back.
     "message-in-state": {
@@ -706,6 +719,7 @@ export function migrated({
       rules: STORAGE_RULES,
     },
     debt && { files: MIGRATIONS, rules: { "local/storage-migration-header": "error" } },
+    debt && { files: SOURCE, rules: { "local/legacy-store": "error" } },
     debt && {
       files: ["**/*.{ts,tsx}"],
       ignores: TESTS,
