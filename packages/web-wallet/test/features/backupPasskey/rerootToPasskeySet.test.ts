@@ -65,7 +65,7 @@ describe("rerootToPasskeySet", () => {
     const result = await rerootToPasskeySet(h.deps, record, h.checkpoint)
 
     expect(result).toEqual({ switched: true, rebound: true })
-    expect(h.calls).toEqual(["account", "persist", "commit", "identity", "switch", "checkpoint"])
+    expect(h.calls).toEqual(["account", "persist", "commit", "switch", "identity", "checkpoint"])
     expect(h.checkpoints).toEqual([{ switched: true }])
     const set = [ROOT, record.backup.pubkeyHex]
     expect(h.written[0]).toEqual({

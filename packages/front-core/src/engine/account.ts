@@ -156,9 +156,9 @@ export function createAccountRecord({ db }: { db: Database }): AccountRecord {
       if (event.type !== "saved") throw failed.error
       const replacement = accountTransition(undefined, event, Date.now())
       // Only an unreadable blob leaves no record; a newer build's record stays.
-      await db.write(async (w) => {
-        if ((await w.get(KEY)) !== undefined) throw failed.error
-        w.put(KEY, encodeRecord(replacement))
+      await db.write(async (at) => {
+        if ((await at.get(KEY)) !== undefined) throw failed.error
+        at.put(KEY, encodeRecord(replacement))
       })
       return replacement
     },

@@ -16,7 +16,6 @@ import {
   withNotes,
   withOperation,
   readyValue,
-  WalletError,
   type BackupRotationRecord,
   type OutcomeNode,
   type PaylinkRecord,
@@ -86,7 +85,7 @@ import {
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
-import { rerootToPasskeySet, type RerootDeps } from "./rerootToPasskeySet"
+import { rerootToPasskeySet, sessionChanged, type RerootDeps } from "./rerootToPasskeySet"
 import {
   publishRotationAddress,
   republishRotationAddress,
@@ -246,40 +245,41 @@ export function signedChangeFor(
 export function rerootDeps(input: {
   session: Session
   wallet: Pick<ObsidionWallet, "deriveAccountAddress" | "createObsidionAccount">
-  keys: Pick<OnboardingKeys, "secretKey" | "account">
+  secretKey: OnboardingKeys["secretKey"]
+  /** The one-key account's address, which the root's record still names. */
+  oneKeyAddress: string
   root: { credentialId: string; pubkeyHex: string }
   switchAccount: (account: ObsidionAccount) => void
 }): RerootDeps {
-  const { session, wallet, keys, root, switchAccount } = input
+  const { session, wallet, secretKey, oneKeyAddress, root, switchAccount } = input
   const { auth, device } = session
   const signer = { credentialId: root.credentialId, pubkey: root.pubkeyHex }
   return {
-    derive: async (set) => (await wallet.deriveAccountAddress(keys.secretKey, set)).toString(),
+    derive: async (set) => (await wallet.deriveAccountAddress(secretKey, set)).toString(),
     root,
-    rootRecord: () => auth.accountRecord(keys.account.getAddress().toString()),
+    rootRecord: () => auth.accountRecord(oneKeyAddress),
     session: () => auth.holdsSession(root.credentialId),
     providerFor: (set) => auth.providerFor({ ...root, passkeys: set }),
-    account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),
+    account: (authProvider) => wallet.createObsidionAccount(secretKey, authProvider),
     persist: async (account, records, held) => {
       const accounts = signedInAccount(session)
       const { prefix } = activeNamespace(device)
       await accounts.ready
       const completeAddress = account.getCompleteAddress().toString()
       await session.database.write(async (w) => {
-        if (!held()) throw new WalletError("aborted", "the session changed")
         await auth.stageRecoveryMetadata(w, records)
         await accounts.apply({ type: "moved", completeAddress, signer }, w.scoped(prefix))
+        // Asked after the write's reads, so a sign-out that began during them saves nothing.
+        if (!held()) throw sessionChanged()
       })
       for (const { credentialId } of records) await auth.recordLearned(credentialId)
     },
     commit: async (authProvider) => {
       const generation = await auth.commitSecret(
-        { secretKey: keys.secretKey, authProvider },
+        { secretKey, authProvider },
         () => device.get().credentialId === root.credentialId,
       )
-      if (generation === false || !auth.sessionHeld(generation)) {
-        throw new WalletError("aborted", "the session changed")
-      }
+      if (generation === false || !auth.sessionHeld(generation)) throw sessionChanged()
     },
     moveIdentity: async (account) => {
       const address = account.getAddress().toString()
@@ -732,7 +732,8 @@ export async function buildBackupFlowDeps(input: {
         rerootDeps({
           session,
           wallet,
-          keys,
+          secretKey: keys.secretKey,
+          oneKeyAddress: keys.account.getAddress().toString(),
           root: { credentialId, pubkeyHex: rootPubkeyHex },
           switchAccount: input.switchAccount ?? (() => {}),
         }),

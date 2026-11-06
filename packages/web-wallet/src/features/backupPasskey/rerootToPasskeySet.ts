@@ -1,8 +1,10 @@
 import type { BackupRotationRecord, RerootCheckpoints } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
+import type { StoredRecoveryMetadata } from "../../platform/auth/WebPasskeyIdentityMap"
 
-type RerootRecord = RecoveryMetadata & { userHandle?: string; securityKey?: true }
+/** How a re-root ends once the session it started on is gone: nothing more is saved or shown. */
+export const sessionChanged = () => new WalletError("aborted", "the session changed")
 
 export interface RerootDeps {
   /** The address the account contract derives for `set`. */
@@ -23,7 +25,7 @@ export interface RerootDeps {
    */
   persist(
     account: ObsidionAccount,
-    records: readonly RerootRecord[],
+    records: readonly StoredRecoveryMetadata[],
     held: () => boolean,
   ): Promise<void>
   /**
@@ -32,8 +34,8 @@ export interface RerootDeps {
    */
   commit(provider: AlphaAuthProvider): Promise<void>
   /**
-   * Points the identity at `account`'s address. The action gate opens once it moves, so it waits
-   * until the session signs as `account`.
+   * Points the identity at `account`'s address. The action gate opens once it moves, so it follows
+   * the switch to `account`.
    */
   moveIdentity(account: ObsidionAccount): Promise<void>
   /** Hands the page the account it now runs on. */
@@ -46,7 +48,7 @@ const hex0x = (hex: string) => (hex.startsWith("0x") ? hex : `0x${hex}`)
 /**
  * Makes this browser the two-key wallet once the key is installed: the identity map names the set
  * under both passkeys and the saved account moves to the two-key address in one write, the session
- * signs over the set, the identity follows, and the page switches. Nothing is saved until the
+ * signs over the set, the page switches, and the identity follows. Nothing is saved until the
  * account is built, so a reload during the build finds the one-key wallet. Every step is written
  * again on a resume; none is undone. The deposit gateway rebuilds its account from the new signer
  * on its next pass.
@@ -67,7 +69,7 @@ export async function rerootToPasskeySet(
 
   const stored = await deps.rootRecord()
   const { backup: _, ...root } = stored ?? {}
-  const records: RerootRecord[] = [
+  const records: StoredRecoveryMetadata[] = [
     {
       ...root,
       credentialId: deps.root.credentialId,
@@ -95,13 +97,13 @@ export async function rerootToPasskeySet(
   const provider = deps.providerFor(set)
   const account = await deps.account(provider)
   // A sign-out that landed meanwhile owns the session: nothing more is saved or shown for it.
-  if (!held()) throw new WalletError("aborted", "the session changed")
+  if (!held()) throw sessionChanged()
   await deps.persist(account, records, held)
   // The signer changes only once the records name its address: the previous-account watcher
   // searches again on a new signer, so a search before the save would find nothing for good.
   await deps.commit(provider)
-  await deps.moveIdentity(account)
   deps.switchAccount(account)
+  await deps.moveIdentity(account)
   await checkpoint({ switched: true })
   return { switched: true, rebound: true }
 }

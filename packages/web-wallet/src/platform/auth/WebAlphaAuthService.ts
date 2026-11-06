@@ -1384,13 +1384,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * The session as it is now, signed in as `credentialId`: the check fails once it is replaced,
-   * signed out or being replaced. A generation alone would miss a sign-out that landed before this
-   * call, since the sign-out leaves a generation of its own.
+   * The session as it is now, signed in as `credentialId`: the check fails once it is replaced or
+   * being replaced, and as soon as a sign-out begins, which drops the key at once. A generation
+   * alone would miss a sign-out that began before this call, since it leaves a generation of its
+   * own.
    */
   holdsSession(credentialId: string): () => boolean {
     const epoch = this.epoch
-    return () => !this.sessionMoved(epoch, credentialId)
+    return () => this.msk !== undefined && !this.sessionMoved(epoch, credentialId)
   }
 
   /** The address this browser's record names for the session's credential; none without a passkey session. */
