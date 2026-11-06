@@ -589,8 +589,29 @@ describe("metadata migration through the real relayer", () => {
         expect(funds.getSnapshot()?.error).toBeUndefined()
         expect(funds.getSnapshot()?.bootstrapTx).toBeUndefined()
         let restartedOnce = false
+        // ZKM-1838 diagnostics: log the record and every batch every 10 s.
+        let lastDump = 0
         await until(async () => {
           const record = await funds.advance()
+          if (Date.now() - lastDump > 10_000) {
+            lastDump = Date.now()
+            const pick = (b: MigrationFundingBatch) => ({
+              binding: b.binding,
+              fromBlock: b.fromBlock,
+              broadcastTx: b.broadcastTx,
+              refunded: b.refunded,
+              received: b.received,
+              abandoned: b.abandoned,
+              resends: b.resends,
+              direct: !!b.direct,
+            })
+            // stderr: vitest holds a test's console output back.
+            process.stderr.write(
+              `[zkm-1838] ${new Date().toISOString()} restarted=${restartedOnce} ` +
+                JSON.stringify(record, (_, v) => (typeof v === "bigint" ? v.toString() : v)) +
+                ` ${JSON.stringify((await fundsRemaining()).map(pick))}\n`,
+            )
+          }
           if (record?.phase === "needsAttention") throw new Error(record.error)
           if (record?.phase === "done") return true
           // Restart both sides once a refund is sent, before its deposit is claimed.

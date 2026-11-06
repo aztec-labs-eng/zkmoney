@@ -91,6 +91,11 @@ for (const mode of ["two-rollup-frozen", "two-rollup-deposits"])
   slow.push(
     `METADATA_TWO_ROLLUP=1 ${runTest("packages/front-core", "test/e2e/metadataSettlement.e2e.ts")} -t ${mode}`,
   )
+// ZKM-1838 diagnostics: grind the frozen mode until it hangs. Distinct commands, so none is cached.
+for (let i = 0; i < 30; i++)
+  slow.push(
+    `ZKM_1838_GRIND=${i} METADATA_TWO_ROLLUP=1 ${runTest("packages/front-core", "test/e2e/metadataSettlement.e2e.ts")} -t two-rollup-frozen`,
+  )
 }
 
 if (want("unit")) {
