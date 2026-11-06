@@ -308,6 +308,7 @@ export function ActivityDetailHost({
     if (!(await writeClipboard(url))) return
     setCopiedLinkId(id)
     clearTimeout(copiedTimer.current)
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
   }, [])
 
@@ -769,7 +770,7 @@ export function ActivityDetailHost({
               moves.find((m) => m.withdrawalLocalId === sheet.move.withdrawalLocalId) ?? sheet.move
             }
             reason="stuck"
-            pace={session.pace}
+            pace={session.page.pace}
             onClose={close}
           />
         )
@@ -782,7 +783,7 @@ export function ActivityDetailHost({
           <SwapExitModal
             record={burns.get(sheet.record.localId) ?? sheet.record}
             reason={sheet.reason}
-            pace={session.pace}
+            pace={session.page.pace}
             onClose={close}
           />
         )
@@ -793,10 +794,7 @@ export function ActivityDetailHost({
   const incomingGone =
     detail?.kind === "incomingRequest" &&
     !feed.items.some((i) => i.kind === "request" && i.role === "incoming" && i.id === detail.id)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (incomingGone) close()
-  }, [incomingGone, close])
+  if (incomingGone) close()
 
   return (
     <HostContext.Provider value={host}>

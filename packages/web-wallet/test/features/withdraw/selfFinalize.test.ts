@@ -184,8 +184,8 @@ describe("selfFinalizeWithdrawal", () => {
 /** The session whose burns these are. */
 const session = {
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }),
-  pace,
   page: {
+    pace,
     config: { l1ChainId: 11155111 },
     chain: fakeReads({
       oxideTuple: async () => ({

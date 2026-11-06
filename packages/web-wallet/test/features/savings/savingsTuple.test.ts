@@ -58,21 +58,21 @@ import {
   savingsTuple,
 } from "../../../src/features/savings/savingsGateway"
 import type { PageFacts } from "../../../src/session/pageChain"
-import { ON_DEMAND, resource } from "@obsidion/front-core"
+import { ON_START, resource } from "@obsidion/front-core"
 
 const hung = new Promise<never>(() => {})
 const pinned = () => pinnedOxideDeployment(state.manifest, { portal: MAIN_PORTAL })
 const page = {
   chain: {
-    oxideDeployment: resource("d", { ...ON_DEMAND, keep: 0 }, async () =>
+    oxideDeployment: resource("d", { ...ON_START, keep: 0 }, async () =>
       state.hang ? hung : pinned(),
     ),
-    oxideTuple: resource("t", { ...ON_DEMAND, keep: 0 }, async () => pinned().pinned.tuple),
+    oxideTuple: resource("t", { ...ON_START, keep: 0 }, async () => pinned().pinned.tuple),
   },
 } as unknown as PageFacts
 const savingsTupleRead = () =>
   savingsTuple({
-    skySavings: resource("s", ON_DEMAND, async () => (await readSkySavings(page)) ?? null),
+    skySavings: resource("s", ON_START, async () => (await readSkySavings(page)) ?? null),
   })
 
 describe("savingsTuple", () => {

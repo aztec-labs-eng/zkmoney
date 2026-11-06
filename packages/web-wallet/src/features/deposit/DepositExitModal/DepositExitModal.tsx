@@ -185,12 +185,9 @@ export function DepositExitModal({
   const sweepBlocked = !sipaSweepAllowed(processingState)
   // Only a live state with no blocker counts; a swept or settled deposit has no state at all.
   const sweepCleared = sweepable && processingState !== undefined && !sweepBlocked
-  const recoveryStarted = useRef(false)
+  const [recoveryStarted, setRecoveryStarted] = useState(false)
   const [revealed, setRevealed] = useState(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (sweepCleared && phase === "form" && !recoveryStarted.current) setRevealed(true)
-  }, [sweepCleared, phase])
+  if (!revealed && sweepCleared && phase === "form" && !recoveryStarted) setRevealed(true)
   const canSweep = offered || revealed
 
   const typedValid = isAddress(destination)
@@ -232,7 +229,7 @@ export function DepositExitModal({
       setRefused(prompt.openElsewhere)
       return
     }
-    if (next === "recover") recoveryStarted.current = true
+    if (next === "recover") setRecoveryStarted(true)
     setAction(next)
     setRefusal(undefined)
     setRefused(undefined)
@@ -248,7 +245,7 @@ export function DepositExitModal({
       destination: bridgeMode ? (destination as Address) : undefined,
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,
-      pace: session.pace,
+      pace: session.page.pace,
       // Confirming means the wallet answered; the slot frees before the receipt lands.
       onStage: (next: L1ExitStage) => {
         setStage(next)
@@ -305,6 +302,7 @@ export function DepositExitModal({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setRefused(e.message)
         return
       }
@@ -313,6 +311,7 @@ export function DepositExitModal({
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       if (isPasskeyPolicyError(e)) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setRefusal({ name: e.name, message: e.message })
         return
       }

@@ -37,7 +37,7 @@ import { BootErrorScreen } from "../ui/BootErrorScreen"
 import {
   BootSplash,
   assertCustomL1RpcSimulates,
-  bootWaitsForDemand,
+  bootWaitsForStart,
   describeBootError,
   identityReads,
   isPayPath,
@@ -165,7 +165,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       // failed open is the store's `failed` view.
       await sessionLoaded(session)
       const path = location.pathname
-      if (isPayPath(path) && !bootWaitsForDemand(session.identity.get(), path)) warmPxe()
+      if (isPayPath(path) && !bootWaitsForStart(session.identity.get(), path)) warmPxe()
       page.activeSince.set(Date.now())
     },
     activate: activateTab,

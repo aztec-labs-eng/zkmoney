@@ -22,20 +22,19 @@ export function CheckAgainPill({
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (pressedAt === undefined) return
-    setSpun(false)
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(() => setSpun(true), CHECK_SPIN_MS)
     return () => clearTimeout(timer)
   }, [pressedAt])
   const busy = checking || (pressedAt !== undefined && !spun)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (pressedAt === undefined || busy) return
+  if (pressedAt !== undefined && !busy) {
     setChecked(true)
     setPressedAt(undefined)
-  }, [pressedAt, busy])
+  }
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!checked) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(() => setChecked(false), CHECKED_MS)
     return () => clearTimeout(timer)
   }, [checked])
@@ -47,6 +46,7 @@ export function CheckAgainPill({
       aria-busy={busy || undefined}
       onClick={() => {
         setChecked(false)
+        setSpun(false)
         setPressedAt(Date.now())
         onClick()
       }}
@@ -93,6 +93,7 @@ export function WaitingBlock({
   useEffect(() => {
     if (lastReadAt === undefined) return
     setNow(Date.now())
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [lastReadAt])

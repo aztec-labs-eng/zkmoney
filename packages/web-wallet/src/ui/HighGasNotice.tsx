@@ -26,6 +26,7 @@ function usePolled<T>(read: (() => Promise<T>) | undefined): T | null {
       )
     }
     poll()
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = pauseWhenHidden.setInterval(poll, POLL_MS)
     return () => {
       seq++

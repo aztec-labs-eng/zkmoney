@@ -13,6 +13,7 @@ import {
   type PersistentStore,
   type ProvingGate,
   type Turn,
+  createClock,
   memoryStore,
   type ReadonlyStore,
   type Store,
@@ -124,6 +125,8 @@ export interface Page extends PageSessions, PageWallet {
   visible: ReadonlyStore<boolean>
   /** Every poll on outside state waits on it; a test world wakes it. */
   pace: Pace
+  /** Wall time each second, ticking while a countdown reads it. */
+  seconds: ReadonlyStore<number>
   /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
   leaving: Store<boolean>
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
@@ -164,7 +167,7 @@ export interface Page extends PageSessions, PageWallet {
   registrationTurn: Turn
   /** Who pays each sponsored batch, over the page's auth service. */
   sponsors: PageSponsors
-  /** Sky's live rate the landing advertises; the boot demands it. */
+  /** Sky's live rate the landing advertises; the boot starts it. */
   landingRate: Resource<LiveApy>
   /** The taps the pre-boot screen took before the wallet's router was up. */
   preBoot: PreBoot
@@ -198,7 +201,7 @@ export function openPage(
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(config, contractServiceOptions.resolveClassArtifact, primed)
-  // The Main token's co-signer, built on first demand; it shares every token's fleet signers.
+  // The Main token's co-signer, built on its first start; it shares every token's fleet signers.
   let oxideSource: TeeSignerSource | undefined
   const oxideSigner = (): TeeSignerSource =>
     (oxideSource ??= createOxideTeeSignerSource({
@@ -232,6 +235,7 @@ export function openPage(
     auth,
     visible: documentVisible,
     pace,
+    seconds: createClock(1000),
     leaving: memoryStore(false),
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
     activeSince: memoryStore(performance.timeOrigin),
@@ -288,7 +292,6 @@ export const pageSessionDeps =
       wallet: page.wallet,
       contractService: page.contractService,
       visible: page.visible,
-      pace: page.pace,
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
       custody: registrationCustody,

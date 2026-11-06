@@ -8,7 +8,6 @@ import { committed, seedDeviceKeys } from "../../support/page"
 import catalogCopy from "../../../src/errors/catalog.copy"
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true

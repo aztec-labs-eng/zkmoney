@@ -89,6 +89,7 @@ import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt } from "../../../lib/fmt"
 import depositCopy from "./DepositScreen.copy"
 import styles from "./DepositScreen.module.css"
+import { useOpened } from "../../../ui/useScreenFlow"
 
 /** How long the sheet says "Address copied!" before it waits for the funds. */
 const COPIED_MS = 2_000
@@ -303,11 +304,7 @@ function DepositScreenBody({
   const quoteLoading = fee == null && !factsFailed
   const reloadFacts = () => setFactsAttempt((n) => n + 1)
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 once per opening
-  }, [])
+  useOpened(() => fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined))
   const reportedOwed = useRef(false)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
@@ -651,6 +648,7 @@ function DepositScreenBody({
     void copy(shown.address).then((ok) => {
       if (!ok || step !== "address") return
       clearTimeout(waitTimer.current)
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1806
       waitTimer.current = setTimeout(() => setStep("awaiting"), COPIED_MS)
     })
   }
@@ -841,6 +839,7 @@ function DepositScreenBody({
           address={shown?.address}
           paymentUri={paymentUri}
           publishing={!!shown?.publishing}
+          // eslint-disable-next-line local/message-in-state -- ZKM-1895
           creatingNote={capped ? new AddressesPublishingError().message : undefined}
           canCopy={ready}
           copied={copied}

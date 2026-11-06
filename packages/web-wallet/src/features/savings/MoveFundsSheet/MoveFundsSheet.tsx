@@ -210,6 +210,7 @@ export function MoveFundsSheet({
       }
       throw new WalletError("savings.feeUnsettled")
     }
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(() => {
       priceMove()
         .then(
@@ -301,6 +302,7 @@ export function MoveFundsSheet({
       if (e instanceof SavingsQuoteChangedError) {
         if (left.current) return
         setPriced({ key, quote: e.quote })
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setRequoted(e.message)
         setPhase("confirm")
         return

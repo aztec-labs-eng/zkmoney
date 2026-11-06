@@ -66,7 +66,7 @@ describe("fundingTransfers", () => {
     })
   const reading = (read: () => Promise<RegistrationFunding | null>, view = deposits()) => {
     const r = fundingTransfers(read, { view } as never).of(record)
-    r.demand()
+    r.start()
     return r
   }
 
@@ -120,7 +120,7 @@ describe("fundingTransfers", () => {
     const reads = fundingTransfers(read, { view } as never)
     const r = reads.of(record)
     expect(reads.of({ ...record, sipaAddress: SIPA.toUpperCase() })).toBe(r)
-    r.demand()
+    r.start()
     held("1")
     await flush()
     expect(r.get()).toEqual({ status: "ready", value: first })
@@ -139,7 +139,7 @@ describe("fundingTransfers", () => {
     const view = deposits("funded")
     const read = vi.fn(async (): Promise<RegistrationFunding | null> => null)
     const reads = fundingTransfers(read, { view } as never)
-    reads.of(record).demand()
+    reads.of(record).start()
     await flush()
     for (const phase of ["sweeping", "broadcast", "claimed"])
       view.set({ ...view.get(), records: [{ sipaAddress: SIPA, phase }] } as never)

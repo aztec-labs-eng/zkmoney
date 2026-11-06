@@ -47,7 +47,7 @@ describe("registrationPricing", () => {
   it("reads a failed fee again after 2 s, doubling to 30 s", async () => {
     const p = pricing()
     p.reads.sweepFee.mockRejectedValue(new Error("rpc"))
-    p.sweepFee.demand()
+    p.sweepFee.start()
     await flush()
     for (const [i, wait] of [2_000, 4_000, 8_000, 16_000, 30_000, 30_000].entries()) {
       await vi.advanceTimersByTimeAsync(wait - 1)
@@ -60,7 +60,7 @@ describe("registrationPricing", () => {
   it("reads a failed fee again at once on retry, and leaves a read one alone", async () => {
     const p = pricing()
     p.reads.sweepFee.mockRejectedValueOnce(new Error("rpc"))
-    p.sweepFee.demand()
+    p.sweepFee.start()
     await flush()
     expect(p.sweepFee.get().status).toBe("failed")
     retryPricing(p)

@@ -526,7 +526,6 @@ export function sessionTasks(session: Core) {
     namespace,
     database: deps.database,
     device: deps.device,
-    pace: deps.pace,
     identity: session.identity,
     auth: session.auth,
     signup: page.signup,
@@ -681,13 +680,13 @@ export function sessionTasks(session: Core) {
       confirmTag,
       registrationRecovery: recovery,
       ...pricing,
-      /** Who funded each registration address, read once a view demands it. */
+      /** Who funded each registration address, read once a view starts it. */
       fundingTransfers: funding,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending: railPending.readonly,
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
-      /** The PXE's SIPA discovery setup, built on first demand. */
+      /** The PXE's SIPA discovery setup, built on its first start. */
       sipaDiscovery,
       /** The account's own deposit addresses; null for a visitor. */
       sipaAddresses,
@@ -702,7 +701,7 @@ export function sessionTasks(session: Core) {
           tuple: () => readyValue(session.page.chain.oxideTuple),
           config,
           publicClient: l1PublicClient(config),
-          pace: deps.pace,
+          pace: page.pace,
           tokenMetadata: (token) => tokenMetadata(session.page, token),
           displayFacts: (token) => loadDepositDisplayFacts(session.page, token),
           balance: (account, token) => readL1DepositTokenBalance(account, token, session.page),

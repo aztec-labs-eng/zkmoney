@@ -67,7 +67,6 @@ import {
   type TeeSignerSource,
   type Withdrawals,
 } from "@obsidion/front-core"
-import type { Pace } from "@obsidion/core/cadence"
 import type {
   AlphaAuthService,
   CommitSecretInput,
@@ -101,7 +100,7 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
   /** The session these parts are of: its keys sign and its record names the account. */
-  session: SponsorParts & Pick<Session, "contractService" | "pace">
+  session: SponsorParts & Pick<Session, "contractService">
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -153,8 +152,6 @@ export interface SessionDeps {
   /** The page's, over `wallet`. */
   contractService: Resource<ContractService>
   visible: ReadonlyStore<boolean>
-  /** The page's: the runtime's cadences and the views' polls wait on it. */
-  pace: Pace
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
   /** Why the account's deposits wait for their sweeps; undefined while it cannot read L1. */
@@ -304,8 +301,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     deps,
     ended,
     db,
-    /** The page's: every poll on outside state waits on it. */
-    pace: deps.pace,
     wallet,
     contractService,
     transfers,
@@ -400,7 +395,7 @@ export function openSession(deps: SessionDeps): Session {
     db,
     milestones,
     visible: deps.visible,
-    pace: deps.pace,
+    pace: deps.page.pace,
   })
   features.started()
   return {
@@ -412,7 +407,6 @@ export function openSession(deps: SessionDeps): Session {
     device: deps.device,
     sessionLock: deps.sessionLock,
     leaving: deps.leaving,
-    pace: deps.pace,
     get network() {
       return deps.page.config.network
     },
@@ -480,7 +474,7 @@ export function openSession(deps: SessionDeps): Session {
     tokenRows: core.tokenRows,
     /** Null for a visitor. */
     account,
-    /** Null for a visitor; built once a route that needs assets demands it. */
+    /** Null for a visitor; built once a route that needs assets starts it. */
     token,
     teeSigner,
     /** Main's balance: cached until the token is built, then live. */
@@ -710,12 +704,12 @@ export async function accountKitOf(session: ChainSession & Pick<Session, "accoun
 export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 
 /** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
-export function useAssetDemand(ready: boolean): void {
+export function useStartAssets(ready: boolean): void {
   const { token, teeSigner } = useSession()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!ready) return
-    token?.demand()
-    teeSigner.demand()
+    token?.start()
+    teeSigner.start()
   }, [ready, token, teeSigner])
 }

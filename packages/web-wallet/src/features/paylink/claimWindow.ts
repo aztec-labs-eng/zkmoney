@@ -7,7 +7,13 @@
 import { useEffect, useRef, useState } from "react"
 import { bestEffort } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { isPaylinkWindowNotOpenRevert, isPaylinkWindowRevert } from "@obsidion/front-core"
+import {
+  isPaylinkWindowNotOpenRevert,
+  isPaylinkWindowRevert,
+  memoryStore,
+  useStore,
+} from "@obsidion/front-core"
+import type { ReadonlyStore } from "@obsidion/front-core"
 import type { LinkStatus, PaymentLink } from "./types"
 
 /** A link that can no longer be claimed has nothing else to offer: its message is the whole page. */
@@ -100,6 +106,12 @@ interface SlotGrid {
   slotDuration: number
 }
 
+const NO_CLOCK = memoryStore(0).readonly
+
+/** The clock a countdown reads: the page's `seconds` while a wait is set, a still one otherwise. */
+export const countdownClock = (wait: number | undefined, seconds: ReadonlyStore<number>) =>
+  wait ? seconds : NO_CLOCK
+
 /**
  * Device-clock seconds until the block that opens a claim at chain time `target` lands. A block
  * carries its slot's start time and lands `lead` seconds before it, so the window opens with the
@@ -120,6 +132,7 @@ export function useClaimCountdown(
   claimWait: number | undefined,
   chainNow: number | undefined,
   node: AztecNode | undefined,
+  seconds: ReadonlyStore<number>,
 ): string | undefined {
   const [grid, setGrid] = useState<SlotGrid>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
@@ -153,18 +166,10 @@ export function useClaimCountdown(
     else if (chainNow !== firstRead.current) setLead(chainNow - Date.now() / 1000)
   }, [chainNow])
 
-  const [now, setNow] = useState<number>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!claimWait) return
-    const read = () => setNow(Date.now() / 1000)
-    read()
-    const timer = setInterval(read, 1000)
-    return () => clearInterval(timer)
-  }, [claimWait])
+  const now = useStore(countdownClock(claimWait, seconds)) / 1000
 
   if (!claimWait || chainNow === undefined) return undefined
-  const onGrid = now !== undefined && grid && Math.abs(chainNow - now) < 2 * grid.slotDuration
+  const onGrid = grid && Math.abs(chainNow - now) < 2 * grid.slotDuration
   const left = onGrid
     ? secondsToOpeningBlock(chainNow + claimWait, now, grid, lead ?? 0)
     : claimWait

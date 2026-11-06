@@ -154,6 +154,7 @@ export function useDepositTokensRead(
           console.warn("[deposit] accepted tokens unavailable:", err)
           if (!live) return
           setFailedFor(intent)
+          // eslint-disable-next-line local/timer-in-view -- ZKM-1806
           timer = setTimeout(next, DEPOSIT_TOKENS_RETRY_MS)
         },
       )

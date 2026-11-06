@@ -134,7 +134,8 @@ export function ReceiveScreen() {
         setSendHint(recipientNotUpgradedCopy.requestHint(contact))
       } else {
         setSendError(
-          errorCopy(e) ?? (e instanceof Error ? e.message : "Couldn't send the request"), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
+          // eslint-disable-next-line local/message-in-state -- ZKM-1895
+          errorCopy(e) ?? (e instanceof Error ? e.message : "Couldn't send the request"),
         )
       }
       setSending(undefined)

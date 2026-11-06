@@ -12,7 +12,7 @@ export interface GoldenTicketOfferRead {
 }
 
 /** Starts the read before the page that shows it mounts; that page's first read takes it. */
-export const prefetchGoldenTicketOffer = (offers: PageTicketOffer): void => offers.early.demand()
+export const prefetchGoldenTicketOffer = (offers: PageTicketOffer): void => offers.early.start()
 
 /** The prefetched offer once it has landed. */
 export const usePrefetchedGoldenTicketOffer = (offers: PageTicketOffer) => useResource(offers.early)

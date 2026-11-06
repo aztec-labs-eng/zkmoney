@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import {
@@ -30,6 +30,7 @@ import {
   saveEtherfiAddress,
   useSavedEtherfiAddress,
 } from "../etherfi"
+import { useOpened } from "../../../ui/useScreenFlow"
 
 /** How long the factory read waits before the address reads as unconfirmed. A public RPC can be slow. */
 const VERDICT_WAIT_MS = 10_000
@@ -57,10 +58,7 @@ export function WithdrawEtherfiScreen() {
   const [keep, setKeep] = useState(true)
   const [chosen, setChosen] = useState<Address>()
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    fireEvent("withdraw_opened", { method: "etherfi" })
-  }, [])
+  useOpened(() => fireEvent("withdraw_opened", { method: "etherfi" }))
 
   const usingSaved = !!saved && !replacing
   const raw = usingSaved ? saved : query.trim()

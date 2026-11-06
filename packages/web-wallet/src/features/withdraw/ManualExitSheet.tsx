@@ -81,8 +81,8 @@ export function ManualExitSheet({
   done: ReactNode
   onClose: () => void
 }) {
-  const { page, pace } = useSession()
-  const { config } = page
+  const { page } = useSession()
+  const { config, pace } = page
   const { l1TxUrl } = l1Links(config)
   const { copied, copy } = useCopy()
   const bridgeMode = isDesktopL1SubmitActive()
@@ -139,6 +139,7 @@ export function ManualExitSheet({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setRefused(e.message)
         return
       }

@@ -45,7 +45,7 @@ async function telemetryMock(
 ) {
   return { ...(await importOriginal()), reportBackupPasskeySignIn: h.reportBackupPasskeySignIn }
 }
-vi.mock("../../../src/lib/backupPasskeyTelemetry", telemetryMock) // slice-check-ignore: unmigrated sign-in
+vi.mock("../../../src/lib/backupPasskeyTelemetry", telemetryMock) // debt-check-ignore: unmigrated sign-in
 const FACTORY = `0x${"11".repeat(20)}` as const
 const identityReader = {
   readNameOf: (...args: unknown[]) => h.readNameOf(...(args as [])),

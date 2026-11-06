@@ -344,11 +344,8 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
   }, [])
 
   // Clamp scroll offsets when content or viewport changes.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    setScrollLeft((s) => Math.min(s, maxScrollLeft))
-    setScrollTop((s) => Math.min(s, maxScrollTop))
-  }, [maxScrollLeft, maxScrollTop])
+  if (scrollLeft > maxScrollLeft) setScrollLeft(maxScrollLeft)
+  if (scrollTop > maxScrollTop) setScrollTop(maxScrollTop)
 
   // ── Zoom with scroll-center preservation ───────────────────────────────────
 
