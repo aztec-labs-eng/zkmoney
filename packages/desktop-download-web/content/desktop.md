@@ -159,8 +159,8 @@ Tor does not cover:
 
 - **Sends from your Ethereum wallet.** They open in your regular browser, outside Tor, and that
   wallet's own RPC sees the deposit addresses you fund from it.
-- **A personal API key** in a custom Ethereum RPC address or Aztec node key. It identifies you to
-  its provider on every request.
+- **A personal API key**, in a custom Ethereum RPC address or set for the Aztec node. It identifies
+  you to its provider on every request.
 - **Links to your earlier sessions.** The app uses the same browser profile with Tor on and off, so
   cookies, cache and the WalletConnect and XMTP identities carry over.
 - **Your device's settings.** A browser policy set by your organization, or an extension you

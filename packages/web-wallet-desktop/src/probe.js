@@ -22,7 +22,7 @@ async function withRetry(attempt) {
 //                   shipped-configuration setting gets past it
 // Identity, network and schema checks stay with the wallet: a document that
 // fails them is a build problem, not an outage.
-// `timeoutMs` is per attempt; Tor's latency needs more (R10).
+// `timeoutMs` is per attempt; callers pass a longer one under Tor.
 async function probeConfigProfile(
   url,
   { fetchImpl = fetch, now = () => new Date(), timeoutMs = PROBE_TIMEOUT_MS } = {},

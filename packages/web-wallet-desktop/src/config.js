@@ -223,9 +223,9 @@ function torLaunch(config, endpointState) {
   return { enabled, socksPort: enabled ? config.tor.proxy.port : null }
 }
 
-// A settings-page save. The page sends `torEnabled` only when the user changed the box; otherwise,
-// and whenever the environment decides Tor, the file keeps its own value, never one the
-// environment or the build default put on the page.
+// The values a settings-page save writes. The page sends `torEnabled` only when the user changed
+// the box. Otherwise, or when OBSIDION_TOR_ENABLED is set, the file keeps the value it has, so a
+// value the page showed from the environment or the build default is never saved.
 function settingsSaveValues(endpointsFilePath, body, endpointState, rules = {}) {
   if (endpointState.sources.torEnabled !== "env" && "torEnabled" in body) return body
   let saved

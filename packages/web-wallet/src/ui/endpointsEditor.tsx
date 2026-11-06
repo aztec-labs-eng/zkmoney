@@ -197,8 +197,8 @@ export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
 
 /**
  * The fields. `defaults` holds the host of each default the wallet dials, for its placeholder; a
- * kind it lacks shows the fixed text instead. Under zk.money Desktop they say what Tor covers,
- * unless `torNote` is off for a host that says it itself.
+ * kind it lacks shows the fixed text instead. In zk.money Desktop the fields also show what Tor
+ * covers; a page that shows that note itself passes `torNote={false}`.
  */
 export function EndpointFields({
   editor,

@@ -4,8 +4,9 @@ import copy from "./TorSetting.copy"
 import styles from "./TorSetting.module.css"
 
 /**
- * The launcher's Tor setting. It applies at the next launch, so saving a change restarts it. An
- * environment override (`envWarning`) decides it, so the box is locked and promises no change.
+ * The launcher's Tor setting. It applies at the next launch, so saving a change restarts the app.
+ * When an environment variable sets Tor (`envWarning`), the box is locked and shows no pending
+ * change.
  */
 export function TorSetting({
   tor,

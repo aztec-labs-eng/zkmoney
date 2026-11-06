@@ -38,7 +38,7 @@ function createWalletSession({
   let answered = false
   // From the close command until the replacement is spawned.
   let pending = false
-  // From the close command of `close()` until Chrome exits.
+  // True from when `close()` sends its close command until Chrome exits.
   let closing = false
   let menuShown = false
   // Settings-window launches that have not exited yet.
@@ -175,7 +175,7 @@ function createWalletSession({
       await closeChrome(child)
     } catch (error) {
       // A pipe that refuses the command usually means Chrome is already exiting, and its exit
-      // handler then owns what follows. Only a Chrome still running calls it off.
+      // handler takes over. Fail only if Chrome is still running after the grace period.
       if (!(await exitsWithin(child, CLOSE_GRACE_MS))) throw error
     }
   }

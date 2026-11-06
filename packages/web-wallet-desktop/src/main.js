@@ -43,9 +43,10 @@ let torRoute = null
 let walletSession = null
 let torProxy = null
 let quitting = false
-// The launcher starts again once it has quit.
+// Set once a restart is requested: the launcher starts again after it quits.
 let restartRequested = false
-// Set when the saved setting is what turned Tor on: saves it off. The Tor error dialog offers it.
+// Saves the Tor setting as off. Set only when the saved setting alone turned Tor on, so the Tor
+// error dialog can offer "Turn off Tor and relaunch".
 let turnTorOff = null
 // Module-scope so the tray isn't garbage-collected (a GC'd Tray vanishes from the bar).
 let tray = null
@@ -233,7 +234,8 @@ async function start() {
   })
 
   const settingsToken = crypto.randomBytes(16).toString("hex")
-  // Set by a settings relaunch that changes Tor: the wallet's Chrome closes, then the launcher.
+  // Set when a settings relaunch changes Tor: once the wallet's Chrome closes, the launcher
+  // restarts.
   let restartOnClose = false
   let localPort = null
   // { state, detail, overridden, bakedExpired } from the startup profile probe; null when no URL
