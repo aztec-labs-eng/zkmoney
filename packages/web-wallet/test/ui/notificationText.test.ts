@@ -2,7 +2,7 @@
 /** A bell entry names its sender as the activity row does, and quotes its figure in dollars. */
 import { truncateMiddle, type OperationRecord, type TokenTransaction } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
-import { operationText } from "../../src/features/operations/operationEntries"
+import { operationIdOf, operationText } from "../../src/features/operations/operationEntries"
 import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/notifications.copy"
 import { notificationText } from "../../src/ui/notificationText"
@@ -65,5 +65,12 @@ describe("an operation's entry", () => {
     expect(notificationText({ about: { kind: "operation", record } })).toEqual(
       operationText(record),
     )
+  })
+})
+
+describe("operationIdOf", () => {
+  it("reads the operation an operation entry stands for, and none for any other entry", () => {
+    expect(operationIdOf("operation:op1")).toBe("op1")
+    expect(operationIdOf("receive:0xaa")).toBeUndefined()
   })
 })

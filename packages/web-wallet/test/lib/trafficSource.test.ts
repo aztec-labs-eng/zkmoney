@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { ONBOARDING_EVENT_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
 import { ATTRIBUTED_EVENTS } from "../../src/lib/analytics"
 import {
+  ATTRIBUTION_TTL_MS,
   CHANNELS,
   TRAFFIC_SOURCES,
   attribution,
   captureLandingSource,
   landingAttribution,
+  markTicketChannel,
   withLandingSource,
 } from "../../src/lib/trafficSource"
 
@@ -58,4 +60,18 @@ describe("a visit handed out of an app's browser", () => {
 
 it("reads an address it cannot parse as a direct visit to no link", () => {
   expect(attribution("not a url", "https://t.co/abc")).toEqual(attribution("https://zk.money/", ""))
+})
+
+describe("markTicketChannel", () => {
+  afterEach(() => localStorage.removeItem("webwallet.attribution"))
+
+  it("files the landing under the ticket channel, which an untagged visit within the hour keeps", () => {
+    window.history.replaceState(null, "", "/")
+    markTicketChannel(1_000)
+    expect(landingAttribution().channel).toBe("ticket")
+    captureLandingSource(1_000 + ATTRIBUTION_TTL_MS - 1)
+    expect(landingAttribution().channel).toBe("ticket")
+    captureLandingSource(1_000 + ATTRIBUTION_TTL_MS)
+    expect(landingAttribution().channel).toBe("none")
+  })
 })
