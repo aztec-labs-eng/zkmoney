@@ -1,19 +1,22 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TokenService, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
+import type { Session } from "../../session/session"
 
-const services = new WeakMap<ObsidionWallet, Map<string, Promise<TokenService>>>()
+/** The page's token services, by wallet, then by account and token. */
+export type TokenServices = WeakMap<ObsidionWallet, Map<string, Promise<TokenService>>>
 
 /**
  * The service of one L2 token for one account, one per wallet: every reader of a token shares it,
  * so the PXE registers the token once. A failed create is tried again.
  */
 export function l2TokenService(
+  { tokenServices }: Pick<Session["page"], "tokenServices">,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   l2Token: string,
 ): Promise<TokenService> {
-  const byKey = services.get(wallet) ?? new Map<string, Promise<TokenService>>()
-  services.set(wallet, byKey)
+  const byKey = tokenServices.get(wallet) ?? new Map<string, Promise<TokenService>>()
+  tokenServices.set(wallet, byKey)
   const key = `${account.getAddress().toString()}:${l2Token.toLowerCase()}`
   const cached = byKey.get(key)
   if (cached) return cached

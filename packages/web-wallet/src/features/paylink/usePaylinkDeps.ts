@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useContractServiceContext, type WithdrawalRecord, useResource } from "@obsidion/front-core"
+import { type WithdrawalRecord, useResource } from "@obsidion/front-core"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
 import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
@@ -15,11 +15,13 @@ export type PaylinkKit = Omit<SponsoredPaylinkDeps, "account">
  */
 export function usePaylinkKit(): PaylinkKit | undefined {
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const rollupAddress = obsidionWallet?.networkId
   const tokenService = useResource(session.token)
   const teeSigner = useResource(session.teeSigner)
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const ready = !!(obsidionWallet && tokenService && teeSigner && contractService && rollupAddress)
   // A rebuilt resource gives new deps, so whatever read them reads again.
   return useMemo(
@@ -44,10 +46,12 @@ export function usePaylinkDeps(): SponsoredPaylinkDeps | undefined {
  */
 export function useLinkExitDeps(): PaylinkExitDeps | undefined {
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const rollupAddress = obsidionWallet?.networkId
   const teeSigner = useResource(session.teeSigner)
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const ready = !!(obsidionWallet && teeSigner && contractService)
   return useMemo(
     () => (ready ? { rollupAddress, session } : undefined),
@@ -79,8 +83,10 @@ export function useLinkVoucher(
   const deps = useLinkExitDeps()
   const session = useSession()
   // Checking funding requires neither an account nor the signer used for the eventual burn.
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const wallet = useResource(session.wallet)
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const [uses, setUses] = useState<number>()
   const [error, setError] = useState<string>()
   const [attempt, setAttempt] = useState(0)
@@ -90,6 +96,7 @@ export function useLinkVoucher(
   // The token the page's own read found, so the voucher read skips its own read of the note.
   const token = useRef(link?.tokenAddress)
   token.current = link?.tokenAddress
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     setUses(undefined)
     setError(undefined)

@@ -19,9 +19,10 @@ import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   composeWireNameHash,
+  fixed,
   memoryStore,
   registrationCommitments,
-  resetDeploymentScanRangeForTests,
+  deploymentScans,
 } from "@obsidion/front-core"
 import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
 
@@ -178,8 +179,25 @@ const h = vi.hoisted(() => ({
   identity: { current: null as { address: string; handle: string } | null },
 }))
 
+const pageChain = {
+  otherManifestSources: fixed("o", []),
+  savingsTuple: fixed("s", null),
+  scans: deploymentScans(),
+}
 /** The session the probe runs in. */
 const session = {
+  page: {
+    config: {
+      oxideProfile: {
+        manifestUrl: "https://manifest.example/staging.v4.json",
+        portal: "0x" + "01".repeat(20),
+      },
+      network: "sandbox",
+      l1ChainId: 11155111,
+      assets: [],
+    },
+    chain: pageChain,
+  },
   namespace: { id: "acct" },
   device: { get: () => ({ storageId: "acct" }) },
   transfers: { all: async () => [] },
@@ -212,24 +230,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readDepositSIPAImplementation: async () => "0x" + "dd".repeat(20),
   TokenService: { create: async () => ({ getBalance: async () => h.balance.current }) },
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({
-    oxideProfile: {
-      manifestUrl: "https://manifest.example/staging.v4.json",
-      portal: "0x" + "01".repeat(20),
-    },
-    network: "sandbox",
-    l1ChainId: 11155111,
-    assets: [],
-  }),
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => (h.active.current as CountingClient).client,
   l1MulticallClient: () => (h.active.current as CountingClient).client,
-  getOtherManifestSources: async () => [],
-}))
-vi.mock("../../../src/features/savings/savingsGateway", () => ({
-  getSavingsTuple: async () => undefined,
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../src/features/paylink/chainTime", () => ({
@@ -301,8 +304,8 @@ async function boot(
 beforeEach(() => {
   vi.clearAllMocks()
   h.identity.current = null
-  // Every row here is the cost of a COLD boot; the deployment-block cache spans a session.
-  resetDeploymentScanRangeForTests()
+  // Every row here is the cost of a COLD boot; the deployment-block cache spans a page.
+  pageChain.scans = deploymentScans()
 })
 
 describe("migration scan budget of one wallet boot", () => {

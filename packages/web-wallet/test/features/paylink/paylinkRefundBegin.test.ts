@@ -14,7 +14,6 @@ import {
 } from "@obsidion/front-core"
 import { recoverSponsoredLink } from "../../../src/features/paylink/sponsoredPaylink"
 import { closeSession } from "../../../src/session/session"
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { openTestSession } from "../../support/session"
 
 const NOW = 1_800_000_000
@@ -32,7 +31,6 @@ const fragment = encodePaylinkInline(params)
 afterEach(closeSession)
 
 it("reads the link as refunding from the tap, before any chain read", async () => {
-  await seedBootConfig()
   let tip!: (block: unknown) => void
   const session = openTestSession({
     wallet: {

@@ -2,7 +2,7 @@
  * The Standard/Faster choice every tipped burn offers, and the row that shows it. A flow reads the
  * choice, prices its fee with `pricedTip`, then settles the tip it burns against what it can afford.
  */
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import type { WithdrawalSpeedupNode } from "@obsidion/front-core"
 import {
   fasterIsWorthIt,
@@ -99,9 +99,12 @@ export function useSpeedOutcome(
 ): SpeedOutcome {
   const { offer, settled, held, speed, setSpeed } = choice
   const blocked = offer && !settled && !held && covers === false ? blockedCopy : undefined
-  useEffect(() => {
+  // Each block falls back to Standard, and that counts as the choice.
+  const [seenBlock, setSeenBlock] = useState<string>()
+  if (seenBlock !== blocked) {
+    setSeenBlock(blocked)
     if (blocked) setSpeed("standard")
-  }, [blocked, setSpeed])
+  }
   const proverTip = speed === "faster" && offer && !settled && !blocked ? offer.proverTip : 0n
   return { blocked, proverTip }
 }

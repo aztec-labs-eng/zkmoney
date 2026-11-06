@@ -11,7 +11,7 @@ describe("selectFeed: backup passkey adds", () => {
   it("keeps a backup passkey's stalled deposit behind its funding", () => {
     const stalled = deposit({
       sipaAddress: addr("06"),
-      intent: "user-op",
+      intent: "add-passkey",
       phase: "sweeping",
       amount: "1.1",
       netAmount: undefined,
@@ -25,7 +25,7 @@ describe("selectFeed: backup passkey adds", () => {
   })
 
   it("files a SIPA the account pays itself as a backup passkey's arrival, added once swept", () => {
-    const arrival = deposit({ intent: "user-op" })
+    const arrival = deposit({ intent: "add-passkey" })
     const [item] = feedOf({ deposits: [arrival] }).items
     expect(item).toMatchObject({ kind: "deposit", intent: "backup" })
     expect(item).not.toHaveProperty("stopped")
@@ -36,7 +36,7 @@ describe("selectFeed: backup passkey adds", () => {
 
   // The funding row carries a stopped add's recovery; the deposit alone must not claim the add.
   it("keeps a stopped backup add's deposit behind its funding, and marks it stopped alone", () => {
-    const held = deposit({ sipaAddress: addr("07"), intent: "user-op", phase: "recoverable" })
+    const held = deposit({ sipaAddress: addr("07"), intent: "add-passkey", phase: "recoverable" })
     const funding = burn({ recipient: addr("07"), intent: "backup" })
     const shown = (d: SipaDeposit, withdrawals = [funding]) =>
       feedOf({ deposits: [d], withdrawals }).items.filter((i) => i.kind === "deposit")
@@ -84,7 +84,7 @@ describe("selectFeed: backup passkey adds", () => {
   const backupLeftover = () => {
     const credit = { netAmount: ((6n * E18) / 10n).toString(), fee: ((5n * E18) / 10n).toString() }
     const sweep = { inboxIndex: "1", sweepTxHash: `0x${"01".repeat(32)}`, ...credit }
-    return deposit({ sipaAddress: addr("05"), intent: "user-op", ...credit, sweeps: [sweep] })
+    return deposit({ sipaAddress: addr("05"), intent: "add-passkey", ...credit, sweeps: [sweep] })
   }
   // 1.30 sent, 1.10 released to the address.
   const backupFees = {

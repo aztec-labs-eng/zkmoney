@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { depositArrivalMinutes, depositArrivalSeconds } from "@obsidion/front-core"
+import {
+  depositArrivalMinutes,
+  depositArrivalSeconds,
+  memoryStore,
+  useStore,
+} from "@obsidion/front-core"
+import { wallClock } from "../../lib/clock"
 
-/** How often the figure is recomputed, so it follows the slot grid. */
-const TICK_MS = 30_000
+const NO_CLOCK = memoryStore(0).readonly
 
 export interface ArrivalGrid {
   l1GenesisTime: number
@@ -24,30 +30,20 @@ export async function loadArrivalGrid(
  */
 export function useDepositArrivalMinutes(node: AztecNode | undefined): number | undefined {
   const [grid, setGrid] = useState<ArrivalGrid>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!node) return
     let live = true
-    loadArrivalGrid(node).then(
-      (loaded) => live && setGrid(loaded),
-      () => {},
+    void bestEffort(
+      "unknown",
+      loadArrivalGrid(node).then((loaded) => live && setGrid(loaded)),
     )
     return () => {
       live = false
     }
   }, [node])
 
-  const [minutes, setMinutes] = useState<number>()
-  useEffect(() => {
-    if (!grid) return
-    const compute = () =>
-      setMinutes(
-        depositArrivalMinutes(
-          depositArrivalSeconds({ nowSeconds: Math.floor(Date.now() / 1000), ...grid }),
-        ),
-      )
-    compute()
-    const timer = setInterval(compute, TICK_MS)
-    return () => clearInterval(timer)
-  }, [grid])
-  return minutes
+  // The clock ticks only once the grid is read.
+  const nowSeconds = Math.floor(useStore(grid ? wallClock : NO_CLOCK) / 1000)
+  return grid && depositArrivalMinutes(depositArrivalSeconds({ nowSeconds, ...grid }))
 }

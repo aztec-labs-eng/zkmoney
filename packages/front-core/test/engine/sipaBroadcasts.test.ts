@@ -1,3 +1,4 @@
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { openDatabase, type Database, type DatabaseBackend } from "../../src/engine/database"
 import { WalletError } from "../../src/engine/errors"
@@ -142,6 +143,7 @@ function page(
     db: openDatabase(memoryBackend()),
     milestones: { after: opts.after ?? (async () => true), reached: () => true },
     visible: memoryStore(true).readonly,
+    pace: createPace(),
   })
   runtimes.push(runtime)
   const job = (n: number) => broadcastJob(store.view.get().records, address(n))

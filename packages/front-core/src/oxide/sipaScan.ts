@@ -87,7 +87,12 @@ import {
   type SipaFundingToken,
 } from "./sipaFunding"
 import { observeSipas, type ObservedSweep, type ObservedSipa } from "./sipaObservation"
-import { resolverPaymentFields, type ResolverCandidate } from "./resolverPayments"
+import {
+  resolverPaymentFields,
+  selfDeployment,
+  type ResolverCandidate,
+  type SipaDeployment,
+} from "./resolverPayments"
 import {
   computeStealthRecipientHash,
   deriveRecoveryAddress,
@@ -207,6 +212,12 @@ export interface SipaScanDeps {
   networkId: string
   /** Addresses the resolver could have handed out with no record yet, read with the holdings. */
   resolverCandidates?: readonly ResolverCandidate[]
+  /** This account's own addresses past each day's floor in `salts` (`SELF_SLOTS`), read likewise. */
+  selfCandidates?: (
+    deployment: SipaDeployment,
+    records: readonly SipaDeposit[],
+    salts: ReadonlySet<string>,
+  ) => Promise<readonly ResolverCandidate[]>
   /**
    * Fired once per SIPA when funding attribution first lands — the app-level
    * hook for saving deposit-attested contacts. Wallet identity fields are set
@@ -262,8 +273,8 @@ export interface SipaScanResult {
   /** It found events with no record here: history replayed onto this device. */
   replaying: boolean
   /**
-   * Resolver addresses found funded and recorded: the next pass reads them, and the caller wakes
-   * the broadcasts they owe.
+   * Resolver and own addresses found funded and recorded: the next pass reads them, and the caller
+   * wakes the broadcasts they owe.
    */
   resolverFunded: number
   /** SIPAs the saved pass found newly funded or newly swept. */
@@ -393,17 +404,17 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     result.complete = complete && !historyFailed && result.failed === 0
     return result
   }
-  // A user operation's SIPA delegates to the implementation the factory blessed when it was
+  // An add-passkey SIPA delegates to the implementation the factory blessed when it was
   // prepared, and a later bless keeps the earlier one blessed, so every blessed one is a candidate.
   // Read once per run, however it answered, only when an event needs it. The sdk reads the factory's
   // whole history where the RPC allows and this pass's window where it does not.
   let blessedRead: Promise<EthAddress[]> | undefined
-  const userOpImplementations = () =>
+  const addPasskeyImplementations = () =>
     (blessedRead ??= (async () =>
       readBlessedImplementations(
         deps.publicClient,
         tuple.sipaFactory as Address,
-        SipaIntent.UserOp,
+        SipaIntent.AddPasskey,
         (await historyStart()) ?? lookbackStart(head),
       ))().then((addresses) => addresses.map((address) => EthAddress.fromString(address))))
   const factories = [...new Set(sipaGenerations(tuple).map((g) => g.sipaFactory.toLowerCase()))]
@@ -432,7 +443,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     now,
     feeFor,
     registrationImplementation,
-    userOpImplementations,
+    addPasskeyImplementations,
     vouchedClone,
     cloneImplementation,
     txAmountCap,
@@ -553,7 +564,14 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
         complete: start !== undefined || !historyFailed,
       }
     }
-    const candidates = deps.resolverCandidates ?? []
+    // A slot shown and never published has no event; only its own derivation finds it.
+    const self = selfDeployment(tuple, implementation, deps.recoveryAccount, fundingTokens)
+    const salts = new Set(events.map((event) => event.sharedSecretSalt.toString()))
+    const own =
+      deps.discover && self && deps.selfCandidates
+        ? await deps.selfCandidates(self, deps.store.list(), salts)
+        : []
+    const candidates = [...(deps.resolverCandidates ?? []), ...own]
     const { observed, strays, held, chainTime } = await observeSipas(deps.publicClient, {
       portals,
       holdings: candidates.map((c) => c.sipaAddress),
@@ -577,7 +595,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     live()
     if (chainTime !== undefined) result.chainTime = Number(chainTime) * 1000
     await adoptStrays(deps, run, planned, strays)
-    // A funded resolver address is recorded now; the next pass reads its history. Nobody else
+    // A funded window address is recorded now; the next pass reads its history. Nobody else
     // publishes it, so it owes its broadcast, unless it holds only ETH, which no sweep moves.
     for (const candidate of candidates) {
       const balances = held.get(candidate.sipaAddress.toLowerCase())
@@ -590,7 +608,9 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       })
       if (!fields) continue
       const address = candidate.sipaAddress
-      deps.store.apply(address, { type: "discovered", fields })
+      const { day, nonce } = candidate
+      const slot = own.includes(candidate) ? { slot: { day, nonce } } : {}
+      deps.store.apply(address, { type: "discovered", fields: { ...fields, ...slot } })
       if (deps.republishes !== false && fields.tokenAddress !== NATIVE_ETH.address)
         deps.store.apply(address, {
           type: "broadcastOwed",
@@ -984,7 +1004,7 @@ const NO_EVENT_INTENT = "0x0"
 
 /**
  * Whether an event announces a deposit, and the hash its address commits to. A deposit commits to
- * the recipient, so its hash re-derives here. Any other hash is a registration or a user operation,
+ * the recipient, so its hash re-derives here. Any other hash is a registration or an add-passkey,
  * whose intent data only the event's sender holds.
  */
 function eventIntent(
@@ -1028,8 +1048,8 @@ interface SyncRunContext {
   /** A sweep's fee on `row`, from the table `record`'s origin names, else the pinned one. */
   feeFor: (intent: SipaIntent, row: SipaRow, record?: SipaDeposit | null) => Promise<bigint>
   registrationImplementation: () => Promise<EthAddress>
-  /** Every user-op implementation the factory has blessed, the current one first. */
-  userOpImplementations: () => Promise<EthAddress[]>
+  /** Every add-passkey implementation the factory has blessed, the current one first. */
+  addPasskeyImplementations: () => Promise<EthAddress[]>
   /** The first SIPA set's factory that cloned `clone`, and the intent it cloned it for; else null. */
   vouchedClone: (
     clone: Address,
@@ -1254,67 +1274,70 @@ async function planEvent(
     return undefined
   }
   // The intent comes from the record when it holds one, else the event. Only the event's sender
-  // holds a non-deposit intent's data, so the chain decides: a user operation's SIPA is swept when
+  // holds a non-deposit intent's data, so the chain decides: an add-passkey SIPA is swept when
   // the relayer runs it, and a clone holding a registration's intent hash cannot be. Until that
-  // sweep, the event reads as a registration. A record that may be a misfiled user operation keeps
+  // sweep, the event reads as a registration. A record that may be a misfiled add-passkey keeps
   // watching for it until it is swept.
   const pinned = local ? deps.store.get(local) : null
   const recheck = maybeMisfiled(pinned)
   const resolving = !!fromEvent && !fromEvent.deposit && (!pinned?.intent || recheck)
   const guess = resolving ? "registration" : pinned?.intent
-  const candidate = (implementation: EthAddress): UserOpCandidate | undefined => {
+  const candidate = (implementation: EthAddress): AddPasskeyCandidate | undefined => {
     const address = predict(implementation)?.toString() as Address | undefined
     return address && { implementation, address }
   }
-  // A recorded user operation's SIPA was prepared on the implementation its origin names, else on
+  // A recorded add-passkey SIPA was prepared on the implementation its origin names, else on
   // the one its deployed clone delegates to, else on the blessed one that derives it.
-  const userOpImplementation = async () => {
+  const addPasskeyImplementation = async () => {
     const recorded = pinned?.origin?.implementation
     if (recorded) return EthAddress.fromString(recorded)
     const deployed = local ? await run.cloneImplementation(local) : undefined
     if (deployed) return deployed
-    const blessed = await run.userOpImplementations()
+    const blessed = await run.addPasskeyImplementations()
     const found = blessed.find(
       (impl) => candidate(impl)?.address.toLowerCase() === local?.toLowerCase(),
     )
     if (!found)
-      throw new WalletError("scan.incomplete", `no blessed user-op implementation derives ${local}`)
+      throw new WalletError(
+        "scan.incomplete",
+        `no blessed add-passkey implementation derives ${local}`,
+      )
     return found
   }
   const implementation =
     guess === "registration"
       ? await run.registrationImplementation()
-      : guess === "user-op"
-      ? await userOpImplementation()
+      : guess === "add-passkey"
+      ? await addPasskeyImplementation()
       : depositImplementation
   const predicted = predict(implementation)
   const primary = local ?? (predicted?.toString() as Address | undefined)
   if (!primary) throw new WalletError("invariant", "a SIPA event with no address")
-  // An implementation that derives the registration address is no user operation's.
+  // An implementation that derives the registration address is no add-passkey's.
   const taken = new Set([primary.toLowerCase()])
-  const userOpCandidates: UserOpCandidate[] = []
+  const addPasskeyCandidates: AddPasskeyCandidate[] = []
   // Without the blessed list the event resolves as a registration this pass; a registration is not
   // held back by a read it does not need.
   let candidatesKnown = true
   if (resolving) {
-    const blessed = await run.userOpImplementations().catch((err: unknown) => {
+    const blessed = await run.addPasskeyImplementations().catch((err: unknown) => {
       candidatesKnown = false
       run.incomplete()
-      logger.warn("[sipaScan] blessed user-op implementations unread this pass:", err)
+      logger.warn("[sipaScan] blessed add-passkey implementations unread this pass:", err)
       return [] as EthAddress[]
     })
     for (const impl of blessed) {
       const found = candidate(impl)
       if (!found || taken.has(found.address.toLowerCase())) continue
       taken.add(found.address.toLowerCase())
-      userOpCandidates.push(found)
+      addPasskeyCandidates.push(found)
     }
   }
   // An event the scan found but no record shows funded may be an earlier SIPA set's: its address
   // under each one is read too, until it has a record of its own.
   const generationCandidates: GenerationCandidate[] = []
   const unexplained = !pinned || (!!pinned.replayed && isUnfundedSipaDeposit(pinned))
-  if (fromEvent && unexplained && guess !== "user-op") {
+  if (fromEvent && unexplained && guess !== "add-passkey") {
     for (const generation of prior) {
       const implementation =
         guess === "registration"
@@ -1349,7 +1372,7 @@ async function planEvent(
     originOf,
     pinned,
     recheck,
-    userOpCandidates,
+    addPasskeyCandidates,
     generationCandidates,
     candidatesKnown,
     guess,
@@ -1359,7 +1382,7 @@ async function planEvent(
     owner: deps.store.get(primary),
     addresses: [
       primary,
-      ...userOpCandidates.map((c) => c.address),
+      ...addPasskeyCandidates.map((c) => c.address),
       ...generationCandidates.map((c) => c.address),
     ],
   }
@@ -1367,19 +1390,19 @@ async function planEvent(
 
 type PlannedEvent = Awaited<ReturnType<typeof planEvent>>
 
-/** A blessed user-op implementation and the address an event's clone has on it. */
-interface UserOpCandidate {
+/** A blessed add-passkey implementation and the address an event's clone has on it. */
+interface AddPasskeyCandidate {
   implementation: EthAddress
   address: Address
 }
 
 /** The event's address under an earlier SIPA set. */
-interface GenerationCandidate extends UserOpCandidate {
+interface GenerationCandidate extends AddPasskeyCandidate {
   generation: SipaGeneration
 }
 
-/** A clone the chain showed in use beside the event's address: a swept user operation, or an earlier set's. */
-type SweptClone = UserOpCandidate & {
+/** A clone the chain showed in use beside the event's address: a swept add-passkey, or an earlier set's. */
+type SweptClone = AddPasskeyCandidate & {
   intent: SipaDeposit["intent"]
   generation?: SipaGeneration
 }
@@ -1401,15 +1424,18 @@ async function finishEvent(
 ) {
   const { deps, depositImplementation, local, sharedSecretSalt, recipientCommitment } = plan
   const { recoveryAddress, fromEvent, accountProtocol, predict, originFor, originOf, pinned } = plan
-  const { recheck, userOpCandidates, guess } = plan
+  const { recheck, addPasskeyCandidates, guess } = plan
   let intent = pinned?.intent
   let misfiled: Address | undefined
   const swept = (address: Address) => !!observed.get(address.toLowerCase())?.sweeps.length
-  const sweptUserOps = userOpCandidates.filter((c) => swept(c.address))
-  const userOp = sweptUserOps[0]
+  const sweptAddPasskeys = addPasskeyCandidates.filter((c) => swept(c.address))
+  const addPasskey = sweptAddPasskeys[0]
   // Every swept clone holds a credit of its own: the first resolves the event, the others get records
   // beside it.
-  const sweptClones: SweptClone[] = sweptUserOps.map((c) => ({ ...c, intent: "user-op" as const }))
+  const sweptClones: SweptClone[] = sweptAddPasskeys.map((c) => ({
+    ...c,
+    intent: "add-passkey" as const,
+  }))
   if (fromEvent && !fromEvent.deposit && (!intent || recheck)) {
     const clone = sweptClones[0]
     // A funded, misfiled record keeps its stray funds under its own intent: the swept clone gets a
@@ -1434,8 +1460,8 @@ async function finishEvent(
       ? plan.implementation
       : intent === "registration"
       ? await run.registrationImplementation()
-      : intent === "user-op"
-      ? userOp!.implementation
+      : intent === "add-passkey"
+      ? addPasskey!.implementation
       : depositImplementation
   const predicted = intent === guess ? plan.predicted : predict(implementation)
   const sipaAddress = (misfiled ? undefined : local) ?? (predicted?.toString() as Address)
@@ -1852,6 +1878,20 @@ async function scanOne(due: DueScan): Promise<void> {
       sweptFunding(observed.outflows, sweep.txHash, tokens) ??
       (savedToken ? { token: savedToken, gross: saved!.gross } : undefined)
     const swept = tokens.length === 1 ? { token: row.token, gross: found?.gross } : found
+    // Only the device that started a registration stores its fee, so another device reads it off
+    // the first sweep: what it took less what it credited, tag price included. Amounts in two
+    // tokens can't be subtracted, so a registration paid in a swapped token stays unpriced.
+    const before = deps.store.get(sipaAddress) ?? record
+    if (
+      intent === "registration" &&
+      before?.registrationFee === undefined &&
+      !before?.sweeps?.length &&
+      sweep === sweeps[0] &&
+      swept?.gross !== undefined &&
+      swept.gross >= sweep.amount &&
+      swept.token.address.toLowerCase() === row.token.address.toLowerCase()
+    )
+      observe(deps, sipaAddress, { registrationFee: (swept.gross - sweep.amount).toString() })
     // A sweep's fee is its own row's, read for this pass; the record's fee is its latest sweep's. A
     // sweep keeps the fee a pass already saved for it, since the owner may reprice the row before
     // the claim.

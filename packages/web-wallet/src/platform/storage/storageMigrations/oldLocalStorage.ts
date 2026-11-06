@@ -3,7 +3,7 @@
  * build writes wallet keys to `localStorage` outside `DEVICE_STORAGE_KEYS`.
  */
 import { DEVICE_KEYS, PREF_KEYS } from "../deviceKeys"
-import { DEVICE_STORAGE_KEYS, activeRollup } from "../rollupStorage"
+import { DEVICE_STORAGE_KEYS } from "../rollupStorage"
 
 /** Older builds' `rollup.<version>.` partitions. */
 const PREFIX = "rollup."
@@ -24,15 +24,15 @@ const KEPT: ReadonlySet<string> = new Set([
 
 /**
  * Deletes the wallet state older builds kept here, cached master key included: the wallet families
- * at the top level and in every partition (except the active partition's live relay entries), their
+ * at the top level and in every partition (except `rollup`'s live relay entries), their
  * import markers and wagmi's old store; with `names`, only those keys, wherever they sit. Device
  * and third-party keys stay. A key that cannot be removed does not stop the rest; the first failure
  * is thrown once they have been tried.
  */
-export function removeOldWalletKeys(names?: readonly string[]): void {
+export function removeOldWalletKeys(rollup: string, names?: readonly string[]): void {
   if (typeof localStorage === "undefined") return
   const store = localStorage
-  const relay = `${PREFIX}${activeRollup()}.${RELAY_FAMILY}`
+  const relay = `${PREFIX}${rollup}.${RELAY_FAMILY}`
   const keys = Object.keys(store)
   const expired = expiredRelays(store, keys, relay)
   let failed: { error: unknown } | undefined

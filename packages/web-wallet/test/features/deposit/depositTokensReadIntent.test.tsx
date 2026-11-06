@@ -1,18 +1,23 @@
-/** A token read answers only the intent it was made for: a registration never shows deposit coins. */
+/** Guard: a stale intent's token read never shows after the intent changes. */
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
   useDepositTokensRead,
   type DepositTokens,
 } from "../../../src/features/sipa/loadDepositFacts"
 import { singleToken } from "../../support/depositTokens"
+import { openTestSession } from "../../support/session"
+import { closeSession } from "../../../src/session/session"
 
 const DEPOSIT = singleToken("0x00000000000000000000000000000000000000d1", "DAI")
 const REGISTRATION = singleToken("0x00000000000000000000000000000000000000e2", "USDC")
 
 describe("useDepositTokensRead", () => {
+  beforeEach(() => void openTestSession())
+  afterEach(closeSession)
+
   it("drops an earlier intent's tokens once the intent changes, until its own read lands", async () => {
     const pending = new Map<SipaIntentName, (tokens: DepositTokens) => void>()
     const load = (intent: SipaIntentName) =>

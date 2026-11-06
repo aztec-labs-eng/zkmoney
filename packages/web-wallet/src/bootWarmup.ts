@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/sdk"
 import { GOOGLE_CALLBACK_PATH } from "./features/paylink/googleRelay"
 import { warmBarretenberg } from "./platform/bbWasm"
@@ -27,8 +28,9 @@ export async function warmBoot(pathname: string): Promise<void> {
   const barretenberg = warmBarretenberg()
   // A payment link's first read loads its escrow's artifact: fetched once that download is in.
   if (pathname === "/link" || pathname === "/p") {
-    void barretenberg
-      .then(() => getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect))
-      .catch(() => {})
+    void bestEffort(
+      "unknown",
+      barretenberg.then(() => getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)),
+    )
   }
 }

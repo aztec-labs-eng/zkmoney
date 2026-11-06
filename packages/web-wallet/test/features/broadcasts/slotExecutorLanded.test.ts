@@ -4,8 +4,6 @@ import type { Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { broadcastJob, fixed, type SipaDepositFields } from "@obsidion/front-core"
-import { getConfig } from "../../../src/config/env"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import { slotExecutor } from "../../../src/features/broadcasts/slotExecutor"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
@@ -13,7 +11,6 @@ import {
   namespaceOf,
   openSession as buildSession,
 } from "../../../src/session/session"
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { testPage } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { seedSipaDeposit } from "../../support/sipaDeposits"
@@ -65,12 +62,12 @@ const recordFor = (recipient?: string) =>
     startTime: 1,
   } as Omit<SipaDepositFields, "sipaAddress" | "phase">)
 
+const primed = { tuple: TUPLE }
 beforeEach(async () => {
-  await seedBootConfig()
-  primeOxideTuple(getConfig(), TUPLE)
   openTestSession({
     sipaKeys: { recipient: AztecAddress.fromStringUnsafe(SESSION) },
     sipaDiscovery: {},
+    primed,
   })
 })
 
@@ -111,7 +108,9 @@ describe("a deposit address's broadcast", () => {
   })
 
   it("reads the deposits of the session it was built with, not the current one", async () => {
-    const other = buildSession(pageSessionDeps(testPage())(namespaceOf("other")))
+    const other = buildSession(
+      pageSessionDeps(testPage(undefined, undefined, primed))(namespaceOf("other")),
+    )
     await other.sipaDeposits.adopt({ sipaAddress: sipa(5), phase: "sweeping", ...recordFor() })
     const session = Object.assign(Object.create(other), {
       sipaKeys: fixed("sipaKeys", { recipient: AztecAddress.fromStringUnsafe(SESSION) }),

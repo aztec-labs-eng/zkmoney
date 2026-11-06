@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { amountError, decimalInput } from "../../ui/format"
+import { useLookup } from "@obsidion/front-core"
 import type { ReceiveCode } from "@obsidion/front-core"
 import type { CodeForm } from "./receiveCode"
 import { parseRequestAmount } from "./receiveView"
@@ -30,6 +31,7 @@ export function useCodeForm(
   const applied = useRef(keyOf(0, ""))
 
   // A code from elsewhere (a fresh visit, the next one after a payment) resets the form.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!code) return
     const key = keyOf(code.amount, code.note ?? "")
@@ -40,22 +42,23 @@ export function useCodeForm(
   }, [code])
 
   const parsed = amount.trim() ? parseRequestAmount(amount) : 0
-  useEffect(() => {
-    if (!code || parsed === null) return
-    const key = keyOf(parsed, note)
-    if (key === applied.current) return
-    const timer = setTimeout(() => {
+  const typed = code && parsed !== null ? keyOf(parsed, note) : undefined
+  useLookup(
+    typed === applied.current ? undefined : typed,
+    (key) => {
+      // A code from elsewhere may have settled the form while the wait ran.
+      if (key === applied.current) return Promise.resolve()
       applied.current = key
-      onSubmit({ amountInput: parsed ? String(parsed) : "", noteInput: note }).then(
+      return onSubmit({ amountInput: parsed ? String(parsed) : "", noteInput: note }).then(
         () => setFailed(false),
         () => {
           applied.current = ""
           setFailed(true)
         },
       )
-    }, SETTLE_MS)
-    return () => clearTimeout(timer)
-  }, [code, parsed, note, onSubmit])
+    },
+    { delayMs: SETTLE_MS },
+  )
 
   return {
     amount,

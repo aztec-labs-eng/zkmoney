@@ -2,9 +2,9 @@
  * Drives the saved backup-passkey rotations of the session's account for as long as the session
  * lives, so a rotation advances whichever screen is open. No UI, no React.
  */
-import { pollAfter } from "@obsidion/core/cadence"
 import type { BackupRotationRecord, BackupRotations } from "../../engine/backupRotations"
 import { WalletError } from "../../engine/errors"
+import type { Pace } from "@obsidion/core/cadence"
 import {
   recordMoved,
   resumeRotation,
@@ -43,6 +43,8 @@ export interface RotationDriveSource {
   owns(record: BackupRotationRecord): boolean
   report?(what: string, error: unknown): void
   pollMs?: number
+  /** The page's: a resume poll waits on it. */
+  pace: Pick<Pace, "after">
 }
 
 interface Lane {
@@ -277,9 +279,10 @@ export class RotationDriver {
       resume.error !== undefined ||
       (resume.wait !== undefined && !USER_WAITS.has(resume.wait)) ||
       parked(lane.drive.record)
-    if (!due) return
+    const source = this.source
+    if (!due || !source) return
     lane.timer?.()
-    lane.timer = pollAfter(this.source?.pollMs ?? RESUME_POLL_MS, () => this.kick(lane))
+    lane.timer = source.pace.after(source.pollMs ?? RESUME_POLL_MS, () => this.kick(lane))
   }
 
   private update(lane: Lane, generation: number, fields: Partial<RotationDrive>): void {

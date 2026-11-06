@@ -9,6 +9,7 @@ import type {
 } from "@obsidion/sdk"
 import type { TransferScanContext } from "../../src/core/services/transactions/TransferEventScanner"
 import { createCatchUp } from "../../src/engine/catchUp"
+import { WalletError } from "../../src/engine/errors"
 import { createMilestones } from "../../src/engine/milestones"
 import { fixed } from "../../src/engine/resource"
 import { startRuntime } from "../../src/engine/runtime"
@@ -177,7 +178,8 @@ describe("previousAccountScan task", () => {
     const passes: [string, string | undefined, boolean | undefined][] = []
     const built: string[] = []
     const links: string[] = []
-    const complete = { next: true, links: true }
+    const steps: string[] = []
+    const complete = { next: true, links: true, burns: true }
     const token = later<TokenService>("token")
     const h = sessions(startRuntime, milestones)
     h.tasks.push(
@@ -193,13 +195,19 @@ describe("previousAccountScan task", () => {
           return {
             pass: async (context: TransferScanContext, opts) => {
               passes.push([context.accountAddress, context.ownAccount, opts?.full])
+              steps.push(`transfers:${context.accountAddress}`)
               return complete.next
             },
           }
         },
         links: async (_ready, address) => {
           links.push(address)
+          steps.push(`links:${address}`)
           return complete.links
+        },
+        burns: async (_ready, address) => {
+          steps.push(`burns:${address}`)
+          if (!complete.burns) throw new WalletError("scan.incomplete")
         },
       }),
     )
@@ -213,7 +221,7 @@ describe("previousAccountScan task", () => {
       h.show()
       await flush()
     }
-    return { passes, built, links, away, complete, token }
+    return { passes, built, links, steps, away, complete, token }
   }
 
   it("does nothing while the wallet has no previous account", async () => {
@@ -272,17 +280,28 @@ describe("previousAccountScan task", () => {
     expect(passes).toHaveLength(4)
   })
 
-  it("rebuilds the account's paylinks after each pass, and retries a short rebuild after a minute", async () => {
-    const { passes, links, complete } = start(() => "0xprev")
+  // A fresh device lists the backup add's funding only once the burn is rebuilt, and a link's
+  // funding and refund as the link only if it is rebuilt before the transfers land.
+  it("rebuilds the account's burns and paylinks before it files the transfers", async () => {
+    const { steps } = start(() => "0xprev")
     await flush()
-    expect(links).toEqual(["0xprev"])
-    complete.links = false
-    await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
-    expect([passes.length, links.length]).toEqual([2, 2])
-    complete.links = true
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect([passes.length, links.length]).toEqual([3, 3])
+    expect(steps).toEqual(["burns:0xprev", "links:0xprev", "transfers:0xprev"])
   })
+
+  it.each(["burns", "links"] as const)(
+    "ends the pass at a short %s read, before the transfers, and runs it again after a minute",
+    async (short) => {
+      const { passes, steps, complete } = start(() => "0xprev")
+      await flush()
+      complete[short] = false
+      await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
+      expect(passes).toHaveLength(1)
+      complete[short] = true
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(passes).toHaveLength(2)
+      expect(steps.filter((s) => s.startsWith(short))).toHaveLength(3)
+    },
+  )
 
   it("scans again at once over a replaced token, with a scanner built on it", async () => {
     const { passes, built, token } = start(() => "0xprev")

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 
 const h = vi.hoisted(() => ({
   session: vi.fn(),
@@ -20,7 +21,10 @@ const h = vi.hoisted(() => ({
   deployment: vi.fn(),
 }))
 
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(({ ON_DEMAND, readyValue, resource }) => ({ ON_DEMAND, readyValue, resource }))(
+    await importOriginal<typeof import("@obsidion/front-core")>(),
+  ),
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: () => "r1",
   UpgradeActivity: { get: () => ({}) },
@@ -39,14 +43,8 @@ vi.mock("@obsidion/sdk", () => ({
   frozenRuntimeFromSourceGeneration: h.fromGeneration,
   migrationRouteFor: (...args: unknown[]) => h.routeFor(...args),
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "testnet", oxideProfile: { portal: "0xcurrent" } }),
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({ getBlockNumber: async () => 9n }),
-  getRetiredRollupSources: async () => [historic],
-  getFeeTokenBridgeTuple: () => h.feeBridge(),
-  getOxideDeployment: () => h.deployment(),
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../src/platform/auth/sessionErrors", () => ({ SessionChangedError: class {} }))
@@ -84,7 +82,14 @@ const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await 
 const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
 
 const account = { getAddress: () => "0xacct" } as never
+const config = { network: "testnet", oxideProfile: { portal: "0xcurrent" } }
+const pageChain = fakeReads({
+  feeTokenBridgeTuple: h.feeBridge,
+  oxideDeployment: h.deployment,
+  retiredRollupSources: async () => [historic],
+})
 const own = {
+  page: { config, chain: pageChain },
   namespace: { id: "store", prefix: "" },
   device: { get: () => ({ storageId: "store", credentialId: "cred" }) },
   balanceStore: { write: h.writeBalance },
@@ -172,7 +177,7 @@ describe("createWebMetadataMigration — a source this release reads", () => {
     h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
     h.localSource.mockResolvedValue("local")
     await expect(sourceFor()).resolves.toBe("local")
-    expect(h.historicTokenContext).toHaveBeenCalledWith("w", "a", historic)
+    expect(h.historicTokenContext).toHaveBeenCalledWith(pageChain, "w", "a", historic)
     expect(h.localSource.mock.calls[0]![0]).toMatchObject({
       teeSigner: "tee",
       source: { tuple: historic, tokenService: "ts" },

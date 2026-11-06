@@ -6,7 +6,6 @@ import {
   NOMINAL_USD_VALUATION,
   exceedsBalance,
   upsertSavedL1WalletContact,
-  useContractServiceContext,
   useStore,
   withdrawalMaxNet,
   useResource,
@@ -38,7 +37,6 @@ import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { Warning } from "../../../ui/Warning"
-import { getConfig } from "../../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   ExecutorFeeNote,
@@ -118,11 +116,13 @@ export function WithdrawFreshModal({
 }) {
   const txAmountCap = useTxAmountCap()
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const obsidionAccount = useResource(session.account)
   const tokenService = useResource(session.token)
   const { balances, contacts, burnDurations } = session
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const wallet = useStore(balances.view)
   const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
@@ -141,7 +141,7 @@ export function WithdrawFreshModal({
   const left = useRef(false)
 
   const outcome = useProvingOutcome("withdraw")
-  const network = getConfig().network
+  const network = session.page.config.network
 
   const leave = () => {
     left.current = true

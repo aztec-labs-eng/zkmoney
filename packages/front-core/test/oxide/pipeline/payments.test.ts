@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
+import { isStuckSweep, STUCK_SWEEP_MS } from "../../../src/core/services/deposits/sipaStuck"
 import { DAI, L2_TOKEN, RECOVERY_ACCOUNT, pipelineWorld, type PipelineWorld } from "./world"
 
 const ONE = 10n ** 18n
@@ -44,6 +45,24 @@ describe("an address paid twice", () => {
       ["7", "9.75", "claimed"],
       ["own", "6.75", "claimed"],
     ])
+  })
+
+  it("runs a payment found late on the stuck clock from the republish that asks for its sweep", async () => {
+    const w = await pipelineWorld()
+    const sipa = await w.announced(1, { resweepable: true })
+    w.pay(sipa.address, 10n * ONE, DAI, w.l1.head - 1_010n)
+    w.sweep(sipa, 7n, { block: w.l1.head - 1_000n, credit: NET_1 })
+    await w.pass()
+
+    w.l1.head += 10n
+    w.pay(sipa.address, 7n * ONE, DAI, w.l1.head - 5n)
+    const asked = Date.now()
+    expect(await w.scan()).toMatchObject({ republished: 1 })
+    // The fake chain dates the payment years back; no relayer could sweep it before this pass.
+    const record = (await w.get(sipa.address))!
+    expect(record.startTime).toBeLessThan(asked - STUCK_SWEEP_MS)
+    expect(isStuckSweep(record, asked)).toBe(false)
+    expect(isStuckSweep(record, record.republishAskedAt! + STUCK_SWEEP_MS)).toBe(true)
   })
 
   it("reads a second payment too small to sweep as its own, through its recovery", async () => {

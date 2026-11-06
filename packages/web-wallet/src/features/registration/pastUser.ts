@@ -2,10 +2,10 @@ import { useMemo } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { memoryStore, useResource, useStore } from "@obsidion/front-core"
-import type { ErrorCode } from "@obsidion/core/errors"
+import { bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { TabKey, tabStash } from "../../platform/storage/tabStash"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { collectOnboardingKeys } from "../../session/account"
 import { isWalletRejection } from "../../session/l1Wallet"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
@@ -74,7 +74,12 @@ const checkKey = (owner: string): TabKey => `zkm.pastUserCheck.${owner}`
  * reopens the modal. A passed check is kept for the tab, per account; before one, the owner-less
  * proof waits for a tag.
  */
-export function createPastUser(stash: typeof tabStash, wagmi: Config, auth: WebAlphaAuthService) {
+export function createPastUser(
+  stash: typeof tabStash,
+  wagmi: Config,
+  auth: WebAlphaAuthService,
+  config: WebWalletConfig,
+) {
   const state = memoryStore({
     check: undefined as (PastUserState & { owner?: string }) | undefined,
     running: false,
@@ -83,13 +88,8 @@ export function createPastUser(stash: typeof tabStash, wagmi: Config, auth: WebA
   })
   const patch = (next: Partial<ReturnType<typeof state.get>>) =>
     state.set({ ...state.get(), ...next })
-  const tryStash = (write: () => void) => {
-    try {
-      write()
-    } catch {
-      // The page keeps the check.
-    }
-  }
+  // Without tab storage the page keeps the check.
+  const tryStash = (write: () => void) => bestEffortSync(write, undefined)
   /** `owner`'s check as the tab remembers it: only a passed one survives a reload. */
   const recall = (owner: string | undefined): PastUserState => {
     const saved = owner
@@ -134,10 +134,10 @@ export function createPastUser(stash: typeof tabStash, wagmi: Config, auth: WebA
           const keys = await collectOnboardingKeys({ auth }, obsidionAccount)
           await claimPastUser(signature, {
             keys,
-            accountService: accountServiceFor(getConfig(), keys),
-            prove: provePastUser,
+            accountService: accountServiceFor(config, keys),
+            prove: (req) => provePastUser(config, req),
           })
-        } else setVerified({ account, ...(await provePastUserForGrant(signature)) })
+        } else setVerified({ account, ...(await provePastUserForGrant(config, signature)) })
         dispatch(owner, { type: "confirmed" })
       } catch (err) {
         if (err instanceof NotPastUserError) dispatch(owner, { type: "ended", step: "not_found" })

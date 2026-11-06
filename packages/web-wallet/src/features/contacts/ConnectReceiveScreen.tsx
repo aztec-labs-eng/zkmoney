@@ -51,11 +51,13 @@ export function ConnectReceiveScreen() {
   const consumed = useRef(false)
   const mounted = useRef(false)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (consumed.current) return
     consumed.current = true
@@ -70,7 +72,7 @@ export function ConnectReceiveScreen() {
     const identity = own.get().value
     previewConnect(stashToPayload(stash), {
       decodeInline,
-      verifyTag,
+      verifyTag: (tag) => verifyTag(session.page, tag),
       ownTag: identity?.handle,
       ownL2Address: identity?.address,
     })

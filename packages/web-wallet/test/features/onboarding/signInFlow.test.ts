@@ -5,7 +5,6 @@ import { RESOLVE_DEBOUNCE_MS } from "../../../src/features/onboarding/EnterAppSc
 import { closeSession } from "../../../src/session/session"
 import { savedIdentity } from "../../support/identity"
 import { committed, seedDeviceKeys } from "../../support/page"
-import { seedBootConfigWith } from "../../support/seedBootConfig"
 import {
   ceremonyRequired,
   confirmResult,
@@ -25,10 +24,7 @@ const open = async (...args: Parameters<typeof openSignIn>) => {
   return flow
 }
 
-beforeEach(async () => {
-  await seedBootConfigWith({ VITE_ACCOUNT_SERVICE_TEST_MODE: "false" })
-  sessionStorage.clear()
-})
+beforeEach(() => sessionStorage.clear())
 afterEach(() => {
   for (const { ended } of opened) ended.abort()
   opened = []
