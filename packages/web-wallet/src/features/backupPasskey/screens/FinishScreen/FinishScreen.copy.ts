@@ -24,5 +24,4 @@ export default {
     detail: "Getting the last step ready",
     linkExpiring: "A payment link is about to expire. It's reclaimed once it does.",
   },
-  close: "Close",
 } as const

@@ -6,8 +6,8 @@ import copy from "./AddingScreen.copy"
 
 const MINUTE = 60_000
 
-const closeAction = (actions: BackupActions) =>
-  actions.close && { label: copy.close, onClick: actions.close }
+export const closeAction = (actions: BackupActions) =>
+  actions.close && { label: copy.close, onClick: actions.close, testId: "backup-close" }
 
 /**
  * C6: a paid add held past its time, by the route, or on the sponsor's uses. The funds are safe

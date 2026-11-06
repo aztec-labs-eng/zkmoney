@@ -148,6 +148,7 @@ interface HostProps {
   onAction?: (action: EntryAction) => void
   /** Reads the account's keys again: after a failed read, and once an attempt ends. */
   onReadKeys: () => void
+  onClose?: () => void
 }
 
 /**
@@ -181,6 +182,7 @@ export function BackupPasskeyScreens({
   contractService,
   onAction,
   onReadKeys,
+  onClose,
 }: HostProps & { saved: BackupRotationState; flow: FlowDeps }) {
   const session = useSession()
   const record = pendingRecord(keys, saved)
@@ -296,6 +298,7 @@ export function BackupPasskeyScreens({
     dismiss: () => setFailure(undefined),
     retryRead,
     ...(onAction && { act: onAction }),
+    ...(onClose && { close: onClose }),
   }
   const input: BackupScreenInput = {
     keys,
