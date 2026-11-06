@@ -1,26 +1,39 @@
 /**
- * The browser's own leave prompt while leaving would lose a transaction. Moving between screens
- * never triggers it: operations outlive the screen that started them. Nor does the reload of a tab
- * another tab took over: taking over already warned that it interrupts this tab's work.
+ * The leave prompt while leaving would lose a transaction. Moving between screens never triggers
+ * it: operations outlive the screen that started them. Nor does the reload of a tab another tab
+ * took over: taking over already warned that it interrupts this tab's work. An exit the app starts
+ * asks before it stops anything, and the browser's own prompt then stays quiet.
  */
 import { useEffect } from "react"
 import { fireEvent } from "../../lib/analytics"
 import { isActiveTab } from "../../platform/storage/activeTab"
+import { confirmPageExit } from "../../platform/storage/walletStorage"
+import { leaveGuardCopy } from "./LeaveGuardMount.copy"
 import { useTabBoundOperation } from "./operations"
 
 export function LeaveGuardMount(): null {
   const flow = useTabBoundOperation()?.flow
   useEffect(() => {
     if (!flow) return
+    let confirmed = false
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!isActiveTab()) return
+      if (confirmed || !isActiveTab()) return
       event.preventDefault()
       // Browsers that predate `preventDefault` here prompt only on a non-empty returnValue.
       event.returnValue = ""
       fireEvent("proving_leave_prompted", { flow })
     }
+    const offExit = confirmPageExit(() => {
+      if (!isActiveTab()) return true
+      fireEvent("proving_leave_prompted", { flow })
+      confirmed = window.confirm(leaveGuardCopy.confirm)
+      return confirmed
+    })
     window.addEventListener("beforeunload", onBeforeUnload)
-    return () => window.removeEventListener("beforeunload", onBeforeUnload)
+    return () => {
+      offExit()
+      window.removeEventListener("beforeunload", onBeforeUnload)
+    }
   }, [flow])
   return null
 }

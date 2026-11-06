@@ -3,8 +3,10 @@ import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
 import {
   beforePageExit,
   closeWalletStore,
+  confirmPageExit,
   leavePage,
   openWalletStore,
+  reloadPage,
   walletStorage,
 } from "../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
@@ -104,6 +106,22 @@ describe("beforePageExit", () => {
       await leavePage("/claim")
       expect(step).not.toHaveBeenCalled()
     } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("stops nothing and stays when a check keeps the page", async () => {
+    await reopen()
+    const reload = vi.fn()
+    vi.stubGlobal("location", { reload })
+    const step = vi.fn()
+    const offs = [beforePageExit(step), confirmPageExit(() => false)]
+    try {
+      await reloadPage()
+      expect(step).not.toHaveBeenCalled()
+      expect(reload).not.toHaveBeenCalled()
+    } finally {
+      offs.forEach((off) => off())
       vi.unstubAllGlobals()
     }
   })

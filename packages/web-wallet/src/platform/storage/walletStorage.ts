@@ -605,6 +605,7 @@ async function visitOtherDatabases<T>(
 }
 
 const exitSteps = new Set<() => Promise<void> | void>()
+const exitChecks = new Set<() => boolean>()
 
 /**
  * Work to stop before this page navigates away, run in the order added; the returned function
@@ -616,25 +617,37 @@ export function beforePageExit(step: () => Promise<void> | void): () => void {
   return () => void exitSteps.delete(step)
 }
 
+/**
+ * A check, such as asking the user, that a page exit passes before it stops anything; false keeps
+ * the page. The browser's own leave prompt comes too late: a user who stays there keeps a page
+ * whose work has already stopped. The returned function removes it.
+ */
+export function confirmPageExit(check: () => boolean): () => void {
+  exitChecks.add(check)
+  return () => void exitChecks.delete(check)
+}
+
 /** Navigates once every queued write has committed. A lost background write is reported, not fatal. */
 export async function leavePage(url: string, replace = false): Promise<void> {
-  await releaseForExit()
+  if (!(await releaseForExit())) return
   if (replace) location.replace(url)
   else location.assign(url)
 }
 
 export async function reloadPage(): Promise<void> {
-  await releaseForExit()
-  location.reload()
+  if (await releaseForExit()) location.reload()
 }
 
 /**
  * Leaves no worker writing OPFS: the writers stop, then every queued write saves. The store stays
- * open, idle, for the page's last render; an open handle with no write in flight is safe.
+ * open, idle, for the page's last render; an open handle with no write in flight is safe. False,
+ * with nothing stopped, when a check keeps the page.
  */
-async function releaseForExit(): Promise<void> {
+async function releaseForExit(): Promise<boolean> {
+  if (![...exitChecks].every((check) => check())) return false
   for (const step of exitSteps) await runExitStep(step)
   await flushForExit()
+  return true
 }
 
 /**

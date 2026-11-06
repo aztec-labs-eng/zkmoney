@@ -1,6 +1,7 @@
 /**
  * The leave prompt is the one thing between a running proof and a closed tab, so it is up exactly
- * while leaving would lose the transaction, and never otherwise.
+ * while leaving would lose the transaction, and never otherwise. An exit the app starts asks before
+ * it stops the page's work, so a user who stays keeps a working page.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -20,8 +21,18 @@ async function page() {
   const { runOperation } = await import("../../../src/features/operations/operations")
   const { LeaveGuardMount } = await import("../../../src/features/operations/LeaveGuardMount")
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
+  const { beforePageExit, leavePage } = await import("../../../src/platform/storage/walletStorage")
   const session = (await import("../../support/operations")).testSession()
-  return { provingProgress, trackSubmission, runOperation, session, LeaveGuardMount, revokeTab }
+  return {
+    provingProgress,
+    trackSubmission,
+    runOperation,
+    session,
+    LeaveGuardMount,
+    revokeTab,
+    beforePageExit,
+    leavePage,
+  }
 }
 
 let m: Awaited<ReturnType<typeof page>>
@@ -52,6 +63,27 @@ function leave(): boolean {
   const event = new Event("beforeunload", { cancelable: true })
   window.dispatchEvent(event)
   return event.defaultPrevented
+}
+
+/** An exit the app starts, where the user answers its question with `leaves`. */
+async function exit(leaves: boolean) {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(leaves)
+  const assign = vi.fn()
+  vi.stubGlobal("location", { assign })
+  const stop = vi.fn()
+  const off = m.beforePageExit(stop)
+  try {
+    await m.leavePage("/claim")
+    return {
+      asked: confirm.mock.calls.length > 0,
+      stopped: stop.mock.calls.length > 0,
+      left: assign.mock.calls.length > 0,
+    }
+  } finally {
+    off()
+    confirm.mockRestore()
+    vi.unstubAllGlobals()
+  }
 }
 
 /** An operation that runs until `finish()`, with its submit boundary tracked like a real flow. */
@@ -110,5 +142,21 @@ describe("LeaveGuardMount", () => {
     })
     finish = undefined
     expect(leave()).toBe(false)
+  })
+
+  it("asks before an exit the app starts mid-proof, and stops nothing when the user stays", async () => {
+    await start("op-5")
+    expect(await exit(false)).toEqual({ asked: true, stopped: false, left: false })
+    expect(leave()).toBe(true)
+  })
+
+  it("stops the page's work once the user chooses to leave, and prompts no second time", async () => {
+    await start("op-6")
+    expect(await exit(true)).toEqual({ asked: true, stopped: true, left: true })
+    expect(leave()).toBe(false)
+  })
+
+  it("starts an exit without asking when nothing is proving", async () => {
+    expect(await exit(true)).toEqual({ asked: false, stopped: true, left: true })
   })
 })

@@ -222,7 +222,7 @@ export function openPage(
   return page
 }
 
-/** Stops the page's OPFS writers before it leaves: the session's tasks, then the PXE they call. */
+/** Stops the session's tasks, then the page PXE they call, before it leaves: both write OPFS. */
 export async function stopPageWork(): Promise<void> {
   stopSession()
   await stopPageWallet()
