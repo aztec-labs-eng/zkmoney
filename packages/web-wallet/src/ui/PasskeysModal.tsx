@@ -21,6 +21,7 @@ import {
 } from "@obsidion/front-core"
 import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
 import type { Address } from "viem"
+import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
@@ -275,8 +276,10 @@ export function PasskeysModal({
   const list =
     (keys === "unverified" || typeof keys === "object") &&
     !hostSheetShows(keys === "unverified" ? 0 : keys.rows.length, saved)
-  // The modal's title stays over its own list and its key-read lines.
-  const own = list || keys === undefined || keys === "unreadable"
+  // The modal's title stays over its own list and its key-read lines. With the flag on, the
+  // backup's own sheet says the keys did not read.
+  const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
+  const own = list || keys === undefined || unreadLine
 
   return (
     <Modal variant="create" label="Passkeys" onClose={onClose} className="ww-feedback">
@@ -293,7 +296,7 @@ export function PasskeysModal({
       {/* A sheet of the host's scrolls with the modal, not in a box of its own. */}
       <div className={own ? "ww-addresses ww-passkeys" : "ww-passkeys__host"}>
         {keys === undefined && <p className="ww-sheet__note">Loading…</p>}
-        {keys === "unreadable" && (
+        {unreadLine && (
           <p className="ww-sheet__note">
             Couldn't read the account's keys.{" "}
             <button
