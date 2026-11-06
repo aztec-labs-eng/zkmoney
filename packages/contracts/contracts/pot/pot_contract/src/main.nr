@@ -355,8 +355,7 @@ pub contract Pot {
     /// Finalizes every member's shares once the pot expired. Refunds wait for it. Anyone can send
     /// it. `members[i]` is the account that claimed the pot's invite `i`, zero if none did. Each
     /// member's note is finalized under the invite it claimed and each unclaimed invite is burned,
-    /// so leaving a member out means burning their claimed invite, which fails. Runs may spend
-    /// tokens sent to the pot from outside, so the balance stops at zero.
+    /// so leaving a member out means burning their claimed invite, which fails.
     #[external("private")]
     fn close_down(members: [AztecAddress; MAX_MEMBERS]) {
         let config = self.storage.config.get_note();
@@ -376,9 +375,6 @@ pub contract Pot {
             .deliver(to_pot(self.address));
     }
 
-    /// Finalizes each member's note, burns each unclaimed invite and returns the members' shares.
-    /// Its own call: a finalized note spends two nullifiers, its own and its delivery's, so a full
-    /// pot takes all 16 a call holds.
     #[external("private")]
     #[only_self]
     fn finalize_shares(members: [AztecAddress; MAX_MEMBERS]) -> u128 {
@@ -406,6 +402,7 @@ pub contract Pot {
                     .deliver(to_pot(self.address));
                 total += held;
             } else if invitee != 0 {
+                // This proves the invite has not been claimed
                 self.storage.claimed_invites.at(invitee).at(self.address).claim();
             }
         }
