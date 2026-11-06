@@ -22,8 +22,8 @@ DEPLOYCTL="$(cd "$(dirname "$0")/.." && pwd)"
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
 case "${1:-} ${2:-}" in
-  "deploy "*) shift; exec "${DEPLOYCTL}/bash/deploy/deploy_all.sh" "$@" ;;
-  "plan "*) shift; exec "${DEPLOYCTL}/bash/deploy/plan_config_profile.sh" "$@" ;;
+  "deploy "*) shift; exec "${DEPLOYCTL}/bash/lib/deploy_all.sh" "$@" ;;
+  "plan "*) shift; exec "${DEPLOYCTL}/bash/lib/plan_config_profile.sh" "$@" ;;
   "resolve --target") exec node "${DEPLOYCTL}/src/target/write_resolved_target.ts" "${3:?--target needs a value}" ;;
   "infra prepare" | "infra deploy" | "backend prepare" | "backend deploy" | \
     "contracts prepare" | "contracts deploy" | "web prepare" | "web deploy")

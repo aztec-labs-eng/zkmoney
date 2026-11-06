@@ -6,7 +6,7 @@
 # Usage: deployctl plan --target <target> [--slot <version>]
 
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/../lib/deploy_common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/deploy_common.sh"
 
 target="" slot=""
 while [ $# -gt 0 ]; do
@@ -29,12 +29,12 @@ export MANIFEST_SLICE_PATH="${run_dir}/contracts.json" MANIFEST_DIR="${run_dir}/
 export DEPLOY_SOURCE_COMMIT="${commit}"
 [ -z "${TARGET_DEPLOYMENT}" ] || load_playground_env "${TARGET}"
 
-profile="${DEPLOYCTL}/bash/config_profile"
-"${profile}/check_config_profile_env.sh" "${TARGET}" infra contracts
-PREVIOUS_GENERATION_PROFILE="$("${profile}/snapshot_config_profile.sh" "${TARGET}" |
+config_profile="${DEPLOYCTL}/bash/config_profile"
+"${config_profile}/check_config_profile_env.sh" "${TARGET}" infra contracts
+PREVIOUS_GENERATION_PROFILE="$("${config_profile}/snapshot_config_profile.sh" "${TARGET}" |
   jq -r '.previousGenerationProfile // empty')"
 export PREVIOUS_GENERATION_PROFILE
 "${DEPLOYCTL}/bash/contracts/seed_contracts_envelope.sh" "${TARGET}"
 "${DEPLOYCTL}/bash/contracts/run_contract_deployer.sh" "${TARGET}" --plan ${slot:+--slot "${slot}"}
-"${profile}/compose_config_profile.sh" "${TARGET}" "${commit}" "${slot}"
+"${config_profile}/compose_config_profile.sh" "${TARGET}" "${commit}" "${slot}"
 echo "deployctl: planned profile in ${MANIFEST_DIR}"

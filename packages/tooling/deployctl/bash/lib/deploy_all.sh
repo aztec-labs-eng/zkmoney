@@ -15,7 +15,7 @@
 # Needs bash 5.1 or later (macOS: brew install bash).
 
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/../lib/deploy_common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/deploy_common.sh"
 source "${DEPLOYCTL}/bash/lib/run_tracks.sh"
 
 target="" services="" slot="" dry_run=false promote=false web=false
@@ -58,9 +58,9 @@ do_infra=true do_contracts=true do_backend=true do_web="${web}" dry_flag=()
 [ "${dry_run}" = false ] || do_web=false
 [ "${dry_run}" = false ] || dry_flag=(--dry-run)
 # A run that writes a profile slice; only one with both slices composes, checks and publishes one.
-writes_slice=false full_profile=false
+writes_slice=false full_config_profile=false
 [ "${dry_run}" = true ] || [ "${do_infra}${do_contracts}" = falsefalse ] || writes_slice=true
-[ "${writes_slice}${do_infra}${do_contracts}" != truetruetrue ] || full_profile=true
+[ "${writes_slice}${do_infra}${do_contracts}" != truetruetrue ] || full_config_profile=true
 
 [ "${do_infra}" = false ] || need terraform
 [ "${do_backend}" = false ] || need docker
@@ -136,12 +136,12 @@ fi
 
 # Every remaining gate before the infra apply; a failure here costs nothing.
 phase "gates — publish env, deploy params, /obsidion/${TARGET}/*"
-profile="${DEPLOYCTL}/bash/config_profile"
+config_profile="${DEPLOYCTL}/bash/config_profile"
 expected_current_etag=""
-if [ "${full_profile}" = true ]; then
-  "${profile}/check_config_profile_env.sh" "${TARGET}" infra contracts
+if [ "${full_config_profile}" = true ]; then
+  "${config_profile}/check_config_profile_env.sh" "${TARGET}" infra contracts
   phase "snapshot — config-service current (${TARGET})"
-  snapshot="$("${profile}/snapshot_config_profile.sh" "${TARGET}")"
+  snapshot="$("${config_profile}/snapshot_config_profile.sh" "${TARGET}")"
   expected_current_etag="$(jq -er .currentEtag <<< "${snapshot}")"
   PREVIOUS_GENERATION_PROFILE="$(jq -r '.previousGenerationProfile // empty' <<< "${snapshot}")"
   export PREVIOUS_GENERATION_PROFILE
@@ -165,9 +165,9 @@ if [ "${do_contracts}" = true ] && { [ -z "${TARGET_DEPLOYMENT}" ] || [ "${do_in
   "${DEPLOYCTL}/bash/contracts/run_contract_deployer.sh" "${TARGET}" --preflight \
     ${slot:+--slot "${slot}"} ${dry_flag[@]+"${dry_flag[@]}"}
 fi
-if [ "${full_profile}" = true ]; then
+if [ "${full_config_profile}" = true ]; then
   phase "plan — the profile this deploy must compose (${TARGET})"
-  PLAN_DIR="${plan_dir}" "${DEPLOYCTL}/bash/deploy/plan_config_profile.sh" --target "${TARGET}" ${slot:+--slot "${slot}"}
+  PLAN_DIR="${plan_dir}" "${DEPLOYCTL}/bash/lib/plan_config_profile.sh" --target "${TARGET}" ${slot:+--slot "${slot}"}
 fi
 check_tracks
 
@@ -177,7 +177,7 @@ if [ "${do_contracts}" = true ]; then
     ${slot:+--slot "${slot}"} ${dry_flag[@]+"${dry_flag[@]}"}
 fi
 bake=()
-[ "${full_profile}" = false ] || bake=(BAKE_PROFILE_DIR="${plan_dir}/profiles")
+[ "${full_config_profile}" = false ] || bake=(BAKE_PROFILE_DIR="${plan_dir}/profiles")
 [ "${do_web}" = false ] ||
   track wallet env ${bake[@]+"${bake[@]}"} "${DEPLOYCTL}/bash/web/prepare_web.sh" --target "${TARGET}"
 
@@ -185,8 +185,8 @@ phase "join — waiting for every track"
 join_tracks
 
 go_live=(--target "${TARGET}")
-if [ "${full_profile}" = true ]; then
-  go_live+=(--profile "${plan_dir}")
+if [ "${full_config_profile}" = true ]; then
+  go_live+=(--config-profile "${plan_dir}")
   [ -z "${slot}" ] || go_live+=(--slot "${slot}")
   [ "${promote}" = false ] || go_live+=(--promote "${expected_current_etag}")
 elif [ "${writes_slice}" = true ]; then
@@ -195,6 +195,6 @@ fi
 [ "${do_backend}" = false ] || go_live+=(--backend ${services:+--services "${services}"})
 [ "${do_web}" = true ] || [ "${web}" = false ] || phase "web wallet — skipped (dry run)"
 [ "${do_web}" = false ] || go_live+=(--web)
-"${DEPLOYCTL}/bash/deploy/go_live.sh" "${go_live[@]}"
+"${DEPLOYCTL}/bash/lib/go_live.sh" "${go_live[@]}"
 
 phase "done — ${TARGET} at ${commit:0:8}"
