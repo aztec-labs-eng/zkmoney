@@ -14,6 +14,10 @@
   --flow-resize: 396ms;
   --flow-enter: 363ms;
 }
+/* The picker's content is gone well before its sink ends; the card starts resizing then. */
+.card.card[data-dir="settle"] {
+  --flow-leave: 200ms;
+}
 /* The flow's own steps: one spacing between blocks, and 40px from the title to the content. */
 .card.card.step {
   gap: var(--space-16);
@@ -28,6 +32,11 @@
 /* The title's box is the bar title's, whatever font loads. */
 .step > :global(.ww-deposit-sheet__head) > :global(.zkm-gradient-text) {
   line-height: 30px;
+}
+/* A head title outside a flow step. Whole pixels keep what is under it from moving 1px when its
+   slide-in layer goes. */
+.headTitle {
+  line-height: 35px;
 }
 .step :global(.ww-deposit-coin__fields) {
   gap: var(--space-16);

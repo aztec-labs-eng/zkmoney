@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import flowCopy from "../flow.copy"
+import flowStyles from "../flow.module.css"
 import { decimalInput } from "../../format"
 import { TransferWidget, type TransferAsset } from "../../TransferWidget"
 import { WalletPill } from "../WalletPill/WalletPill"
@@ -119,7 +120,7 @@ export function AmountStep({
   return (
     <>
       <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
-        <GradientText size={24} weight={700}>
+        <GradientText size={24} weight={700} className={flowStyles.headTitle}>
           {title}
         </GradientText>
         {pill ? (

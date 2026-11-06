@@ -40,7 +40,10 @@ export function CoinIcon({
   chain?: { chainId: number; name: string }
 }) {
   return (
-    <span className={styles.coin} style={{ width: size, height: size }}>
+    <span
+      className={badge ? `${styles.coin} ww-badged` : styles.coin}
+      style={{ width: size, height: size }}
+    >
       <img src={token.icon} alt="" width={size} height={size} />
       {badge &&
         (chain ? (

@@ -203,35 +203,22 @@ export function DepositDetailModal({
         {bridged ? (
           <DepositFact label={copy.from}>
             <b>
-              {bridgeIn.walletName && `${bridgeIn.walletName} · `}
-              {originAddressUrl(bridged.originChainId, bridged.depositor) ? (
-                <a
-                  href={originAddressUrl(bridged.originChainId, bridged.depositor)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <L1AddressLabel address={bridged.depositor} />
-                </a>
-              ) : (
-                <L1AddressLabel address={bridged.depositor} />
-              )}
+              <L1AddressLabel
+                address={bridged.depositor}
+                name={bridgeIn.walletName || undefined}
+                href={originAddressUrl(bridged.originChainId, bridged.depositor)}
+              />
             </b>
           </DepositFact>
         ) : (
           !record.direct && (
             <DepositFact label={copy.from}>
               <b>
-                {title}
-                {title && address && " · "}
-                {address &&
-                  (funderUrl ? (
-                    <a href={funderUrl} target="_blank" rel="noreferrer">
-                      <L1AddressLabel address={address} />
-                    </a>
-                  ) : (
-                    <L1AddressLabel address={address} />
-                  ))}
-                {!title && !address && "--"}
+                {address ? (
+                  <L1AddressLabel address={address} name={title || undefined} href={funderUrl} />
+                ) : (
+                  title || "--"
+                )}
               </b>
             </DepositFact>
           )

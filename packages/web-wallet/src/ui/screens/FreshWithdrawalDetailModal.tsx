@@ -79,14 +79,11 @@ export function FreshWithdrawalDetailModal({
         </DepositFact>
         <DepositFact label="To">
           <b>
-            {head.recipientAlias && `${head.recipientAlias} · `}
-            {recipientUrl ? (
-              <a href={recipientUrl} target="_blank" rel="noreferrer">
-                <L1AddressLabel address={head.recipient} />
-              </a>
-            ) : (
-              <L1AddressLabel address={head.recipient} />
-            )}
+            <L1AddressLabel
+              address={head.recipient}
+              name={head.recipientAlias || undefined}
+              href={recipientUrl}
+            />
           </b>
         </DepositFact>
         <DepositFact label="Network">

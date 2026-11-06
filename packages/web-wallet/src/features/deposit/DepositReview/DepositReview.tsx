@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
+import flowStyles from "../../../ui/flow/flow.module.css"
 import { Hops, MoveReview, type MoveHop, type MoveRoute } from "../../../ui/MoveReview"
 import { WalletCallout } from "../../../ui/WaitingBlock"
 import copy from "./DepositReview.copy"
@@ -44,7 +45,7 @@ export function DepositReview(props: DepositReviewProps) {
     <>
       <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
         {props.icon}
-        <GradientText size={24} weight={700}>
+        <GradientText size={24} weight={700} className={flowStyles.headTitle}>
           {props.title}
         </GradientText>
         <p className="ww-deposit-sheet__sub--sm">{props.from}</p>

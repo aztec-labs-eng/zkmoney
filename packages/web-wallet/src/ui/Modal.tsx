@@ -387,6 +387,12 @@ const ENTER_AT = 0.5
 /** Past a phase's length, a missed end event ends the phase anyway. */
 const SLACK_MS = 80
 
+/** A card's layout size, unrounded, so a height set from it is the one the card takes unset. */
+const layoutSize = (el: HTMLElement) => {
+  const style = getComputedStyle(el)
+  return { w: parseFloat(style.width), h: parseFloat(style.height) }
+}
+
 const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
 
 /**
@@ -404,10 +410,11 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     if (stop.current) return
     const prev = size.current?.h ?? null
     el.style.height = ""
-    // Layout height, so the card's own open transform does not skew it.
-    const next = el.offsetHeight
+    // Layout size, so the card's own open transform does not skew it.
+    const measured = layoutSize(el)
+    const next = measured.h || 0
     // A closed dialog lays out nothing, so the card opens at its first real height.
-    size.current = next ? { w: el.offsetWidth, h: next } : null
+    size.current = next ? measured : null
     if (prev === null || !next || Math.abs(next - prev) <= 1) return
     if (reducedMotion()) return
     el.style.overflow = "hidden"
@@ -477,23 +484,21 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       next.style.width = ""
       next.style.height = ""
       next.style.overflow = ""
-      next.style.clipPath = ""
     }
     // The card keeps its measured height until the step has entered; a change meanwhile eases after.
     const finish = () => {
       delete next.dataset.phase
       stop.current = null
-      next.style.clipPath = ""
+      next.style.overflow = ""
       if (next === card.current) animate(next)
       else next.style.height = ""
     }
     const enter = (height: number) => {
       next.style.transition = ""
       next.style.width = ""
-      next.style.overflow = ""
+      // Clips the step to the card while the card's shadow stays.
+      next.style.overflow = "hidden"
       next.style.height = `${height}px`
-      // Clipped top and bottom only, so the step can slide in from the side.
-      next.style.clipPath = "inset(0 -100vw)"
       next.dataset.phase = "enter"
       cancel = after(next, "animationend", phaseMs(next, "--flow-enter"), finish)
     }
@@ -501,7 +506,7 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       prev.remove()
       next.style.display = ""
       next.dataset.phase = "resize"
-      const to = { w: next.offsetWidth, h: next.offsetHeight }
+      const to = layoutSize(next)
       size.current = to
       if (Math.abs(to.w - from.w) <= 1 && Math.abs(to.h - from.h) <= 1) return enter(to.h)
       next.style.overflow = "hidden"
@@ -525,8 +530,6 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       const cancelSize = after(next, "transitionend", ms, () => {
         next.style.transition = ""
         next.style.width = ""
-        next.style.overflow = ""
-        next.style.clipPath = "inset(0 -100vw)"
         part()
       })
       cancel = () => {

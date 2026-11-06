@@ -6,6 +6,8 @@
   margin-bottom: 8px;
 }
 .coin {
+  --badge-size: 16px;
+  --badge-offset: 2px;
   position: relative;
   display: inline-flex;
   flex: none;
@@ -15,16 +17,15 @@
 }
 .coinBadge {
   position: absolute;
-  right: -2px;
-  bottom: -2px;
+  right: calc(-1 * var(--badge-offset));
+  bottom: calc(-1 * var(--badge-offset));
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: var(--badge-size);
+  height: var(--badge-size);
   border-radius: 50%;
   background: #627eea;
-  box-shadow: 0 0 0 2px var(--surface-sheet);
 }
 .coinBadgeChain {
   overflow: hidden;

@@ -226,7 +226,7 @@ function WithdrawLanding() {
   }, [connecting, l1.account, l1.pickerOpen, l1.connecting, l1.walletName, saved, walletStart])
 
   return (
-    <div className="ww-move-landing">
+    <div className="ww-move-landing ww-move-landing--withdraw">
       <h1>{copy.title}</h1>
       {available !== undefined && etherfi !== undefined && (
         <>

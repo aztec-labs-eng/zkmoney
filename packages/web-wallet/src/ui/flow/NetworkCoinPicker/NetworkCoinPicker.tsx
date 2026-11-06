@@ -94,7 +94,7 @@ export function NetworkCoinPicker({
       items={coins.map((c) => ({
         id: c.symbol,
         icon: (
-          <span className={styles.coinIcon}>
+          <span className={`${styles.coinIcon} ww-badged`}>
             {c.icon}
             <span className={styles.coinChain}>
               <ChainIcon chainId={shownChain} name={shownNetwork.name} size={12} />

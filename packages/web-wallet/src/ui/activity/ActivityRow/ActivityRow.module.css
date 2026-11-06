@@ -1,5 +1,7 @@
 /* A cross-chain row's avatar: the other chain, badged with the direction. */
 .avatar {
+  --badge-size: 18px;
+  --badge-offset: 2px;
   position: relative;
   display: flex;
   flex: none;
@@ -9,10 +11,9 @@
 /* Beats `.zkm-avatar__disc`. */
 .badge.badge {
   position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 18px;
-  height: 18px;
+  right: calc(-1 * var(--badge-offset));
+  bottom: calc(-1 * var(--badge-offset));
+  width: var(--badge-size);
+  height: var(--badge-size);
   background: var(--gradient-brand);
-  box-shadow: 0 0 0 2px var(--surface-canvas);
 }

@@ -452,7 +452,7 @@ function BridgeAvatar({
 }) {
   const label = name ?? profileBridge()?.chains.find((c) => c.chainId === chainId)?.name ?? ""
   return (
-    <span className={styles.avatar}>
+    <span className={`${styles.avatar} ww-badged`}>
       <ChainIcon chainId={chainId} name={label} size={44} />
       <span className={`zkm-avatar__disc ${styles.badge}`}>
         <Icon name={badge} size={12} color="#fff" />

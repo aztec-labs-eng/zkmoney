@@ -1783,6 +1783,12 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-modal.ww-modal {
     padding-bottom: calc(var(--sheet-pad-bottom, var(--space-24)) + var(--ww-safe-area-bottom));
   }
+  /* A sheet on the bottom edge rounds only its top corners, whatever radius its own class sets. */
+  .ww-modal-overlay:not(.ww-modal-overlay--page)
+    > .ww-modal.ww-modal:not(.ww-config-profile__errors-modal) {
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
+  }
 }
 
 /* Onboarding / public landing: brand panel beside a centered sheet card. */
@@ -4419,6 +4425,67 @@ dialog.ww-modal-overlay[data-closing] {
   font-size: 14px;
   color: var(--text-secondary);
 }
+/* Phone: the banners scroll sideways from the gutter to the screen edge, the next one peeking in. */
+@media (max-width: 640px) {
+  .ww-method-banners {
+    display: flex;
+    width: auto;
+    margin: 0 calc(-24px - var(--ww-safe-area-right)) 0 calc(-24px - var(--ww-safe-area-left));
+    padding: 0 calc(24px + var(--ww-safe-area-right)) 0 calc(24px + var(--ww-safe-area-left));
+    overflow-x: auto;
+    scroll-padding-left: calc(24px + var(--ww-safe-area-left));
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .ww-method-banners::-webkit-scrollbar {
+    display: none;
+  }
+  .zkm-btn-reset.ww-method-banner {
+    flex: none;
+    width: 305px;
+    scroll-snap-align: start;
+  }
+  .ww-move-landing.ww-move-landing--withdraw {
+    gap: 16px;
+  }
+  .ww-move-landing--withdraw .zkm-btn-reset.ww-method-banner {
+    width: 230px;
+    min-height: 0;
+    padding: 16px;
+  }
+  .ww-move-landing--withdraw .ww-method-banner__text b {
+    font-size: 14px;
+  }
+  .ww-move-landing--withdraw .ww-method-banner__text span {
+    font-size: 11px;
+  }
+  /* A lone banner fills the row. */
+  .ww-method-banners > .zkm-btn-reset.ww-method-banner:only-child {
+    flex: 1;
+    width: auto;
+  }
+  .ww-deposit__facts.ww-withdraw__howto {
+    padding: 12px;
+    border-radius: 12px;
+    border-color: rgba(255, 255, 255, 0.15);
+  }
+  .ww-withdraw__howto > .ww-sheet__fact {
+    font-weight: 600;
+  }
+  .ww-withdraw__howto > .ww-sheet__fact > svg {
+    width: 20px;
+    height: 20px;
+  }
+  /* The saved wallets: the card pads its rows. */
+  .ww-move-landing .ww-move-landing__list {
+    gap: 16px;
+    padding: 16px;
+  }
+  .ww-move-landing .ww-move-landing__list > .zkm-contact-row,
+  .ww-move-landing .ww-privacy-row > .zkm-contact-row {
+    padding: 4px 0;
+  }
+}
 .ww-icon-stack {
   display: inline-flex;
   align-items: center;
@@ -4468,6 +4535,21 @@ dialog.ww-modal-overlay[data-closing] {
 }
 .ww-icon-stack--sm.ww-icon-stack--front > :not(:first-child) {
   margin-right: -5.5px;
+}
+/* A corner badge's 2px cutout in the icon under it. The badge is a later sibling, `--badge-size`
+   wide, its edges `--badge-offset` past the icon's right and bottom. */
+.ww-badged > :first-child {
+  --badge-center: calc(100% + var(--badge-offset) - var(--badge-size) / 2);
+  -webkit-mask: radial-gradient(
+    circle at var(--badge-center) var(--badge-center),
+    transparent calc(var(--badge-size) / 2 + 2px),
+    #000 calc(var(--badge-size) / 2 + 2.5px)
+  );
+  mask: radial-gradient(
+    circle at var(--badge-center) var(--badge-center),
+    transparent calc(var(--badge-size) / 2 + 2px),
+    #000 calc(var(--badge-size) / 2 + 2.5px)
+  );
 }
 .ww-chain-icon {
   flex: none;
@@ -4621,10 +4703,10 @@ dialog.ww-modal-overlay[data-closing] {
   width: 30px;
   height: 30px;
   box-sizing: border-box;
-  border: 4px solid #212121;
+  border: 4px solid var(--surface-sheet);
   border-radius: 50%;
   background: #2c2c2c;
-  color: #fff;
+  color: var(--text-secondary);
   transform: translateX(-50%);
 }
 
@@ -5000,6 +5082,30 @@ dialog.ww-modal-overlay[data-closing] {
   color: #fdfdfd;
   text-decoration: none;
   text-align: right;
+}
+/* A named L1 party: the address wraps under the name, right-aligned, when both do not fit. */
+.ww-sheet__fact b:has(> .ww-party) {
+  min-width: 0;
+}
+.ww-party {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+.ww-party__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ww-party__addr {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
 }
 .ww-blockie {
   flex-shrink: 0;

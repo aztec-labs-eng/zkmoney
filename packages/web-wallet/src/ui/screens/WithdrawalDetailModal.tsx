@@ -242,14 +242,11 @@ export function WithdrawalDetailModal({
             <b>{record.recipientAlias}</b>
           ) : (
             <b>
-              {recipientAlias && `${recipientAlias} · `}
-              {recipientUrl ? (
-                <a href={recipientUrl} target="_blank" rel="noreferrer">
-                  <L1AddressLabel address={record.recipient} />
-                </a>
-              ) : (
-                <L1AddressLabel address={record.recipient} />
-              )}
+              <L1AddressLabel
+                address={record.recipient}
+                name={recipientAlias || undefined}
+                href={recipientUrl}
+              />
             </b>
           )}
         </DepositFact>
