@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-"""Files each test that failed on main as a GitHub issue assigned to its suspect, and pings them.
+"""Files each test that failed on main as a test-failure issue, assigned to the commit's author.
 
-ci3.yml runs this after a failed run on main. ci3 posts each failed test as a failure commit status
-with the context ci/<command> and the log as its URL. Each failed command gets one open issue
-labeled test-failure (and claudebox, so LabsBox may manage it), found by a marker built from the
-command. A new issue is assigned to the author of the commit (ci_owners.py), and one Slack message
-per run pings them with every new issue. A later failure adds a comment. This never fails the job.
+ci3.yml calls this after a failed run on main (docs/conventions/test-all.md#flaky-tests). It never
+fails the job.
 """
 import hashlib
 import json

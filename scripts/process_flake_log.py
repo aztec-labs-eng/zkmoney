@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-"""Files each test that flaked on main as a GitHub issue, and asks LabsBox to deflake new ones.
+"""Files each test that flaked on main as a flaky-test issue, and asks LabsBox to deflake it.
 
-ci3's parallelize runs this after every test run, with the file its run_test_cmd appends a FLAKED
-line to (--post-comment means a CI run). On a main run, each flaked command gets one open issue
-labeled flaky-test (and claudebox, so LabsBox may manage it), found by a marker built from the
-command, and a comment per flake. A new issue is also labeled deflake-wanted, assigned to its
-suspect (ci_owners.py), and pinged in Slack. While any open issue has that label, each main run with
-a flake dispatches .github/workflows/flake-deflake.yml, which starts a LabsBox session that takes
-every deflake-wanted issue, so a failed dispatch is retried. A flake never fails the build, and
-neither does this.
+ci3's parallelize calls this after a test run (docs/conventions/test-all.md#flaky-tests). It never
+fails the build.
 """
 import argparse
 import hashlib

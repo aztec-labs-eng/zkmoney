@@ -1,15 +1,10 @@
-"""Finds who to assign a test that flaked or failed on main, and pings them in Slack.
-
-The suspect for a failure is the author of the commit it failed at. The suspect for a flake is
-the last author of its test file, else the commit's author. .github/slack-ids.json maps GitHub
-logins to Slack member ids; a suspect without one is named, not tagged.
-"""
+"""Finds the suspect for a test that flaked or failed on main, and pings them in Slack."""
 import json
 import os
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CHANNEL = "C0ADAFFC25S"  # #team-obsidion
+CHANNEL = "C0CFDNFTTEE"  # #obsidion-ci
 # LabsBox sessions may comment on, relabel and close only issues with this label.
 LABSBOX_LABEL = ("claudebox", "5319e7", "Created or managed by ClaudeBox")
 
@@ -37,7 +32,8 @@ def commit_author(repo, sha, gh):
 
 def flake_suspect(repo, cmd, sha, gh):
     if path := test_path(cmd):
-        commits = json.loads(gh("api", f"repos/{repo}/commits?path={path}&per_page=1"))
+        at = f"&sha={sha}" if sha else ""  # the test file as the run tested it, not as main has it now
+        commits = json.loads(gh("api", f"repos/{repo}/commits?path={path}{at}&per_page=1"))
         if commits and (name := login(commits[0])):
             return name
     return commit_author(repo, sha, gh)
@@ -68,7 +64,7 @@ def mention(name):
 
 
 def post_slack(text, env):
-    """Posts to #team-obsidion. Without SLACK_BOT_TOKEN it prints the message instead."""
+    """Posts to #obsidion-ci. Without SLACK_BOT_TOKEN it prints the message instead."""
     token = env.get("SLACK_BOT_TOKEN")
     if not token:
         print(f"slack (no token): {text}")

@@ -122,12 +122,12 @@ retry entry and fixes the test. Both triggers are LabsBox `workflow_triggers` en
 
 When a CI3 run on `main` fails, `scripts/file_main_failures.py` reads the `ci/<command>` failure
 statuses that CI3 posts, and keeps one open issue labeled `test-failure` per failed command. Each
-new issue, for a flake or a failure, is assigned to a suspect, who is pinged in #team-obsidion. The
+new issue, for a flake or a failure, is assigned to a suspect, who is pinged in #obsidion-ci. The
 suspect for a failure is the commit's author. The suspect for a flake is the last author of its
 test file, else the commit's author. `.github/slack-ids.json` maps GitHub logins to Slack member
 ids. Add yourself there to be tagged.
 
-A retry entry names `channel: "#team-obsidion"`. Without it, CI3's Slack posts go to Aztec's
+A retry entry names `channel: "#obsidion-ci"`. Without it, CI3's Slack posts go to Aztec's
 `#aztec3-ci`.
 
 ## The commands

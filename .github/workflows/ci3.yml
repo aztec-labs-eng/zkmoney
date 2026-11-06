@@ -80,7 +80,7 @@ jobs:
 
       # Each test that failed gets an issue assigned to the commit's author, and a Slack ping.
       - name: File the tests that failed on main
-        if: failure() && github.event_name == 'push' && github.ref_name == 'main'
+        if: failure() && github.event_name != 'pull_request' && github.ref_name == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
