@@ -156,6 +156,15 @@ describe("recoveryReasonFor", () => {
     },
   )
 
+  it("runs the clock from the last ask to publish again, however the payment is dated", () => {
+    // A payment found late is dated hours back; on a chain ahead of this clock, it is ahead.
+    for (const startTime of [NOW - 2 * 60 * 60_000, NOW + 60 * 60_000]) {
+      const asked = at({ startTime, republishAskedAt: NOW })
+      expect(recoveryReasonFor(asked, NOW + STUCK_SWEEP_MS - 1)).toBeNull()
+      expect(recoveryReasonFor(asked, NOW + STUCK_SWEEP_MS)).toBe("stuck")
+    }
+  })
+
   it("offers nothing without the note's message secret", () => {
     // Half the recovery key derives from it.
     expect(recoveryReasonFor(at({ messageSecret: "" }), NOW)).toBeNull()
