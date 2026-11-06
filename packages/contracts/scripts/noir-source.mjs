@@ -6,6 +6,7 @@ import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
 
 export const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
   encoding: "utf8",
@@ -26,6 +27,10 @@ const EXCLUDE_PARTS = ["/node_modules/", "/libs/", "/lib/", "/.git/"]
 const OXIDE_FLAG_PKGS = new Set(["oxide_token_contract", "broadcaster_contract"])
 export const compileFlags = (name) =>
   OXIDE_FLAG_PKGS.has(name) ? "--inliner-aggressiveness 0" : ""
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "flags") {
+  console.log(compileFlags(process.argv[3]))
+}
 
 export const sha = (b) => createHash("sha256").update(b).digest("hex")
 const fileDigest = (p) => sha(readFileSync(p))
