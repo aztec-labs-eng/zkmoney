@@ -26,13 +26,10 @@ import {
 import {
   BACKUP_ADD_SHEET_COPY,
   currentDevicePosture,
-  currentUserAgentInfoSoon,
   isPhysicalOnly,
   providerNameFor,
   windowsHelloBackupWarning,
   type BackupAddChoice,
-  type PhoneReach,
-  type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import type { PageFacts } from "../session/pageChain"
@@ -204,39 +201,15 @@ function BackupEntry({
   const railFailed = useSponsoredRailReadFailed()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const session = useSession()
+  const { page } = session
   // The row waits for this read, so a device whose own manager cannot hold a backup sees its line
   // before any press opens the sheet.
-  const [device, setDevice] = useState<UserAgentInfo>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    let live = true
-    void currentUserAgentInfoSoon().then((info) => {
-      if (live) setDevice(info)
-    })
-    return () => {
-      live = false
-    }
-  }, [])
-  const session = useSession()
-  const { auth } = session
+  const device = useStore(page.userAgent)
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
-  const [reach, setReach] = useState<PhoneReach>()
+  const reach = useResource(laptop ? page.phoneReach : null, true)
   const [picked, setPicked] = useState<BackupAddChoice>()
   const pickerLabel = useId()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!laptop) return
-    let cancelled = false
-    void auth
-      .probePhoneReach()
-      .catch((): PhoneReach => "unknown")
-      .then((answer) => {
-        if (!cancelled) setReach(answer)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [auth, laptop])
   // The page's own reads are taken once, when the probe settles.
   const sheet = useMemo(
     () => (laptop && reach ? backupAddSheetOptions({ reach }) : undefined),

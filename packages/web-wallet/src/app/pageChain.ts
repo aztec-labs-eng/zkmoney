@@ -48,6 +48,8 @@ import {
   readWithRetry,
 } from "../features/token/oxideToken"
 import type { PageChain, PageFacts } from "../session/pageChain"
+import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
+import { bestEffort } from "@obsidion/core/errors"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { activeCapacityKey } from "../features/deposit/capacityStore"
@@ -74,6 +76,14 @@ export function slotGrid(wallet: Resource<{ node: AztecNode }>): Resource<Arriva
     return node && (await depositArrival()).loadArrivalGrid(node)
   })
 }
+
+/** Whether this laptop can reach a phone for a passkey; a probe that throws reads as unknown. */
+export const phoneReach = (auth: Pick<WebAlphaAuthService, "probePhoneReach">) =>
+  resource(
+    "phoneReach",
+    ON_DEMAND,
+    async () => (await bestEffort("unknown", auth.probePhoneReach())) ?? "unknown",
+  )
 
 /** How long the accepted tokens wait before a failed read is read again, doubling to 5 min. */
 export const DEPOSIT_TOKENS_RETRY_MS = 5_000

@@ -88,7 +88,15 @@ import type { SavingsMoveTimingLoad } from "../features/savings/savingsMoveTimin
 import type { FpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
-import { createPageChain, depositTokenReads, slotGrid, type PrimedReads } from "./pageChain"
+import {
+  createPageChain,
+  depositTokenReads,
+  phoneReach,
+  slotGrid,
+  type PrimedReads,
+} from "./pageChain"
+import { userAgentClaims } from "../platform/userAgent"
+import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
 import type { NoirWasm } from "../platform/noirProver"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 
@@ -153,6 +161,8 @@ export interface Page extends PageSessions, PageWallet {
   chainClock: ChainClock
   /** The rollup's slot grid, once the wallet opens. */
   slotGrid: Resource<ArrivalGrid>
+  userAgent: ReadonlyStore<UserAgentInfo | undefined>
+  phoneReach: Resource<PhoneReach>
   /** What a SIPA of the pinned table accepts for each intent. */
   depositTokens: (intent: SipaIntentName) => Resource<DepositTokens>
   speedupEstimators: SpeedupEstimators
@@ -278,6 +288,8 @@ export function openPage(
     chainClock: chainClocks(pace),
     slotGrid: slotGrid(wallet.wallet),
     depositTokens: depositTokenReads({ config, chain }),
+    userAgent: userAgentClaims(),
+    phoneReach: phoneReach(auth),
     speedupEstimators: new WeakMap(),
     savingsMoveTiming: {},
     fpcRefuel: {},

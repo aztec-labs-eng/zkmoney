@@ -158,6 +158,7 @@ import {
   testRotations,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
+import { closeSession } from "../../../src/session/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}`
@@ -277,6 +278,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  closeSession()
   vi.clearAllMocks()
 })
 

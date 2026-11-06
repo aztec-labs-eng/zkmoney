@@ -21,9 +21,11 @@ import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
 import {
   createPageChain,
   depositTokenReads,
+  phoneReach,
   slotGrid,
   type PrimedReads,
 } from "../../src/app/pageChain"
+import { userAgentClaims } from "../../src/platform/userAgent"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -150,6 +152,8 @@ export function testPage(
     capacity: capacityRegistry(config, wallet.wallet),
     slotGrid: slotGrid(wallet.wallet),
     depositTokens: depositTokenReads({ config, chain }),
+    userAgent: userAgentClaims(),
+    phoneReach: phoneReach(pageAuth),
     activeTab: { attempts: 0 },
     tokenServices: new WeakMap(),
     chainClock: chainClocks(pace),
