@@ -501,7 +501,7 @@ Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value
 
 Panels: the funnel by `source`, prompt answers by `action`, median and p90 duration, median time to each stage, failures by `step`, `kind` and `code`, and restarts.
 
-`migration_facts` is the chain side, on the production project only. `.github/workflows/migration-facts.yml` sends one event per UTC day at 00:30, from the L1 observer's metrics in Grafana (`packages/backend/zkmoney-api/src/posthog/migrationFacts.ts`). It carries totals under the constant distinct id `migration`, so it ties to no person and does not join the wallet events. Its panels are the value in the portals, migrations on chain and value migrated on chain. To send a missed day or fill history, run the workflow with `date`. A resent day keeps its uuid, and PostHog merges the copies eventually.
+`migration_facts` is the chain side, on the production project only. `.github/workflows/migration-facts.yml` sends one event per UTC day at 00:30, from the L1 observer's metrics in Grafana (`packages/backend/zkmoney-api/src/posthog/migrationFacts.ts`). It carries totals under the constant distinct id `migration`, so it ties to no person and does not join the wallet events. Its panels are the value in the portals, migrations on chain and value migrated on chain. To send a missed day, run the workflow with `date`. Prometheus keeps about 15 days, so a day older than that cannot be sent. A resent day keeps its uuid, and PostHog merges the copies eventually. A day with no event draws as 0 on the panels.
 
 | Property | Value |
 | --- | --- |
