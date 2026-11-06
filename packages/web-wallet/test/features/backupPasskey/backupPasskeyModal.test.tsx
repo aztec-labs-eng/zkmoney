@@ -7,15 +7,8 @@ import { setIdentity } from "../../support/identity"
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
-/** The sheet parts the backup screens draw, with their buttons. */
-type SheetStub = {
-  title: string
-  children?: React.ReactNode
-  primary?: { label: string; onClick: () => void; testId?: string }
-  secondary?: { label: string; onClick: () => void; testId?: string }
-}
-
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
@@ -36,22 +29,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   IconCircle: () => null,
   RowChevron: () => null,
-  SheetShell: ({ title, children, primary, secondary }: SheetStub) => (
-    <div className="zkm-sheet-shell">
-      <h2>{title}</h2>
-      {children}
-      {[primary, secondary].map(
-        (action) =>
-          action && (
-            <button key={action.label} onClick={action.onClick} data-testid={action.testId}>
-              {action.label}
-            </button>
-          ),
-      )}
-    </div>
-  ),
-  FactBox: () => null,
-  InfoBox: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   GlassCircleButton: ({
     onClick,
     ariaLabel,

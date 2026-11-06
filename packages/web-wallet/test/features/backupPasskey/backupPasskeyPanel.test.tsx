@@ -1,6 +1,5 @@
 /** Guards: the backup screens offer only safe actions, publish once, and stop once closed. */
 import { createPace } from "@obsidion/core/cadence"
-import type { ReactNode } from "react"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -11,15 +10,8 @@ import {
 } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-/** The sheet parts the backup screens draw, with their buttons. */
-type SheetStub = {
-  title: string
-  children?: ReactNode
-  primary?: { label: string; onClick: () => void; testId?: string }
-  secondary?: { label: string; onClick: () => void; testId?: string }
-}
-
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   PrimaryGradientButton: ({
     title,
     onClick,
@@ -41,22 +33,6 @@ vi.mock("@obsidion/web-ds", () => ({
   IconCircle: () => null,
   Spinner: () => null,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="badge">{label}</span>,
-  SheetShell: ({ title, children, primary, secondary }: SheetStub) => (
-    <div className="zkm-sheet-shell">
-      <h2>{title}</h2>
-      {children}
-      {[primary, secondary].map(
-        (action) =>
-          action && (
-            <button key={action.label} onClick={action.onClick} data-testid={action.testId}>
-              {action.label}
-            </button>
-          ),
-      )}
-    </div>
-  ),
-  FactBox: () => null,
-  InfoBox: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }))
 
 /** The explorer links read the booted app's config, which a unit test has none of. */
@@ -228,17 +204,14 @@ async function render(made: Made, strict: boolean, pollMs = 0, approver?: string
 }
 
 const text = () => container.textContent ?? ""
-const button = (label: string) =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent === label)
+/** A button by its label or its test id. */
+const button = (name: string) =>
+  [...container.querySelectorAll("button")].find(
+    (b) => b.textContent === name || b.dataset.testid === name,
+  )
 const click = async (label: string) => {
   const b = button(label)
   if (!b) throw new Error(`no button ${label}`)
-  await act(async () => b.click())
-  await flush()
-}
-const clickId = async (testId: string) => {
-  const b = container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)
-  if (!b) throw new Error(`no button ${testId}`)
   await act(async () => b.click())
   await flush()
 }
@@ -287,13 +260,13 @@ describe("BackupPasskeyScreens", () => {
     expect(errorText()).toBeUndefined()
     const route = made.deps.route as ReturnType<typeof vi.fn>
     route.mockRejectedValueOnce(new Error("rpc down"))
-    await clickId("backup-failed-retry")
+    await click("backup-failed-check")
     await flush(3)
     expect(errorText()).toBe(panelCopy.unverifiable)
     expect((await made.store.get(OWNER))?.attention).toBe("route")
-    expect(container.querySelector('[data-testid="backup-cancel"]')).not.toBeNull()
+    expect(button("backup-failed-cancel")).toBeDefined()
     made.world.route = "ok"
-    await clickId("backup-failed-retry")
+    await click("backup-failed-check")
     await untilPhase(made.store, "published")
     await flush(3)
     expect(fundScreen()).not.toBeNull()

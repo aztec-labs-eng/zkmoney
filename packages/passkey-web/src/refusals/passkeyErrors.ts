@@ -347,11 +347,11 @@ export interface BackupRefusalCopy {
   cleanup?: string
 }
 
-/** A passkey that cannot be a backup passkey. Screens may branch on `kind` for their own copy. */
+/** A passkey that cannot be a backup passkey, with the words its sheet shows. */
 export class BackupPasskeyRefusedError extends PasskeyPolicyError {
   readonly providerName?: string
   readonly copy: BackupRefusalCopy
-  /** The message already says where to remove the passkey this attempt left. */
+  /** `copy` says where to delete the leftover passkey. */
   readonly removalAdvice: boolean
 
   constructor(

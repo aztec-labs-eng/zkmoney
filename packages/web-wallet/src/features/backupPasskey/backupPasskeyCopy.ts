@@ -174,7 +174,6 @@ export const panelCopy = {
   approving: "Approving…",
   cancel: "Cancel",
   tryAgain: "Try again",
-  startOver: "Start over",
   done: "Done",
   doneLine:
     "Your backup passkey is ready. It opens this account on any device once that device signs in by tag.",
