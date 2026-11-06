@@ -291,6 +291,8 @@ export function createL1RpcHandler(chainId: number): RpcHandler {
       case "eth_estimateGas":
         return quantity(120_000)
       case "eth_getTransactionCount":
+      // Every address a demo pastes is fresh: no sent transactions and no ETH.
+      case "eth_getBalance":
         return "0x0"
       // Every SIPA is counterfactual in the demo, so the self-sweep takes the
       // deploy-and-sweep-through-Multicall3 branch.

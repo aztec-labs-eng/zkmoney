@@ -41,10 +41,14 @@ export function loadChromium(repo, browserCache) {
   return chromium
 }
 
-export async function installCaptureGuard(context, base, report, extraPrefixes = []) {
+export async function installCaptureGuard(context, base, report, extraPrefixes = [], allowedOrigins) {
   for (const key of ["externalRequests", "proxyRequests", "blockedWebSockets", "blockedRedirects", "requestErrors", "pageErrors", "consoleErrors"]) {
     report[key] ??= []
   }
+  // Extra loopback origins a multi-app capture serves itself (e.g. a second
+  // app's vite dev server next to the wallet's). They get the same
+  // local-fetch treatment; everything else is still external and blocked.
+  const allowed = new Set([base.origin, ...(allowedOrigins ?? [])])
   const prefixes = ["/svc", ...extraPrefixes].map((prefix) => {
     if (typeof prefix !== "string" || !prefix.startsWith("/")) throw new Error("Blocked proxy prefixes must begin with /")
     return prefix.replace(/\/+$/, "") || "/"
@@ -63,7 +67,7 @@ export async function installCaptureGuard(context, base, report, extraPrefixes =
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url())
     if (!["http:", "https:"].includes(url.protocol)) return route.continue()
-    if (url.origin !== base.origin) {
+    if (!allowed.has(url.origin)) {
       report.externalRequests.push(url.href)
       return route.abort("blockedbyclient")
     }
@@ -85,7 +89,7 @@ export async function installCaptureGuard(context, base, report, extraPrefixes =
       if (response.status() >= 300 && response.status() < 400 && location) {
         const target = new URL(location, url)
         report.blockedRedirects.push({ from: url.href, to: target.href, status: response.status() })
-        if (target.origin !== base.origin) report.externalRequests.push(target.href)
+        if (!allowed.has(target.origin)) report.externalRequests.push(target.href)
         else if (proxyPath(target.pathname)) report.proxyRequests.push(target.href)
         await route.abort("blockedbyclient")
       } else {
@@ -107,7 +111,7 @@ export async function installCaptureGuard(context, base, report, extraPrefixes =
   await context.routeWebSocket(/.*/, async (socket) => {
     const url = new URL(socket.url())
     const httpOrigin = `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}`
-    if (httpOrigin !== base.origin || proxyPath(url.pathname)) {
+    if (!allowed.has(httpOrigin) || proxyPath(url.pathname)) {
       report.blockedWebSockets.push(url.href)
       await socket.close({ code: 1008, reason: "Local preview network guard" })
       return

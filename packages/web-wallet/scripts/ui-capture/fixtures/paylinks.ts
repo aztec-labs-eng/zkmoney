@@ -4,12 +4,19 @@ import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
 import { linkIdFor, linkedActivity, operationRows, valueOf, type PaylinkTransaction } from "@obsidion/front-core"
 import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
-import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
+import {
+  DEMO_L2_ADDRESS,
+  demoClaimFragments,
+  demoEscrowAmount,
+  demoFundingTxHash,
+} from "../../../src/dev/demoFixtures"
 import type { OperationHandle } from "../../../src/features/operations/operations"
 import { captureSession, fixtureState, inOperation, operation, pause } from "./control"
 
 /** The deps' payer: its override, else the session's account. */
-const signerOf = (deps: actual.SponsoredPaylinkDeps) => (deps.account ?? valueOf(deps.session.account!))!
+/** The payer's address; a demo session holds no account, so it stands in for the demo's. */
+const signerOf = (deps: actual.SponsoredPaylinkDeps): string =>
+  (deps.account ?? valueOf(deps.session.account!))?.getAddress().toString() ?? DEMO_L2_ADDRESS
 export * from "../../../src/features/paylink/sponsoredPaylink"
 
 let fixtureSequence = 0
@@ -78,7 +85,7 @@ const fakeCreate = async (
     timestamp: Date.now(), operationId: op.operationId, networkId: ROLLUP, flavor: link.flavor, kind: "paylink-create" as const,
     to: opts?.email, token: { ...TOKEN_INFO, amount: Number(amount), price: 1, logo: "" },
     amountAtomic: parseUnits(amount, TOKEN_INFO.decimals),
-    obsidionAccountAddress: signerOf(deps).getAddress().toString(), tokenAddress: TOKEN_INFO.address,
+    obsidionAccountAddress: signerOf(deps), tokenAddress: TOKEN_INFO.address,
     memo: opts?.memo,
   }
   await operation("paylink-create", onStage, true, {
@@ -123,7 +130,7 @@ async function fakeClaim(op: OperationHandle, ...args: Parameters<typeof actual.
     token: { ...TOKEN_INFO, amount: Number(formatUnits(amount, TOKEN_INFO.decimals)), price: 1, logo: "" },
   } })
   await operation("paylink-claim", onStage, true, { operationId: op.operationId, txHash, onTxHash: op.sent })
-  await actual.markLinkClaimed(deps.session, params, signerOf(deps).getAddress().toString())
+  await actual.markLinkClaimed(deps.session, params, signerOf(deps))
   return txHash
 }
 export const recoverSponsoredLink: typeof actual.recoverSponsoredLink = (...args) =>
@@ -142,7 +149,7 @@ const fakeRecover: typeof actual.recoverSponsoredLink = async (...args) => {
   const refundHash = field("5c")
   await operation("paylink-recover", onStage, true, { txHash: refundHash })
   const params = decodePaylinkInline(args[1])
-  await actual.markLinkRefunded(args[0].session, params, signerOf(args[0]).getAddress().toString(), refundHash, "cancel")
+  await actual.markLinkRefunded(args[0].session, params, signerOf(args[0]), refundHash, "cancel")
   return refundHash
 }
 export const viewLink: typeof actual.viewLink = async (...args) => {
@@ -153,7 +160,16 @@ export const viewLink: typeof actual.viewLink = async (...args) => {
   return {
     ...actual.decodeLink(fragment),
     amount: formatUnits(demoEscrowAmount(fragment), TOKEN_INFO.decimals),
+    // The claim-to-Ethereum sheet prices its burn off the link's token deployment.
+    tokenAddress: TOKEN_INFO.address,
     status: fixtureState() === "claimed" ? "claimed" : "unclaimed",
-    memo: "Dinner and groceries for the weekend, including the train tickets home.",
+    // The grace window has already opened, so a signed-in claim offers Accept immediately.
+    claimableFrom: Math.floor(Date.now() / 1000) - 3600,
+    // `?memo=` or sessionStorage["capture.memo"] overrides the note so a capture can match
+    // what its sender side typed; the default keeps the existing flows intact.
+    memo:
+      new URLSearchParams(location.search).get("memo") ??
+      sessionStorage.getItem("capture.memo") ??
+      "Dinner and groceries for the weekend, including the train tickets home.",
   }
 }
