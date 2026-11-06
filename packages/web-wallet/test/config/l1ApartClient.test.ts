@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { erc20Abi, type Address } from "viem"
 import { foundry } from "viem/chains"
