@@ -4,7 +4,7 @@ export default {
     "Off unless you turn it on. zk.money Desktop does not include Tor. It connects through a proxy you run on this computer, such as Tor Browser or Tor. With it on, the services the wallet talks to do not see your IP address, and Tor gives each kind of request its own circuit.",
   toggle: "Send the wallet's traffic through this proxy",
   address: "Proxy address",
-  addressDefault: "127.0.0.1:9150",
+  addressPlaceholder: "127.0.0.1:9150",
   addressHint:
     "Tor Browser uses 127.0.0.1:9150 while it is open. Tor on its own uses 127.0.0.1:9050.",
   test: "Test",

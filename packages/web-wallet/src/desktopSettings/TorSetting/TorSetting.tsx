@@ -2,7 +2,12 @@ import { useState, type ReactNode } from "react"
 import type { DesktopTorSetting } from "../state"
 import copy from "./TorSetting.copy"
 import styles from "./TorSetting.module.css"
-import { pendingTorChange, type TorChange, type TorTestResult } from "./torSettingRules"
+import {
+  DEFAULT_TOR_PROXY,
+  pendingTorChange,
+  type TorChange,
+  type TorTestResult,
+} from "./torSettingRules"
 
 const PENDING: Record<TorChange, string> = {
   on: copy.pendingOn,
@@ -43,7 +48,7 @@ export function TorSetting({
   envWarning?: ReactNode
 }) {
   const [testResult, setTestResult] = useState<TorTestResult | "testing">()
-  const address = proxy.trim() || copy.addressDefault
+  const address = proxy.trim() || DEFAULT_TOR_PROXY
   const state = tor.running ? copy.state[tor.state ?? "connected"] : copy.state.off
   const pending = envWarning ? undefined : pendingTorChange(checked, address, tor)
   const locked = disabled || Boolean(envWarning)
@@ -72,7 +77,7 @@ export function TorSetting({
           <input
             id="tor-proxy"
             className="ww-endpoints__input"
-            placeholder={copy.addressDefault}
+            placeholder={copy.addressPlaceholder}
             value={proxy}
             autoComplete="off"
             autoCapitalize="none"

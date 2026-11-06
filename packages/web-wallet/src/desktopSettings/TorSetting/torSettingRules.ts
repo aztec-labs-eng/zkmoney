@@ -1,5 +1,8 @@
 import type { DesktopTorSetting } from "../state"
 
+/** The launcher's proxy address when none is set; the launcher's `DEFAULT_TOR_PROXY` must match. */
+export const DEFAULT_TOR_PROXY = "127.0.0.1:9150"
+
 /** A Tor change that saving would make; each restarts the app. */
 export type TorChange = "on" | "off" | "proxy"
 
