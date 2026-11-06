@@ -26,6 +26,7 @@ import {
   provingBusy,
   rebuildPaylinks,
   resource,
+  sponsoredAllowance,
   reorg,
   savingsLookup,
   sipaBroadcasts,
@@ -42,6 +43,7 @@ import {
   type ReadonlyStore,
   type Resource,
   type SavingsSource,
+  type SponsoredAllowance,
   type UpgradePricing,
   type SipaBroadcastsDeps,
   type SipaProcessingState,
@@ -89,6 +91,8 @@ import { interruptedSweep, operationsSettle } from "../features/operations/opera
 import { followProving } from "../features/operations/operations"
 import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
+import { readSponsoredAllowance } from "../features/allowance/readAllowance"
+import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
@@ -507,6 +511,21 @@ export function sessionTasks(session: Core) {
     ? sipaKeysResource(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
   const sipaDiscovery = sipaDiscoveryResource(deps.page, wallet, session.contractService)
+  const allowance: Resource<SponsoredAllowance> | null =
+    account &&
+    resource(
+      "sponsoredAllowance",
+      { from: [wallet, account, contractService], backoff: "manual" },
+      async ([wallet, account, contractService]) => {
+        const { auth, nameClaims, identity, page, subscriptionChecks } = session
+        const parts = { auth, nameClaims, identity, page, subscriptionChecks, sipaDiscovery }
+        const on = { session: parts, wallet, account, contractService }
+        return sponsoredAllowance(
+          () => readSponsoredAllowance(on),
+          (read) => readAllowanceUsage(on, read),
+        )
+      },
+    )
   const resolverDeployments = sipaKeys && resolverDeploymentsResource(deps.page, sipaKeys)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const pipeline =
@@ -761,6 +780,8 @@ export function sessionTasks(session: Core) {
       upgradePricing: runPricing,
       /** Whether this session replayed its Savings moves; a visitor's never does. */
       savingsReplayed: work?.replay.replayed ?? NO_REPLAY,
+      /** The account's sponsored-transaction allowance; null for a visitor. */
+      sponsoredAllowance: allowance,
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
     },
@@ -768,6 +789,7 @@ export function sessionTasks(session: Core) {
       for (const stop of stops) stop()
       work?.scan.dispose()
       work?.savings.close()
+      allowance?.close()
       sipaKeys?.close()
       registrationReads.close()
       pricing.sweepFee.close()
@@ -809,6 +831,7 @@ declare module "../session/session" {
     savingsHolding: Services["savingsHolding"]
     savingsReplayed: Services["savingsReplayed"]
     upgradePricing: Services["upgradePricing"]
+    sponsoredAllowance: Services["sponsoredAllowance"]
     paylinkSweep: Services["paylinkSweep"]
   }
 }

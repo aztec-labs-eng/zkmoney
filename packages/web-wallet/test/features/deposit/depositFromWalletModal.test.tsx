@@ -102,7 +102,7 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
   mockLoadDepositFacts(importOriginal, () => (rowCap.twoRows ? twoRowTokens() : mainnetTokens())),
 )
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
-  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
+  useSponsoredAllowance: () => ({ snapshot: { status: "loading" }, refresh: () => {} }),
 }))
 const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/lib/analytics", () => ({

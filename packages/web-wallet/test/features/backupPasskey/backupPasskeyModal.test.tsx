@@ -90,7 +90,7 @@ const h = vi.hoisted(() => ({
   probePhoneReach: vi.fn(),
   addInputs: [] as unknown[],
   refresh: vi.fn(),
-  allowance: { status: "loading", scope: "s" } as unknown,
+  allowance: { status: "loading" } as unknown,
   deps: undefined as unknown,
   flowDeps: undefined as unknown,
   facts: undefined as unknown,
@@ -175,7 +175,6 @@ const ROOT_KEY = key(0x10)
 const ROOT_METADATA = credentialIdToMetadata("root-credential-id-000001")
 const ready = {
   status: "ready",
-  scope: "s",
   read: {},
   state: { kind: "available", available: 10 },
   refreshing: false,
@@ -366,13 +365,13 @@ describe("the Passkeys modal's add entry", () => {
   })
 
   it("says it is checking while a read is pending, and to try again when one failed", async () => {
-    h.allowance = { status: "loading", scope: "s" }
+    h.allowance = { status: "loading" }
     await mount()
     expect(entry()?.disabled).toBe(true)
     expect(entryLine()).toBe("Checking…")
     await act(async () => root.unmount())
     container.remove()
-    h.allowance = { status: "unavailable", scope: "s", error: new Error("rpc") }
+    h.allowance = { status: "unavailable", error: new Error("rpc") }
     await mount()
     expect(entryLine()).toBe("Could not check, try again")
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-entry-retry"]')

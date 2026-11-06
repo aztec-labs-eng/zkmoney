@@ -80,7 +80,7 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({
 }))
 // The exit sheet sits inside AccountGate; this suite renders without the provider.
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
-  useSponsoredAllowance: () => ({ snapshot: { status: "signed-out" }, refresh: () => {} }),
+  useSponsoredAllowance: () => ({ snapshot: { status: "loading" }, refresh: () => {} }),
 }))
 // The passkey helper drags the onboarding flow in; the registration tests only need its keys.
 vi.mock("../../../src/features/identity/passkeyAccount", () => ({

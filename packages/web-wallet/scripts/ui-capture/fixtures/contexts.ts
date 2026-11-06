@@ -2,6 +2,7 @@ import * as actual from "@obsidion/front-core"
 import { DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 import { fixtureState } from "./control"
 import { TOKEN_INFO, ROLLUP } from "./data"
+import { readSponsoredAllowance } from "./allowance"
 export * from "@obsidion/front-core"
 
 const unavailable = () => {
@@ -38,6 +39,8 @@ const ready: Record<string, unknown> = {
   token: tokenService,
   teeSigner: opaque,
   contractService: opaque,
+  // `?allowanceFixture=<state>` picks what the allowance reads.
+  sponsoredAllowance: actual.sponsoredAllowance(() => readSponsoredAllowance({ account } as never)),
 }
 // Only explicitly listed UI consumers receive these readiness values. WalletGate, provider setup,
 // sync loops, and transaction implementations continue to read the real session resources.

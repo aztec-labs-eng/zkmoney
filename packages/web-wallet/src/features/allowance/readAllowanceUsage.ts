@@ -13,11 +13,10 @@ import {
 } from "@obsidion/front-core"
 import type { ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { broadcastTxHashes } from "../broadcasts/slotExecutor"
-import type { Session } from "../../session/session"
 
 /** The split of `read`'s allowance, on the instance and rail that read used. */
 export async function readAllowanceUsage(
-  deps: ClaimSponsorDeps & { session: Pick<Session, "sipaDiscovery" | "page"> },
+  deps: ClaimSponsorDeps & { session: Parameters<typeof broadcastTxHashes>[0] },
   read: AllowanceRead,
 ): Promise<AllowanceUsage | undefined> {
   try {

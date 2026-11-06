@@ -205,6 +205,44 @@ describe("resource", () => {
     expect(await readyValue(r)).toBe(2)
   })
 
+  it("keeps a value past `keep` readable while its next read runs, then takes the new one", async () => {
+    const reads = [deferred<number>(), deferred<number>()]
+    let n = 0
+    const r = resource(
+      "r",
+      { from: [], lazy: true, retry: "onDemand", keep: 1_000 },
+      () => reads[n++]!.promise,
+    )
+    r.demand()
+    reads[0]!.resolve(1)
+    await flush()
+    await vi.advanceTimersByTimeAsync(1_000)
+    const fresh = readyValue(r)
+    expect(r.get()).toEqual({ status: "ready", value: 1, refreshing: true })
+    r.demand()
+    expect(n).toBe(2)
+    reads[1]!.resolve(2)
+    expect(await fresh).toBe(2)
+    expect(r.get()).toEqual({ status: "ready", value: 2 })
+  })
+
+  it("keeps its value through an input change with `holdOnChange`, until the new build lands", async () => {
+    const a = later<number>("a")
+    const next = deferred<number>()
+    const r = resource(
+      "r",
+      { from: [a.resource], backoff: "manual", holdOnChange: true },
+      async ([n]) => (n === 1 ? 10 : next.promise),
+    )
+    a.ready(1)
+    await flush()
+    a.ready(2)
+    expect(r.get()).toEqual({ status: "ready", value: 10, refreshing: true })
+    next.resolve(20)
+    await flush()
+    expect(r.get()).toEqual({ status: "ready", value: 20 })
+  })
+
   it("shares a build that outlasts `keep` with every demand while it runs", async () => {
     const slow = deferred<string>()
     const builds: string[] = []

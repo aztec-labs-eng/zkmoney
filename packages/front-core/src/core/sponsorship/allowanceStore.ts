@@ -1,4 +1,7 @@
+import { bestEffort } from "@obsidion/core/errors"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
+import { ON_DEMAND, resource, type ResourceState } from "../../engine/resource"
+import { derived, type ReadonlyStore } from "../../engine/store"
 import { deriveAllowanceState, type SponsoredAllowanceState } from "./allowanceState"
 import type { AllowanceUsage } from "./allowanceUsage"
 
@@ -13,113 +16,60 @@ export interface AllowanceRead {
   usage?: AllowanceUsage
 }
 
-/**
- * The account and deployment an allowance belongs to. `key` must change with either, so a read for
- * one never shows under the other; `read` is bound to that account and deployment.
- */
-export interface AllowanceScope {
-  key: string
-  read: () => Promise<AllowanceRead>
-  /** What spent the allowance. Runs after the count is shown, so a slow split never holds it. */
-  readUsage?: (read: AllowanceRead) => Promise<AllowanceUsage | undefined>
+export type AllowanceSnapshot =
+  | { status: "loading" }
+  | { status: "ready"; read: AllowanceRead; state: SponsoredAllowanceState; refreshing: boolean }
+  | { status: "unavailable"; error: unknown }
+
+/** One session's sponsored-transaction allowance, read for the session's account. */
+export interface SponsoredAllowance {
+  /** Each new reader reads it again, and the last count shows until that read lands. */
+  readonly snapshot: ReadonlyStore<AllowanceSnapshot>
+  /** Reads it again; a read in flight is shared. */
+  refresh(): void
 }
 
-export type AllowanceSnapshot =
-  | { status: "signed-out" }
-  | { status: "loading"; scope: string }
-  | {
-      status: "ready"
-      scope: string
-      read: AllowanceRead
-      state: SponsoredAllowanceState
-      refreshing: boolean
-    }
-  | { status: "unavailable"; scope: string; error: unknown }
+const snapshotOf = (
+  count: ResourceState<AllowanceRead>,
+  usage: ResourceState<{ usage?: AllowanceUsage }>,
+): AllowanceSnapshot => {
+  if (count.status === "pending") return { status: "loading" }
+  if (count.status === "failed") return { status: "unavailable", error: count.error }
+  const split = usage.status === "ready" ? usage.value.usage : undefined
+  const read = split ? { ...count.value, usage: split } : count.value
+  // The count's read alone: a slow split must not hold the block on a known zero.
+  const refreshing = count.refreshing === true
+  return { status: "ready", read, state: deriveAllowanceState(read.allowance), refreshing }
+}
 
 /**
- * The signed-in account's sponsored-transaction allowance. A scope change clears the previous
- * account's or deployment's read before anything renders. Each scope change starts a new
- * activation, and a response from an earlier activation is dropped, even when the key has come
- * back (A → B → A). When the last subscriber leaves, the store forgets the scope and its read.
+ * The allowance over `read`. `readUsage` splits what spent it, after the count is shown, so a slow
+ * split never holds the count.
  */
-export class SponsoredAllowanceStore {
-  private snapshot: AllowanceSnapshot = { status: "signed-out" }
-  private scope: AllowanceScope | undefined
-  private inFlight: Promise<void> | undefined
-  private activation = 0
-  private readonly listeners = new Set<() => void>()
-
-  getSnapshot = (): AllowanceSnapshot => this.snapshot
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-      if (this.listeners.size === 0) this.setScope(undefined)
-    }
-  }
-
-  setScope(scope: AllowanceScope | undefined): void {
-    if (!scope && !this.scope) return
-    if (scope && scope.key === this.scope?.key) {
-      this.scope = scope
-      return
-    }
-    this.scope = scope
-    this.activation++
-    this.inFlight = undefined
-    this.publish(scope ? { status: "loading", scope: scope.key } : { status: "signed-out" })
-    if (scope) void this.refresh()
-  }
-
-  /** Read the current scope again; concurrent calls share one read. */
-  refresh(): Promise<void> {
-    const scope = this.scope
-    if (!scope) return Promise.resolve()
-    if (this.inFlight) return this.inFlight
-    const activation = this.activation
-    if (this.snapshot.status === "ready") this.publish({ ...this.snapshot, refreshing: true })
-    const run = scope
-      .read()
-      .then(
-        (fresh) => {
-          if (activation !== this.activation) return
-          // The last split stands until this read's own lands, so a refresh does not blink it.
-          const previous = this.snapshot.status === "ready" ? this.snapshot.read.usage : undefined
-          const read = { ...fresh, usage: fresh.usage ?? previous }
-          this.publish({
-            status: "ready",
-            scope: scope.key,
-            read,
-            state: deriveAllowanceState(read.allowance),
-            refreshing: false,
-          })
-          if (scope.readUsage) void this.attachUsage(scope.readUsage, read)
-        },
-        (error: unknown) => {
-          if (activation !== this.activation) return
-          this.publish({ status: "unavailable", scope: scope.key, error })
-        },
-      )
-      .finally(() => {
-        if (this.inFlight === run) this.inFlight = undefined
-      })
-    this.inFlight = run
-    return run
-  }
-
-  private async attachUsage(
-    readUsage: NonNullable<AllowanceScope["readUsage"]>,
-    read: AllowanceRead,
-  ): Promise<void> {
-    const usage = await readUsage(read).catch(() => undefined)
-    const current = this.snapshot
-    if (current.status !== "ready" || current.read !== read) return
-    this.publish({ ...current, read: { ...read, usage } })
-  }
-
-  private publish(snapshot: AllowanceSnapshot): void {
-    this.snapshot = snapshot
-    for (const listener of this.listeners) listener()
+export function sponsoredAllowance(
+  read: () => Promise<AllowanceRead>,
+  readUsage?: (read: AllowanceRead) => Promise<AllowanceUsage | undefined>,
+): SponsoredAllowance {
+  const count = resource("sponsoredAllowance", { ...ON_DEMAND, keep: 0 }, read)
+  // A new count keeps the last split on screen until its own lands.
+  const usage = resource(
+    "sponsoredAllowanceUsage",
+    { from: [count], lazy: true, retry: "onDemand", holdOnChange: true },
+    async ([counted]) => ({
+      usage: readUsage && (await bestEffort("unknown", readUsage(counted))),
+    }),
+  )
+  const view = derived([count, usage], snapshotOf)
+  const refresh = () => usage.demand()
+  return {
+    snapshot: {
+      get: view.get,
+      subscribe(listener) {
+        const off = view.subscribe(listener)
+        refresh()
+        return off
+      },
+    },
+    refresh,
   }
 }
