@@ -21,6 +21,7 @@ import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthServic
 
 /** The retired deployment whose l2Token is `tokenAddress`, or null when none in the manifest has it. */
 export async function findHistoricTuple(tokenAddress: string): Promise<OxideEnvTuple | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const { historic } = await detectHistoricDeployments({
     ...config.oxideProfile,
@@ -47,6 +48,7 @@ export async function sourceChain(
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
 ): Promise<SourceChain> {
   if (historic.rollupVersion === current.rollupVersion) return { kind: "pxe", ...active }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const nodeUrl = getConfig().sourceRollupNodes?.get(historic.portal.toLowerCase())
   if (!nodeUrl)
     throw new Error(`No node is configured for the network of portal ${historic.portal}`)
@@ -67,8 +69,10 @@ export async function isReadableSource(
   historic: OxideEnvTuple,
 ): Promise<boolean> {
   if (historic.rollupVersion === current.rollupVersion) return true
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const nodeUrl = getConfig().sourceRollupNodes?.get(historic.portal.toLowerCase())
   if (!nodeUrl || !(await isOtherGeneration(nodeUrl))) return true
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return portalContract(l1PublicClient(getConfig()), historic.portal as Address).isFrozen()
 }
 

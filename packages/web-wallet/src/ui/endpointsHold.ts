@@ -6,6 +6,7 @@
 import { useLayoutEffect, useSyncExternalStore } from "react"
 import { createExternalState } from "../lib/externalState"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const holders = createExternalState(0)
 
 export function endpointsHeld(): boolean {
@@ -21,6 +22,7 @@ export function useEndpointsHeld(): boolean {
  * the pill is disabled in the same paint as the work that starts.
  */
 export function useHoldEndpoints(active: boolean): void {
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useLayoutEffect(() => {
     if (!active) return
     holders.set(holders.get() + 1)

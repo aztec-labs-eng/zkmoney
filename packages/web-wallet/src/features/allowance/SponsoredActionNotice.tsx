@@ -8,9 +8,9 @@ import { useSponsoredAllowance } from "./useSponsoredAllowance"
  */
 export function useSponsoredActionBlock(enabled: boolean): string | undefined {
   const { snapshot, refresh } = useSponsoredAllowance(enabled)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (enabled) refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled])
   return enabled ? sponsoredActionBlock(snapshot) : undefined
 }

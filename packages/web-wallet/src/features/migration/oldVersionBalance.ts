@@ -19,6 +19,7 @@ import { walletStorage } from "../../platform/storage/walletStorage"
 import { useSession } from "../../session/session"
 import { useUpgradeLock } from "./upgradeLock"
 
+// eslint-disable-next-line local/page-singleton -- ZKM-1778
 const pinned = () => getConfig().oxideProfile.portal.toLowerCase()
 const prefix = () => `${pinned()}/old/`
 
@@ -44,8 +45,11 @@ const NO_BALANCES = memoryStore<RecordSet<BalanceEntry>>({
 
 const readKey = (account: string) =>
   `webwallet.oldHoldingsRead/${pinned()}/${account.toLowerCase()}`
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const changes = createExternalState(0)
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const released = createExternalState(false)
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const savingsSources = createExternalState<ReadonlySet<string> | undefined>(undefined)
 const savingsSourcesKey = () => `webwallet.oldSavingsSources/${pinned()}`
 
@@ -154,6 +158,5 @@ export function useOldVersionHoldings(): {
         (!loaded || failed || !oldHoldingsRead(account) || sources === undefined),
     }
     // `changed` re-reads the marks.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [records, loaded, failed, account, free, changed, lock, sources])
 }

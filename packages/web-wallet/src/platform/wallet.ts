@@ -82,6 +82,7 @@ function clearDownloadReloads(): void {
 export const createWallet =
   (pace: Pace): CreateWallet =>
   (node, { store, identity }, bb) => {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     const pxeConfig = {
       proverEnabled: config.proverEnabled,
@@ -133,6 +134,7 @@ async function boot(node: AztecNode, target: PxeTarget, create: CreateWallet) {
   }
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const demanded = memoryStore(false)
 /** A screen asked for the wallet. */
 export const walletDemanded: ReadonlyStore<boolean> = demanded.readonly
@@ -143,6 +145,7 @@ const NO_WALLET = resource(
   { from: [], lazy: true, backoff: "manual" },
   () => new Promise<ObsidionWallet>(() => {}),
 )
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let page: Resource<ObsidionWallet> | undefined
 
 /** Builds the page's wallet over the active tab's store; the first call wins. */

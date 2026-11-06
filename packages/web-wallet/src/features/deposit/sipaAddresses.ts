@@ -164,6 +164,7 @@ export async function deriveSipa(
   day: number,
   nonce: number,
 ) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
   const user = keys.recipient
@@ -341,6 +342,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     keys: SipaKeys,
     maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   ) => {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const tuple = await getOxideTuple(getConfig())
     const oldestDay = (Date.now() - maxAgeMs) / DAY_MS
     const account = keys.recipient.toString()
@@ -400,6 +402,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         signal?: AbortSignal
       },
     ): Promise<DepositAddress> {
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const tuple = await getOxideTuple(getConfig())
       const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
       const account = deps.identity.get().value?.address
@@ -435,7 +438,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
      */
     async recordShown(sipa: Address): Promise<boolean> {
       const [wallet, keys] = await Promise.all([readyValue(deps.wallet), readyValue(deps.keys)])
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const config = getConfig()
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const tuple = await getOxideTuple(config)
       const factory = requireTupleField(tuple, "sipaFactory") as Address
       const implementation = await readDepositSIPAImplementation(l1PublicClient(config), factory)
@@ -466,6 +471,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     async readyAddress(maxAgeMs: number): Promise<{ address: Address; day: number } | null> {
       const account = deps.identity.get().value?.address
       if (!account) return null
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const tuple = await getOxideTuple(getConfig())
       const pooled = await handOutPooled(account, tuple, maxAgeMs, false)
       wanted = Math.min(wanted ?? maxAgeMs, maxAgeMs)

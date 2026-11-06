@@ -6,6 +6,7 @@ import { getOxideTuple } from "../../config/oxideTuple"
 import { findHistoricTuple } from "../migration/historicTokenContext"
 
 export async function paylinkTuple(tokenAddress: string): Promise<OxideEnvTuple> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const active = await getOxideTuple(getConfig())
   if (active.l2Token.toLowerCase() === tokenAddress.toLowerCase()) return active
   const source = await findHistoricTuple(tokenAddress)

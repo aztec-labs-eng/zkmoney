@@ -2,6 +2,7 @@
  * The config profile, requested as the page starts instead of once the wallet chunk has loaded and
  * run: the first screen waits on it. The boot's first request for it takes this one.
  */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let early: { url: string; controller: AbortController; response: Promise<Response> } | undefined
 
 /** Not on a desktop build, whose launcher may point the boot at another profile. */

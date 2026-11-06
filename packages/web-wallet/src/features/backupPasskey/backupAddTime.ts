@@ -4,9 +4,9 @@ import {
   DEFAULT_PROOF_LATENCY,
   type BurnDurations,
 } from "@obsidion/front-core"
+import type { Network } from "@obsidion/core/constants"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import type { PublicClient } from "viem"
-import { getConfig } from "../../config/env"
 import { withTimeout } from "../../lib/withTimeout"
 import { burnLanding } from "../withdraw/burnTiming"
 import { speedupEstimator } from "../withdraw/useFasterWithdrawal"
@@ -17,10 +17,11 @@ const CALIBRATE_WITHIN_MS = 10_000
 /** The most an add takes from paying, by this device's burns and the rollup's epochs and proofs. */
 export async function readBackupAddTakesMs(
   durations: BurnDurations,
+  network: Network,
   node: ObsidionWallet["node"],
   client: PublicClient,
 ): Promise<number> {
-  const estimator = speedupEstimator(getConfig().network, node, client)
+  const estimator = speedupEstimator(network, node, client)
   const [landing, constants, calibration] = await Promise.all([
     burnLanding(durations),
     node.getL1Constants(),

@@ -18,6 +18,7 @@ export interface Invite {
 export async function loadInvite(session: Pick<Session, "auth">): Promise<Invite> {
   const secretKey = await session.auth.getSecretKey()
   if (!secretKey) return { credited: false }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const client = accountServiceFor(getConfig(), { secretKey })
   const [code, status] = await Promise.all([client.inviteCode(), client.inviteStatus()])
   return { code, credited: status.credited > 0 }
@@ -27,6 +28,7 @@ export async function loadInvite(session: Pick<Session, "auth">): Promise<Invite
 export function useInvite(enabled = true): Invite {
   const [invite, setInvite] = useState<Invite>({ credited: false })
   const session = useSession()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!enabled) return
     let alive = true

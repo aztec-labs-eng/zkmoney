@@ -27,6 +27,7 @@ export const chainPricing = (config: () => WebWalletConfig): PricingReads => ({
   sweepFee: async () =>
     readDepositFee(
       l1PublicClient(config()),
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       deploymentSipaRoute(await getOxideTuple(config()), OxideSipaIntent.Registration),
     ),
   schedule: () => readRegistrationSchedule(config()),
@@ -68,6 +69,7 @@ export function retryPricing(pricing: RegistrationPricing): void {
 export function useRegistrationPricing(enabled: boolean, schedule = false) {
   const pricing = useSession()
   const { sweepFee, registrationSchedule } = pricing
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!enabled) return
     sweepFee.demand()

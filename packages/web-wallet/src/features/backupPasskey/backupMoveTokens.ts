@@ -18,9 +18,12 @@ import { bridgeOfToken, txAmountCap } from "../token/oxideToken"
  * where the deployment has Savings.
  */
 export async function backupMoveTokens(): Promise<string[]> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const [main, savings] = await Promise.all([
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getFeeTokenBridgeTuple(config),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getSavingsTuple(config),
   ])
   return (savings ? [main, savings] : [main]).map((tuple) => requireTupleField(tuple, "l2Token"))
@@ -29,6 +32,7 @@ export async function backupMoveTokens(): Promise<string[]> {
 /** The most one transfer of `token` moves: its own portal's cap. */
 export async function moveCap(token: string): Promise<bigint> {
   const { portal } = await bridgeOfToken(token)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return txAmountCap(l1PublicClient(getConfig()), portal as Address)
 }
 

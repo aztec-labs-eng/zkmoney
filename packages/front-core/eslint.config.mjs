@@ -2,6 +2,8 @@ import { migrated } from "@obsidion/lint-config"
 
 export default migrated({
   tsconfigRootDir: import.meta.dirname,
+  debt: true,
+  effectPrimitives: ["src/hooks/useAfter.ts"],
   copyFreeTests: true,
   engine: [
     "src/engine/**/*.ts",

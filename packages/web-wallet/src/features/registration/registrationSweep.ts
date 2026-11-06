@@ -131,7 +131,9 @@ export async function manualRegistrationSweep(
   record: PendingRegistrationRecord,
   opts: ManualRegistrationSweepOptions,
 ): Promise<Hex> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return runRegistrationSweep(
     {
@@ -143,6 +145,7 @@ export async function manualRegistrationSweep(
       claim: (...args) => requireNameClaim(session, ...args),
       schedule: () => readRegistrationSchedule(config),
       cap: () =>
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         getFeeTokenBridgeTuple(config).then((fee) =>
           txAmountCap(publicClient, requireTupleField(fee, "portal") as Address),
         ),
@@ -383,6 +386,7 @@ async function registrationSweepChannel(
   publicClient: PublicClient,
   opts: ManualRegistrationSweepOptions,
 ): Promise<L1ExitChannel> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {

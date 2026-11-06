@@ -49,6 +49,7 @@ export function settlementOf(tokens: DepositTokens, token: DepositTokenOption): 
   return tokens.options.find((t) => sameAddress(t.address, token.settlesIn)) ?? tokens.settlement
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const metadata = new Map<string, Promise<{ symbol: string; decimals: number }>>()
 
 /** A token's ERC-20 symbol and decimals, read once per token: both are immutable. */
@@ -83,11 +84,14 @@ function swapChainId(config: WebWalletConfig): bigint {
  * the named ones, and an asset with no row adds nothing.
  */
 export async function loadDepositTokens(
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   config: WebWalletConfig = getConfig(),
   intent: SipaIntentName = "deposit",
 ): Promise<DepositTokens> {
   const [{ pinned }, table] = await Promise.all([
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getOxideDeployment(config),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getDeploymentTable(config),
   ])
   const routes = depositTokenRoutes(table, swapChainId(config), intent)
@@ -144,12 +148,14 @@ export interface DepositTokensRead {
 export function useDepositTokensRead(
   intent: SipaIntentName = "deposit",
   load: (intent: SipaIntentName) => Promise<DepositTokens> = (i) =>
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     loadDepositTokens(getConfig(), i),
 ): DepositTokensRead {
   // Each result names its intent: one read for another intent is never this one's.
   const [read, setRead] = useState<{ intent: SipaIntentName; tokens: DepositTokens }>()
   const [failedFor, setFailedFor] = useState<SipaIntentName>()
   const [attempt, setAttempt] = useState(0)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -173,7 +179,7 @@ export function useDepositTokensRead(
       clearTimeout(timer)
     }
     // The loader is fixed for the caller's life.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806
   }, [intent, attempt])
   const retry = useCallback(() => {
     setFailedFor(undefined)
@@ -277,7 +283,9 @@ export async function loadDepositDisplayFacts(
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositDisplayFacts> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { deployment, pinned } = await getOxideDeployment(config)
   const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
   const bridge = bridgeByToken(deployment, settlesIn)

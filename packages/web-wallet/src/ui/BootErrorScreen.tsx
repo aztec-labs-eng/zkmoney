@@ -74,6 +74,7 @@ export function BootErrorScreen({
 function BootRecovery({ walletOpen }: { walletOpen: boolean }) {
   const [clearError, setClearError] = useState<string>()
   const [editing, setEditing] = useState(false)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { endpoints } = getConfig()
   // The boot reads only the node and the RPC, so clearing a custom enclave cannot fix it.
   const fromSettings = [endpoints.node, endpoints.l1Rpc].some(

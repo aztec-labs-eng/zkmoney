@@ -52,7 +52,9 @@ export async function provePastUserForGrant(signature: Hex): Promise<PastUserPro
  * Returns the grant token. A taken name is refused before the proof burns, so the proof can try another.
  */
 export async function grantPastUser(proven: PastUserProof, tag: string): Promise<string> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const nameHash = composeWireNameHash(tag, requireTupleField(tuple, "ensDomain"))
   try {

@@ -19,12 +19,15 @@ import { getConfig } from "../../config/env"
 import { bridgeByToken, bridgeUnderlying } from "@obsidion/core/oxide"
 import { getOxideDeployment, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let registry: PortalCapacityRegistry | undefined
 /** Before boot (request landing, registration terms): a client built like the app's, with its API key. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let preBootNode: AztecNode | undefined
 
 function capacityRegistry(): PortalCapacityRegistry {
   if (!registry) {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     const client = l1PublicClient(config)
     registry = createPortalCapacityRegistry({
@@ -33,6 +36,7 @@ function capacityRegistry(): PortalCapacityRegistry {
       // The booted node's synced L1 time bounds a lagging capacity RPC even with a slow device clock.
       reference: nodeCapacityReference(
         () =>
+          // eslint-disable-next-line local/page-singleton -- ZKM-1778
           getActiveGenerationNode() ??
           (preBootNode ??= createNode(config.nodeUrl, config.nodeApiKey)),
       ),
@@ -57,11 +61,14 @@ export function depositCapacityStore(key: PortalCapacityKey): PortalCapacityStor
  * the pinned deployment has no bridge for throws.
  */
 export async function activeCapacityKey(rowToken?: string): Promise<PortalCapacityKey> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   if (!rowToken) {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const tuple = await getOxideTuple(config)
     return portalCapacityKey({ ...tuple, token: bridgeUnderlying(tuple) })
   }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const bridge = bridgeByToken((await getOxideDeployment(config)).deployment, rowToken)
   if (!bridge) throw new Error(`The pinned deployment has no bridge for ${rowToken}`)
   return portalCapacityKey({ ...bridge.tuple, token: bridge.underlying })

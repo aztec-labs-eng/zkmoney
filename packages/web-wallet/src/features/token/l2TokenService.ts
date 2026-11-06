@@ -1,6 +1,7 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TokenService, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const services = new WeakMap<ObsidionWallet, Map<string, Promise<TokenService>>>()
 
 /**

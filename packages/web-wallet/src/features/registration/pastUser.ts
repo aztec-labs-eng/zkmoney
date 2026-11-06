@@ -2,7 +2,7 @@ import { useMemo } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { memoryStore, useResource, useStore } from "@obsidion/front-core"
-import type { ErrorCode } from "@obsidion/core/errors"
+import { bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { TabKey, tabStash } from "../../platform/storage/tabStash"
 import { getConfig } from "../../config/env"
@@ -83,13 +83,8 @@ export function createPastUser(stash: typeof tabStash, wagmi: Config, auth: WebA
   })
   const patch = (next: Partial<ReturnType<typeof state.get>>) =>
     state.set({ ...state.get(), ...next })
-  const tryStash = (write: () => void) => {
-    try {
-      write()
-    } catch {
-      // The page keeps the check.
-    }
-  }
+  // Without tab storage the page keeps the check.
+  const tryStash = (write: () => void) => bestEffortSync(write, undefined)
   /** `owner`'s check as the tab remembers it: only a passed one survives a reload. */
   const recall = (owner: string | undefined): PastUserState => {
     const saved = owner
@@ -134,6 +129,7 @@ export function createPastUser(stash: typeof tabStash, wagmi: Config, auth: WebA
           const keys = await collectOnboardingKeys({ auth }, obsidionAccount)
           await claimPastUser(signature, {
             keys,
+            // eslint-disable-next-line local/page-singleton -- ZKM-1778
             accountService: accountServiceFor(getConfig(), keys),
             prove: provePastUser,
           })

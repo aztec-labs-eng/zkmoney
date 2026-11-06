@@ -405,8 +405,10 @@ export async function recordedSweepRow(
 
 /** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
 export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Promise<Hex> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   // A record that predates token tracking holds the pinned bridge's row token.
   const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }

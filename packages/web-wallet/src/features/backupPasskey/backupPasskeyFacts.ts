@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
   backupAddFees,
   backupLinks,
@@ -81,21 +82,18 @@ export function chainFacts(
   const { funding, takesMs, shape, cap, others = [], refunds = [] } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
-  let moves = 0
-  let plan = false
-  try {
-    moves = moveCount([{ shape: withNotes(shape, refunds), cap }, ...others])
-    plan = true
-  } catch {
-    // No plan over this balance and cap; the entry says so.
-  }
+  // A throw means no plan over this balance and cap; the entry says so.
+  const moves = bestEffortSync<number | undefined>(
+    () => moveCount([{ shape: withNotes(shape, refunds), cap }, ...others]),
+    undefined,
+  )
   return {
     routeLive: funding !== undefined,
     balance: shape.balance,
     fundingAmount: amount,
     chunk: fundingFits(amount, cap, shape, deposits),
-    plan,
-    moves,
+    plan: moves !== undefined,
+    moves: moves ?? 0,
     ...(funding && { quote: { ...backupAddFees(funding), takesMs } }),
   }
 }
@@ -107,9 +105,11 @@ export async function readChainReads(
   contractService: ContractService,
 ): Promise<ChainReads & { token: string }> {
   const keys = await unlockedSessionKeys(session, wallet)
-  if (!keys) throw new Error("wallet locked")
+  if (!keys) throw new WalletError("account.locked", "wallet locked")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const client = l1PublicClient(config)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const envTuple = await getFeeTokenBridgeTuple(config)
   const [funding, takesMs, [main, ...others]] = await Promise.all([
     readBridgeDestination(client, envTuple).then((tuple) =>
@@ -122,7 +122,7 @@ export async function readChainReads(
         throw err
       }),
     ),
-    readBackupAddTakesMs(session.burnDurations, wallet.node, client),
+    readBackupAddTakesMs(session.burnDurations, config.network, wallet.node, client),
     readMoveBalances(wallet, contractService, keys.account.getAddress()),
   ])
   return { funding, takesMs, ...main!, others }
@@ -152,6 +152,7 @@ function useBackupLinks(
   token: string | undefined,
 ): { open: PaylinkRecord[]; hold?: BackupLinkHold } | "unreadable" | undefined {
   const rescanned = useStore(useSession().paylinkSweep.rescanned)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const network = useResource(useSession().wallet)?.networkId
   // The links still in escrow, once loaded: a link not yet read is not "none".
   const links = useStore(useSession().reads.open)
@@ -224,6 +225,7 @@ export function useBackupEntryFacts(
   const synced = useAfter(useSession().milestones, READ_AFTER)
   const savingsMoves = useStore(useSession().savingsMoves.view)
   const replayed = useSavingsMovesReplayed(identity)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!active || !wallet || !contractService || !synced) return
     let stale = false

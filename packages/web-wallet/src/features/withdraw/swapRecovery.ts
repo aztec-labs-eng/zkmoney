@@ -64,6 +64,7 @@ async function swapExitChannel(
   title: string,
   opts: SwapExitOptions,
 ): Promise<L1ExitChannel> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {
@@ -91,7 +92,9 @@ async function swapExitChannel(
 }
 
 async function escrowReader(): Promise<{ reader: L1SwapEscrowReader; dai: Address }> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const dai = requireTupleField(await getOxideTuple(config), "token") as Address
   return { reader: new L1SwapEscrowReader(l1PublicClient(config), { dai }), dai }
 }
@@ -130,6 +133,7 @@ export async function recoverSwapWithdrawal(
       "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
     )
   }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const l1 = l1PublicClient(config)
   const { account, secret, signAccount } = opts.linkFragment
@@ -197,6 +201,7 @@ export async function recoverSkyEscrowMove(
     throw new Error("Enter the Ethereum address that should receive the recovered funds.")
   }
   const target = moveEscrow(move, burn)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const l1 = l1PublicClient(config)
   const { account, secret, signAccount } = await walletRecoverer(opts.session, l1)
@@ -233,9 +238,11 @@ async function walletRecoverer(
   session: Pick<Session, "auth">,
   l1: ReturnType<typeof l1PublicClient>,
 ): Promise<Recoverer> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const keys = await session.auth.sessionKeys()
   if (!keys) throw new Error("Unlock your wallet with your passkey and try again.")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const { account, secret } = await sessionSwapRecoverer(session, tuple, keys.secretKey)
   const passkey = await oxideAccountPasskey(keys.authProvider)
@@ -273,6 +280,7 @@ function bearerRecoverer(
     signAccount: async (signer, digest) => {
       const { walletClient, account: connected } = await getL1Clients(
         wagmi,
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         getConfig().l1ChainId,
         from,
       )

@@ -7,6 +7,7 @@ import { isExtensionError } from "./extensionError"
 import { isWalletConnectChainSwitchError } from "./walletConnectError"
 
 const WALLETCONNECT_PROPOSAL_EXPIRED = "Proposal expired"
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const BROWSER_NOTICES = new Set([
   "Script error.",
   "ResizeObserver loop completed with undelivered notifications.",
@@ -28,6 +29,7 @@ export function ErrorModalHost() {
   // Errors arriving while one is visible queue behind it instead of replacing
   // a message the user is reading.
   const queueRef = useRef<ErrorModalPayload[]>([])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(
     () =>
       subscribeErrorModal((next) => {
@@ -46,6 +48,7 @@ export function ErrorModalHost() {
     [],
   )
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const onError = (e: ErrorEvent) => {
       if (isExtensionError(e.filename, e.error)) return

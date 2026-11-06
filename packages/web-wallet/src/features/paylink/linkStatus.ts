@@ -1,5 +1,6 @@
 import { formatUnits } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { bestEffortSync } from "@obsidion/core/errors"
 import { getConfig } from "../../config/env"
 import { tabStash, type TabKey } from "../../platform/storage/tabStash"
 import { latestChainSeconds } from "./chainTime"
@@ -51,13 +52,12 @@ function cachedRead(fragment: string): NoteRead | null {
 function writeRead(fragment: string, read: NoteRead | null): void {
   const key = cacheKey(fragment)
   if (!key) return
-  try {
+  // A tab without storage reads the link again on the next page.
+  bestEffortSync(() => {
     const kept = read && noteRead(read)
     if (kept) tabStash.set(key, JSON.stringify(kept))
     else tabStash.remove(key)
-  } catch {
-    // A tab without storage reads the link again on the next page.
-  }
+  }, undefined)
 }
 
 /** What the visitor page read before a ticket signup, off its marker. */
@@ -68,7 +68,7 @@ function markerRead(fragment: string): KnownRead | null {
     amount:
       marker.amount === undefined
         ? undefined
-        : formatUnits(BigInt(marker.amount), tokenDecimalsForNetwork(getConfig().network)),
+        : formatUnits(BigInt(marker.amount), tokenDecimalsForNetwork(getConfig().network)), // eslint-disable-line local/page-singleton -- ZKM-1778
     claimableFrom: marker.claimableFrom,
     claimableUntil: marker.claimableUntil,
     memo: marker.memo,

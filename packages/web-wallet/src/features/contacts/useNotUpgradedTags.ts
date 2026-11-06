@@ -4,6 +4,7 @@ import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import { resolveTagViaRegistry } from "./registryResolution"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1628
 const resolutions = new Map<string, Promise<RegistryTagResolution | undefined>>()
 
 /** Shares a read still running; each list visit reads again. A failed read gives undefined. */
@@ -26,6 +27,7 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
   const session = useSession()
   const [stale, setStale] = useState<ReadonlySet<string>>(new Set())
   const key = [...new Set(tags.map((t) => t.toLowerCase()))].sort().join("\n")
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!key) return
     let live = true

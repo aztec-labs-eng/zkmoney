@@ -23,6 +23,7 @@ export function sipaProcessingObserver(
   if (import.meta.env.DEV && isDemoMode()) return undefined
   let config: ReturnType<typeof getConfig>
   try {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     config = getConfig()
   } catch {
     return undefined
@@ -34,6 +35,7 @@ export function sipaProcessingObserver(
     readTerms: async (route) =>
       readSipaPortalTerms((client ??= l1PublicClient(config)), {
         ...route,
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         token: requireTupleField(await getOxideTuple(config), "token") as Address,
       }),
     l1ChainId: config.l1ChainId,

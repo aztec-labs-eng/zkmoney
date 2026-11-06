@@ -18,6 +18,7 @@ import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let store: OldVersionWithdrawalStorage | undefined
 
 export function getOldVersionWithdrawalStore(): OldVersionWithdrawalStorage {
@@ -37,6 +38,7 @@ export const pendingRefundIds = (records: readonly OldVersionWithdrawal[]) =>
   )
 
 // The record a zk.money run in this tab is still sending.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let producing: string | undefined
 
 export function setProducingOldVersionWithdrawal(id: string | undefined) {
@@ -60,6 +62,7 @@ const LOG_RANGE = 10_000n
 
 /** The portal's L1 transaction that ran a refund of `ids`, from `fromBlock` on. */
 async function refundTx(portal: Address, ids: string[], fromBlock: bigint) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const client = l1PublicClient(getConfig())
   const head = await client.getBlockNumber()
   for (let start = fromBlock; start <= head; start += LOG_RANGE) {

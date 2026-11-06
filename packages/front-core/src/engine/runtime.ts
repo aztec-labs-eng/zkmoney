@@ -56,6 +56,7 @@ export interface Task {
   readonly name: string
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const specs = new WeakMap<Task, TaskSpec<Needs>>()
 
 export function task<const N extends Needs>(name: string, spec: TaskSpec<N>): Task {

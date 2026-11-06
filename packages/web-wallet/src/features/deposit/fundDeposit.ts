@@ -150,6 +150,7 @@ export async function fundDeposit(
   params: FundDepositParams,
   deps: FundDepositDeps,
 ): Promise<{ txHash: Hex; address: Address; name: string }> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const { publicClient } = deps
   const receiptPoll = deps.pace.foreignMs(L1_RECEIPT_POLL_MS)

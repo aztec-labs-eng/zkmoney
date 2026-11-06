@@ -42,6 +42,7 @@ interface Clock {
  * One clock per node, so N mounted surfaces cost one poll rather than N. Keyed weakly: switching
  * network builds a new client, and its clock replaces this one rather than accumulating beside it.
  */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const clocks = new WeakMap<AztecNode, Clock>()
 
 /**
@@ -128,6 +129,7 @@ export function subscribeToChainSeconds(
 export function usePolledChainSeconds(node: AztecNode | undefined): number | undefined {
   const [chainNow, setChainNow] = useState<number>()
   const { pace } = useSession()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!node) return
     return subscribeToChainSeconds(node, setChainNow, pace)
