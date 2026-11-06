@@ -5,7 +5,7 @@ import { memoryBackend } from "../../src/engine/memoryBackend"
 import { createMoveStore } from "../../src/engine/moves"
 import { isMoveSettled, moveTransition } from "../../src/engine/moveTransition"
 import type { MoveEvent, MovePhase, MoveRecord } from "../../src/engine/moveTransition"
-import { decodeRecord, encodeRecord } from "../../src/engine/persistentStore"
+import { encodeRecord } from "../../src/engine/persistentStore"
 
 const NOW = 5_000
 const TX = `0x${"de".repeat(32)}` as Hash
@@ -193,58 +193,7 @@ describe("createMoveStore", () => {
   })
 })
 
-describe("createMoveStore: version 1 records", () => {
-  const { quote, ...unquoted } = built
-  const SDK_QUOTE = {
-    ...quote,
-    direction: "in",
-    amount: 100n,
-    proverTip: 0n,
-    conversionFee: 0n,
-    routeGas: 250_000n,
-    minPayout: 2n,
-    gasUsed: 400_000n,
-    maxFeePerGas: 2n,
-    usdPerEth: 3n,
-    baseFee: 1n,
-    priorityFee: 1n,
-  }
-  const v1 = (id: string, over: object) => ({ ...record("burned"), id, ...over })
-
-  /** Each version-1 record, and what version 2 keeps of it. */
-  const CASES: [string, object, MoveRecord][] = [
-    [
-      "a waiting move: the quote's figures and the limits, flat",
-      v1("wdraw_w", {
-        quote: SDK_QUOTE,
-        observed: { at: 9, terms: { maxDeposit: 5n, maxRedeem: 6n } },
-      }),
-      { ...record("burned"), id: "wdraw_w", observed: { at: 9, maxDeposit: 5n, maxRedeem: 6n } },
-    ],
-    [
-      "a claimed move: everything but the quote's other fields",
-      v1("wdraw_c", {
-        phase: "claimed",
-        quote: SDK_QUOTE,
-        deposit: DEPOSIT,
-        l1: { releaseTx: TX, depositTx: TX },
-        endTime: 2_000,
-      }),
-      {
-        ...record("claimed"),
-        id: "wdraw_c",
-        deposit: DEPOSIT,
-        l1: { releaseTx: TX, depositTx: TX },
-        endTime: 2_000,
-      },
-    ],
-    [
-      "a replayed move, which has no quote",
-      { ...unquoted, id: "wdraw_r", phase: "released", startTime: 1_000, replayedFrom: "0x0b" },
-      { ...unquoted, id: "wdraw_r", phase: "released", startTime: 1_000, replayedFrom: "0x0b" },
-    ],
-  ]
-
+describe("createMoveStore: versions", () => {
   const seeded = async (version: string, records: [string, object][]) => {
     const db = openDatabase(memoryBackend())
     await db.write(async (w) => {
@@ -254,18 +203,13 @@ describe("createMoveStore: version 1 records", () => {
     return db
   }
 
-  it("keeps what version 2 holds of each, and indexes it again", async () => {
-    const db = await seeded(
-      "1",
-      CASES.map(([, saved]) => [(saved as MoveRecord).id, saved]),
-    )
+  it("drops version-1 records, which never shipped, and moves to version 2", async () => {
+    const db = await seeded("1", [["wdraw_old", record("burned")]])
     const moves = createMoveStore({ db })
-    for (const [, saved, expected] of CASES) {
-      const id = (saved as MoveRecord).id
-      expect(await moves.get(id)).toEqual(expected)
-      expect(decodeRecord((await db.get(`acct/moves/${id}`))!)).toEqual(expected)
-    }
-    expect((await moves.open()).map((r) => r.id).sort()).toEqual(["wdraw_r", "wdraw_w"])
+    await moves.ready
+    expect(await moves.get("wdraw_old")).toBeUndefined()
+    expect(await moves.open()).toEqual([])
+    expect(await db.get("acct/moves/wdraw_old")).toBeUndefined()
     expect(await db.get("acct/meta/moves")).toBe("2")
   })
 

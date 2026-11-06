@@ -1,9 +1,9 @@
 import type { Database, Write } from "./database"
 import { WalletError } from "./errors"
-import { decodeRecord, encodeRecord, loadRecords, persistentStore } from "./persistentStore"
+import { decodeRecord, loadRecords, persistentStore } from "./persistentStore"
 import type { RecordSet } from "./persistentStore"
-import { isMoveSettled, moveTransition, recordQuote } from "./moveTransition"
-import type { MoveEvent, MoveLimits, MoveRecord } from "./moveTransition"
+import { isMoveSettled, moveTransition } from "./moveTransition"
+import type { MoveEvent, MoveRecord } from "./moveTransition"
 import type { Loaded } from "./recordSource"
 import { derived } from "./store"
 import type { ReadonlyStore } from "./store"
@@ -36,61 +36,31 @@ export interface MoveStore {
 const PREFIX = "acct/moves"
 const VERSION_KEY = "acct/meta/moves"
 
-/** A version-1 record: the quote and the limits as the sdk returned them, whole. */
-type MoveRecordV1 = Omit<MoveRecord, "observed"> & {
-  observed?: { at: number; terms: MoveLimits }
-}
+const VERSION = 2
 
-/** A version-1 record kept at version 2: only the quote's figures, and the limits flat. */
-function moveRecordFromV1({ quote, observed, ...rest }: MoveRecordV1): MoveRecord {
-  return {
-    ...rest,
-    ...(quote ? { quote: recordQuote(quote) } : {}),
-    ...(observed
-      ? {
-          observed: {
-            at: observed.at,
-            maxDeposit: observed.terms.maxDeposit,
-            maxRedeem: observed.terms.maxRedeem,
-          },
-        }
-      : {}),
-  }
-}
-
-/** Moves are funds in flight and the chain gives no quote back: each record carries over. */
+/** Version 1 held the sdk's quote whole and never shipped: its records are dropped. */
 async function migrate(db: Database, from: number | undefined, w: Write): Promise<void> {
   if (from === undefined) return
   if (from !== 1) throw new WalletError("invariant", `moves: unknown version ${from}`)
-  for (const [key, raw] of await db.range(`${PREFIX}/`)) {
-    w.put(key, encodeRecord(moveRecordFromV1(decodeRecord(raw) as MoveRecordV1)))
-  }
+  for (const [key] of await db.range(`${PREFIX}/`)) w.remove(key)
 }
 
-/**
- * A retired rollup's move records, at version 2 whichever version its store saved; none where its
- * store never opened.
- */
+/** A retired rollup's move records; none where its store never reached this version. */
 export function storedMoves(db: {
   get(key: string): string | null | undefined
   keys(prefix: string): string[]
 }): MoveRecord[] {
-  const version = db.get(VERSION_KEY)
-  if (version === null || version === undefined) return []
-  // An open that stopped mid-build had already rewritten the records.
-  const v1 = version === "1" && !db.get(`${VERSION_KEY}.build`)
+  if (db.get(VERSION_KEY) !== String(VERSION)) return []
   return db.keys(`${PREFIX}/`).flatMap((key) => {
     const raw = db.get(key)
-    if (raw === null || raw === undefined) return []
-    const record = decodeRecord(raw) as MoveRecordV1
-    return [v1 ? moveRecordFromV1(record) : (record as MoveRecord)]
+    return raw === null || raw === undefined ? [] : [decodeRecord(raw) as MoveRecord]
   })
 }
 
 export function createMoveStore({ db, now = Date.now }: MoveStoreDeps): MoveStore {
   const store = persistentStore<MoveRecord, "featureId" | "open">(db, {
     prefix: PREFIX,
-    version: 2,
+    version: VERSION,
     id: (record) => record.id,
     migrate: (from, w) => migrate(db, from, w),
     indexes: {

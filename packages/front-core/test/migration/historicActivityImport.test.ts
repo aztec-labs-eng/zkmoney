@@ -555,11 +555,11 @@ describe("importHistoricActivity: moves", () => {
     startTime: 1_000,
   })
 
-  it("carries a version-1 store's moves over, an unfinished one as migrated", async () => {
+  it("carries a retired store's moves over, an unfinished one as migrated", async () => {
     const { moves, deps } = setup()
     const db = database("7", {
       extra: {
-        "acct/meta/moves": "1",
+        "acct/meta/moves": "2",
         "acct/moves/wdraw_open": encodeRecord(move("wdraw_open", "burned")),
         "acct/moves/wdraw_done": encodeRecord(move("wdraw_done", "claimed")),
       },
@@ -573,9 +573,16 @@ describe("importHistoricActivity: moves", () => {
     expect(await moves.open()).toEqual([])
   })
 
-  it("reads no moves from a database whose store never opened", async () => {
+  it("reads no moves from a store that never opened, or stayed at version 1", async () => {
     const { deps } = setup()
-    const db = database("7", { extra: { "acct/moves/wdraw_open": "{}" } })
-    expect(await importHistoricActivity(deps([db]))).toMatchObject({ moves: 0 })
+    const unopened = database("7", { extra: { "acct/moves/wdraw_open": "{}" } })
+    expect(await importHistoricActivity(deps([unopened]))).toMatchObject({ moves: 0 })
+    const v1 = database("8", {
+      extra: {
+        "acct/meta/moves": "1",
+        "acct/moves/wdraw_v1": encodeRecord(move("wdraw_v1", "burned")),
+      },
+    })
+    expect(await importHistoricActivity(setup().deps([v1]))).toMatchObject({ moves: 0 })
   })
 })
