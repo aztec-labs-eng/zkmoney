@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   resolverSender: `0x${"ab".repeat(32)}`,
   reconcile: vi.fn(),
   savingsDeposits: vi.fn(async () => [] as unknown[]),
+  moveDeposits: vi.fn(async () => [] as unknown[]),
   recordPending: vi.fn(),
   retire: vi.fn(),
   latestChainSeconds: vi.fn(),
@@ -97,6 +98,9 @@ vi.mock("../../../src/features/migration/upgradeLock", () => ({
 }))
 vi.mock("../../../src/features/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
+}))
+vi.mock("../../../src/features/migration/sourceMoveDeposits", () => ({
+  sourceMoveDeposits: h.moveDeposits,
 }))
 vi.mock("../../../src/features/migration/historicTokenContext", () => ({
   sourceChain: h.sourceChain,
@@ -193,12 +197,13 @@ beforeEach(() => {
 })
 
 describe("probeAccountResiduals — frozen sources", () => {
-  it("includes the deposits of Savings moves in the frozen source check", async () => {
+  it("includes the deposits of Savings and holding moves in the frozen source check", async () => {
     h.latestChainSeconds.mockResolvedValue(1234)
     h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
     h.probe.mockResolvedValue([])
     const deposit = { messageKey: "sky-deposit", amount: "40000000000000000000" }
     h.savingsDeposits.mockResolvedValueOnce([deposit])
+    h.moveDeposits.mockResolvedValueOnce([{ messageKey: "move-deposit", amount: "1" }])
     h.frozenSourceSummary.mockImplementationOnce(async ({ depositDescriptors }) => ({
       notes: 0n,
       deposits: (await depositDescriptors()).length,
@@ -206,7 +211,7 @@ describe("probeAccountResiduals — frozen sources", () => {
     await probeAccountResiduals(wallet, account, undefined)
     await expect(h.probe.mock.calls[0]![0].frozenSource(tuple, async () => [])).resolves.toEqual({
       notes: 0n,
-      deposits: 1,
+      deposits: 2,
     })
   })
 
