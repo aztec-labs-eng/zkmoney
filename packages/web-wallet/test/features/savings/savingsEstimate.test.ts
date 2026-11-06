@@ -1,10 +1,16 @@
 // @vitest-environment node
-/** The Savings figure splits into its cents and the digits that tick beneath them. */
+/** The Savings figure: its cents, the digits that tick beneath them, and its carry at the rate. */
 import { describe, expect, it } from "vitest"
-import { splitTicking, tickingDigits } from "../../../src/features/savings/savingsEstimate"
+import type { SavingsPosition } from "@obsidion/front-core"
+import {
+  selectSavingsEstimate,
+  splitTicking,
+  tickingDigits,
+} from "../../../src/features/savings/savingsEstimate"
 import { usdAtomicFloor } from "../../../src/ui/format"
 
 const WAD = 10n ** 18n
+const T0 = 1_700_000_000_000
 
 describe("splitTicking", () => {
   it("splits a value into the cents figure and the digits that tick beneath it, flooring", () => {
@@ -42,5 +48,34 @@ describe("splitTicking", () => {
     expect(usdAtomicFloor(1234_567n * 10n ** 15n)).toBe("$1,234.56")
     expect(usdAtomicFloor(-15n * 10n ** 17n)).toBe("-$1.50")
     expect(usdAtomicFloor(-4n * 10n ** 15n)).toBe("$0.00")
+  })
+})
+
+describe("selectSavingsEstimate", () => {
+  const position: SavingsPosition = {
+    shares: 900n * WAD,
+    value: 1000n * WAD,
+    sharePrice: WAD,
+    apy: 0.055,
+    readAt: T0,
+  }
+  const at = (ms: number) => selectSavingsEstimate(position, true, T0 + ms)
+
+  it("carries the value forward at the rate while funded with a rate", () => {
+    expect(at(0)).toEqual({ value: 1000n * WAD, ticking: true })
+    expect(at(1_200).value!).toBeGreaterThan(1000n * WAD)
+    expect(at(2_400).value!).toBeGreaterThan(at(1_200).value!)
+  })
+
+  it("reads plain while off, unfunded or without a rate, and unknown without a position", () => {
+    expect(selectSavingsEstimate(position, false, T0 + 1_200)).toEqual({
+      value: 1000n * WAD,
+      ticking: false,
+    })
+    const unfunded = { ...position, shares: 0n, value: 0n }
+    expect(selectSavingsEstimate(unfunded, true, T0 + 1_200)).toEqual({ value: 0n, ticking: false })
+    const unrated = { ...position, apy: undefined }
+    expect(selectSavingsEstimate(unrated, true, T0)).toEqual({ value: 1000n * WAD, ticking: false })
+    expect(selectSavingsEstimate(null, true, T0)).toEqual({ value: undefined, ticking: false })
   })
 })

@@ -2,6 +2,7 @@
 import {
   contractServiceFactory,
   contractServiceResource,
+  createClock,
   createOxideTeeSignerSource,
   createProvingGate,
   createTurn,
@@ -13,12 +14,12 @@ import {
   type PersistentStore,
   type ProvingGate,
   type Turn,
-  createClock,
   memoryStore,
   type ReadonlyStore,
   type Store,
   type PortalCapacityRegistry,
   type Resource,
+  type SavingsMoveTiming,
   type TeeSignerSource,
   valueOf,
 } from "@obsidion/front-core"
@@ -81,7 +82,8 @@ import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import type { TokenServices } from "../features/token/l2TokenService"
 import { chainClocks, type ChainClock } from "../features/paylink/chainClock"
 import type { SpeedupEstimators } from "../features/withdraw/useFasterWithdrawal"
-import type { SavingsMoveTimingLoad } from "../features/savings/savingsMoveTiming"
+import { savingsMoveTimingResource } from "../features/savings/savingsMoveTiming"
+import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
 import type { FpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
@@ -149,7 +151,9 @@ export interface Page extends PageSessions, PageWallet {
   /** The chain seconds the page's views gate on, one clock per node. */
   chainClock: ChainClock
   speedupEstimators: SpeedupEstimators
-  savingsMoveTiming: SavingsMoveTimingLoad
+  savingsMoveTiming: Resource<SavingsMoveTiming>
+  /** The clock the Savings figure ticks on while it shows. */
+  savingsEstimateClock: ReadonlyStore<number>
   fpcRefuel: FpcRefuel
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
@@ -227,6 +231,7 @@ export function openPage(
   const wagmi = wagmiConfig(config)
   const noirWasm = pageNoirWasm()
   const pace = pagePace()
+  const speedupEstimators: SpeedupEstimators = new WeakMap()
   const page: Page = {
     config,
     chain,
@@ -269,8 +274,9 @@ export function openPage(
     activeTab: { attempts: 0 },
     tokenServices: new WeakMap(),
     chainClock: chainClocks(pace),
-    speedupEstimators: new WeakMap(),
-    savingsMoveTiming: {},
+    speedupEstimators,
+    savingsMoveTiming: savingsMoveTimingResource({ config, speedupEstimators }, wallet.wallet),
+    savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, Date.now, documentVisible),
     fpcRefuel: {},
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,

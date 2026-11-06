@@ -19,6 +19,7 @@ import {
   keyedResource,
   ON_DEMAND,
   loadOxideManifestTuple,
+  readSavingsVault,
   readyValue,
   sipaIntentName,
   sipaRouteKey,
@@ -303,6 +304,9 @@ export function createPageChain(
     ),
     savingsTuple: resource("savingsTuple", ON_DEMAND, async () =>
       (await savings()).savingsTuple(reads),
+    ),
+    savingsVault: keyedResource("savingsVault", (portal: Address) =>
+      readSavingsVault(client(), portal),
     ),
     tagResolution: keyedResource(
       "tagResolution",

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createClock } from "../../src/engine/clock"
 import { legacyRecords } from "../../src/engine/recordSource"
+import { memoryStore } from "../../src/engine/store"
 
 afterEach(() => vi.useRealTimers())
 
@@ -16,6 +17,20 @@ describe("createClock", () => {
     vi.advanceTimersByTime(5_000)
     expect(seen).toEqual([2_000, 3_000])
     expect(clock.get()).toBe(8_000)
+  })
+
+  it("stops while the page is hidden, and ticks at once on its return", () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const shown = memoryStore(true)
+    const clock = createClock(1_000, Date.now, shown.readonly)
+    const seen: number[] = []
+    clock.subscribe(() => seen.push(clock.get()))
+    vi.advanceTimersByTime(1_500)
+    shown.set(false)
+    vi.advanceTimersByTime(5_000)
+    expect(seen).toEqual([2_000])
+    shown.set(true)
+    expect(seen).toEqual([2_000, 7_000])
   })
 })
 

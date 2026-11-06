@@ -38,6 +38,7 @@ import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClocks } from "../../src/features/paylink/chainClock"
+import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -146,7 +147,12 @@ export function testPage(
     tokenServices: new WeakMap(),
     chainClock: chainClocks(pace),
     speedupEstimators: new WeakMap(),
-    savingsMoveTiming: {},
+    savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS),
+    savingsMoveTiming: resource(
+      "savingsMoveTiming",
+      { from: [], lazy: true, backoff: "manual" },
+      () => new Promise<never>(() => {}),
+    ),
     fpcRefuel: {},
   }
   return page

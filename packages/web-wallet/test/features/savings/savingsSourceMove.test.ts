@@ -39,6 +39,10 @@ const TUPLE = {
 }
 const SKY_EXECUTOR = `0x${"5e".repeat(20)}`
 const FACTORY = "0xnew"
+const SKY = {
+  deployments: { main: TUPLE, savings: TUPLE, skyExecutor: SKY_EXECUTOR },
+  factory: { address: FACTORY },
+}
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -58,10 +62,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   settleSavingsMoves: h.settle,
   skyBridgesOfFactory: h.bridges,
   readSavingsVault: async () => `0x${"cc".repeat(20)}`,
-  resolveSkySavings: async () => ({
-    deployments: { main: TUPLE, savings: TUPLE, skyExecutor: SKY_EXECUTOR },
-    factory: { address: FACTORY },
-  }),
+  resolveSkySavings: async () => SKY,
   buildSavingsMove: async () => ({
     escrow: `0x${"ee".repeat(20)}`,
     nonce: `0x${"01".repeat(32)}`,
@@ -157,7 +158,7 @@ const source = () =>
         },
       }),
     } as never,
-    TUPLE as never,
+    SKY as never,
   )
 
 beforeEach(async () => {

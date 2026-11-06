@@ -210,6 +210,7 @@ describe("createPageChain", () => {
       connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
       skySavings: reads.skySavings,
       savingsTuple: reads.savingsTuple,
+      savingsVault: reads.savingsVault(PORTAL),
       tagResolution: reads.tagResolution("alice"),
     } satisfies Record<
       Exclude<

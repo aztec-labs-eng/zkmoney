@@ -68,6 +68,8 @@ export default migrated({
     "src/features/requests/unresolvedPayment.ts",
     "src/features/requests/useNonContactRequests.ts",
     "src/features/savings/savingsTasks.ts",
+    "src/features/savings/savingsEstimate.ts",
+    "src/features/savings/savingsMoveTiming.ts",
     "src/features/withdraw/etherfiCheck.ts",
     "src/features/withdraw/oldVersionWithdrawals.ts",
     "src/features/withdraw/withdrawalFailure.ts",
@@ -470,5 +472,6 @@ export default migrated({
     "test/platform/auth/retiredSession.test.ts",
     "test/features/backupPasskey/backupReminderLine.test.tsx",
     "test/features/backupPasskey/accountHistory.test.ts",
+    "test/features/savings/savingsEstimate.test.ts",
   ],
 })
