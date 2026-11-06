@@ -121,7 +121,7 @@ export function moveRoutesContract(subject: () => Promise<MoveRoutesSubject>): v
     const other = { factory: `0x${"fb".repeat(20)}` as const, address: burn.destination, tip: 1n }
     expect(routes.owns(route, burn)).toBe(false)
     expect(routes.owns(route, { ...burn, escrow: other })).toBe(false)
-    const outcome = await routes.outcome(route, { escrow: undefined, scanFrom: 0n })
+    const outcome = await routes.outcome(route, { escrow: undefined }, { from: 0n, to: 9n })
     expect(outcome?.kind).toBe(holding.rail === "executor" ? "ran" : undefined)
   })
 

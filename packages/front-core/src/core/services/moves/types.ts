@@ -69,10 +69,12 @@ export interface L1Call {
   data: Hex
 }
 
-/** What a move's recovery is signed with. */
-/** `ran`: the route delivered into the destination portal. `recovered`: the funds went back to `to`. */
-export type MoveOutcome = { kind: "ran" } | { kind: "recovered"; txHash: Hash; to: Address }
+/** `ran`: the route delivered into the destination portal. `recovered`: the funds went back to `to` at `at` (ms). */
+export type MoveOutcome =
+  | { kind: "ran" }
+  | { kind: "recovered"; txHash: Hash; to: Address; at: number }
 
+/** What a move's recovery is signed with. */
 export interface RecoveryKeys {
   /** The move's salts, from its nonce. */
   salts: { recipient: Fr; recovery: Fr }
@@ -110,11 +112,16 @@ export interface MoveRoutes<R extends MoveRoute = MoveRoute> {
   /** Whether the source portal spent the burn's withdrawal: the release paid the target. */
   released(route: R, direction: MoveDirection, withdrawalId: Hex): Promise<boolean>
   /**
-   * What became of the released funds: an executor's route runs in its release; an escrow runs
-   * when someone runs it, is recovered, or waits. Read from chain events, never from code at an
-   * address, which a recovery deploys too.
+   * What became of the released funds, as `range`'s blocks show it: an executor's route runs in
+   * its release; an escrow runs when someone runs it, is recovered, or waits. Read from chain
+   * events, never from code at an address, which a recovery deploys too. The caller keeps the
+   * move's scan cursor, one bounded range per pass.
    */
-  outcome(route: R, move: Pick<MoveRecord, "escrow" | "scanFrom">): Promise<MoveOutcome | undefined>
+  outcome(
+    route: R,
+    move: Pick<MoveRecord, "escrow">,
+    range: { from: bigint; to: bigint },
+  ): Promise<MoveOutcome | undefined>
   /** Whether `burn` is one of this port's moves of `route`. */
   owns(route: R, burn: MoveBurn): boolean
   /**

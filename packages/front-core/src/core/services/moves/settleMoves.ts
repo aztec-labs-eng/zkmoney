@@ -64,7 +64,10 @@ async function settleMove(deps: SettleDeps, move: MoveRecord, head: bigint): Pro
     }
     if (spent) {
       const route = await routes.read(holding, deps.adapters)
-      const outcome = await routes.outcome(route, record)
+      // One bounded range per pass, from the cursor; a found outcome leaves the cursor for the
+      // deposit search, which starts in the same range.
+      const range = scanRange((record.scannedTo ?? record.scanFrom - 1n) + 1n, head)
+      const outcome = range && (await routes.outcome(route, record, range))
       if (outcome?.kind === "ran") {
         await apply({ type: "released", ...(releaseTx ? { txHash: releaseTx } : {}) })
       } else if (outcome?.kind === "recovered") {
@@ -72,6 +75,8 @@ async function settleMove(deps: SettleDeps, move: MoveRecord, head: bigint): Pro
         await apply({ type: "recovered", txHash: outcome.txHash, to: outcome.to })
         return
       } else {
+        const settled = range && scannedTo(record.scanFrom, range.to, head)
+        if (settled !== undefined) await apply({ type: "scanned", to: settled })
         await apply({ type: "observed", limits: await routes.limits(route) })
         return
       }

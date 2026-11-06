@@ -232,39 +232,50 @@ export async function readSkyFactoryPortals(
 
 /** What became of an escrow's DAI: its factory ran it into the destination portal, or it was recovered. */
 export type SkyEscrowOutcome =
-  | { kind: "ran"; txHash: Hash }
-  | { kind: "recovered"; txHash: Hash; to: Address }
+  | { kind: "ran"; txHash: Hash; blockNumber: bigint }
+  | { kind: "recovered"; txHash: Hash; blockNumber: bigint; to: Address }
 
 /**
- * The escrow's outcome since `fromBlock`, from the factory's `EscrowExecuted` or the escrow's
- * `EscrowRecovered`; none while it waits. Code at the escrow proves nothing: a recovery deploys it too.
+ * The escrow's outcome in `fromBlock..toBlock`, from the factory's `EscrowExecuted` or the
+ * escrow's `EscrowRecovered`; none in that range while it waits. The caller bounds the range to
+ * what its provider serves and keeps a cursor. Code at the escrow proves nothing: a recovery
+ * deploys it too.
  */
 export async function readSkyEscrowOutcome(
   client: Pick<PublicClient, "getContractEvents">,
-  args: { factory: Address; escrow: Address; fromBlock: bigint },
+  args: { factory: Address; escrow: Address; fromBlock: bigint; toBlock: bigint },
 ): Promise<SkyEscrowOutcome | undefined> {
-  const { factory, escrow, fromBlock } = args
+  const { factory, escrow, fromBlock, toBlock } = args
+  const range = { fromBlock, toBlock, strict: true } as const
   const [ran, recovered] = await Promise.all([
     client.getContractEvents({
+      ...range,
       address: factory,
       abi: SkyEscrowFactoryAbi,
       eventName: "EscrowExecuted",
       args: { escrow },
-      fromBlock,
-      toBlock: "latest",
     }),
     client.getContractEvents({
+      ...range,
       address: escrow,
       abi: SkyEscrowAbi,
       eventName: "EscrowRecovered",
-      fromBlock,
-      toBlock: "latest",
     }),
   ])
-  if (ran[0]) return { kind: "ran", txHash: ran[0].transactionHash }
-  const back = recovered[0]
-  if (back?.args.target)
-    return { kind: "recovered", txHash: back.transactionHash, to: back.args.target }
+  const mined = <T extends { transactionHash: Hash | null; blockNumber: bigint | null }>(
+    logs: T[],
+  ) =>
+    logs.find(
+      (log): log is T & { transactionHash: Hash; blockNumber: bigint } =>
+        log.transactionHash !== null && log.blockNumber !== null,
+    )
+  const run = mined(ran)
+  if (run) return { kind: "ran", txHash: run.transactionHash, blockNumber: run.blockNumber }
+  const back = mined(recovered)
+  if (back?.args.target) {
+    const { transactionHash: txHash, blockNumber } = back
+    return { kind: "recovered", txHash, blockNumber, to: back.args.target }
+  }
   return undefined
 }
 

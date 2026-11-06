@@ -329,6 +329,8 @@ export async function recoverMove(
   featureId: string,
   id: string,
   to: Address,
+  /** Orders the record's write with the passes; signing and sending wait on the user outside it. */
+  exclusive: <T>(work: () => Promise<T>) => Promise<T> = (work) => work(),
 ): Promise<Hex> {
   const { account, moves } = deps
   const holding = readyHolding(deps.listed, featureId)
@@ -347,6 +349,7 @@ export async function recoverMove(
   const salts = account.salts(move.nonce, holding.rail)
   const keys = { salts, account: account.recoveryAccount, sign: account.recovery.sign }
   const txHash = await account.recovery.send(await routes.recover(route, move, keys, to), to)
-  await moves.apply(id, { type: "recovered", txHash, to })
+  // A settle pass may have applied the same recovery from its event; the second write is a no-op.
+  await exclusive(() => moves.apply(id, { type: "recovered", txHash, to }))
   return txHash
 }

@@ -224,7 +224,9 @@ export function fakeL1() {
     /** Whether every escrow has run; none until a test says so. */
     escrowRan: false,
     /** Every escrow's recovery, once a test says one went back out. */
-    escrowRecovered: undefined as { txHash: Hash; to: Address } | undefined,
+    escrowRecovered: undefined as { txHash: Hash; to: Address; at: number } | undefined,
+    /** Each block range the escrow fake was asked an outcome over. */
+    outcomeRanges: [] as { from: bigint; to: bigint }[],
     /** Each recovery call the escrow fake built: the move, where to, and the signer. */
     recoveries: [] as { id: string; to: Address; account: Address }[],
   }
@@ -341,7 +343,8 @@ export function fakeEscrowRoutes(l1: ReturnType<typeof fakeL1>): MoveRoutes {
     buildSend: () => {
       throw noRoute("sends nowhere")
     },
-    outcome: async (_route, move) => {
+    outcome: async (_route, move, range) => {
+      l1.outcomeRanges.push(range)
       if (!move.escrow) return undefined
       if (l1.escrowRan) return { kind: "ran" }
       return l1.escrowRecovered && { kind: "recovered", ...l1.escrowRecovered }

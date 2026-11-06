@@ -225,7 +225,7 @@ describe("replayMoves: the escrow rail", () => {
     const h = skyHarness()
     h.account.escrowBurns.set(SUSDS_PORTAL, [escrowBurn("17")])
     h.l1.released = true
-    h.l1.escrowRecovered = { txHash: RECOVERY_TX, to: `0x${"7a".repeat(20)}` }
+    h.l1.escrowRecovered = { txHash: RECOVERY_TX, to: `0x${"7a".repeat(20)}`, at: 5_000 }
     h.l1.deposit = deposited(19n)
 
     expect(await replayMoves(h.deps)).toBe(1)
@@ -234,6 +234,7 @@ describe("replayMoves: the escrow rail", () => {
       phase: "recovered",
       recoveredTo: `0x${"7a".repeat(20)}`,
       l1: { recoveryTx: RECOVERY_TX },
+      endTime: 5_000,
     })
     await settleMoves(h.deps)
     expect((await h.deps.moves.get(id))?.phase).toBe("recovered")

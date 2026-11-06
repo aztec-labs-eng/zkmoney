@@ -99,7 +99,6 @@ export function sdkMoveRoutes(l1: MovesL1, eth: EthUsdSource): MoveRoutes<SdkMov
         { in: route.deployment.base, out: route.deployment.held }[direction].portal,
         withdrawalId,
       ),
-    // The executor runs the route in the release itself.
     // The executor runs the route in its release.
     outcome: async () => ({ kind: "ran" as const }),
     owns: (route, burn) => !burn.escrow && isAddressEqual(route.deployment.executor, burn.executor),

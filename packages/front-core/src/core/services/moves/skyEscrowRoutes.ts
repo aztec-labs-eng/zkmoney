@@ -31,8 +31,9 @@ export interface SkyEscrowRoute extends MoveRoute {
   featureId: string
   chainId: number
   factory: Address
-  /** The Sky withdrawal executor the burn pays; it redeems the shares to DAI and takes `executorFee`. */
+  /** The Sky withdrawal executor the burn pays; it redeems the shares to DAI. */
   executor: Address
+  /** What that executor takes, as read: none. */
   executorFee: bigint
   /** The base's L2 broadcaster, whose relayer runs the escrow, and the operation executor it runs it on. */
   broadcaster: string
@@ -228,13 +229,19 @@ export function skyEscrowRoutes(l1: MovesL1): MoveRoutes<SkyEscrowRoute> {
         { in: route.deployment.base, out: route.deployment.held }[direction].portal,
         withdrawalId,
       ),
-    outcome: async (_route, move) =>
-      move.escrow &&
-      readSkyEscrowOutcome(l1, {
+    async outcome(_route, move, range) {
+      if (!move.escrow) return undefined
+      const outcome = await readSkyEscrowOutcome(l1, {
         factory: move.escrow.factory,
         escrow: move.escrow.address,
-        fromBlock: move.scanFrom,
-      }),
+        fromBlock: range.from,
+        toBlock: range.to,
+      })
+      if (outcome?.kind !== "recovered") return outcome
+      const { timestamp } = await l1.getBlock({ blockNumber: outcome.blockNumber })
+      const at = Number(timestamp) * 1000
+      return { kind: "recovered", txHash: outcome.txHash, to: outcome.to, at }
+    },
     owns: (route, burn) => !!burn.escrow && same(burn.escrow.factory, route.factory),
     async recover(route, move, keys, to) {
       if (!move.escrow) throw new WalletError("move.noRecovery", `${move.id} paid no escrow`)

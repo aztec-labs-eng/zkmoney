@@ -98,23 +98,9 @@ export async function replayMoves(deps: ReplayDeps, signal?: AbortSignal): Promi
           startTime: burn.timestampMs,
           replayedFrom: burn.txHash,
         }
-        const outcome = (await routes.released(route, direction, burn.withdrawalId))
-          ? await routes.outcome(route, record)
-          : undefined
-        const event: MoveEvent =
-          outcome?.kind === "ran"
-            ? await releasedEvent(routes, route, record, (head ??= await routes.head()))
-            : outcome?.kind === "recovered"
-            ? {
-                type: "replayed",
-                record: {
-                  ...record,
-                  phase: "recovered",
-                  recoveredTo: outcome.to,
-                  l1: { recoveryTx: outcome.txHash },
-                },
-              }
-            : { type: "replayed", record: { ...record, phase: "burned" } }
+        const event: MoveEvent = (await routes.released(route, direction, burn.withdrawalId))
+          ? await outcomeEvent(routes, route, record, (head ??= await routes.head()))
+          : { type: "replayed", record: { ...record, phase: "burned" } }
         if (await moves.apply(record.id, event)) written++
         known.add(nonce)
       }
@@ -125,6 +111,36 @@ export async function replayMoves(deps: ReplayDeps, signal?: AbortSignal): Promi
 
 type Rebuilt = Omit<MoveRecord, "phase" | "replayedFrom" | "scannedTo" | "deposit" | "l1"> & {
   replayedFrom: string
+}
+
+/**
+ * A released move, by what the first bounded search of its outcome finds: its deposit search when
+ * it ran, recovered when its funds went back, else burned with the cursor where the search stopped.
+ */
+async function outcomeEvent(
+  routes: MoveRoutes,
+  route: MoveRoute,
+  record: Rebuilt,
+  head: bigint,
+): Promise<MoveEvent> {
+  const range = scanRange(record.scanFrom, head)
+  const outcome = range && (await routes.outcome(route, record, range))
+  if (outcome?.kind === "ran") return releasedEvent(routes, route, record, head)
+  if (outcome?.kind === "recovered") {
+    return {
+      type: "replayed",
+      record: {
+        ...record,
+        phase: "recovered",
+        recoveredTo: outcome.to,
+        l1: { recoveryTx: outcome.txHash },
+        endTime: outcome.at,
+      },
+    }
+  }
+  const settled = range && scannedTo(record.scanFrom, range.to, head)
+  const scanned = settled === undefined ? {} : { scannedTo: settled }
+  return { type: "replayed", record: { ...record, ...scanned, phase: "burned" } }
 }
 
 /** A released move: with its deposit when the first search finds it, else where the search stopped. */

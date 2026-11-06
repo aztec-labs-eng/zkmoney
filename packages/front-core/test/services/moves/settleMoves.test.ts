@@ -277,12 +277,34 @@ describe("settleMoves", () => {
     expect(h.account.claimed.has(3n)).toBe(true)
   })
 
+  it("asks a waiting escrow move's outcome one span per pass, from its cursor, until it runs", async () => {
+    const h = escrowHarness()
+    const { id } = await move(h, "out", 30n, "fea-sky-sandbox")
+    const { scanFrom } = (await h.deps.moves.get(id))!
+    await track(h, id, { phase: "done", l1TxHash: RELEASE_TX, minedAt: 1_000 })
+    // The escrow has waited across several spans of blocks; no pass asks for more than one.
+    h.l1.head = scanFrom + 3n * MOVE_SCAN_SPAN
+    await settleMoves(h.deps)
+    const first = scanFrom + MOVE_SCAN_SPAN - 1n
+    expect((await stateOf(h, id)).move).toMatchObject({ phase: "burned", scannedTo: first })
+    expect(h.l1.outcomeRanges).toEqual([{ from: scanFrom, to: first }])
+    await settleMoves(h.deps)
+    expect((await stateOf(h, id)).move).toMatchObject({ scannedTo: first + MOVE_SCAN_SPAN })
+    expect(h.l1.outcomeRanges[1]).toEqual({ from: first + 1n, to: first + MOVE_SCAN_SPAN })
+
+    // The run, and its deposit, in the third span: the deposit search starts in that same span.
+    h.l1.escrowRan = true
+    h.l1.deposit = { ...deposited(28n), blockNumber: first + 2n * MOVE_SCAN_SPAN }
+    await settleMoves(h.deps)
+    expect((await stateOf(h, id)).move).toMatchObject({ phase: "claimed" })
+  })
+
   it("settles a spent escrow move another device recovered as recovered", async () => {
     const h = escrowHarness()
     const { id } = await move(h, "out", 30n, "fea-sky-sandbox")
     await track(h, id, { phase: "done", l1TxHash: RELEASE_TX, minedAt: 1_000 })
     h.l1.deposit = deposited(28n)
-    h.l1.escrowRecovered = { txHash: RECOVERY_TX, to: `0x${"7a".repeat(20)}` }
+    h.l1.escrowRecovered = { txHash: RECOVERY_TX, to: `0x${"7a".repeat(20)}`, at: 5_000 }
     await settleMoves(h.deps)
     expect((await stateOf(h, id)).move).toMatchObject({
       phase: "recovered",

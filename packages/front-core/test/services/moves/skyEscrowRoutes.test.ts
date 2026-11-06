@@ -49,7 +49,14 @@ function fakeL1() {
     dai: new Map<string, bigint>(),
     code: new Set<string>(),
     spent: false,
-    events: [] as { address: Address; eventName: string; args: Record<string, unknown> }[],
+    events: [] as {
+      address: Address
+      eventName: string
+      args: Record<string, unknown>
+      blockNumber: bigint
+    }[],
+    /** Each `getContractEvents` range asked. */
+    asked: [] as { address: Address; eventName: string; fromBlock: bigint; toBlock: bigint }[],
   }
   const client = {
     getChainId: async () => 31337,
@@ -62,11 +69,19 @@ function fakeL1() {
     estimateMaxPriorityFeePerGas: async () => parseGwei("1"),
     getCode: async ({ address }: { address: Address }) =>
       state.code.has(address.toLowerCase()) ? ("0x6080" as Hex) : undefined,
-    getContractEvents: async ({ address, eventName }: { address: Address; eventName: string }) =>
-      state.events
-        .filter((e) => e.address.toLowerCase() === address.toLowerCase())
-        .filter((e) => e.eventName === eventName)
-        .map((e) => ({ ...e, transactionHash: RECOVERY_TX })),
+    getContractEvents: async (query: {
+      address: Address
+      eventName: string
+      fromBlock: bigint
+      toBlock: bigint
+    }) => {
+      const { address, eventName, fromBlock, toBlock } = query
+      state.asked.push({ address, eventName, fromBlock, toBlock })
+      return state.events
+        .filter((e) => same(e.address, query.address) && e.eventName === query.eventName)
+        .filter((e) => e.blockNumber >= query.fromBlock && e.blockNumber <= query.toBlock)
+        .map((e) => ({ ...e, transactionHash: RECOVERY_TX }))
+    },
     call: async () => ({ data: undefined }),
     simulateBlocks: async ({ blocks }: { blocks: { calls: { args: unknown[] }[] }[] }) => [
       {
@@ -262,7 +277,7 @@ describe("skyEscrowRoutes", () => {
     expect(() => routes.build(route, { ...args, direction: "in" }, quote)).toThrow()
   })
 
-  it("owns the burns of its factory, and reads a move's outcome from events, not code", async () => {
+  it("owns the burns of its factory, and reads a move's outcome from events in the range asked, not code", async () => {
     const { client, state } = fakeL1()
     const routes = skyEscrowRoutes(client)
     const route = await routes.read(holding(), ADAPTERS)
@@ -281,22 +296,42 @@ describe("skyEscrowRoutes", () => {
     const escrow = { factory: SKY_FACTORY, address: `0x${"ec".repeat(20)}` as const, tip: 1n }
     expect(routes.owns(route, { ...burn, escrow })).toBe(true)
     expect(routes.owns(route, burn)).toBe(false)
-    const move = { escrow, scanFrom: 1n }
-    expect(await routes.outcome(route, { escrow: undefined, scanFrom: 1n })).toBeUndefined()
-    expect(await routes.outcome(route, move)).toBeUndefined()
+    const move = { escrow }
+    const range = { from: 10n, to: 19n }
+    expect(await routes.outcome(route, { escrow: undefined }, range)).toBeUndefined()
+    expect(state.asked).toEqual([])
+    expect(await routes.outcome(route, move, range)).toBeUndefined()
+    expect(state.asked).toEqual([
+      { address: SKY_FACTORY, eventName: "EscrowExecuted", fromBlock: 10n, toBlock: 19n },
+      { address: escrow.address, eventName: "EscrowRecovered", fromBlock: 10n, toBlock: 19n },
+    ])
     // A recovery deploys the escrow too: code alone says nothing.
     state.code.add(escrow.address)
-    expect(await routes.outcome(route, move)).toBeUndefined()
+    expect(await routes.outcome(route, move, range)).toBeUndefined()
     const to = `0x${"7a".repeat(20)}` as const
-    state.events.push({ address: escrow.address, eventName: "EscrowRecovered", args: { to } })
-    state.events[0]!.args = { token: DAI, target: to, amount: 5n }
-    expect(await routes.outcome(route, move)).toEqual({
+    const recovery = {
+      address: escrow.address,
+      eventName: "EscrowRecovered",
+      args: { token: DAI, target: to, amount: 5n },
+      blockNumber: 25n,
+    }
+    state.events.push(recovery)
+    // Past the range asked: not seen until the cursor reaches its block.
+    expect(await routes.outcome(route, move, range)).toBeUndefined()
+    expect(await routes.outcome(route, move, { from: 20n, to: 29n })).toEqual({
       kind: "recovered",
       txHash: RECOVERY_TX,
       to,
+      at: Number(NOW + 25n * 12n) * 1000,
     })
-    state.events.push({ address: SKY_FACTORY, eventName: "EscrowExecuted", args: { escrow } })
-    expect(await routes.outcome(route, move)).toMatchObject({ kind: "ran" })
+    const run = {
+      address: SKY_FACTORY,
+      eventName: "EscrowExecuted",
+      args: { escrow },
+      blockNumber: 12n,
+    }
+    state.events.push(run)
+    expect(await routes.outcome(route, move, range)).toMatchObject({ kind: "ran" })
     expect(await routes.limits(route)).toMatchObject({ maxRedeem: expect.any(BigInt) })
     expect(await routes.assetsOf(route, 5n)).toBe(10n)
     expect(await routes.usdPerAsset(holding())).toBe(10n ** 18n)
