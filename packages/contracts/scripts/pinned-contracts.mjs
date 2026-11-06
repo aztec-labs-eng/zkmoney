@@ -109,7 +109,13 @@ const repin = (name, pin) => {
     packageType(path.join(repoRoot, pin.dir)) === "contract"
       ? "this deploys a new class"
       : "this changes the circuit's verification key"
-  return `run \`pnpm --filter @obsidion/contracts pin:contracts ${name}\` to re-pin it (${effect}; see docs/conventions/pinned-contracts.md)`
+  // The zkJWT key lives in @obsidion/core/constants, which only recompile:paylinks refreshes.
+  const steps =
+    name === "zkJWT"
+      ? ["recompile:paylinks", "pin:contracts zkJWT paylink_email paylink_direct"]
+      : [`pin:contracts ${name}`]
+  const run = steps.map((s) => `\`pnpm --filter @obsidion/contracts ${s}\``).join(" and then ")
+  return `run ${run} to re-pin it (${effect}; see docs/conventions/pinned-contracts.md)`
 }
 
 const pinnedBytes = (name, pin, file) => {
