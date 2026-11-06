@@ -17,7 +17,6 @@ import {
   type Contacts,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
-import { getConfig } from "../../config/env"
 import { runOperation, type OperationHandle } from "../operations/operations"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
 import { accountContacts } from "../../session/contacts"
@@ -160,8 +159,7 @@ async function sendResolved(
 
   onStage("proving")
   const { operationId } = op
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const walletAsset = resolveAssetConstants(getConfig().network).DAI
+  const walletAsset = resolveAssetConstants(deps.session.network).DAI
   await op.transfer({
     kind: "send",
     payload: {

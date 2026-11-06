@@ -34,7 +34,6 @@ function open(names: string[]) {
     registeredAddress: async () => undefined,
     readHistory: async () => true,
   }
-  const activeSince = vi.fn(() => 5)
   const deps: SessionDeps = {
     ...page,
     database: openDatabase(memoryBackend()),
@@ -42,7 +41,7 @@ function open(names: string[]) {
     signIn: { ...page.signIn!, previousAccount: previous },
     features,
   }
-  Object.defineProperty(deps, "activeSince", { get: activeSince })
+  const activeSince = vi.spyOn(deps.page.activeSince, "get").mockReturnValue(5)
   const getSecretKey = vi.spyOn(deps.auth, "getSecretKey").mockResolvedValue(undefined as never)
   const session = openSession(deps)
   ends.push(session.close)

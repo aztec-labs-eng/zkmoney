@@ -27,7 +27,6 @@ import {
   TwoPartyAmountCard,
   avatarColors,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
 import { showReportableError } from "../../../errors/errorModal"
 import { fireEvent, requestAmountBucket } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
@@ -315,9 +314,7 @@ function ContactDetail() {
     if (!entry?.tag || !requestDraft || submitting || upgraded !== true) return
     setSubmitting(true)
     try {
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      const config = getConfig()
-      const walletAsset = resolveAssetConstants(config.network).DAI
+      const walletAsset = resolveAssetConstants(session.network).DAI
       const row = newOutgoingRequest(
         entry.tag,
         requestDraft.amount,

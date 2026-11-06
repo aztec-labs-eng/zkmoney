@@ -35,10 +35,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   const { fakeSwapSimulator } = await import("../../fixtures/fakeSwapSimulator")
   return { ...sdk, SwapOnWithdrawSimulator: fakeSwapSimulator(sdk, control) }
 })
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: submit,
 }))
@@ -105,6 +101,7 @@ const HIGH_TIP_WARNING = /over 20% of this amount/
 beforeEach(() => {
   openTestSession({
     wallet: {},
+    contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
     balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),

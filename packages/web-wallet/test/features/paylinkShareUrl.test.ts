@@ -4,13 +4,15 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodeLinkFragment, encodePaylinkInline, LinkKind } from "@obsidion/sdk"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { paylinkRowShareUrl, shortRequestUrl } from "../../src/features/shortLinks"
+import { getConfig } from "../../src/config/env"
 import { seedBootConfig } from "../support/seedBootConfig"
 
 const ORIGIN = "https://wallet.zk.money"
 beforeEach(() => vi.stubGlobal("location", { origin: ORIGIN }))
 afterEach(() => vi.unstubAllGlobals())
 
-it("shares a seeded link as its short link, and one that does not decode as it is", () => {
+it("shares a seeded link as its short link, and one that does not decode as it is", async () => {
+  await seedBootConfig()
   const seed = Uint8Array.from({ length: 16 }, (_, i) => i)
   const seeded = `${ORIGIN}/link#${encodePaylinkInline({
     secret: Fr.random(),
@@ -33,7 +35,7 @@ it("shares a seeded link as its short link, and one that does not decode as it i
 it("shares a request's short link on the request path, carrying its seed", async () => {
   await seedBootConfig()
   const seed = Uint8Array.from({ length: 16 }, (_, i) => i + 1)
-  const url = shortRequestUrl(seed)
+  const url = shortRequestUrl(seed, getConfig().network)
   expect(url.startsWith(`${ORIGIN}/request#`)).toBe(true)
   expect(decodeLinkFragment(url.slice(url.indexOf("#") + 1))).toEqual({
     kind: LinkKind.Request,

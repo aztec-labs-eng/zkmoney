@@ -9,10 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const { readSponsoredAllowance } = vi.hoisted(() => ({
   readSponsoredAllowance: vi.fn(),
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 vi.mock("../../../src/config/env", () => ({
   getConfig: () => ({
     network: "sandbox",
@@ -34,7 +30,7 @@ const { openTestSession } = await import("../../support/session")
 /** The session `account` is signed in to; none is signed out. */
 const signIn = (account?: { getAddress: () => { toString: () => string } }) => {
   closeSession()
-  openTestSession({ wallet: {}, account })
+  openTestSession({ wallet: {}, contractService: {}, account })
 }
 
 const account = (address: string) => ({ getAddress: () => ({ toString: () => address }) })

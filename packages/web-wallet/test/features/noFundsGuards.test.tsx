@@ -31,10 +31,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 vi.mock("../../src/features/paylink/sponsoredPaylink", () => ({
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
   createSponsoredLink: vi.fn(),
@@ -270,6 +266,7 @@ beforeEach(async () => {
   openTestSession({
     contacts,
     wallet: {},
+    contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
     teeSigner: {},

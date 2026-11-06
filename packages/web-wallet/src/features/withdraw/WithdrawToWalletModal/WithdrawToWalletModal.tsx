@@ -6,7 +6,6 @@ import {
   NOMINAL_USD_VALUATION,
   exceedsBalance,
   upsertSavedL1WalletContact,
-  useContractServiceContext,
   useStore,
   withdrawalMaxNet,
   useResource,
@@ -111,8 +110,8 @@ export function WithdrawToWalletModal({
   const obsidionAccount = useResource(session.account)
   const tokenService = useResource(session.token)
   const { balances, contacts, burnDurations } = session
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const wallet = useStore(balances.view)
   const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")

@@ -168,6 +168,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       await sessionLoaded(session)
       const path = location.pathname
       if (isPayPath(path) && !bootWaitsForDemand(session.identity.get(), path)) warmPxe()
+      page.activeSince.set(Date.now())
     },
     activate: activateTab,
     revoke: revokeTab,
@@ -202,7 +203,6 @@ function DemoWallet({ boot }: { boot: PageBoot }) {
     return {
       node: createNode(config.nodeUrl, config.nodeApiKey),
       pxeBoot: { kind: "demo" },
-      activeSince: performance.timeOrigin,
     }
   })
   return <App boot={boot} activeTab={activeTab} />
@@ -243,7 +243,6 @@ function ActiveTabWallet({ boot }: { boot: PageBoot }) {
           activeTab={{
             node: state.opened.node,
             pxeBoot: state.opened.pxeBoot,
-            activeSince: state.activeSince,
           }}
         />
       )

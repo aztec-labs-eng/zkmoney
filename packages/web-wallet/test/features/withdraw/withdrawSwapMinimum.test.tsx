@@ -33,10 +33,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   const { fakeSwapSimulator } = await import("../../fixtures/fakeSwapSimulator")
   return { ...sdk, SwapOnWithdrawSimulator: fakeSwapSimulator(sdk, control) }
 })
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 vi.mock("../../../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox" }),
   l1Transport: () => ({}),

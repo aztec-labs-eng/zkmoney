@@ -64,7 +64,6 @@ import {
 } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
-import { activeTabSince } from "../../platform/activeTabSince"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
@@ -421,8 +420,7 @@ export async function buildBackupFlowDeps(input: {
     store,
     now: Date.now,
     mintAttemptId: () => crypto.randomUUID(),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    activeSince: activeTabSince(),
+    activeSince: session.page.activeSince.get(),
     session: WALLET_LIFE,
 
     verify: (rotation) =>

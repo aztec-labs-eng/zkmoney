@@ -11,7 +11,7 @@ import {
   useResource,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { loadArrivalGrid } from "../deposit/depositArrival"
 import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
@@ -26,10 +26,11 @@ let loading: Promise<SavingsMoveTiming> | undefined
 
 type SavingsNode = ObsidionWallet["node"]
 
-async function loadTiming(node: SavingsNode | undefined): Promise<SavingsMoveTiming> {
+async function loadTiming(
+  config: WebWalletConfig,
+  node: SavingsNode | undefined,
+): Promise<SavingsMoveTiming> {
   if (!node) throw new WalletError("invariant", "Savings timing needs the node")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
   const estimator = speedupEstimator(config.network, node, l1PublicClient(config))
   const [grid, constants, calibration] = await Promise.all([
     loadArrivalGrid(node),
@@ -46,14 +47,15 @@ async function loadTiming(node: SavingsNode | undefined): Promise<SavingsMoveTim
 
 /** The timing every move's note shares; undefined while it loads or where a read failed. */
 export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const node = useResource(useSession().wallet)?.node
+  const { page, wallet } = useSession()
+  const { config } = page
+  const node = useResource(wallet)?.node
   const [timing, setTiming] = useState<SavingsMoveTiming>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!node) return
     let live = true
-    loading ??= loadTiming(node).catch((err) => {
+    loading ??= loadTiming(config, node).catch((err) => {
       loading = undefined
       throw err
     })
@@ -64,7 +66,7 @@ export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {
     return () => {
       live = false
     }
-  }, [node])
+  }, [config, node])
   return timing
 }
 

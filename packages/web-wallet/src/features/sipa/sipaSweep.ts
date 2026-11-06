@@ -58,8 +58,8 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
-import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import type { Session } from "../../session/session"
 import {
@@ -312,7 +312,7 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
 }
 
 export interface SelfSweepOptions {
-  session: Pick<Session, "sipaDeposits" | "sipaProcessingObserver">
+  session: Pick<Session, "sipaDeposits" | "sipaProcessingObserver" | "page">
   wagmi: Config
   /** Required in bridge mode: the address the deposit fee is paid to. */
   destination?: Address
@@ -405,11 +405,9 @@ export async function recordedSweepRow(
 
 /** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
 export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Promise<Hex> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config, chain } = opts.session.page
   const publicClient = createPublicClient({ transport: l1Transport(config) })
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(config)
+  const tuple = await chain.oxideTuple()
   // A record that predates token tracking holds the pinned bridge's row token.
   const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }
   const recorded = sipaRecordRoute(record)

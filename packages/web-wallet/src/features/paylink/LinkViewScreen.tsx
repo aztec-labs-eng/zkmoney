@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useContractServiceContext, useResource } from "@obsidion/front-core"
+import { useResource } from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
   decodeLinkFragment,
@@ -45,8 +45,8 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
   const navigate = useNavigate()
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(useSession().contractService)
   const node = obsidionWallet?.node
   const resolve = useMemo(() => {
     if (!node || !contractService) return undefined
@@ -97,8 +97,8 @@ function FullLinkView({ fragment }: { fragment: string }) {
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const rollupAddress = obsidionWallet?.networkId
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(useSession().contractService)
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
     try {

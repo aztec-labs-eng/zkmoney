@@ -5,10 +5,9 @@ import { zkMoneyLinkHostEnabled } from "../config/features"
 import { requestLinkOrigin } from "./requests/requestLinkCreation"
 
 /** The zk.money apex for this network, once it routes short links. */
-function apex(): string | undefined {
+function apex(network: Network): string | undefined {
   if (!zkMoneyLinkHostEnabled) return undefined
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  return getConfig().network === Network.MAINNET ? "https://zk.money" : "https://staging.zk.money"
+  return network === Network.MAINNET ? "https://zk.money" : "https://staging.zk.money"
 }
 
 function seedOf(fragment: string): Uint8Array | undefined {
@@ -21,7 +20,8 @@ function seedOf(fragment: string): Uint8Array | undefined {
 
 function shortPaylinkUrl(seed: Uint8Array): string {
   const short = encodeLinkFragment(LinkKind.Paylink, seed)
-  const host = apex()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
+  const host = apex(getConfig().network)
   return host ? `${host}/p#${short}` : `${location.origin}/link#${short}`
 }
 
@@ -43,10 +43,10 @@ export function paylinkShareUrl(fragment: string): string {
 }
 
 /** No tag in the path: a path reaches the host and link-preview bots, and the payload names the payee. */
-export function shortRequestUrl(seed: Uint8Array): string {
+export function shortRequestUrl(seed: Uint8Array, network: Network): string {
   const fragment = encodeLinkFragment(LinkKind.Request, seed)
-  const host = apex()
-  return host ? `${host}/r#${fragment}` : `${requestLinkOrigin()}/request#${fragment}`
+  const host = apex(network)
+  return host ? `${host}/r#${fragment}` : `${requestLinkOrigin(network)}/request#${fragment}`
 }
 
 /** How often a short link that isn't on chain yet is looked up again. */

@@ -1,0 +1,59 @@
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import type {
+  OxideDeployment,
+  OxideDeploymentTable,
+  PinnedOxideDeployment,
+} from "@obsidion/core/oxide"
+import type { SkySavings } from "@obsidion/front-core"
+import type { OxideTokenImmutables, PortalDomain, RegisteredTeeSigner } from "@obsidion/sdk"
+import type { Address } from "viem"
+import type { oxideEnvFor } from "../config/oxideTuple"
+
+/**
+ * The page's memoized manifest and chain reads, built once per page over its config: every session
+ * of the page shares one manifest fetch, so the tuple and the table come from one republish.
+ */
+export interface PageChain {
+  /** The pinned bridge's tuple. */
+  oxideTuple(): Promise<OxideEnvTuple>
+  /** The pinned deployment with every bridge. */
+  oxideDeployment(): Promise<PinnedOxideDeployment>
+  /** Fetches the deployment again on its next read, revalidating with the host from then on. */
+  invalidateDeployment(): void
+  /** The fee token's bridge, where registrations and metadata updates settle. */
+  feeTokenBridgeTuple(): Promise<OxideEnvTuple>
+  /** The pinned table's rows; `fresh` reads them again. */
+  deploymentTable(opts?: { fresh?: boolean }): Promise<OxideDeploymentTable>
+  /** The table a SIPA's forwarding table commits to. */
+  sipaDeploymentTable(forwardingTable: string): Promise<OxideDeploymentTable>
+  /** The retired rollups' tuples. */
+  retiredRollupSources(): Promise<OxideEnvTuple[]>
+  /** The manifests' other live deployments. */
+  otherManifestSources(): Promise<OxideEnvTuple[]>
+  /** Every bridge the manifests list; `fresh` fetches again. */
+  manifestBridges(opts?: { fresh?: boolean }): Promise<OxideEnvTuple[]>
+  /** Every deployment the manifest lists. */
+  manifestDeployments(): Promise<OxideDeployment[]>
+  /** The manifest tuple of `portal`. */
+  portalTuple(portal: string, expectedGitSha?: string): Promise<OxideEnvTuple>
+  /** The oxide env every onboarding rail builds. */
+  oxideEnv(): ReturnType<typeof oxideEnvFor>
+  /** The immutables of the token `portal` binds. */
+  tokenImmutables(portal: Address): Promise<OxideTokenImmutables>
+  /** The published immutables of `token`, checked against its portal. */
+  tokenImmutablesOf(token: string): Promise<OxideTokenImmutables>
+  /** The portal's `TX_AMOUNT_CAP()`. */
+  txAmountCap(portal: Address): Promise<bigint>
+  /** The pinned deployment's `TX_AMOUNT_CAP()`. */
+  currentTxAmountCap(): Promise<bigint>
+  /** The domain withdrawal messages of `portal` hash under. */
+  portalDomain(portal: Address): Promise<PortalDomain>
+  /** The manifest bridge that lists `token`. */
+  bridgeOfToken(token: string): Promise<OxideEnvTuple>
+  /** The co-signer of `token`'s deployment. */
+  teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
+  /** Sky savings on the pinned deployment; undefined where it names none. */
+  skySavings(): Promise<SkySavings | undefined>
+  /** The Savings bridge; undefined where the pinned deployment has none. */
+  savingsTuple(): Promise<OxideEnvTuple | undefined>
+}

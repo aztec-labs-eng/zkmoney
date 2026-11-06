@@ -12,7 +12,6 @@ const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 
 const aztec = { obsidionWallet: { networkId: "0xnet" } }
-const contracts = { contractService: {} }
 // The open's pool read hits: the coin row shows the address with no derivation.
 const depositAddress = vi.fn(async () => ({ address: ADDRESS, name: "alice.oxide.eth" }))
 const gateway = { depositAddress }
@@ -42,10 +41,6 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   fireEvent,
 }))
 vi.mock("../../../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => contracts,
-}))
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
 vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
@@ -94,7 +89,8 @@ const { openTestSession } = await import("../../support/session")
 const { seedDeviceKeys } = await import("../../support/page")
 beforeEach(
   () =>
-    openTestSession({ wallet: aztec.obsidionWallet, sipaAddresses: gateway }).registrations.ready,
+    openTestSession({ wallet: aztec.obsidionWallet, contractService: {}, sipaAddresses: gateway })
+      .registrations.ready,
 )
 afterEach(closeSession)
 

@@ -18,7 +18,6 @@ import {
   envelopeSlot,
   parseKeyMetadata,
   resolveOxideIdentity,
-  useContractServiceContext,
   type ParsedKeyMetadata,
   type ReadonlyStore,
   useResource,
@@ -540,9 +539,9 @@ export function PasskeysModal({
   /** Where an entry condition sends the user. */
   onAction?: (action: EntryAction) => void
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const { auth, database, device, identity, backupRotations } = session
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
@@ -743,7 +742,7 @@ export function PasskeysModal({
           <BackupEntry
             keys={keys}
             wallet={obsidionWallet}
-            contractService={contractService}
+            contractService={contractService ?? null}
             attempt={attempt}
             onStarted={() => setCancelled(false)}
             onAction={onAction}
