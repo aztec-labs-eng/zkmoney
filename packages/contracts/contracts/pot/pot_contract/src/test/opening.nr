@@ -50,7 +50,7 @@ unconstrained fn open_bad(threshold: u8, max_members: u8, min: u128, refund_in: 
     // A cap of 5 takes four invites; any other cap takes as many as it can hold.
     if max_members != 5 {
         invites = no_invites();
-        for i in 0..15 {
+        for i in 0..MAX_INVITES {
             if i + 1 < max_members as u32 {
                 invites[i] = compute_link_invitee(0x1000 + i as Field);
             }
@@ -79,9 +79,9 @@ unconstrained fn open_rejects_threshold_above_cap() {
     open_bad(6, 5, MIN, 30 * DAY);
 }
 
-#[test(should_fail_with = "member cap above 16")]
-unconstrained fn open_rejects_cap_above_sixteen() {
-    open_bad(2, 17, MIN, 30 * DAY);
+#[test(should_fail_with = "member cap above 11")]
+unconstrained fn open_rejects_cap_above_eleven() {
+    open_bad(2, 12, MIN, 30 * DAY);
 }
 
 #[test(should_fail_with = "minimum contribution required")]

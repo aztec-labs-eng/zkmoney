@@ -12,7 +12,7 @@ import {
   DOM_SEP__POT_INVITES,
 } from "@obsidion/core/constants"
 
-export const POT_MAX_MEMBERS = 16
+export const POT_MAX_MEMBERS = 11
 export const POT_MAX_INVITES = POT_MAX_MEMBERS - 1
 export const POT_MAX_PAYMENTS = 2
 
@@ -115,18 +115,15 @@ export function potProposalArgs(proposal: PotProposal): PotProposalArgs {
   }
 }
 
+/** Hashes the proposal's Noir serialization. */
 export function potProposalHash(args: PotProposalArgs): Promise<Fr> {
-  const { changes, payments } = args
   return poseidon2HashWithSeparator(
     [
       args.salt,
       new Fr(args.valid_until),
       new Fr(args.close ? 1n : 0n),
-      ...changes.map((c) => c.account.toField()),
-      ...changes.map((c) => new Fr(c.credit)),
-      ...changes.map((c) => new Fr(c.debit)),
-      ...payments.map((p) => p.recipient.toField()),
-      ...payments.map((p) => new Fr(p.amount)),
+      ...args.changes.flatMap((c) => [c.account.toField(), new Fr(c.credit), new Fr(c.debit)]),
+      ...args.payments.flatMap((p) => [p.recipient.toField(), new Fr(p.amount)]),
     ],
     DOM_SEP__POT_PROPOSAL,
   )

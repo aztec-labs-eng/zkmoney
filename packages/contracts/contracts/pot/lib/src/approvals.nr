@@ -53,7 +53,7 @@ mod test {
     fn counts_ordered_approvers() {
         assert_eq(count_approvers(approvers(0)), 0);
         assert_eq(count_approvers(approvers(3)), 3);
-        assert_eq(count_approvers(approvers(16)), 16);
+        assert_eq(count_approvers(approvers(MAX_MEMBERS)), MAX_MEMBERS);
     }
 
     #[test(should_fail_with = "approvers must be strictly increasing")]
@@ -94,8 +94,8 @@ mod test {
     }
 
     #[test]
-    fn sixteen_of_sixteen() {
-        assert(approval_met(16, 16, 16));
-        assert(!approval_met(15, 16, 16));
+    fn eleven_of_eleven() {
+        assert(approval_met(11, 11, 11));
+        assert(!approval_met(10, 11, 11));
     }
 }

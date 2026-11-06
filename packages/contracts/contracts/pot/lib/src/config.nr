@@ -41,7 +41,7 @@ pub fn check_config(config: PotConfig, invites: [Field; MAX_INVITES]) {
     assert(config.min_contribution > 0, "minimum contribution required");
     assert(config.threshold >= 2, "threshold must be at least two");
     assert(config.threshold <= config.max_members, "threshold above the member cap");
-    assert(config.max_members as u32 <= MAX_MEMBERS, "member cap above 16");
+    assert(config.max_members as u32 <= MAX_MEMBERS, "member cap above 11");
 
     let count = config.max_members as u32 - 1;
     for i in 0..MAX_INVITES {
@@ -95,8 +95,8 @@ mod test {
     }
 
     #[test]
-    fn accepts_sixteen_of_sixteen() {
-        check_config(config(16, 16), invites(15));
+    fn accepts_eleven_of_eleven() {
+        check_config(config(11, 11), invites(10));
     }
 
     #[test(should_fail_with = "threshold must be at least two")]
@@ -109,9 +109,9 @@ mod test {
         check_config(config(6, 5), invites(4));
     }
 
-    #[test(should_fail_with = "member cap above 16")]
-    fn rejects_cap_above_sixteen() {
-        check_config(config(2, 17), invites(15));
+    #[test(should_fail_with = "member cap above 11")]
+    fn rejects_cap_above_eleven() {
+        check_config(config(2, 12), invites(10));
     }
 
     #[test(should_fail_with = "minimum contribution required")]
@@ -150,7 +150,7 @@ mod test {
     fn hash_vectors() {
         assert_eq(
             compute_invites_hash(invites(4)),
-            0x1caf9af7af0568b6b72b4dd9278700822b32c286d4a90ac0eef5ac532b2ac862,
+            0x19cee9273aec75b3f3234e665de5c338b93e353f822d25eb1859a07a5f79f832,
         );
         assert_eq(
             compute_link_invitee(7),

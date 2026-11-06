@@ -16,9 +16,9 @@ import {
 import type { PotProposal } from "../../../src/services/pot/potRules.js"
 
 // The vectors `pot/lib`'s Noir tests pin (config.nr, proposal.nr).
-const INVITES_VECTOR = "0x1caf9af7af0568b6b72b4dd9278700822b32c286d4a90ac0eef5ac532b2ac862"
+const INVITES_VECTOR = "0x19cee9273aec75b3f3234e665de5c338b93e353f822d25eb1859a07a5f79f832"
 const LINK_VECTOR = "0x0ce32087dbbe408032f015ec587f6b0b5c858138537c09dc3152ca367a0ce6b0"
-const PROPOSAL_VECTOR = "0x1e075b317c6dfdbb42388844f482992a100e661dd7e074a03fd9d77e14092b6d"
+const PROPOSAL_VECTOR = "0x22056aa42ece3dba32ed9b0c2ab4cc913e35662c4013b4ab7ee514888cd1cdd9"
 
 const address = (n: bigint) => AztecAddress.fromBigIntUnsafe(n)
 
@@ -74,7 +74,7 @@ describe("pot rules", () => {
     expect(invites).toHaveLength(POT_MAX_INVITES)
     expect(invites[4]).toEqual(Fr.ZERO)
     const tooMany = Array.from({ length: POT_MAX_INVITES + 1 }, () => fourInvites[0])
-    expect(() => potInvitesArgs(tooMany)).toThrow("at most 15 invites")
+    expect(() => potInvitesArgs(tooMany)).toThrow("at most 10 invites")
   })
 
   it("orders and pads approvers", () => {

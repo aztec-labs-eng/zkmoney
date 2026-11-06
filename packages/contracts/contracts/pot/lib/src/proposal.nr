@@ -34,27 +34,9 @@ pub struct Proposal {
     pub payments: [Payment; MAX_PAYMENTS],
 }
 
-global PROPOSAL_FIELDS: u32 = 3 + 3 * MAX_MEMBERS + 2 * MAX_PAYMENTS;
-
 impl Proposal {
-    /// Hashes the accounts, then the credits, then the debits, then the recipients and amounts.
     pub fn hash(self) -> Field {
-        let mut fields = [0; PROPOSAL_FIELDS];
-        fields[0] = self.salt;
-        fields[1] = self.valid_until as Field;
-        fields[2] = self.close as Field;
-        for i in 0..MAX_MEMBERS {
-            let change = self.changes[i];
-            fields[3 + i] = change.account.to_field();
-            fields[3 + MAX_MEMBERS + i] = change.credit as Field;
-            fields[3 + 2 * MAX_MEMBERS + i] = change.debit as Field;
-        }
-        for i in 0..MAX_PAYMENTS {
-            let payment = self.payments[i];
-            fields[3 + 3 * MAX_MEMBERS + i] = payment.recipient.to_field();
-            fields[3 + 3 * MAX_MEMBERS + MAX_PAYMENTS + i] = payment.amount as Field;
-        }
-        poseidon2_hash_with_separator(fields, DOM_SEP__POT_PROPOSAL)
+        poseidon2_hash_with_separator(self.serialize(), DOM_SEP__POT_PROPOSAL)
     }
 }
 
@@ -158,12 +140,12 @@ mod test {
     }
 
     #[test]
-    fn accepts_sixteen_changes() {
+    fn accepts_a_change_per_member() {
         let mut p = empty(true);
         for i in 0..MAX_MEMBERS {
             p.changes[i].account = addr(0x10 + i as Field);
             if i == 0 {
-                p.changes[i].credit = 15;
+                p.changes[i].credit = MAX_MEMBERS as u128 - 1;
             } else {
                 p.changes[i].debit = 1;
             }
@@ -278,6 +260,6 @@ mod test {
         p.payments[0].recipient = addr(0xba5);
         p.payments[0].amount = 7;
         p.changes[0].debit = 7;
-        assert_eq(p.hash(), 0x1e075b317c6dfdbb42388844f482992a100e661dd7e074a03fd9d77e14092b6d);
+        assert_eq(p.hash(), 0x22056aa42ece3dba32ed9b0c2ab4cc913e35662c4013b4ab7ee514888cd1cdd9);
     }
 }

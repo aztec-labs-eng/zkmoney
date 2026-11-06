@@ -13,7 +13,7 @@ unconstrained fn full_pot_opens() {
     for i in 0..MAX_INVITES {
         invites[i] = compute_link_invitee(0x1000 + i as Field);
     }
-    let config = pot_config(w, w.alice, 2, 16, now(w) + 30 * DAY, invites);
+    let config = pot_config(w, w.alice, 2, MAX_MEMBERS as u8, now(w) + 30 * DAY, invites);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, MIN);
     for i in 0..MAX_INVITES {
@@ -21,7 +21,7 @@ unconstrained fn full_pot_opens() {
     }
 }
 
-/// Alice and fifteen more members, each in with 20.
+/// Alice and ten more members, each in with 20.
 unconstrained fn full_pot(threshold: u8) -> (World, AztecAddress, [AztecAddress; MAX_MEMBERS]) {
     let mut w = world();
     let mut members = [AztecAddress::zero(); MAX_MEMBERS];
@@ -38,7 +38,7 @@ unconstrained fn full_pot(threshold: u8) -> (World, AztecAddress, [AztecAddress;
     for i in 0..MAX_INVITES {
         invites[i] = link(members[i + 1]);
     }
-    let config = pot_config(w, w.alice, threshold, 16, now(w) + 30 * DAY, invites);
+    let config = pot_config(w, w.alice, threshold, MAX_MEMBERS as u8, now(w) + 30 * DAY, invites);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, MIN);
     for i in 1..MAX_MEMBERS {
@@ -50,11 +50,11 @@ unconstrained fn full_pot(threshold: u8) -> (World, AztecAddress, [AztecAddress;
 #[test]
 unconstrained fn full_settlement_runs() {
     let (w, pot, members) = full_pot(2);
-    // Alice +15, everyone else -1.
+    // Alice +10, everyone else -1.
     let mut p = proposal(w);
     for i in 0..MAX_MEMBERS {
         p = if i == 0 {
-            change(p, members[i], 15, 0)
+            change(p, members[i], 10, 0)
         } else {
             change(p, members[i], 0, 1)
         };
@@ -64,9 +64,9 @@ unconstrained fn full_settlement_runs() {
     approve(w, pot, w.bob, p);
     execute(w, pot, w.bob, p, [w.alice, w.bob]);
 
-    assert_eq(balance(w, pot, w.alice), 35);
-    withdraw(w, pot, w.alice, 35);
-    assert_eq(wallet(w, w.alice), 115);
+    assert_eq(balance(w, pot, w.alice), 30);
+    withdraw(w, pot, w.alice, 30);
+    assert_eq(wallet(w, w.alice), 110);
     for i in 1..MAX_MEMBERS {
         assert_eq(balance(w, pot, members[i]), 19);
         withdraw(w, pot, members[i], 19);
@@ -76,7 +76,7 @@ unconstrained fn full_settlement_runs() {
 }
 
 unconstrained fn approved_by_everyone() -> (World, AztecAddress, [AztecAddress; MAX_MEMBERS], Proposal) {
-    let (w, pot, members) = full_pot(16);
+    let (w, pot, members) = full_pot(MAX_MEMBERS as u8);
     let p = change(change(proposal(w), w.alice, 1, 0), w.bob, 0, 1);
     propose(w, pot, w.alice, p);
     for i in 1..MAX_MEMBERS {
@@ -86,7 +86,7 @@ unconstrained fn approved_by_everyone() -> (World, AztecAddress, [AztecAddress; 
 }
 
 #[test]
-unconstrained fn sixteen_approvals_run() {
+unconstrained fn eleven_approvals_run() {
     let (w, pot, members, p) = approved_by_everyone();
     execute(w, pot, w.eve, p, members);
     assert_eq(balance(w, pot, w.alice), 21);
@@ -94,11 +94,11 @@ unconstrained fn sixteen_approvals_run() {
 }
 
 #[test(should_fail_with = "not enough approvals")]
-unconstrained fn fifteen_approvals_do_not() {
+unconstrained fn ten_approvals_do_not() {
     let (w, pot, members, p) = approved_by_everyone();
-    let mut fifteen = [AztecAddress::zero(); MAX_MEMBERS - 1];
+    let mut ten = [AztecAddress::zero(); MAX_MEMBERS - 1];
     for i in 0..MAX_MEMBERS - 1 {
-        fifteen[i] = members[i];
+        ten[i] = members[i];
     }
-    execute(w, pot, w.eve, p, fifteen);
+    execute(w, pot, w.eve, p, ten);
 }

@@ -7,14 +7,13 @@ pub mod config;
 pub mod notes;
 pub mod proposal;
 
-/// The creator plus one member per invite.
-pub global MAX_MEMBERS: u32 = 16;
+/// The creator plus one member per invite. An event holds at most 10 fields, so one `Invites`
+/// event carries every invite.
+pub global MAX_MEMBERS: u32 = 11;
 pub global MAX_INVITES: u32 = MAX_MEMBERS - 1;
 pub global MAX_PAYMENTS: u32 = 2;
 
-/// An `Invites` event carries this many invites, a `ProposedChanges` event this many changes: an
-/// event holds at most 10 fields.
-pub global INVITES_PER_EVENT: u32 = 10;
+/// A `ProposedChanges` event carries this many changes.
 pub global CHANGES_PER_EVENT: u32 = 3;
 
 /// Balance changes are applied in calls of their own, each with its own per-call limits.

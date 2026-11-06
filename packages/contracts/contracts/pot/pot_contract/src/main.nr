@@ -30,7 +30,6 @@ pub contract Pot {
         CHANGES_PER_CALL,
         CHANGES_PER_EVENT,
         config::{check_config, compute_invites_hash, compute_link_invitee, PotConfig},
-        INVITES_PER_EVENT,
         MAX_INVITES,
         MAX_MEMBERS,
         MAX_PAYMENTS,
@@ -41,11 +40,11 @@ pub contract Pot {
 
     global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
     global CHANGE_PAGES: u32 = (MAX_MEMBERS + CHANGES_PER_EVENT - 1) / CHANGES_PER_EVENT;
-    global INVITE_PAGES: u32 = (MAX_INVITES + INVITES_PER_EVENT - 1) / INVITES_PER_EVENT;
+    global CHANGE_CALLS: u32 = (MAX_MEMBERS + CHANGES_PER_CALL - 1) / CHANGES_PER_CALL;
 
     #[event]
     pub struct Invites {
-        pub invites: [Field; INVITES_PER_EVENT],
+        pub invites: [Field; MAX_INVITES],
     }
 
     /// `tag` is the joiner's claim; wallets check it against the Registry before showing it.
@@ -146,8 +145,7 @@ pub contract Pot {
     ///
     /// Not an `#[initializer]`: every other function already proves `open` ran, by reading the
     /// config note or a member claim, so the macro's init check would be a redundant nullifier
-    /// read, one past the limit in `count_approvals`. Initializing `config` and `state` already
-    /// makes `open` run once.
+    /// read. Initializing `config` and `state` already makes `open` run once.
     #[external("private")]
     fn open(
         config: PotConfig,
@@ -172,15 +170,7 @@ pub contract Pot {
             .initialize(StateNote { members: 1, closed: false }, self.address)
             .deliver(to_pot(self.address));
 
-        for page in 0..INVITE_PAGES {
-            let first = page * INVITES_PER_EVENT;
-            if invites[first] != 0 {
-                self.emit(Invites { invites: window(invites, first) }).deliver_to(
-                    self.address,
-                    to_pot(self.address),
-                );
-            }
-        }
+        self.emit(Invites { invites }).deliver_to(self.address, to_pot(self.address));
 
         self.internal.add_member(config.creator, amount, tag);
         self.call(OxideToken::at(config.token).transfer(
@@ -380,7 +370,7 @@ pub contract Pot {
             .deliver(to_pot(self.address));
         self.storage.executed.at(proposal_hash).at(self.address).claim();
 
-        for page in 0..MAX_MEMBERS / CHANGES_PER_CALL {
+        for page in 0..CHANGE_CALLS {
             let first = page * CHANGES_PER_CALL;
             if !proposal.changes[first].account.is_zero() {
                 self.call_self.apply_changes(window(proposal.changes, first));
