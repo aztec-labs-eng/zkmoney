@@ -205,6 +205,53 @@ const OUTPUT = [
 const CURRENT = "Take the session the code runs in, not the current one (openedSession.get(), session())."
 const HEADER = 'Open a storage migration with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
 const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
+const TIMER = "No timer or poll in a view or hook: run it as a runtime task, or read the clock store."
+const MESSAGE = "Keep err.message out of a view: keep the error's code and render its copy."
+// A view is a component file or a file named for a hook.
+const isView = (file) => /\.tsx$/.test(file) || /(^|[\\/])use[A-Z]\w*\.ts$/.test(file)
+const isHookName = (id) => id?.type === "Identifier" && /^use[A-Z]/.test(id.name)
+const TIMERS = /^(setInterval|setTimeout)$/
+const POLLS = /^(every|after|wait)$/
+// Names a binding or field takes when it holds an error.
+const ERROR_NAME = /^(e|err|error|cause|exception)$/
+const ERROR_FIELD = /^(err|error|cause|exception)$/
+const unwrap = (node) =>
+  /^(ChainExpression|TSNonNullExpression|TSAsExpression|TSTypeAssertion)$/.test(node.type) ? unwrap(node.expression) : node
+// `x instanceof Error ? x.message : …`, `x instanceof Error && x.message` and `if (x instanceof Error)`.
+function narrowedToError(node, name) {
+  for (let child = node, at = node.parent; at; child = at, at = at.parent) {
+    const test = at.type === "LogicalExpression" ? at.left : at.test
+    const guards = at.type === "LogicalExpression" ? at.operator === "&&" && at.right === child : at.consequent === child
+    if (!guards || !/^(ConditionalExpression|IfStatement|LogicalExpression)$/.test(at.type)) continue
+    if (test?.type === "BinaryExpression" && test.operator === "instanceof" && test.left.type === "Identifier" && test.left.name === name)
+      return true
+  }
+  return false
+}
+// A catch clause's binding, or a parameter of a `.catch(…)` or `.then(_, …)` handler.
+function boundToError(context, id) {
+  let variable
+  for (let scope = context.sourceCode.getScope(id); scope && !variable; scope = scope.upper)
+    variable = scope.references.find((r) => r.identifier === id)?.resolved
+  return (variable?.defs ?? []).some((def) => {
+    if (def.type === "CatchClause") return true
+    if (def.type !== "Parameter") return false
+    const call = def.node.parent
+    if (call?.type !== "CallExpression" || call.callee.type !== "MemberExpression") return false
+    const handler = { catch: 0, then: 1 }[memberKey(call.callee)]
+    return handler !== undefined && call.arguments[handler] === def.node
+  })
+}
+// Whether `member.message` reads an error: see ERROR_NAME, boundToError and narrowedToError.
+function readsError(context, member) {
+  const raw = member.object
+  if (raw.type === "TSAsExpression" && /Error$/.test(raw.typeAnnotation.typeName?.name ?? "")) return true
+  const object = unwrap(raw)
+  if (object.type === "NewExpression") return /Error$/.test(object.callee.name ?? "")
+  if (object.type === "MemberExpression") return ERROR_FIELD.test(memberKey(object) ?? "")
+  if (object.type !== "Identifier") return false
+  return ERROR_NAME.test(object.name) || boundToError(context, object) || narrowedToError(member, object.name)
+}
 // The session module, from anywhere or from its own directory.
 const SESSION_MODULE = /(^|\/)session\/session$|^\.\/session$/
 const importOf = (node) => {
@@ -440,6 +487,46 @@ const local = {
       }),
     },
     // A storage migration's first comment, before any code, names it and states when it goes.
+    // Each read of an error's `message` in a view, but the one a `return` hands back.
+    "message-in-state": {
+      meta: { type: "problem", schema: [], messages: { message: MESSAGE } },
+      create: (context) =>
+        !isView(context.filename)
+          ? {}
+          : {
+              MemberExpression(node) {
+                if (memberKey(node) !== "message" || (node.computed && node.property.type !== "Literal")) return
+                const { parent } = node
+                if (parent.type === "AssignmentExpression" && parent.left === node) return
+                if (parent.type === "ReturnStatement") return
+                if (parent.type === "MemberExpression" && parent.object === node) return
+                if (readsError(context, node)) context.report({ node, messageId: "message" })
+              },
+            },
+    },    // Each timer or pace poll a view, or a file that defines a hook, starts.
+    "timer-in-view": {
+      meta: { type: "problem", schema: [], messages: { timer: TIMER } },
+      create: (context) => {
+        let hook = false
+        const calls = []
+        const key = (node) => (node.type === "MemberExpression" ? memberKey(node) : node.name)
+        return {
+          FunctionDeclaration: (node) => (hook ||= isHookName(node.id)),
+          VariableDeclarator: (node) => (hook ||= isHookName(node.id)),
+          CallExpression(node) {
+            const callee = node.callee
+            if (TIMERS.test(key(callee) ?? "")) calls.push(node)
+            else if (callee.type === "MemberExpression" && POLLS.test(memberKey(callee) ?? "")) {
+              if (key(callee.object) === "pace") calls.push(node)
+            }
+          },
+          "Program:exit"() {
+            if (!isView(context.filename) && !hook) return
+            for (const node of calls) context.report({ node, messageId: "timer" })
+          },
+        }
+      },
+    },
     "storage-migration-header": {
       meta: { type: "problem", schema: [], messages: { header: HEADER } },
       create: (context) => ({
@@ -623,6 +710,12 @@ export function migrated({
       files: ["**/*.{ts,tsx}"],
       ignores: TESTS,
       rules: { "local/session-accessor": "error" },
+    },
+    // The view rules skip tests wherever they live.
+    debt && {
+      files: ["**/*.{ts,tsx}"],
+      ignores: [...TESTS, "**/*.{test,spec}.{ts,tsx}"],
+      rules: { "local/timer-in-view": "error", "local/message-in-state": "error" },
     },
     debt &&
       domEffects.length + effectPrimitives.length > 0 && {

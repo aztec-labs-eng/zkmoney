@@ -11,7 +11,7 @@
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { commentsByLine } from "./comments.mjs"
+import { changesIn, ratchetCounts, rises } from "./debtTags.mjs"
 import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
 import { isWalletSource, readTree, storeChannels } from "./storeMap.mjs"
 
@@ -27,15 +27,29 @@ const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? remot
 const SCOPE = ["packages/web-wallet", "packages/front-core", "packages/passkey-web"]
 
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)
-const isView = (f) => !isTest(f) && (f.endsWith(".tsx") || /\/use[A-Z]\w*\.ts$/.test(f))
 const isComponent = (f) => !isTest(f) && f.endsWith(".tsx")
-// A hook can live in a file not named for it; its loops are a view's too.
-const HOOK = /^\s*(export\s+)?(function\s+use[A-Z]|const\s+use[A-Z]\w*\s*=)/m
-const hookFiles = new Map()
-const definesHook = (f) => {
-  if (!hookFiles.has(f)) hookFiles.set(f, f.endsWith(".ts") && HOOK.test(readFileSync(f, "utf8")))
-  return hookFiles.get(f)
-}
+const globToRegExp = (glob) =>
+  new RegExp(
+    `^${glob
+      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*\*\//g, "\0")
+      .replace(/\*/g, "[^/]*")
+      .replace(/\0/g, "(?:.*/)?")}$`,
+  )
+// Each package's lint lists, by name, as repo-path patterns; the exemption options name code that
+// is not migrated.
+const LISTS = SCOPE.flatMap((pkg) =>
+  [
+    ...readFileSync(`${pkg}/eslint.config.mjs`, "utf8").matchAll(
+      /^\s*(engine|react|views|tests): \[([^\]]*)\]/gm,
+    ),
+  ].flatMap(([, list, globs]) =>
+    [...globs.matchAll(/"([^"]+)"/g)].map(([, glob]) => ({ list, glob: globToRegExp(`${pkg}/${glob}`) })),
+  ),
+)
+// Whether one of these lint lists names the file, so lint checks all of it.
+const onList = (f, lists) => LISTS.some(({ list, glob }) => lists.includes(list) && glob.test(f))
+const SOURCE_LISTS = ["engine", "react", "views"]
 // The module a vi.mock names; a call Prettier wrapped names it on the next line.
 const SPEC = /^\s*["'`]([^"'`]+)["'`]/
 const mockSpec = (text, next) => {
@@ -45,16 +59,20 @@ const mockSpec = (text, next) => {
 }
 
 const RULES = [
-  { name: "throw-error", applies: (f) => !isTest(f), match: /\bthrow new Error\(/ },
+  // Outside the lint lists, which check whole files.
   {
-    name: "message-in-state",
-    applies: isView,
-    match: /set\w+\(.*\.message|^\s*(?!return\b)[^=]*\.message\s*\}?\)?\s*$/,
+    name: "throw-error",
+    applies: (f) => !isTest(f) && !onList(f, SOURCE_LISTS),
+    match: /\bthrow new Error\(/,
   },
-  { name: "jsx-text", applies: isComponent, match: /(?<![=-])>\s*[A-Za-z][^<{}]*<[/A-Za-z]/ },
+  {
+    name: "jsx-text",
+    applies: (f) => isComponent(f) && !onList(f, ["views"]),
+    match: /(?<![=-])>\s*[A-Za-z][^<{}]*<[/A-Za-z]/,
+  },
   {
     name: "jsx-attr-literal",
-    applies: isComponent,
+    applies: (f) => isComponent(f) && !onList(f, ["views"]),
     match: /\b(title|label|placeholder|aria-label|alt)="[^"]*[A-Za-z]/,
   },
   {
@@ -75,12 +93,6 @@ const RULES = [
       const target = resolveMock(spec, f, headFiles)
       return removedMocks.has(`${f} ${target}`) || tookMockedCode(f, target)
     },
-  },
-  // A pace's poll is a timer loop too (`@obsidion/core/cadence`).
-  {
-    name: "timer-in-view",
-    applies: (f) => isView(f) || (!isTest(f) && definesHook(f)),
-    match: /\b(setInterval|setTimeout)\(|\bpace\.(every|after|wait)\(/,
   },
 ]
 const IGNORE = /\/\/\s*slice-check-ignore\b(:\s*(\S.*))?/
@@ -322,25 +334,9 @@ for (const [file, text] of contents) {
 // Each component a lint list names, by path or by glob, has its folder and copy file, and a CSS
 // module when it has styles of its own: it imports a CSS module, or one of its class names appears in
 // no other file. A component styled only by shared sheets needs none.
-const LINT_CONFIG = "packages/web-wallet/eslint.config.mjs"
-const globToRegExp = (glob) =>
-  new RegExp(
-    `^${glob
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*\*\//g, "\0")
-      .replace(/\*/g, "[^/]*")
-      .replace(/\0/g, "(?:.*/)?")}$`,
-  )
-// Only the lint lists; the exemption options name code that is not migrated.
-const lintLists = [
-  ...readFileSync(LINT_CONFIG, "utf8").matchAll(/^\s*(?:engine|react|views|tests): \[([^\]]*)\]/gm),
-]
-  .map(([, list]) => list)
-  .join("\n")
-const lintGlobs = [...lintLists.matchAll(/"(src\/[^"]+)"/g)].map(([, glob]) =>
-  globToRegExp(`packages/web-wallet/${glob}`),
+const linted = srcFiles.filter(
+  (f) => f.endsWith(".tsx") && onList(f, [...SOURCE_LISTS, "tests"]),
 )
-const linted = srcFiles.filter((f) => f.endsWith(".tsx") && lintGlobs.some((glob) => glob.test(f)))
 const classUsers = classUsersOf(contents.values())
 for (const file of linted) {
   const name = path.posix.basename(file, ".tsx")
@@ -397,27 +393,20 @@ for (const entry of unlisted(STORE_BASELINE, storage, writeStoreBaseline, storeF
 
 // Debt disables (preamble "Lint and format"): each `eslint-disable… <rules> -- ZKM-<n>` comment
 // counts once per rule for each issue it names, and no issue's count may rise over the merge base.
-// A base whose lint config has no tagged-disable rule predates the tags, so the counts only print.
+// A tag the change adds over a line whose code the base already had is old debt made visible, and
+// does not count; a tag the base had there counts on both sides (debtTags.mjs). A base whose lint config has no tagged-disable rule predates the tags, so
+// the counts only print.
 const DISABLE_SCOPE = /^packages\/(core|sdk|front-core|passkey-web|web-wallet|backend\/[\w-]+)\/(src|test)\//
-const tagCounts = (rev) => {
-  const counts = new Map()
-  const sources = readTree(rev, (f) => DISABLE_SCOPE.test(f) && /\.(tsx?|m?js)$/.test(f))
-  for (const [file, text] of sources) {
-    if (!text.includes("eslint-disable")) continue
-    for (const comment of [...commentsByLine(text, file).values()].flat())
-      for (const [, rules, tags] of comment.matchAll(/eslint-disable[\w-]*(.*?)\s--+\s(.*)/g))
-        for (const [issue] of tags.matchAll(/ZKM-\d+/g))
-          counts.set(issue, (counts.get(issue) ?? 0) + Math.max(1, rules.split(",").length))
-  }
-  return counts
-}
+const disableSources = (rev) =>
+  readTree(rev, (f) => DISABLE_SCOPE.test(f) && /\.(tsx?|m?js)$/.test(f))
+const changes = changesIn(git("diff", "-U0", "-M", `${mergeBase}..HEAD`, "--", "packages"))
+const { before, after } = ratchetCounts(disableSources(mergeBase), disableSources("HEAD"), changes)
+for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort())
+  console.log(`slice-check: debt disables ${issue} ${before.get(issue) ?? 0} -> ${after.get(issue) ?? 0}`)
 const tagged = git("show", `${mergeBase}:packages/lint-config/index.mjs`).includes("tagged-disable")
-const [before, after] = [tagCounts(mergeBase), tagCounts("HEAD")]
-for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort()) {
-  const [was, now] = [before.get(issue) ?? 0, after.get(issue) ?? 0]
-  console.log(`slice-check: debt disables ${issue} ${was} -> ${now}`)
-  if (tagged && now > was) hits.push(`debt-disables ${issue} rose from ${was} to ${now}`)
-}
+if (tagged)
+  for (const [issue, was, now] of rises(before, after))
+    hits.push(`debt-disables ${issue} rose from ${was} to ${now}`)
 
 for (const hit of hits) console.log(hit)
 console.log(hits.length === 0 ? "slice-check: no hits" : `slice-check: ${hits.length} hit(s)`)

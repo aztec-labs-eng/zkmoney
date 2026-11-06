@@ -36,6 +36,7 @@ case "$1" in
     PATH=$PWD/.test-all/bin/terraform-1.10.5:$PATH TF_DATA_DIR=$data .github/scripts/tf-check.sh
     ;;
   slice-check)
+    node --test scripts/debtTags.test.mjs scripts/slice-check-styles.test.mjs scripts/comments.test.mjs
     exec node scripts/slice-check.mjs
     ;;
   stand-ins-only)

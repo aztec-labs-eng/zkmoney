@@ -648,6 +648,7 @@ function DepositScreenBody({
     void copy(shown.address).then((ok) => {
       if (!ok || step !== "address") return
       clearTimeout(waitTimer.current)
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1806
       waitTimer.current = setTimeout(() => setStep("awaiting"), COPIED_MS)
     })
   }
@@ -838,6 +839,7 @@ function DepositScreenBody({
           address={shown?.address}
           paymentUri={paymentUri}
           publishing={!!shown?.publishing}
+          // eslint-disable-next-line local/message-in-state -- ZKM-1895
           creatingNote={capped ? new AddressesPublishingError().message : undefined}
           canCopy={ready}
           copied={copied}

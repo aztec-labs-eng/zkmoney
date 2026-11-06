@@ -44,6 +44,7 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<PageBoot>
           className="zkm-type-body"
           style={{ color: "var(--text-secondary)", overflowWrap: "anywhere" }}
         >
+          {/* eslint-disable-next-line local/message-in-state -- ZKM-1895 */}
           {error.message}
         </span>
         {settingsPath && (

@@ -133,9 +133,11 @@ export function GoldenTicketIntro({
     if (state === "gone") return
     if (state === "leaving") {
       // The animation's end dismisses the intro; a stylesheet that runs none never fires it.
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1806
       const timer = setTimeout(gone, LEAVE_FALLBACK_MS)
       return () => clearTimeout(timer)
     }
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(open, INTRO_MS)
     return () => clearTimeout(timer)
   }, [state])

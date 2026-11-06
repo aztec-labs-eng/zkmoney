@@ -109,6 +109,7 @@ export function useLinkVoucher(
     }
     // The deadline bounds the chain read, not the wallet boot that precedes it.
     if (!wallet || !contractService) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(fail, VOUCHER_ANSWER_MS)
     void linkVoucherUses(session, fragment, token.current).then(
       (n) => {
