@@ -1,22 +1,16 @@
-import { useId } from "react"
 import {
   Icon,
   IconCircle,
   PrimaryGradientButton,
-  RowChevron,
   Spinner,
   StatusBadge,
 } from "@obsidion/web-ds"
-import { BACKUP_ADD_SHEET_COPY, windowsHelloBackupWarning } from "@obsidion/passkey-web"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { useL1Links, whenLabel } from "../../ui/detailRows"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
-import { KeyWarningLine, StepsNote } from "../identity/PhoneSteps"
-import { SignUpChoiceSelect } from "../identity/SignUpChoiceSelect"
-import { BACKUP_ADD_ICONS } from "./backupAddOptions"
 import { failureLine, type BackupFailure } from "./backupFailure"
 import {
   approveCopy,
@@ -25,7 +19,6 @@ import {
   entryCopy,
   formatDai,
   fundCopy,
-  linksCopy,
   moveCopy,
   panelCopy,
   recoveryCopy,
@@ -34,19 +27,20 @@ import {
   stepIndex,
   type NamedLine,
 } from "./backupPasskeyCopy"
-import type { EntryAction } from "./backupPasskeyEntry"
 import type {
   BackupActions,
   BackupPayFacts,
   BackupScreen,
-  BackupScreenProps,
   RotationScreen,
 } from "./backupScreen"
+import { IntroScreen } from "./screens/IntroScreen/IntroScreen"
+import { KeysScreen } from "./screens/KeysScreen/KeysScreen"
+import { PlaceScreen } from "./screens/PlaceScreen/PlaceScreen"
 import "./backupPasskey.css"
 
 /*
- * Today's Passkeys panel and add row, drawn from a screen's props. Each screen renders it until the
- * redesign's sheet for that screen replaces it.
+ * Today's Passkeys panel, drawn from a screen's props. Each screen renders it until the
+ * redesign's sheet for that screen replaces it; a failure raised over A1–A3 shows here under them.
  */
 
 function Named({ line: [before, name, after] }: { line: NamedLine }) {
@@ -332,146 +326,17 @@ function CancelledLine() {
   )
 }
 
-const actionLabel: Record<EntryAction, string> = {
-  activity: "Activity",
-  migration: "Upgrade",
-  savings: "Savings",
-}
-
-/**
- * The add entry: on a laptop, a picker for where the backup passkey lives, then a row that presses
- * only once every condition holds, the first unmet one named under it.
- */
-function EntryStandIn({
-  screen,
-  actions,
-  failure,
-}: BackupScreenProps<"keys"> & { failure?: BackupFailure }) {
-  const pickerLabel = useId()
-  const { add, place, busy, device } = screen
-  const ready = add.kind === "ready"
-  const option = place && place.options.find((o) => o.id === place.selected)
-  const line =
-    add.kind === "checking"
-      ? entryCopy.checking
-      : add.kind === "unreadable"
-      ? entryCopy.unreadable
-      : add.kind === "blocked"
-      ? add.block.line
-      : undefined
-  const action = add.kind === "blocked" ? add.block.action : undefined
-  const deviceLine = device && windowsHelloBackupWarning(device)
-  return (
-    <>
-      {screen.cancelled && <CancelledLine />}
-      {add.kind !== "none" && (
-        <section className="ww-contacts__section" data-testid="backup-entry">
-          <span className="ww-contacts__label">{panelCopy.title}</span>
-          {place && option && ready && (
-            <>
-              <p className="ww-passkeys__picker-label" id={pickerLabel}>
-                {BACKUP_ADD_SHEET_COPY.pickerLabel}
-              </p>
-              <SignUpChoiceSelect
-                options={place.options.map((o) => ({
-                  id: o.id,
-                  icon: BACKUP_ADD_ICONS[o.id],
-                  label: o.label,
-                  description: o.description,
-                }))}
-                selected={option.id}
-                onChange={actions.pick}
-                labelledBy={pickerLabel}
-                disabled={busy}
-                testId="backup-add"
-              />
-              {(option.advice.length > 0 || option.keyWarning) && (
-                <div className="ww-phone-steps__advice" data-testid="backup-add-advice">
-                  {option.advice.map((text) => (
-                    <StepsNote key={text}>{text}</StepsNote>
-                  ))}
-                  {option.keyWarning && <KeyWarningLine warning={option.keyWarning} />}
-                </div>
-              )}
-            </>
-          )}
-          {ready && (
-            <p className="ww-sheet__note" data-testid="backup-add-ahead">
-              {approveCopy.ahead}
-            </p>
-          )}
-          {ready && add.links > 0 && (
-            <p className="ww-sheet__note" data-testid="backup-add-links">
-              {linksCopy(add.links)}
-            </p>
-          )}
-          <div className="ww-contacts__group">
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-settings-row ww-passkeys__add${
-                line ? " zkm-settings-row--described" : ""
-              }`}
-              disabled={!ready || busy}
-              onClick={() => actions.add(option?.id)}
-              data-testid="backup-add"
-            >
-              <span className="zkm-settings-row__leading">
-                <IconCircle name="plus" />
-              </span>
-              <span className="zkm-settings-row__label">{entryCopy.row}</span>
-              {line ? (
-                <span className="zkm-settings-row__description" data-testid="backup-entry-line">
-                  {line}
-                </span>
-              ) : (
-                <span className="zkm-row-spacer" />
-              )}
-              {ready && !busy && (
-                <span className="zkm-settings-row__trailing">
-                  <RowChevron />
-                </span>
-              )}
-            </button>
-          </div>
-          {((action && actions.act) || add.kind === "unreadable") && (
-            <div className="ww-passkeys__links">
-              {action && actions.act && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-deposit__link"
-                  onClick={() => actions.act?.(action)}
-                  data-testid="backup-entry-action"
-                >
-                  {actionLabel[action]}
-                </button>
-              )}
-              {add.kind === "unreadable" && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-deposit__link"
-                  onClick={() => actions.retryRead("entry")}
-                  data-testid="backup-entry-retry"
-                >
-                  {panelCopy.tryAgain}
-                </button>
-              )}
-            </div>
-          )}
-          {deviceLine && (
-            <p className="ww-sheet__note" data-testid="backup-windows10-line">
-              {deviceLine}
-            </p>
-          )}
-          {failure && (
-            <p className="ww-search__error" aria-live="assertive">
-              {failureLine(failure)}
-            </p>
-          )}
-        </section>
-      )}
-    </>
-  )
-}
+/** A start screen with the failure raised over it, which has no sheet of its own yet. */
+const withFailure = (screen: React.ReactNode, failure?: BackupFailure) => (
+  <>
+    {screen}
+    {failure && (
+      <p className="ww-search__error" aria-live="assertive">
+        {failureLine(failure)}
+      </p>
+    )}
+  </>
+)
 
 /** The step today's five a screen is on, and its line; -1 when a parked state is on none. */
 function stepsOf(screen: RotationScreen): { current: number; detail?: React.ReactNode } {
@@ -715,7 +580,11 @@ export function BackupStandIn({
         <CancelledLine />
       ) : null
     case "keys":
-      return <EntryStandIn screen={screen} actions={actions} failure={failure} />
+      return withFailure(<KeysScreen screen={screen} actions={actions} />, failure)
+    case "intro":
+      return withFailure(<IntroScreen screen={screen} actions={actions} />, failure)
+    case "place":
+      return withFailure(<PlaceScreen screen={screen} actions={actions} />, failure)
     case "unreadable":
       if (screen.read === "keys") return screen.cancelled ? <CancelledLine /> : null
       if (screen.read === "entry") return null
@@ -739,11 +608,9 @@ export function BackupStandIn({
     case "recovery":
     case "failed":
       return <RotationStandIn screen={screen} actions={actions} failure={failure} />
-    // Reached only from the start screens' own buttons, which today's add row does not have.
+    // Entered from A1's button; empty until their own sheets replace these.
     case "unavailable":
     case "firstPasskey":
-    case "intro":
-    case "place":
     case "blocked":
       return null
   }

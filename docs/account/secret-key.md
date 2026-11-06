@@ -834,8 +834,9 @@ back when the same manager reads it again, and that changes which rules apply
   laptop the follow-up read, when creation returned no PRF, names the hints the creation sent; a
   key that answered is asked again as a key, with its transports; a phone's browser names none. The
   sheet lists 1Password when its extension answers the page's `create`, Proton Pass when the lock
-  kept its wrapper, the phone when the browser can reach one, and opens on the manager it detected,
-  else on this computer. With a security key named, 1Password's extension stands aside, so on
+  kept its wrapper, and the phone when the browser can reach one. Another device comes first: it
+  opens on the phone (merged with the key where the browser ignores hints), else on the security
+  key, and lists the managers it detected and this computer after them. With a security key named, 1Password's extension stands aside, so on
   Windows a 1Password backup made on this computer from any pick but its own comes from its Windows
   app, which returns no PRF ([Known PRF issues](#known-prf-issues) #3), and is refused as `no-prf`.
   A phone's answer over QR is admitted when it passes the rest; a candidate's never is, so the phone
@@ -875,10 +876,10 @@ back when the same manager reads it again, and that changes which rules apply
   Windows 11) the copy says Windows Hello can't make one there; otherwise, Firefox included, whose
   user-agent string says "Windows NT 10.0" on both, it says to update Windows. Both name the other
   managers, and say where to remove a passkey the manager kept, since a refused creation leaves one.
-  The add entry says the Windows 10 verdict before the sheet too: where Client Hints say Windows 10
-  while Windows Hello is a measured candidate, `windowsHelloBackupWarning` gives it one line under the
-  row, and the row stays at "Checking…" until the hints read settles (a one-second wait at most,
-  after which the user-agent string's claims stand alone and no line shows).
+  The picker says the Windows 10 verdict before the prompt too: where Client Hints say Windows 10
+  while Windows Hello is a measured candidate, `windowsHelloBackupWarning` gives this computer's
+  option one more line, and the add's button stays busy until the hints read settles (a one-second
+  wait at most, after which the user-agent string's claims stand alone and no line shows).
 - **Nudges.** Behind the same build flag as the add, an account with one passkey is asked to add a backup (`backupReminder.ts`, `BackupNudge`). Settings shows a card under the avatar and a "!" on Settings in the menu and on the Passkeys row for every such account, until a backup exists. Home shows a card on a trigger: a device-bound passkey (its backup-eligible flag unset: every security-key or Windows Hello account) once Main holds funds, every session, until a backup exists; any other one-passkey account once Main's balance reaches $100, and after "Not now" only at the next tenfold step. That "Not now" is saved in the account's `backupNudges` store; the device-bound card's lasts the session. The balance card waits while a withdrawal or Savings move runs, or before they are read. While a saved add waits on the user's last approval, Home shows "Finish backing up your account" instead, with no "Not now"; its Approve opens the Passkeys sheet at that step. The device-bound verdict lives on the passkey's record in the identity map: the creation driver's reading at sign-up, else the first prompt this browser sees for the passkey, since the flag never changes for a credential. A record from before the flag was kept counts by the creation's security-key verdict until a prompt records it. A Proton Pass passkey counts as device-bound whatever its flag says (`semiDeviceBound`): it syncs, but Proton's iPhone app returns no key, so the wallet is within one device's reach. The rule reads the provider id the creation wrote to the record; a record a fresh browser wrote by adopting the account carries none and follows the flag. The add nudges step aside while an add is saved on this device and stops once this browser's record names a second key. A backup added on another browser reaches the record at the next sign-in here; until then the nudges stop for the page once the Passkeys sheet reads the second key on the chain.
 - **Telemetry.** One `backup_passkey_add` per add attempt and one `backup_passkey_sign_in` per sign-in
   with a backup passkey; [dashboards.md](../analytics/dashboards.md) lists their props.
