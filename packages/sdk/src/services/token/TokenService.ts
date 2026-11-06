@@ -1122,6 +1122,7 @@ export class TokenService extends ServiceContractBase {
   public async parseAmount(amount: string | number): Promise<bigint> {
     const tokenInfo = await this.fetchTokenInformation()
     try {
+      // eslint-disable-next-line local/float-amount -- ZKM-1904
       return parseUnits(amount.toString(), tokenInfo.decimals)
     } catch {
       throw new Error(`Invalid amount format: ${amount}`)

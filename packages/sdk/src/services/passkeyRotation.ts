@@ -71,6 +71,7 @@ import {
   readSweepRouteLiveness,
   readAddPasskeySIPAImplementation,
 } from "./sipa/sipaIntents.js"
+import { sameHex } from "@obsidion/core/oxide"
 
 /** An add-passkey SIPA with the intent, the deploy args and the hash the root key signs. */
 export type RotationIntent = AddPasskeySipa
@@ -206,7 +207,6 @@ export class VerificationUnavailableError extends Error {
   }
 }
 
-const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const sameWord = (a: Hex, b: Hex) => BigInt(a) === BigInt(b)
 const sameKey = (a: R1PublicKeyArg, b: R1PublicKeyArg) =>
   sameWord(a.qx, b.qx) && sameWord(a.qy, b.qy)

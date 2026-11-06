@@ -29,6 +29,7 @@ import {
 import { toHex, type Address, type Hex, type PublicClient } from "viem"
 import { WalletError } from "../engine/errors"
 import type { AccountPasskey } from "./accountSignature"
+import { sameHex } from "@obsidion/core/oxide"
 
 const P256_HALF_N = p256.CURVE.n / 2n
 
@@ -53,14 +54,13 @@ export class RootPasskeyRequiredError extends Error {
   }
 }
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const sameKey = (a: R1PublicKeyArg, b: R1PublicKeyArg) =>
   BigInt(a.qx) === BigInt(b.qx) && BigInt(a.qy) === BigInt(b.qy)
 const mismatch = (field: string) => new WalletError("backupPasskey.changeMismatch", field)
 
 /** Refuses an intent unless it is exactly the expected change. Reads nothing. */
 export function checkAddPasskeyIntent(intent: AddPasskeyIntent, expected: ExpectedUserOp): void {
-  if (!same(intent.owner, expected.owner)) throw mismatch("the owner")
+  if (!sameHex(intent.owner, expected.owner)) throw mismatch("the owner")
   if (intent.rollupVersion !== expected.rollupVersion) throw mismatch("the rollup version")
   if (!isAddPasskeyGasLimits(intent.accountGasLimits)) throw mismatch("the gas limits")
   const newRecord: UserRecordArg = { ...expected.record, l2Address: expected.recipient }
@@ -69,7 +69,7 @@ export function checkAddPasskeyIntent(intent: AddPasskeyIntent, expected: Expect
     throw mismatch("the notification")
   }
   if (!sameKey(intent.key, expected.add.pubkey)) throw mismatch("the key add")
-  if (!same(intent.metadata, backupKeyEntry(expected.add).metadata)) {
+  if (!sameHex(intent.metadata, backupKeyEntry(expected.add).metadata)) {
     throw mismatch("the key's metadata")
   }
 }
@@ -105,7 +105,7 @@ export async function signAccountUserOp(
   const index = keys.findIndex(({ key }) => sameKey(key, deps.passkey.key))
   if (index !== 0) throw new RootPasskeyRequiredError()
   const userOpHash = rotationUserOpHash(deps.client, rotation.intent, expected)
-  if (!same(userOpHash, rotation.userOpHash)) throw mismatch("the operation hash")
+  if (!sameHex(userOpHash, rotation.userOpHash)) throw mismatch("the operation hash")
   const signature = encodeR1UserOpSignature(
     BigInt(index),
     lowS(await deps.passkey.sign(userOpHash)),

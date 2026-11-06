@@ -71,6 +71,7 @@ import type { SipaOrigin } from "../engine/sipaDeposits"
 import { WalletError, bestEffort } from "../engine/errors"
 import type { Turn } from "../engine/turns"
 import { logger } from "../utils/logger"
+import { sameHex } from "@obsidion/core/oxide"
 
 /**
  * The shared L1 reader (`createOxideL1Reader`) — used by registration, the passkey-first enter flow,
@@ -251,7 +252,6 @@ export type RegistrationBroadcaster = (
 
 export type OxideRegistrationStage = "derive" | "claim" | "broadcast"
 
-const eqAddr = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 const ZERO_HASH_RE = /^0x0+$/
 
 /** Back off for at least the server's Retry-After (429/503) but never below our own floor. */
@@ -378,7 +378,7 @@ async function recordHoldsL2Address(
   l2Address: string,
 ): Promise<boolean> {
   const record = await l1.readUserRecord(await l1.readAccountMetadataRegistry(registry), account)
-  return record !== null && eqAddr(record.l2Address, l2Address)
+  return record !== null && sameHex(record.l2Address, l2Address)
 }
 
 // ── Store surface + detection collaborators ─────────────────────────────────────
@@ -602,7 +602,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   ])
   logger.info("[oxideRegistration] session start:", name, "as", oxideAccount)
 
-  if (eqAddr(existing, oxideAccount)) {
+  if (sameHex(existing, oxideAccount)) {
     const open = latestRegistration(await loadRecords(registrations.view), oxideAccount)
     if (open && !isTerminalRegistrationPhase(open.phase))
       await registrations.apply(open.sipaAddress, { type: "closed", outcome: "confirmed" })
@@ -791,7 +791,7 @@ async function resumeTickBody(
 
   // ── Registry confirmation — authoritative. The sweep writes it, so this is the only "done". ──
   const owner = await l1.readUserAddress(env.registry, nameHash)
-  if (eqAddr(owner, account)) return closed("confirmed", { type: "closed", outcome: "confirmed" })
+  if (sameHex(owner, account)) return closed("confirmed", { type: "closed", outcome: "confirmed" })
   if (owner !== zeroAddress) return closed("taken", { type: "closed", outcome: "taken" })
 
   // Reverse lookup: the account may hold a DIFFERENT name — the chain wins. Adopt only when a local
@@ -909,12 +909,12 @@ export async function deriveRecordedRegistrationSipa(
   seededSalt?: (sipaAddress: Address) => Promise<Hex | undefined>,
 ): Promise<RegistrationDerivation> {
   const derivation = await derive(input)
-  if (eqAddr(derivation.sipaAddress, sipaAddress)) return derivation
+  if (sameHex(derivation.sipaAddress, sipaAddress)) return derivation
   // An unread seed is no salt: the wallet key's derivation stands.
   const salt = seededSalt && (await bestEffort("unknown", seededSalt(sipaAddress)))
   if (!salt) return derivation
   const replayed = await derive({ ...input, sharedSecretSalt: salt })
-  return eqAddr(replayed.sipaAddress, sipaAddress) ? replayed : derivation
+  return sameHex(replayed.sipaAddress, sipaAddress) ? replayed : derivation
 }
 
 /**
@@ -949,7 +949,7 @@ async function rebuildBody(
   // Account-scoped: the unlocked secret must derive THIS record's account.
   const bootstrap = deriveBootstrapKey(signDeps.masterSecret)
   const predicted = await l1.predictAccountAddress(env.factory, bootstrap.address as Address)
-  if (!eqAddr(predicted, account))
+  if (!sameHex(predicted, account))
     return wait(RESUME_TRANSIENT_RETRY_MS, "Another account is unlocked")
 
   // Counted before anything is spent; a strict-write failure aborts.
@@ -974,7 +974,7 @@ async function rebuildBody(
   // record (new derivation scheme, redeployed stack). A clean record closes as replaced, and the
   // caller falls back to a fresh claim. A record money already touched holds for manual recovery:
   // funds follow the address.
-  if (!eqAddr(derivation.sipaAddress, record.sipaAddress)) {
+  if (!sameHex(derivation.sipaAddress, record.sipaAddress)) {
     const custodial =
       record.fundedAt !== undefined ||
       record.sweptAt !== undefined ||

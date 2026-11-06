@@ -95,6 +95,7 @@ import {
 import { accountRotations } from "./backupRotations"
 import { signedInAccount, type Session } from "../../session/session"
 import { linkFragmentOf } from "../../ui/screens/activityView"
+import { sameHex } from "@obsidion/core/oxide"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -215,7 +216,6 @@ const twoKeyAddress = (wallet: ObsidionWallet, session: SessionRootKey, pubkeyHe
 
 const keyHex = (key: { qx: string; qy: string }) => `${key.qx.slice(2)}${key.qy.slice(2)}`
 const addPubkeyHex = (add: BackupPasskeyAdd) => keyHex(add.pubkey)
-const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /**
  * The signed change as this session may act on it: its root key must be the session's, so the move

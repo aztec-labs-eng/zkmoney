@@ -73,8 +73,7 @@ import { SavingsQuoteChangedError } from "./quoteChanged"
 import { l2TokenService } from "../token/l2TokenService"
 import { accountKitOf, useSession, type AccountKit, type Session } from "../../session/session"
 import type { PageFacts, PageChain } from "../../session/pageChain"
-
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+import { sameHex } from "@obsidion/core/oxide"
 
 /**
  * Sky savings on the pinned deployment, its Main the pinned bridge itself; undefined where the
@@ -90,7 +89,7 @@ export function readSkySavings({ config, chain }: PageFacts): Promise<SkySavings
       readyValue(chain.manifestDeployments),
     )
     if (!found) return undefined
-    if (!sameAddress(found.deployments.main.portal, pinned.portal)) {
+    if (!sameHex(found.deployments.main.portal, pinned.portal)) {
       console.warn(
         `[savingsGateway] Sky savings pairs ${found.deployments.main.portal}, not the pinned portal ${pinned.portal}`,
       )
@@ -290,7 +289,7 @@ export function createSavingsSource(
   const client = l1PublicClient(config)
   const sky = resource("savingsSky", ON_DEMAND, async (): Promise<SkySavings> => {
     const found = await readyValue(chain.skySavings)
-    if (!found || !sameAddress(found.deployments.savings.portal, savings.portal)) {
+    if (!found || !sameHex(found.deployments.savings.portal, savings.portal)) {
       throw new Error("Savings isn't available on this network.")
     }
     return found
@@ -545,7 +544,7 @@ export function createSavingsSource(
             move.direction === "in"
               ? destination(savings, () => readyValue(savingsToken))
               : destination(main, async () => deps.tokenService)
-          if (sameAddress(move.factory, (await factory()).address)) return current
+          if (sameHex(move.factory, (await factory()).address)) return current
           // A read that fails or stalls fails this move's search; the pass settles the others.
           const bridges = await skyBridgesOfFactory(
             client,
@@ -555,7 +554,7 @@ export function createSavingsSource(
           if (!bridges)
             throw new Error(`No deployment lists the Sky escrow factory ${move.factory}`)
           const tuple = move.direction === "in" ? bridges.savings : bridges.main
-          if (sameAddress(tuple.portal, current.portal)) return current
+          if (sameHex(tuple.portal, current.portal)) return current
           return destination(tuple, () =>
             cachedOnce(olderTokens, tuple.l2Token.toLowerCase(), () =>
               TokenService.create(

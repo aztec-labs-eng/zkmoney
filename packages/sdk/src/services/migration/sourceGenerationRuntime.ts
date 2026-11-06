@@ -8,7 +8,7 @@ import type {
   SourceRefundRuntime,
 } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
-import { sameAddress } from "../../oxide/address.js"
+import { sameHex } from "@obsidion/core/oxide"
 import type {
   FrozenMigrationRuntime,
   FrozenRefundRecipient,
@@ -113,7 +113,7 @@ export function frozenRuntimeFromSourceGeneration(
       const amount = BigInt(built.amount)
       if (amount <= relayerTip) throw new Error("Frozen refund cannot cover its relayer tip")
       if (typeof recipient !== "string" && route) {
-        if (!sameAddress(target, route.sourcePortal))
+        if (!sameHex(target, route.sourcePortal))
           throw new Error("The source generation's refund does not call the route's source portal")
         if (amount !== checked)
           throw new Error("The source generation's refund amount is not the selection's amount")

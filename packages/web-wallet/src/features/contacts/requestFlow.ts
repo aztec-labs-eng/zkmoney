@@ -64,6 +64,7 @@ export async function announceOutgoingRequest(
       requesterTag: deps.requesterTag,
       amountAtomic:
         request.amountAtomic ??
+        // eslint-disable-next-line local/float-amount -- ZKM-1904
         BigInt(Math.round(request.amount * 10 ** deps.token.decimals)).toString(),
       token: deps.token,
       networkId: deps.networkId,

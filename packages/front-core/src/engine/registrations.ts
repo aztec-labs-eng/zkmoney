@@ -25,6 +25,7 @@ import type { SipaDeposits } from "./sipaDeposits"
 import { memoryStore, type ReadonlyStore } from "./store"
 import type { UnresolvedSendState } from "./unresolvedSends"
 import { migrateRegistrations } from "../storageMigrations/registrations"
+import { sameHex } from "@obsidion/core/oxide"
 
 export * from "./registrationTransition"
 
@@ -34,9 +35,8 @@ const PREFIX = "acct/registrations"
 const newestFirst = (records: Iterable<PendingRegistrationRecord>) =>
   [...records].sort((a, b) => b.startTime - a.startTime)
 
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const ofWallet = (record: PendingRegistrationRecord, l2Address?: string) =>
-  l2Address === undefined || sameAddress(record.l2Address, l2Address)
+  l2Address === undefined || sameHex(record.l2Address, l2Address)
 const isFailed = (record: PendingRegistrationRecord) =>
   record.phase === "failed_taken" || record.phase === "failed_terminal"
 
@@ -45,7 +45,7 @@ export function latestRegistration(
   records: readonly PendingRegistrationRecord[],
   account: string,
 ): PendingRegistrationRecord | null {
-  return newestFirst(records).find((r) => sameAddress(r.account, account)) ?? null
+  return newestFirst(records).find((r) => sameHex(r.account, account)) ?? null
 }
 
 /** The newest open record, of one wallet when `l2Address` names it. */
@@ -89,7 +89,7 @@ export function registrationAt(
   records: readonly PendingRegistrationRecord[],
   sipaAddress: string,
 ): PendingRegistrationRecord | null {
-  return records.find((r) => sameAddress(r.sipaAddress, sipaAddress)) ?? null
+  return records.find((r) => sameHex(r.sipaAddress, sipaAddress)) ?? null
 }
 
 export type RegistrationPayRun = "checking" | "sending" | "confirming" | "check" | "sent"
@@ -104,7 +104,7 @@ export function registrationPayment(
   if (run) return run
   if (record?.fundedAt !== undefined || record?.sweptAt !== undefined) return "idle"
   if (record?.submittedFunding) return "check"
-  if (hold.status === "held" && sameAddress(hold.send.address, address)) return "holding"
+  if (hold.status === "held" && sameHex(hold.send.address, address)) return "holding"
   return "idle"
 }
 
@@ -310,8 +310,8 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
       .get()
       .records.filter(
         (r) =>
-          sameAddress(r.account, account) &&
-          !sameAddress(r.sipaAddress, except) &&
+          sameHex(r.account, account) &&
+          !sameHex(r.sipaAddress, except) &&
           !isTerminalRegistrationPhase(r.phase),
       )
 

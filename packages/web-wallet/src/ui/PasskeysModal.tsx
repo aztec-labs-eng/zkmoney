@@ -81,6 +81,7 @@ import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/Web
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import { handOffAccount, useSession } from "../session/session"
+import { sameHex } from "@obsidion/core/oxide"
 
 type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
 
@@ -591,14 +592,12 @@ export function PasskeysModal({
     }
   }, [page, auth, device, identity, contractService, obsidionWallet, reads])
 
-  const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
   // A saved record needs the flow's dependencies before the panel can act. They come from the
   // record and the session, so the panel stands whether or not the key list was read.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!record || !obsidionWallet) return
-    if (deps.current && sameOwner(deps.current.owner, record.owner)) return
+    if (deps.current && sameHex(deps.current.owner, record.owner)) return
     let stale = false
     setDepsFailed(false)
     buildBackupFlowDeps({
@@ -631,7 +630,7 @@ export function PasskeysModal({
     (keys === "unverified" || (typeof keys === "object" && keys.authKeyCount === 1)) &&
     pending === null
   const panelDeps =
-    depsReady && record && deps.current && sameOwner(deps.current.owner, record.owner)
+    depsReady && record && deps.current && sameHex(deps.current.owner, record.owner)
       ? deps.current.flow
       : undefined
   // The session's key signs the approval.

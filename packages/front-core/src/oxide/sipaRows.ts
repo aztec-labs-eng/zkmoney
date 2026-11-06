@@ -3,6 +3,7 @@ import {
   SIPA_INTENT_NAMES,
   type OxideDeploymentTable,
   type SipaIntentName,
+  sameHex,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
@@ -68,15 +69,13 @@ export async function sipaRows(
   )
 }
 
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
 export function sipaRowByPortal(rows: readonly SipaRow[], portal: string): SipaRow | undefined {
-  return rows.find((row) => sameAddress(row.portal, portal))
+  return rows.find((row) => sameHex(row.portal, portal))
 }
 
 /** The row of the bridge whose L2 token is `l2Token`. */
 export function sipaRowByL2Token(rows: readonly SipaRow[], l2Token: string): SipaRow | undefined {
-  return rows.find((row) => sameAddress(row.l2Token, l2Token))
+  return rows.find((row) => sameHex(row.l2Token, l2Token))
 }
 
 /** The row a SIPA funded in `token` settles on: the row of `token`, or of the token it swaps into. */
@@ -87,8 +86,7 @@ export function sipaRowByFunding(
   if (!token) return undefined
   return rows.find(
     (row) =>
-      sameAddress(row.token.address, token) ||
-      row.swapped.some((t) => sameAddress(t.address, token)),
+      sameHex(row.token.address, token) || row.swapped.some((t) => sameHex(t.address, token)),
   )
 }
 

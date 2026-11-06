@@ -5,6 +5,7 @@ import js from "@eslint/js"
 import prettier from "eslint-plugin-prettier"
 import reactHooks from "eslint-plugin-react-hooks"
 import tseslint from "typescript-eslint"
+import { codePatternRule } from "./codePattern.mjs"
 
 // A rejection handler swallows when its body is empty, or when it only yields a value without
 // reading its error (local/no-swallow). `(e) => e` hands the error on.
@@ -250,9 +251,39 @@ const wideDisables = {
     return [...messages, ...found]
   },
 }
+const PAGE_EXITS = ["reload()", "assign($_)", "replace($_)", "href = $_"].flatMap((exit) => [
+  `location.${exit}`,
+  `window.location.${exit}`,
+])
+const ROUNDED = ["round", "floor", "ceil", "trunc"].map((fn) => `BigInt(Math.${fn}($_ * 10 ** $_))`)
+const CODE_PATTERNS = {
+  "float-amount": codePatternRule({
+    message: "Keep an amount in bigint: a float rounds it, and String(number) can give 1e-7.",
+    invalid: [
+      "Number(formatUnits($_, $_))",
+      "parseFloat(formatUnits($_, $_))",
+      "parseUnits(String($_), $_)",
+      "parseUnits($_.toString(), $_)",
+      "parseUnits($_.toFixed($_), $_)",
+      ...ROUNDED,
+    ],
+  }),
+  "page-exit": codePatternRule({
+    message: "Leave through leavePage or reloadPage, which flush queued writes first.",
+    invalid: PAGE_EXITS,
+    // ResetScreen runs before the wallet boots, so it has no queued writes.
+    homes: ["/platform/storage/walletStorage.ts", "/ui/ResetScreen.tsx"],
+  }),
+  "hex-compare": codePatternRule({
+    message: "Use sameHex from @obsidion/core/oxide.",
+    invalid: ["($a, $b) => $a.toLowerCase() === $b.toLowerCase()"],
+    homes: ["/core/src/oxide/hex.ts"],
+  }),
+}
 // Every disable turns named rules off for one line and names the issue that removes it.
 const local = {
   rules: {
+    ...CODE_PATTERNS,
     "tagged-disable": {
       meta: {
         type: "problem",
@@ -482,6 +513,7 @@ export function migrated({
       plugins: { "@typescript-eslint": tseslint.plugin, "react-hooks": reactHooks, local },
       rules: {
         "local/hook-alias": "error",
+        ...Object.fromEntries(Object.keys(CODE_PATTERNS).map((rule) => [`local/${rule}`, "error"])),
         "no-restricted-syntax": ["error", ...NO_HOOK_REEXPORT, ...debtSyntax],
         "no-restricted-imports": imports(),
       },

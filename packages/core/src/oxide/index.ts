@@ -29,6 +29,7 @@ import { parsePriorSipaGenerations } from "./sipaGenerations.js"
 
 export { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "./l1RpcSimulation.js"
 export * from "./deployment.js"
+export { sameHex } from "./hex.js"
 export { sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
 
 // L1 (EVM) addresses are 20 bytes; L2 (Aztec field) addresses are 32 bytes.

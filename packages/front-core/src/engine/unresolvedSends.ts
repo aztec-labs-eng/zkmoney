@@ -5,6 +5,7 @@ import { isUnfundedSipaDeposit } from "./sipaDepositTransition"
 import type { SipaDeposit } from "./sipaDeposits"
 import type { ReadonlyStore } from "./store"
 import { migrateUnresolvedSends } from "../storageMigrations/unresolvedSends"
+import { sameHex } from "@obsidion/core/oxide"
 
 /**
  * A send approved, or put to a wallet, with no known hash: a desktop deposit or a registration
@@ -33,8 +34,6 @@ export const isHoldRefusal = (e: unknown): e is WalletError =>
 /** One hold per account. */
 const HOLD = "send"
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
 /** The hold after `e`: null removes it, undefined leaves it. */
 export function unresolvedSendTransition(
   saved: UnresolvedSend | undefined,
@@ -47,7 +46,7 @@ export function unresolvedSendTransition(
   }
   if (!saved) return undefined
   const { only } = e
-  if (only?.address && !same(saved.address, only.address)) return undefined
+  if (only?.address && !sameHex(saved.address, only.address)) return undefined
   if (only?.submission && saved.submission !== only.submission) return undefined
   return null
 }
@@ -85,7 +84,7 @@ export function holdArrival(
   deposits: readonly SipaDeposit[],
 ): SipaDeposit | undefined {
   if (!send) return undefined
-  return deposits.find((r) => same(r.sipaAddress, send.address) && !isUnfundedSipaDeposit(r))
+  return deposits.find((r) => sameHex(r.sipaAddress, send.address) && !isUnfundedSipaDeposit(r))
 }
 
 /** The account's hold, in its namespace. */

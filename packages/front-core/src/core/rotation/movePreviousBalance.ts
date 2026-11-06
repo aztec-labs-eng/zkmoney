@@ -10,6 +10,7 @@ import type { SavedPreviousAccount } from "../../engine/savedPreviousAccount"
 import type { TxOutcome } from "./backupRotationFlow"
 import { planMove, unreadDeposits } from "./planMove"
 import { isDust } from "./previousAccount"
+import { sameHex } from "@obsidion/core/oxide"
 
 /** How long a run waits before reading the chunk in flight again. */
 export const PREVIOUS_MOVE_POLL_MS = 15_000
@@ -50,8 +51,6 @@ export type PreviousMoveResult =
 const DONE: PreviousMoveResult = { kind: "done" }
 const STOPPED: PreviousMoveResult = { kind: "stopped" }
 
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
 /**
  * Checkpointed or final, whether the transfer took effect or not: either way the next chunk is cut
  * from the live shape.
@@ -87,7 +86,7 @@ export async function movePreviousBalance(
       }
       await deps.saved.clearMove(deps.address, move.txHash)
       // An earlier session's chunk: this session's account was never checked as its destination.
-      if (!sameAddress(move.destination, deps.destination))
+      if (!sameHex(move.destination, deps.destination))
         return { kind: "refused", reason: "destination", amount: move.amount }
       continue
     }

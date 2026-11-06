@@ -138,6 +138,7 @@ export function swapWithdrawalAmounts(
       outAtomic,
       outDecimals: record.swapOutputDecimals,
       outDisplay,
+      // eslint-disable-next-line local/float-amount -- ZKM-1904
       rate: Number(outDisplay) / Number(formatUnits(swapInputAtomic, record.tokenDecimals)),
     }
   }

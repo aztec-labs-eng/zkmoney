@@ -61,6 +61,7 @@ import {
   type PublicClient,
 } from "viem"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
+import { sameHex } from "@obsidion/core/oxide"
 
 /**
  * An unset pointer reads as the zero address rather than reverting. Deriving over it yields an
@@ -449,8 +450,6 @@ export {
 export { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 export { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
 
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
 /** One token a SIPA broadcast sweeps, through the deposit subsidy of the row the sweep settles on. */
 export interface SipaSweepRoute {
   /** The token the SIPA is funded with: the swept token and the balance the relayer waits for. */
@@ -483,7 +482,7 @@ export async function assertSubsidySweepsSipa(
   const portals = new Map<string, Address>()
   for (const { depositSubsidy, portal } of params.routes) {
     const known = portals.get(depositSubsidy.toLowerCase())
-    if (known && !sameAddress(known, portal)) {
+    if (known && !sameHex(known, portal)) {
       throw new Error(
         `Deposit subsidy ${depositSubsidy} is routed for portals ${known} and ${portal}`,
       )
@@ -529,15 +528,15 @@ async function assertOneSubsidySweepsSipa(
       `Deposit subsidy ${depositSubsidy} would not sweep SIPA ${params.sipa}: ${reason}`,
     )
   }
-  if (!sameAddress(portal, params.portal))
+  if (!sameHex(portal, params.portal))
     refuse(`it serves portal ${portal}, not ${params.portal}`)
-  if (!sameAddress(sipaFactory, params.sipaFactory)) refuse(`it deploys through ${sipaFactory}`)
+  if (!sameHex(sipaFactory, params.sipaFactory)) refuse(`it deploys through ${sipaFactory}`)
   const intentHash = keccak256(params.intentData)
   if (intentHash.toLowerCase() !== deployArgs.intentHash.toLowerCase()) {
     refuse(`the intent data hashes to ${intentHash}, not ${deployArgs.intentHash}`)
   }
   const implementation = await readSIPAImplementation(publicClient, sipaFactory, params.intent)
-  if (!sameAddress(implementation, deployArgs.implementation)) {
+  if (!sameHex(implementation, deployArgs.implementation)) {
     refuse(`the factory's implementation is ${implementation}`)
   }
   const predicted = await predictSIPA(
@@ -550,7 +549,7 @@ async function assertOneSubsidySweepsSipa(
     deployArgs.resweepable,
     deployArgs.forwardingTable,
   )
-  if (!sameAddress(predicted, params.sipa)) refuse(`it would deploy ${predicted}`)
+  if (!sameHex(predicted, params.sipa)) refuse(`it would deploy ${predicted}`)
 }
 
 /**
@@ -578,8 +577,8 @@ export function buildSipaSweepBroadcasts(
     const known = byToken.get(route.token.toLowerCase())
     if (
       known &&
-      (!sameAddress(known.depositSubsidy, route.depositSubsidy) ||
-        !sameAddress(known.portal, route.portal))
+      (!sameHex(known.depositSubsidy, route.depositSubsidy) ||
+        !sameHex(known.portal, route.portal))
     ) {
       throw new Error(`Token ${route.token} is routed through two rows`)
     }

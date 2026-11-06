@@ -110,6 +110,7 @@ const keyed = (row: DemoRow): Transaction =>
   ({
     ...row,
     id: row.operationId ?? row.txHash,
+    // eslint-disable-next-line local/float-amount -- ZKM-1904
     amountAtomic: "token" in row && row.token ? parseUnits(String(row.token.amount), 18) : 0n,
   } as Transaction)
 

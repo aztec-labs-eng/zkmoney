@@ -6,6 +6,7 @@ import { usd } from "../../ui/format"
 
 // Dust under a cent still counts: never show it as nothing.
 export function money(amount: bigint): string {
+  // eslint-disable-next-line local/float-amount -- ZKM-1904
   const n = Number(formatUnits(amount, DEFAULT_DECIMALS))
   return n > 0 && n < 0.005 ? "<$0.01" : usd(n)
 }

@@ -8,6 +8,7 @@ import {
   SIPA_INTENT_NAMES,
   type OxideTableRow,
   type SipaIntentName,
+  sameHex,
 } from "@obsidion/core/oxide"
 import {
   depositRows,
@@ -49,11 +50,9 @@ export interface DepositTokens {
 /** Icons by symbol; any other token shows the generic one. */
 const ICONS: Record<string, string> = { DAI: daiIcon, USDC: usdcIcon, USDT: usdtIcon }
 
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
 /** The option a picked token settles in: itself, or the row token it swaps into. */
 export function settlementOf(tokens: DepositTokens, token: DepositTokenOption): DepositTokenOption {
-  return tokens.options.find((t) => sameAddress(t.address, token.settlesIn)) ?? tokens.settlement
+  return tokens.options.find((t) => sameHex(t.address, token.settlesIn)) ?? tokens.settlement
 }
 
 /** A token's ERC-20 symbol and decimals, off the page's read. */
@@ -86,7 +85,7 @@ export async function loadDepositTokens(
     )
   }
   const rank = (row: OxideTableRow) => {
-    const listed = config.assets.findIndex((asset) => sameAddress(asset.portal, row.bridge.portal))
+    const listed = config.assets.findIndex((asset) => sameHex(asset.portal, row.bridge.portal))
     return listed === -1 ? config.assets.length + table.rows.indexOf(row) : listed
   }
   const ordered = [...routes].sort((a, b) => rank(a.row) - rank(b.row))
@@ -95,7 +94,7 @@ export async function loadDepositTokens(
       const read = await tokenMetadata({ chain }, route.token)
       const named = route.swapped
         ? undefined
-        : config.assets.find((asset) => sameAddress(asset.portal, route.row.bridge.portal))
+        : config.assets.find((asset) => sameHex(asset.portal, route.row.bridge.portal))
       const symbol = named?.symbol ?? read.symbol
       return {
         address: route.token,
@@ -111,7 +110,7 @@ export async function loadDepositTokens(
   const offered = options.filter((_, i) => main.has(ordered[i]!.row))
   const settles = intent === "deposit" ? pinned.underlying : table.deployment.feeToken
   const settlement =
-    options.find((t) => !t.swapped && settles && sameAddress(t.address, settles)) ?? options[0]!
+    options.find((t) => !t.swapped && settles && sameHex(t.address, settles)) ?? options[0]!
   return { options, offered, settlement }
 }
 
@@ -202,7 +201,7 @@ export function fundingTokensFrom(
   return [
     head,
     ...tokens.options.flatMap(({ address, symbol, decimals }) =>
-      sameAddress(address, head.address) ? [] : [{ address, symbol, decimals }],
+      sameHex(address, head.address) ? [] : [{ address, symbol, decimals }],
     ),
   ]
 }
@@ -218,7 +217,7 @@ export async function sipaFundingTokens(
 ): Promise<[SipaFundingToken, ...SipaFundingToken[]]> {
   const tokens = await loadDepositTokens(page, intent)
   if (typeof head !== "string") return fundingTokensFrom(tokens, head)
-  const listed = tokens.options.find((t) => sameAddress(t.address, head))
+  const listed = tokens.options.find((t) => sameHex(t.address, head))
   const decimals = listed?.decimals ?? (await tokenMetadata(page, head)).decimals
   return fundingTokensFrom(tokens, { address: head, symbol: listed?.symbol ?? "", decimals })
 }
@@ -240,9 +239,9 @@ export async function recoveryProbeTokens(
       console.warn("[recovery] accepted tokens unavailable:", read.reason)
     else
       for (const option of read.value.options)
-        if (!options.some((t) => sameAddress(t.address, option.address))) options.push(option)
+        if (!options.some((t) => sameHex(t.address, option.address))) options.push(option)
   }
-  const listed = options.find((t) => sameAddress(t.address, head))
+  const listed = options.find((t) => sameHex(t.address, head))
   const decimals = listed?.decimals ?? (await tokenMetadata(page, head)).decimals
   return fundingTokensFrom({ options }, { address: head, symbol: listed?.symbol ?? "", decimals })
 }
@@ -282,7 +281,7 @@ export async function loadDepositDisplayFacts(
     }),
     tokenMetadata({ chain }, settlesIn),
   ])
-  if (!sameAddress(terms.portal, bridge.portal)) {
+  if (!sameHex(terms.portal, bridge.portal)) {
     throw new WalletError(
       "config.invalid",
       `The forwarding table routes ${settlesIn} to ${terms.portal}, not its bridge`,
@@ -302,7 +301,7 @@ export function settlementSymbol(
   token: string | undefined,
   fallback: string,
 ): string {
-  const funded = token && tokens?.options.find((t) => sameAddress(t.address, token))
+  const funded = token && tokens?.options.find((t) => sameHex(t.address, token))
   return funded && tokens ? settlementOf(tokens, funded).symbol : fallback
 }
 
@@ -315,7 +314,7 @@ export function settlementToken(
   token: string | undefined,
 ): Address | undefined {
   if (!token) return tokens?.settlement.settlesIn
-  return tokens?.options.find((t) => sameAddress(t.address, token))?.settlesIn
+  return tokens?.options.find((t) => sameHex(t.address, token))?.settlesIn
 }
 
 /** The decimals of the row a funding in `token` settles on: the units of its record's amounts. */
@@ -324,8 +323,6 @@ export function settlementDecimals(
   token: string | undefined,
 ): number | undefined {
   if (!tokens) return undefined
-  const funded = token
-    ? tokens.options.find((t) => sameAddress(t.address, token))
-    : tokens.settlement
+  const funded = token ? tokens.options.find((t) => sameHex(t.address, token)) : tokens.settlement
   return funded && settlementOf(tokens, funded).decimals
 }
