@@ -16,6 +16,10 @@ test(".nvmrc names an exact Node.js release", () => {
   assert.match(nvmrc, /^\d+\.\d+\.\d+$/)
 })
 
+test("CI runs the .nvmrc release", { skip: !process.env.CI }, () => {
+  assert.equal(process.version, `v${nvmrc}`)
+})
+
 test("the backend image runs the .nvmrc release, pinned by digest", () => {
   const image = read("packages/backend/Dockerfile.service").match(/^ARG NODE_IMAGE=(\S+)$/m)?.[1]
   assert.match(
