@@ -13,7 +13,6 @@ import {
   createTurn,
   createResolverWindow,
   deploymentScanRange,
-  deriveSelfSipaKey,
   derived,
   ensureDirectMigrationDepositRecords,
   loadRecords,
@@ -60,6 +59,7 @@ import { txAmountCap } from "../token/oxideToken"
 import {
   pinnedToken,
   railRows,
+  windowKeys,
   type ResolverDeploymentsRead,
   type SipaDiscovery,
   type SipaKeys,
@@ -174,11 +174,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const chainTime = memoryStore<number | undefined>(undefined)
   const window = createResolverWindow(RESOLVER_SLOTS)
   const ownWindow = createResolverWindow(SELF_SLOTS)
-  const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
-    stealthScalar: stealthKey.scalar,
-    selfSipaKey: deriveSelfSipaKey(msk),
-    recipient,
-  })
   // Addresses are keyed by the chain's UTC day, not the device's.
   const chainNow = () => chainTime.get() ?? Date.now()
   /**
@@ -474,5 +469,3 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     },
   }
 }
-
-export type SipaPipeline = ReturnType<typeof sipaPipeline>

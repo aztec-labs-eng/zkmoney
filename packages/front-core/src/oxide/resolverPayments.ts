@@ -53,6 +53,8 @@ export const RESOLVER_LOOKBACK_DAYS = 24
 /** The oxide gateway resolves every name to a resweepable address. */
 const RESOLVER_RESWEEPABLE = true
 
+const DAY_MS = 86_400_000
+
 /** A deployment an address of this account's commits to. */
 export interface SipaDeployment {
   portal: Address
@@ -274,11 +276,11 @@ async function deriveCandidate(
 }
 
 /**
- * The addresses `slots` could have handed out over the last {@link RESOLVER_LOOKBACK_DAYS} chain
- * days. Per deployment and day, the window is every slot up to `slots.lookahead` past the highest
- * one with a record or among the `known` salts: a slot below that was handed out and may still be
- * paid. A recorded address is the scan's to follow, so it is left out. Derivations are kept for the
- * days the window still covers.
+ * The addresses `slots` could have handed out over the last `lookback` chain days, by default
+ * {@link RESOLVER_LOOKBACK_DAYS}. Per deployment and day, the window is every slot up to
+ * `slots.lookahead` past the highest one with a record or among the `known` salts: a slot below
+ * that was handed out and may still be paid. A recorded address is the scan's to follow, so it is
+ * left out. Derivations are kept for the days the window still covers.
  */
 export function createResolverWindow<D extends SipaDeployment>(
   slots: SipaSlots<D>,
@@ -288,14 +290,19 @@ export function createResolverWindow<D extends SipaDeployment>(
   records: readonly SipaDeposit[],
   now: number,
   known?: ReadonlySet<string>,
+  lookback?: number,
 ) => Promise<ResolverCandidate[]> {
   const derived = new Map<string, ResolverCandidate>()
-  return async (keys, deployments, records, now, known = new Set()) => {
+  return async (
+    keys,
+    deployments,
+    records,
+    now,
+    known = new Set(),
+    lookback = RESOLVER_LOOKBACK_DAYS,
+  ) => {
     const today = epochDay(Math.floor(now / 1000))
-    const days = Array.from(
-      { length: Math.min(RESOLVER_LOOKBACK_DAYS, today + 1) },
-      (_, i) => today - i,
-    )
+    const days = Array.from({ length: Math.min(lookback, today + 1) }, (_, i) => today - i)
     for (const key of derived.keys()) {
       if (!days.includes(Number(key.split(":")[0]))) derived.delete(key)
     }
@@ -336,6 +343,31 @@ export function createResolverWindow<D extends SipaDeployment>(
     }
     return out
   }
+}
+
+/**
+ * This account's own address `sipa`, searched offline from chain day `fromDay` to `toDay`, past the
+ * slots in `records` and its `SIPA` event `salts`.
+ */
+export async function findOwnSlot(
+  keys: ResolverPaymentKeys,
+  deployment: SipaDeployment,
+  sipa: Address,
+  records: readonly SipaDeposit[],
+  salts: ReadonlySet<string>,
+  fromDay: number,
+  toDay: number,
+): Promise<ResolverCandidate | undefined> {
+  const days = toDay - fromDay + 1
+  const all = await createResolverWindow(SELF_SLOTS)(
+    keys,
+    [deployment],
+    records,
+    toDay * DAY_MS,
+    salts,
+    days,
+  )
+  return all.find((c) => c.sipaAddress.toLowerCase() === sipa.toLowerCase())
 }
 
 /**

@@ -6,7 +6,6 @@ import {
   PredicateScreeningService,
   ScreeningProvider,
   passThroughScreener,
-  setNodeApiKey,
   useContractServiceContext,
   useStore,
   type ReadonlyStore,
@@ -123,7 +122,6 @@ export interface ActiveTabBoot {
 function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) {
   const config = getConfig()
   TokenService.setImmutablesSource(oxideTokenImmutablesOf)
-  setNodeApiKey(config.nodeApiKey)
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => device.get().analyticsConsent)
   wireTxTimingAnalytics()

@@ -19,6 +19,7 @@ import {
 } from "@obsidion/sdk"
 import {
   deriveBootstrapKey,
+  deriveSelfSipaKey,
   deriveStealthKey,
   readResolverDeployments,
   resource,
@@ -65,6 +66,13 @@ export interface SipaKeys {
   /** The account the recovery commitment of every self-derived address binds. */
   recoveryAccount: Address
 }
+
+/** The keys the resolver's and the account's own address windows derive with. */
+export const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
+  stealthScalar: stealthKey.scalar,
+  selfSipaKey: deriveSelfSipaKey(msk),
+  recipient,
+})
 
 /** The account's SIPA keys, rebuilt with the account; pending while the key cannot be read. */
 export function sipaKeysResource(
