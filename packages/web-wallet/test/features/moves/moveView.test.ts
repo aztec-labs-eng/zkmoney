@@ -3,7 +3,14 @@ import { describe, expect, it } from "vitest"
 import type { HoldingValue, YieldValues } from "@obsidion/front-core/holdings"
 import type { MoveRecord } from "@obsidion/front-core/moves"
 import { fmt } from "../../../src/lib/fmt"
-import { moveHolding, moveStatus, moveSummary, moveUsd } from "../../../src/features/moves/moveView"
+import {
+  moveHolding,
+  moveStatus,
+  moveSummary,
+  moveUsd,
+  needsRecovery,
+} from "../../../src/features/moves/moveView"
+import viewCopy from "../../../src/features/moves/moveView.copy"
 import { investMoves } from "../../../src/features/invest/investMoves"
 import { savingsMoves } from "../../../src/features/savings/savingsMoves"
 
@@ -53,5 +60,18 @@ describe("moveView", () => {
     )
     expect(moveSummary("out", 12n * ONE, investMoves)).toBe(invest.summary.out)
     expect(moveSummary("out", 12n * ONE, savingsMoves)).toBe(savingsMoves.copy.summary.out)
+  })
+
+  it("names a dropped release and a recovered move in the row's words", () => {
+    const dropped = { kind: "delayed", reason: "relayerDropped", dropped: true } as const
+    const waiting = { kind: "delayed", reason: "illiquidVault", dropped: false } as const
+    expect(needsRecovery(dropped)).toBe(true)
+    expect(needsRecovery(waiting)).toBe(false)
+    expect(moveStatus(move("fea-vault-sky", "out", 1n), dropped, savingsMoves)).toBe(
+      viewCopy.status.needsRecovery,
+    )
+    expect(moveStatus(move("fea-vault-sky", "out", 1n), { kind: "recovered" }, savingsMoves)).toBe(
+      viewCopy.status.recovered,
+    )
   })
 })

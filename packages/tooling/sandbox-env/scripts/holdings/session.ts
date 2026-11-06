@@ -4,9 +4,11 @@
  * state; this file only gives it the sandbox's account, L1 and blocks.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
+import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
-import type { OxideBridge, OxideDeployment } from "@obsidion/core/oxide"
+import type { MoveRail, OxideBridge, OxideDeployment } from "@obsidion/core/oxide"
 import {
   createMoveStore,
   createWithdrawals,
@@ -20,27 +22,33 @@ import {
 import type { Runtime } from "@obsidion/front-core/moves"
 import {
   deriveMoveSalts,
+  deriveSkyEscrowSalts,
   movesServiceTasks,
   openMoves,
   sdkMoveRoutes,
+  skyEscrowRoutes,
 } from "@obsidion/front-core/moves"
 import { holdingCatalog } from "@obsidion/front-core/holdings"
-import type { HoldingListing } from "@obsidion/front-core/holdings"
-import type { MovesAccount, MovesService } from "@obsidion/front-core/moves"
+import type { HoldingCatalog, HoldingListing } from "@obsidion/front-core/holdings"
+import type { MoveRoutes, MovesAccount, MovesService } from "@obsidion/front-core/moves"
 import {
   L1WithdrawalFinalizationReader,
   HOLDING_ADAPTERS,
   nextOperationId,
   readExecutorSubsidy,
   recoverMoveBurns,
+  recoverSkyEscrowBurns,
   waitForSandboxL1ToL2Message,
 } from "@obsidion/sdk"
 import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import { createWalletClient, http } from "viem"
+import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
+import { foundry } from "viem/chains"
 import type { Address, Hex } from "viem"
 import { depositSandboxToken } from "../lib/sandboxTokenDeposit.js"
 import { sandboxPortal } from "../sandboxManifest.js"
-import { dbPath, L1_RPC_URL, openSession, recoveryAddress } from "./account.js"
+import { dbPath, L1_RPC_URL, openSession } from "./account.js"
 import type { CliSession } from "./account.js"
 import { fileBackend } from "./fileBackend.js"
 import { WalletError } from "@obsidion/core/errors"
@@ -85,20 +93,42 @@ export async function ethUsdFeed(session: CliSession, main: OxideBridge): Promis
   })
 }
 
-/** The account's L2 side, as the Moves service takes it. */
+/**
+ * The account's L2 side, as the Moves service takes it. A recovery is signed by the stored
+ * recovery key and sent by the sandbox deployer, which pays its gas.
+ */
 export function sandboxAccount(session: CliSession): MovesAccount {
   const { account, stored, tokenService } = session
+  const secret = Fr.fromString(stored.masterSecret)
+  const recovery = privateKeyToAccount(stored.recoveryKey)
   return {
     address: account.getAddress(),
     networkId: session.wallet.networkId,
-    recoveryAccount: recoveryAddress(stored),
-    salts: (nonce: Hex) => deriveMoveSalts(Fr.fromString(stored.masterSecret), nonce),
+    recoveryAccount: recovery.address,
+    recovery: {
+      sign: (digest) => recovery.signMessage({ message: { raw: digest } }),
+      send: async (call) => {
+        const sender = createWalletClient({
+          account: mnemonicToAccount(ANVIL_TEST_MNEMONIC),
+          chain: foundry,
+          transport: http(L1_RPC_URL),
+        })
+        const hash = await sender.sendTransaction({ to: call.to, data: call.data })
+        const receipt = await session.l1.waitForTransactionReceipt({ hash })
+        if (receipt.status !== "success") {
+          throw new WalletError("tx.failed", `recovery ${hash} reverted`)
+        }
+        return hash
+      },
+    },
+    salts: (nonce, rail) =>
+      rail === "skyEscrow" ? deriveSkyEscrowSalts(secret, nonce) : deriveMoveSalts(secret, nonce),
     balance: async (bridge) => (await tokenService(bridge)).getBalance(),
     burn: (burn, onTxHash) =>
       session.serial(async () => {
         const service = await tokenService(burn.source)
         const sent = await service.exitToL1Private(
-          burn.multiStep.operation.executor,
+          EthAddress.fromString(burn.target),
           String(burn.amount),
           {
             userAccount: account,
@@ -107,7 +137,7 @@ export function sandboxAccount(session: CliSession): MovesAccount {
             operationId: burn.operationId,
             onTxHash,
             resolveSpendMetadata: await account.makeSpendMetadataResolver(),
-            withdrawal: { tuple: burn.source.tuple, l1: session.l1, multiStep: burn.multiStep },
+            withdrawal: { tuple: burn.source.tuple, l1: session.l1, ...burn.withdrawal },
           },
         )
         const { txHash, blockNumber } = await sent.txPromise
@@ -127,16 +157,32 @@ export function sandboxAccount(session: CliSession): MovesAccount {
         }),
       )
     },
-    async moveBurns(bridge) {
+    async moveBurns(bridge, rail) {
       // Reading the token's events syncs it, which needs its immutables in this PXE.
       await (await tokenService(bridge)).getTokenContract()
       const portal = await new OxidePortalContract(
         session.l1 as never,
         bridge.portal as Address,
       ).getPortalDomain()
-      return recoverMoveBurns({ wallet: session.wallet, portal, owner: account.getAddress() })
+      const args = { wallet: session.wallet, portal, owner: account.getAddress() }
+      return rail === "skyEscrow"
+        ? recoverSkyEscrowBurns({ ...args, l1: session.l1 })
+        : recoverMoveBurns(args)
     },
   }
+}
+
+/** The L1 port of each rail the catalog has a holding on. */
+function routesOf(
+  session: CliSession,
+  catalog: HoldingCatalog,
+  feed: Address,
+): (rail: MoveRail) => MoveRoutes | undefined {
+  const executor = sdkMoveRoutes(session.l1, { feed })
+  const escrow = catalog.all.some((h) => h.rail === "skyEscrow")
+    ? skyEscrowRoutes(session.l1)
+    : undefined
+  return (rail) => (rail === "executor" ? executor : escrow)
 }
 
 export interface Opened {
@@ -144,6 +190,7 @@ export interface Opened {
   deployment: OxideDeployment
   /** Main's bridge: the pinned deployment's fee token. */
   main: OxideBridge
+  catalog: HoldingCatalog
   account: MovesAccount
   moves: MovesService
   runtime: Runtime
@@ -155,14 +202,16 @@ export interface Opened {
 /**
  * The account's holdings, with their moves' tasks running until `close`. `wrap` decorates the account the
  * service gets, so a test can act between a move's quote and its burn. `device` opens it as another
- * device would.
+ * device would. `features` narrows the deployment's features, as a manifest without some of them would.
  */
 export async function openMovesSession(
   alias: string,
   wrap: (account: MovesAccount) => MovesAccount = (account) => account,
   device?: string,
+  features: (id: string) => boolean = () => true,
 ): Promise<Opened> {
-  const { deployment, pinned, listings } = await sandboxHoldings()
+  const { deployment: whole, pinned, listings } = await sandboxHoldings()
+  const deployment = { ...whole, features: whole.features?.filter((f) => features(f.id)) }
   const main = deployment.bridges.find(
     (b) => b.portal.toLowerCase() === pinned.portal.toLowerCase(),
   )
@@ -190,10 +239,11 @@ export async function openMovesSession(
     }),
   })
   const account = wrap(sandboxAccount(session))
+  const catalog = holdingCatalog(deployment, pinned, listings)
   const service = openMoves({
-    catalog: holdingCatalog(deployment, pinned, listings),
+    catalog,
     adapters: HOLDING_ADAPTERS,
-    routes: sdkMoveRoutes(session.l1, { feed: await ethUsdFeed(session, main) }),
+    routesFor: routesOf(session, catalog, await ethUsdFeed(session, main)),
     account,
     db,
     moves,
@@ -223,6 +273,7 @@ export async function openMovesSession(
     session,
     deployment,
     main,
+    catalog,
     account,
     moves: service,
     runtime,

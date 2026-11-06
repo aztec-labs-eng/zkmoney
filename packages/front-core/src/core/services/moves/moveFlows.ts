@@ -346,7 +346,7 @@ export async function recoverMove(
   const route = await routes.read(holding, deps.adapters)
   const salts = account.salts(move.nonce, holding.rail)
   const keys = { salts, account: account.recoveryAccount, sign: account.recovery.sign }
-  const txHash = await account.recovery.send(await routes.recover(route, move, keys, to))
+  const txHash = await account.recovery.send(await routes.recover(route, move, keys, to), to)
   await moves.apply(id, { type: "recovered", txHash, to })
   return txHash
 }

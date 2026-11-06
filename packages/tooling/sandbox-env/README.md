@@ -53,7 +53,7 @@ Start the v5 source with `WS_NUM_HISTORIC_CHECKPOINTS=0` to retain its full hist
 
 The sUSDS bridge holds Sky's savings shares: USDS, DaiUsds and sUSDS (mocks on a plain sandbox, mainnet's on a fork) and the sUSDS Portal with zk-sUSDS. Like every bridge, it deploys its own `PlainWithdrawalExecutor`, which the manifest names as its `plainWithdrawalExecutor` with that executor's subsidy as its `withdrawalSubsidy`. The `sky` vault row moves into it, so Savings reads it as the yield holding `fea-vault-sky-<label>`. The profile lists the bridge as its sUSDS asset, and the relayer serves both bridges.
 
-The deploy also lays out production's Sky escrow beside it, so the wallet's exit from an older escrow position has one to test against: the `SkyWithdrawalExecutor` that redeems a withdrawal's shares to DAI, and the `SkyEscrowFactory` that moves funds between the DAI and sUSDS Portals, listed as the feature `fea-sky-<label>` (`project` `sky`, bridges `sUsds` and `dai`). The wallet shows that position as Sky Savings (older) only where no listed holding holds zk-sUSDS, so a manifest without `fea-vault-sky-<label>` shows it, as production's does ([escrow exit](../../../docs/bridge/sky-escrow-exit.md)).
+The deploy also lays out production's Sky escrow beside it, so the wallet's exit from an older escrow position has one to test against: the `SkyWithdrawalExecutor` that redeems a withdrawal's shares to DAI, and the `SkyEscrowFactory` that moves funds between the DAI and sUSDS Portals, listed as the feature `fea-sky-<label>` (`project` `sky`, bridges `sUsds` and `dai`). The engine lists that position as an exit-only Sky holding on its `skyEscrow` rail only where no holding of its own holds zk-sUSDS, so a manifest without `fea-vault-sky-<label>` shows it, as production's does; `test/holdings/escrow.sandbox.test.ts` opens the session that way ([the Sky escrow rail](../../../docs/bridge/holdings-moves.md#the-sky-escrow-rail)).
 
 ## Holdings
 
@@ -111,6 +111,7 @@ pnpm savings withdraw --from gauntlet-dai-core --amount all   # 35 s; DAI back, 
 pnpm savings add --to sky --amount 20            # 35 s; route daiToUsds -> erc4626Deposit -> portalDeposit
 pnpm savings withdraw --from sky --amount all    # 40 s
 pnpm holdings moves                              # every move with its L2 burn, L1 release and phase
+pnpm holdings recover --id <move> --to <L1 address>   # an escrow move whose route reverts: its DAI back to the address
 ```
 
 A round trip of 20 DAI costs about 0.5 DAI in relayer tips. `savings` moves yield holdings and `invest` spot holdings; `holdings` lists every holding and holds the account, SIPA and bridge commands. `balance`, `moves` and `add-bridge` take `--holding <tag>`. `--account <alias>` keeps several accounts; `sandbox:down --wipe` drops them with the chain.

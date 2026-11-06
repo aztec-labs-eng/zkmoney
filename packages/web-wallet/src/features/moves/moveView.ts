@@ -10,7 +10,7 @@ import { usdAtomicFloor } from "../../ui/format"
 import type { MoveProduct } from "./moveProduct"
 import copy from "./moveView.copy"
 
-/** The relayer gave up on the release: only the executor's recovery returns the funds. */
+/** The relayer gave up on the release: only the rail's recovery returns the funds. */
 export const needsRecovery = (state: MoveState): boolean =>
   state.kind === "delayed" && state.dropped
 
@@ -22,6 +22,7 @@ export function moveStatus(
 ): StatusLabel | undefined {
   if (state.kind === "done") return undefined
   if (state.kind === "failed") return copy.status.failed
+  if (state.kind === "recovered") return copy.status.recovered
   if (needsRecovery(state)) return copy.status.needsRecovery
   return product.copy.moving[move.direction]
 }

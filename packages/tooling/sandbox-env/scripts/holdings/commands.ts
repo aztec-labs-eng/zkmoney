@@ -4,12 +4,13 @@
  * `savings` moves yield holdings, `invest` spot holdings; `holdings` lists every holding and holds
  * the account, SIPA and bridge commands. Every command takes --account <alias> (default
  * `default`); add, withdraw, send and moves take --wait <s> (default 300), how long to settle
- * before returning.
+ * before returning; recover takes --id <move> --to <L1 address>, for a move on a rail that recovers.
  */
 import { execFileSync } from "node:child_process"
 import { parseArgs } from "node:util"
 import { holdingFeatures, multiStepFeature } from "@obsidion/core/oxide"
 import type { HoldingFeature, HoldingKind } from "@obsidion/core/oxide"
+import { catalogHoldings } from "@obsidion/front-core/holdings"
 import type { HoldingSummary } from "@obsidion/front-core/holdings"
 import { selectMoveState, waitForMoveState, WalletError } from "@obsidion/front-core/moves"
 import type { MoveRecord, WithdrawalRecord } from "@obsidion/front-core/moves"
@@ -319,9 +320,21 @@ function withdrawalOf(opened: Opened, id: string): WithdrawalRecord | undefined 
   return opened.moves.withdrawals.get().records.find((r) => r.localId === id)
 }
 
-/** The tag of the holding `featureId` names. */
-const tagOfFeature = (opened: Opened, featureId: string) =>
-  readSandboxHoldings().find((h) => holdingFeatureIdOf(opened.deployment, h) === featureId)?.tag
+/** The tag of the holding `featureId` names, or of the one holding the same token. */
+function tagOfFeature(opened: Opened, featureId: string): string | undefined {
+  const rows = readSandboxHoldings().map((h) => ({
+    tag: h.tag,
+    featureId: holdingFeatureIdOf(opened.deployment, h),
+  }))
+  const direct = rows.find((r) => r.featureId === featureId)
+  if (direct) return direct.tag
+  const every = catalogHoldings(opened.catalog)
+  const token = every.find((h) => h.featureId === featureId)?.held.l2Token.toLowerCase()
+  const twin = every.find(
+    (h) => h.featureId !== featureId && h.held.l2Token.toLowerCase() === token,
+  )
+  return rows.find((r) => r.featureId === twin?.featureId)?.tag
+}
 
 async function printMove(opened: Opened, product: Product, move: MoveRecord): Promise<void> {
   const withdrawal = withdrawalOf(opened, move.id)
@@ -335,6 +348,8 @@ async function printMove(opened: Opened, product: Product, move: MoveRecord): Pr
   const burned = into ? base : share
   log(`move ${move.direction} ${tag ?? move.featureId}`)
   log(`  id            ${move.id}`)
+  if (move.rail && move.rail !== "executor") log(`  rail          ${move.rail}`)
+  if (move.escrow) log(`  escrow        ${move.escrow.address}`)
   log(`  amount        ${amountIn(move.amount, burned)}`)
   if (quote) {
     log(`  relayer tip   ${amountIn(quote.relayerTip, burned)}`)
@@ -357,6 +372,7 @@ async function printMove(opened: Opened, product: Product, move: MoveRecord): Pr
     log(`  L2 burn       ${withdrawal.l2TxHash} (block ${withdrawal.blockNumber ?? "?"})`)
   }
   if (move.l1?.releaseTx) log(`  L1 release    ${move.l1.releaseTx}`)
+  if (move.l1?.recoveryTx) log(`  L1 recovery   ${move.l1.recoveryTx} to ${move.recoveredTo}`)
   if (move.deposit) log(`  deposit       ${amountIn(move.deposit.amount, into ? share : base)}`)
   log(`  phase         ${move.phase}`)
   log(`  state         ${JSON.stringify(state)}`)
@@ -511,19 +527,48 @@ async function sipaRows(): Promise<void> {
   await addTokenSipaRows(await sandboxChain(), log)
 }
 
+/** The product's holdings in the catalog, listed or not; `--holding` narrows them to one tag. */
+function shownFeatures(opened: Opened, product: Product): Set<string> {
+  const kind = KIND[product]
+  const tag = values.holding
+  return new Set(
+    catalogHoldings(opened.catalog)
+      .filter(
+        (h) => (!kind || h.kind === kind) && (!tag || tagOfFeature(opened, h.featureId) === tag),
+      )
+      .map((h) => h.featureId),
+  )
+}
+
 async function moves(product: Product): Promise<void> {
   await withMoves(async (opened) => {
     await opened.settle()
-    const kind = KIND[product]
-    const tag = values.holding
-    const shown = new Set(
-      readSandboxHoldings()
-        .filter((h) => (!kind || h.kind === kind) && (!tag || h.tag === tag))
-        .map((h) => holdingFeatureIdOf(opened.deployment, h)),
-    )
+    const shown = shownFeatures(opened, product)
     const records = opened.moves.records.get().records.filter((m) => shown.has(m.featureId))
     if (!records.length) log(`account ${alias} has no moves`)
     for (const move of records) await printMove(opened, product, move)
+  })
+}
+
+/** `recover --id <move> --to <address>`: sends the move's funds back to `--to` while its route has not run. */
+async function recover(product: Product): Promise<void> {
+  const id = required(values.id, "--id")
+  const to = required(values.to, "--to")
+  if (!isAddress(to)) throw new WalletError("config.invalid", `--to ${to} is not an L1 address`)
+  await withMoves(async (opened) => {
+    const move = opened.moves.records.get().records.find((m) => m.id === id)
+    if (!move || !shownFeatures(opened, product).has(move.featureId)) {
+      throw new WalletError("move.noRecovery", `account ${alias} has no ${product} move ${id}`)
+    }
+    if (!opened.moves.recoverable(move)) {
+      throw new WalletError(
+        "move.noRecovery",
+        `the ${move.rail ?? "executor"} rail has no recovery`,
+      )
+    }
+    const txHash = await opened.moves.recover(move.featureId, id, to)
+    log(`recovered ${id} to ${to}: ${txHash}`)
+    await printMove(opened, product, opened.moves.records.get().records.find((m) => m.id === id)!)
   })
 }
 
@@ -554,6 +599,7 @@ const moveCommands = (product: Product): Commands => ({
   add: () => startMove(product, "in"),
   withdraw: () => startMove(product, "out"),
   moves: () => moves(product),
+  recover: () => recover(product),
 })
 
 const COMMANDS: Record<Product, Commands> = {
@@ -564,6 +610,7 @@ const COMMANDS: Record<Product, Commands> = {
     "balance": () => balance("holdings"),
     account,
     "moves": () => moves("holdings"),
+    "recover": () => recover("holdings"),
     "sipa-send": sipaSend,
     "sipa-rows": sipaRows,
     "add-bridge": addBridge,

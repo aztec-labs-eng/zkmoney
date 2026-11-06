@@ -50,7 +50,7 @@ export async function deploySkyBridge(params: {
     (await deployL1Contract(client, abi, bytecode, args)).address.toString() as Address
 
   const deployedAtBlock = String(await client.getBlockNumber())
-  const { daiUsds, sUsds } = params.mainnet ?? (await deployMockSky(deploy, dai, owner))
+  const { usds, daiUsds, sUsds } = params.mainnet ?? (await deployMockSky(deploy, dai, owner))
 
   console.log("Publishing zk-sUSDS and deploying its portal...")
   const { portal, l2Token } = await params.deployPortal(sUsds)

@@ -54,6 +54,19 @@ async function swapExitChannel(
   title: string,
   opts: SwapExitOptions,
 ): Promise<L1ExitChannel> {
+  return exitChannel(
+    paid,
+    { title, lines: [["Amount", `${record.amount} ${record.tokenSymbol}`]] },
+    opts,
+  )
+}
+
+/** The L1 channel an escrow exit goes through; `display` is what the helper page shows, with `paid` appended. */
+export async function exitChannel(
+  paid: { label: string; address: Address },
+  display: { title: string; lines: [string, string][] },
+  opts: Pick<SwapExitOptions, "from" | "onHelperOpened" | "onStage"> = {},
+): Promise<L1ExitChannel> {
   const config = getConfig()
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
@@ -62,13 +75,7 @@ async function swapExitChannel(
     destination: paid.address,
     chainId: config.l1ChainId,
     publicClient: l1PublicClient(config),
-    display: {
-      title,
-      lines: [
-        ["Amount", `${record.amount} ${record.tokenSymbol}`],
-        [paid.label, paid.address],
-      ],
-    },
+    display: { title: display.title, lines: [...display.lines, [paid.label, paid.address]] },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
   })
@@ -142,7 +149,8 @@ export async function recoverSwapWithdrawal(
 
 type Recoverer = SwapRecoverer & { signAccount: (account: Address, digest: Hex) => Promise<Hex> }
 
-async function walletRecoverer(l1: ReturnType<typeof l1PublicClient>): Promise<Recoverer> {
+/** The wallet's own Oxide account, signing with its installed passkey. */
+export async function walletRecoverer(l1: ReturnType<typeof l1PublicClient>): Promise<Recoverer> {
   const config = getConfig()
   const keys = await session().auth.sessionKeys()
   if (!keys) throw new Error("Unlock your wallet with your passkey and try again.")

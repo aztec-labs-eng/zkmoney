@@ -4,3 +4,19 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
+
+/* The recovery form under the facts: the address, its check, and the button. */
+.recover {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.working {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 15px;
+}

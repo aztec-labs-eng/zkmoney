@@ -52,6 +52,9 @@ const SIMULATION_NONCE = keccak256(
   new TextEncoder().encode("obsidion.sky-savings.simulation-nonce"),
 )
 /** Every Sky savings tip is paid in DAI, a move out's after the redeem, so sUSDS's vault rate never prices one. */
+/** The escrow's two routes, as the sdk's callers name them. */
+export { SkyRoute }
+
 export const SKY_TIP_TOKEN: TipTokenPrice = PAR_TIP_TOKEN
 
 /** Gas depends on whether the tip transfer writes a nonzero balance, not on the amount, so 1 wei prices any tip. */

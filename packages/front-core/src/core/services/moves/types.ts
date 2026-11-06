@@ -181,8 +181,8 @@ export interface MovesAccount {
   /** Signs a recovery as `recoveryAccount` and sends its call; absent on a front that cannot. */
   recovery?: {
     sign(digest: Hex): Promise<Hex>
-    /** Resolves to the tx hash once the call is mined; throws on a revert. */
-    send(call: L1Call): Promise<Hex>
+    /** Sends the call that pays `to`; resolves to the tx hash once mined, throws on a revert. */
+    send(call: L1Call, to: Address): Promise<Hex>
   }
   /** A move's deposit secret and recovery salt, from the master secret and the move's nonce, as its rail derives them. */
   salts(nonce: Hex, rail: MoveRail): { recipient: Fr; recovery: Fr }

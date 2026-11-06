@@ -555,6 +555,16 @@ describe("a deployment with two bridges", () => {
         base: expect.objectContaining({ portal: L1("1") }),
         held: expect.objectContaining({ underlying: A("5d"), portal: A("51") }),
       }),
+      // The escrow's own holding, on its rail; the engine's on the same shares supersedes it.
+      expect.objectContaining({
+        id: "fea-sky-sandbox",
+        kind: "yield",
+        rail: "skyEscrow",
+        terms: "erc4626",
+        conversion: "DaiUsds",
+        escrow: { factory: SKY_FACTORY, withdrawalExecutor: A("5e") },
+        held: expect.objectContaining({ underlying: A("5d"), portal: A("51") }),
+      }),
     ])
   })
 

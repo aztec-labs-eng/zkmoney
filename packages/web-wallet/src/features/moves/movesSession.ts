@@ -9,10 +9,18 @@ import {
   WalletError,
   createMoveStore,
   deriveMoveSalts,
+  deriveSkyEscrowSalts,
   openMoves,
   sdkMoveRoutes,
+  skyEscrowRoutes,
 } from "@obsidion/front-core/moves"
-import type { Database, MoveStore, MovesAccount, MovesService } from "@obsidion/front-core/moves"
+import type {
+  Database,
+  MoveRoutes,
+  MoveStore,
+  MovesAccount,
+  MovesService,
+} from "@obsidion/front-core/moves"
 import { resource } from "@obsidion/front-core"
 import type { Resource, Store, Withdrawals } from "@obsidion/front-core"
 import {
@@ -20,10 +28,13 @@ import {
   nextOperationId,
   readExecutorSubsidy,
   recoverMoveBurns,
+  recoverSkyEscrowBurns,
 } from "@obsidion/sdk"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
+import type { MoveRail } from "@obsidion/core/oxide"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
@@ -32,9 +43,11 @@ import { claimSponsorContext } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { l2TokenService } from "../token/l2TokenService"
 import { portalDomain, teeSignerOfToken } from "../token/oxideToken"
+import { exitChannel, walletRecoverer } from "../withdraw/swapRecovery"
 import { noteSponsoredMine, ownSwapRecoverer, withdrawalOptions } from "../withdraw/withdrawGateway"
 import { productOf } from "./moveProduct"
 import type { MoveProduct } from "./moveProduct"
+import copy from "./movesSession.copy"
 import { moveSummary } from "./moveView"
 
 const RETRY = { baseMs: 30_000, maxMs: 30_000 }
@@ -61,7 +74,10 @@ export interface MovesSessionDeps {
   wakeTracker(): void
 }
 
-/** The account's L2 side: sponsored burns as user operations, and claims of the route's deposits. */
+/**
+ * The account's L2 side: sponsored burns as user operations, claims of the route's deposits, and
+ * a recovery signed by the account's passkey and sent through the connected L1 wallet.
+ */
 function browserAccount(
   ready: {
     wallet: ObsidionWallet
@@ -79,6 +95,7 @@ function browserAccount(
   products: MovesSessionDeps["products"],
 ): MovesAccount {
   const { wallet, account, main } = ready
+  const l1 = l1PublicClient(getConfig())
   const mainToken = main.tokenAddressOrNull?.toString().toLowerCase()
   const tokens = new Map<string, Promise<TokenService>>()
   const tokenOf = (l2Token: string) => {
@@ -96,10 +113,30 @@ function browserAccount(
     address: account.getAddress(),
     networkId: wallet.networkId,
     recoveryAccount: keys.recoveryAccount,
-    salts: (nonce) => deriveMoveSalts(keys.secret, nonce),
+    recovery: {
+      sign: async (digest) => {
+        const { account: signer, signAccount } = await walletRecoverer(l1)
+        return signAccount(signer, digest)
+      },
+      send: async (call, to) => {
+        const channel = await exitChannel(
+          { label: copy.recovery.paid, address: to },
+          { title: copy.recovery.title, lines: [] },
+        )
+        const txHash = await channel.sendTransaction(call.to, call.data)
+        if (!(await channel.waitForReceipt(txHash))) {
+          throw new WalletError("tx.failed", `recovery ${txHash} reverted`)
+        }
+        return txHash
+      },
+    },
+    salts: (nonce, rail) =>
+      rail === "skyEscrow"
+        ? deriveSkyEscrowSalts(keys.secret, nonce)
+        : deriveMoveSalts(keys.secret, nonce),
     balance: async (bridge) => (await tokenOf(bridge.l2Token)).getBalance(),
     burn: (burn, onTxHash) => {
-      const { source, amount, direction, kind, multiStep } = burn
+      const { source, amount, direction, kind } = burn
       const onMain = source.portal.toLowerCase() === keys.mainPortal.toLowerCase()
       const product = productOf(products, kind)
       const summary = moveSummary(direction, amount, product)
@@ -110,14 +147,14 @@ function browserAccount(
         if (!onMain) token.setTeeSigner(await teeSignerOfToken(source.l2Token))
         const sponsor = await claimSponsorContext(ready, RAIL_REGISTERED)
         const sent = await token.exitToL1PrivateSponsored(
-          multiStep.operation.executor,
+          EthAddress.fromString(burn.target),
           amount.toString(),
           sponsor,
           {
             operationId: burn.operationId,
             userAccount: account,
             useRawAmount: true,
-            withdrawal: { ...withdrawalOptions(source.tuple), multiStep },
+            withdrawal: { ...withdrawalOptions(source.tuple), ...burn.withdrawal },
             onTxHash,
           },
         )
@@ -137,11 +174,14 @@ function browserAccount(
       })
       await refreshBalance()
     },
-    async moveBurns(bridge) {
+    async moveBurns(bridge, rail) {
       // Reading the token's events syncs it, which needs its immutables in this PXE.
       await (await tokenOf(bridge.l2Token)).getTokenContract()
       const portal = await portalDomain(bridge.portal as Address)
-      return recoverMoveBurns({ wallet, portal, owner: account.getAddress() })
+      const owner = account.getAddress()
+      return rail === "skyEscrow"
+        ? recoverSkyEscrowBurns({ wallet, l1, portal, owner })
+        : recoverMoveBurns({ wallet, portal, owner })
     },
   }
 }
@@ -154,6 +194,17 @@ async function ethUsdFeed(executor: Address): Promise<Address> {
     abi: PlainWithdrawalSubsidyAbi,
     functionName: "PRICE_FEED",
   })
+}
+
+/** The L1 port of each rail the catalog has a holding on. */
+function routesOf(
+  catalog: HoldingCatalog,
+  l1: ReturnType<typeof l1PublicClient>,
+  feed: Address,
+): (rail: MoveRail) => MoveRoutes | undefined {
+  const executor = sdkMoveRoutes(l1, { feed })
+  const escrow = catalog.all.some((h) => h.rail === "skyEscrow") ? skyEscrowRoutes(l1) : undefined
+  return (rail) => (rail === "executor" ? executor : escrow)
 }
 
 /** Moves of the session's account, in its database, whatever the deployment serves. */
@@ -182,7 +233,7 @@ export function movesResource(
       return openMoves({
         catalog,
         adapters: HOLDING_ADAPTERS,
-        routes: sdkMoveRoutes(l1, { feed }),
+        routesFor: routesOf(catalog, l1, feed),
         yields: holdingYields(l1, { l1ChainId: config.l1ChainId }),
         figures: deps.figures,
         account: browserAccount(
