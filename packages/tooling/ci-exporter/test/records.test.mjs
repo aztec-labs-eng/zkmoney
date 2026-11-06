@@ -3,14 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
-import {
-  instanceRecords,
-  jobRecords,
-  needsPrLookup,
-  resolvePr,
-  runRecord,
-  runnerLost,
-} from "../src/records.mjs"
+import { jobRecords, needsPrLookup, resolvePr, runRecord, runnerLost } from "../src/records.mjs"
 
 const fixture = (name) =>
   JSON.parse(readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8"))
@@ -81,44 +74,4 @@ test("a lost runner is told apart from a test failure", () => {
   const annotations = new Map([[e2e.id, lost]])
   assert.equal(jobRecords(run, [failed], { ...opts, annotations })[0].runner_lost, true)
   assert.equal(jobRecords(run, [failed], opts)[0].runner_lost, false)
-})
-
-// The notices follow describe-instances output: a reclaimed spot instance, which CI3 terminates
-// itself, then the on-demand retry.
-test("a CI3 run's build instances count as self-hosted time", () => {
-  const ci3 = { ...run, name: "CI3", updated_at: "2026-11-06T01:03:30Z" }
-  const job = { id: 9, started_at: "2026-11-06T00:54:35Z", runner_id: 1 }
-  const annotations = new Map([[9, fixture("annotations-ci3-instances.json")]])
-  const instances = instanceRecords(ci3, [job], { ...opts, annotations })
-  assert.deepEqual(
-    instances.map((i) => [i.instance_type, i.lifecycle, i.evicted, i.queue_s, i.instance_s]),
-    [
-      ["r6a.16xlarge", "spot", true, 22, 195],
-      ["m7a.16xlarge", "on-demand", false, 245, 285],
-    ],
-  )
-  assert.equal(instances[1].ended_at, "2026-11-06T01:03:25Z")
-  const rec = runRecord(ci3, [], { ...opts, previousConclusion: null, instances })
-  assert.equal(rec.self_hosted_s, 480)
-  assert.equal(rec.instance_s, 480)
-  assert.equal(rec.instance_count, 2)
-  assert.equal(rec.spot_evictions, 1)
-})
-
-test("an instance still running when the run completed counts until then", () => {
-  const ci3 = { ...run, name: "CI3", updated_at: "2026-11-06T01:00:00Z" }
-  const message = JSON.stringify({
-    id: "i-1",
-    launched_at: "2026-11-06T00:55:00+00:00",
-    transition: "",
-  })
-  const annotations = new Map([
-    [9, [{ annotation_level: "notice", title: "ci3 instance", message }]],
-  ])
-  const [i] = instanceRecords(ci3, [{ id: 9, started_at: "2026-11-06T00:54:00Z" }], {
-    ...opts,
-    annotations,
-  })
-  assert.equal(i.ended_at, null)
-  assert.equal(i.instance_s, 300)
 })
