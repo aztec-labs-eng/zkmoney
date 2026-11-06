@@ -150,8 +150,8 @@ executed: {
     /** close_down(members: array, invites: array) */
     close_down: ((members: AztecAddressLike[], invites: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** contribute(amount: integer, meta: array, transfer_nonce: field) */
-    contribute: ((amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** contribute(account: struct, amount: integer, meta: array, transfer_authwit_nonce: field, contribute_authwit_nonce: field) */
+    contribute: ((account: AztecAddressLike, amount: (bigint | number), meta: FieldLike[], transfer_authwit_nonce: FieldLike, contribute_authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** execute(proposal: struct, approvers: array) */
     execute: ((proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, approvers: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -180,14 +180,14 @@ executed: {
     /** is_member(account: struct) */
     is_member: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** join(invite_secret: field, invites: array, tag: field, amount: integer, meta: array, transfer_nonce: field) */
-    join: ((invite_secret: FieldLike, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** join(account: struct, invite_secret: field, invites: array, tag: field, amount: integer, meta: array, transfer_authwit_nonce: field, join_authwit_nonce: field) */
+    join: ((account: AztecAddressLike, invite_secret: FieldLike, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_authwit_nonce: FieldLike, join_authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** open(config: struct, invites: array, tag: field, amount: integer, meta: array, transfer_nonce: field) */
-    open: ((config: { creator: AztecAddressLike, token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), expires_at: (bigint | number), invites_hash: FieldLike }, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** open(config: struct, invites: array, tag: field, amount: integer, meta: array, transfer_authwit_nonce: field) */
+    open: ((config: { creator: AztecAddressLike, token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), expires_at: (bigint | number), invites_hash: FieldLike }, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** propose(member: struct, proposal: struct, authwit_nonce: field) */
     propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

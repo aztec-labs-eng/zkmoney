@@ -1,4 +1,10 @@
-use crate::test::utils::{cast, contribute, shares, state, wallet};
+use crate::{
+    Pot,
+    test::utils::{
+        authorize_transfer, cast, contribute, META, relay_contribute, shares, state, wallet,
+    },
+};
+use aztec::test::helpers::test_environment::CallPrivateOptions;
 use pot_lib::shares::MAX_MEMBER_SHARES;
 
 #[test]
@@ -12,6 +18,30 @@ unconstrained fn member_tops_up() {
     let s = state(w, c.pot);
     assert_eq(s.shares, 70);
     assert_eq(s.balance, 70);
+}
+
+#[test]
+unconstrained fn relayer_sends_a_contribution() {
+    let c = cast();
+    let w = c.w;
+    relay_contribute(w, c.pot, w.bob, 10);
+    assert_eq(shares(w, c.pot, w.bob), 30);
+    assert_eq(wallet(w, w.bob), 70);
+    assert_eq(wallet(w, w.relayer), 0);
+}
+
+#[test(should_fail_with = "Unknown auth witness for message hash")]
+unconstrained fn contribution_needs_the_contributor() {
+    let c = cast();
+    let w = c.w;
+    // Bob's account is scoped in and his transfer is approved, so only his consent to the
+    // contribution is missing.
+    authorize_transfer(w, w.bob, c.pot, 10, 1);
+    let _ = w.env.call_private_opts(
+        w.eve,
+        CallPrivateOptions::new().with_additional_scopes([c.pot, w.bob]),
+        Pot::at(c.pot).contribute(w.bob, 10, META, 1, 1),
+    );
 }
 
 #[test(should_fail_with = "Failed to get a note")]

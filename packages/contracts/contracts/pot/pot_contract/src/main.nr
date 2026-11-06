@@ -158,7 +158,7 @@ pub contract Pot {
         tag: Field,
         amount: u128,
         meta: [Field; TRANSFER_META_LEN],
-        transfer_nonce: Field,
+        transfer_authwit_nonce: Field,
     ) {
         assert(
             compute_invites_hash(invites) == config.invites_hash,
@@ -181,22 +181,26 @@ pub contract Pot {
             self.address,
             amount,
             meta,
-            transfer_nonce,
+            transfer_authwit_nonce,
         ));
     }
 
-    /// Claims the invite whose link carries `invite_secret` for the sender, with at least the
-    /// minimum contribution. `invites` are the pot's, as its `Invites` events carry them.
+    /// Claims the invite whose link carries `invite_secret` for `account`, with at least the
+    /// minimum contribution. `invites` are the pot's, as its `Invites` events carry them. The
+    /// account's authwit is the consent, so a sponsoring FPC can send it. The pot gives none, so it
+    /// is never a member.
+    #[authorize_once("account", "join_authwit_nonce")]
     #[external("private")]
     fn join(
+        account: AztecAddress,
         invite_secret: Field,
         invites: [Field; MAX_INVITES],
         tag: Field,
         amount: u128,
         meta: [Field; TRANSFER_META_LEN],
-        transfer_nonce: Field,
+        transfer_authwit_nonce: Field,
+        join_authwit_nonce: Field,
     ) {
-        let account = self.msg_sender();
         let config = self.storage.config.get_note();
         before_expiry(self.context, config.expires_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
@@ -220,7 +224,7 @@ pub contract Pot {
             self.address,
             amount,
             meta,
-            transfer_nonce,
+            transfer_authwit_nonce,
         ));
     }
 
@@ -244,10 +248,16 @@ pub contract Pot {
         );
     }
 
-    /// Adds to the sender's shares.
+    /// Adds to a member's shares.
+    #[authorize_once("account", "contribute_authwit_nonce")]
     #[external("private")]
-    fn contribute(amount: u128, meta: [Field; TRANSFER_META_LEN], transfer_nonce: Field) {
-        let account = self.msg_sender();
+    fn contribute(
+        account: AztecAddress,
+        amount: u128,
+        meta: [Field; TRANSFER_META_LEN],
+        transfer_authwit_nonce: Field,
+        contribute_authwit_nonce: Field,
+    ) {
         let config = self.storage.config.get_note();
         before_expiry(self.context, config.expires_at);
         assert(amount > 0, "amount required");
@@ -278,7 +288,7 @@ pub contract Pot {
             self.address,
             amount,
             meta,
-            transfer_nonce,
+            transfer_authwit_nonce,
         ));
         self.emit(Contributed { account, amount }).deliver_to(
             self.address,

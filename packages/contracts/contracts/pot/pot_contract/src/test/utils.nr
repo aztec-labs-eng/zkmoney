@@ -306,14 +306,51 @@ pub unconstrained fn join_with(
     w.env.call_private_opts(
         account,
         scoped(pot),
-        Pot::at(pot).join(invite_secret, setup.invites, TAG, amount, META, nonce),
+        Pot::at(pot).join(account, invite_secret, setup.invites, TAG, amount, META, nonce, 0),
     );
 }
 
 pub unconstrained fn contribute(w: World, pot: AztecAddress, account: AztecAddress, amount: u128) {
     let nonce = fresh_nonce(w);
     authorize_transfer(w, account, pot, amount, nonce);
-    w.env.call_private_opts(account, scoped(pot), Pot::at(pot).contribute(amount, META, nonce));
+    w.env.call_private_opts(
+        account,
+        scoped(pot),
+        Pot::at(pot).contribute(account, amount, META, nonce, 0),
+    );
+}
+
+/// The sponsored rail: a relayer sends the join under the joiner's authwits for the join and
+/// its transfer.
+pub unconstrained fn relay_join(w: World, setup: PotSetup, account: AztecAddress, amount: u128) {
+    let pot = setup.address;
+    let nonce = fresh_nonce(w);
+    authorize_transfer(w, account, pot, amount, nonce);
+    let call =
+        Pot::at(pot).join(account, secret(account), setup.invites, TAG, amount, META, nonce, nonce);
+    add_private_authwit_from_call(w.env, account, w.relayer, call);
+    w.env.call_private_opts(
+        w.relayer,
+        CallPrivateOptions::new().with_additional_scopes([pot, account]),
+        call,
+    );
+}
+
+pub unconstrained fn relay_contribute(
+    w: World,
+    pot: AztecAddress,
+    account: AztecAddress,
+    amount: u128,
+) {
+    let nonce = fresh_nonce(w);
+    authorize_transfer(w, account, pot, amount, nonce);
+    let call = Pot::at(pot).contribute(account, amount, META, nonce, nonce);
+    add_private_authwit_from_call(w.env, account, w.relayer, call);
+    w.env.call_private_opts(
+        w.relayer,
+        CallPrivateOptions::new().with_additional_scopes([pot, account]),
+        call,
+    );
 }
 
 pub unconstrained fn propose(
