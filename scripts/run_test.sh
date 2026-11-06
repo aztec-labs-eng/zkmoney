@@ -3,6 +3,7 @@
 #   scripts/run_test.sh <package> <test file> [vitest args]   a test file, under the package's vitest
 #   scripts/run_test.sh <package> <package script> [args]      a package.json script, e.g. typecheck
 #   scripts/run_test.sh graph-check     the dependency graph, and the tests of the .github scripts and iac functions
+#   scripts/run_test.sh test-lint       that a change adds no skipped test, fixed sleep or filler transaction
 #   scripts/run_test.sh tf-check        the Terraform format and validation check, with the pinned Terraform
 #   scripts/run_test.sh stand-ins-only  that a test is refused anvil, a local network and docker, the Postgres suites
 #                                       alone may run docker, and every package runner holds to it
@@ -28,6 +29,24 @@ case "$1" in
     exec node --test .github/scripts/check-manifest-factory.test.mjs \
       .github/scripts/publish-manifest.seed-envelope.test.mjs .github/scripts/dist-cache-keys.test.mjs \
       'iac/modules/app-tier/**/*.test.mjs' iac/accounts/prod/function/apex-links.test.mjs
+    ;;
+  test-lint)
+    # CI3 clones the commit alone. A pull request fetches back to its merge base, and a push compares with its parent.
+    base=origin/${PR_BASE_REF:-main}
+    if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+      head=$(git rev-parse HEAD)
+      if [ -z "${PR_BASE_REF:-}" ]; then
+        git fetch -q --deepen=1 origin "$head"
+        base=HEAD^
+      else
+        git fetch -q --depth=50 origin "+refs/heads/$PR_BASE_REF:refs/remotes/$base"
+        for _ in $(seq 20); do
+          git merge-base "$base" HEAD > /dev/null && break
+          git fetch -q --deepen=50 origin "$PR_BASE_REF" "$head"
+        done
+      fi
+    fi
+    exec pnpm lint:tests --base "$base"
     ;;
   tf-check)
     # terraform init's working data in a directory of this run's own, not in each root under iac/.

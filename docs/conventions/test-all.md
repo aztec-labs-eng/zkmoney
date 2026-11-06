@@ -111,7 +111,7 @@ this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make
 from the repository root: `scripts/run_test.sh` with a package and a test file or package script,
 such as `scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts` or
 `scripts/run_test.sh packages/core typecheck`, or with one of the repository's own checks
-(`graph-check`, `tf-check`, `stand-ins-only`). A file runs under the package's vitest and a script
+(`graph-check`, `test-lint`, `tf-check`, `stand-ins-only`). A file runs under the package's vitest and a script
 through pnpm, unless the package has a `scripts/run_test.sh` of its own: the few with needs of
 their own (a config per kind of file, a database) do, and pass on what they do not handle.
 `scripts/run_vitest.sh` holds the flags every vitest file runs with. `test-all.sh` runs the commands
