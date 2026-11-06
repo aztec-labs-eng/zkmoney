@@ -64,7 +64,11 @@ const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string
 const fakeAuth = () => h.auth
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111, oxideProfile: { portal: `0x${"0e".repeat(20)}` } }),
+  getConfig: () => ({
+    network: "sandbox",
+    l1ChainId: 11155111,
+    oxideProfile: { portal: `0x${"0e".repeat(20)}` },
+  }),
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
@@ -513,6 +517,7 @@ describe("the move's tokens", () => {
     vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
     const wallet = {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
+      node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
     } as unknown as ObsidionWallet
     return buildBackupFlowDeps({
       wallet,
@@ -536,7 +541,7 @@ describe("the move's tokens", () => {
     expect(await deps.move.tokens()).toEqual([MAIN_TOKEN])
   })
 
-  it("plans the sends over Main Account's balance and Savings' shares", async () => {
+  it("plans the sends over Main Account's balance and Savings' shares, and the add's time over the rollup's epoch", async () => {
     // The suite's session outlives each test; a fresh one loads the identity this test saves.
     closeSession()
     openTestSession({ auth: fakeAuth() })
@@ -564,6 +569,8 @@ describe("the move's tokens", () => {
     })
     // Main's 3 under a cap of 2 is two sends; Savings' 10 under a cap of 7 is two more.
     expect(plan.moves).toBe(4)
+    // No burns yet and no proofs this node can show: 600 s, 32 slots of 36 s, 900 s, 15 min.
+    expect(plan.takesMs).toBe(3_552_000)
   })
 })
 

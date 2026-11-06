@@ -192,6 +192,7 @@ function damaged(): unknown[] {
     },
     { ...saved, plan: { ...saved.plan, fundingAmount: "oops" } },
     { ...saved, plan: { ...saved.plan, deposited: "oops" } },
+    { ...saved, plan: { ...saved.plan, takesMs: "40 min" } },
     { ...saved, publish: { count: 1, history: [{ txHash: word(1) }] } },
     { ...saved, sweep: { index: 3, blockHash: word(1), credited: "1" } },
     { ...saved, move: { runs: [{ plannedAt: 1, m: 1, depositBound: false }] } },
