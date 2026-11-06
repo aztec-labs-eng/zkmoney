@@ -109,17 +109,19 @@ export function ExternalWalletPayModal({
   // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
   const rowToken = settlementToken(depositTokens, result.token) ?? result.token
   const txAmountCap = useRowTxAmountCap(rowToken)
-  const { config } = useSession().page
+  const { page } = useSession()
+  const { config } = page
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // Copy or Show QR waiting on the capacity warning.
   const [warning, setWarning] = useState<"copy" | "qr">()
   // Dev `/pay/<tag>?mock=<view>` (src/dev/mockPay.tsx). Production drops it.
-  const mock = import.meta.env.DEV ? mockPay(config) : undefined
+  const mock = import.meta.env.DEV ? mockPay(page) : undefined
   const realL1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const l1 =
-    (import.meta.env.DEV ? useMockL1(mock, config.l1ChainId, realL1.wagmi) : undefined) ?? realL1
+    (import.meta.env.DEV ? useMockL1(page, mock, config.l1ChainId, realL1.wagmi) : undefined) ??
+    realL1
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account
@@ -133,7 +135,7 @@ export function ExternalWalletPayModal({
   const payee = result.sipaAddress as Address
   const bridge = profileBridge(config)
   const realBridgeIn = useMemo(() => bridgeInProvider(config), [config])
-  const bridgeIn = import.meta.env.DEV && mock ? mockPayBridgeIn(config) : realBridgeIn
+  const bridgeIn = import.meta.env.DEV && mock ? mockPayBridgeIn(page) : realBridgeIn
   // Paying from another chain bridges to the payee's address; it needs a connected wallet too.
   const [bridging, setBridging] = useState(!!mock?.seed?.bridge)
   // A payment from this browser that nothing here can show settled: paying again could pay twice.
@@ -145,7 +147,7 @@ export function ExternalWalletPayModal({
   const endMock = <A extends unknown[]>(then: (...args: A) => void) =>
     import.meta.env.DEV && mock
       ? (...args: A) => {
-          endPayMock()
+          endPayMock(page)
           then(...args)
         }
       : then

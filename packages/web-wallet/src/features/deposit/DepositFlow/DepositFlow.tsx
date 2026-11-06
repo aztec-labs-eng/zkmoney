@@ -157,7 +157,7 @@ export function DepositFlow({
 }) {
   // Dev `/deposit?mock=` starts at the mocked step.
   const { device, database, page } = useSession()
-  const mock = import.meta.env.DEV ? mockDeposit(page.config) : undefined
+  const mock = import.meta.env.DEV ? mockDeposit(page) : undefined
   const seeded = mock?.seed?.entry && mock
   const first: Step = intro ? "intro" : "pick"
   const [history, setHistory] = useState<Step[]>(seeded?.seed?.flow ?? [first])

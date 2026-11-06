@@ -19,10 +19,12 @@ import {
   decimalsOf,
   mockBridgeIn,
   mockBridgeRecord,
+  mockState,
   SIPA,
   type BridgeStatus,
   type DepositSeed,
   type MockConfig,
+  type MockPage,
 } from "./mockDeposit"
 
 const REQUESTED = parseUnits("25", 18)
@@ -88,26 +90,36 @@ const MOCKS: Record<string, MockDef> = {
   },
 }
 
-let ended = false
-let parsed: { at: string; mock: PayMock | undefined } | undefined
+interface PayMockState {
+  parsed?: { at: string; mock: PayMock | undefined }
+  ended: boolean
+  provider?: BridgeInProvider
+}
+
+const payState = (page: MockPage) => mockState<PayMockState>(page, "pay", () => ({ ended: false }))
 
 /** The mock `/pay/<tag>` was opened with; undefined anywhere else, and outside demo mode. */
-export function mockPay(config: MockConfig): PayMock | undefined {
+export function mockPay(page: MockPage): PayMock | undefined {
   if (!import.meta.env.DEV || typeof window === "undefined" || !isDemoMode()) return undefined
   const tag = /^\/pay\/([^/]+)\/?$/.exec(window.location.pathname)?.[1]
   if (!tag) return undefined
+  const state = payState(page)
+  if (!state) return undefined
   const at = `${tag}${window.location.search}`
-  if (parsed?.at !== at) {
-    ended = false
-    parsed = { at, mock: parse(decodeURIComponent(tag).toLowerCase(), window.location.search, config) }
+  if (state.parsed?.at !== at) {
+    state.ended = false
+    const mock = parse(decodeURIComponent(tag).toLowerCase(), window.location.search, page.config)
+    state.parsed = { at, mock }
   }
-  if (ended && parsed.mock?.seed) parsed.mock = { ...parsed.mock, seed: undefined }
+  const { parsed } = state
+  if (state.ended && parsed.mock?.seed) parsed.mock = { ...parsed.mock, seed: undefined }
   return parsed.mock
 }
 
 /** Closing a sheet ends the seed: the next open starts the real way, still on the fakes. */
-export function endPayMock(): void {
-  ended = true
+export function endPayMock(page: MockPage): void {
+  const state = payState(page)
+  if (state) state.ended = true
 }
 
 function parse(tag: string, search: string, config: MockConfig): PayMock | undefined {
@@ -157,11 +169,15 @@ function parse(tag: string, search: string, config: MockConfig): PayMock | undef
   }
 }
 
-let provider: BridgeInProvider | undefined
 /** The deposit mock's quotes; every status read finds the bridge still pending, so nothing reads
  *  an origin chain. */
-export function mockPayBridgeIn(config: MockConfig): BridgeInProvider {
-  provider ??= { ...mockBridgeIn(config), status: async () => ({ status: "pending" }) }
+export function mockPayBridgeIn(page: MockPage): BridgeInProvider {
+  const state = payState(page)
+  const provider: BridgeInProvider = state?.provider ?? {
+    ...mockBridgeIn(page),
+    status: async () => ({ status: "pending" }),
+  }
+  if (state) state.provider = provider
   return provider
 }
 

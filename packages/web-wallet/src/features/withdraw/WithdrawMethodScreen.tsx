@@ -134,9 +134,9 @@ export interface WithdrawLocationState {
  */
 export function WithdrawMethodScreen() {
   // Each dev mock mounts its own landing, so its seeded state starts over.
-  const { config } = useSession().page
+  const { page } = useSession()
   const mockKey = import.meta.env.DEV ? useLocation().search : undefined
-  const mock = import.meta.env.DEV ? mockWithdraw(config) : undefined
+  const mock = import.meta.env.DEV ? mockWithdraw(page) : undefined
   // Dev `/withdraw?mock=list`: links to every mocked view. Production drops it.
   if (import.meta.env.DEV && mock?.name === "list") return <WithdrawMockList />
   return <WithdrawLanding key={mockKey} />
@@ -144,8 +144,9 @@ export function WithdrawMethodScreen() {
 
 function WithdrawLanding() {
   // Dev `/withdraw?mock=<view>` (src/dev/mockWithdraw/mockWithdraw.tsx). Production drops it.
-  const { config } = useSession().page
-  const mock = import.meta.env.DEV ? mockWithdraw(config) : undefined
+  const { page } = useSession()
+  const { config } = page
+  const mock = import.meta.env.DEV ? mockWithdraw(page) : undefined
   const freshAvailable = useFreshAddressAvailable()
   const available = mock ? true : freshAvailable
   const savedWallets = useSavedL1Wallets(Infinity)
@@ -274,7 +275,7 @@ function WithdrawLanding() {
               routes={routes}
               l1ChainId={config.l1ChainId}
               onClose={() => {
-                if (import.meta.env.DEV) endWithdrawMock()
+                if (import.meta.env.DEV) endWithdrawMock(page)
                 setFlow(undefined)
                 if (routed) navigate("/withdraw", { replace: true })
               }}

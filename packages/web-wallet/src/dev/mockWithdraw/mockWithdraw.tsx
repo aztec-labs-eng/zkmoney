@@ -24,6 +24,8 @@ import type {
 import { WalletError } from "@obsidion/front-core"
 import type { BridgeOutQuote, BridgeOutToken } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
+import type { Page } from "../../app/sessionDeps"
+import { mockState } from "../mockDeposit"
 import { bridgeOutChains } from "../../features/withdraw/bridgeOut"
 import type { BridgeOutChain } from "../../features/withdraw/bridgeOut"
 import type { AddressFacts, AddressFactsRead } from "../../features/withdraw/addressFacts"
@@ -716,19 +718,30 @@ function speedLoader(speed: Speed): LoadFasterWithdrawal {
 
 const SPEED_NODE = {} as WithdrawalSpeedupNode
 
-let ended = false
-let parsed: { search: string; mock: WithdrawMock | undefined } | undefined
+/** The page a withdraw mock reads its config from and keeps its state on. */
+type WithdrawMockPage = { config: WebWalletConfig; mocks?: Page["mocks"] }
+
+interface WithdrawMockState {
+  parsed?: { search: string; mock: WithdrawMock | undefined }
+  ended: boolean
+}
+
+const withdrawState = (page: WithdrawMockPage) =>
+  mockState<WithdrawMockState>(page, "withdraw", () => ({ ended: false }))
 
 /** The mock `/withdraw` was opened with; undefined anywhere else, and outside demo mode. */
-export function mockWithdraw(config: WebWalletConfig): WithdrawMock | undefined {
+export function mockWithdraw(page: WithdrawMockPage): WithdrawMock | undefined {
   if (!import.meta.env.DEV || typeof window === "undefined" || !isDemoMode()) return undefined
   if (window.location.pathname.replace(/\/$/, "") !== "/withdraw") return undefined
+  const state = withdrawState(page)
+  if (!state) return undefined
   const search = window.location.search
-  if (parsed?.search !== search) {
-    ended = false
-    parsed = { search, mock: parse(search, config) }
+  if (state.parsed?.search !== search) {
+    state.ended = false
+    state.parsed = { search, mock: parse(search, page.config) }
   }
-  if (ended && parsed.mock?.seed) parsed.mock = { ...parsed.mock, seed: undefined }
+  const { parsed } = state
+  if (state.ended && parsed.mock?.seed) parsed.mock = { ...parsed.mock, seed: undefined }
   return parsed.mock
 }
 
@@ -764,8 +777,9 @@ function parse(search: string, config: WebWalletConfig): WithdrawMock | undefine
 }
 
 /** Closing the flow ends the seed: the next open starts the real way, still on the fakes. */
-export function endWithdrawMock(): void {
-  ended = true
+export function endWithdrawMock(page: WithdrawMockPage): void {
+  const state = withdrawState(page)
+  if (state) state.ended = true
 }
 
 /** The mock's balance, read live. */

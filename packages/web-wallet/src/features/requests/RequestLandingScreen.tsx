@@ -186,7 +186,7 @@ function FullRequestLanding({
   )
   const standing = !fragment && pathTag !== undefined
   // Dev `/pay/<tag>?mock=<view>` (src/dev/mockPay.tsx). Production drops it.
-  const mock = import.meta.env.DEV ? mockPay(session.page.config) : undefined
+  const mock = import.meta.env.DEV ? mockPay(session.page) : undefined
   const read = useMemo(() => {
     // The link is untrusted input and its tag derives the payee's deposit address, which a
     // different case resolves differently. Fold it once here so every consumer agrees; a tag
@@ -388,7 +388,7 @@ function AccountlessRequest({
   const [signup, setSignup] = useState(false)
   // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
   const [receiving, setReceiving] = useState(false)
-  const [payOpen, setPayOpen] = useState(() => !!(import.meta.env.DEV && mockPay(config)?.seed))
+  const [payOpen, setPayOpen] = useState(() => !!(import.meta.env.DEV && mockPay(page)?.seed))
   const { demandBoot } = usePxeBoot(page)
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
@@ -413,7 +413,7 @@ function AccountlessRequest({
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (inFlight.current?.packet !== packet || inFlight.current.attempt !== attempt) {
-      const mocked = import.meta.env.DEV ? mockPay(config)?.result : undefined
+      const mocked = import.meta.env.DEV ? mockPay(page)?.result : undefined
       const result = (async (): Promise<PanelState> => {
         if (mocked) return { kind: "resolved", result: mocked }
         try {

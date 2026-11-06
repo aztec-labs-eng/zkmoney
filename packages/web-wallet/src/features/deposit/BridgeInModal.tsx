@@ -32,6 +32,7 @@ import { floorTo, shortL1Addr, usdFigure } from "../../ui/format"
 import { coinFigure, displayDecimals } from "../../ui/coinDecimals"
 import { showReportableError } from "../../errors/errorModal"
 import { useSession } from "../../session/session"
+import { useScreenFlow } from "../../ui/useScreenFlow"
 import { CoinIcon, OriginTokenIcon } from "./DepositAddressSheet/DepositAddressSheet"
 import { AmountStep } from "../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../ui/flow/AmountStep/AmountStep.copy"
@@ -233,9 +234,9 @@ export function BridgeInModal({
   const routes = useMemo(() => bridgeRoutes(bridge, landing), [bridge, landing])
   // Dev `/deposit?mock=` or `/pay/<tag>?mock=` starts at the mocked step, with the origin balance
   // it would read.
-  const { config } = useSession().page
+  const { page } = useSession()
   const seed = import.meta.env.DEV
-    ? (toLabel ? mockPay(config) : mockDeposit(config))?.seed?.bridge
+    ? (toLabel ? mockPay(page) : mockDeposit(page))?.seed?.bridge
     : undefined
   const [step, setStep] = useState<Step>(seed?.step ?? "amount")
   const [chainId, setChainId] = useState(picked?.chainId ?? routes[0]?.chain.chainId)
@@ -289,19 +290,20 @@ export function BridgeInModal({
   const record = tracked ?? sent
   // A journey mock plays its seeded record through each phase.
   const [seededLanded, setSeededLanded] = useState(seed?.landed)
-  const journey = seed?.journey
-  useEffect(() => {
-    if (!journey) return
-    const filled = setTimeout(
-      () => setSent((r) => r && { ...r, status: "filled", endTime: Date.now() }),
-      4_000,
-    )
-    const landed = setTimeout(() => setSeededLanded(true), 10_000)
-    return () => {
-      clearTimeout(filled)
-      clearTimeout(landed)
-    }
-  }, [journey])
+  useScreenFlow(seed?.journey, (live) => ({
+    start(signal) {
+      if (!live()) return
+      const filled = setTimeout(
+        () => setSent((r) => r && { ...r, status: "filled", endTime: Date.now() }),
+        4_000,
+      )
+      const landed = setTimeout(() => setSeededLanded(true), 10_000)
+      signal.addEventListener("abort", () => {
+        clearTimeout(filled)
+        clearTimeout(landed)
+      })
+    },
+  }))
 
   // The quote's input and fee are in the origin token's units; what lands is in the landing's.
   const inDecimals = originDecimals ?? originCoin?.decimals ?? 6
@@ -457,6 +459,7 @@ export function BridgeInModal({
   /** Saves the sent bridge-in, where it is not a payment, and shows its status. Never throws. */
   const track = async (record: BridgeInRecord) => {
     setSent(record)
+    payment.follow(record)
     setStep("status")
     const saving = paying ? undefined : session.bridgeIns.create(record)
     // The origin wallet joins the saved wallets, as a deposit's funder does. Never throws.
@@ -603,27 +606,42 @@ export function BridgeInModal({
     if (step === "progress") setStep("amount")
   }, [account, step])
 
-  // A payment's status is read here while the sheet is open; nothing is saved on this device.
+  // A payment's status is read here while the sheet is open: at once for each record it shows,
+  // then every 10s. Nothing is saved on this device.
   const originReads = useMemo(() => originChainReader(() => bridge.chains), [bridge])
-  useEffect(() => {
-    if (!paying || !sent || !isBridgeInPending(sent)) return
-    let stale = false
-    const read = () =>
-      readBridgeIn(sent, { provider, origin: originReads }).then(
-        ({ record, status }) => {
-          if (stale) return
-          const next = bridgeInReported(record, status, Date.now()) ?? record
-          if (next !== sent) setSent(next)
-        },
-        (e: unknown) => console.warn("[bridge-in] payment status read failed", e),
-      )
-    void read()
-    const timer = setInterval(() => void read(), 10_000)
-    return () => {
-      stale = true
-      clearInterval(timer)
+  const { pace } = session.page
+  const payment = useScreenFlow({ paying, sent, provider, originReads }, (live) => {
+    let shown: AbortSignal | undefined
+    // The record the sheet shows; a read of an older one is dropped.
+    let latest: BridgeInRecord | undefined
+    const read = async (): Promise<void> => {
+      const reading = latest
+      const { paying: reads, provider: bridgeIn, originReads: origin } = live()
+      if (!reads || !reading || !isBridgeInPending(reading)) return
+      try {
+        const { record, status } = await readBridgeIn(reading, { provider: bridgeIn, origin })
+        if (shown?.aborted || latest !== reading) return
+        const next = bridgeInReported(record, status, Date.now()) ?? record
+        if (next === reading) return
+        setSent(next)
+        follow(next)
+      } catch (e) {
+        console.warn("[bridge-in] payment status read failed", e)
+      }
     }
-  }, [paying, sent, provider, originReads])
+    const follow = (record: BridgeInRecord | undefined) => {
+      latest = record
+      void read()
+    }
+    return {
+      start(signal: AbortSignal) {
+        shown = signal
+        follow(live().sent)
+        signal.addEventListener("abort", pace.every(10_000, read))
+      },
+      follow,
+    }
+  })
 
   const inFigure = (atomic: bigint) => coinFigure(formatUnits(atomic, inDecimals), symbol ?? "")
   // A dollar coin reads in dollars; ETH or BTC reads in its own units.

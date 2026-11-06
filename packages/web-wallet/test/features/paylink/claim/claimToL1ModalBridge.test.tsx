@@ -177,7 +177,8 @@ async function click(el: Element | null | undefined) {
 const primary = () => container.querySelector<HTMLButtonElement>('[data-testid="primary"]')
 async function chooseBaseAndPaste() {
   render()
-  await act(async () => {})
+  // The bridge chains are a lookup, read a timer tick after the sheet opens.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
   await click(container.querySelector('[data-testid="claim-network"]'))
   await click(container.querySelector(`[data-testid="picker-${base.chainId}"]`))
   const input = container.querySelector("input")!

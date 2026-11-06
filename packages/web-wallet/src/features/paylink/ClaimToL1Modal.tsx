@@ -4,6 +4,7 @@ import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "vi
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AddressScreener, WithdrawalSpeedupNode } from "@obsidion/front-core"
+import { useLookup } from "@obsidion/front-core"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -58,6 +59,8 @@ import {
   type BridgeOutChain,
   type BridgeOutChoice,
 } from "../withdraw/bridgeOut"
+
+const NO_ROUTES: readonly BridgeOutChain[] = []
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
@@ -159,7 +162,12 @@ export function ClaimToL1Modal({
   const [emailCaller, setEmailCaller] = useState<{ payee: Address; caller: Fr }>()
   const isEmail = link.flavor === "email"
   // Another chain, for a direct link: its proof binds nothing, so the leg is planned at the burn.
-  const [routes, setRoutes] = useState<BridgeOutChain[]>([])
+  const routesRead = useLookup(
+    isEmail ? undefined : link.tokenAddress || undefined,
+    async (token: string) => bridgeOutChains(config, await paylinkTuple({ config, chain }, token)),
+    { delayMs: 0 },
+  )
+  const routes = routesRead.status === "answered" ? routesRead.value : NO_ROUTES
   const [choosingChain, setChoosingChain] = useState(false)
   const [bridgeChainId, setBridgeChainId] = useState<number>()
   const [bridgeToken, setBridgeToken] = useState<BridgeOutChoice["token"]>()
@@ -256,16 +264,6 @@ export function ClaimToL1Modal({
     if (!link.tokenAddress) throw new Error("The link token is not available yet")
     return paylinkTuple({ config, chain }, link.tokenAddress)
   }, [link.tokenAddress, config, chain])
-  useEffect(() => {
-    if (isEmail) return
-    let live = true
-    readSource()
-      .then((tuple) => live && setRoutes(bridgeOutChains(config, tuple)))
-      .catch(() => live && setRoutes([]))
-    return () => {
-      live = false
-    }
-  }, [isEmail, readSource, config])
   const simulateSourceSwap = useCallback<SimulateSwap>(
     async (args, page) => simulateSwapForTuple(args, await readSource(), page),
     [readSource],

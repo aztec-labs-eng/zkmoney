@@ -89,7 +89,6 @@ import { countingLocalRefusals } from "./localRefusals"
 import { type RetiredSession, findRetiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
-import { sessionSigningSignal } from "./signingAbort"
 import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
 import {
   type PasskeyAnswer,
@@ -384,6 +383,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readAccount?: () => Promise<StoredAccountSnapshot | null>
   private writeSigner?: (signer: WebAuthnData) => Promise<void>
   private readonly derivedKeys = new Map<string, Uint8Array>()
+  /** The window in which one flow may end the session signer's passkey prompt. */
+  private signing?: AbortController
 
   constructor(options: WebAlphaAuthServiceOptions) {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
@@ -858,7 +859,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     pubkey: Uint8Array,
     credentialId: string,
     passkeys: readonly string[],
-    signalOf: () => AbortSignal | undefined = sessionSigningSignal,
+    signalOf: () => AbortSignal | undefined = () => this.signing?.signal,
   ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
     if (!memberOf(passkeys, buf.toString("hex"))) {
@@ -885,6 +886,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
     )
     this.providerCredential.set(provider, credentialId)
     return provider
+  }
+
+  /** Opens a flow's signing window; aborting the controller ends the prompt it is waiting on. */
+  beginSigning(): AbortController {
+    this.signing = new AbortController()
+    return this.signing
+  }
+
+  /** Closes the window `controller` opened, so later prompts are unaffected. */
+  endSigning(controller: AbortController): void {
+    if (this.signing === controller) this.signing = undefined
   }
 
   /**

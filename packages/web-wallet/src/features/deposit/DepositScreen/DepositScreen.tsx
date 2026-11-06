@@ -195,10 +195,10 @@ export function DepositScreen(props: { claimName: ChosenNameClaim; onClose?: () 
   const { tokens, failed, retry } = useDepositTokensRead(intent)
   // Each dev mock mounts its own screen, so its seeded state starts over.
   const { search } = useLocation()
-  const { config } = useSession().page
+  const { page } = useSession()
   const mockKey = import.meta.env.DEV ? search : undefined
   // Dev `/deposit?mock=list`: links to every mocked view. Production drops it.
-  if (import.meta.env.DEV && mockDeposit(config)?.name === "list") return <DepositMockList />
+  if (import.meta.env.DEV && mockDeposit(page)?.name === "list") return <DepositMockList />
   if (known && tokens?.offered.length)
     return <DepositScreenBody key={mockKey} {...props} tokens={tokens} intent={intent} />
   const title = owed ? depositCopy.titleActivate : depositCopy.title
@@ -235,7 +235,7 @@ function DepositScreenBody({
   const navigate = useNavigate()
   // Dev `/deposit?mock=<view>` (src/dev/mockDeposit.tsx). Production drops it.
   const session = useSession()
-  const mock = import.meta.env.DEV ? mockDeposit(session.page.config) : undefined
+  const mock = import.meta.env.DEV ? mockDeposit(session.page) : undefined
   const identity = useStore(session.identity).value
   const handle = (import.meta.env.DEV && mock?.handle) || identity?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
@@ -290,7 +290,7 @@ function DepositScreenBody({
   const busy = useUserFlowActive()
   const realL1 = useL1Wallet({ expectedChainId: l1ChainId, rpcUrl: l1RpcUrl })
   // Undefined without a dev mock.
-  const l1 = useMockL1(mock, l1ChainId, realL1.wagmi) ?? realL1
+  const l1 = useMockL1(session.page, mock, l1ChainId, realL1.wagmi) ?? realL1
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account
@@ -313,7 +313,7 @@ function DepositScreenBody({
   }>()
   const bridge = profileBridge(config)
   const realBridgeIn = useMemo(() => bridgeInProvider(config), [config])
-  const bridgeIn = import.meta.env.DEV && mock ? mockBridgeIn(config) : realBridgeIn
+  const bridgeIn = import.meta.env.DEV && mock ? mockBridgeIn(session.page) : realBridgeIn
   const realSaved = useSavedL1WalletList(Infinity)
   const savedWallets = import.meta.env.DEV && mock ? mock.saved : realSaved.wallets
   const [bridging, setBridging] = useState<{ saved?: SavedL1Wallet }>()
@@ -346,7 +346,7 @@ function DepositScreenBody({
   const [closedArrival, setClosedArrival] = useState<string>()
   const arrivedShown = arrived && arrived.sipaAddress !== closedArrival ? arrived : undefined
   const stored = sent
-    ? (import.meta.env.DEV && mockSentRecord(mock, sent, tokens, l1ChainId)) ||
+    ? (import.meta.env.DEV && mockSentRecord(session.page, mock, sent, tokens, l1ChainId)) ||
       records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
   // The user's explicit choice; the hold stays until the saved marker is really gone.
@@ -912,7 +912,7 @@ function DepositScreenBody({
     if (seed.switching && seed.entry?.saved)
       setSwitching({ kind: "bridge", saved: seed.entry.saved })
     if (seed.aboutLimits) setAboutLimits(seed.aboutLimits)
-    showMockError(mock)
+    showMockError(session.page, mock)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, from the mock's seed
   }, [])
   const bridgeNeeded = (coin: DepositTokenOption, amount: bigint) =>
@@ -1345,7 +1345,7 @@ function DepositScreenBody({
     )
 
   const closeEntry = () => {
-    if (import.meta.env.DEV) endDepositMock()
+    if (import.meta.env.DEV) endDepositMock(session.page)
     clearTimeout(waitTimer.current)
     setSheetOpen(false)
     setFundOpen(false)

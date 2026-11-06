@@ -1,5 +1,5 @@
 import { Modal } from "../../../ui/Modal"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
 import { errorMessage } from "../../../errors/catalog"
@@ -197,13 +197,14 @@ export function DepositFromWalletModal({
   // The picked token's row: its cap, its capacity bucket and the token it credits.
   const txAmountCap = useRowTxAmountCap(token.settlesIn)
   const depositTokens = useDepositTokens()
-  const { config } = useSession().page
+  const { page } = useSession()
+  const { config } = page
   const isSandbox = config.network === Network.SANDBOX
   const [amount, setAmount] = useState(
     fixedAmount ?? (initial?.side === "to" ? initial.amount : ""),
   )
   // Dev `/deposit?mock=` starts at the mocked phase.
-  const seed = import.meta.env.DEV && !payee ? mockDeposit(config)?.seed?.fund : undefined
+  const seed = import.meta.env.DEV && !payee ? mockDeposit(page)?.seed?.fund : undefined
   // `switching` waits on the wallet's chain switch; `switched` carries on into the send.
   const [phase, setPhase] = useState<"form" | "ready" | "switching" | "switched" | "depositing">(
     seed?.phase ?? "form",
@@ -482,13 +483,16 @@ export function DepositFromWalletModal({
     setPhase("switching")
     setPhase((await l1.switchNetwork()) ? "switched" : "ready")
   }
-  // The switch lands on a later render; the send goes on from there. A wallet that said it switched
-  // but stays on another chain sends the user back to the review.
+  const network = isSandbox ? "the sandbox network" : config.l1Chain.name
+  // The switch lands on a later render; the send goes on from there, with that render's `run`. A
+  // wallet that said it switched but stays on another chain sends the user back to the review.
+  const latestRun = useRef(run)
+  latestRun.current = run
   useEffect(() => {
     if (phase !== "switched") return
     if (!l1.wrongChain) {
       setPhase("ready")
-      void run()
+      void latestRun.current()
       return
     }
     const timer = setTimeout(() => {
@@ -496,7 +500,7 @@ export function DepositFromWalletModal({
       setPreflightNote(fmt(copy.progress.switchFailed, { network }))
     }, SWITCH_WAIT_MS)
     return () => clearTimeout(timer)
-  }, [phase, l1.wrongChain])
+  }, [phase, l1.wrongChain, network])
 
   // No dismissing mid-transfer: the address is single-use and a second sheet could fund it twice.
   const dismiss = () => {
@@ -505,7 +509,6 @@ export function DepositFromWalletModal({
   // Back on every step but the transfer itself.
   const back = phase === "form" ? onBack : phase === "ready" ? () => setPhase("form") : undefined
   const busy = phase === "switching" || phase === "switched" || phase === "depositing"
-  const network = isSandbox ? "the sandbox network" : config.l1Chain.name
 
   const from = bridgeMode
     ? copy.browserWallet

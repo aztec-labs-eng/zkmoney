@@ -8,7 +8,7 @@
  * its controls then run the real handlers against the fakes. Closing the flow ends the seed.
  * `import.meta.env.DEV` is a build-time literal at every call site — production drops this module.
  */
-import { useSyncExternalStore } from "react"
+import { memoryStore, useStore, type Store } from "@obsidion/front-core"
 import type { Config } from "wagmi"
 import { Link } from "react-router-dom"
 import { parseUnits, type Address, type Hex } from "viem"
@@ -20,6 +20,7 @@ import type {
   SipaDeposit,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
+import type { Page } from "../app/sessionDeps"
 import { showReportableError } from "../errors/errorModal"
 import { isDemoMode } from "./demoFlag"
 import type { DepositFlowStep, DepositIntent } from "../features/deposit/DepositFlow/DepositFlow"
@@ -428,6 +429,34 @@ const MOCKS: Record<string, MockDef> = {
 /** The page config a mock reads. */
 export type MockConfig = Pick<WebWalletConfig, "l1ChainId" | "bridge">
 
+/** The page a mock reads its config from and keeps its state on. */
+export type MockPage = { config: MockConfig; mocks?: Page["mocks"] }
+
+/** `key`'s state on a demo page, built on first read; undefined on any other page. */
+export function mockState<T>(page: MockPage, key: string, build: () => T): T | undefined {
+  if (!page.mocks) return undefined
+  return (page.mocks[key] ??= build()) as T
+}
+
+interface DepositMockState {
+  parsed?: { search: string; mock: DepositMock | undefined }
+  ended: boolean
+  errorShown: boolean
+  /** One object per sent deposit, as a store's. */
+  sentRecord?: SipaDeposit
+  connected: Store<boolean | undefined>
+  bridgeIn?: BridgeInProvider
+}
+
+const depositState = (page: MockPage) =>
+  mockState<DepositMockState>(page, "deposit", () => ({
+    ended: false,
+    errorShown: false,
+    connected: memoryStore<boolean | undefined>(undefined),
+  }))
+
+const NOT_CONNECTED = memoryStore<boolean | undefined>(undefined).readonly
+
 /** `ethereum`, `l1` or the L1's id; a bridge chain's name or id. */
 export function chainFor(network: string | null, bridged: boolean, config: MockConfig): number {
   const l1 = config.l1ChainId
@@ -468,22 +497,23 @@ export function mockBridgeRecord(
   }
 }
 
-let ended = false
-let parsed: { search: string; mock: DepositMock | undefined } | undefined
-
 /** The mock `/deposit` was opened with; undefined anywhere else, and outside demo mode, whose fake
  *  L1, gateway and bridge keep every control off the network. */
-export function mockDeposit(config: MockConfig): DepositMock | undefined {
+export function mockDeposit(page: MockPage): DepositMock | undefined {
   if (!import.meta.env.DEV || typeof window === "undefined" || !isDemoMode()) return undefined
   if (window.location.pathname.replace(/\/$/, "") !== "/deposit") return undefined
+  const state = depositState(page)
+  if (!state) return undefined
   const search = window.location.search
-  if (parsed?.search !== search) {
+  if (state.parsed?.search !== search) {
     // Another mock starts fresh, as on a page load.
-    ended = errorShown = false
-    sentRecord = connected = undefined
-    parsed = { search, mock: parse(search, config) }
+    state.ended = state.errorShown = false
+    state.sentRecord = undefined
+    state.connected = memoryStore<boolean | undefined>(undefined)
+    state.parsed = { search, mock: parse(search, page.config) }
   }
-  if (ended && parsed.mock?.seed) parsed.mock = { ...parsed.mock, seed: undefined }
+  const { parsed } = state
+  if (state.ended && parsed.mock?.seed) parsed.mock = { ...parsed.mock, seed: undefined }
   return parsed.mock
 }
 
@@ -529,16 +559,17 @@ function parse(search: string, config: MockConfig): DepositMock | undefined {
 }
 
 /** Closing the flow ends the seed: the next open starts the real way, still on the fakes. */
-export function endDepositMock(): void {
-  ended = true
+export function endDepositMock(page: MockPage): void {
+  const state = depositState(page)
+  if (state) state.ended = true
 }
 
-let errorShown = false
 /** The seeded failure's error modal, once per page load. */
-export function showMockError(mock: DepositMock | undefined): void {
+export function showMockError(page: MockPage, mock: DepositMock | undefined): void {
   const error = mock?.seed?.error
-  if (!error || errorShown) return
-  errorShown = true
+  const state = depositState(page)
+  if (!error || !state || state.errorShown) return
+  state.errorShown = true
   showReportableError(new Error(error.message), error.context)
 }
 
@@ -563,16 +594,18 @@ export function mockSent(token: DepositTokenOption): SentDeposit {
   }
 }
 
-let sentRecord: SipaDeposit | undefined
 /** The store's record for a mocked sent deposit, at the seeded phase; one object, as a store's. */
 export function mockSentRecord(
+  page: MockPage,
   mock: DepositMock | undefined,
   sent: SentDeposit,
   tokens: DepositTokens,
   l1ChainId: number,
 ): SipaDeposit | undefined {
   const phase = mock?.seed?.sent
-  if (!phase) return undefined
+  const state = depositState(page)
+  if (!phase || !state) return undefined
+  const { sentRecord } = state
   if (
     sentRecord &&
     sentRecord.sipaAddress === sent.address &&
@@ -584,7 +617,7 @@ export function mockSentRecord(
   const start = Date.now() - 4 * 60_000
   const fee = parseUnits("0.85", decimals)
   const gross = parseUnits(sent.amount, decimals)
-  sentRecord = {
+  state.sentRecord = {
     sipaAddress: sent.address,
     phase,
     amount: sent.amount,
@@ -607,20 +640,7 @@ export function mockSentRecord(
     ...(["claimed", "failed", "recovered"].includes(phase) && { endTime: start + 3 * 60_000 }),
     ...(phase === "failed" && { error: "The sweep reverted on Ethereum." }),
   }
-  return sentRecord
-}
-
-let connected: boolean | undefined
-const listeners = new Set<() => void>()
-const subscribe = (listener: () => void) => {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-const setConnected = (next: boolean) => {
-  connected = next
-  listeners.forEach((listener) => listener())
+  return state.sentRecord
 }
 
 /**
@@ -628,12 +648,15 @@ const setConnected = (next: boolean) => {
  * undefined without a mock.
  */
 export function useMockL1(
+  page: MockPage,
   mock: { connected: boolean } | undefined,
   expectedChainId: number,
   wagmi: Config,
 ) {
-  const on = useSyncExternalStore(subscribe, () => connected ?? !!mock?.connected)
-  if (!mock) return undefined
+  const connected = depositState(page)?.connected
+  const on = useStore(connected ?? NOT_CONNECTED) ?? !!mock?.connected
+  if (!mock || !connected) return undefined
+  const setConnected = (next: boolean) => connected.set(next)
   const connect = async () => setConnected(true)
   const wallet: L1Wallet = {
     account: on ? ACCOUNT : null,
@@ -654,19 +677,19 @@ export function useMockL1(
   return wallet
 }
 
-let bridgeIn: BridgeInProvider | undefined
 /** Quotes at 0.1% with each token's decimals; never sees a bridge call, so nothing fills. */
-export function mockBridgeIn(config: MockConfig): BridgeInProvider {
-  if (bridgeIn) return bridgeIn
+export function mockBridgeIn(page: MockPage): BridgeInProvider {
+  const state = depositState(page)
+  if (state?.bridgeIn) return state.bridgeIn
   const decimals = new Map<string, number>()
-  for (const chain of profileBridge(config)?.chains ?? [])
+  for (const chain of profileBridge(page.config)?.chains ?? [])
     for (const token of chain.in) {
       const address = tokenAddress(token)
       if (address) decimals.set(address.toLowerCase(), decimalsOf(token.symbol))
     }
   const scale = (amount: bigint, from: number, to: number) =>
     to >= from ? amount * 10n ** BigInt(to - from) : amount / 10n ** BigInt(from - to)
-  bridgeIn = {
+  const bridgeIn: BridgeInProvider = {
     quote: async (request): Promise<BridgeInQuote> => {
       const inDecimals = decimals.get(request.inputToken.toLowerCase()) ?? 18
       const outDecimals = decimals.get(request.outputToken.toLowerCase()) ?? LANDING_DECIMALS
@@ -687,6 +710,7 @@ export function mockBridgeIn(config: MockConfig): BridgeInProvider {
     },
     status: async () => undefined,
   }
+  if (state) state.bridgeIn = bridgeIn
   return bridgeIn
 }
 

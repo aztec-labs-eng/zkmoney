@@ -157,6 +157,8 @@ export interface Page extends PageSessions, PageWallet {
   onboardingMock?: () => OnboardingMock | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
+  /** A demo page's `?mock=` views, each keeping its state for the page's life. */
+  mocks?: Record<string, unknown>
   /** Every session of the page reads these. */
   rollup: RollupMigrationStores
   /** The one prover every session of the page shares: user flows go before background proofs. */
@@ -187,7 +189,7 @@ export function openPage(
   {
     primed,
     ...dev
-  }: Pick<Page, "onboardingMock" | "demoDepositAddress"> & {
+  }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "mocks"> & {
     primed?: PrimedReads
   } = {},
 ): Page {

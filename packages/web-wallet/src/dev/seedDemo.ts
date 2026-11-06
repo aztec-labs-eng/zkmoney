@@ -232,7 +232,7 @@ export async function seedDemo(
   primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
 ): Promise<Page | null> {
   const { config } = boot
-  const page = openPage(boot, { onboardingMock, demoDepositAddress, primed })
+  const page = openPage(boot, { onboardingMock, demoDepositAddress, primed, mocks: {} })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
   const foreign = await foreignWalletState(page, config.rpId)

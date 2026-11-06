@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import { ContactRow, Icon, RowChevron, Spinner } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { shortL1Addr } from "../../format"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import type { useL1Wallet } from "../../../session/l1Wallet"
 import { WalletPill } from "../WalletPill/WalletPill"
+import { useScreenFlow } from "../../useScreenFlow"
 import copy from "./ChangeWalletPicker.copy"
 import flowStyles from "../flow.module.css"
 import styles from "./ChangeWalletPicker.module.css"
@@ -48,20 +49,22 @@ export function ChangeWalletPicker({
   const wallet = l1.walletName ?? copy.walletFallback
   // Open while the wallet's account dialog is up; a refusal stays here.
   const [waiting, setWaiting] = useState(false)
-  const mounted = useRef(false)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
+  // A picker closed while the wallet's dialog is up ignores its answer.
+  const flow = useScreenFlow({ l1, onPicked }, (live) => {
+    let shown: AbortSignal | undefined
+    return {
+      start(signal: AbortSignal) {
+        shown = signal
+      },
+      async switchAccount() {
+        setWaiting(true)
+        const switched = await live().l1.switchAccount()
+        if (shown?.aborted) return
+        setWaiting(false)
+        if (switched !== false) live().onPicked(true)
+      },
     }
-  }, [])
-  const switchAccount = async () => {
-    setWaiting(true)
-    const switched = await l1.switchAccount()
-    if (!mounted.current) return
-    setWaiting(false)
-    if (switched !== false) onPicked(true)
-  }
+  })
   const action = (
     testId: string,
     icon: string,
@@ -99,7 +102,7 @@ export function ChangeWalletPicker({
             "refresh",
             copy.switchAccount,
             fmt(waiting ? copy.waiting : copy.switchAccountDetail, { wallet }),
-            () => void switchAccount(),
+            () => void flow.switchAccount(),
             waiting,
           )}
           <WalletPill

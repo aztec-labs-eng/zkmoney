@@ -42,6 +42,8 @@ export interface OperationHandOffProps {
    * under the stage; absent once the prompt is over.
    */
   renderWorking?: (beat: PayWorkingBeat, label?: string, hint?: ReactNode) => ReactNode
+  /** Each beat the hand-off moves to, for a flow that draws its status elsewhere. */
+  onBeat?: (beat: PayWorkingBeat) => void
   /**
    * `sent` holds the beat through the proof, for a flow whose next screen would compete with it:
    * it leaves once the operation is sent. `prepared` holds it through every ceremony and proof the
@@ -60,11 +62,18 @@ export function OperationHandOff({
   onLeave,
   onCancel,
   renderWorking,
+  onBeat,
   until = "handoff",
   prepared = false,
   ref,
 }: OperationHandOffProps) {
-  const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
+  const [beat, showBeat] = useState<PayWorkingBeat>("preparing")
+  const onBeatRef = useRef(onBeat)
+  onBeatRef.current = onBeat
+  const setBeat = useCallback((next: PayWorkingBeat) => {
+    showBeat(next)
+    onBeatRef.current?.(next)
+  }, [])
   const [, refresh] = useReducer((n: number) => n + 1, 0)
   const { operations } = useSession()
   const rootId = useRef<string | undefined>(undefined)
@@ -108,7 +117,7 @@ export function OperationHandOff({
       offLive()
       offList()
     }
-  }, [leave, until, operations])
+  }, [leave, until, operations, setBeat])
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
@@ -129,7 +138,7 @@ export function OperationHandOff({
       provingProgress.off("signing-start", onStart)
       provingProgress.off("signing-end", onEnd)
     }
-  }, [leave, until])
+  }, [leave, until, setBeat])
 
   const root = rootId.current
   const live = operations.live.get()

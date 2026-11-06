@@ -134,8 +134,9 @@ function openTestSession() {
   })
   const contacts = core.createContacts({ db })
   const sipaDeposits = core.createSipaDeposits({ db, account: true })
-  // The sheet reads only the dev mock's seed off the page's config, and demo mode is off.
-  const page = { config: {} }
+  // The sheet reads the dev mock's seed off the page's config, with demo mode off, and polls a
+  // payment on the page's pace.
+  const page = { config: {}, pace: createPace() }
   return {
     bridgeIns,
     contacts,

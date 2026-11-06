@@ -38,7 +38,6 @@ import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/ana
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
-import { beginSigning, endSigning } from "../../../platform/auth/signingAbort"
 import { l1Links } from "../../../ui/detailRows"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
 import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
@@ -289,12 +288,6 @@ const RING_PHASE: Record<WithdrawView, RingPhase> = {
 
 type Beat = OperationHandOffHandle["beat"]
 
-/** Hands the hand-off's beat up to the flow, which draws the status itself. */
-function BeatReport({ beat, onBeat }: { beat: Beat; onBeat: (beat: Beat) => void }) {
-  useEffect(() => onBeat(beat), [beat, onBeat])
-  return null
-}
-
 /**
  * One modal for every withdrawal: the address, or the ether.fi Cash address when `entry.start`
  * asks for it, the amount with its network and coin, gas for an Ethereum address that needs it,
@@ -317,7 +310,7 @@ export function WithdrawFlow({
   const session = useSession()
   const { config, chain } = session.page
   const { l1AddressUrl } = l1Links(config)
-  const mock = import.meta.env.DEV ? mockWithdraw(config) : undefined
+  const mock = import.meta.env.DEV ? mockWithdraw(session.page) : undefined
   const seed = mock?.seed
   const obsidionWallet = useResource(session.wallet)
   const obsidionAccount = useResource(session.account)
@@ -926,7 +919,7 @@ export function WithdrawFlow({
     const cancellation = new Error("Cancelled")
     cancelled.current = false
     setSeededSigning(undefined)
-    const signingWindow = beginSigning()
+    const signingWindow = session.auth.beginSigning()
     ceremony.current = signingWindow
     left.current = false
     setSent({ plan: next, chain: network.name })
@@ -1009,7 +1002,7 @@ export function WithdrawFlow({
       showReportableError(e, context)
       backToReview()
     } finally {
-      endSigning(signingWindow)
+      session.auth.endSigning(signingWindow)
       ceremony.current = undefined
       setStage(undefined)
     }
@@ -1884,7 +1877,9 @@ export function WithdrawFlow({
             ref={handOff}
             onLeave={() => {}}
             until="prepared"
-            renderWorking={(next) => <BeatReport beat={next} onBeat={setBeat} />}
+            // The flow draws the status itself.
+            renderWorking={() => null}
+            onBeat={setBeat}
           />
         )}
         <RingStage
