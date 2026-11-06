@@ -42,10 +42,12 @@ describe("violations", () => {
     assert.deepEqual(newIn(skip, skip.replace("1", "2")), [])
   })
 
-  it("fails a new violation, a changed title and a changed string", () => {
+  it("fails a new violation, a changed title or string, and a swapped option", () => {
     assert.equal(newIn(skip, skip + skip).length, 1)
     assert.equal(newIn(skip, skip.replace('"a b"', '"c"')).length, 1)
     assert.equal(newIn(skip, skip.replace('"a b"', '"ab"')).length, 1)
+    const option = (o) => `it("a", { ${o}: true }, f)`
+    assert.equal(newIn(option("skip"), option("only")).length, 1)
   })
 
   it("fails a skip that moves to a same-named test in another suite", () => {

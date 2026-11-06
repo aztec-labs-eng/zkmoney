@@ -67,9 +67,12 @@ export function violations(source, path) {
   const title = (node) => text(...node.arguments[0].range)
   return messages
     .filter((message) => message.ruleId || message.fatal)
-    .map(({ ruleId, line, column, message, fatal }) => {
+    .map(({ ruleId, line, column, endLine, endColumn, message, fatal }) => {
       if (fatal) return { path, ruleId: "parse", line, message, key: `parse\0${path}` }
-      let node = code.getNodeByRangeIndex(code.getIndexFromLoc({ line, column: column - 1 }))
+      const start = code.getIndexFromLoc({ line, column: column - 1 })
+      // The reported code itself, so that `{ skip: true }` and `{ only: true }` differ.
+      const reported = text(start, code.getIndexFromLoc({ line: endLine, column: endColumn - 1 }))
+      let node = code.getNodeByRangeIndex(start)
       while (node && node.type !== "CallExpression") node = node.parent
       const titles = []
       for (let parent = node?.parent; parent; parent = parent.parent)
@@ -80,7 +83,7 @@ export function violations(source, path) {
         ruleId,
         line,
         message,
-        key: [path, ruleId, ...titles, node && callText(node)].join("\0"),
+        key: [path, ruleId, ...titles, node && callText(node), reported].join("\0"),
       }
     })
 }
