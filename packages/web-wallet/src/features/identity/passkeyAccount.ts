@@ -21,7 +21,7 @@ import {
 } from "../../platform/auth/WebAlphaAuthService"
 import { pubkeyHexFrom, type OnboardingKeys } from "../../session/account"
 import { GateCancelledError, type CeremonyGate } from "./ceremonyGate"
-import { commitSecret, type CommitScope, type Session } from "../../session/session"
+import { commitSecret, handOffAccount, type CommitScope, type Session } from "../../session/session"
 
 /** Where a sign-in saves the account it adopted: the session's record once the commit lands. */
 export type AccountsOf = () => Pick<AccountRecord, "apply">
@@ -141,7 +141,9 @@ export async function adoptRecoveredAccount(
       // reaches no caller.
       if (!held()) throw new SessionChangedError()
     })
-    return { account, held, session }
+    // A save over a record that failed to open is read by the session the hand-off opens.
+    const failed = session.accountRecord?.view.get().failed
+    return { account, held, session: failed ? handOffAccount(session, account) : session }
   } catch (err) {
     throw markCommitted(err)
   }

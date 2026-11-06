@@ -94,4 +94,21 @@ describe("handOffAccount", () => {
     const visitorOps = createOperations({ db: deviceDb.scoped(namespaceOf(null).prefix) })
     expect(await visitorOps.get("op-1")).toBeUndefined()
   })
+
+  it.each([
+    ["keeps the open session over a record that loaded", undefined, false],
+    ["opens a new session over a record that failed to open, which reads the save", "x", true],
+  ])("%s", async (_, blob, replaced) => {
+    await writeDeviceKeys(deviceDb, { storageId: "account-a" })
+    const db = deviceDb.scoped(namespaceOf("account-a").prefix)
+    if (blob) await db.write(async (w) => w.put("obsidion_accounts", blob))
+    const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(sessionPage()))
+    await Promise.allSettled([open.accountRecord!.get()])
+    await open.accountRecord!.apply(account("0xa"))
+    const session = handOffAccount(open, {} as ObsidionAccount)
+
+    expect(session !== open).toBe(replaced)
+    expect(openedSession.get()).toBe(session)
+    expect(await session.accountRecord!.get()).toMatchObject({ completeAddress: "0xa" })
+  })
 })
