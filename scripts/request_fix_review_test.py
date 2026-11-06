@@ -16,7 +16,7 @@ ISSUES = [
     {"number": 6, "labels": ["flaky-test"], "assignees": ["dave"], "pull_request": {}},
     {"number": 9, "labels": ["claudebox"]},
 ]
-BODY = "Fixes #3, and closes #4.\n\nAlso fixes #5 and resolves #6. Fixes #3 again."
+BODY = "Fixes #3, and closes #4.\n\nAlso fixes #5, #77 (no such issue), and resolves #6. Fixes #3 again."
 ENV = {"GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "9", "PR_AUTHOR": "labsbox[bot]", "PR_BODY": BODY}
 
 
@@ -35,9 +35,12 @@ class RequestFixReviewTest(unittest.TestCase):
         self.assertEqual(r.main(ENV, gh), 0)
         self.assertEqual((gh.reviewers, gh.issues[9]["comments"]), ({9: ["alice", "bob"]}, []))
 
+        # A refused request mentions them once, however many events follow.
         gh = FakeGitHub(issues=ISSUES, fail=lambda args: "repos/o/r/pulls/9/requested_reviewers" in args)
-        self.assertEqual(r.main(ENV, gh), 0)
+        for _ in range(2):
+            self.assertEqual(r.main(ENV, gh), 0)
         self.assertEqual(gh.reviewers, {})
+        self.assertEqual(len(gh.issues[9]["comments"]), 1)
         self.assertTrue(gh.issues[9]["comments"][0].startswith("@alice @bob"))
 
 

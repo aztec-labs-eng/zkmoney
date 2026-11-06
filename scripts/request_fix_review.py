@@ -11,6 +11,7 @@ import sys
 
 FIXES_RE = re.compile(r"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+#(\d+)\b", re.IGNORECASE)
 CI_LABELS = {"flaky-test", "test-failure"}
+MARKER = "<!-- request-fix-review -->"
 
 
 def run_gh(*args):
@@ -21,7 +22,10 @@ def reviewers(repo, body, author, gh):
     """The assignees of the CI issues the body fixes, without the PR's author."""
     names = []
     for number in dict.fromkeys(FIXES_RE.findall(body or "")):
-        issue = json.loads(gh("api", f"repos/{repo}/issues/{number}"))
+        try:
+            issue = json.loads(gh("api", f"repos/{repo}/issues/{number}"))
+        except subprocess.CalledProcessError:
+            continue  # a mistyped number
         if "pull_request" in issue or not CI_LABELS & {label["name"] for label in issue["labels"]}:
             continue
         names += [user["login"] for user in issue.get("assignees") or [] if user["login"] != author]
@@ -40,9 +44,12 @@ def request(env, gh):
         print(f"request_fix_review: requested {', '.join(names)}")
     except subprocess.CalledProcessError as error:
         print(f"request_fix_review: review request refused: {error.stderr}", file=sys.stderr)
+        comments = json.loads(gh("api", f"repos/{repo}/issues/{pr}/comments"))
+        if any(MARKER in comment["body"] for comment in comments):
+            return  # an earlier event already mentioned them
         mentions = " ".join(f"@{name}" for name in names)
         gh("api", "-X", "POST", f"repos/{repo}/issues/{pr}/comments",
-           "-f", f"body={mentions}: this LabsBox PR fixes a CI issue assigned to you. Please review it.")
+           "-f", f"body={mentions}: this LabsBox PR fixes a CI issue assigned to you. Please review it.\n\n{MARKER}")
 
 
 def main(env=os.environ, gh=run_gh):
