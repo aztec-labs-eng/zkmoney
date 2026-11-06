@@ -14,3 +14,8 @@ it("hands every session its page, over the boot's config", async () => {
   expect(boot.contractServiceOptions.oxideEnvProfile).toBe(boot.config.oxideProfile)
   for (const deps of [visitor, account]) expect(deps.page).toBe(page)
 })
+
+it("counts its tab as active from the page's start until the gate says when", async () => {
+  const page = openPage(await sandboxBoot())
+  expect(page.activeSince.get()).toBe(performance.timeOrigin)
+})

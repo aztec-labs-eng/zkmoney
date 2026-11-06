@@ -140,7 +140,7 @@ describe("sipaPortalTerms", () => {
     const { calls } = node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
 
-    const terms = await sipaPortalTerms(route, DAI)
+    const terms = await sipaPortalTerms(getConfig(), route, DAI)
 
     expect(terms).toEqual({
       portal: PORTAL,
@@ -149,8 +149,10 @@ describe("sipaPortalTerms", () => {
       txAmountCap: CAP,
     })
     const reads = calls.length
-    expect(sipaPortalTerms({ ...route }, DAI.toLowerCase())).toBe(sipaPortalTerms(route, DAI))
-    await sipaPortalTerms(route, DAI)
+    expect(sipaPortalTerms(getConfig(), { ...route }, DAI.toLowerCase())).toBe(
+      sipaPortalTerms(getConfig(), route, DAI),
+    )
+    await sipaPortalTerms(getConfig(), route, DAI)
     expect(calls).toHaveLength(reads)
   })
 
@@ -158,8 +160,8 @@ describe("sipaPortalTerms", () => {
     node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     const [dai, susds] = await Promise.all([
-      sipaPortalTerms(route, DAI),
-      sipaPortalTerms(route, SUSDS),
+      sipaPortalTerms(getConfig(), route, DAI),
+      sipaPortalTerms(getConfig(), route, SUSDS),
     ])
     expect(dai).toMatchObject({ portal: PORTAL, token: DAI, depositFee: TIP + BENEFICIARY_FEE })
     expect(susds).toMatchObject({ portal: SUSDS_PORTAL, token: SUSDS, depositFee: BENEFICIARY_FEE })
@@ -168,6 +170,7 @@ describe("sipaPortalTerms", () => {
   it("settles on the intent's default row while no token is recorded", async () => {
     node()
     const terms = await sipaPortalTerms(
+      getConfig(),
       { forwardingTable: freshTable(), intent: SipaIntent.Deposit },
       undefined,
     )
@@ -177,11 +180,11 @@ describe("sipaPortalTerms", () => {
   it("drops a failed read, so the next call reads again", async () => {
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     node(Infinity)
-    const failed = sipaPortalTerms(route, DAI)
+    const failed = sipaPortalTerms(getConfig(), route, DAI)
     await expect(failed).rejects.toThrow()
 
     node()
-    const retried = sipaPortalTerms(route, DAI)
+    const retried = sipaPortalTerms(getConfig(), route, DAI)
     expect(retried).not.toBe(failed)
     await expect(retried).resolves.toMatchObject({ portal: PORTAL })
   })
