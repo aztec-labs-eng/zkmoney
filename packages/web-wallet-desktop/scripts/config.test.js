@@ -53,33 +53,28 @@ test("packaged metadata is checked outside the app archive", () => {
   }
 })
 
-test("Tor is off by default, and the setting is validated", () => {
+test("Tor is off unless the environment turns it on", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-config-"))
-  const previous = process.env.OBSIDION_TOR_ENABLED
-  const write = (config) =>
-    fs.writeFileSync(path.join(root, "config/default.json"), JSON.stringify(config))
+  const previous = [process.env.OBSIDION_TOR_ENABLED, process.env.OBSIDION_TOR_PROXY]
   try {
-    delete process.env.OBSIDION_TOR_ENABLED
     fs.mkdirSync(path.join(root, "config"))
-    assert.deepEqual(defaults.tor, { enabled: false })
-    write(defaults)
-    assert.equal(loadConfig(root).tor.enabled, false)
-    const metadata = { pageHostname: "wallet.zk.money", passkeyRpId: "auth.zk.money" }
-    assert.deepEqual(composeLauncherConfig(defaults, metadata).tor, { enabled: false })
-    write({ ...defaults, tor: undefined })
-    assert.equal(loadConfig(root).tor.enabled, false)
-    write({ ...defaults, tor: { enabled: true } })
-    assert.equal(loadConfig(root).tor.enabled, true)
-    process.env.OBSIDION_TOR_ENABLED = "0"
-    assert.equal(loadConfig(root).tor.enabled, false)
+    fs.writeFileSync(path.join(root, "config/default.json"), JSON.stringify(defaults))
     delete process.env.OBSIDION_TOR_ENABLED
-    for (const tor of [true, { enabled: "true" }, []]) {
-      write({ ...defaults, tor })
-      assert.throws(() => loadConfig(root), /tor must be an object/)
-    }
+    delete process.env.OBSIDION_TOR_PROXY
+    assert.equal(loadConfig(root).tor.enabled, false)
+    assert.equal(loadConfig(root).tor.proxy.address, "127.0.0.1:9150")
+    process.env.OBSIDION_TOR_ENABLED = "1"
+    process.env.OBSIDION_TOR_PROXY = "localhost:9050"
+    assert.equal(loadConfig(root).tor.enabled, true)
+    assert.equal(loadConfig(root).tor.proxy.address, "127.0.0.1:9050")
   } finally {
-    if (previous === undefined) delete process.env.OBSIDION_TOR_ENABLED
-    else process.env.OBSIDION_TOR_ENABLED = previous
+    for (const [name, value] of [
+      ["OBSIDION_TOR_ENABLED", previous[0]],
+      ["OBSIDION_TOR_PROXY", previous[1]],
+    ]) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
     fs.rmSync(root, { recursive: true, force: true })
   }
 })

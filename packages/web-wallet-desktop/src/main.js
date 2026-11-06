@@ -28,20 +28,13 @@ const {
 } = require("./server")
 const { probeConfigProfile } = require("./probe")
 const { loadOrCreateCertificate } = require("./tls")
-const {
-  BOOTSTRAP_TIMEOUT_MS,
-  binaryName,
-  bundleKey,
-  createTorRestarter,
-  freeLoopbackPort,
-  startTor,
-} = require("./tor")
+const { checkProxy, watchProxy } = require("./torProxy")
 const { createWalletSession } = require("./walletSession")
 
 let localServer = null
 let l1SubmitServer = null
 let walletSession = null
-let tor = null
+let torProxy = null
 let quitting = false
 // Module-scope so the tray isn't garbage-collected (a GC'd Tray vanishes from the bar).
 let tray = null
@@ -74,11 +67,7 @@ async function stopEverything() {
   quitting = true
 
   walletSession?.stop()
-
-  if (tor) {
-    await tor.stop()
-    tor = null
-  }
+  torProxy?.stop()
 
   if (tray) {
     tray.destroy()
@@ -112,52 +101,14 @@ function readBuildTarget() {
   return readJsonResource(path.join(packagedResource("web"), "build-target.json"))
 }
 
-// Packaged: resources/tor, this target's bundle only. Development: tor/<platform>-<arch>.
-function torDirectory() {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, "tor")
-    : path.join(app.getAppPath(), "tor", bundleKey())
-}
-
-// Starts Tor and waits for it to connect, asking the user to retry after each failure. Resolves to
-// the running Tor, or null when the user quits. `onExit` runs if a connected Tor exits on its own.
-async function startTorUntilReady({ dataDirectory, socksPort, onProgress, onExit }) {
-  const directory = torDirectory()
-  for (;;) {
-    let instance = null
-    try {
-      instance = startTor({
-        binaryPath: path.join(directory, binaryName()),
-        geoipDirectory: directory,
-        dataDirectory,
-        socksPort,
-        bootstrapTimeoutMs: BOOTSTRAP_TIMEOUT_MS,
-      })
-      tor = instance
-      instance.on("progress", onProgress)
-      await instance.ready()
-      if (!instance.running()) throw new Error("Tor exited as it connected")
-      instance.once("exit", () => {
-        if (tor === instance) tor = null
-        if (!quitting) void onExit()
-      })
-      return instance
-    } catch (error) {
-      await instance?.stop()
-      if (tor === instance) tor = null
-      if (quitting || !(await askToRetryTor(error))) return null
-    }
-  }
-}
-
 // True when the user picks Retry.
-async function askToRetryTor(error) {
+async function askToRetryTorProxy(address) {
   if (quitting) return false
   const { response } = await dialog.showMessageBox({
     type: "error",
-    title: "Tor could not connect",
-    message: "zk.money Desktop could not connect to the Tor network.",
-    detail: `${error.message}\n\nRetry, or quit and try later.`,
+    title: "Tor proxy not reachable",
+    message: `Your Tor proxy at ${address} isn't reachable.`,
+    detail: "Start Tor Browser (or Tor) and retry.",
     buttons: ["Retry", "Quit"],
     defaultId: 0,
     cancelId: 1,
@@ -219,62 +170,17 @@ async function start() {
     tlsDirectory,
   })
 
-  // Settings entry point per platform: Dock menu on macOS, a tray icon in the
-  // notification area on Windows/Linux. Failure is tolerable — the probe and the
-  // --settings flag still reach the page — so a headless or tray-less environment
-  // must not kill the app.
-  const useDock = process.platform === "darwin" && Boolean(app.dock)
-  try {
-    if (!useDock) {
-      tray = new Tray(nativeImage.createFromPath(path.join(root, "assets", "tray-icon.png")))
-      tray.setToolTip("zk.money Desktop")
-      // Windows convention: single-click on the tray icon opens the app's UI.
-      tray.on("click", () => walletSession?.openSettings())
-    }
-  } catch (error) {
-    console.warn("settings entry point unavailable:", error.message)
-  }
-
-  // Tor status on the tray tooltip, or the Dock badge on macOS.
-  const showTorStatus = (status) => {
-    tray?.setToolTip(status ? `zk.money Desktop — Tor ${status}` : "zk.money Desktop")
-    if (useDock) app.dock.setBadge(status && status !== "connected" ? status : "")
-  }
-
-  // Start Tor before any local server listens, so the wallet never runs with Tor on but not yet
-  // connected. The SOCKS port is picked once per launch, so a restarted Tor keeps the same port.
+  // With Tor on, the wallet opens only once the Tor proxy answers. There is no fallback to a
+  // direct connection.
   if (config.tor.enabled) {
-    const quit = async () => {
-      await stopEverything()
-      app.quit()
-    }
-    const restarter = createTorRestarter({
-      restart: () => runTor(),
-      askToRetry: askToRetryTor,
-      quit,
-      isQuitting: () => quitting,
-    })
-    const torOptions = {
-      dataDirectory: path.join(userDataPath, "Tor"),
-      socksPort: await freeLoopbackPort(),
-      onProgress: (percent) => showTorStatus(`${percent}%`),
-      onExit: () => {
-        showTorStatus("restarting")
-        return restarter.exited()
-      },
-    }
-    const runTor = async () => {
-      showTorStatus("0%")
-      const started = await startTorUntilReady(torOptions)
-      if (!started) {
-        await quit()
-        return false
+    while (!(await checkProxy(config.tor.proxy))) {
+      if (!(await askToRetryTorProxy(config.tor.proxy.address))) {
+        await stopEverything()
+        app.quit()
+        return
       }
-      restarter.ready()
-      showTorStatus("connected")
-      return true
     }
-    if (!(await runTor())) return
+    torProxy = watchProxy(config.tor.proxy)
   }
 
   const settingsToken = crypto.randomBytes(16).toString("hex")
@@ -381,6 +287,11 @@ async function start() {
     return profileBlocksBoot ? SETTINGS_PATH : config.startPath
   }
 
+  // Settings entry point per platform: Dock menu on macOS, a tray icon in the
+  // notification area on Windows/Linux. Failure is tolerable — the probe and the
+  // --settings flag still reach the page — so a headless or tray-less environment
+  // must not kill the app.
+  const useDock = process.platform === "darwin" && Boolean(app.dock)
   const renderSettingsMenu = (enabled) => {
     try {
       const settingsMenu = Menu.buildFromTemplate([
@@ -442,6 +353,16 @@ async function start() {
     isQuitting: () => quitting,
   })
 
+  try {
+    if (!useDock) {
+      tray = new Tray(nativeImage.createFromPath(path.join(root, "assets", "tray-icon.png")))
+      tray.setToolTip("zk.money Desktop")
+      // Windows convention: single-click on the tray icon opens the app's UI.
+      tray.on("click", () => walletSession.openSettings())
+    }
+  } catch (error) {
+    console.warn("settings entry point unavailable:", error.message)
+  }
   renderSettingsMenu(false)
 
   // An invalid setting opens the page too, on a cold start only: it names the value that was

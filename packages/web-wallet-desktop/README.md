@@ -73,7 +73,7 @@ npm run dist:mac|dist:win|dist:linux          # installers (preflight + signing:
 
 ## Configuration
 
-The launcher loads `config/generated.json` when present, otherwise `config/default.json`. The generated file is included in installers and ignored by Git. Rebuild after changing the committed defaults. Configuration fields: `hostname` (the page host; changing it regenerates the TLS certificate), `passkeyRpId` (the RP recorded by the bundle), `startPath`, `windowMode` (`app` = chromeless window), `proxies` (path prefix → target origin), `spaFallback`, `contentSecurityPolicy` (default `null`; a strict policy can prevent WASM proving, and one that sets `script-src` must admit the inline passkey-lock script at the top of `<head>`), `includeTestTypeFlag`, `certificateDays`, `tor` (`{ "enabled": false }`; see [Tor](#tor)).
+The launcher loads `config/generated.json` when present, otherwise `config/default.json`. The generated file is included in installers and ignored by Git. Rebuild after changing the committed defaults. Configuration fields: `hostname` (the page host; changing it regenerates the TLS certificate), `passkeyRpId` (the RP recorded by the bundle), `startPath`, `windowMode` (`app` = chromeless window), `proxies` (path prefix → target origin), `spaFallback`, `contentSecurityPolicy` (default `null`; a strict policy can prevent WASM proving, and one that sets `script-src` must admit the inline passkey-lock script at the top of `<head>`), `includeTestTypeFlag`, `certificateDays`.
 
 The committed defaults are the local-sandbox pairing of web-wallet's dev setup:
 `hostname: "localhost"`, `localPort: 5173` and the same proxy targets as `vite.config.ts`'s
@@ -90,7 +90,7 @@ real hostname gets the MAP rule so the production origin resolves to the local s
 disappears behind `:443`, so `localPort: 0` = any free port is fine); on testnet the enclave proxy
 target is the oxide TEE ELB — the same literal as web-wallet's `vercel.json` rewrite.
 
-Runtime env overrides: `OBSIDION_LOCAL_START_PATH`, `OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET` (the sandbox `/svc/enclave` proxy target), `OBSIDION_CONFIG_PROFILE_URL`, `OBSIDION_BOOT_FROM_BAKED_PROFILE=1`, `OBSIDION_TOR_ENABLED=1`, `CHROME_PATH`. Set the page hostname with `DESKTOP_PAGE_HOSTNAME` at build time; startup rejects a hostname that differs from the bundle metadata.
+Runtime env overrides: `OBSIDION_LOCAL_START_PATH`, `OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET` (the sandbox `/svc/enclave` proxy target), `OBSIDION_CONFIG_PROFILE_URL`, `OBSIDION_BOOT_FROM_BAKED_PROFILE=1`, `OBSIDION_TOR_ENABLED=1`, `OBSIDION_TOR_PROXY` (see [Tor](#tor)), `CHROME_PATH`. Set the page hostname with `DESKTOP_PAGE_HOSTNAME` at build time; startup rejects a hostname that differs from the bundle metadata.
 
 Branding: `build/icon.png` (the wallet logo, from front-core's `obsidionLogos`) is the
 electron-builder app-icon source — auto-converted to icns/ico/png per platform at package time.
@@ -100,9 +100,9 @@ it ever does, the web-root file wins.
 
 ## Tor
 
-Every package bundles the Tor Expert Bundle's client, pinned by version and per-platform SHA-256 in `package.json` `torBundle`. `node scripts/fetch-tor.js [<platform>-<arch> … | all]` downloads it (from `dist.torproject.org`, else `archive.torproject.org`), checks the pin, and unpacks the binary, its libraries, GeoIP and `licenses/` to the gitignored `tor/<platform>-<arch>/`, without pluggable transports. The `dist:*` scripts and the release workflow run it, and the preflight refuses a package without the pinned bundle. On a macOS host the script ad-hoc signs the binary and `libevent`, whose shipped signatures macOS rejects; a release signs them through `mac.binaries`. To bump, take the digests from the release's `sha256sums-signed-build.txt`.
+The app does not ship Tor. It uses a SOCKS5 proxy the user runs on this computer: Tor Browser (`127.0.0.1:9150`, the default), a system Tor (`127.0.0.1:9050`), or another SOCKS5 proxy. `OBSIDION_TOR_ENABLED=1` turns Tor on and `OBSIDION_TOR_PROXY` sets the address; Tor is off by default.
 
-With `tor.enabled` (off by default; `OBSIDION_TOR_ENABLED=1` for a dev run), `src/tor.js` starts Tor before any local listener: a torrc in `<userData>/Tor` with `SocksPort 127.0.0.1:<random> IsolateSOCKSAuth`, a cookie-authenticated loopback `ControlPort` (its port written to `<userData>/Tor/control-port`), `ClientOnly 1` and `__OwningControllerProcess`, so Tor exits with the launcher. The tray tooltip (the Dock badge on macOS) shows the bootstrap percentage, and Chrome opens only after Tor reports `Bootstrapped 100%`. A Tor that has not bootstrapped within 90 s, or exits first, opens a dialog to retry or quit; there is no fallback to a direct connection. A bootstrapped Tor that exits restarts on the same SOCKS port, with backoff; after three exits each within 30 s of connecting, the dialog asks instead. With the setting off, no Tor process runs. No wallet traffic uses the SOCKS port: the launcher has no Tor proxy and gives Chrome no proxy flags.
+With Tor on, `src/torProxy.js` checks the proxy before any local listener starts: it must answer a SOCKS5 greeting and accept username and password login. If it does not, a dialog offers to retry or quit; there is no fallback to a direct connection. While the app runs, the launcher checks the proxy every 5 s. The launcher never starts, stops or restarts the proxy. No wallet traffic uses the proxy yet.
 
 ## Outage resilience (endpoints and configuration)
 

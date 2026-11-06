@@ -12,8 +12,5 @@
   "proxies": {
     "/svc/account": "http://localhost:5060",
     "/svc/enclave": "http://localhost:5071"
-  },
-  "tor": {
-    "enabled": false
   }
 }
