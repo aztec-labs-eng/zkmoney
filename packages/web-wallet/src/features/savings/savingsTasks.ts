@@ -72,12 +72,13 @@ export function savingsMovesReplay(
       let complete = false
       try {
         if (savings) {
+          const owner = account.getAddress().toString()
           const rebuilt = Promise.all([
-            chain.rescan(wallet, account, [{ tokenService: token }]),
+            chain.rescan(wallet, owner, [{ tokenService: token }]),
             chain
               .savingsToken(wallet, account)
               .then((savingsToken) =>
-                savingsToken ? chain.rescan(wallet, account, [savingsToken]) : [],
+                savingsToken ? chain.rescan(wallet, owner, [savingsToken]) : [],
               ),
           ])
           await within(rebuilt, "savingsMovesReplay", { signal })
