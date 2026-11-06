@@ -27,7 +27,12 @@ const unknown: BackupFailure = {
   leftover: false,
   error: new Error("rpc"),
 }
-const closed: BackupFailure = { kind: "declined", step: "move", charged: "funding", leftover: false }
+const closed: BackupFailure = {
+  kind: "declined",
+  step: "move",
+  charged: "funding",
+  leftover: false,
+}
 const PAY = {
   sent: 2n * DAI,
   fees: (6n * DAI) / 10n,
@@ -81,7 +86,12 @@ describe("the tracker screens", () => {
   it.each<[string, BackupScreen, string, keyof BackupActions]>([
     ["A4 approves", { id: "approve", ...at(2, "sign") }, "backup-approve", "approve"],
     ["A4 cancels before paying", { id: "approve", ...at(2, "sign") }, "backup-cancel", "cancel"],
-    ["the pay step pays", { id: "approve", ...at(2, "pay"), pay: PAY }, "backup-fund-continue", "fund"],
+    [
+      "the pay step pays",
+      { id: "approve", ...at(2, "pay"), pay: PAY },
+      "backup-fund-continue",
+      "fund",
+    ],
     [
       "a failed read before paying checks again",
       { id: "approve", ...at(2, "publish"), failure: unknown },
@@ -94,7 +104,12 @@ describe("the tracker screens", () => {
       "backup-close",
       "close",
     ],
-    ["C6 checks again", { id: "adding", ...at(3, "funded"), delay: "late" }, "backup-check-again", "check"],
+    [
+      "C6 checks again",
+      { id: "adding", ...at(3, "funded"), delay: "late" },
+      "backup-check-again",
+      "check",
+    ],
     [
       "A6 approves the last step",
       { id: "finish", ...at(4, "moving"), ...finish, ask: "approve" },
@@ -103,7 +118,14 @@ describe("the tracker screens", () => {
     ],
     [
       "C7 asks again",
-      { id: "finish", ...at(4, "moving"), ...finish, ask: "retry", declined: true, failure: closed },
+      {
+        id: "finish",
+        ...at(4, "moving"),
+        ...finish,
+        ask: "retry",
+        declined: true,
+        failure: closed,
+      },
       "backup-move-retry",
       "retryMove",
     ],
