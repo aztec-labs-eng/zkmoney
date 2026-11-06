@@ -49,6 +49,8 @@ beforeEach(() => {
     },
   })
   vi.stubGlobal("location", { reload })
+  // Node 20 has no `navigator`; the boot reads its user agent.
+  vi.stubGlobal("navigator", { userAgent: "node", maxTouchPoints: 0 })
 })
 afterEach(() => vi.unstubAllGlobals())
 
