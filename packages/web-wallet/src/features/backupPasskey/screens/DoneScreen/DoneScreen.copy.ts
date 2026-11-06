@@ -7,7 +7,9 @@ export default {
   other: "Passkey",
   separator: " · ",
   // Proposed: a key with no name or manager on record.
-  added: "Added",
+  added: "Just added",
+  // Proposed: the sign-up passkey when the account's keys could not be read.
+  first: "Your first passkey",
   securityKey: "Security key",
   cost: "Cost",
   done: "Done",

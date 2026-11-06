@@ -477,16 +477,6 @@ describe("the Passkeys modal's add entry", () => {
     expect((await rotations.get(OWNER))?.phase).toBe("funded")
   })
 
-  it("closes the sheet from a paid add's Close, and the add goes on", async () => {
-    await rotations.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
-    await mount()
-    await flush(2)
-    const close = container.querySelector<HTMLButtonElement>('[data-testid="backup-close"]')
-    await act(async () => close!.click())
-    expect(onClose).toHaveBeenCalledTimes(1)
-    expect((await rotations.get(OWNER))?.phase).toBe("funded")
-  })
-
   it("shows the pending panel when the account's keys cannot be read", async () => {
     h.readAuthKeysCounted.mockRejectedValue(new Error("rpc"))
     await rotations.put(createdRecord())

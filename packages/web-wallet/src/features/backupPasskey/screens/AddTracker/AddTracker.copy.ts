@@ -13,7 +13,10 @@ export default {
   confirmedDetail: "Done",
   finish: "Approve to finish",
   yourPasskey: "your passkey",
+  closed: "Prompt closed, try again",
   delayed: "Delayed",
   checkedNow: "Delayed · last checked just now",
   checkedAgo: "Delayed · last checked {minutes} min ago",
+  tryAgain: "Try again",
+  close: "Close",
 } as const

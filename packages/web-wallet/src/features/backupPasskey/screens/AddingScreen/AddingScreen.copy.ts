@@ -7,14 +7,4 @@ export default {
   left: "About {minutes} min left",
   // Proposed: past the quoted time, before the add counts as delayed.
   almost: "Almost done",
-  close: "Close",
-  tryAgain: "Try again",
-  delayed: {
-    title: "This is taking longer than usual",
-    // Proposed: the design names the balance ("Your $98.80 is safe"), which the sheet doesn't read.
-    lead: "The network is slow right now. Your funds are safe, and we'll keep trying.",
-    cancel: "Can I cancel?",
-    cancelValue: "Not after paying",
-    checkAgain: "Check again",
-  },
 } as const
