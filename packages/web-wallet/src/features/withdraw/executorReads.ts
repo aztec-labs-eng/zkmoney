@@ -50,13 +50,8 @@ export function trackerRails(
     }
   }
   if (!clientFor) return over(client)
-  const perRecord = new Map<string, TrackerRails>()
-  const forRecord = (localId: string) => {
-    let own = perRecord.get(localId)
-    if (!own) perRecord.set(localId, (own = over(clientFor(localId))))
-    return own
-  }
-  return { ...over(client), forRecord }
+  // Built on each call: the readers hold no state, and a cache by record would only grow.
+  return { ...over(client), forRecord: (localId) => over(clientFor(localId)) }
 }
 
 /** The page's reads of executor and escrow-factory immutables, each read once. */
