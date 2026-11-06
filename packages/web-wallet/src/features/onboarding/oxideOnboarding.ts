@@ -834,6 +834,8 @@ async function enterOnce(
   const material = await enterKeyMaterial({ ...options, auth })
   if (!material) return { entered: false, reason: "ceremony-required" }
   const { recovered: begun, attempt } = material
+  // A settled key's backup envelope is already open.
+  if (!isUnsettled(begun)) backup.facts = begun.backupFacts
   const active = () => !options.signal?.aborted && !attempt?.aborted
   const throwIfEnded = () => {
     if (!active()) throw new GateCancelledError()

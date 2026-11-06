@@ -39,10 +39,13 @@ const h = vi.hoisted(() => ({
   reportBackupPasskeySignIn: vi.fn(),
 }))
 
-vi.mock("../../../src/lib/backupPasskeyTelemetry", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/backupPasskeyTelemetry")>()),
-  reportBackupPasskeySignIn: h.reportBackupPasskeySignIn,
-}))
+/** The sign-in event as the sign-in reports it: a node suite has no window for the events path. */
+async function telemetryMock(
+  importOriginal: () => Promise<typeof import("../../../src/lib/backupPasskeyTelemetry")>,
+) {
+  return { ...(await importOriginal()), reportBackupPasskeySignIn: h.reportBackupPasskeySignIn }
+}
+vi.mock("../../../src/lib/backupPasskeyTelemetry", telemetryMock) // slice-check-ignore: unmigrated sign-in
 const FACTORY = `0x${"11".repeat(20)}` as const
 const identityReader = {
   readNameOf: (...args: unknown[]) => h.readNameOf(...(args as [])),
@@ -52,7 +55,7 @@ const identityReader = {
   readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
 }
 vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => ({
+  loadOxideGenerations: vi.fn(async () => ({
     reader: identityReader,
     registry: `0x${"22".repeat(20)}`,
     rollupVersion: "1",
@@ -64,7 +67,7 @@ vi.mock("../../../src/features/registration/oxideGenerations", () => ({
         rollupVersion: "1",
       },
     ],
-  }),
+  })),
   generationFactories: () => [FACTORY],
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ rpId: "localhost" }) }))
@@ -98,6 +101,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
+const { loadOxideGenerations } = await import("../../../src/features/registration/oxideGenerations")
 const { isCommittedFailure, PasskeyMismatchError } = await import(
   "../../../src/features/identity/passkeyAccount"
 )
@@ -1678,12 +1682,21 @@ describe("the backup sign-in event, once the envelope opened", () => {
 
   it("any other error before the commit is failed", async () => {
     const { a, hints } = await backupAnswers()
+    const noPxe = new Error("no PXE")
     const wallet = walletFor(a.secretKey, {
       deriveAccountAddress: async () => {
-        throw new Error("no PXE")
+        throw noPxe
       },
     })
-    await expect(enter(wallet, hints)).rejects.toThrow("no PXE")
+    await expect(enter(wallet, hints)).rejects.toBe(noPxe)
+    expect(outcomes()).toEqual(["failed"])
+  })
+
+  it("a chain read that fails after the hinted envelope opened is failed", async () => {
+    const { a, hints } = await backupAnswers()
+    const noL1 = new Error("no L1")
+    vi.mocked(loadOxideGenerations).mockRejectedValueOnce(noL1)
+    await expect(enter(walletFor(a.secretKey), hints)).rejects.toBe(noL1)
     expect(outcomes()).toEqual(["failed"])
   })
 })

@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import {
   BackupPasskeyRefusedError,
   type BackupPasskeyFacts,
@@ -91,9 +92,10 @@ export async function trackBackupPasskeyAdd<T>(
   let facts: BackupPasskeyFacts | undefined
   // Read beside the ceremony, so the prompt still opens on the tap. Windows Hello's key material
   // depends on the release; the event keeps the release only, never the build.
-  const windowsRelease = currentUserAgentInfoSoon()
-    .then(windowsReleaseFromHints)
-    .catch(() => undefined)
+  const windowsRelease = bestEffort(
+    "unknown",
+    currentUserAgentInfoSoon().then(windowsReleaseFromHints),
+  )
   const ceremony = backupPasskeyCeremony((evidence) => {
     saved = evidence
   })
