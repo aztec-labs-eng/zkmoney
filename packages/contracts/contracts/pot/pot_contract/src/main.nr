@@ -6,7 +6,7 @@ mod test;
 /// friend claims an invite by joining with at least the minimum contribution, and every unit
 /// contributed is one share. A proposal pays from the pot as a whole once `threshold` members
 /// approve, each in their own transaction. The funds stay in until the pot expires; then anyone can
-/// close it down, which finalizes every member's shares, and refund a member their shares' part of
+/// close it down, which counts every member's shares, and refund a member their shares' part of
 /// what is left.
 ///
 /// A member who joins or contributes accepts the payouts already made. A share costs one unit
@@ -74,7 +74,7 @@ pub contract Pot {
     }
 
     #[event]
-    pub struct Withdrawn {
+    pub struct Refunded {
         pub account: AztecAddress,
         pub shares: u128,
         pub amount: u128,
@@ -189,10 +189,7 @@ pub contract Pot {
             .storage
             .shares
             .at(account)
-            .initialize(
-                ShareNote { account, invitee, shares: amount, finalized: false },
-                self.address,
-            )
+            .initialize(ShareNote { account, invitee, shares: amount }, self.address)
             .deliver(from_sender());
         self.emit(Joined { account, amount, tag }).deliver_to(
             self.address,
@@ -235,7 +232,6 @@ pub contract Pot {
                         account: note.account,
                         invitee: note.invitee,
                         shares: note.shares + amount,
-                        finalized: false,
                     }
                 },
                 self.address,
@@ -352,10 +348,10 @@ pub contract Pot {
     // CLOSE DOWN AND REFUND
     // =============================================
 
-    /// Finalizes every member's shares once the pot expired. Refunds wait for it. Anyone can send
-    /// it. `members[i]` is the account that claimed the pot's invite `i`, zero if none did. Each
-    /// member's note is finalized under the invite it claimed and each unclaimed invite is burned,
-    /// so leaving a member out means burning their claimed invite, which fails.
+    /// Counts every member's shares once the pot expired. Refunds wait for it. Anyone can send it.
+    /// `members[i]` is the account that claimed the pot's invite `i`, zero if none did. Each
+    /// member's note is read under the invite it claimed and each unclaimed invite is burned, so
+    /// leaving a member out means burning their claimed invite, which fails.
     #[external("private")]
     fn close_down(members: [AztecAddress; MAX_MEMBERS]) {
         let config = self.storage.config.get_note();
@@ -365,7 +361,7 @@ pub contract Pot {
         let paid = state.get_note().paid;
         state.deliver(to_pot(self.address));
 
-        let total = self.call_self.finalize_shares(members);
+        let total = self.call_self.count_shares(members);
 
         let balance = if paid < total { total - paid } else { 0 };
         self
@@ -377,30 +373,18 @@ pub contract Pot {
 
     #[external("private")]
     #[only_self]
-    fn finalize_shares(members: [AztecAddress; MAX_MEMBERS]) -> u128 {
+    fn count_shares(members: [AztecAddress; MAX_MEMBERS]) -> u128 {
         let invites = self.storage.invites.get_note().invitees;
         let mut total: u128 = 0;
         for i in 0..MAX_MEMBERS {
             let account = members[i];
             let invitee = invites[i];
             if !account.is_zero() {
-                let mut held: u128 = 0;
-                let held_out = &mut held;
-                self
-                    .storage
-                    .shares
-                    .at(account)
-                    .replace(
-                        |note: ShareNote| {
-                            assert(note.invitee == invitee, "member listed under another invite");
-                            assert(!note.finalized, "pot is closed down");
-                            *held_out = note.shares;
-                            ShareNote { account, invitee, shares: note.shares, finalized: true }
-                        },
-                        self.address,
-                    )
-                    .deliver(to_pot(self.address));
-                total += held;
+                let share = self.storage.shares.at(account).get_note();
+                let note = share.get_note();
+                assert(note.invitee == invitee, "member listed under another invite");
+                total += note.shares;
+                share.deliver(to_pot(self.address));
             } else if invitee != 0 {
                 // This proves the invite has not been claimed
                 self.storage.claimed_invites.at(invitee).at(self.address).claim();
@@ -423,14 +407,8 @@ pub contract Pot {
             .at(account)
             .replace(
                 |note: ShareNote| {
-                    assert(note.finalized, "pot is not closed down");
                     *held_out = note.shares;
-                    ShareNote {
-                        account: note.account,
-                        invitee: note.invitee,
-                        shares: 0,
-                        finalized: true,
-                    }
+                    ShareNote { account: note.account, invitee: note.invitee, shares: 0 }
                 },
                 self.address,
             )
@@ -466,7 +444,7 @@ pub contract Pot {
                 0,
             ));
         }
-        self.emit(Withdrawn { account, shares, amount }).deliver_to(
+        self.emit(Refunded { account, shares, amount }).deliver_to(
             self.address,
             to_pot(self.address),
         );

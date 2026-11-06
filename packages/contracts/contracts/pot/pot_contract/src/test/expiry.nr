@@ -64,7 +64,7 @@ unconstrained fn no_close_down_just_before_expiry() {
     close_down(c.w, c.pot);
 }
 
-#[test(should_fail_with = "pot is not closed down")]
+#[test(should_fail_with = "Failed to get a note")]
 unconstrained fn no_refund_at_expiry_before_close_down() {
     let c = expired();
     refund(c.w, c.pot, c.w.bob);

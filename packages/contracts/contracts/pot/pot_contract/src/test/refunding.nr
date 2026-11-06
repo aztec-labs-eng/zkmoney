@@ -44,7 +44,7 @@ unconstrained fn refunds_round_down_and_the_last_takes_the_rest() {
     assert_eq(wallet(w, c.pot), 0);
 }
 
-#[test(should_fail_with = "pot is not closed down")]
+#[test(should_fail_with = "Failed to get a note")]
 unconstrained fn no_refund_while_open() {
     let c = cast();
     refund(c.w, c.pot, c.w.bob);
@@ -73,7 +73,7 @@ unconstrained fn anyone_sends_a_refund_to_its_member() {
     assert_eq(shares(w, c.pot, w.alice), 0);
 }
 
-#[test(should_fail_with = "pot is not closed down")]
+#[test(should_fail_with = "Failed to get a note")]
 unconstrained fn nobody_sends_a_refund_while_open() {
     let c = cast();
     refund_as(c.w, c.pot, c.w.carol, c.w.bob);

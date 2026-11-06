@@ -20,14 +20,13 @@ pub struct StateNote {
 }
 
 /// One member's shares: one per unit they contributed, none once refunded. `invitee` is the invite
-/// the member claimed. A finalized note takes no more contributions.
+/// the member claimed.
 #[derive(Deserialize, Eq, Packable, Serialize)]
 #[note]
 pub struct ShareNote {
     pub account: AztecAddress,
     pub invitee: Field,
     pub shares: u128,
-    pub finalized: bool,
 }
 
 /// What the refunds still split once the pot is closed down: the shares not yet refunded and the

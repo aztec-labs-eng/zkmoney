@@ -8,7 +8,7 @@ pub mod notes;
 pub mod proposal;
 pub mod shares;
 
-/// One member per invite, capped so the pot's `finalize_shares` takes them all in one call and one
+/// One member per invite, capped so the pot's `count_shares` takes them all in one call and one
 /// `InvitesNote` holds every invite: a note packs at most 8 fields.
 pub global MAX_MEMBERS: u32 = 8;
 

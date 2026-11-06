@@ -9,7 +9,7 @@ import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr, Point } from '@aztec-labs/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec-labs/aztec.js/keys';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
-      export type Withdrawn = {
+      export type Refunded = {
         account: AztecAddressLike
 shares: (bigint | number)
 amount: (bigint | number)
@@ -207,9 +207,9 @@ executed: {
   };
 
   
-    public static get events(): { Withdrawn: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Proposed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Joined: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Executed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Contributed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    public static get events(): { Refunded: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Proposed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Joined: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Executed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Contributed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
     return {
-      Withdrawn: {
+      Refunded: {
         abiType: {
     "kind": "struct",
     "fields": [
@@ -245,9 +245,9 @@ executed: {
             }
         }
     ],
-    "path": "Pot::Withdrawn"
+    "path": "Pot::Refunded"
 },
-        eventSelector: EventSelector.fromString("0xfef223df"),
+        eventSelector: EventSelector.fromString("0x5b44deea"),
         fieldNames: ["account","shares","amount"],
       },
 Proposed: {

@@ -1,4 +1,4 @@
-// `close_down` finalizes every member's shares and burns every unclaimed invite.
+// `close_down` counts every member's shares and burns every unclaimed invite.
 use crate::test::utils::{
     Cast, cast, close_down, close_down_with, expire, invite_claimed, link, members_of, run, shares,
     state, vendor_bill,
@@ -32,7 +32,7 @@ unconstrained fn open_pot_does_not_close_down() {
     close_down(c.w, c.pot);
 }
 
-#[test(should_fail_with = "pot is closed down")]
+#[test(should_fail_with = "duplicate nullifiers")]
 unconstrained fn pot_closes_down_once() {
     let c = expired();
     close_down(c.w, c.pot);
