@@ -161,3 +161,79 @@ test("a tagged next-line disable passes", async () => {
   const code = "// eslint-disable-next-line no-restricted-syntax -- ZKM-1778\nexport let held = 1\n"
   assert.deepEqual(await lint(code), [])
 })
+
+const lintAt = async (file, code) => {
+  const [result] = await eslint.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+  return result.messages.map((m) => m.message)
+}
+const count = (messages, text) => messages.filter((m) => m === text).length
+
+const CURRENT = "Take the session the code runs in, not the current one (openedSession.get(), session())."
+test("code outside React reads no current session, through any import", async () => {
+  for (const [code, reads] of [
+    ['import { openedSession } from "../session/session"\nexport const a = () => openedSession.get()\n', 1],
+    ['import { openedSession as o } from "./session"\nexport const a = () => o.get()\n', 1],
+    ['import { session } from "../../session/session"\nexport const a = () => [session(), session()]\n', 2],
+    ['import * as s from "../session/session"\nexport const a = () => [s.session(), s.openedSession.get()]\n', 2],
+    ['export const a = async () => {\n  const { session: o } = await import("../session/session")\n  return o()\n}\n', 1],
+    ['export const a = async () => {\n  const m = await import("../session/session")\n  return m.openedSession.get()\n}\n', 1],
+    ['export const a = async () => (await import("../session/session")).session()\n', 1],
+    ['export const a = async () => {\n  let m: any\n  m = await import("../session/session")\n  return m.session()\n}\n', 1],
+    ['export const a = async () => {\n  let o: any\n  ;({ openedSession: o } = await import("../session/session"))\n  return o.get()\n}\n', 1],
+  ])
+    assert.equal(count(await lintAt("src/flow.ts", code), CURRENT), reads, code)
+  const script = 'import { openedSession } from "../src/session/session"\nexport const a = () => openedSession.get()\n'
+  assert.equal(count(await lintAt("scripts/fixture.ts", script), CURRENT), 1)
+  assert.equal(count(await lintAt("src/flow.test.ts", script), CURRENT), 1)
+})
+
+test("a subscription, a type, another module, the defining module and a test read no current session", async () => {
+  for (const [file, code] of [
+    ["src/View.tsx", 'import { openedSession } from "../session/session"\nexport const a = (u: any) => u(openedSession)\n'],
+    ["src/flow.ts", 'import type { Session } from "../session/session"\nexport const a = (s: Session) => s\n'],
+    ["src/flow.ts", 'import { session } from "../dev/demoFlag"\nexport const a = () => session()\n'],
+    ["src/session/session.ts", "const c: any = 0\nexport const openedSession = c\nexport const a = () => openedSession.get()\n"],
+    ["test/flow.test.ts", 'import { openedSession } from "../src/session/session"\nopenedSession.get()\n'],
+  ])
+    assert.equal(count(await lintAt(file, code), CURRENT), 0, `${file}: ${code}`)
+})
+
+const UNTAGGED = "Name the issue that removes this disable: `-- ZKM-<n>`."
+test("a disable in any package file names its issue and disables one line", async () => {
+  for (const file of ["test/view.test.tsx", "scripts/fixture.ts", "e2e/support.ts", "vite.config.ts"]) {
+    const untagged = "// eslint-disable-next-line no-restricted-syntax\nexport const a = 1\n"
+    assert.ok((await lintAt(file, untagged)).includes(UNTAGGED), file)
+    assert.ok((await lintAt(file, "/* eslint-disable -- ZKM-1778 */\nexport const a = 1\n")).includes(RANGE), file)
+  }
+})
+
+const RULELESS = "Name the rules this disable turns off."
+test("a same-line disable cannot hide its own missing rules or tag", async () => {
+  for (const file of ["src/probe.ts", "test/view.test.tsx"]) {
+    const messages = await lintAt(file, "export const a = 1 // eslint-disable-line\n")
+    assert.ok(messages.includes(RULELESS), file)
+    const named = await lintAt(file, "export const a = 1 // eslint-disable-line local/tagged-disable\n")
+    assert.ok(named.includes(UNTAGGED), file)
+  }
+  const tagged = "export let held = 1 // eslint-disable-line no-restricted-syntax -- ZKM-1778\n"
+  assert.deepEqual(await lintAt("src/probe.ts", tagged), [])
+})
+
+test("no disable hides a missing tag, not even a tagged disable of the tag rule", async () => {
+  const code =
+    "// eslint-disable-next-line local/tagged-disable -- ZKM-1778\n" +
+    "// eslint-disable-next-line no-restricted-syntax\n" +
+    "export let held = 1\n"
+  const messages = await lintAt("src/probe.ts", code)
+  assert.ok(messages.includes(UNTAGGED), messages.join("\n"))
+})
+
+test("an inline config cannot turn the disable checks off", async () => {
+  const code =
+    '/* eslint "local/tagged-disable": "off" */\n' +
+    "// eslint-disable-next-line no-restricted-syntax\n" +
+    "export let held = 1\n"
+  const messages = await lintAt("src/probe.ts", code)
+  assert.ok(messages.includes(UNTAGGED), messages.join("\n"))
+  assert.ok(messages.includes("Do not configure rules in a comment."), messages.join("\n"))
+})

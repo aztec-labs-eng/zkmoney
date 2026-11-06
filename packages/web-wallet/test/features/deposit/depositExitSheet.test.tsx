@@ -157,7 +157,6 @@ const { defaultConfig } = await import("../../support/page")
 const config = { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia }
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
