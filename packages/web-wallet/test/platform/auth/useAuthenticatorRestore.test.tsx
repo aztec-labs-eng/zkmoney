@@ -12,8 +12,7 @@ import {
   resource,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { testPage, committed } from "../../support/page"
 
@@ -59,8 +58,6 @@ const seedAccount = () =>
     completeAddress: `${ADDR}:complete`,
     signer: { credentialId: CRED, pubkey: PUBKEY },
   })
-
-beforeAll(seedBootConfig)
 
 beforeEach(async () => {
   accounts = createAccountRecord({ db: openDatabase(memoryBackend()) })

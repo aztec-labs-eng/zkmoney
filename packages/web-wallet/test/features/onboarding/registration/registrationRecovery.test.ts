@@ -24,9 +24,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   deriveStealthKey: () => ({ scalar: 1n, publicKey: { x: 1n, y: 2n } }),
   runSipaRecovery: h.run,
 }))
-vi.mock("../../../../src/config/env", () => ({
-  getConfig: () => ({ l1ChainId: 31337, network: "sandbox" }),
-}))
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ readContract: h.readContract }),
   getOxideTuple: async () => h.tuple,

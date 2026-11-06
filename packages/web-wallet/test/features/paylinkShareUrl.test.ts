@@ -4,15 +4,13 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodeLinkFragment, encodePaylinkInline, LinkKind } from "@obsidion/sdk"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { paylinkRowShareUrl, shortRequestUrl } from "../../src/features/shortLinks"
-import { getConfig } from "../../src/config/env"
-import { seedBootConfig } from "../support/seedBootConfig"
+import { defaultConfig } from "../support/page"
 
 const ORIGIN = "https://wallet.zk.money"
 beforeEach(() => vi.stubGlobal("location", { origin: ORIGIN }))
 afterEach(() => vi.unstubAllGlobals())
 
 it("shares a seeded link as its short link, and one that does not decode as it is", async () => {
-  await seedBootConfig()
   const seed = Uint8Array.from({ length: 16 }, (_, i) => i)
   const seeded = `${ORIGIN}/link#${encodePaylinkInline({
     secret: Fr.random(),
@@ -23,19 +21,18 @@ it("shares a seeded link as its short link, and one that does not decode as it i
     fallbackKeyHash: Fr.random(),
     seed,
   })}`
-  const shared = paylinkRowShareUrl(seeded, getConfig().network)
+  const shared = paylinkRowShareUrl(seeded, defaultConfig.network)
   expect(decodeLinkFragment(shared.slice(shared.indexOf("#") + 1))).toEqual({
     kind: LinkKind.Paylink,
     seed,
   })
   const garbled = `${ORIGIN}/link#not-a-paylink`
-  expect(paylinkRowShareUrl(garbled, getConfig().network)).toBe(garbled)
+  expect(paylinkRowShareUrl(garbled, defaultConfig.network)).toBe(garbled)
 })
 
 it("shares a request's short link on the request path, carrying its seed", async () => {
-  await seedBootConfig()
   const seed = Uint8Array.from({ length: 16 }, (_, i) => i + 1)
-  const url = shortRequestUrl(seed, getConfig().network)
+  const url = shortRequestUrl(seed, defaultConfig.network)
   expect(url.startsWith(`${ORIGIN}/request#`)).toBe(true)
   expect(decodeLinkFragment(url.slice(url.indexOf("#") + 1))).toEqual({
     kind: LinkKind.Request,

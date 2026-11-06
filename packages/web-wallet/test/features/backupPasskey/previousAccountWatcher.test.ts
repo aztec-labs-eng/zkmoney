@@ -57,10 +57,6 @@ vi.mock("../../../src/features/registration/registrationResume", async (importOr
   >()),
   unlockedSessionKeys: async () => h.unlocked,
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
-}))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   getFeeTokenBridgeTuple: async () => h.feeTuple,

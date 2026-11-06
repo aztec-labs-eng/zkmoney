@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
@@ -44,7 +44,6 @@ const { default: depositCopy } = await import(
 )
 const { setIdentity } = await import("../../support/identity")
 const { tokenFigure } = await import("../../../src/ui/format")
-import { seedBootConfig } from "../../support/seedBootConfig"
 
 const FACTS = {
   fee: "0.25",
@@ -63,8 +62,6 @@ beforeEach(
 afterEach(closeSession)
 
 describe("DepositScreen — deposit quote", () => {
-  beforeAll(seedBootConfig)
-
   let container: HTMLDivElement
   let root: Root
 

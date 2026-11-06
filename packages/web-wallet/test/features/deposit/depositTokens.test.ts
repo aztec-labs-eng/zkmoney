@@ -10,12 +10,6 @@ import { foundry } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../../src/config/env"
 
-const config = vi.hoisted(() => ({ current: undefined as unknown }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => config.current,
-}))
-
 const { createPageChain } = await import("../../../src/app/pageChain")
 const { loadDepositDisplayFacts, loadDepositTokens, recoveryProbeTokens, sipaFundingTokens } =
   await import("../../../src/features/sipa/loadDepositFacts")
@@ -112,7 +106,7 @@ function serve(
     })
     return Response.json(Array.isArray(body) ? body.map(one) : one(body))
   }) as typeof fetch
-  const next = {
+  return {
     oxideProfile: { manifestUrl, portal: TEST_PORTAL },
     network: Network.SANDBOX,
     l1ChainId: 31337,
@@ -120,8 +114,6 @@ function serve(
     l1RpcUrl: RPC_URL,
     assets,
   } as unknown as WebWalletConfig
-  config.current = next
-  return next
 }
 
 const symbols = (tokens: { options: { symbol: string }[] }) => tokens.options.map((t) => t.symbol)

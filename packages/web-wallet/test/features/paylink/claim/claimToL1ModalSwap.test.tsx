@@ -6,7 +6,6 @@ import { openTestSession } from "../../../support/session"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
-await (await import("../../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ swapEscrowFactoryV2: `0x${"11".repeat(20)}` }),
   requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],

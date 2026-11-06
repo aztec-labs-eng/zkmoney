@@ -25,7 +25,6 @@ import {
 } from "../../../src/features/withdraw/withdrawQuote"
 import type { WithdrawalReceiveAsset } from "../../../src/features/withdraw/withdrawAssets"
 import { openTestSession } from "../../support/session"
-import { sandboxConfig } from "../../support/seedBootConfig"
 
 const TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */
@@ -113,7 +112,7 @@ describe("useSwapSimulation", () => {
   let root: Root
 
   beforeEach(async () => {
-    openTestSession({ config: await sandboxConfig() })
+    openTestSession()
     vi.useFakeTimers()
     container = document.createElement("div")
     document.body.appendChild(container)

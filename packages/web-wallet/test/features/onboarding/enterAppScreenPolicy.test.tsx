@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
   saveIdentity: vi.fn(),
-  getConfig: vi.fn(),
+  accountServiceTestMode: false,
   reservedNameHashes: vi.fn(),
   boundNameGrantOwner: vi.fn(),
   confirmTag: vi.fn(),
@@ -43,10 +43,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   const core = await importOriginal<typeof import("@obsidion/front-core")>()
   return { ...core, contractServiceResource: () => core.fixed("contractService", {}) }
 })
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: h.getConfig,
-}))
 vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
@@ -221,6 +217,7 @@ async function openPage() {
   const { namespaceOf, switchSession } = await import("../../../src/session/session")
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   const { sessionPage } = await import("../../support/session")
+  const { defaultConfig } = await import("../../support/page")
   const { contractServiceResource } = await import("@obsidion/front-core")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
@@ -238,7 +235,10 @@ async function openPage() {
   }
   // The session of the account the device names, as boot opens it; its account tasks left out.
   // The suite's stand-in contract service (the front-core mock above), as the page would build it.
-  const page = sessionPage(auth, { contractService: () => contractServiceResource({} as never) })
+  const page = sessionPage(auth, {
+    config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
+    contractService: () => contractServiceResource({} as never),
+  })
   const deps = pageSessionDeps(page)
   switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
     ...deps(namespace),
@@ -312,11 +312,7 @@ beforeEach(() => {
   h.claimStash = undefined
   h.recordsStale = false
   h.reach = "unknown"
-  h.getConfig.mockReturnValue({
-    rpId: "localhost",
-    campaignUrl: "https://launch.test.invalid",
-    accountServiceTestMode: false,
-  })
+  h.accountServiceTestMode = false
   leaveAssign.mockClear()
   vi.stubGlobal("location", addressed("/enter"))
   localStorage.clear()

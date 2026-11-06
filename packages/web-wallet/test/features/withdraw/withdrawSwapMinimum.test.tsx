@@ -33,7 +33,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   return { ...sdk, SwapOnWithdrawSimulator: fakeSwapSimulator(sdk, control) }
 })
 vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox" }),
   l1Transport: () => ({}),
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({

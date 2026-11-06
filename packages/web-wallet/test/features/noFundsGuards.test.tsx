@@ -57,14 +57,6 @@ vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => ({ portal: `0x${"70".repeat(20)}` }),
   l1PublicClient: () => ({ readContract: async () => 10n ** 30n }),
 }))
-vi.mock("../../src/config/env", () => ({
-  getConfig: () => ({
-    l1ChainId: 11155111,
-    l1RpcUrl: "http://localhost:8545",
-    network: "sandbox",
-    rpId: "localhost",
-  }),
-}))
 vi.mock("../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",

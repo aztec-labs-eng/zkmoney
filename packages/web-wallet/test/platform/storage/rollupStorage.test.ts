@@ -130,7 +130,6 @@ describe("device keys and old wallet keys", () => {
     })
   })
 
-  // A boot case imports a fresh `env` so `getConfig()` starts unseeded.
   const bootModules = async () => ({
     env: await import("../../../src/config/env"),
     wallet: await import("../../../src/platform/storage/walletStorage"),

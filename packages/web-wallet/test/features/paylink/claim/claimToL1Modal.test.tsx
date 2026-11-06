@@ -16,7 +16,6 @@ const m = vi.hoisted(() => ({
   confirm: vi.fn(),
   close: vi.fn(),
   handOff: vi.fn(),
-  config: { network: "sandbox" },
   screening: { cleared: true, screener: {} },
 }))
 vi.mock("../../../../src/features/paylink/emailClaim", () => ({
@@ -26,7 +25,6 @@ vi.mock("../../../../src/features/paylink/emailClaim", () => ({
 vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
   paylinkTuple: async () => ({ plainWithdrawalExecutor: m.executor }),
 }))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => m.config }))
 vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => m.screening,
   ScreeningNotice: () => <p>Screening</p>,
@@ -120,7 +118,6 @@ beforeEach(() => {
   m.close.mockReset()
   m.handOff.mockReset()
   m.screening.cleared = true
-  m.config.network = "sandbox"
   route.state = "ready"
   m.verify.mockResolvedValue(proof)
   m.confirm.mockReturnValue(new Promise(() => {}))

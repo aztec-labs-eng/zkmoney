@@ -36,9 +36,6 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
   useRowTxAmountCap: () => 5166n * 10n ** 18n,
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
-}))
 // About limits reads the manifest for its policy section. The allowance hook is NOT mocked: the request page has no
 // AccountProvider, so the sheet must not reach useSponsoredAllowance here.
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({

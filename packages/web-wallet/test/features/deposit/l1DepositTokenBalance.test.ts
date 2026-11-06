@@ -3,7 +3,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { encodeFunctionResult, erc20Abi, getAddress, type Address, type Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { getConfig } from "../../../src/config/env"
 import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import {
   InsufficientL1BalanceError,
@@ -11,8 +10,7 @@ import {
   readL1DepositTokenBalance,
   type L1TokenBalance,
 } from "../../../src/features/deposit/l1DepositTokenBalance"
-import { testPage } from "../../support/page"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { defaultConfig, testPage } from "../../support/page"
 
 const ACCOUNT = getAddress(`0x${"a1".repeat(20)}`)
 const MANIFEST_TOKEN = getAddress(`0x${"da".repeat(20)}`)
@@ -62,13 +60,12 @@ function node(balance: bigint, decimals: number, symbol: string, failDecimals = 
 }
 
 beforeAll(async () => {
-  await seedBootConfig()
-  primeOxideTuple(getConfig(), { rollupVersion: "7", token: MANIFEST_TOKEN } as OxideEnvTuple)
+  primeOxideTuple(defaultConfig, { rollupVersion: "7", token: MANIFEST_TOKEN } as OxideEnvTuple)
 })
 afterEach(() => vi.unstubAllGlobals())
 
 /** The page the reads run on. */
-const page = () => testPage(undefined, getConfig())
+const page = () => testPage(undefined, defaultConfig)
 
 describe("readL1DepositTokenBalance", () => {
   it("reads the manifest token by default and formats the balance exactly", async () => {

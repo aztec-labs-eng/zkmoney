@@ -3,7 +3,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { composeWireNameHash } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { getConfig } from "../../../src/config/env"
 import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import {
   openSignupFlow,
@@ -12,8 +11,8 @@ import {
 import { stashTicketSignup } from "../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { closeSession } from "../../../src/session/session"
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { openTestSession } from "../../support/session"
+import { defaultConfig } from "../../support/page"
 
 const ENS = "obsidion.eth"
 const DEBOUNCE = 350
@@ -23,8 +22,7 @@ let answers: Record<string, string>
 let probes: { tag: string; grantToken?: string }[]
 
 beforeAll(async () => {
-  await seedBootConfig()
-  primeOxideTuple(getConfig(), { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple)
+  primeOxideTuple(defaultConfig, { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple)
 })
 beforeEach(() => {
   vi.useFakeTimers()

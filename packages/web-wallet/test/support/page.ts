@@ -17,7 +17,7 @@ import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import { createPageChain } from "../../src/app/pageChain"
-import { getConfig, type WebWalletConfig } from "../../src/config/env"
+import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
@@ -28,6 +28,7 @@ import { verifyTag } from "../../src/features/contacts/registryResolution"
 import { createSignupStash } from "../../src/features/registration/signupStash"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
+import { TEST_CONFIG } from "./seedBootConfig"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
@@ -80,13 +81,11 @@ export const testWagmi = createConfig({
   storage: null,
 })
 
-/** The suite's seeded boot config, read on each use: a suite seeds it after building its page. */
-const seededConfig = new Proxy({} as WebWalletConfig, {
-  get: (_, key) => getConfig()[key as keyof WebWalletConfig],
-})
+/** The sandbox config `test/setup.ts` resolves for each suite. */
+export const defaultConfig = (globalThis as { [TEST_CONFIG]?: WebWalletConfig })[TEST_CONFIG]!
 
 /** A visible page over the test's wallet database, with `auth` and `config` in place of its own. */
-export function testPage(auth?: unknown, config: WebWalletConfig = seededConfig): Page {
+export function testPage(auth?: unknown, config: WebWalletConfig = defaultConfig): Page {
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   const page: Page = {
     ...testCore(),

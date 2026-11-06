@@ -15,7 +15,6 @@ import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 import { testWalletDbs } from "../../support/fakeWalletDb"
-import { seedBootConfig } from "../../support/seedBootConfig"
 
 const dbs = testWalletDbs()
 const ADDR = "0xacct"
@@ -162,7 +161,6 @@ describe("session commit against the wallet database", () => {
   })
 
   it("returns once the account's session is current and its registrations have loaded", async () => {
-    await seedBootConfig()
     const { service, input } = await setup(() =>
       followSavedSession(testCore().device, pageSessionDeps(testPage())),
     )

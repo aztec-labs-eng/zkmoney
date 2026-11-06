@@ -60,14 +60,14 @@ vi.mock("../../../src/config/oxideTuple", () => ({
     },
   }),
 }))
-vi.mock("../../../src/config/env", () => ({
-  // A fresh manifest URL per test, so each reads its own manifest.
-  getConfig: () => ({
-    oxideProfile: { manifestUrl: `http://manifest.test/${state.url}.json`, portal: MAIN_PORTAL },
-  }),
-}))
-import { getConfig } from "../../../src/config/env"
 import { getSavingsTuple, moveSummary } from "../../../src/features/savings/savingsGateway"
+import type { WebWalletConfig } from "../../../src/config/env"
+
+// A fresh manifest URL per test, so each reads its own manifest.
+const config = () =>
+  ({
+    oxideProfile: { manifestUrl: `http://manifest.test/${state.url}.json`, portal: MAIN_PORTAL },
+  } as WebWalletConfig)
 
 beforeEach(() => {
   state.url += 1
@@ -76,18 +76,18 @@ beforeEach(() => {
 describe("getSavingsTuple", () => {
   it("is the sUSDS bridge the pinned deployment's Sky feature binds", async () => {
     state.manifest = manifest(sky({ sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" }))
-    await expect(getSavingsTuple(getConfig())).resolves.toMatchObject({ portal: SKY_PORTAL })
+    await expect(getSavingsTuple(config())).resolves.toMatchObject({ portal: SKY_PORTAL })
   })
 
   it("is nothing where the deployment names no Sky savings", async () => {
     state.manifest = manifest()
-    await expect(getSavingsTuple(getConfig())).resolves.toBeUndefined()
+    await expect(getSavingsTuple(config())).resolves.toBeUndefined()
   })
 
   it("is nothing where the feature pairs Savings with another bridge than Main", async () => {
     state.manifest = manifest(sky({ sUsds: "brg-susds-sandbox", dai: "brg-susds-sandbox" }))
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    await expect(getSavingsTuple(getConfig())).resolves.toBeUndefined()
+    await expect(getSavingsTuple(config())).resolves.toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("not the pinned portal"))
     warn.mockRestore()
   })
@@ -99,11 +99,11 @@ describe("getSkySavings", () => {
     try {
       state.manifest = manifest(sky({ sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" }))
       state.hang = true
-      const stalled = expect(getSavingsTuple(getConfig())).rejects.toThrow("timed out")
+      const stalled = expect(getSavingsTuple(config())).rejects.toMatchObject({ code: "timeout" })
       await vi.advanceTimersByTimeAsync(20_000)
       await stalled
       state.hang = false
-      await expect(getSavingsTuple(getConfig())).resolves.toMatchObject({ portal: SKY_PORTAL })
+      await expect(getSavingsTuple(config())).resolves.toMatchObject({ portal: SKY_PORTAL })
     } finally {
       state.hang = false
       vi.useRealTimers()

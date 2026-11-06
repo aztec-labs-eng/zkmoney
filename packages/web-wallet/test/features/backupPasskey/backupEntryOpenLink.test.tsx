@@ -66,10 +66,6 @@ vi.mock("../../../src/features/savings/savingsTasks", () => ({
 vi.mock("../../../src/lib/clock", () => ({
   wallClock: { get: () => NOW * 1000, subscribe: () => () => {} },
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({}),
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => ({}),

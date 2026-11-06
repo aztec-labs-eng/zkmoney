@@ -37,8 +37,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: submit,
 }))
-// Config resolves only after boot; the sandbox network is what the quote path below expects.
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
 }))

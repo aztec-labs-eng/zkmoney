@@ -69,15 +69,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     escrowOptions: {},
   }),
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({
-    network: "sandbox",
-    l1ChainId: 31337,
-    enclaveUrl: "/svc/enclave",
-    oxideProfile: { manifestUrl: "http://manifest.test/sandbox.json" },
-  }),
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: async () => TUPLE,
   getOxideDeployment: async () => ({ deployment: {} }),

@@ -71,7 +71,6 @@ vi.mock("@obsidion/proving-progress", () => ({
 vi.mock("@aztec-labs/stdlib/aztec-address", () => ({
   AztecAddress: { fromStringUnsafe: (s: string) => s },
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({
   getXmtpSender: () => ({}),
   getXmtpUiState: () => ({}),

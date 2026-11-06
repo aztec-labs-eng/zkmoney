@@ -2,7 +2,6 @@
 import { createRoot } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
-import { seedBootConfig } from "../../support/seedBootConfig"
 
 vi.mock("../../../src/ui/PxeBoot", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/ui/PxeBoot")>()),
@@ -49,5 +48,3 @@ it("holds the signed-in page while a sign-out leaves it", async () => {
   expect(app.querySelector('[data-testid="claim"]')).toBeNull()
   root.unmount()
 })
-
-await seedBootConfig()

@@ -1,12 +1,11 @@
 // @vitest-environment node
 // The link codec's byte checks need one realm, which jsdom splits.
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   memoryStore,
   type PendingRegistrationRecord,
   type RegistrationTerms,
 } from "@obsidion/front-core"
-import { getConfig } from "../../../../src/config/env"
 import {
   ticketActivation,
   ticketSignupCommitted,
@@ -14,7 +13,6 @@ import {
 } from "../../../../src/features/paylink/ticketContinuation"
 import { TICKET_SIGNUP_PREFIX } from "../../../../src/platform/storage/deviceKeys"
 import type { Session } from "../../../../src/session/session"
-import { seedBootConfig } from "../../../support/seedBootConfig"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
@@ -22,6 +20,7 @@ import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import { SIPA, pendingRecord } from "../../../support/registrationFixtures"
 import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
+import { defaultConfig } from "../../../support/page"
 
 const NOW = 1_700_000_000_000
 const ticket = (over: Partial<RegistrationTerms> = {}): RegistrationTerms => ({
@@ -86,8 +85,6 @@ describe("a ticket-funded registration's activation", () => {
 })
 
 describe("a ticket signup reopened on this browser", () => {
-  beforeAll(seedBootConfig)
-
   const paylinkId = linkIdentity(PAYLINK_FRAGMENT)
   const open = pendingRecord({ terms: ticket() })
   /** A session holding `records` and the device's saved ticket signup for this link, if any. */
@@ -96,9 +93,9 @@ describe("a ticket signup reopened on this browser", () => {
     saved?: string,
     loaded = true,
   ): Pick<Session, "registrations" | "device" | "page"> => {
-    const key = `${TICKET_SIGNUP_PREFIX}${getConfig().rpId}:${paylinkId}`
+    const key = `${TICKET_SIGNUP_PREFIX}${defaultConfig.rpId}:${paylinkId}`
     return {
-      page: { config: getConfig() },
+      page: { config: defaultConfig },
       registrations: { view: memoryStore({ records, loaded: true, failed: false }) },
       device: memoryStore({
         loaded,

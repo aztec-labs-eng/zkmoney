@@ -4,7 +4,6 @@ import type { Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { broadcastJob, fixed, type SipaDepositFields } from "@obsidion/front-core"
-import { getConfig } from "../../../src/config/env"
 import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import { slotExecutor } from "../../../src/features/broadcasts/slotExecutor"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
@@ -13,8 +12,7 @@ import {
   namespaceOf,
   openSession as buildSession,
 } from "../../../src/session/session"
-import { seedBootConfig } from "../../support/seedBootConfig"
-import { testPage } from "../../support/page"
+import { testPage, defaultConfig } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { seedSipaDeposit } from "../../support/sipaDeposits"
 
@@ -66,8 +64,7 @@ const recordFor = (recipient?: string) =>
   } as Omit<SipaDepositFields, "sipaAddress" | "phase">)
 
 beforeEach(async () => {
-  await seedBootConfig()
-  primeOxideTuple(getConfig(), TUPLE)
+  primeOxideTuple(defaultConfig, TUPLE)
   openTestSession({
     sipaKeys: { recipient: AztecAddress.fromStringUnsafe(SESSION) },
     sipaDiscovery: {},
