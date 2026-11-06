@@ -1,6 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../session/pageChain"
-import { useCallback, useEffect, useState } from "react"
 import { formatUnits, type Address } from "viem"
 import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
 import {
@@ -13,6 +12,7 @@ import {
   depositRows,
   depositTokenRoutes,
   readyValue,
+  useResourceState,
   type SipaFundingToken,
 } from "@obsidion/front-core"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
@@ -115,68 +115,28 @@ export async function loadDepositTokens(
   return { options, offered, settlement }
 }
 
-/** How long a mounted reader waits before it reads the accepted tokens again after a failure. */
-export const DEPOSIT_TOKENS_RETRY_MS = 5_000
-
 /** A component's read of the accepted tokens. */
 export interface DepositTokensRead {
   /** Undefined until read. */
   tokens?: DepositTokens
-  /** The last read failed and none has landed since. A failed read is retried while mounted. */
+  /** The last read failed and none has landed since. A failed read is retried. */
   failed: boolean
   /** Reads again now. */
   retry: () => void
 }
 
 /** {@link loadDepositTokens} for a component, with its loading and failure states. */
-export function useDepositTokensRead(
-  intent: SipaIntentName = "deposit",
-  load?: (intent: SipaIntentName) => Promise<DepositTokens>,
-): DepositTokensRead {
-  const { page } = useSession()
-  const loader = load ?? ((i: SipaIntentName) => loadDepositTokens(page, i))
-  // Each result names its intent: one read for another intent is never this one's.
-  const [read, setRead] = useState<{ intent: SipaIntentName; tokens: DepositTokens }>()
-  const [failedFor, setFailedFor] = useState<SipaIntentName>()
-  const [attempt, setAttempt] = useState(0)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    let live = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const next = () =>
-      loader(intent).then(
-        (tokens) => {
-          if (!live) return
-          setRead({ intent, tokens })
-          setFailedFor(undefined)
-        },
-        (err: unknown) => {
-          console.warn("[deposit] accepted tokens unavailable:", err)
-          if (!live) return
-          setFailedFor(intent)
-          timer = setTimeout(next, DEPOSIT_TOKENS_RETRY_MS)
-        },
-      )
-    void next()
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-    // The loader is fixed for the caller's life.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806
-  }, [intent, attempt])
-  const retry = useCallback(() => {
-    setFailedFor(undefined)
-    setAttempt((n) => n + 1)
-  }, [])
+export function useDepositTokensRead(intent: SipaIntentName = "deposit"): DepositTokensRead {
+  const read = useSession().page.depositTokens(intent)
+  const state = useResourceState(read, true)
   return {
-    tokens: read?.intent === intent ? read.tokens : undefined,
-    failed: failedFor === intent,
-    retry,
+    tokens: state.status === "ready" ? state.value : undefined,
+    failed: state.status === "failed",
+    retry: read.retry,
   }
 }
 
-/** {@link loadDepositTokens} for a component; undefined until read. A failed read is retried while mounted. */
+/** {@link loadDepositTokens} for a component; undefined until read. A failed read is retried. */
 export function useDepositTokens(intent: SipaIntentName = "deposit"): DepositTokens | undefined {
   return useDepositTokensRead(intent).tokens
 }

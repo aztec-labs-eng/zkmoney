@@ -11,11 +11,12 @@ export interface GoldenTicketOfferRead {
   retry: () => void
 }
 
-/** Starts the read before the page that shows it mounts; that page's first read takes it. */
-export const prefetchGoldenTicketOffer = (offers: PageTicketOffer): void => offers.early.demand()
-
-/** The prefetched offer once it has landed. */
-export const usePrefetchedGoldenTicketOffer = (offers: PageTicketOffer) => useResource(offers.early)
+/**
+ * The prefetched offer once it has landed. Reading it starts the read before the page that shows it
+ * mounts; that page's first read takes it.
+ */
+export const usePrefetchedGoldenTicketOffer = (offers: PageTicketOffer) =>
+  useResource(offers.early, true)
 
 /** The session page's offer. */
 export function useGoldenTicketOffer(): GoldenTicketOfferRead {

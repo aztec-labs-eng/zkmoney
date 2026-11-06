@@ -18,6 +18,7 @@ const FIELDS: Record<Field, true> = {
   skySavings: true,
   savingsTuple: true,
   withdrawalRails: true,
+  activeWithdrawalExecutor: true,
 }
 
 /** Members that are no read: a fake for one stands as given. */

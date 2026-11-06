@@ -18,7 +18,12 @@ import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
-import { createPageChain, type PrimedReads } from "../../src/app/pageChain"
+import {
+  createPageChain,
+  depositTokenReads,
+  slotGrid,
+  type PrimedReads,
+} from "../../src/app/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -104,10 +109,11 @@ export function testPage(
   const noirWasm = pageNoirWasm()
   const wallet = createPageWallet({} as never)
   const pace = createPace()
+  const chain = createPageChain(config, undefined, primed)
   const page: Page = {
     ...testCore(),
     config,
-    chain: createPageChain(config, undefined, primed),
+    chain,
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible: memoryStore(true).readonly,
@@ -142,6 +148,8 @@ export function testPage(
       () => new Promise<never>(() => {}),
     ),
     capacity: capacityRegistry(config, wallet.wallet),
+    slotGrid: slotGrid(wallet.wallet),
+    depositTokens: depositTokenReads({ config, chain }),
     activeTab: { attempts: 0 },
     tokenServices: new WeakMap(),
     chainClock: chainClocks(pace),

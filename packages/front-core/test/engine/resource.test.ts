@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
 import {
+  demanding,
   fixed,
   keyedResource,
   readyValue,
@@ -74,6 +75,24 @@ describe("resource", () => {
     expect(build).toHaveBeenCalledTimes(3)
     await vi.advanceTimersByTimeAsync(1_500)
     expect(valueOf(r)).toBe("up")
+  })
+
+  it("stays failed while a backoff retry builds, and a reader waits for its result", async () => {
+    const retried = deferred<string>()
+    let first = true
+    const r = resource("r", { from: [], backoff: { baseMs: 1_000, maxMs: 1_000 } }, () => {
+      if (!first) return retried.promise
+      first = false
+      return Promise.reject(new Error("down"))
+    })
+    await flush()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(status(r)).toBe("failed")
+    const waiting = readyValue(r)
+    retried.resolve("up")
+    await flush()
+    expect(valueOf(r)).toBe("up")
+    await expect(waiting).resolves.toBe("up")
   })
 
   it("waits for `retry` after a failure when manual", async () => {
@@ -159,6 +178,18 @@ describe("resource", () => {
     a.ready(2)
     await flush()
     expect(build).toHaveBeenCalledTimes(1)
+  })
+
+  it("demands a lazy resource once a reader subscribes, never on a read", async () => {
+    const build = vi.fn(async () => 1)
+    const r = demanding(resource("r", { from: [], lazy: true, backoff: "manual" }, build))
+    r.get()
+    await flush()
+    expect(build).not.toHaveBeenCalled()
+    const off = r.subscribe(() => {})
+    await flush()
+    expect(r.get()).toEqual({ status: "ready", value: 1 })
+    off()
   })
 
   it("is ready from the start when fixed", () => {

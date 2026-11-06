@@ -3,14 +3,16 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   bridgeOfTuple,
   feeTokenBridge,
+  tableRowByToken,
   isRetiredRollupSource,
   loadOxideDeployment,
   loadRetiredRollupSources,
   type PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
 import { readDeploymentTable, readSipaPortalTerms } from "@obsidion/sdk"
+import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
-  resource,
+  DEFAULT_PORTAL_CAPACITY_POLICY,
   ensNames,
   deploymentScans,
   fetchSignupResolverRecord,
@@ -20,8 +22,11 @@ import {
   ON_DEMAND,
   loadOxideManifestTuple,
   readyValue,
+  resource,
   sipaIntentName,
   sipaRouteKey,
+  valueOf,
+  type Resource,
   type SipaRecordRoute,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
@@ -42,14 +47,43 @@ import {
   readTokenImmutables,
   readWithRetry,
 } from "../features/token/oxideToken"
-import type { PageChain } from "../session/pageChain"
+import type { PageChain, PageFacts } from "../session/pageChain"
+import { loadArrivalGrid, type ArrivalGrid } from "../features/deposit/depositArrival"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { activeCapacityKey } from "../features/deposit/capacityStore"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
+import { withdrawalExecutor } from "../features/withdraw/withdrawalFee"
+import { paylinkTuple } from "../features/paylink/paylinkSource"
+import { retiredRollupMajor } from "../platform/sourceGeneration"
 import { withTimeout } from "../lib/withTimeout"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const savings = () => import("../features/savings/savingsGateway")
 const depositFacts = () => import("../features/sipa/loadDepositFacts")
+
+/**
+ * The slot grid off the node of `wallet` once it opens; a demand reads a failed one again. A
+ * demand never opens the wallet.
+ */
+export function slotGrid(wallet: Resource<{ node: AztecNode }>): Resource<ArrivalGrid> {
+  const spec = { ...ON_DEMAND, changes: wallet.subscribe }
+  return resource("slotGrid", spec, async () => {
+    const node = valueOf(wallet)?.node
+    return node && loadArrivalGrid(node)
+  })
+}
+
+/** How long the accepted tokens wait before a failed read is read again, doubling to 5 min. */
+export const DEPOSIT_TOKENS_RETRY_MS = 5_000
+
+/** What a SIPA of the pinned table accepts for each intent, read once a page; a failure retries. */
+export const depositTokenReads = (page: PageFacts) =>
+  keyedResource(
+    "depositTokens",
+    async (intent: SipaIntentName) => (await depositFacts()).loadDepositTokens(page, intent),
+    { backoff: { baseMs: DEPOSIT_TOKENS_RETRY_MS, maxMs: 300_000 } },
+  )
 
 /** What a page's reads start from in place of the manifest: the demo's fixtures. */
 export interface PrimedReads {
@@ -143,6 +177,14 @@ export function createPageChain(
         token: settlementToken(tokens, token) ?? tokens.settlement.address,
       })
     },
+  )
+
+  // A failed read retries after the capacity poll's interval, doubling to 5 min, so a failed
+  // manifest fetch does not stick until a reload.
+  const capacityKey = keyedResource(
+    "capacityKey",
+    (rowToken: string) => activeCapacityKey({ config, chain: reads }, rowToken || undefined),
+    { backoff: { baseMs: DEFAULT_PORTAL_CAPACITY_POLICY.refreshMs, maxMs: 300_000 } },
   )
 
   const reads: PageChain = {
@@ -260,15 +302,29 @@ export function createPageChain(
       return { symbol, decimals }
     }),
     txAmountCap,
+    // Its own read, so a table read again for another reader leaves the cap in place.
+    rowTxAmountCap: keyedResource(
+      "rowTxAmountCap",
+      async (token: string) =>
+        tableRowByToken(await readyValue(table), token.toLowerCase())?.txAmountCap ?? null,
+      { keep: DEPLOYMENT_TABLE_TTL_MS },
+    ),
     currentTxAmountCap: resource("currentTxAmountCap", ON_DEMAND, async () =>
       readyValue(txAmountCap(requireTupleField(await readyValue(tuple), "portal") as Address)),
     ),
+    capacityKey: (rowToken) => capacityKey(rowToken ?? ""),
     portalDomain: keyedResource("portalDomain", (portal: Address) =>
       portalContract(client(), portal).getPortalDomain(),
     ),
     bridgeOfToken: keyedResource("bridgeOfToken", (token: string) => bridgeOfToken(reads, token), {
       keep: 0,
     }),
+    activeWithdrawalExecutor: resource("activeWithdrawalExecutor", ON_DEMAND, async () =>
+      withdrawalExecutor(reads, await readyValue(tuple)),
+    ),
+    paylinkExecutor: keyedResource("paylinkExecutor", async (token: string) =>
+      withdrawalExecutor(reads, await paylinkTuple({ config, chain: reads }, token)),
+    ),
     withdrawalRails: resource("withdrawalRails", ON_DEMAND, async () =>
       trackerRails(client(), await readyValue(tuple)),
     ),
@@ -308,6 +364,10 @@ export function createPageChain(
       "tagResolution",
       (tag: string) => resolveTagViaRegistry({ config, chain: reads }, tag),
       { keep: 0 },
+    ),
+    retiredRollupMajor: keyedResource(
+      "retiredRollupMajor",
+      async (address: string) => (await retiredRollupMajor(config, address)) ?? null,
     ),
     broadcasterArtifact: webBroadcasterArtifact(resolve),
     ensClient: () => {

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const fetchMock = vi.fn()
 const config = await (await import("../../../support/seedBootConfig")).sandboxConfig()
 
-const { prefetchGoldenTicketOffer, useGoldenTicketOffer } = await import(
+const { useGoldenTicketOffer } = await import(
   "../../../../src/features/paylink/goldenTicketOffer"
 )
 const { openTestSession } = await import("../../../support/session")
@@ -75,7 +75,7 @@ describe("useGoldenTicketOffer", () => {
 
   it("starts a later read on the page from scratch, never from the early read another took", async () => {
     fetchMock.mockResolvedValueOnce(response({ goldenTicket: OFFER }))
-    await act(async () => prefetchGoldenTicketOffer(offers))
+    await act(async () => offers.early.demand())
     await mount()
     act(() => root.unmount())
     root = createRoot(container)

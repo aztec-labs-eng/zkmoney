@@ -17,7 +17,8 @@ export interface Backoff {
 export type ResourceState<T> =
   | { status: "pending" }
   | { status: "ready"; value: T }
-  | { status: "failed"; error: unknown; retryAt?: number }
+  /** `retrying`: a backoff retry is building; readers waiting for a value keep waiting. */
+  | { status: "failed"; error: unknown; retryAt?: number; retrying?: true }
 
 export interface Resource<T> extends ReadonlyStore<ResourceState<T>> {
   readonly name: string
@@ -83,7 +84,7 @@ export function readyValue<T>(r: Resource<T>, signal?: AbortSignal): Promise<T> 
       if (done) return
       const state = r.get()
       if (state.status === "ready") end(() => resolve(state.value))
-      else if (state.status === "failed") end(() => reject(state.error))
+      else if (state.status === "failed" && !state.retrying) end(() => reject(state.error))
     }
     const off = r.subscribe(check)
     if (signal?.aborted) return aborted()
@@ -94,6 +95,18 @@ export function readyValue<T>(r: Resource<T>, signal?: AbortSignal): Promise<T> 
 
 /** A lazy resource with no inputs, built on its first demand and on a later one once it failed. */
 export const ON_DEMAND = { from: [], lazy: true, retry: "onDemand" } as const
+
+/** `r` as a store whose subscribers demand it: a view that reads it starts it. */
+export function demanding<T>(r: Resource<T>): ReadonlyStore<ResourceState<T>> {
+  return {
+    get: () => r.get(),
+    subscribe(listener) {
+      const off = r.subscribe(listener)
+      r.demand()
+      return off
+    },
+  }
+}
 
 /** A resource ready from the start: a page's fixed input. */
 export function fixed<T>(name: string, value: T): Resource<T> {
@@ -125,16 +138,18 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
       : undefined
   }
 
-  const release = () => {
+  const release = (retrying = false) => {
     clearTimeout(timer)
     run?.abort()
     run = undefined
     built = undefined
-    if (state.get().status !== "pending") state.set({ status: "pending" })
+    const current = state.get()
+    if (retrying && current.status === "failed") state.set({ ...current, retrying: true })
+    else if (current.status !== "pending") state.set({ status: "pending" })
   }
 
-  const start = (values: unknown[]) => {
-    release()
+  const start = (values: unknown[], retrying = false) => {
+    release(retrying)
     const current = (run = new AbortController())
     built = values
     builtAt = Date.now()
@@ -161,7 +176,7 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
         failures++
         const delay = Math.min(backoff.baseMs * 2 ** (failures - 1), backoff.maxMs)
         state.set({ status: "failed", error, retryAt: Date.now() + delay })
-        timer = setTimeout(() => !signal.aborted && start(values), delay)
+        timer = setTimeout(() => !signal.aborted && start(values, true), delay)
       },
     )
   }
@@ -207,8 +222,9 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
 }
 
 /**
- * One lazy resource per key, read again on its next demand once it failed or is older than `keep`.
- * The key is by default the first argument, an address, in lowercase.
+ * One lazy resource per key, read again on its next demand once it failed or is older than `keep`;
+ * with a `backoff`, a failure retries on it instead. The key is by default the first argument, an
+ * address, in lowercase.
  */
 export function keyedResource<A extends [string, ...unknown[]], T>(
   name: string,
@@ -216,14 +232,15 @@ export function keyedResource<A extends [string, ...unknown[]], T>(
   {
     key = (...args) => args[0].toLowerCase(),
     keep,
-  }: { key?: (...args: A) => string; keep?: number } = {},
+    backoff,
+  }: { key?: (...args: A) => string; keep?: number; backoff?: Backoff } = {},
 ): (...args: A) => Resource<T> {
+  const spec = backoff ? { from: [] as const, lazy: true, keep, backoff } : { ...ON_DEMAND, keep }
   const resources = new Map<string, Resource<T>>()
   return (...args) => {
     const k = key(...args)
     let r = resources.get(k)
-    if (!r)
-      resources.set(k, (r = resource(`${name}:${k}`, { ...ON_DEMAND, keep }, () => get(...args))))
+    if (!r) resources.set(k, (r = resource(`${name}:${k}`, spec, () => get(...args))))
     return r
   }
 }

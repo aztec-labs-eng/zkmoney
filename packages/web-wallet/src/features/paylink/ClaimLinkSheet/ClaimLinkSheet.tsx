@@ -116,7 +116,12 @@ export function ClaimLinkSheet({
   // Grace window: the claim's timestamp check runs at inclusion, so a claim is offered only once
   // the window is known to be open.
   const claimWait = claimWaitSeconds(link?.claimableFrom, chainNow)
-  const countdown = useClaimCountdown(claimWait, chainNow, wallet?.node, session.page.seconds)
+  const countdown = useClaimCountdown(
+    claimWait,
+    chainNow,
+    session.page.slotGrid,
+    session.page.seconds,
+  )
   const unreadable = s.readSettled && link?.status === "unclaimed" && link.claimableFrom == null
   // Nothing is offered off this tab's earlier read alone, nor once the reads stopped without the
   // note: only a read here supplies its token, email and commitment.

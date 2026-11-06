@@ -1,5 +1,4 @@
-import { readyValue } from "@obsidion/front-core"
-import { useEffect, useState } from "react"
+import { readyValue, useResource } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertExecutorServesPortal,
@@ -12,7 +11,6 @@ import type { PageChain } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 
 type ExecutorReads = Pick<PageChain, "withdrawalExecutorAt">
-type ActiveReads = Pick<PageChain, "withdrawalExecutorAt" | "oxideTuple">
 
 /** The executor a deployment's burns pay, checked to serve the deployment's portal. */
 export async function withdrawalExecutor(
@@ -38,31 +36,13 @@ export async function withdrawalExecutorFee(
   return (await withdrawalExecutor(reads, tuple)).fee
 }
 
-/** The active deployment's executor. */
-export async function activeWithdrawalExecutor(reads: ActiveReads): Promise<WithdrawalExecutor> {
-  return withdrawalExecutor(reads, await readyValue(reads.oxideTuple))
-}
-
 /** The active deployment's executor fee. */
-export async function activeWithdrawalFee(reads: ActiveReads): Promise<bigint> {
-  return (await activeWithdrawalExecutor(reads)).fee
+export async function activeWithdrawalFee(reads: Pick<PageChain, "activeWithdrawalExecutor">) {
+  return (await readyValue(reads.activeWithdrawalExecutor)).fee
 }
 
 /** {@link activeWithdrawalFee} for a render; undefined until it lands, or while `enabled` is false. */
 export function useActiveWithdrawalFee(enabled = true): bigint | undefined {
-  const [fee, setFee] = useState<bigint>()
   const { chain } = useSession().page
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!enabled) return
-    let live = true
-    activeWithdrawalFee(chain).then(
-      (value) => live && setFee(value),
-      (err) => console.warn("[withdrawalFee] executor fee read failed", err),
-    )
-    return () => {
-      live = false
-    }
-  }, [enabled, chain])
-  return fee
+  return useResource(enabled ? chain.activeWithdrawalExecutor : null, true)?.fee
 }

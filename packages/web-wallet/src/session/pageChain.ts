@@ -8,6 +8,7 @@ import type {
   DeploymentScans,
   EnsClient,
   EnsNames,
+  PortalCapacityKey,
   RegistryTagResolution,
   Resource,
   SkyFactoryPortals,
@@ -75,8 +76,12 @@ export interface PageChain {
   tokenMetadata(token: Address): Resource<{ symbol: string; decimals: number }>
   /** The portal's `TX_AMOUNT_CAP()`, read through `client` when the caller has one. */
   txAmountCap(portal: Address, client?: PublicClient): Resource<bigint>
+  /** The cap of the pinned table's row for `token`; null where it has none. Kept for 30 s. */
+  rowTxAmountCap(token: string): Resource<bigint | null>
   /** The pinned deployment's `TX_AMOUNT_CAP()`. */
   currentTxAmountCap: Resource<bigint>
+  /** The capacity bucket new deposits of `rowToken`'s row fund, the pinned bridge's when unset. */
+  capacityKey(rowToken?: string): Resource<PortalCapacityKey>
   /** The domain withdrawal messages of `portal` hash under. */
   portalDomain(portal: Address): Resource<PortalDomain>
   /** The manifest bridge that lists `token`. */
@@ -86,6 +91,10 @@ export interface PageChain {
     address: Address,
     kind?: WithdrawalExecutorKind,
   ): Resource<WithdrawalExecutor>
+  /** The pinned deployment's plain withdrawal executor, checked to serve its portal. */
+  activeWithdrawalExecutor: Resource<WithdrawalExecutor>
+  /** The plain withdrawal executor of the deployment a paylink in `token` was made on. */
+  paylinkExecutor(token: string): Resource<WithdrawalExecutor>
   /** The withdrawal subsidy the executor at `address` created. */
   executorSubsidyAt(address: Address): Resource<Address>
   /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
@@ -105,6 +114,8 @@ export interface PageChain {
   broadcasterArtifact: ReturnType<typeof webBroadcasterArtifact>
   /** `tag`'s Registry resolution; a demand once it settles reads again. */
   tagResolution(tag: string): Resource<RegistryTagResolution>
+  /** The Aztec major of the retired rollup at `address`; null for the active or an unknown one. */
+  retiredRollupMajor(address: string): Resource<string | null>
   /** The L1's ENS client, or null when that chain has no ENS registry (a local chain). */
   ensClient(): EnsClient | null
   /** ENS primary names over {@link ensClient}, read once per address. */

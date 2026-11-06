@@ -80,12 +80,15 @@ import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import type { TokenServices } from "../features/token/l2TokenService"
 import { chainClocks, type ChainClock } from "../features/paylink/chainClock"
+import type { ArrivalGrid } from "../features/deposit/depositArrival"
+import type { SipaIntentName } from "@obsidion/core/oxide"
+import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import type { SpeedupEstimators } from "../features/withdraw/useFasterWithdrawal"
 import type { SavingsMoveTimingLoad } from "../features/savings/savingsMoveTiming"
 import type { FpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
-import { createPageChain, type PrimedReads } from "./pageChain"
+import { createPageChain, depositTokenReads, slotGrid, type PrimedReads } from "./pageChain"
 import type { NoirWasm } from "../platform/noirProver"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 
@@ -148,6 +151,10 @@ export interface Page extends PageSessions, PageWallet {
   tokenServices: TokenServices
   /** The chain seconds the page's views gate on, one clock per node. */
   chainClock: ChainClock
+  /** The rollup's slot grid, once the wallet opens. */
+  slotGrid: Resource<ArrivalGrid>
+  /** What a SIPA of the pinned table accepts for each intent. */
+  depositTokens: (intent: SipaIntentName) => Resource<DepositTokens>
   speedupEstimators: SpeedupEstimators
   savingsMoveTiming: SavingsMoveTimingLoad
   fpcRefuel: FpcRefuel
@@ -269,6 +276,8 @@ export function openPage(
     activeTab: { attempts: 0 },
     tokenServices: new WeakMap(),
     chainClock: chainClocks(pace),
+    slotGrid: slotGrid(wallet.wallet),
+    depositTokens: depositTokenReads({ config, chain }),
     speedupEstimators: new WeakMap(),
     savingsMoveTiming: {},
     fpcRefuel: {},

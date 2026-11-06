@@ -171,7 +171,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const countdown = useClaimCountdown(
     claimWaitSeconds(opensAt, chainNow),
     chainNow,
-    node,
+    session.page.slotGrid,
     session.page.seconds,
   )
   const claimOpen = useActionVerdict("claim") === "open"

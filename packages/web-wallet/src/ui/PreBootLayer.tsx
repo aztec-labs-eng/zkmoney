@@ -9,10 +9,7 @@ import { CreateWalletLanding } from "../features/onboarding/steps/CreateWalletSt
 import { useLandingRate } from "../features/onboarding/steps/LandingFeatureCards"
 import { stashClaimLink } from "../features/paylink/claimStash"
 import { withExpiry } from "../features/paylink/claimWindow"
-import {
-  prefetchGoldenTicketOffer,
-  usePrefetchedGoldenTicketOffer,
-} from "../features/paylink/goldenTicketOffer"
+import { usePrefetchedGoldenTicketOffer } from "../features/paylink/goldenTicketOffer"
 import type { WebWalletConfig } from "../config/env"
 import type { PageTicketOffer } from "../features/paylink/ticketOffer"
 import { seededLink } from "../features/paylink/linkStatus"
@@ -107,12 +104,10 @@ function PreBootLanding({ preBoot, page, landingRate }: PreBootProps) {
 
 function PreBootVisitor({ link, page, ticketOffer }: VisitorProps) {
   const navigate = useNavigate()
-  // The offer needs no wallet: read now, the page has it when it mounts.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => prefetchGoldenTicketOffer(ticketOffer), [ticketOffer])
   // Saved as the page does, so a sign-in started here still claims the link.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => stashClaimLink(tabStash, link.fragment), [link.fragment])
+  // The offer needs no wallet: read now, the page has it when it mounts.
   const offer = usePrefetchedGoldenTicketOffer(ticketOffer)
   return (
     <ShellRoot>

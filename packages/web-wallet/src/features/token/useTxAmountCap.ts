@@ -1,37 +1,21 @@
-import { readyValue, type Resource } from "@obsidion/front-core"
-import { useEffect, useState } from "react"
-import { bestEffort } from "@obsidion/core/errors"
+import { useResource, type Resource } from "@obsidion/front-core"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { tableRowByToken } from "@obsidion/core/oxide"
 import { useSession } from "../../session/session"
 
 /**
  * A deployment's `TX_AMOUNT_CAP()`: `deployment`'s when given, else the active one's. Undefined until it is read; a
- * failed read, or a deployment that resolves to none, stays undefined. Pass a stable `deployment`.
+ * failed read, or a deployment that resolves to none, stays undefined.
  */
 export function useTxAmountCap(
   deployment?: Resource<Pick<OxideEnvTuple, "portal"> | null>,
 ): bigint | undefined {
   const { chain } = useSession().page
-  const [cap, setCap] = useState<bigint>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    let live = true
-    const read = deployment
-      ? readyValue(deployment).then((tuple) =>
-          tuple ? readyValue(chain.txAmountCap(tuple.portal as Address)) : undefined,
-        )
-      : readyValue(chain.currentTxAmountCap)
-    void bestEffort(
-      "unknown",
-      read.then((value) => live && setCap(value)),
-    )
-    return () => {
-      live = false
-    }
-  }, [deployment, chain])
-  return cap
+  const tuple = useResource(deployment, true)
+  const cap = deployment
+    ? tuple && chain.txAmountCap(tuple.portal as Address)
+    : chain.currentTxAmountCap
+  return useResource(cap, true)
 }
 
 /**
@@ -40,23 +24,5 @@ export function useTxAmountCap(
  */
 export function useRowTxAmountCap(rowToken: string | undefined): bigint | undefined {
   const { chain } = useSession().page
-  const [cap, setCap] = useState<{ token: string; cap?: bigint }>()
-  const token = rowToken?.toLowerCase()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!token) return
-    let live = true
-    void bestEffort(
-      "unknown",
-      Promise.resolve()
-        .then(() => readyValue(chain.deploymentTable))
-        .then(
-          (table) => live && setCap({ token, cap: tableRowByToken(table, token)?.txAmountCap }),
-        ),
-    )
-    return () => {
-      live = false
-    }
-  }, [token, chain])
-  return cap?.token === token ? cap?.cap : undefined
+  return useResource(rowToken ? chain.rowTxAmountCap(rowToken) : null, true) ?? undefined
 }

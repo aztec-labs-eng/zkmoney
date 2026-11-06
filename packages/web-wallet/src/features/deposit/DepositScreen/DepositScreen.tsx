@@ -399,7 +399,7 @@ function DepositScreenBody({
   const maxSend = maximumSendAtomic(route, valuation)
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity({ kind: "active", token: token.settlesIn })
-  const arrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node)
+  const arrivalMinutes = useDepositArrivalMinutes(session.page.slotGrid)
   const capacityEligibility = targetEligibility(capacity, { status: "unknown" })
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,

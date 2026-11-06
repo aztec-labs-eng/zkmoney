@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DomainInfoResponse } from "@obsidion/front-core"
 import { sandboxConfig } from "../../../support/seedBootConfig"
 
-const load = () => import("../../../../src/features/paylink/goldenTicketOffer")
 /** A fresh page's offer reads over the sandbox config. */
 const offers = async () =>
   (await import("../../../../src/features/paylink/ticketOffer")).pageTicketOffer(config)
@@ -56,13 +55,12 @@ describe("the page's offer fetch", () => {
   })
 })
 
-describe("prefetchGoldenTicketOffer", () => {
+describe("the prefetch", () => {
   it("reads once while a prefetch is held", async () => {
     const fetch = serve({ threshold: "2000000", schedule })
-    const { prefetchGoldenTicketOffer } = await load()
     const page = await offers()
-    prefetchGoldenTicketOffer(page)
-    prefetchGoldenTicketOffer(page)
+    page.early.demand()
+    page.early.demand()
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
   })
 
@@ -72,8 +70,7 @@ describe("prefetchGoldenTicketOffer", () => {
     const unhandled = vi.fn()
     process.on("unhandledRejection", unhandled)
     try {
-      const { prefetchGoldenTicketOffer } = await load()
-      prefetchGoldenTicketOffer(await offers())
+      ;(await offers()).early.demand()
       await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
       await new Promise((r) => setTimeout(r, 0))
       expect(unhandled).not.toHaveBeenCalled()

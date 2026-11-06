@@ -6,7 +6,9 @@ import { readyValue, type Resource } from "@obsidion/front-core"
 import {
   createPageChain,
   DEPLOYMENT_TABLE_TTL_MS,
+  depositTokenReads,
   RESOLVER_OPERATOR_REUSE_MS,
+  slotGrid,
 } from "../../src/app/pageChain"
 import { ASSET_TUPLE_TIMEOUT_MS } from "../../src/config/oxideTuple"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
@@ -178,7 +180,7 @@ describe("createPageChain", () => {
 
   it("demands no wallet, whatever read a page demands", async () => {
     vi.useFakeTimers()
-    const { openWallet, walletDemanded } = createPageWallet({} as never)
+    const { openWallet, wallet, walletDemanded } = createPageWallet({} as never)
     openWallet({} as never, {} as never, () => Promise.reject(new Error("booted")))
     const reads = createPageChain(config)
     const every = {
@@ -198,10 +200,15 @@ describe("createPageChain", () => {
       sipaPortalTerms: reads.sipaPortalTerms({ forwardingTable: PORTAL, intent: 0 }, undefined),
       tokenMetadata: reads.tokenMetadata(FEE_TOKEN),
       txAmountCap: reads.txAmountCap(PORTAL),
+      rowTxAmountCap: reads.rowTxAmountCap(FEE_TOKEN),
       currentTxAmountCap: reads.currentTxAmountCap,
       portalDomain: reads.portalDomain(PORTAL),
       bridgeOfToken: reads.bridgeOfToken(FEE_TOKEN),
       withdrawalExecutorAt: reads.withdrawalExecutorAt(PORTAL),
+      activeWithdrawalExecutor: reads.activeWithdrawalExecutor,
+      paylinkExecutor: reads.paylinkExecutor(FEE_TOKEN),
+      capacityKey: reads.capacityKey(),
+      retiredRollupMajor: reads.retiredRollupMajor(PORTAL),
       executorSubsidyAt: reads.executorSubsidyAt(PORTAL),
       withdrawalRails: reads.withdrawalRails,
       swapSimulator: reads.swapSimulator(DEMO_OXIDE_TUPLE),
@@ -218,6 +225,9 @@ describe("createPageChain", () => {
       >,
       Resource<unknown>
     >
+    // The page's reads beside its manifest reads; the slot grid waits for the wallet.
+    slotGrid(wallet).demand()
+    depositTokenReads({ config, chain: reads })("deposit").demand()
     const settled = Promise.allSettled(
       Object.values(every).map((read: Resource<unknown>) => readyValue(read)),
     )

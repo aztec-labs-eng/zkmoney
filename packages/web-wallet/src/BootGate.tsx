@@ -1,5 +1,6 @@
 import React from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { resource, useResourceState } from "@obsidion/front-core"
 import { ActiveTabGate } from "./ActiveTabGate/ActiveTabGate"
 import type { PageBoot } from "./app/sessionDeps"
 import { GoogleCallbackScreen } from "./features/paylink/googleAuth"
@@ -11,29 +12,14 @@ import { BootSplash } from "./ui/PxeBoot"
 import { PreviewDraftRecovery } from "./dev/PreviewDraftRecovery"
 
 export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<PageBoot> }) {
-  const [boot, setBoot] = React.useState<PageBoot>()
-  const [error, setError] = React.useState<Error>()
-  const [attempt, setAttempt] = React.useState(0)
-  const bootAttempt = React.useRef<Promise<PageBoot> | undefined>(undefined)
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  React.useEffect(() => {
-    let live = true
-    // StrictMode's repeated effect shares the same configuration attempt.
-    void (bootAttempt.current ??= resolveBoot()).then(
-      (resolved) => live && setBoot(resolved),
-      (e: Error) => live && setError(e),
-    )
-    return () => {
-      live = false
-    }
-  }, [attempt, resolveBoot])
-
-  const retry = () => {
-    bootAttempt.current = undefined
-    setError(undefined)
-    setAttempt((n) => n + 1)
-  }
+  // Lazy, so StrictMode's discarded second state starts no configuration attempt.
+  const [boots] = React.useState(() =>
+    resource("boot", { from: [], lazy: true, backoff: "manual" }, resolveBoot),
+  )
+  const state = useResourceState(boots, true)
+  const boot = state.status === "ready" ? state.value : undefined
+  const error = state.status === "failed" ? (state.error as Error) : undefined
+  const retry = () => boots.retry()
 
   if (error) {
     const settingsPath = getDesktopSettingsPath()

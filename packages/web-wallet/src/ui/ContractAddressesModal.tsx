@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react"
+import { useMemo } from "react"
 import { GradientText } from "@obsidion/web-ds"
-import { useResource } from "@obsidion/front-core"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { bestEffort } from "@obsidion/core/errors"
+import { fixed, resource, useResource } from "@obsidion/front-core"
+import type { ContractService } from "@obsidion/sdk"
 import { PER_INSTANCE_CONTRACTS } from "@obsidion/config-client"
 import { DEFAULT_CONTRACTS_NAME } from "@obsidion/core/constants"
 import type { ContractName, OxideEnvTuple } from "@obsidion/core/types"
@@ -121,78 +124,76 @@ function AddressRow({ row }: { row: Row }) {
   )
 }
 
+/** The modal's rows: the profile L2 set, the oxide manifest tuple and the Aztec protocol's. */
+async function addressGroups(
+  contractService: ContractService,
+  node: AztecNode | undefined,
+): Promise<Group[]> {
+  const client = contractService.getOxideClient()
+  await client?.initialize()
+  const tuple = client?.getCurrentTuple() ?? null
+  const l2 = await Promise.allSettled(
+    FLEET_CONTRACTS.map((name) => contractService.getContractAddress(name)),
+  )
+  const info = node ? await bestEffort("unknown", node.getNodeInfo()) : undefined
+  const l2Rows = FLEET_CONTRACTS.map((label, i): Row => {
+    const result = l2[i]
+    const value = result.status === "fulfilled" ? text(result.value?.toString()) : undefined
+    return { label, chain: "L2", value }
+  })
+  const oxideRows = Object.entries(OXIDE_CHAIN).map(
+    ([field, chain]): Row => ({
+      label: field,
+      chain,
+      value: text(tuple?.[field as keyof typeof OXIDE_CHAIN]),
+    }),
+  )
+  const featureRows = (tuple?.features ?? []).flatMap((feature) =>
+    Object.entries(feature.contracts).map(
+      ([name, address]): Row => ({
+        label: `${feature.id} ${name}`,
+        chain: "L1",
+        value: text(address),
+      }),
+    ),
+  )
+  const nodeRows: Row[] = [
+    ...Object.entries(NODE_L1).map(
+      ([label, key]): Row => ({
+        label,
+        chain: "L1",
+        value: text(info?.l1ContractAddresses[key]?.toString()),
+      }),
+    ),
+    {
+      label: "feeJuice (L2)",
+      chain: "L2",
+      value: text(info?.protocolContractAddresses.feeJuice?.toString()),
+    },
+  ]
+  return [
+    { title: "zk.money contracts", rows: l2Rows },
+    { title: "Oxide deployment", rows: [...oxideRows, ...featureRows] },
+    { title: "Aztec protocol", rows: nodeRows },
+  ]
+}
+
 /** Deployment contracts the wallet points at: profile L2 set, oxide manifest tuple, Aztec protocol. */
 export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(useSession().contractService)
   // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(useSession().wallet)
-  const node = obsidionWallet?.node
-  const [groups, setGroups] = useState<Group[]>()
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!contractService) {
-      setGroups([])
-      return
-    }
-    let cancelled = false
-    void (async () => {
-      const client = contractService.getOxideClient()
-      await client?.initialize()
-      if (cancelled) return
-      const tuple = client?.getCurrentTuple() ?? null
-      const l2 = await Promise.allSettled(
-        FLEET_CONTRACTS.map((name) => contractService.getContractAddress(name)),
-      )
-      if (cancelled) return
-      const info = node ? await node.getNodeInfo().catch(() => undefined) : undefined
-      if (cancelled) return
-      const l2Rows = FLEET_CONTRACTS.map((label, i): Row => {
-        const result = l2[i]
-        const value = result.status === "fulfilled" ? text(result.value?.toString()) : undefined
-        return { label, chain: "L2", value }
-      })
-      const oxideRows = Object.entries(OXIDE_CHAIN).map(
-        ([field, chain]): Row => ({
-          label: field,
-          chain,
-          value: text(tuple?.[field as keyof typeof OXIDE_CHAIN]),
-        }),
-      )
-      const featureRows = (tuple?.features ?? []).flatMap((feature) =>
-        Object.entries(feature.contracts).map(
-          ([name, address]): Row => ({
-            label: `${feature.id} ${name}`,
-            chain: "L1",
-            value: text(address),
-          }),
-        ),
-      )
-      const nodeRows: Row[] = [
-        ...Object.entries(NODE_L1).map(
-          ([label, key]): Row => ({
-            label,
-            chain: "L1",
-            value: text(info?.l1ContractAddresses[key]?.toString()),
-          }),
-        ),
-        {
-          label: "feeJuice (L2)",
-          chain: "L2",
-          value: text(info?.protocolContractAddresses.feeJuice?.toString()),
-        },
-      ]
-      setGroups([
-        { title: "zk.money contracts", rows: l2Rows },
-        { title: "Oxide deployment", rows: [...oxideRows, ...featureRows] },
-        { title: "Aztec protocol", rows: nodeRows },
-      ])
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [contractService, node])
+  const node = useResource(useSession().wallet)?.node
+  const read = useMemo(
+    () =>
+      contractService
+        ? resource("contractAddresses", { from: [], lazy: true, backoff: "manual" }, () =>
+            addressGroups(contractService, node),
+          )
+        : fixed<Group[]>("contractAddresses", []),
+    [contractService, node],
+  )
+  const groups = useResource(read, true)
 
   return (
     <Modal variant="create" label="Contract addresses" onClose={onClose} className="ww-feedback">

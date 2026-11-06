@@ -24,6 +24,7 @@ import {
   type WithdrawalQuoteState,
 } from "../../../src/features/withdraw/withdrawQuote"
 import type { WithdrawalReceiveAsset } from "../../../src/features/withdraw/withdrawAssets"
+import { ON_DEMAND, resource } from "@obsidion/front-core"
 import { openTestSession } from "../../support/session"
 
 const TIP = 3n * 10n ** 18n
@@ -70,8 +71,9 @@ function Harness({
   /** Every render's status, so a one-frame flash the DOM no longer holds is still catchable. */
   onState?: (state: WithdrawalQuoteState) => void
 }) {
-  const readExecutor = React.useCallback(
-    async () => ({ fee: await readExecutorFee(), beneficiary }),
+  const executor = React.useMemo(
+    () =>
+      resource("executor", ON_DEMAND, async () => ({ fee: await readExecutorFee(), beneficiary })),
     [readExecutorFee, beneficiary],
   )
   const state = useSwapSimulation({
@@ -81,7 +83,7 @@ function Harness({
     network,
     sourceKey,
     simulate,
-    readExecutor,
+    executor,
     proverTip,
     debounceMs: 300,
   })
