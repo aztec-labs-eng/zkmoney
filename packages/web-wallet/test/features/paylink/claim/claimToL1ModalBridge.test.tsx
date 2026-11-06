@@ -187,7 +187,8 @@ async function chooseBaseAndPaste() {
     input.dispatchEvent(new Event("input", { bubbles: true }))
   })
   await click(primary())
-  await act(async () => {})
+  // The bridge quote is a lookup too, read a timer tick after the tip it prices.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
   expect(primary()!.disabled).toBe(false)
   await click(primary())
 }

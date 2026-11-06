@@ -62,6 +62,8 @@ import {
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
 
+type BridgeAnswer = { quote?: Awaited<ReturnType<typeof quoteBridgeOut>>; failed?: boolean }
+
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
   recipient: Address
@@ -171,10 +173,8 @@ export function ClaimToL1Modal({
   const [choosingChain, setChoosingChain] = useState(false)
   const [bridgeChainId, setBridgeChainId] = useState<number>()
   const [bridgeToken, setBridgeToken] = useState<BridgeOutChoice["token"]>()
-  const [bridgeQuote, setBridgeQuote] = useState<
-    Awaited<ReturnType<typeof quoteBridgeOut>> & { key: string }
-  >()
-  const [bridgeFailed, setBridgeFailed] = useState(false)
+  // The quote shown for the bridge picked now, kept while a new tip re-prices it.
+  const [bridgeRead, setBridgeRead] = useState<{ key: string; answer: BridgeAnswer }>()
   const bridgeRoute = routes.find((r) => r.chain.chainId === bridgeChainId)
   const bridging = !!bridgeRoute && !!bridgeToken
   const valid = isAddress(recipient)
@@ -286,27 +286,29 @@ export function ClaimToL1Modal({
     bridgeRoute && bridgeToken && amountAtomic !== undefined
       ? `${bridgeRoute.chain.chainId}:${bridgeToken}:${amountAtomic}`
       : undefined
-  useEffect(() => {
-    // A new tip re-prices the same bridge, so its last quote stays up meanwhile.
-    setBridgeQuote((last) => (last && last.key === bridgeKey ? last : undefined))
-    setBridgeFailed(false)
-    if (!bridgeRoute || !bridgeToken || amountAtomic === undefined || !bridgeKey) return
-    let live = true
-    quoteBridgeOut(page, {
-      chainId: bridgeRoute.chain.chainId,
-      token: bridgeToken,
-      amount: amountAtomic,
-      proverTip: bridgeTip,
-    })
-      .then((next) => live && setBridgeQuote({ ...next, key: bridgeKey }))
-      .catch((e: unknown) => {
-        console.warn("[claim] bridge quote failed", e)
-        if (live) setBridgeFailed(true)
-      })
-    return () => {
-      live = false
-    }
-  }, [bridgeRoute, bridgeToken, amountAtomic, bridgeKey, bridgeTip, page])
+  const bridgeLookup = useLookup(
+    bridgeKey && `${bridgeKey}:${bridgeTip}`,
+    (): Promise<BridgeAnswer> =>
+      quoteBridgeOut(page, {
+        chainId: bridgeRoute!.chain.chainId,
+        token: bridgeToken!,
+        amount: amountAtomic!,
+        proverTip: bridgeTip,
+      }).then(
+        (quote) => ({ quote }),
+        (e: unknown) => {
+          console.warn("[claim] bridge quote failed", e)
+          return { failed: true }
+        },
+      ),
+    { delayMs: 0 },
+  )
+  const bridgeAnswer = bridgeLookup.status === "answered" ? bridgeLookup.value : undefined
+  if (bridgeRead && bridgeRead.key !== bridgeKey) setBridgeRead(undefined)
+  else if (bridgeKey && bridgeAnswer?.quote && bridgeAnswer !== bridgeRead?.answer)
+    setBridgeRead({ key: bridgeKey, answer: bridgeAnswer })
+  const bridgeQuote = bridgeRead?.answer.quote
+  const bridgeFailed = !!bridgeAnswer?.failed
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic,

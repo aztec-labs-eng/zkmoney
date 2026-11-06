@@ -15,6 +15,7 @@ import {
   bridgeInSentAs,
   isBridgeInPending,
   readBridgeIn,
+  useLookup,
   useStore,
   type BridgeInProvider,
   type BridgeInQuote,
@@ -143,6 +144,26 @@ export function SwitchAccountModal({
   )
 }
 
+/** A bridge-in quote's answer: the quote, or the refusal or failure it came back with. */
+type BridgeInAnswer =
+  | { quote: BridgeInQuote; error?: undefined }
+  | { quote?: undefined; error: unknown }
+
+/** The quote shown for one typed request: the lookup's answer, or a review's or send's quote. */
+interface HeldQuote {
+  key?: string
+  /** The lookup answer applied last. */
+  answer?: BridgeInAnswer
+  quote?: BridgeInQuote
+  quoteError?: { error: unknown }
+  /** The send's fresh quote came back worse than the review: the review shows it instead. */
+  repriced?: boolean
+  /** The last quote per origin, its fee shown faded while the next quote is out. */
+  lastQuote?: { origin: string; quote: BridgeInQuote }
+  /** A review's quote, not yet acted on: the review opens where it fits the balance. */
+  reviewed?: BridgeInQuote
+}
+
 /** How far the send's fresh quote may be worse than the review before the review shows it. */
 const REPRICE_PERCENT = 1n
 
@@ -265,13 +286,9 @@ export function BridgeInModal({
   // MAX sticks until the amount is edited.
   const [maxed, setMaxed] = useState(false)
   const [originDecimals, setOriginDecimals] = useState<number | undefined>(seed?.decimals)
-  const [quote, setQuote] = useState<BridgeInQuote>()
-  const [quoting, setQuoting] = useState(false)
-  const [quoteError, setQuoteError] = useState<{ error: unknown }>()
-  // The last quote per origin, its fee shown faded while the next quote is out.
-  const [lastQuote, setLastQuote] = useState<{ origin: string; quote: BridgeInQuote }>()
-  // The send's fresh quote came back worse than the review: the review shows it instead.
-  const [repriced, setRepriced] = useState(false)
+  // The quote or refusal shown for the request typed now, and the last quote per origin.
+  const [held, setHeld] = useState<HeldQuote>({})
+  const { quote, quoteError, lastQuote, repriced = false } = held
   // The send stopped on a chain read the RPC refused or never answered.
   const [unreachable, setUnreachable] = useState(false)
   const [sending, setSending] = useState(seed?.sending ?? false)
@@ -389,68 +406,66 @@ export function BridgeInModal({
       depositor,
       recipient: depositor,
     })
-  // The newest quote asked for; only its answer is kept.
+  // The newest review asked for; only its answer is kept.
   const asked = useRef(0)
-  useEffect(() => {
-    const id = ++asked.current
-    setQuote(undefined)
-    setQuoteError(undefined)
-    setRepriced(false)
-    // A quote this run cuts off never reports back.
-    setQuoting(false)
-    if (!route || !originAddress || !landing || !typedAtomic || !outputAtomic || !account) return
-    let stale = false
-    setQuoting(true)
-    const quoted = `${route.chain.chainId}:${originAddress}`
-    const timer = setTimeout(() => {
-      quoteTyped(account)
-        .then((next) => {
-          if (id !== asked.current) return
-          setQuote(next)
-          setLastQuote({ origin: quoted, quote: next })
-        })
-        .catch((e: unknown) => {
+  const quoteKey =
+    route && originAddress && landing && typedAtomic && outputAtomic && account
+      ? `${route.chain.chainId}:${originAddress}:${landing.address}:${typedAtomic}:${outputAtomic}:${exactOutput}:${account}:${l1ChainId}`
+      : undefined
+  const quoteRead = useLookup(
+    quoteKey,
+    (): Promise<BridgeInAnswer> =>
+      quoteTyped(account!).then(
+        (next) => ({ quote: next }),
+        (e: unknown) => {
           console.warn("[bridge-in] quote failed", e)
-          if (id === asked.current) setQuoteError({ error: e })
-        })
-        .finally(() => !stale && setQuoting(false))
-    }, 400)
-    return () => {
-      stale = true
-      clearTimeout(timer)
-    }
-  }, [
-    route,
-    originAddress,
-    landing,
-    typedAtomic,
-    outputAtomic,
-    exactOutput,
-    provider,
-    l1ChainId,
-    account,
-  ])
+          return { error: e }
+        },
+      ),
+    { delayMs: 400 },
+  )
+  const quoting = quoteRead.status === "waiting"
+  if (held.key !== quoteKey) setHeld({ key: quoteKey, lastQuote })
+  else if (quoteRead.status === "answered" && quoteRead.value !== held.answer) {
+    const answer = quoteRead.value
+    setHeld(
+      answer.quote
+        ? {
+            ...held,
+            answer,
+            quote: answer.quote,
+            lastQuote: { origin: `${route!.chain.chainId}:${originAddress}`, quote: answer.quote },
+          }
+        : { ...held, answer, quoteError: { error: answer.error } },
+    )
+  } else if (held.reviewed) {
+    setHeld({ ...held, reviewed: undefined })
+    // Grown past the balance, the amount step shows it short.
+    if (balance === undefined || charged(held.reviewed) <= balance) setStep("progress")
+  }
 
   // Typed in To, the review shows a quote taken now for exactly that amount.
   const [reviewing, setReviewing] = useState(false)
   const review = async () => {
-    setRepriced(false)
+    setHeld((h) => ({ ...h, repriced: false }))
     if (!toTyped) return setStep("progress")
     if (!account) return
     const id = ++asked.current
+    const key = quoteKey
+    const origin = `${route!.chain.chainId}:${originAddress}`
     setReviewing(true)
     try {
       const next = await quoteTyped(account)
       if (id !== asked.current) return
-      setQuote(next)
-      setLastQuote({ origin: `${route!.chain.chainId}:${originAddress}`, quote: next })
-      // Grown past the balance, the amount step shows it short.
-      if (balance === undefined || charged(next) <= balance) setStep("progress")
+      setHeld((h) =>
+        h.key === key
+          ? { ...h, quote: next, lastQuote: { origin, quote: next }, reviewed: next }
+          : h,
+      )
     } catch (e) {
       console.warn("[bridge-in] quote failed", e)
       if (id !== asked.current) return
-      setQuote(undefined)
-      setQuoteError({ error: e })
+      setHeld((h) => (h.key === key ? { ...h, quote: undefined, quoteError: { error: e } } : h))
     } finally {
       setReviewing(false)
     }
@@ -497,7 +512,7 @@ export function BridgeInModal({
       return
     setSending(true)
     setSentFrom(account)
-    setRepriced(false)
+    setHeld((h) => ({ ...h, repriced: false }))
     setUnreachable(false)
     try {
       const to = await recipient()
@@ -520,10 +535,7 @@ export function BridgeInModal({
         (fixedAmount === undefined &&
           q.outputAmount * 100n < reviewed.outputAmount * (100n - REPRICE_PERCENT)) ||
         (balance !== undefined && q.maxInputAmount > balance)
-      const reprice = (q: BridgeInQuote) => {
-        setQuote(q)
-        setRepriced(true)
-      }
+      const reprice = (q: BridgeInQuote) => setHeld((h) => ({ ...h, quote: q, repriced: true }))
       let fresh = await quoteSend()
       if (worse(fresh)) return reprice(fresh)
       const { walletClient, chain } = await getL1Clients(wagmi, route.chain.chainId, account)

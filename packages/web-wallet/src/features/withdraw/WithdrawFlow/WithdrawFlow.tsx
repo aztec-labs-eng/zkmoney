@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react"
+import { Fragment, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import type { ReactNode } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
@@ -148,6 +148,15 @@ export interface WithdrawFlowEntry {
   pick?: boolean
   /** Opens on the ether.fi Cash address in place of the address step. */
   start?: "etherfi"
+}
+
+/** A bridge quote's answer, with the least burn its quote or refusal named. */
+interface BridgeOutAnswer {
+  quote?: BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }
+  floor?: bigint
+  /** The amount cannot pay the escrow relayer. */
+  below?: boolean
+  failed?: boolean
 }
 
 /** The recipient the address or ether.fi step picked. */
@@ -364,13 +373,8 @@ export function WithdrawFlow({
   const [gas, setGas] = useState(seed?.gas ?? DEFAULT_GAS)
   // What the chosen gas adds to the fee, settled so the burn it rides keeps one quote.
   const [topUp, setTopUp] = useState(0n)
-  const [bridgeRead, setBridgeRead] = useState<{
-    key: string
-    quote?: BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }
-    failed?: boolean
-    /** The amount cannot pay the escrow relayer. */
-    below?: boolean
-  }>()
+  // The last bridge answer, for the amount it priced.
+  const [bridgeRead, setBridgeRead] = useState<{ key: string; answer: BridgeOutAnswer }>()
   // The least burn the last bridge quote or refusal named, for the route and tip it priced.
   const [bridgeFloorSeen, setBridgeFloorSeen] = useState<{ route: string; floor: bigint }>()
   const [sent, setSent] = useState<Sent | undefined>(seed?.sent)
@@ -664,42 +668,40 @@ export function WithdrawFlow({
   const tip = speed.pricedTip
   const floorRoute = `${bridgeChain}:${coin}:${tip}`
   const quoteBridge = import.meta.env.DEV && mock ? mockQuoteBridgeOut : quoteBridgeOut
-  useEffect(() => {
-    if (!bridgeKey || bridgeChain === undefined || !quotedAtomic) return
-    let stale = false
-    const timer = setTimeout(() => {
+  const bridgeLookup = useLookup(
+    bridgeKey && `${bridgeKey}:${tip}`,
+    (): Promise<BridgeOutAnswer> =>
       quoteBridge(session.page, {
-        chainId: bridgeChain,
+        chainId: bridgeChain!,
         token: coin as BridgeOutToken,
-        amount: quotedAtomic,
+        amount: quotedAtomic!,
         proverTip: tip,
       }).then(
-        (next) => {
-          if (stale) return
-          setBridgeRead({ key: bridgeKey, quote: next })
-          // The escrow tip and Across's fee at this size: near the floor's own, as both are mostly gas.
-          const cost = next.tip.relayerTip + next.acrossFee * ACROSS_INPUT_TO_DAI
-          setBridgeFloorSeen({ route: floorRoute, floor: bridgeFloor(next, cost) })
-        },
+        // The escrow tip and Across's fee at this size: near the floor's own, as both are mostly gas.
+        (quote) => ({
+          quote,
+          floor: bridgeFloor(quote, quote.tip.relayerTip + quote.acrossFee * ACROSS_INPUT_TO_DAI),
+        }),
         (e: unknown) => {
-          if (stale) return
-          if (e instanceof BridgeBelowFloorError) {
-            setBridgeFloorSeen({ route: floorRoute, floor: e.floor })
-            return setBridgeRead({ key: bridgeKey, below: true })
-          }
+          if (e instanceof BridgeBelowFloorError) return { below: true, floor: e.floor }
           console.warn("[withdraw] bridge quote failed", e)
-          setBridgeRead({ key: bridgeKey, failed: true })
+          return { failed: true }
         },
-      )
-    }, 400)
-    return () => {
-      stale = true
-      clearTimeout(timer)
-    }
-  }, [bridgeKey, bridgeChain, coin, quotedAtomic, tip, quoteBridge, floorRoute, session.page])
+      ),
+    { delayMs: 400 },
+  )
+  if (
+    bridgeKey &&
+    bridgeLookup.status === "answered" &&
+    bridgeLookup.value !== bridgeRead?.answer
+  ) {
+    const answer = bridgeLookup.value
+    setBridgeRead({ key: bridgeKey, answer })
+    if (answer.floor !== undefined) setBridgeFloorSeen({ route: floorRoute, floor: answer.floor })
+  }
   // A new tip re-prices the same bridge, so its last quote stays up meanwhile. A probe's quote
   // only names the floor.
-  const bridgeAnswer = bridgeRead?.key === bridgeKey ? bridgeRead : undefined
+  const bridgeAnswer = bridgeRead && bridgeRead.key === bridgeKey ? bridgeRead.answer : undefined
   const bridgeQuote = underFixed ? undefined : bridgeAnswer?.quote
   const bridgeFailed = !!bridgeAnswer?.failed
   const bridgeBelow = underFixed || !!bridgeAnswer?.below
