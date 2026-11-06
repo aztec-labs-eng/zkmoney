@@ -4,20 +4,14 @@
 ci3.yml calls this after a failed run on main (docs/conventions/test-all.md#flaky-tests). It never
 fails the job.
 """
-import hashlib
 import json
 import os
-import re
 import subprocess
 import sys
 
 import ci_owners
 
 LABEL = "test-failure"
-
-
-def marker(cmd):
-    return f"<!-- test-failure:{hashlib.sha256(cmd.encode()).hexdigest()[:16]} -->"
 
 
 def run_gh(*args):
@@ -45,19 +39,17 @@ def file_failures(env, gh):
         print("file_main_failures: no ci/ failure statuses, so no test failed")
         return
     run = f"https://github.com/{repo}/actions/runs/{env['RUN_ID']}"
-    issues = json.loads(gh("issue", "list", "-R", repo, "--label", LABEL, "--state", "open",
-                           "--limit", "500", "--json", "number,body"))
-    by_marker = {m: issue["number"] for issue in issues for m in re.findall(r"<!-- test-failure:\w+ -->", issue["body"])}
+    _, by_marker = ci_owners.open_issues(repo, gh)
     suspect = ci_owners.commit_author(repo, sha, gh)
     ci_owners.create_labels(repo, ((LABEL, "b60205"),), gh)
     new = []
     for cmd, log in failures.items():
         occurrence = f"Run: {run}\nCommit: {sha}\nLog: {log or 'none'}"
-        if number := by_marker.get(marker(cmd)):
-            gh("issue", "comment", str(number), "-R", repo, "--body", f"Failed again on main.\n\n{occurrence}")
-            print(f"test-failure #{number}: {cmd}")
+        if number := by_marker.get(ci_owners.marker(cmd)):
+            gh("issue", "comment", str(number), "-R", repo, "--body", f"Failed on main.\n\n{occurrence}")
+            print(f"#{number}: {cmd}")
             continue
-        body = (f"{marker(cmd)}\nThis test failed on main.\n\n```\n{cmd}\n```\n\n{occurrence}\n\n"
+        body = (f"{ci_owners.marker(cmd)}\nThis test failed on main.\n\n```\n{cmd}\n```\n\n{occurrence}\n\n"
                 "The issue is assigned to the commit's author. Rerun it from the repository root with the "
                 "command above. Each later failure on main adds a comment.")
         url = gh("issue", "create", "-R", repo, "--title", f"Test failed on main: {cmd[-200:]}",

@@ -35,16 +35,16 @@ class FileMainFailuresTest(SlackCase):
         gh = github()
         self.assertEqual(f.main(MAIN, gh), 0)
         issues = gh.opened(f.LABEL)
-        self.assertEqual([i["body"].splitlines()[0] for i in issues], [f.marker(SDK), f.marker(CORE)])
+        self.assertEqual([i["body"].splitlines()[0] for i in issues], [ci_owners.marker(SDK), ci_owners.marker(CORE)])
         self.assertEqual([i["assignees"] for i in issues], [["alice"], ["alice"]])
         self.assertTrue(all("claudebox" in i["labels"] for i in issues))
         self.assertEqual(len(self.posts), 1)
         self.assertTrue(self.posts[0].startswith("<@UALICE>"))
         self.assertTrue(all(f"/issues/{i['number']}" in self.posts[0] for i in issues))
 
-    def test_a_repeat_failure_comments_without_a_new_issue_or_ping(self):
-        gh = github(issues=[{"number": 3, "body": f.marker(SDK), "labels": [f.LABEL]},
-                            {"number": 4, "body": f.marker(CORE), "labels": [f.LABEL]}])
+    def test_a_failure_of_a_test_with_an_open_issue_of_either_kind_only_comments_on_it(self):
+        gh = github(issues=[{"number": 3, "body": ci_owners.marker(SDK), "labels": [f.LABEL]},
+                            {"number": 4, "body": ci_owners.marker(CORE), "labels": ["flaky-test", "deflake-wanted"]}])
         f.main(MAIN, gh)
         self.assertEqual([len(i["comments"]) for i in gh.issues.values()], [1, 1])
         self.assertEqual((len(gh.issues), self.posts), (2, []))

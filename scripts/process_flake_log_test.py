@@ -62,7 +62,7 @@ class ProcessFlakeLogTest(SlackCase):
         gh = github()
         self.run_main(gh)
         issues = gh.opened(p.LABEL)
-        self.assertEqual([i["body"].splitlines()[0] for i in issues], [p.marker(SDK), p.marker(CORE)])
+        self.assertEqual([i["body"].splitlines()[0] for i in issues], [ci_owners.marker(SDK), ci_owners.marker(CORE)])
         self.assertEqual([sorted(i["labels"]) for i in issues], [["claudebox", "deflake-wanted", "flaky-test"]] * 2)
         # The typecheck has no test file, so it goes to the commit's author.
         self.assertEqual([i["assignees"] for i in issues], [["alice"], ["bob"]])
@@ -70,16 +70,16 @@ class ProcessFlakeLogTest(SlackCase):
         self.assertNotIn("<@", self.posts[1])
         self.assertEqual(gh.dispatched, ["flake-deflake.yml"])
 
-    def test_a_repeat_flake_comments_without_a_new_issue_ping_or_deflake(self):
-        gh = github(issues=[{"number": 3, "body": p.marker(SDK), "labels": [p.LABEL]},
-                            {"number": 4, "body": p.marker(CORE), "labels": [p.LABEL]}])
+    def test_a_flake_of_a_test_with_an_open_issue_of_either_kind_only_comments_on_it(self):
+        gh = github(issues=[{"number": 3, "body": ci_owners.marker(SDK), "labels": [p.LABEL]},
+                            {"number": 4, "body": ci_owners.marker(CORE), "labels": ["test-failure"]}])
         self.run_main(gh)
         self.assertEqual([len(i["comments"]) for i in gh.issues.values()], [1, 1])
         self.assertEqual((len(gh.issues), gh.dispatched, self.posts), (2, [], []))
 
     def test_retries_the_deflake_while_an_issue_still_waits_for_one(self):
-        gh = github(issues=[{"number": 3, "body": p.marker(SDK), "labels": [p.LABEL, p.WANTED]},
-                            {"number": 4, "body": p.marker(CORE), "labels": [p.LABEL]}])
+        gh = github(issues=[{"number": 3, "body": ci_owners.marker(SDK), "labels": [p.LABEL, p.WANTED]},
+                            {"number": 4, "body": ci_owners.marker(CORE), "labels": [p.LABEL]}])
         self.run_main(gh)
         self.assertEqual(gh.dispatched, ["flake-deflake.yml"])
 

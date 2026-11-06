@@ -1,12 +1,36 @@
 """Finds the suspect for a test that flaked or failed on main, and pings them in Slack."""
+import hashlib
 import json
 import os
+import re
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHANNEL = "C0CFDNFTTEE"  # #obsidion-ci
 # LabsBox sessions may comment on, relabel and close only issues with this label.
 LABSBOX_LABEL = ("claudebox", "5319e7", "Created or managed by ClaudeBox")
+
+
+ISSUE_LABELS = ("flaky-test", "test-failure")
+
+
+def marker(cmd):
+    return f"<!-- ci-test:{hashlib.sha256(cmd.encode()).hexdigest()[:16]} -->"
+
+
+def open_issues(repo, gh):
+    """The open flaky-test and test-failure issues, and the number of each command's one issue.
+
+    A command has one issue whichever way it first went wrong, so a flake and a failure of the same
+    test add to the same issue.
+    """
+    issues = {}
+    for label in ISSUE_LABELS:
+        for issue in json.loads(gh("issue", "list", "-R", repo, "--label", label, "--state", "open",
+                                   "--limit", "500", "--json", "number,body,labels")):
+            issues[issue["number"]] = issue
+    by_marker = {m: n for n, issue in issues.items() for m in re.findall(r"<!-- ci-test:\w+ -->", issue["body"])}
+    return list(issues.values()), by_marker
 
 
 def test_path(cmd):

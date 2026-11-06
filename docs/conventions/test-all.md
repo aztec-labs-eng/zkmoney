@@ -121,7 +121,9 @@ when a CI3 run on `main` fails: it tells a flake from a real break, and for a fl
 retry entry and fixes the test. Both triggers are LabsBox `workflow_triggers` entries.
 
 When a CI3 run on `main` fails, `scripts/file_main_failures.py` reads the `ci/<command>` failure
-statuses that CI3 posts, and keeps one open issue labeled `test-failure` per failed command. Each
+statuses that CI3 posts, and keeps one open issue labeled `test-failure` per failed command. A
+command has one open issue either way: a flake of a test with an open `test-failure` issue, or a
+failure of one with an open `flaky-test` issue, adds a comment to that issue. Each
 new issue, for a flake or a failure, is assigned to a suspect, who is pinged in #obsidion-ci. The
 suspect for a failure is the commit's author. The suspect for a flake is the last author of its
 test file, else the commit's author. `.github/slack-ids.json` maps GitHub logins to Slack member
