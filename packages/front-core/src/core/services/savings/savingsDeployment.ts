@@ -4,6 +4,7 @@ import {
   isAllZeroHex,
   type OxideDeployment,
   type OxideFeature,
+  sameHex,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { SkyEscrowFactoryAbi } from "@oxide/experiments/sky/sky_savings.js"
@@ -36,8 +37,6 @@ export interface SkySavings {
   deployments: SavingsDeployments
   factory: SkyFactory
 }
-
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** The deployment's Sky feature, if it lists one. */
 export function skyFeature(deployment: OxideDeployment): OxideFeature | undefined {
@@ -160,14 +159,14 @@ export async function skyBridgesOfFactory(
   for (const deployment of deployments) {
     for (const feature of deployment.features ?? []) {
       const listed = feature.contracts.skyEscrowFactory
-      if (feature.project !== SKY_PROJECT || !listed || !sameAddress(listed, factory)) continue
+      if (feature.project !== SKY_PROJECT || !listed || !sameHex(listed, factory)) continue
       const sky = featureSkySavings(deployment, feature)
       if (sky) return { main: sky.deployments.main, savings: sky.deployments.savings }
     }
   }
   for (const deployment of deployments) {
     const published = publishedFactory(deployment)
-    if (!published || !sameAddress(published, factory)) continue
+    if (!published || !sameHex(published, factory)) continue
     const sky = await factorySkySavings(client, deployment, published, async () => deployments)
     if (sky) return { main: sky.deployments.main, savings: sky.deployments.savings }
   }
@@ -209,8 +208,8 @@ export function assertSkyFactoryPortals(
   factory: Address,
 ): void {
   if (
-    !sameAddress(portals.daiPortal, deployments.main.portal) ||
-    !sameAddress(portals.sUsdsPortal, deployments.savings.portal)
+    !sameHex(portals.daiPortal, deployments.main.portal) ||
+    !sameHex(portals.sUsdsPortal, deployments.savings.portal)
   ) {
     throw new SkyFactoryMismatchError(factory, portals)
   }

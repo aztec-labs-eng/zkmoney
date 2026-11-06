@@ -77,6 +77,7 @@ import {
   type L1ExitStage,
 } from "../../sipa/l1ExitChannels"
 import copy from "./sipaRecovery.copy"
+import { sameHex } from "@obsidion/core/oxide"
 
 /** The stuck-sweep clock the activity feed and both exits share. */
 export { isStuckSweep, STUCK_SWEEP_MS }
@@ -114,12 +115,11 @@ export interface RecoveryDeps {
  */
 export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps): Promise<Hex> {
   if (!record.messageSecret) throw new WalletError("recovery.detailsPending")
-  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   // A record naming a token off the list (a historic deployment's) is read too.
   const named = record.tokenAddress
   const erc20s: SipaFundingToken[] = [...deps.tokens]
   const addToken = (t: SipaFundingToken) => {
-    if (!isNativeEth(t.address) && !erc20s.some((e) => same(e.address, t.address))) erc20s.push(t)
+    if (!isNativeEth(t.address) && !erc20s.some((e) => sameHex(e.address, t.address))) erc20s.push(t)
   }
   if (named)
     addToken({
@@ -139,19 +139,19 @@ export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps
     ),
   )
   const held = listed.filter((_, i) => balances[i]! > 0n)
-  if (stranded && !held.some((t) => same(t.address, stranded.address))) {
+  if (stranded && !held.some((t) => sameHex(t.address, stranded.address))) {
     throw new WalletError("recovery.strandedEmpty", undefined, {
       data: { symbol: stranded.symbol },
     })
   }
-  const token = held.find((t) => named && same(t.address, named)) ?? held[0]
+  const token = held.find((t) => named && sameHex(t.address, named)) ?? held[0]
   if (!token) {
     if (isNativeEth(named))
       throw new WalletError(account ? "recovery.noEth" : "recovery.ethUnsupported")
     throw emptiedError(!!named)
   }
   const moved =
-    named && same(token.address, named)
+    named && sameHex(token.address, named)
       ? record
       : {
           ...record,

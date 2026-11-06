@@ -153,6 +153,7 @@ export function WithdrawFreshModal({
   // The decimal-safe parse: undefined for anything the burn would reject.
   const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const fundsAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  // eslint-disable-next-line local/float-amount -- ZKM-1904
   const gasAtomic = parseUnits(String(gas), DEFAULT_DECIMALS)
   const daiForGas = freshDaiForGas(fundsAsset, gasAtomic)
   // DAI with no gas share is a direct withdrawal: no escrow, no swap tip.

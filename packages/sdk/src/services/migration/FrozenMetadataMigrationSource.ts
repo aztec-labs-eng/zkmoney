@@ -14,7 +14,7 @@ import type {
   OxideEnvTuple,
 } from "@obsidion/core/types"
 import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
-import { sameAddress } from "../../oxide/address.js"
+import { sameHex } from "@obsidion/core/oxide"
 import type {
   MetadataMigrationSource,
   MetadataMigrationServiceOptions,
@@ -651,8 +651,8 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       batch.binding !== this.identity ||
       !batch.direct ||
       !batch.sourceSelection?.length ||
-      !sameAddress(batch.recipient, batch.direct.recipientCommitment) ||
-      (recipient && !sameAddress(batch.recipient, recipient)) ||
+      !sameHex(batch.recipient, batch.direct.recipientCommitment) ||
+      (recipient && !sameHex(batch.recipient, recipient)) ||
       BigInt(batch.amount) <= 0n
     ) {
       throw new StalePlanError("Stored frozen batch does not match this migration")
@@ -675,7 +675,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
       direct.day,
       direct.nonce,
     )
-    if (!sameAddress(recipientCommitment, direct.recipientCommitment))
+    if (!sameHex(recipientCommitment, direct.recipientCommitment))
       throw new MigrationHaltedError("recipient", "Direct deposit commitment changed")
     return { recipientCommitment }
   }
@@ -685,8 +685,8 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     const direct = batch.direct
     return (
       !!direct &&
-      sameAddress(direct.executor ?? "", this.route.executor) &&
-      sameAddress(direct.subsidy, this.route.subsidy)
+      sameHex(direct.executor ?? "", this.route.executor) &&
+      sameHex(direct.subsidy, this.route.subsidy)
     )
   }
 
@@ -730,9 +730,9 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
 
   /** Throws unless `operation` calls the route's subsidy and pays out in the route's token. */
   private assertOperationOnRoute(operation: BroadcastL1Operation) {
-    if (!sameAddress(operation.target.toString(), this.route.subsidy))
+    if (!sameHex(operation.target.toString(), this.route.subsidy))
       throw new Error("The refund's operation does not call the route's migration subsidy")
-    if (!sameAddress(operation.payoutToken.toString(), this.route.payoutToken))
+    if (!sameHex(operation.payoutToken.toString(), this.route.payoutToken))
       throw new Error("The refund's operation does not pay out in the route's payout token")
   }
 

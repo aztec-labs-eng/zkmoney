@@ -43,7 +43,7 @@ import {
   selectFrozenBatch,
   type MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
-import { sameAddress } from "../../oxide/address.js"
+import { sameHex } from "@obsidion/core/oxide"
 import { migrationFeatureFor } from "../../oxide/portal/migrationFeature.js"
 import { MigrationSubsidyReader } from "./migrationSubsidy.js"
 import { TokenService } from "../token/TokenService.js"
@@ -398,7 +398,7 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
 
   /** The subsidy serves this route and this source portal, and pays this deployment's relayer. */
   private async validateMigration(route: MigrationExecutorRoute) {
-    if (!sameAddress(route.sourcePortal, this.o.portal.address.toString()))
+    if (!sameHex(route.sourcePortal, this.o.portal.address.toString()))
       throw new Error("The migration subsidy does not serve this source and destination")
     await this.subsidyReader.assertServes(route)
   }
@@ -698,7 +698,7 @@ export function migrationRouteFor(
   const feature = destinationDeployment && migrationFeatureFor(destinationDeployment, sourcePortal)
   if (!feature) return undefined
   const bridge = destinationDeployment.bridges.find((b) => b.id === feature.destinationBridge)
-  if (!bridge || !sameAddress(bridge.portal, destinationPortal))
+  if (!bridge || !sameHex(bridge.portal, destinationPortal))
     throw new Error(`Migration feature ${feature.id} does not deposit into the destination portal`)
   return {
     executor: feature.executor,

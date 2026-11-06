@@ -2,6 +2,7 @@ import { getContractAddress, type Address, type Hex } from "viem"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 
 import type { OxideL1Reader } from "./oxideRegistration"
+import { sameHex } from "@obsidion/core/oxide"
 
 export interface IdentityGeneration {
   fpcAddress: string
@@ -69,8 +70,6 @@ export interface OxideIdentityDeps {
   catalogIncomplete?: boolean
 }
 
-const sameAddress = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
-
 export const isZeroHash = (value: string) => /^0x0*$/.test(value)
 
 function readOnce<T>(read: () => Promise<T>): () => Promise<T> {
@@ -120,8 +119,8 @@ export async function resolveOxideIdentity(
   // assumes the factory clones its nonce-1 deployment. Only the name read below trusts anything.
   const bindsThisRegistry = async (generation: IdentityGeneration) => {
     if (!admissibleRollupVersions.has(generation.rollupVersion)) return false
-    if (!sameAddress(await registryBehind(generation.namePortal), deps.registry)) return false
-    return sameAddress(
+    if (!sameHex(await registryBehind(generation.namePortal), deps.registry)) return false
+    return sameHex(
       await cloneTargetOf(generation.accountFactory),
       getContractAddress({ from: generation.accountFactory, nonce: 1n }),
     )
@@ -149,7 +148,7 @@ export async function resolveOxideIdentity(
     const record = await deps.reader.readUserRecord(await metadataRegistry(), account)
     if (!record || !admissibleRollupVersions.has(record.rollupVersion.toString())) continue
     const expected = await addressOn(record.rollupVersion.toString())
-    if (!expected || !sameAddress(record.l2Address, expected)) continue
+    if (!expected || !sameHex(record.l2Address, expected)) continue
     const onCurrentRollup = generation.rollupVersion === deps.rollupVersion
     verifiedByAccount.set(key, { account, nameHash, generations: onCurrentRollup ? [generation] : [] })
   }

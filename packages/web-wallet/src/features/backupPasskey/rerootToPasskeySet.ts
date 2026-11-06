@@ -1,5 +1,6 @@
 import type { BackupRotationRecord, RerootCheckpoints } from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
+import { sameHex } from "@obsidion/core/oxide"
 
 export interface RerootDeps {
   /** The address the account contract derives for `set`. */
@@ -23,7 +24,6 @@ export interface RerootDeps {
   switchAccount(account: ObsidionAccount): void
 }
 
-const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const hex0x = (hex: string) => (hex.startsWith("0x") ? hex : `0x${hex}`)
 
 /**

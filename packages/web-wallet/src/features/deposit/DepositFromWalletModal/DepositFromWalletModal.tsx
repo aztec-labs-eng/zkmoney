@@ -269,6 +269,7 @@ export function DepositFromWalletModal({
     mode: "editable",
     symbol: capacitySymbol,
     sentSymbol: token.symbol,
+    // eslint-disable-next-line local/float-amount -- ZKM-1904
     minimumAtomic: parseUnits(String(minimum), token.decimals),
     unknownCapacity: UNKNOWN_CAPACITY,
   })

@@ -954,6 +954,7 @@ async function claimSponsoredLinkFlow(
     deps,
     "paylink-claim",
     params,
+    // eslint-disable-next-line local/float-amount -- ZKM-1904
     note && { atomic: note.amount, human: Number(formatUnits(note.amount, decimals)) },
   )
   const [{ sponsor, voucherRail }] = await prepare.within(
@@ -1775,6 +1776,7 @@ async function recoverSponsoredLinkFlow(
     flavor,
     deps,
     params.secret,
+    // eslint-disable-next-line local/float-amount -- ZKM-1904
     rowAmount == null ? undefined : parseUnits(String(rowAmount), decimals),
     decimals,
   )

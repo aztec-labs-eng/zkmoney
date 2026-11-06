@@ -26,7 +26,7 @@ import {
 } from "@oxide/oxide-client/record_update.js"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { zeroAddress, zeroHash, type Address, type Hex, type PublicClient } from "viem"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { bridgeUnderlying, sameHex } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 export interface MetadataDestination {
@@ -103,7 +103,7 @@ export function bridgeDestination(tuple: OxideEnvTuple): MetadataDestination {
   if (!tuple.chainId || !tuple.rollupVersion)
     throw new Error("Destination chain identity is missing")
   const token = bridgeUnderlying(tuple)
-  if (tuple.feeToken && !same(tuple.feeToken, token)) {
+  if (tuple.feeToken && !sameHex(tuple.feeToken, token)) {
     throw new Error(
       `Metadata updates settle on the fee token ${tuple.feeToken}; the destination bridge holds ${token}`,
     )
@@ -139,8 +139,6 @@ export async function readBridgeDestination(
   return bridgeDestination(await withPortalToken(client, tuple))
 }
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
 export async function readMetadataDestinationState(
   client: PublicClient,
   destination: MetadataDestination,
@@ -153,7 +151,7 @@ export async function readMetadataDestinationState(
     readNameOf(client, destination.nameRegistry, owner),
   ])
   if (BigInt(chainId) !== destination.chainId) throw new Error("Destination L1 chain changed")
-  if (!same(registry, destination.metadataRegistry) || !same(controller, destination.controller)) {
+  if (!sameHex(registry, destination.metadataRegistry) || !sameHex(controller, destination.controller)) {
     throw new StalePlanError(
       "Destination metadata registry or controller changed; prepare migration again",
     )
@@ -222,7 +220,7 @@ export async function checkRecordUpdate(
     readMetadataDestinationState(client, destination, update.owner),
     getAccountNonce(client, CANONICAL_ENTRY_POINT_V08, update.owner),
   ])
-  if (!same(state, expectedStateHash))
+  if (!sameHex(state, expectedStateHash))
     throw new StalePlanError("The account's record changed; prepare the upgrade again")
   if (nonce !== update.userOp.nonce)
     throw new StalePlanError("The account sent another operation; prepare the upgrade again")
@@ -267,21 +265,21 @@ export async function restoreRecordUpdate(
   const op = update.userOp
   const zero32 = `0x${"0".repeat(64)}`
   const expected =
-    same(update.owner, owner) &&
-    same(op.sender, owner) &&
-    same(update.nameRegistry, destination.nameRegistry) &&
-    same(update.metadataRegistry, destination.metadataRegistry) &&
-    same(update.namePortal, destination.namePortal) &&
+    sameHex(update.owner, owner) &&
+    sameHex(op.sender, owner) &&
+    sameHex(update.nameRegistry, destination.nameRegistry) &&
+    sameHex(update.metadataRegistry, destination.metadataRegistry) &&
+    sameHex(update.namePortal, destination.namePortal) &&
     BigInt(update.namePortalRecipient) === BigInt(namePortalRecipient) &&
     update.rollupVersion === destination.rollupVersion &&
-    same(encodeUserRecordMetadata(update.record), encodeUserRecordMetadata(record)) &&
-    same(update.write.data, writeData) &&
-    same(update.write.stateHash, userRecordStateHash(record)) &&
+    sameHex(encodeUserRecordMetadata(update.record), encodeUserRecordMetadata(record)) &&
+    sameHex(update.write.data, writeData) &&
+    sameHex(update.write.stateHash, userRecordStateHash(record)) &&
     op.initCode === "0x" &&
     op.paymasterAndData === "0x" &&
     op.preVerificationGas === 0n &&
-    same(op.gasFees, zero32) &&
-    same(
+    sameHex(op.gasFees, zero32) &&
+    sameHex(
       op.callData,
       encodeExecuteBatch(
         recordUpdateCalls({
@@ -296,7 +294,7 @@ export async function restoreRecordUpdate(
     )
   if (!expected) throw new StalePlanError("Stored record update does not match the destination")
   const localHash = computeUserOpHash(Number(destination.chainId), CANONICAL_ENTRY_POINT_V08, op)
-  if (!same(localHash, update.userOpHash))
+  if (!sameHex(localHash, update.userOpHash))
     throw new StalePlanError("Stored record update does not match its hash")
   return signed
 }

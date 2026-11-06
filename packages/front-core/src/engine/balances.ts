@@ -8,6 +8,7 @@ import { isWalletTokenSymbol } from "../utils/tokenIdentity"
 import type { Sourced } from "./legacyStore"
 import { persistentStore, type PersistentStore, type RecordSet } from "./persistentStore"
 import { derived, type ReadonlyStore } from "./store"
+import { sameHex } from "@obsidion/core/oxide"
 
 /**
  * One stored balance. `scope` is `balanceScope(network, accountCompleteAddress)`, so a stored value
@@ -121,8 +122,6 @@ export interface BalanceView {
   readAt: number | undefined
 }
 
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
 type AccountRow = { completeAddress: string } | undefined
 type TokenRow = { address: string; symbol: string }
 
@@ -175,12 +174,12 @@ export function selectBalanceView(
 ): BalanceView {
   const scoped = wallet ? records.records.filter((e) => e.scope === wallet.scope) : []
   const held = (wallet?.tokens ?? []).flatMap((address) => {
-    const atomic = scoped.find((e) => sameAddress(e.token, address))?.atomic ?? 0n
+    const atomic = scoped.find((e) => sameHex(e.token, address))?.atomic ?? 0n
     return atomic > 0n ? [{ address, atomic }] : []
   })
   const active = wallet?.active
   const pick = active
-    ? held.find((h) => sameAddress(h.address, active))
+    ? held.find((h) => sameHex(h.address, active))
     : held.length === 1
     ? held[0]
     : undefined
@@ -192,7 +191,7 @@ export function selectBalanceView(
     known: live || (!sync.syncing && main !== null),
     syncing: sync.syncing,
     progress: sync.progress,
-    readAt: active ? scoped.find((e) => sameAddress(e.token, active))?.readAt : undefined,
+    readAt: active ? scoped.find((e) => sameHex(e.token, active))?.readAt : undefined,
   }
 }
 

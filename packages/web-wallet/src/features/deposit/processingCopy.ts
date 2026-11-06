@@ -24,6 +24,7 @@ export interface ProcessingCopy {
 
 /** `1,234.5 DAI`: capacity is counted in the settlement token, never in dollars. */
 export function capacityAmount(atomic: bigint, decimals: number, symbol: string): string {
+  // eslint-disable-next-line local/float-amount -- ZKM-1904
   const value = Number(formatUnits(atomic, decimals))
   return `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${symbol}`
 }

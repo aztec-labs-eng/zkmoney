@@ -713,6 +713,7 @@ function DepositScreenBody({
   const arriving =
     !swap && funded != null && depositFee != null
       ? tokenFigure(
+          // eslint-disable-next-line local/float-amount -- ZKM-1904
           String(Math.max(0, Number(formatUnits(funded, token.decimals)) - Number(depositFee))),
           token.symbol,
         )

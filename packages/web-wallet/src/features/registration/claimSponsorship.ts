@@ -59,6 +59,7 @@ import { loadOxideGenerations } from "./oxideGenerations"
 import { generationAddresses } from "./generationAddresses"
 import { cacheNameClaimFromLog } from "./webRegistration"
 import type { Session, SponsorParts } from "../../session/session"
+import { sameHex } from "@obsidion/core/oxide"
 
 export interface SponsorLegDeps {
   session: ClaimSponsorDeps["session"]
@@ -406,8 +407,6 @@ async function verifiedIdentityFor(
   )
 }
 
-const sameFpc = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
-
 /** Whether this rail pays for calls to `target`: an open rail pays for any, else it names it. */
 function railCovers(rail: ClaimFpcRailPolicy, target: AztecAddress): boolean {
   if (claimFpcPolicySponsorsAnyCall(rail.policy)) return true
@@ -431,8 +430,8 @@ function registrationTargets(
   const current = sponsor.fpcAddress.toString()
   const published = identity?.generations ?? []
   return [
-    ...published.filter((generation) => sameFpc(generation.fpcAddress, current)),
-    ...published.filter((generation) => !sameFpc(generation.fpcAddress, current)),
+    ...published.filter((generation) => sameHex(generation.fpcAddress, current)),
+    ...published.filter((generation) => !sameHex(generation.fpcAddress, current)),
   ]
 }
 
@@ -474,7 +473,7 @@ async function registrationSponsor(
   const identity = await verifiedIdentityFor(deps, keys)
   const pinned = ctx.tuple ? ctx.sponsor.fpcAddress.toString() : undefined
   const targets = registrationTargets(ctx.sponsor, identity).filter(
-    (generation) => !pinned || sameFpc(generation.fpcAddress, pinned),
+    (generation) => !pinned || sameHex(generation.fpcAddress, pinned),
   )
   if (pinned && targets.length === 0) {
     throw new WalletError(
@@ -487,7 +486,7 @@ async function registrationSponsor(
   let waiting: RegistrationPending | undefined
   for (const generation of targets) {
     const address = AztecAddress.fromStringUnsafe(generation.fpcAddress)
-    const current = sameFpc(generation.fpcAddress, ctx.sponsor.fpcAddress.toString())
+    const current = sameHex(generation.fpcAddress, ctx.sponsor.fpcAddress.toString())
     const sponsor = current
       ? { sponsor: ctx.sponsor, rail: ctx.rail }
       : await sponsorAt(deps, ctx.railName, address)

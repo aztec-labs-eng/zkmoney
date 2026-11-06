@@ -2,6 +2,7 @@ import type { Database } from "./database"
 import { WalletError } from "./errors"
 import { decodeRecord, persistentStore } from "./persistentStore"
 import { derived, type ReadonlyStore } from "./store"
+import { sameHex } from "@obsidion/core/oxide"
 
 const ID = "previous"
 
@@ -20,8 +21,6 @@ interface Saved {
   address: string
   move?: PreviousAccountMove
 }
-
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 const isMove = (v: unknown): v is PreviousAccountMove => {
   const move = v as Partial<PreviousAccountMove> | null
@@ -75,7 +74,7 @@ export function createSavedPreviousAccount(db: Database): SavedPreviousAccount {
     async save(address) {
       if (address) {
         await store.apply(ID, (saved) =>
-          saved && same(saved.address, address) ? undefined : { id: ID, address },
+          saved && sameHex(saved.address, address) ? undefined : { id: ID, address },
         )
       } else if (await store.get(ID)) {
         await store.remove(ID)
@@ -83,17 +82,17 @@ export function createSavedPreviousAccount(db: Database): SavedPreviousAccount {
     },
     async move(address) {
       const saved = await store.get(ID)
-      return saved && same(saved.address, address) ? saved.move : undefined
+      return saved && sameHex(saved.address, address) ? saved.move : undefined
     },
     async saveMove(address, move) {
       await store.apply(ID, (saved) => ({
-        ...(saved && same(saved.address, address) ? saved : { id: ID, address }),
+        ...(saved && sameHex(saved.address, address) ? saved : { id: ID, address }),
         move,
       }))
     },
     async clearMove(address, txHash) {
       await store.apply(ID, (saved) => {
-        if (!saved || !same(saved.address, address) || saved.move?.txHash !== txHash) return
+        if (!saved || !sameHex(saved.address, address) || saved.move?.txHash !== txHash) return
         return { id: saved.id, address: saved.address }
       })
     },

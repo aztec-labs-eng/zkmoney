@@ -11,7 +11,7 @@ import { MigrationExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
 import { migratedAmount } from "@oxide/oxide-lib/migration_executor.js"
 import type { FrozenRefundKind } from "@obsidion/core/types"
 import { keccak256, type Address, type PublicClient } from "viem"
-import { sameAddress } from "../../oxide/address.js"
+import { sameHex } from "@obsidion/core/oxide"
 import {
   MigrationSubsidyNotReadyError,
   type MigrationExecutorRoute,
@@ -73,17 +73,17 @@ export class MigrationSubsidyReader {
   async assertServes(route: MigrationExecutorRoute): Promise<void> {
     const terms = await this.readTerms()
     if (
-      !sameAddress(terms.executor, route.executor) ||
-      !sameAddress(terms.sourcePortal, route.sourcePortal) ||
-      !sameAddress(terms.destinationPortal, route.destinationPortal) ||
-      !sameAddress(terms.token, route.payoutToken)
+      !sameHex(terms.executor, route.executor) ||
+      !sameHex(terms.sourcePortal, route.sourcePortal) ||
+      !sameHex(terms.destinationPortal, route.destinationPortal) ||
+      !sameHex(terms.token, route.payoutToken)
     )
       throw new Error("The migration subsidy does not serve this source and destination")
     const executor = await this.readExecutorTerms(route.executor)
     if (
-      !sameAddress(executor.subsidy, this.subsidy) ||
-      !sameAddress(executor.sourcePortal, route.sourcePortal) ||
-      !sameAddress(executor.destinationPortal, route.destinationPortal)
+      !sameHex(executor.subsidy, this.subsidy) ||
+      !sameHex(executor.sourcePortal, route.sourcePortal) ||
+      !sameHex(executor.destinationPortal, route.destinationPortal)
     )
       throw new Error("The migration executor does not use this subsidy, source and destination")
     if (!this.codeHash) {
@@ -95,7 +95,7 @@ export class MigrationSubsidyReader {
       })
       this.codeHash = pending
     }
-    if (!sameAddress(await this.codeHash, terms.operationExecutorCodeHash))
+    if (!sameHex(await this.codeHash, terms.operationExecutorCodeHash))
       throw new Error("The migration subsidy does not pay the relayer of this deployment")
   }
 
