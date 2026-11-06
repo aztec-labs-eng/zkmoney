@@ -67,45 +67,70 @@ import {
 import { isFailedSubmission, trackSubmission } from "../core/services/transactions/trackSubmission"
 import { logger } from "../utils/logger"
 import { makeLimiter } from "../utils/makeLimiter"
-import type { Write } from "./database"
+import type { Database, Write } from "./database"
+import type { Operations } from "./operations"
+import type { ReadonlyStore } from "./store"
 import { bestEffort, WalletError } from "./errors"
 import type { Resource } from "./resource"
 import { task, within, type Task } from "./runtime"
 import type { Withdrawals } from "./withdrawals"
 import type { WithdrawalPatch } from "./withdrawalTransition"
 
-/** Records a live in-process submission owns, so the tracker stands off until it releases. */
-const liveSubmissions = new Set<string>()
-
 /**
  * {@link trackSubmission} over a withdrawal record. `stamp` is the burn's `onTxHash`: it saves the
- * hash onto the record, strictly, so a stamp that did not persist sends nothing. A rejection is
- * answered with the record whenever the burn may still land, so a lost connection never fails a
- * withdrawal that is already on chain. `announce: false` for a record riding another's tx.
+ * hash onto the record and, given `own`, onto its operation, strictly and in one write, so
+ * a stamp that did not persist sends nothing. A rejection is answered with the record whenever the
+ * burn may still land, so a lost connection never fails a withdrawal that is already on chain. A
+ * record riding another's tx takes no `own`: that tx's write sends its operation.
  */
+/** Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. */
+async function stampRecord(
+  store: Withdrawals,
+  localId: string,
+  operationId: string | undefined,
+  operations: Pick<Operations, "apply"> | undefined,
+  txHash: string,
+  w?: Write,
+): Promise<void> {
+  if (!(await store.get(localId, w)))
+    throw new WalletError("invariant", `withdrawal: no record ${localId} to stamp`)
+  await store.apply(
+    localId,
+    { type: "patch", fields: { phase: "submitting", l2TxHash: txHash as Hex } },
+    w,
+  )
+  if (!operations) return
+  if (!operationId || !(await operations.apply(operationId, { type: "sent", txHash }, w)))
+    throw new WalletError("invariant", `withdrawal: no operation ${operationId} to stamp`)
+}
+
+/** Saves a burn's hash on its withdrawal and on the operation the record names, in one write. */
+export function stampWithdrawal(
+  own: { db: Database; withdrawals: Withdrawals; operations: Pick<Operations, "apply"> },
+  localId: string,
+  txHash: string,
+): Promise<void> {
+  return own.db.write(async (w) => {
+    const operationId = (await own.withdrawals.get(localId, w))?.operationId
+    await stampRecord(own.withdrawals, localId, operationId, own.operations, txHash, w)
+  })
+}
+
 export function trackWithdrawalSubmission(
   store: Withdrawals,
   localId: string,
   operationId: string,
-  opts: { announce?: boolean } = {},
+  own?: { db: Database; operations: Pick<Operations, "apply"> },
 ) {
-  liveSubmissions.add(localId)
-  const submission = trackSubmission(operationId, opts)
-  const stampIn = async (txHash: string, w?: Write): Promise<void> => {
-    if (!(await store.get(localId, w)))
-      throw new WalletError("invariant", `withdrawal: no record ${localId} to stamp`)
-    await store.apply(
-      localId,
-      { type: "patch", fields: { phase: "submitting", l2TxHash: txHash as Hex } },
-      w,
-    )
-  }
+  const submission = trackSubmission(operationId)
+  const stampIn = (txHash: string, w?: Write): Promise<void> =>
+    stampRecord(store, localId, operationId, own?.operations, txHash, w)
   return {
     /** The hash emitted at the submit boundary; undefined until then. */
     get txHash() {
       return submission.txHash
     },
-    stamp: (txHash: string) => stampIn(txHash),
+    stamp: (txHash: string) => (own ? own.db.write((w) => stampIn(txHash, w)) : stampIn(txHash)),
     /** The stamp inside the caller's transaction. */
     stampIn,
     /** The record while the burn may still land, else null. */
@@ -113,10 +138,7 @@ export function trackWithdrawalSubmission(
       if (!(await submission.survived(node))) return null
       return (await store.get(localId)) ?? null
     },
-    stop() {
-      submission.stop()
-      liveSubmissions.delete(localId)
-    },
+    stop: () => submission.stop(),
   }
 }
 
@@ -183,6 +205,8 @@ export interface TrackerRails {
 
 export interface TrackerWiring extends TrackerRails {
   node: WithdrawalTrackerNode
+  /** The operations a flow in this page runs: their `submitting` records are the flow's. */
+  live: ReadonlyStore<ReadonlySet<string>>
   /** A burn's withdrawal ids; `fetchWithdrawalIds` unless given. */
   withdrawalIds?: typeof fetchWithdrawalIds
 }
@@ -208,6 +232,7 @@ export function withdrawalStepper(
 ): () => Promise<void> {
   const {
     node,
+    live,
     finalizationReader,
     deployment,
     readerForDeployment,
@@ -274,8 +299,8 @@ export function withdrawalStepper(
     const { reader, l2Token } = bindingsFor(record)
 
     if (record.phase === "submitting") {
-      // Mining publishes the hash before sendTx; don't race the live submission.
-      if (liveSubmissions.has(record.localId)) return
+      // Mining publishes the hash before sendTx; don't race the flow that sends it.
+      if (record.operationId && live.get().has(record.operationId)) return
       const receipt = await node.getTxReceipt(txHash)
       if (isFailedSubmission(receipt)) {
         await patch(record.localId, {
@@ -454,6 +479,7 @@ export function withdrawalStepper(
 export interface WithdrawalTrackerDeps {
   wallet: Resource<Pick<ObsidionWallet, "node">>
   store: Withdrawals
+  operations: Pick<Operations, "live">
   /** The manifest's withdrawal rails; null where it has none. */
   rails(): Promise<TrackerRails | null>
   now?: () => number
@@ -463,7 +489,8 @@ export interface WithdrawalTrackerDeps {
  * Steps the session's withdrawals every 20 s, and every minute while hidden: a burn already on L2
  * keeps advancing with nobody watching.
  */
-export function withdrawalTracker({ wallet, store, rails, now }: WithdrawalTrackerDeps): Task {
+export function withdrawalTracker(deps: WithdrawalTrackerDeps): Task {
+  const { wallet, store, rails, now } = deps
   let built:
     | { rails: TrackerRails; node: WithdrawalTrackerNode; pass: () => Promise<void> }
     | undefined
@@ -479,7 +506,8 @@ export function withdrawalTracker({ wallet, store, rails, now }: WithdrawalTrack
       const wired = await within(rails(), "withdrawal rails", { signal })
       if (!wired) return
       if (built?.rails !== wired || built.node !== wallet.node) {
-        const pass = withdrawalStepper(store, { ...wired, node: wallet.node }, now)
+        const wiring = { ...wired, node: wallet.node, live: deps.operations.live }
+        const pass = withdrawalStepper(store, wiring, now)
         built = { rails: wired, node: wallet.node, pass }
       }
       await within(built.pass(), "withdrawal pass", { signal })

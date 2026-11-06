@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import { REQUEST_STORAGE_KEY } from "../../src/core/storages/storage-constants"
-import { createActivity } from "../../src/engine/activity"
+import { createTransfers } from "../../src/engine/transfers"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
@@ -54,31 +54,31 @@ const receive = (over: Partial<TokenTransaction> = {}): TokenTransaction => ({
   ...over,
 })
 
-const deposit = (over: Partial<SIPADepositRecord> = {}) =>
+const deposit = (over: Partial<SipaDeposit> = {}) =>
   ({
     sipaAddress: SIPA,
     phase: "claimed",
     amount: "1",
     netAmount: "1000000",
-    claimTxHash: "0xclaim",
+    sweepTxHash: "0xclaim",
     ...over,
-  } as SIPADepositRecord)
+  } as SipaDeposit)
 
 const resolve = (
   requests: StoredRequest[],
   rows: Transaction[] = [],
-  deposits: SIPADepositRecord[] = [],
+  deposits: SipaDeposit[] = [],
 ) => Object.fromEntries(resolveRequests(requests, { rows, deposits }).map((r) => [r.id, r]))
 
 const NO_PAYMENTS: RequestPayments = { rows: [], deposits: [] }
 
 /** The store over `backend`, once its requests have loaded. */
-async function open(backend: MemoryBackend = memoryBackend(), legacyUnlisted?: () => string[]) {
+async function open(backend: MemoryBackend = memoryBackend()) {
   const payments = memoryStore({ ...NO_PAYMENTS, loaded: true, failed: false })
   const requests = createRequests({
     db: openDatabase(backend),
     payments: payments.readonly,
-    legacyUnlisted,
+    legacy: openDatabase(backend),
   })
   await requests.ready
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -113,10 +113,12 @@ describe("requests store", () => {
     for (const id of ["0xCODE", "other"]) {
       backend.entries.set(`acct/requests/${id}`, JSON.stringify(request({ id })))
     }
-    const { requests } = await open(backend, () => ["0xcode"])
+    backend.entries.set("webwallet.receiveCode.unlisted", JSON.stringify(["0xCODE"]))
+    const { requests } = await open(backend)
     expect((await requests.get("0xCODE"))?.unlisted).toBe(true)
     expect((await requests.get("other"))?.unlisted).toBeUndefined()
-    const again = (await open(backend, () => ["other"])).requests
+    backend.entries.set("webwallet.receiveCode.unlisted", JSON.stringify(["other"]))
+    const again = (await open(backend)).requests
     expect((await again.get("other"))?.unlisted).toBeUndefined()
   })
 
@@ -329,7 +331,7 @@ describe("resolveRequests", () => {
       expect([replaced.a.status, replaced.b.status]).toEqual(["fulfilled", "pending"])
       const swept = deposit({
         phase: "sweeping",
-        claimTxHash: undefined,
+        sweepTxHash: undefined,
         sweeps: [{ inboxIndex: "1", sweepTxHash: "0xs", netAmount: "1000000", settledAt: 10_000 }],
       })
       const past = resolve([link("a", "cancelled", 0), link("b", "pending", later)], [], [swept])
@@ -365,7 +367,7 @@ describe("resolveRequests", () => {
     const sweep = (l2Token: string) =>
       deposit({
         phase: "sweeping",
-        claimTxHash: undefined,
+        sweepTxHash: undefined,
         sweeps: [{ inboxIndex: "1", sweepTxHash: "0xs", netAmount: "1000000", l2Token }],
       })
     expect(resolve([link], [], [sweep("0x" + "bb".repeat(32))])[REQ].status).toBe("pending")
@@ -423,9 +425,9 @@ describe("a request paid before payments were read from the chain", () => {
       resolve([link], [], [deposit({ sweepTxHash: "0xsweep", sweeps: [sweep] })])[REQ],
     ).toMatchObject({
       status: "fulfilled",
-      fulfillmentTxHash: "0xclaim",
+      fulfillmentTxHash: "0xsweep",
     })
-    const fundedAgain = deposit({ phase: "sweeping", claimTxHash: undefined, sweeps: [sweep] })
+    const fundedAgain = deposit({ phase: "sweeping", sweepTxHash: undefined, sweeps: [sweep] })
     expect(resolve([link], [], [fundedAgain])[REQ]).toMatchObject({
       status: "fulfilled",
       fulfillmentTxHash: "0xsweep",
@@ -453,9 +455,9 @@ describe("a request paid before payments were read from the chain", () => {
       { inboxIndex: "1", sweepTxHash: "0xsweep", netAmount: "1000000" },
       { inboxIndex: "2", sweepTxHash: "0xsweep2", netAmount: "1000000" },
     ]
-    const fundedAgain = deposit({ claimTxHash: "0xclaim2", sweepTxHash: "0xsweep2", sweeps })
+    const fundedAgain = deposit({ sweepTxHash: "0xsweep2", sweeps })
     const resolved = resolve(stored, [], [fundedAgain])
-    expect(resolved.next).toMatchObject({ status: "fulfilled", fulfillmentTxHash: "0xclaim2" })
+    expect(resolved.next).toMatchObject({ status: "fulfilled", fulfillmentTxHash: "0xsweep2" })
     expect(resolved.later.status).toBe("cancelled")
   })
 })
@@ -557,8 +559,8 @@ describe("watchPayerApprovals", () => {
 
   it("approves only from a saved payment: a receive whose save failed names no one until saved", async () => {
     const backend = memoryBackend()
-    const activity = createActivity({ db: openDatabase(backend) })
-    const paying = activity.query("request", {})
+    const transfers = createTransfers({ db: openDatabase(backend) })
+    const paying = transfers.query("request", {})
     const payments = derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] }))
     const requests = createRequests({ db: openDatabase(memoryBackend()), payments })
     await requests.add(request())
@@ -576,8 +578,8 @@ describe("watchPayerApprovals", () => {
       timestamp,
       networkId: "net",
     }
-    const scan = () => activity.record(scannedRow(payment))
-    await activity.ready
+    const scan = () => transfers.record(scannedRow(payment))
+    await transfers.ready
     backend.failing.commits = true
     await expect(scan()).rejects.toMatchObject({ code: "unknown" })
     expect(approve).not.toHaveBeenCalled()

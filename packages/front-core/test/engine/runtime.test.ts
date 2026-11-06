@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createCatchUp } from "../../src/engine/catchUp"
 import { openDatabase } from "../../src/engine/database"
@@ -39,6 +40,7 @@ describe("task runtime", () => {
       db: openDatabase(memoryBackend()),
       milestones: createMilestones({ catchUp: createCatchUp() }),
       visible: memoryStore(true).readonly,
+      pace: createPace(),
       ...deps,
     }))
 
@@ -167,6 +169,75 @@ describe("task runtime", () => {
     expect(run).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1_000)
     expect(run).toHaveBeenCalledTimes(2)
+  })
+
+  it("runs again after the delay a clean run returns, in place of its cadence", async () => {
+    const delays = [1_000, 30_000]
+    const run = vi.fn(async () => ({ nextMs: delays.shift() ?? 5_000 }))
+    start([t({ every: 5_000, run })])
+    await flush()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(run).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(run).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(3)
+  })
+
+  it("runs again at once on a signalled wake that came while its cadence run was in flight", async () => {
+    const pace = createPace({ signalled: true })
+    const runs: ReturnType<typeof gate>[] = []
+    const run = () => (runs.push(gate()), runs[runs.length - 1].opened)
+    start([t({ every: 5_000, run })], { pace })
+    await flush()
+    pace.wake()
+    runs[0].open()
+    await flush()
+    expect(runs).toHaveLength(2)
+    runs[1].open()
+    await flush()
+    expect(runs).toHaveLength(2)
+  })
+
+  it("backs off a failed run, however short the delay the clean ones return", async () => {
+    let failing = false
+    const run = vi.fn(async () => {
+      if (failing) throw new Error("down")
+      return { nextMs: 1_000 }
+    })
+    start([t({ every: 5_000, backoff: { baseMs: 10_000, maxMs: 10_000 }, run })])
+    await flush()
+    failing = true
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(run).toHaveBeenCalledTimes(2)
+    failing = false
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(run).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(run).toHaveBeenCalledTimes(4)
+  })
+
+  it("holds a returned delay to the hidden pace while hidden, and keeps a longer one", async () => {
+    const visible = memoryStore(true)
+    const delays = [4_000, 60_000]
+    const run = vi.fn(async () => ({ nextMs: delays.shift() ?? 4_000 }))
+    start([t({ every: 4_000, whenHidden: 12_000, run })], { visible: visible.readonly })
+    await flush()
+    visible.set(false)
+    // The shown run's 4 s ends hidden; that run asks 60 s, longer than the hidden 12 s.
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(run).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(run).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(3)
+    // It asks 4 s; hidden, it waits 12 s.
+    await vi.advanceTimersByTimeAsync(11_999)
+    expect(run).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(4)
   })
 
   it("pauses while hidden, aborting the run in flight, and runs at once on show", async () => {
@@ -309,5 +380,92 @@ describe("task runtime", () => {
     await woken
     await vi.advanceTimersByTimeAsync(10_000)
     expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  describe("cadence and backoff on the page's pace", () => {
+    const failing = (fails: () => boolean) =>
+      vi.fn(async () => {
+        if (fails()) throw new Error("down")
+      })
+
+    it("with timers: a cadence waits its interval or a wake, a backoff its timer", async () => {
+      const pace = createPace()
+      let fails = false
+      const run = failing(() => fails)
+      start([t({ every: 5_000, backoff: { baseMs: 10_000, maxMs: 10_000 }, run })], { pace })
+      await flush()
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(run).toHaveBeenCalledTimes(2)
+      pace.wake()
+      await flush()
+      expect(run).toHaveBeenCalledTimes(3)
+      fails = true
+      pace.wake()
+      await flush()
+      expect(run).toHaveBeenCalledTimes(4)
+      // The failed run backs off 10 s, whatever the pace says.
+      pace.wake()
+      await vi.advanceTimersByTimeAsync(9_999)
+      expect(run).toHaveBeenCalledTimes(4)
+      fails = false
+      await vi.advanceTimersByTimeAsync(1)
+      expect(run).toHaveBeenCalledTimes(5)
+    })
+
+    it("signalled: a cadence waits for a wake alone, a backoff still its timer", async () => {
+      const pace = createPace({ signalled: true })
+      let fails = false
+      const run = failing(() => fails)
+      start([t({ every: 5_000, backoff: { baseMs: 1_000, maxMs: 1_000 }, run })], { pace })
+      await flush()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(run).toHaveBeenCalledTimes(1)
+      fails = true
+      pace.wake()
+      await flush()
+      expect(run).toHaveBeenCalledTimes(2)
+      pace.wake()
+      await flush()
+      expect(run).toHaveBeenCalledTimes(2)
+      fails = false
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(run).toHaveBeenCalledTimes(3)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(run).toHaveBeenCalledTimes(3)
+    })
+
+    it("signalled: a wake runs no hidden, stopped or restarted-in-backoff task", async () => {
+      const pace = createPace({ signalled: true })
+      const db = openDatabase(memoryBackend())
+      const visible = memoryStore(true)
+      let fails = false
+      const run = failing(() => fails)
+      const task = t({ every: 5_000, backoff: { baseMs: 1_000, maxMs: 1_000 }, run })
+      const rt = start([task], { pace, db, visible: visible.readonly })
+      await flush()
+      visible.set(false)
+      pace.wake()
+      await flush()
+      expect(run).toHaveBeenCalledTimes(1)
+      visible.set(true)
+      await flush()
+      expect(run).toHaveBeenCalledTimes(2)
+      fails = true
+      pace.wake()
+      await flush()
+      expect(run).toHaveBeenCalledTimes(3)
+      rt.stop()
+      pace.wake()
+      await flush()
+      expect(run).toHaveBeenCalledTimes(3)
+      // A restart keeps the saved backoff: a wake does not cut it short.
+      fails = false
+      start([task], { pace, db, visible: visible.readonly })
+      pace.wake()
+      await vi.advanceTimersByTimeAsync(999)
+      expect(run).toHaveBeenCalledTimes(3)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(run).toHaveBeenCalledTimes(4)
+    })
   })
 })

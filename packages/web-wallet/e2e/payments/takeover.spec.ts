@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page } from "../support/test"
 import {
   addVirtualAuthenticator,
   FLOW_TIMEOUT,
@@ -36,8 +36,16 @@ const shell = (page: Page) => page.getByRole("navigation", { name: "Primary navi
 
 /** The operations in `page`'s wallet database, which only the active tab has open. */
 async function operations(page: Page): Promise<Operation[]> {
-  const stored = await readWalletKey(page, "obsidion.@obsidion/operations")
-  return Object.values(JSON.parse(stored ?? "{}") as Record<string, Operation>)
+  await readWalletKey(page, "obsidion.@obsidion/operations")
+  return page.evaluate(async () => {
+    const store = (
+      window as unknown as {
+        __zkmWalletStorage: { keys(): Promise<string[]>; read(k: string): Promise<string | null> }
+      }
+    ).__zkmWalletStorage
+    const keys = (await store.keys()).filter((k) => /\.acct\/operations\/[^/]+$/.test(k))
+    return Promise.all(keys.map(async (k) => JSON.parse((await store.read(k)) ?? "null")))
+  })
 }
 
 /** The link-creation operation not in `before`, once `ready` holds for it. */
@@ -56,7 +64,8 @@ async function newLinkOperation(
         )
         return !!found
       },
-      { timeout: 300_000 },
+      // A sent link is mined within moments on the local network, so `sent` is read often.
+      { timeout: 300_000, intervals: [50] },
     )
     .toBe(true)
   return found!

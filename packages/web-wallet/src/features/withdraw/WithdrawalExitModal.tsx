@@ -13,14 +13,14 @@ import {
   useResource,
 } from "@obsidion/front-core"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import { getConfig, l1ChainFor } from "../../config/env"
+import { l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { withdrawKind } from "./withdrawFunnel"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { ManualExitSheet } from "./ManualExitSheet"
 import { selfFinalize } from "./selfFinalize"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 
 const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "
 const PAYLINK_LEAD = "The link's funds have already left Aztec. "
@@ -48,15 +48,17 @@ export function WithdrawalExitModal({
   deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }>
   onClose: () => void
 }) {
-  const config = getConfig()
   const amount = `${record.amount} ${record.tokenSymbol}`
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
   const { release, viaEscrow } = withdrawalRecipients(record)
   const swap = viaEscrow ? record.swapOutput : undefined
   const releasedTo = viaEscrow ? truncateMiddle(release, 12) : recipient
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const teeSigner = useResource(useSession().teeSigner)
+  const session = useSession()
+  const { config } = session.page
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
+  const teeSigner = useResource(session.teeSigner)
   const bridgeMode = isDesktopL1SubmitActive()
 
   return (
@@ -87,7 +89,7 @@ export function WithdrawalExitModal({
         </>
       }
       buttonTitle="Finalize this withdrawal"
-      run={async ({ from, onHelperOpened, onStage }) => {
+      run={async ({ wagmi, from, onHelperOpened, onStage }) => {
         // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
         // the dev demo, whose stubbed builder needs no wallet at all.
         const own = deployment ? await deployment() : undefined
@@ -102,7 +104,9 @@ export function WithdrawalExitModal({
               }
             : null
         return await selfFinalize(record, wallet, {
+          wagmi,
           tuple: own?.tuple,
+          session,
           from,
           onHelperOpened,
           onStage,

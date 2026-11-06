@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import type { Address } from "viem"
+import { useSession } from "../../session/session"
 import { readL1DepositTokenBalance, type L1TokenBalance } from "./l1DepositTokenBalance"
+import type { Pace } from "@obsidion/core/cadence"
 
 export type { L1TokenBalance }
 
@@ -15,10 +18,14 @@ export function useL1TokenBalance(opts: {
   account: Address | null
   wrongChain: boolean
   token?: Address
+  /** The page's: the refresh is a poll. */
+  pace: Pick<Pace, "every">
 }): L1TokenBalance | undefined {
-  const { account, wrongChain, token } = opts
+  const { account, wrongChain, token, pace } = opts
+  const { page } = useSession()
   const [balance, setBalance] = useState<L1TokenBalance>()
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     setBalance(undefined)
     if (!account || wrongChain) return
@@ -27,30 +34,29 @@ export function useL1TokenBalance(opts: {
     let latest = 0
     const read = () => {
       const id = ++latest
-      return (
-        readL1DepositTokenBalance(account, token)
-          .then((next) => {
-            // A new object on every read, so it clears any shortfall a rejected transfer reported.
-            if (live && id === latest) setBalance(next)
-          })
-          // A failed refresh keeps the last balance read.
-          .catch(() => {})
+      // A failed refresh keeps the last balance read.
+      return bestEffort(
+        "balance.unread",
+        readL1DepositTokenBalance(account, token, page).then((next) => {
+          // A new object on every read, so it clears any shortfall a rejected transfer reported.
+          if (live && id === latest) setBalance(next)
+        }),
       )
     }
     const onVisible = () => {
       if (document.visibilityState === "visible") void read()
     }
     void read()
-    const timer = setInterval(() => void read(), L1_BALANCE_REFRESH_MS)
+    const timer = pace.every(L1_BALANCE_REFRESH_MS, read) // slice-check-ignore: ZKM-1630
     window.addEventListener("focus", read)
     document.addEventListener("visibilitychange", onVisible)
     return () => {
       live = false
-      clearInterval(timer)
+      timer()
       window.removeEventListener("focus", read)
       document.removeEventListener("visibilitychange", onVisible)
     }
-  }, [account, wrongChain, token])
+  }, [account, wrongChain, token, page, pace])
 
   return balance
 }

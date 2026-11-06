@@ -3,6 +3,10 @@
  * and swaps the gas share to ETH, its route floor on top of what the recipient should receive.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../../support/fakeReads"
+import { testPage, testCore } from "../../../support/page"
+import { openTestSession } from "../../../support/session"
+import type { AccountKit } from "../../../../src/session/session"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SwapRoute } from "@oxide/l1-contracts"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
@@ -43,12 +47,10 @@ vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
   activeWithdrawalFee: async () => 0n,
   activeWithdrawalExecutor: async () => ({ fee: 0n }),
   withdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutorAt: async () => ({ fee: 0n }),
   useActiveWithdrawalFee: () => 0n,
 }))
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
   l1Transport: () => ({}),
 }))
 const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
@@ -56,33 +58,33 @@ const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
 )
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({ ...SWAP_TUPLE }),
   l1PublicClient: () => ({ readContract }),
 }))
-vi.mock("../../../../src/features/token/oxideToken", () => ({
-  currentTxAmountCap: async () => TX_AMOUNT_CAP,
-}))
 const claimSponsorContext = vi.fn(async () => ({ fpcAddress: {}, policy: {} }))
-vi.mock("../../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: (...args: unknown[]) => claimSponsorContext(...(args as [])),
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
-vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: mockSecretKey }),
-}))
+const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 
 const { submitFreshAddressWithdrawal } = await import(
   "../../../../src/features/withdraw/freshAddressGateway"
 )
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/platform/session"
-)
-beforeEach(() => void switchSession(activeNamespace()))
+const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
+const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
+beforeEach(() => {
+  const page = testPage(fakeAuth())
+  assignReads(page.chain, {
+    oxideTuple: async () => ({ ...SWAP_TUPLE }),
+    currentTxAmountCap: async () => TX_AMOUNT_CAP,
+  })
+  void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
+})
 afterEach(closeSession)
-const withdrawals = () => session().withdrawals
+const withdrawals = () => openTestSession().withdrawals
 
 type ExitOpts = {
   useRawAmount?: boolean
@@ -102,17 +104,23 @@ const exitMock = () =>
   }))
 
 type Given = { screen?: () => Promise<unknown> }
-const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) =>
-  ({
+const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) => {
+  const kit = {
     wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
-    screener: { screen: vi.fn(screen) },
     tokenService: {
       fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI", decimals: 18 })),
       exitToL1PrivateSponsored: exitMock(),
     },
-  } as unknown as Parameters<typeof submitFreshAddressWithdrawal>[0])
+  }
+  const session = openTestSession({ ...kit, token: kit.tokenService })
+  return {
+    ...kit,
+    screener: { screen: vi.fn(screen) },
+    session,
+  } as unknown as Parameters<typeof submitFreshAddressWithdrawal>[0] & AccountKit
+}
 
 const exitCalls = (d: ReturnType<typeof deps>) =>
   (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock.calls as ExitCall[]

@@ -11,9 +11,16 @@
  * OPFS is unavailable, takes no pool lock, but it belongs to its page alone, so there is nothing
  * the new tab could see the old one write.
  */
-import { WebLocksUnavailableError } from "./webLock"
 
 export const ACTIVE_TAB_LOCK = "webwallet.active-tab"
+
+/** A browser realm without Web Locks: the passkey policy admits none, so the wallet refuses it. */
+export class WebLocksUnavailableError extends Error {
+  constructor() {
+    super("Web Locks are unavailable in this browser")
+    this.name = "WebLocksUnavailableError"
+  }
+}
 
 /** Between attempts to open a database another tab still holds. */
 export const BUSY_RETRY_MS = 100
@@ -58,7 +65,7 @@ export type ActiveTabState<T> =
    * has held one too long. `ready` once this tab has opened them and is marked active.
    */
   | { kind: "opening"; takeover: boolean; stalled: boolean }
-  | { kind: "ready"; opened: T; activeSince: number }
+  | { kind: "ready"; opened: T }
   /** Another tab took over from `opening` or `ready`: this page closes its databases and reloads. */
   | { kind: "displaced" }
   /** Missing Web Locks or any unexpected error. The page stays inactive until it reloads. */
@@ -164,7 +171,7 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
       await this.deps.prepare(opened)
       if (!attempt.live) return
       this.clearTimers(attempt)
-      this.set({ kind: "ready", opened, activeSince: Date.now() })
+      this.set({ kind: "ready", opened })
     } catch (error) {
       this.fail(attempt, error)
     }

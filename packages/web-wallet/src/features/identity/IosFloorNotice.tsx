@@ -13,6 +13,7 @@ import { Icon } from "@obsidion/web-ds"
  */
 export function IosFloorNotice() {
   const [below, setBelow] = useState(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (currentDevicePosture() !== "phone") return
     let live = true

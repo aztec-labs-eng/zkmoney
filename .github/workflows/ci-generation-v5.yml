@@ -4,7 +4,7 @@ name: CI — v5 source generation
 # 5.2.0 toolchain and a full v5 build on a cache miss, so it runs only when an input of the bundle
 # changes, not as a package task.
 #
-# A push to next or v6 publishes the bundle to the source-generations release, for the web deploys
+# A push to main or v6 publishes the bundle to the source-generations release, for the web deploys
 # to download. Its name holds the wallet commit, the protocol and a hash of the bundle inputs
 # (`assetName` in packages/generation-v5/scripts/check.mjs), so each change to the adapter gets a
 # new name. A published bundle is never replaced. The build job has a read-only token. Only the
@@ -13,7 +13,7 @@ name: CI — v5 source generation
 on:
   workflow_dispatch:
   push:
-    branches: [next, v6]
+    branches: [main, v6]
     paths:
       - ".github/workflows/ci-generation-v5.yml"
       - ".github/actions/setup-generation-v5/**"

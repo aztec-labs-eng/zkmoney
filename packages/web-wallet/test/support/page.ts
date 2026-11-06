@@ -1,0 +1,158 @@
+import { createPace } from "@obsidion/core/cadence"
+import { http } from "viem"
+import { foundry } from "viem/chains"
+import { createConfig } from "wagmi"
+import {
+  createProvingGate,
+  createTurn,
+  fixed,
+  memoryStore,
+  openDatabase,
+  resource,
+  type Database,
+} from "@obsidion/front-core"
+import type { Page } from "../../src/app/sessionDeps"
+import { createWalletPrompt } from "../../src/session/walletPrompt"
+import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
+import { createPreBoot } from "../../src/session/preBoot"
+import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
+import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
+import { createPageChain, type PrimedReads } from "../../src/app/pageChain"
+import type { WebWalletConfig } from "../../src/config/env"
+import {
+  WebAlphaAuthService,
+  type WebAlphaAuthServiceOptions,
+} from "../../src/platform/auth/WebAlphaAuthService"
+import { createPastUser } from "../../src/features/registration/pastUser"
+import { createClaims } from "../../src/features/paylink/claims"
+import { verifyTag } from "../../src/features/contacts/registryResolution"
+import { createSignupStash } from "../../src/features/registration/signupStash"
+import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
+import { tabStash } from "../../src/platform/storage/tabStash"
+import { TEST_CONFIG } from "./seedBootConfig"
+import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
+import { opfsBackend } from "../../src/platform/storage/walletStorage"
+import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
+import { pageNoirWasm } from "../../src/platform/noirWasmStart"
+import { createPageWallet } from "../../src/platform/wallet"
+import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
+import { chainClocks } from "../../src/features/paylink/chainClock"
+
+type Core = { database: Database; device: Device; sessionLock: SessionLock }
+
+/** `test/setup.ts` reloads its device keys before each test. */
+const TEST_PAGE = Symbol.for("zk.money/test-page")
+
+/** A suite that never opens the wallet store loads no device keys. */
+const unopened = () => undefined
+
+/**
+ * The suite's page database, device keys and session lock, built on first use. The device keys
+ * load at once, ahead of every write made through the database.
+ */
+export function testCore(): Core {
+  const holder = globalThis as { [TEST_PAGE]?: Core }
+  if (!holder[TEST_PAGE]) {
+    const database = openDatabase(opfsBackend)
+    const device = deviceState(database)
+    void device.load().then(undefined, unopened)
+    holder[TEST_PAGE] = { database, device, sessionLock: sessionLock() }
+  }
+  return holder[TEST_PAGE]
+}
+
+/** The page core over `database`: the suite's own, or one with its own device keys. */
+export function pageOver(database: Database): Core {
+  const core = testCore()
+  if (database === core.database) return core
+  const device = deviceState(database)
+  void device.load().then(undefined, unopened)
+  return { database, device, sessionLock: core.sessionLock }
+}
+
+/** The suite page's device keys as saved. */
+export const committed = () => testCore().device.get()
+
+/** An auth service over this test's page, `options` in place of its defaults. */
+export const testAuth = (options: Partial<WebAlphaAuthServiceOptions> = {}) =>
+  new WebAlphaAuthService({ ...testCore(), rpId: "localhost", ...options })
+
+/** No connectors: a suite connects no L1 wallet. */
+export const testWagmi = createConfig({
+  chains: [foundry],
+  connectors: [],
+  multiInjectedProviderDiscovery: false,
+  transports: { [foundry.id]: http() },
+  storage: null,
+})
+
+/** The sandbox config `test/setup.ts` resolves for each suite. */
+export const defaultConfig = (globalThis as { [TEST_CONFIG]?: WebWalletConfig })[TEST_CONFIG]!
+
+/**
+ * A visible page over the test's wallet database, with `auth` and `config` in place of its own, its
+ * reads `primed`.
+ */
+export function testPage(
+  auth?: unknown,
+  config: WebWalletConfig = defaultConfig,
+  primed?: PrimedReads,
+): Page {
+  const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
+  // Read on a proof's first call: a suite that mocks the prover names no init.
+  const noirWasm = pageNoirWasm()
+  const wallet = createPageWallet({} as never)
+  const pace = createPace()
+  const page: Page = {
+    ...testCore(),
+    config,
+    chain: createPageChain(config, undefined, primed),
+    liveProfilePortal: async () => config.oxideProfile.portal,
+    auth: pageAuth,
+    visible: memoryStore(true).readonly,
+    pace,
+    leaving: memoryStore(false),
+    activeSince: memoryStore(performance.timeOrigin),
+    signup: createSignupStash(tabStash),
+    pastUser: createPastUser(tabStash, testWagmi, pageAuth, config),
+    claims: createClaims(),
+    verifyTag: (tag) => verifyTag(page, tag),
+    rollup: rollupMigrationStores(),
+    proving: createProvingGate(),
+    walletPrompt: createWalletPrompt(),
+    registrationTurn: createTurn(),
+    sponsors: pageSponsors(pageAuth),
+    landingRate: fixed("landingRate", { apy: undefined }),
+    preBoot: createPreBoot(),
+    noirWasm,
+    preparedTicket: createPreparedTicket(noirWasm),
+    ticketOffer: pageTicketOffer(config),
+    switchTo: () => {
+      throw new Error("testPage switches no session")
+    },
+    // A suite's page reaches no fleet signer and builds no contract service.
+    teeSignerSource: { label: "test", load: async () => undefined },
+    wagmi: testWagmi,
+    ...wallet,
+    contractService: resource(
+      "contractService",
+      { from: [], lazy: true, backoff: "manual" },
+      () => new Promise<never>(() => {}),
+    ),
+    capacity: capacityRegistry(config, wallet.wallet),
+    activeTab: { attempts: 0 },
+    tokenServices: new WeakMap(),
+    chainClock: chainClocks(pace),
+    speedupEstimators: new WeakMap(),
+    savingsMoveTiming: {},
+    fpcRefuel: {},
+  }
+  return page
+}
+
+/** Saves device keys through the page's database. */
+export const seedDeviceKeys = (values: Parameters<typeof writeDeviceKeys>[1]) =>
+  writeDeviceKeys(testCore().database, values)
+
+/** Reads the device keys again, for a test that reopened the wallet store under the page. */
+export const reloadDevice = () => testCore().device.load()

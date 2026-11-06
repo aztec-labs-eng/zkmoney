@@ -75,6 +75,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime configuration, cutover blockers, and what only the staged-mainnet smoke can validate. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
 | `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, worked examples (swap-on-withdraw, frozen-portal and two-rollup migration, email paylinks), teardown, and the failure modes that surface as silence. |
+| `ops` | [`triage-runbook.md`](triage-runbook.md) | What `/sf:triage` needs to reproduce a bug report: the trust assumptions that rule reports out of scope, the full-stack profile, logs and databases, and what the local stack cannot reproduce. |
 | `ops` | [`ci-shared-e2e.md`](ci-shared-e2e.md) | Single-job shared E2E stack, native parallel lanes, suite isolation and reporting. |
 | `ops` | [`ci-metrics.md`](ci-metrics.md) | CI run and job records sent to the shared Loki: what is sent, how to query it, the ingestion key, and re-sending. |
 | `ops` | [`analytics/environments.md`](analytics/environments.md) | Staging/production metrics routing, project credentials, dashboard seeding, release verification, and the wallet geography rollout checks. |
@@ -94,6 +95,10 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, graph checks, and affected-task commands. |
 | `contributor` | [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md) | Why the sdk reads a `PublicImmutable` through the node, what it relies on, its parity test and removal condition. |
 | `current` | [`conventions/trust-assumptions.md`](conventions/trust-assumptions.md) | What the wallet assumes to be trusted rather than defends against, cited by ID to use as evidence for ruling bug and security reports out of scope. |
+| `contributor` | [`conventions/aztec-deploy-plan-patch.md`](conventions/aztec-deploy-plan-patch.md) | Why `@aztec-labs/aztec` is patched with `planDeployment`, what it relies on, its drift guard and removal condition. |
+| `contributor` | [`conventions/dependency-patches.md`](conventions/dependency-patches.md) | Every pnpm patch to a dependency: what it changes, the test-only switch that gates it, its upstream fix, the test that fails without it, and when it goes. |
+| `contributor` | [`conventions/test-all.md`](conventions/test-all.md) | The build and test approach's goals, which every change keeps to; `scripts/test-all.sh`: every test at once, one process per test file, each on its own light node, L1 sim or in-process E2E world; how CI3 runs them. |
+| `contributor` | [`conventions/bb-ios-settings.md`](conventions/bb-ios-settings.md) | Why the web wallet gives bb.js its iOS memory and SRS settings on an iPad, what it relies on, its drift test and removal condition. |
 | `contributor` | [`conventions/noir-nix-build.md`](conventions/noir-nix-build.md) | `ENABLE_NIX=1`: the Noir contracts compiled with Nix in Docker and cached in the Nix store and, with `NIMBUS_CACHE` set, Nimbus on development machines, never in CI or deployments; the per-package cache key, parity with the host build, timings and updating the locks. |
 
 ## Historical retired bridge stack

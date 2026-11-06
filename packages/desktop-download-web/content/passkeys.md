@@ -21,15 +21,21 @@ zk.money works with a passkey saved in:
 - iCloud Keychain (Apple Passwords)
 - Google Password Manager
 - 1Password
+- Samsung Pass, on a Samsung Galaxy phone: sign up on the phone, in any browser. A computer may not
+  reach a Samsung Pass passkey through the QR code, so expect to open your wallet with it on the
+  phone.
+- Windows Hello, on Windows 11 where **This computer** names it
 - a YubiKey 5, Trezor or Ledger security key (a Ledger's passkey is reached only by typing your
   account name on the sign-in screen: it does not appear under **Show passkeys**)
 
-It refuses other passkey managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello.
-zk.money has not tested that they give the same secret key on every device, and a secret key that
-changes would lock you out of your wallet.
+It refuses other passkey managers, such as Bitwarden, Proton Pass or LastPass, and Windows Hello on
+Windows 10. zk.money has not tested that they give the same secret key on every device, and a
+secret key that changes would lock you out of your wallet.
 
 A password manager syncs your passkey to your other devices, and that sync is your backup. A
-security key holds the only copy: lose the key and you lose the wallet.
+security key or Windows Hello holds the only copy: lose the key, or reset or replace the computer,
+and you lose the wallet unless you have added a backup passkey. Add one in
+**Settings > Passkeys > Add a backup passkey**.
 
 ## <span id="reaching-your-passkey"></span>Reaching your passkey
 
@@ -43,11 +49,15 @@ places this browser can use. Pick one, then choose **Continue**:
   1Password.
 - **This computer** (**This Mac** on a Mac), a password manager on the computer itself where
   zk.money knows it reads the passkey right: Google Password Manager in Chrome (on Windows, a Mac or
-  Linux, signed in to your Google account), or Apple Passwords on a Mac on macOS 15 or later, in
-  Chrome, Edge, Brave, Safari 26.4 or later or Firefox 153 or later. On a Mac where the sheet shows
-  no **1Password** option, it also names 1Password: the Mac asks where to save the passkey, and the
-  1Password app can take it there. If a password manager's extension pops up, dismiss it and use
-  the browser's own prompt.
+  Linux, signed in to your Google account), Windows Hello on Windows 11 in any browser where the
+  option names it, or Apple Passwords on a Mac on macOS 15 or later, in Chrome, Edge, Brave, Safari 26.4 or
+  later or Firefox 153 or later. Windows Hello keeps your passkey on that computer only: open
+  **About Windows Hello** under the option first. On Windows 10, Windows Hello gives zk.money no
+  key, so pick Google Password Manager when Chrome asks where to save the passkey, and in Firefox,
+  which can't tell Windows 10 from 11, use your phone or a security key. On a Mac where
+  the sheet shows no **1Password** option, it also names 1Password: the Mac asks where to save the
+  passkey, and the 1Password app can take it there. If a password manager's extension pops up,
+  dismiss it and use the browser's own prompt.
 - **Your phone**: the browser shows a QR code. Scan it with your phone to save the passkey there.
 - **Security key**: a YubiKey 5, Trezor or Ledger you plug in or tap. Open **About security keys**
   under it first: the key keeps the only copy of your passkey.
@@ -59,16 +69,17 @@ It shows when the sheet has recognized an extension zk.money cannot use.
 
 Safari and Firefox can't be asked to open their prompt on a phone or on a security key, so there the
 two are one option, **Your phone or a security key**, and you pick the device in the browser's
-prompt. In Firefox on Windows, choose "iPhone, iPad or Android device" for your phone, or "Security
-key", not Windows Hello.
+prompt. In Firefox on Windows, after picking **Your phone or a security key**, choose "iPhone, iPad
+or Android device" for your phone, or "Security key", not Windows Hello.
 
 1Password works on the computer through its browser extension: on Windows or Linux in Chrome, Edge,
 Brave or another Chromium browser, and on a Mac in Chrome, Edge, Brave or Safari 26.4 or later (see
 [1Password on a computer: use the browser extension](#1password-extension)). On Windows or Linux, in a
 browser where 1Password's extension works for zk.money, the sheet asks you to install it and reload
 the page when no extension answers. With another manager's extension, Chrome still offers **This
-computer** with Google Password Manager; Edge, Brave and other Chromium browsers offer your phone
-or a security key. On a Mac the 1Password
+computer** with Google Password Manager; Edge, Brave and other Chromium browsers offer **This
+computer** with Windows Hello on Windows 11 where the option names it, and otherwise your phone or
+a security key. On a Mac the 1Password
 app can also save the passkey as the Mac's passkey provider: choose **This Mac**, then pick
 1Password when the Mac asks where to save it. In Firefox 153 or later that is the way, and if the
 Mac doesn't offer 1Password, use your phone. In the other Mac browsers, with the 1Password
@@ -94,7 +105,8 @@ When zk.money refuses a passkey at sign-up, the passkey may already have been sa
 ### <span id="provider-refused"></span>"That passkey provider isn't supported"
 
 The passkey was saved in a manager zk.money does not accept. Pick one from
-[Which passkeys work](#which-passkeys-work) and sign up again.
+[Which passkeys work](#which-passkeys-work) and sign up again. Samsung Pass works only on a Galaxy
+phone: open zk.money there and sign up.
 
 Bitwarden's browser extension answers every passkey request on a computer, whatever you pick, so
 the message says how to keep it out: in the extension's settings, add the site's address the
@@ -129,7 +141,9 @@ the wallet. Use a password manager that syncs, or a security key.
 ### <span id="no-key"></span>"Try a different passkey manager"
 
 Your passkey manager did not give zk.money your secret key. Use another one from
-[Which passkeys work](#which-passkeys-work).
+[Which passkeys work](#which-passkeys-work). If Windows Hello made the passkey, it needs Windows 11
+with the February 2026 update or later: install updates in **Settings > Windows Update**, restart,
+and try again.
 
 ### <span id="security-key-no-key"></span>"This device can't use that security key"
 

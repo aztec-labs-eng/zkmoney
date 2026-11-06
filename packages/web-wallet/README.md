@@ -68,8 +68,8 @@ A sandbox that has been up a while has a chain clock behind wall time (it only a
 ## Pointing it at another network
 
 Every network-dependent value resolves once in `src/config/env.ts` — `resolveBootConfig()` runs
-before React mounts and seeds the memoized `getConfig()` every consumer reads — so switching targets
-is env-only. `VITE_NETWORK` picks the L1 chain id, `VITE_CONFIG_PROFILE_URL` names the config
+before React mounts, and every consumer reads its config from the page built over it (`openPage`) —
+so switching targets is env-only. `VITE_NETWORK` picks the L1 chain id, `VITE_CONFIG_PROFILE_URL` names the config
 profile that supplies the endpoints and contract addresses, and everything else overrides a
 default.
 
@@ -177,9 +177,9 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 
 ## Deploy
 
-`.github/workflows/deploy-web-wallet.yml` builds this package and publishes `dist/` to the tier's
+`.github/workflows/deploy-new-version.yml` builds this package and publishes `dist/` to the tier's
 S3 + CloudFront host (`iac/modules/app-tier/modules/web-wallet`, stood up behind the
-`enable_web_wallet` tier flag). A merge to `next` publishes staging; production ships only from a
+`enable_web_wallet` tier flag). A merge to `main` publishes staging; production ships only from a
 release tag through `Deploy zkMoney` with `web_wallet: true`, or `pnpm deployctl all deploy --web`
 / `pnpm deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
 workstation — the host never builds (it can't clone the private `vendor/oxide` submodule or run
@@ -256,7 +256,7 @@ whatever domains the project holds.
 
 ### Pointing a deployed tier at another target
 
-The target is repo configuration, not code: `deploy-web-wallet.yml`'s build step maps the
+The target is repo configuration, not code: `deploy-new-version.yml`'s deploy step maps the
 environment-scoped GitHub settings below onto its `VITE_*` step env, which is what vite bakes — so
 retargeting a tier is a settings change plus a redeploy.
 
@@ -317,13 +317,13 @@ label is an explicit UI-only contract: previews restore cached compiled dependen
 compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may
 therefore produce a broken preview by design.
 
-**Prod-backed previews.** `preview-prod` (never together with `preview-wallet`/`preview-full`) builds the bundle in the `preview-prod` environment against the PROD backend — mainnet, prod contracts, `account.zk.money` — and serves it at `https://wallet-pr-<n>.preview.zk.money`: a second preview host in the STAGING account (its own bucket `obsidion-staging-web-wallet-prod-previews`, distribution and KVS) under the delegated `preview.zk.money` zone. That zone is the preview's passkey RP, never `wallet.zk.money`, so no prod passkey is reachable from PR code; a tester onboards a preview account once (a real name, claimed and paid for real) and it works on every prod-backed preview. Real accounts, real names, real funds otherwise. Both prod-backed preview hosts are public while their shared KVS lacks `preview-basic-auth`; writing that key gates both. The wallet's `/svc/*` is staging's proxy, so analytics and Predicate screening carry staging credentials by construction. Publishing runs under `github-actions-web-wallet-prod-preview-staging` (that bucket's previews/* only) from the publish-only `web-wallet-preview-prod` environment (deployment branch policy `next`); the PR build reads its variables from `preview-prod`, which holds no role. Google/X sign-in complete only on the one long-lived preview PR registered on the prod Google client (iac/docs/web-wallet-hosting.md, "Prod-backed preview host"); other prod-backed previews are passkey-only. That PR carries `preview-keep`: the nightly cleanup never deletes a preview whose PR is open and so labelled; the bucket's 14-day lifecycle still applies, so rebuild the PR when its host goes dark. Contain a bad one by deleting its `previews/wallet-pr-<n>/` prefix from that bucket (immediate) and then removing its labels so it is not republished — label removal alone leaves it serving; never `FREEZE`.
+**Prod-backed previews.** `preview-prod` (never together with `preview-wallet`/`preview-full`) builds the bundle in the `preview-prod` environment against the PROD backend — mainnet, prod contracts, `account.zk.money` — and serves it at `https://wallet-pr-<n>.preview.zk.money`: a second preview host in the STAGING account (its own bucket `obsidion-staging-web-wallet-prod-previews`, distribution and KVS) under the delegated `preview.zk.money` zone. That zone is the preview's passkey RP, never `wallet.zk.money`, so no prod passkey is reachable from PR code; a tester onboards a preview account once (a real name, claimed and paid for real) and it works on every prod-backed preview. Real accounts, real names, real funds otherwise. Both prod-backed preview hosts are public while their shared KVS lacks `preview-basic-auth`; writing that key gates both. The wallet's `/svc/*` is staging's proxy, so analytics and Predicate screening carry staging credentials by construction. Publishing runs under `github-actions-web-wallet-prod-preview-staging` (that bucket's previews/* only) from the publish-only `web-wallet-preview-prod` environment (deployment branch policy `main`); the PR build reads its variables from `preview-prod`, which holds no role. Google/X sign-in complete only on the one long-lived preview PR registered on the prod Google client (iac/docs/web-wallet-hosting.md, "Prod-backed preview host"); other prod-backed previews are passkey-only. That PR carries `preview-keep`: the nightly cleanup never deletes a preview whose PR is open and so labelled; the bucket's 14-day lifecycle still applies, so rebuild the PR when its host goes dark. Contain a bad one by deleting its `previews/wallet-pr-<n>/` prefix from that bucket (immediate) and then removing its labels so it is not republished — label removal alone leaves it serving; never `FREEZE`.
 
 Draft and ready PRs use the same explicit opt-in: `preview-wallet` or `preview-full`, which select the same staging preview. With no preview label, nothing previews. A selected preview rebuilds on pushes and base changes regardless of changed paths, and when its label changes. Removing labels or closing a PR stops future publishing but leaves its existing preview available until expiry. The `ui` label does not request previews.
 
 Preview entrypoints and the unhashed SQLite runtime pair publish with `Cache-Control: no-store`;
 content-hashed assets remain immutable. Publishing does not invalidate the shared distribution —
-doing so would flush every PR preview. A `next`-branch cache warmer rebuilds compiled dependencies
+doing so would flush every PR preview. A `main`-branch cache warmer rebuilds compiled dependencies
 only when their source hash changes; UI PRs restore them and proceed directly to the Vite build.
 
 One-time setup, two halves:

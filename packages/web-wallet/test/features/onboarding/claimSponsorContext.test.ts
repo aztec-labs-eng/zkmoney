@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 
 const { loadClaimFpcPolicy, loadClaimFpcPolicyAt, registerSponsorFpc, hasClaimFpcSubscription } =
   vi.hoisted(() => ({
@@ -16,31 +17,21 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   registerSponsorFpc,
   hasClaimFpcSubscription,
 }))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => CURRENT_TUPLE,
-}))
-// The wallet boots from a config profile, so getConfig() throws until one resolves. This suite is
-// about registration ordering and never reads a config field, so it stubs the accessor rather than
-// standing up a profile fetch.
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox" }),
-}))
 const { registrationGateWitness } = vi.hoisted(() => ({ registrationGateWitness: vi.fn() }))
-vi.mock("../../../src/features/onboarding/registrationRail", () => ({ registrationGateWitness }))
+vi.mock("../../../src/features/registration/registrationRail", () => ({ registrationGateWitness }))
 const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => ({
   collectOnboardingKeys: vi.fn(),
   buildClaimSubscribeWitness: vi.fn(),
 }))
-vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
+vi.mock("../../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys,
+}))
+vi.mock("../../../src/features/registration/registrationDeps", () => ({
   buildClaimSubscribeWitness,
 }))
-const { nameClaimRecord } = vi.hoisted(() => ({ nameClaimRecord: vi.fn() }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  NameClaimStore: { get: () => ({ get: nameClaimRecord }) },
   deriveBootstrapKey: () => ({ address: "0x" + "11".repeat(20) }),
   resolveOxideIdentity: async () => ({
     kind: "verified",
@@ -55,15 +46,22 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   }),
 }))
 
-vi.mock("../../../src/features/onboarding/oxideGenerations", () => ({
+vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({}),
 }))
 let currentFpc = ""
 
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { railByName } from "@obsidion/sdk"
-import { claimSponsorContext } from "../../../src/features/onboarding/claimSponsorship"
-import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED } from "../../../src/features/onboarding/rails"
+import { claimSponsorContext } from "../../../src/features/registration/claimSponsorship"
+import {
+  RAIL_REGISTRATION_BROADCAST,
+  RAIL_REGISTERED,
+} from "../../../src/features/registration/rails"
+import { closeSession } from "../../../src/session/session"
+import { openTestSession } from "../../support/session"
+import { seedDeviceKeys } from "../../support/page"
+import { selfPayingSession } from "../../support/sponsors"
 
 const tuple = (version: string, fpcBeneficiary: string) =>
   ({ version, fpcBeneficiary, l2Token: "0x" + "01".repeat(32) } as unknown as OxideEnvTuple)
@@ -77,9 +75,11 @@ const SPONSORED_RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", po
 
 const address = (s: string) => ({ toString: () => s } as never)
 
+const session = selfPayingSession(fakeReads({ oxideTuple: async () => CURRENT_TUPLE }))
 function deps(fpc: string, account: string) {
   loadClaimFpcPolicy.mockResolvedValue({ rail: SPONSORED_RAIL, fpcAddress: address(fpc) })
   return {
+    session,
     wallet: { pxe: {}, node: {} },
     account: { getAddress: () => address(account) },
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue(BUNDLED) },
@@ -103,8 +103,8 @@ describe("claimSponsorContext", () => {
       RAIL_REGISTERED,
     )
 
-    // A read against an unregistered FPC throws, and the throw reads as "unsubscribed" — which
-    // replays the rail's one-per-identity nullifier on any device whose PXE never held the FPC.
+    // A read against an unregistered FPC throws, which would fail every sponsored batch on a device
+    // whose PXE never held the FPC.
     expect(order).toEqual(["register", "read"])
     // The read runs against the registered artifact, not the bundled one it was built from.
     expect(hasClaimFpcSubscription.mock.calls[0][2]).toBe(REGISTERED)
@@ -144,7 +144,9 @@ const DEPLOYED_RAILS = [
 const NAME_CLAIM = { nameHash: new Uint8Array(32) }
 const REGISTRATION_GATE = { kind: "registration", keyWitness: "0x1", leafIndex: "0x9" }
 
-function manifestDeps(fpc: string, account: string) {
+afterEach(closeSession)
+
+async function manifestDeps(fpc: string, account: string) {
   vi.clearAllMocks()
   currentFpc = fpc
   loadClaimFpcPolicy.mockImplementation(async (_service: unknown, name: string) => ({
@@ -153,7 +155,10 @@ function manifestDeps(fpc: string, account: string) {
   }))
   registerSponsorFpc.mockResolvedValue(REGISTERED)
   hasClaimFpcSubscription.mockResolvedValue(false)
-  nameClaimRecord.mockResolvedValue({
+  await seedDeviceKeys({ storageId: "a1" })
+  const session = openTestSession({ primed: { tuple: CURRENT_TUPLE } })
+  await session.nameClaims.put({
+    address: account,
     handle: "taga",
     signature: "0xsig",
     nonce: "1",
@@ -164,6 +169,7 @@ function manifestDeps(fpc: string, account: string) {
   buildClaimSubscribeWitness.mockResolvedValue(NAME_CLAIM)
   registrationGateWitness.mockResolvedValue({ gate: REGISTRATION_GATE })
   return {
+    session,
     wallet: { pxe: {}, node: {} },
     account: { getAddress: () => address(account) },
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue(BUNDLED) },
@@ -173,7 +179,10 @@ function manifestDeps(fpc: string, account: string) {
 describe("the rail a flow declares decides what its subscribe leg carries", () => {
   it("mints a NameClaim witness on the broadcast rail, and nothing else", async () => {
     const sponsor = await claimSponsorContext(
-      manifestDeps("0x00000000000000000000000000000000000000000000000000000000000001f8", "0xacc4"),
+      await manifestDeps(
+        "0x00000000000000000000000000000000000000000000000000000000000001f8",
+        "0xacc4",
+      ),
       RAIL_REGISTRATION_BROADCAST,
     )
 
@@ -185,23 +194,36 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
   })
 
   it("builds the registration witness for the acting account, not the session's", async () => {
-    const deps = manifestDeps(
+    const deps = (await manifestDeps(
       "0x00000000000000000000000000000000000000000000000000000000000001fb",
       "0xacc8",
-    ) as Record<string, unknown>
+    )) as Record<string, unknown>
     const acting = { getAddress: () => address("0xacc9") }
-    const sponsor = await claimSponsorContext(
-      { ...deps, payerFor: async () => ({ payer: deps.account, acting }) } as never,
-      RAIL_REGISTERED,
-    )
+    const own = deps.session as { page: { sponsors: object } }
+    const payers = { ...own.page.sponsors, accounts: async () => ({ payer: deps.account, acting }) }
+    const session = Object.assign(Object.create(own), { page: { ...own.page, sponsors: payers } })
+    const sponsor = await claimSponsorContext({ ...deps, session } as never, RAIL_REGISTERED)
     expect(sponsor.subscribe).toEqual({ gate: REGISTRATION_GATE })
-    expect(collectOnboardingKeys).toHaveBeenCalledWith(acting)
+    expect(collectOnboardingKeys).toHaveBeenCalledWith(session, acting)
+  })
+
+  it("fails on the sponsored rail when the subscription read fails, before the identity check", async () => {
+    const deps = await manifestDeps(
+      "0x00000000000000000000000000000000000000000000000000000000000001fc",
+      "0xacc10",
+    )
+    hasClaimFpcSubscription.mockRejectedValue(new Error("node timeout"))
+    await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
+      code: "sponsorship.unconfirmed",
+    })
+    expect(collectOnboardingKeys).not.toHaveBeenCalled()
+    expect(registrationGateWitness).not.toHaveBeenCalled()
   })
 })
 
 describe("the deployment generation a flow names decides which ClaimFPC it rides", () => {
   it("selects the named generation's FPC and hands its tuple to the gate", async () => {
-    const deps = manifestDeps(
+    const deps = await manifestDeps(
       "0x00000000000000000000000000000000000000000000000000000000000001fb",
       "0xacc8",
     )
@@ -223,7 +245,10 @@ describe("the deployment generation a flow names decides which ClaimFPC it rides
 
   it("hands the current tuple to the gate when no generation is named", async () => {
     await claimSponsorContext(
-      manifestDeps("0x00000000000000000000000000000000000000000000000000000000000001fc", "0xacc9"),
+      await manifestDeps(
+        "0x00000000000000000000000000000000000000000000000000000000000001fc",
+        "0xacc9",
+      ),
       RAIL_REGISTERED,
     )
 
@@ -235,7 +260,7 @@ describe("the deployment generation a flow names decides which ClaimFPC it rides
     const nameless = { version: "v6" } as unknown as OxideEnvTuple
     await expect(
       claimSponsorContext(
-        manifestDeps(
+        await manifestDeps(
           "0x00000000000000000000000000000000000000000000000000000000000001fd",
           "0xacc11",
         ),
@@ -247,7 +272,7 @@ describe("the deployment generation a flow names decides which ClaimFPC it rides
   })
 
   it("refuses a retired rail whose gate this wallet can only satisfy on the current deployment", async () => {
-    const deps = manifestDeps(
+    const deps = await manifestDeps(
       "0x00000000000000000000000000000000000000000000000000000000000001fb",
       "0xacc10",
     )

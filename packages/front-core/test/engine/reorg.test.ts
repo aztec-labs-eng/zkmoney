@@ -9,7 +9,7 @@ import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import { reorg } from "../../src/engine/reorg"
 import { startRuntime, task } from "../../src/engine/runtime"
-import { seededActivity } from "../utils/activityFixture"
+import { seededActivity } from "../utils/transferFixture"
 import { later, periodicSteps, sessions, table } from "./taskTable"
 
 const BURN = `0x${"11".repeat(32)}` as const
@@ -53,9 +53,14 @@ function harness(records: Partial<WithdrawalRecord>[] = [], { hanging = false } 
     tracker,
     reorg({
       wallet: wallet.resource,
-      activity: seededActivity(),
-      withdrawals: { all: async () => records as WithdrawalRecord[], apply: vi.fn() },
-      sipaDeposits: { load: async () => void order.push("pass"), list: () => [], demote: vi.fn() },
+      transfers: seededActivity(),
+      withdrawals: {
+        all: async () => {
+          order.push("pass")
+          return records as WithdrawalRecord[]
+        },
+        apply: vi.fn(),
+      },
       tracker,
       onOutcome: () => {},
     }),

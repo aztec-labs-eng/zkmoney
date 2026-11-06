@@ -1,6 +1,7 @@
 # Operator knobs — tuning an operator may override per invocation. Environment identity
-# (what makes staging staging) lives in environment.tf's inline ternaries, not here. Knobs whose
-# *default* differs per tier take `default = null` and coalesce against a ternary there.
+# (what makes staging staging) lives in environment.tf: the target file's values and the inline
+# ternaries, not here. Knobs whose *default* differs per tier take `default = null` and coalesce
+# against a ternary there.
 
 variable "aws_region" {
   description = "Primary region for both tiers. KMS keys are regional; the EOA-address script defaults to this region too."

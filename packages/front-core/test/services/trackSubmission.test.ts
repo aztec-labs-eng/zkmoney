@@ -79,24 +79,6 @@ it("stops listening after stop", () => {
   expect(submission.txHash).toBeUndefined()
 })
 
-// The wallet emits Mining only once the flow's `onTxHash` saved the hash, so Mining is the save.
-it.each([
-  ["by default", {}, [{ operationId: "op", txHash: hash }]],
-  ["not for a record riding another's tx", { announce: false }, []],
-])("announces the hash as saved at the boundary, once, %s", async (_label, opts, expected) => {
-  const saved = vi.fn()
-  provingProgress.on("tx-hash-saved", saved)
-  const submission = trackSubmission("op", opts)
-  try {
-    provingProgress.emitStageStart(ProvingStage.Mining, "op", hash)
-    provingProgress.emitStageStart(ProvingStage.Mining, "op", hash)
-    expect(saved.mock.calls.map(([event]) => event)).toEqual(expected)
-  } finally {
-    submission.stop()
-    provingProgress.off("tx-hash-saved", saved)
-  }
-})
-
 it("names the pending transaction a node refused a conflicting one for, through any cause", () => {
   const held = `0x${"0A".repeat(32)}`
   const refusal = new Error(

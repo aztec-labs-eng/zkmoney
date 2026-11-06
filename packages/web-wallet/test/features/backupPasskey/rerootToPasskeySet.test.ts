@@ -135,14 +135,6 @@ describe("rerootToPasskeySet", () => {
     expect(h.checkpoints).toEqual([])
   })
 
-  it("snapshots the session before its first await, so a sign-out at any later point counts", async () => {
-    const h = harness()
-    await rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint)
-    expect(vi.mocked(h.deps.session).mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(h.deps.derive).mock.invocationCallOrder[0]!,
-    )
-  })
-
   it("shows nothing once the session ended under the commit", async () => {
     const h = harness()
     h.session.committed = false

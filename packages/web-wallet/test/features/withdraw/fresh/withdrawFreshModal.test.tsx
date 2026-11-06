@@ -19,8 +19,9 @@ type Asset = "USDC" | "USDT" | "ETH" | "DAI"
 /** DAI with a gas share rides an escrow on the DAI route, priced apart from direct DAI. */
 type Route = Asset | "DAI_GAS"
 const submit = vi.fn()
-const cfg = { network: "sandbox" }
+const cfg = { ...(await import("../../../support/page")).defaultConfig }
 const walletAsset = { balanceAtomic: parseUnits("100", 18) }
+let live = true
 const priced = (floor: string, tip: string) => ({
   floor: parseUnits(floor, 18),
   tip: parseUnits(tip, 18),
@@ -42,7 +43,6 @@ const GAS_OUT = parseUnits("5", 18) / 3000n
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
   upsertSavedL1WalletContact: vi.fn(),
 }))
 vi.mock("../../../../src/features/withdraw/freshAddressGateway", async (importOriginal) => ({
@@ -51,7 +51,6 @@ vi.mock("../../../../src/features/withdraw/freshAddressGateway", async (importOr
   >()),
   submitFreshAddressWithdrawal: submit,
 }))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => cfg }))
 vi.mock("../../../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",
@@ -127,6 +126,7 @@ const sheet = await import(
   "../../../../src/features/withdraw/WithdrawFreshModal/WithdrawFreshModal"
 )
 const speedCopy = await import("../../../../src/features/withdraw/speedChoice")
+const { default: balanceCopy } = await import("../../../../src/ui/balance.copy")
 
 const RECIPIENT = "0x1111111111111111111111111111111111111111" as const
 const MINED = { phase: "l2_mined" }
@@ -188,12 +188,15 @@ describe("WithdrawFreshModal", () => {
     submit.mockReset().mockImplementation(() => new Promise(() => {}))
     onDone.mockReset()
     routes = freshRoutes()
-    cfg.network = "sandbox"
+    cfg.network = "sandbox" as typeof cfg.network
+    live = true
     openTestSession({
+      config: cfg,
       wallet: {},
+      contractService: {},
       account: {},
       token: { metadata: { decimals: 18 } },
-      balances: liveBalances(() => ({ main: walletAsset.balanceAtomic, live: true, known: true })),
+      balances: liveBalances(() => ({ main: walletAsset.balanceAtomic, live, known: true })),
     })
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -307,11 +310,26 @@ describe("WithdrawFreshModal", () => {
     expect(input().value).toBe("89.66")
   })
 
+  it("holds MAX and Review until this session's balance read lands", async () => {
+    const available = () => container.querySelector(".ww-available")!
+    live = false
+    await mount()
+    await type("20")
+    expect(available().getAttribute("aria-busy")).toBe("true")
+    expect(button("MAX").disabled).toBe(true)
+    expect(button(balanceCopy.checking).disabled).toBe(true)
+    live = true
+    await type("20.5")
+    expect(available().getAttribute("aria-busy")).toBe("false")
+    expect(button("MAX").disabled).toBe(false)
+    expect(button("Review").disabled).toBe(false)
+  })
+
   it.each([
     ["sandbox", FEE_UNAVAILABLE_COPY],
     ["testnet", freshCopy.noSwapStack],
   ])("closes Review and says why when the route cannot be priced on %s", async (network, copy) => {
-    cfg.network = network
+    cfg.network = network as typeof cfg.network
     routes.USDC.status = "unavailable"
     await pick("USDC")
     await type("20")

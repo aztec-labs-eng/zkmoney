@@ -8,13 +8,12 @@ import {
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
 import cancelArt from "../../../assets/contacts/cancel-request.webp"
-import { getConfig } from "../../../config/env"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { l2TxUrl } from "../../../lib/explorer"
 import { rowTimestamp, shortAddr, usdBalance } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import { cancelRequestById } from "../requestActions"
 import { REMIND_TITLE, type RemindState } from "../useRemind"
 import styles from "./RequestDetailModal.module.css"
@@ -102,7 +101,9 @@ export function RequestDetailModal({
   const [row, setRow] = useState<PaymentRequest>()
   const [step, setStep] = useState<"detail" | "confirm" | "cancelled">(initialStep)
   const [busy, setBusy] = useState(false)
-  const { requests } = useSession()
+  const session = useSession()
+  const { requests } = session
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let open = true
     // Loads once per open — the modal owns the row for its lifetime.
@@ -118,9 +119,10 @@ export function RequestDetailModal({
     return () => {
       open = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806
   }, [requestId])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (step !== "cancelled") return
     const t = setTimeout(onClose, 1600)
@@ -131,7 +133,7 @@ export function RequestDetailModal({
     if (busy) return
     setBusy(true)
     try {
-      if (await cancelRequestById(requestId)) {
+      if (await cancelRequestById(session, requestId)) {
         setStep("cancelled")
         return
       }
@@ -158,7 +160,7 @@ export function RequestDetailModal({
     )
   }
 
-  const config = getConfig()
+  const { config } = session.page
   const status = STATUS_VIEW[row.status]
   const txHash = row.fulfillmentTxHash
   const handle = tag ?? row.contactTag

@@ -1,10 +1,9 @@
-import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
 import {
   BACKUP_FUNDING_MARGIN,
   BackupSetConflictError,
   VerificationUnavailableError,
-  type PersistedRotationVerdict,
-  type SpendShape,
+  type TxHashCallback,
 } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
@@ -14,7 +13,6 @@ import {
   fundRotation,
   FundingCheckpointError,
   moveRotation,
-  noteRecovery,
   PUBLISH_BOUND,
   PUBLISH_INTERVAL_MS,
   publishDue,
@@ -30,18 +28,15 @@ import {
   txOutcome,
   watchRotation,
   type FundingRow,
-  type RotationFlowDeps,
-  type SweepSeen,
 } from "../../../src/core/rotation/backupRotationFlow"
 import {
-  BackupRotationStore,
-  fundingLocalId,
   moveDeclined,
   moveProgress,
-  persistedRotation,
   type BackupPublish,
-} from "../../../src/core/storages/BackupRotationStore"
-import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
+  type BackupRotationRecord,
+} from "../../../src/engine/backupRotations"
+import { PaylinkWindowClosedError } from "../../../src/core/services/paylink/refundRevert"
+import { WalletError } from "../../../src/engine/errors"
 import {
   addr,
   funding,
@@ -53,124 +48,19 @@ import {
   storedRotation,
   word,
 } from "../../__test-helpers__/backupRotation"
-
-const VERIFIED = { verdict: "verified" } as unknown as PersistedRotationVerdict
-const CORRUPT: PersistedRotationVerdict = { verdict: "corrupt", reason: "the signature" }
-const DAI = 10n ** 18n
-/** A plan whose funding leaves 2 DAI at the deposit address. */
-const DEPOSITING = {
-  ...PLAN,
-  fundingAmount: ((21n * DAI) / 10n).toString(),
-  deposited: (2n * DAI).toString(),
-  credited: ((14n * DAI) / 10n).toString(),
-}
-/** The floor of `DEPOSITING`: its deposit less its credit's margin. */
-const FLOOR = 2n * DAI - BACKUP_FUNDING_MARGIN
-const receipt = (status: TxStatus, reverted = false, block = 9) => ({
-  status,
-  executionResult: reverted ? TxExecutionResult.REVERTED : TxExecutionResult.SUCCESS,
-  blockNumber: block,
-  blockHash: `0xb${block}`,
-})
-
-/** The deposit address's balance per block tag, for the reads that take one. */
-const balances = (deps: RotationFlowDeps, latest: bigint, finalized: bigint) =>
-  (deps.l1.sipaBalance as ReturnType<typeof vi.fn>).mockImplementation(
-    async (_sipa: string, at?: string) => (at === "latest" ? latest : finalized),
-  )
-
-interface World {
-  clock: { t: number }
-  receipts: Map<string, ReturnType<typeof receipt>>
-  finalizedAt: number
-  rows: Map<string, FundingRow>
-  balance: bigint
-  sweep?: SweepSeen
-  recovery?: `0x${string}`
-  final: boolean
-  releaseFinal: boolean
-  shape: SpendShape
-  hashes: number
-}
-
-function harness(over: Partial<World> = {}) {
-  const world: World = {
-    clock: { t: 2000 },
-    receipts: new Map(),
-    finalizedAt: 0,
-    rows: new Map(),
-    balance: 0n,
-    final: true,
-    releaseFinal: true,
-    shape: { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI },
-    hashes: 0,
-    ...over,
-  }
-  const storage = new InMemoryStorageAdapter()
-  const store = new BackupRotationStore(storage)
-  let minted = 1
-  const nextHash = () => word(0x100 + ++world.hashes)
-  const deps: RotationFlowDeps = {
-    store,
-    now: () => world.clock.t,
-    mintAttemptId: () => `attempt-${++minted}`,
-    activeSince: 1000,
-    session: "life-1",
-    verify: vi.fn(async () => VERIFIED),
-    fundability: vi.fn(async () => "fundable" as const),
-    route: vi.fn(async () => "ok" as const),
-    l1: {
-      finalizedBlock: vi.fn(async () => ({ number: 100, hash: word(0xf1) })),
-      isFinal: vi.fn(async () => world.final),
-      sipaBalance: vi.fn(async () => world.balance),
-      sweep: vi.fn(async () => world.sweep),
-      recovery: vi.fn(async () => world.recovery),
-      releaseFinal: vi.fn(async () => world.releaseFinal),
-    },
-    node: {
-      getTxReceipt: vi.fn(async (hash: string) => {
-        const r = world.receipts.get(hash)
-        if (r === undefined) return receipt(TxStatus.DROPPED)
-        return r
-      }),
-      finalizedTimestampMs: vi.fn(async () => world.finalizedAt),
-    },
-    tracker: {
-      row: vi.fn(async (localId: string) => world.rows.get(localId)),
-      stamp: vi.fn(async () => undefined),
-    },
-    sign: vi.fn(async () => "0x26" as const),
-    publish: vi.fn(async () => undefined),
-    republish: vi.fn(async () => undefined),
-    fund: vi.fn(async (_r, _f, onTxHash) => {
-      const hash = nextHash()
-      world.receipts.set(hash, receipt(TxStatus.PENDING))
-      await onTxHash(hash, { expiresAtMs: 5000 })
-    }),
-    reroot: vi.fn(async () => ({ switched: true, rebound: true })),
-    move: {
-      tokens: vi.fn(async () => ["tok"]),
-      shape: vi.fn(async () => world.shape),
-      deposits: vi.fn(async () => ({ kind: "exact" as const, amounts: [] })),
-      cap: 2n * DAI,
-      usesLeft: vi.fn(async () => true),
-      send: vi.fn(async (_t: string, _a: bigint, onTxHash) => {
-        const hash = nextHash()
-        world.receipts.set(hash, receipt(TxStatus.PENDING))
-        await onTxHash(hash, { expiresAtMs: 5000 })
-      }),
-      declined: vi.fn(
-        (err: unknown) => err instanceof DOMException && err.name === "NotAllowedError",
-      ),
-    },
-  }
-  return { deps, world, store, storage }
-}
-
-const prepared = (() => {
-  const { signature: _s, ...rest } = persistedRotation(storedRotation())
-  return rest
-})()
+import {
+  balances,
+  CORRUPT,
+  DAI,
+  DEPOSITING,
+  finish,
+  FLOOR,
+  harness,
+  prepared,
+  receipt,
+  reopen,
+  VERIFIED,
+} from "./rotationFlowHarness"
 
 describe("txOutcome", () => {
   const node = (r: ReturnType<typeof receipt> | Error, finalizedAt = 0) => ({
@@ -445,7 +335,8 @@ describe("publishing", () => {
     ;(deps.route as ReturnType<typeof vi.fn>).mockResolvedValueOnce("route")
     expect((await resumeRotation(deps, parked)).record.phase).toBe("attention")
     const back = (await resumeRotation(deps, parked)).record
-    expect(back).toMatchObject({ phase: "published", suspended: undefined, attention: undefined })
+    expect(back).toMatchObject({ phase: "published" })
+    expect([back.suspended, back.attention]).toEqual([undefined, undefined])
     expect(deps.publish).toHaveBeenCalledTimes(1)
     ;(deps.route as ReturnType<typeof vi.fn>).mockResolvedValueOnce("route")
     const parkedAgain = (await fundRotation(deps, back)).record
@@ -625,7 +516,7 @@ describe("funding", () => {
     })
     await expect(fundRotation(deps, record)).rejects.toThrow(FundingCheckpointError)
     expect(sent).toEqual([])
-    const after = (await new BackupRotationStore(storage).get(OWNER))!
+    const after = (await reopen(storage).get(OWNER))!
     expect(after).toMatchObject({
       phase: "attention",
       attention: "corrupt",
@@ -1021,11 +912,8 @@ describe("resume: reconciliation before any precondition", () => {
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
     await store.put(signedRecord("attention", { attention: "route", suspended: "signed" }))
     const result = await resumeRotation(deps, (await store.get(OWNER))!)
-    expect(result.record).toMatchObject({
-      phase: "rerooted",
-      attention: undefined,
-      suspended: undefined,
-    })
+    expect(result.record).toMatchObject({ phase: "rerooted" })
+    expect([result.record.attention, result.record.suspended]).toEqual([undefined, undefined])
     expect(deps.reroot).toHaveBeenCalledTimes(1)
     expect(deps.publish).not.toHaveBeenCalled()
   })
@@ -1376,7 +1264,7 @@ describe("the watch", () => {
       attention: undefined,
       suspended: undefined,
     })
-    expect(await new BackupRotationStore(storage).get(OWNER)).toEqual(back)
+    expect(await reopen(storage).get(OWNER)).toEqual(back)
   })
 
   it("refuses to watch a finished attempt parked over money at its deposit address", async () => {
@@ -1515,10 +1403,9 @@ describe("the watch", () => {
     expect(rerooted).toMatchObject({
       phase: "rerooted",
       installed: { blockHash: word(0xf1) },
-      attention: undefined,
-      suspended: undefined,
       unswept: true,
     })
+    expect([rerooted.attention, rerooted.suspended]).toEqual([undefined, undefined])
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({
       phase: "attention",
@@ -1623,7 +1510,7 @@ describe("the watch", () => {
     expect(parked).toMatchObject({ phase: "attention", suspended: "done" })
     release()
     await expect(stale).rejects.toThrow("moved on")
-    expect(await new BackupRotationStore(storage).get(OWNER)).toEqual(parked)
+    expect(await reopen(storage).get(OWNER)).toEqual(parked)
   })
 
   it("keeps the unswept mark through a re-root that failed after the install was written", async () => {
@@ -1633,11 +1520,9 @@ describe("the watch", () => {
     ;(deps.reroot as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("rebind failed"))
     await store.put(strandedRecord())
     await expect(resumeRotation(deps, (await store.get(OWNER))!)).rejects.toThrow("rebind failed")
-    expect(await store.get(OWNER)).toMatchObject({
-      phase: "installed",
-      unswept: true,
-      attention: undefined,
-    })
+    const installed = await store.get(OWNER)
+    expect(installed).toMatchObject({ phase: "installed", unswept: true })
+    expect(installed?.attention).toBeUndefined()
     expect((await resumeRotation(deps, (await store.get(OWNER))!)).record).toMatchObject({
       phase: "rerooted",
       unswept: true,
@@ -1660,7 +1545,8 @@ describe("the watch", () => {
     expect(parked.fundings[0]?.outcome).toBe("mined")
     world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
     const moved = (await resumeRotation(deps, parked)).record
-    expect(moved).toMatchObject({ phase: "rerooted", attention: undefined, suspended: undefined })
+    expect(moved).toMatchObject({ phase: "rerooted" })
+    expect([moved.attention, moved.suspended]).toEqual([undefined, undefined])
     world.sweep = undefined
     world.finalizedAt = 5000
     await store.put(
@@ -1686,184 +1572,6 @@ describe("the watch", () => {
   })
 })
 
-describe("recovery", () => {
-  const RECOVERY = word(0xaa)
-  /** A stranded attempt over a funding the portal released to its deposit address. */
-  const stranded = async (over: Partial<World> = {}, record = {}) => {
-    const made = harness({ balance: 1400n, ...over })
-    made.world.rows.set(fundingLocalId("attempt-1"), {
-      phase: "done",
-      l2TxHash: word(30),
-      withdrawalId: word(0x77),
-      startTime: 5,
-      recipient: SIPA,
-    })
-    await made.store.put(
-      signedRecord("attention", {
-        attention: "stranded",
-        suspended: "funded",
-        fundings: [funding({ outcome: "mined" })],
-        publish: { count: PUBLISH_BOUND, history: [] },
-        ...record,
-      }),
-    )
-    return made
-  }
-
-  it("ends a stranded attempt at recovered once its recovery is final, and a reload reads it", async () => {
-    const { deps, store, storage } = await stranded()
-    const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(parked).toMatchObject({ phase: "attention", attention: "stranded" })
-    const noted = await noteRecovery(deps, parked, RECOVERY)
-    expect(noted).toMatchObject({ phase: "attention", recovery: { txHash: RECOVERY } })
-    balances(deps, 0n, 1400n)
-    const waiting = (await resumeRotation(deps, noted)).record
-    expect(waiting).toMatchObject({ phase: "attention", attention: "stranded" })
-    balances(deps, 0n, 0n)
-    const ended = (await resumeRotation(deps, waiting)).record
-    expect(ended).toMatchObject({
-      phase: "recovered",
-      attention: undefined,
-      suspended: undefined,
-      recovery: { txHash: RECOVERY },
-      fundings: [{ outcome: "swept" }],
-    })
-    expect(ended.rotation?.sharedSecretSalt).toBeUndefined()
-    expect(ended.rotation?.signature).toBeUndefined()
-    expect(ended.backup.envelopeHex).toBeUndefined()
-    const reloaded = await new BackupRotationStore(storage).get(OWNER)
-    expect(reloaded).toEqual(ended)
-    expect((await resumeRotation(deps, reloaded!)).record).toEqual(ended)
-    expect(deps.fund).not.toHaveBeenCalled()
-  })
-
-  it("reads a recovery it did not see confirm from the chain", async () => {
-    const { deps, store, world } = await stranded({ balance: 0n, recovery: RECOVERY })
-    const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
-    expect(deps.l1.recovery).toHaveBeenCalledWith(SIPA, 50)
-    world.recovery = undefined
-    await store.put(
-      signedRecord("attention", {
-        attention: "stranded",
-        suspended: "funded",
-        fundings: [funding({ outcome: "swept" })],
-      }),
-    )
-    const released = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(released.phase).toBe("published")
-  })
-
-  it("lets a sweep that lands first win over the recovery", async () => {
-    const { deps, store, world } = await stranded({}, { recovery: { txHash: RECOVERY } })
-    world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
-    balances(deps, 0n, 0n)
-    const swept = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(swept).toMatchObject({ phase: "swept", attention: undefined, recovery: undefined })
-    expect(deps.verify).toHaveBeenCalled()
-  })
-
-  it("installs a change that ran anyway once its money is gone, instead of ending it at recovered", async () => {
-    const { deps, store } = await stranded({ balance: 0n }, { recovery: { txHash: RECOVERY } })
-    ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
-    const record = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(record).toMatchObject({ phase: "rerooted", recovery: undefined })
-  })
-
-  it("ends a damaged record whose money was recovered, without judging it again", async () => {
-    const { deps, store } = await stranded({}, { attention: "corrupt" })
-    ;(deps.verify as ReturnType<typeof vi.fn>).mockResolvedValue(CORRUPT)
-    const parked = (await store.get(OWNER))!
-    expect(cancellable(parked)).toBe(false)
-    const noted = await noteRecovery(deps, parked, RECOVERY)
-    balances(deps, 0n, 1400n)
-    expect(await resumeRotation(deps, noted)).toMatchObject({
-      record: { phase: "attention", attention: "corrupt" },
-      wait: "recovery",
-    })
-    balances(deps, 0n, 0n)
-    const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
-    expect(deps.verify).toHaveBeenCalledTimes(0)
-  })
-
-  it("ends a damaged record whose recovery confirmed after the tab closed, re-checking until it is final", async () => {
-    const { deps, store, world } = await stranded({}, { attention: "corrupt" })
-    const parked = await resumeRotation(deps, (await store.get(OWNER))!)
-    expect(parked.record).toMatchObject({ phase: "attention", attention: "corrupt" })
-    expect(parked.wait).toBeUndefined()
-    world.recovery = RECOVERY
-    balances(deps, 0n, 1400n)
-    expect(await resumeRotation(deps, (await store.get(OWNER))!)).toMatchObject({
-      record: { phase: "attention", attention: "corrupt" },
-      wait: "recovery",
-    })
-    balances(deps, 0n, 0n)
-    const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: RECOVERY } })
-    expect(deps.verify).not.toHaveBeenCalled()
-  })
-
-  it("notes a recovery only on an attempt parked over its money", async () => {
-    const { deps, store } = harness()
-    await store.put(signedRecord("funded", { fundings: [funding()] }))
-    await expect(noteRecovery(deps, (await store.get(OWNER))!, RECOVERY)).rejects.toThrow(
-      "moved on",
-    )
-    await store.put(signedRecord("attention", { attention: "corrupt", suspended: "signed" }))
-    await expect(noteRecovery(deps, (await store.get(OWNER))!, RECOVERY)).rejects.toThrow(
-      "moved on",
-    )
-  })
-
-  it("returns a finished attempt to done once a funding that landed after its sweep is recovered", async () => {
-    const { deps, store } = harness({ balance: 1400n })
-    const sweep = { index: "3", blockHash: word(0x60), credited: "1400" }
-    await store.put(
-      finish(
-        signedRecord("attention", {
-          attention: "stranded",
-          suspended: "done",
-          sweep,
-          fundings: [funding({ outcome: "swept" })],
-        }),
-      ),
-    )
-    const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(parked).toMatchObject({ phase: "attention", suspended: "done" })
-    expect(parked.rotation?.sharedSecretSalt).toBe(storedRotation().sharedSecretSalt)
-    const noted = await noteRecovery(deps, parked, RECOVERY)
-    balances(deps, 0n, 0n)
-    const done = (await resumeRotation(deps, noted)).record
-    expect(done).toMatchObject({ phase: "done", sweep, recovery: { txHash: RECOVERY } })
-    expect(done.rotation?.sharedSecretSalt).toBeUndefined()
-  })
-
-  it("parks a recovered attempt again over money that lands later, until that is recovered too", async () => {
-    const { deps, store } = harness({ balance: 5n })
-    // As `endRecovered` leaves it: nothing could land, so the salt left too.
-    const stripped = finish(
-      signedRecord("recovered", { recovery: { txHash: RECOVERY }, fundings: [] }),
-    )
-    await store.put({
-      ...stripped,
-      rotation: { ...stripped.rotation!, sharedSecretSalt: undefined },
-    })
-    const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(parked).toMatchObject({
-      phase: "attention",
-      attention: "stranded",
-      suspended: "recovered",
-      recovery: undefined,
-    })
-    const again = word(0xab)
-    const noted = await noteRecovery(deps, parked, again)
-    balances(deps, 0n, 0n)
-    const ended = (await resumeRotation(deps, noted)).record
-    expect(ended).toMatchObject({ phase: "recovered", recovery: { txHash: again } })
-  })
-})
-
 describe("the re-root", () => {
   it("keeps each checkpoint as it is written, so a failed re-root resumes past it", async () => {
     const { deps, store } = harness()
@@ -1878,13 +1586,6 @@ describe("the re-root", () => {
     expect(rerooted).toMatchObject({ phase: "rerooted", reroot: { switched: true, rebound: true } })
   })
 })
-
-const finish = (record: ReturnType<typeof signedRecord>) => {
-  const { envelopeHex: _e, ...backup } = record.backup
-  const { signature: _s, add, ...rotation } = record.rotation!
-  const { envelope: _v, ...addRest } = add
-  return { ...record, backup, rotation: { ...rotation, add: addRest } }
-}
 
 describe("the move", () => {
   it("waits on a submitted chunk and plans nothing new", async () => {
@@ -2253,6 +1954,43 @@ describe("the move", () => {
     expect(deps.move.shape).toHaveBeenLastCalledWith("tok2")
   })
 
+  /** Main Account's token and Savings' shares, each under its own portal's cap. */
+  const twoTokens = (deps: ReturnType<typeof harness>["deps"], shapes: Record<string, bigint>) => {
+    const caps: Record<string, bigint> = { main: 2n * DAI, savings: 4n * DAI }
+    ;(deps.move.tokens as ReturnType<typeof vi.fn>).mockResolvedValue(["main", "savings"])
+    ;(deps.move.cap as ReturnType<typeof vi.fn>).mockImplementation(async (t: string) => caps[t])
+    ;(deps.move.shape as ReturnType<typeof vi.fn>).mockImplementation(async (t: string) => ({
+      notes: shapes[t]! > 0n ? [shapes[t]] : [],
+      depositTotal: 0n,
+      balance: shapes[t],
+    }))
+  }
+  const planned = (record: BackupRotationRecord) =>
+    record.move?.runs[0]?.chunks.map((c) => [c.token, BigInt(c.amount)])
+
+  it("moves Main Account's balance and the Savings shares, each cut to its own cap", async () => {
+    const { deps, store } = harness()
+    twoTokens(deps, { main: 3n * DAI, savings: 5n * DAI })
+    await store.put(signedRecord("rerooted"))
+    const { record } = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(planned(record)).toEqual([
+      ["main", 2n * DAI],
+      ["main", DAI],
+      ["savings", 4n * DAI],
+      ["savings", DAI],
+    ])
+    expect(record.move?.runs[0]?.m).toBe(4)
+  })
+
+  it("moves Savings shares alone, down to a single share, when Main Account holds nothing", async () => {
+    const { deps, store } = harness()
+    twoTokens(deps, { main: 0n, savings: 1n })
+    await store.put(signedRecord("rerooted"))
+    const { record } = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(planned(record)).toEqual([["savings", 1n]])
+    expect(deps.move.send).toHaveBeenCalledWith("savings", 1n, expect.any(Function), undefined)
+  })
+
   it("stops on a refused envelope as attention until the user tries again, and pauses when the sponsored uses ran out", async () => {
     const { deps, store } = harness()
     ;(deps.move.send as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
@@ -2264,10 +2002,8 @@ describe("the move", () => {
     expect(await resumeRotation(deps, parked)).toEqual({ record: parked })
     expect(deps.move.send).toHaveBeenCalledTimes(1)
     const retried = await retryMove(deps, parked)
-    expect(retried).toMatchObject({
-      wait: "chunk",
-      record: { phase: "rerooted", attention: undefined },
-    })
+    expect(retried).toMatchObject({ wait: "chunk", record: { phase: "rerooted" } })
+    expect(retried.record.attention).toBeUndefined()
     expect(deps.move.send).toHaveBeenCalledTimes(2)
     ;(deps.move.usesLeft as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false)
     await store.put(signedRecord("rerooted"))
@@ -2281,6 +2017,230 @@ describe("the move", () => {
     await store.put(signedRecord("rerooted"))
     expect((await moveRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("done")
     expect(deps.move.send).not.toHaveBeenCalled()
+  })
+})
+
+describe("taking back paylinks", () => {
+  it("takes back each open link, one refund at a time, and plans the move once every refund is checkpointed", async () => {
+    const { deps, store, world } = harness({ links: ["row-a", "row-b"] })
+    await store.put(signedRecord("rerooted"))
+    const first = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(first.wait).toBe("chunk")
+    expect(first.record.refunds?.links).toMatchObject([
+      { link: "row-a", state: "submitted", txHash: word(0x101) },
+      { link: "row-b", state: "planned" },
+    ])
+    world.receipts.set(word(0x101), receipt(TxStatus.CHECKPOINTED))
+    const second = await moveRotation(deps, first.record)
+    expect(second.record.refunds?.links.map((l) => l.state)).toEqual(["mined", "submitted"])
+    world.receipts.set(word(0x102), receipt(TxStatus.PROPOSED))
+    const included = await moveRotation(deps, second.record)
+    expect(included.wait).toBe("chunk")
+    expect(included.record.move).toBeUndefined()
+    expect(deps.move.send).not.toHaveBeenCalled()
+    world.receipts.set(word(0x102), receipt(TxStatus.CHECKPOINTED))
+    const moving = await moveRotation(deps, included.record)
+    expect(moving.record.move?.runs[0]?.chunks[0]).toMatchObject({ txHash: word(0x103) })
+    expect(deps.move.refund).toHaveBeenCalledTimes(2)
+    expect(deps.move.links).toHaveBeenCalledTimes(1)
+  })
+
+  it("skips a link spent another way, and one claimed between its check and its refund", async () => {
+    const { deps, store, world } = harness({
+      links: ["row-a", "row-b", "row-c"],
+      refundable: { "row-a": "spent" },
+    })
+    ;(deps.move.refund as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      world.refundable["row-b"] = "spent"
+      throw new Error("already spent")
+    })
+    await store.put(signedRecord("rerooted"))
+    const first = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(first.wait).toBe("chunk")
+    expect(first.record.refunds?.links).toEqual([
+      { link: "row-a", state: "skipped" },
+      { link: "row-b", state: "skipped" },
+      { link: "row-c", state: "planned" },
+    ])
+    const second = await moveRotation(deps, first.record)
+    expect(second.record.refunds?.links[2]).toMatchObject({ state: "submitted" })
+    expect(deps.move.refund).toHaveBeenCalledTimes(2)
+  })
+
+  it("waits on a link spent in a block no checkpoint holds, and takes it back if a reorg reopens it", async () => {
+    const { deps, store, world } = harness({
+      links: ["row-a", "row-b"],
+      refundable: { "row-a": "spending", "row-b": "spending" },
+    })
+    await store.put(signedRecord("rerooted"))
+    const waiting = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(waiting.wait).toBe("chunk")
+    expect(waiting.record.refunds?.links.map((l) => l.state)).toEqual(["planned", "planned"])
+    expect(deps.move.refund).not.toHaveBeenCalled()
+    world.refundable["row-a"] = "spent"
+    world.refundable["row-b"] = "now"
+    const after = await moveRotation(deps, waiting.record)
+    expect(after.record.refunds?.links).toMatchObject([
+      { link: "row-a", state: "skipped" },
+      { link: "row-b", state: "submitted" },
+    ])
+  })
+
+  it("keeps a link whose refund failed over a spend no checkpoint holds, to read it again", async () => {
+    const { deps, store, world } = harness({ links: ["row-a"] })
+    ;(deps.move.refund as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      world.refundable["row-a"] = "spending"
+      throw new Error("already spent")
+    })
+    await store.put(signedRecord("rerooted"))
+    const waiting = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(waiting.wait).toBe("chunk")
+    expect(waiting.record.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+  })
+
+  it("leaves a refund that failed over an open link to try again, and throws", async () => {
+    const { deps, store } = harness({ links: ["row-a"] })
+    ;(deps.move.refund as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("proof failed"))
+    await store.put(signedRecord("rerooted"))
+    await expect(moveRotation(deps, (await store.get(OWNER))!)).rejects.toThrow("proof failed")
+    expect((await store.get(OWNER))?.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+  })
+
+  it("keeps a refund whose hash was saved before it failed, and settles it by that hash", async () => {
+    const { deps, store, world } = harness({ links: ["row-a"] })
+    const refund = deps.move.refund as ReturnType<typeof vi.fn>
+    refund.mockImplementationOnce(async (_l: string, onTxHash: TxHashCallback) => {
+      world.receipts.set(word(0x1a), receipt(TxStatus.PENDING))
+      await onTxHash(word(0x1a), { expiresAtMs: 5000 })
+      throw new Error("node down")
+    })
+    await store.put(signedRecord("rerooted"))
+    await expect(moveRotation(deps, (await store.get(OWNER))!)).rejects.toThrow("node down")
+    const kept = (await store.get(OWNER))!
+    expect(kept.refunds?.links).toMatchObject([
+      { link: "row-a", state: "submitted", txHash: word(0x1a) },
+    ])
+    world.receipts.set(word(0x1a), receipt(TxStatus.CHECKPOINTED))
+    const settled = await moveRotation(deps, kept)
+    expect(settled.record.refunds?.links[0]).toMatchObject({ state: "mined" })
+    expect(refund).toHaveBeenCalledTimes(1)
+  })
+
+  it("waits for the expiry of a link whose cancel window closed under its refund, then reclaims it", async () => {
+    const { deps, store, world } = harness({ links: ["row-a"] })
+    ;(deps.move.refund as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      world.refundable["row-a"] = "later"
+      throw new PaylinkWindowClosedError()
+    })
+    await store.put(signedRecord("rerooted"))
+    const waiting = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(waiting.wait).toBe("link")
+    expect(waiting.record.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+    world.refundable["row-a"] = "now"
+    const reclaimed = await moveRotation(deps, waiting.record)
+    expect(reclaimed.record.refunds?.links[0]).toMatchObject({ state: "submitted" })
+  })
+
+  it("stops a refund the transfer's envelope refused as attention, until the user tries again", async () => {
+    const { deps, store } = harness({ links: ["row-a"] })
+    const refund = deps.move.refund as ReturnType<typeof vi.fn>
+    refund.mockRejectedValueOnce(new Error("Balance too low"))
+    await store.put(signedRecord("rerooted"))
+    const parked = (await moveRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({ phase: "attention", attention: "move", suspended: "rerooted" })
+    expect(parked.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+    const retried = await retryMove(deps, parked)
+    expect(retried.record.refunds?.links[0]).toMatchObject({ state: "submitted" })
+    expect(refund).toHaveBeenCalledTimes(2)
+  })
+
+  it("puts a refund back to wait for a tap when its screen closes before the prompt opens", async () => {
+    const { deps, store } = harness({ links: ["row-a"] })
+    const open = new AbortController()
+    ;(deps.move.refund as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      async (_l: string, _h: TxHashCallback, signal?: AbortSignal) => {
+        open.abort()
+        signal?.throwIfAborted()
+      },
+    )
+    await store.put(signedRecord("rerooted"))
+    const closed = await moveRotation(deps, (await store.get(OWNER))!, {
+      prompt: true,
+      signal: open.signal,
+    })
+    expect(closed.wait).toBe("approval")
+    expect(moveDeclined(closed.record)).toBe(false)
+    expect(closed.record.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+  })
+
+  it("plans again a refund another session claimed, then skips it once its link is spent", async () => {
+    const { deps, store } = harness({ links: ["row-a"], refundable: { "row-a": "spent" } })
+    const claim = { id: "claim-1", session: "life-0" }
+    await store.put({
+      ...signedRecord("rerooted"),
+      refunds: { links: [{ link: "row-a", state: "claimed", claim }] },
+    })
+    const after = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(after.record.refunds?.links).toEqual([{ link: "row-a", state: "skipped" }])
+    expect(deps.move.links).not.toHaveBeenCalled()
+    expect(deps.move.refund).not.toHaveBeenCalled()
+  })
+
+  it("waits for a link too close to its expiry to cancel, then reclaims it", async () => {
+    const { deps, store, world } = harness({
+      links: ["row-a"],
+      refundable: { "row-a": "later" },
+    })
+    await store.put(signedRecord("rerooted"))
+    const waiting = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(waiting.wait).toBe("link")
+    expect(deps.move.refund).not.toHaveBeenCalled()
+    world.refundable["row-a"] = "now"
+    const reclaimed = await moveRotation(deps, waiting.record)
+    expect(reclaimed.record.refunds?.links[0]).toMatchObject({ state: "submitted" })
+  })
+
+  it("asks for a tap before a refund's prompt, but skips a spent link without one", async () => {
+    const { deps, store } = harness({
+      links: ["row-a", "row-b"],
+      refundable: { "row-a": "spent" },
+    })
+    await store.put(signedRecord("rerooted"))
+    const resumed = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(resumed.wait).toBe("approval")
+    expect(resumed.record.refunds?.links.map((l) => l.state)).toEqual(["skipped", "planned"])
+    expect(deps.move.refund).not.toHaveBeenCalled()
+  })
+
+  it("waits for the user after a declined refund prompt, sending nothing until they try again", async () => {
+    const { deps, store } = harness({ links: ["row-a"] })
+    const refund = deps.move.refund as ReturnType<typeof vi.fn>
+    refund.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    await store.put(signedRecord("rerooted"))
+    const declined = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(declined.wait).toBe("declined")
+    expect(moveDeclined(declined.record)).toBe(true)
+    expect(declined.record.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+    expect((await resumeRotation(deps, declined.record)).wait).toBe("declined")
+    const retried = await retryMove(deps, (await store.get(OWNER))!)
+    expect(retried.wait).toBe("chunk")
+    expect(moveDeclined(retried.record)).toBe(false)
+    expect(retried.record.refunds?.links[0]).toMatchObject({ state: "submitted" })
+    expect(refund).toHaveBeenCalledTimes(2)
+  })
+
+  it("takes back nothing on a record whose move already planned a run", async () => {
+    const { deps, store, world } = harness({ links: ["row-a"] })
+    await store.put(signedRecord("rerooted"))
+    world.links = []
+    const first = await moveRotation(deps, (await store.get(OWNER))!)
+    const { refunds: _r, ...planned } = first.record
+    await store.put(planned)
+    world.links = ["row-a"]
+    world.receipts.set(word(0x101), receipt(TxStatus.CHECKPOINTED))
+    const next = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(next.record.refunds).toBeUndefined()
+    expect(deps.move.refund).not.toHaveBeenCalled()
   })
 })
 
@@ -2498,5 +2458,36 @@ describe("cancelling", () => {
     })
     expect(parked.rotation?.sharedSecretSalt).toBe(word(9))
     expect(parked.rotation?.signature).toBeUndefined()
+  })
+})
+
+describe("saved records that do not read", () => {
+  /** A harness whose saved record is damaged, over a store reopened on it. */
+  async function damaged() {
+    const run = harness()
+    await run.store.put(signedRecord("published"))
+    const key = `acct/backupRotations/${OWNER.toLowerCase()}`
+    const raw = JSON.stringify({ ...signedRecord("published"), phase: "typo" })
+    run.storage.set(key, raw)
+    run.deps.store = reopen(run.storage)
+    return { ...run, key, raw }
+  }
+
+  it("stops a resume rather than reading the record as gone", async () => {
+    const { deps, storage, key, raw } = await damaged()
+    await expect(resumeRotation(deps, signedRecord("published"))).rejects.toBeInstanceOf(
+      WalletError,
+    )
+    expect(deps.publish).not.toHaveBeenCalled()
+    expect(deps.fund).not.toHaveBeenCalled()
+    expect(storage.get(key)).toBe(raw)
+  })
+
+  it("stops a cancel, keeping the record", async () => {
+    const { deps, storage, key, raw } = await damaged()
+    await expect(cancelRotation(deps, signedRecord("published"))).rejects.toBeInstanceOf(
+      WalletError,
+    )
+    expect(storage.get(key)).toBe(raw)
   })
 })

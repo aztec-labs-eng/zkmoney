@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { depositArrivalMinutes, depositArrivalSeconds } from "@obsidion/front-core"
 
@@ -24,12 +25,13 @@ export async function loadArrivalGrid(
  */
 export function useDepositArrivalMinutes(node: AztecNode | undefined): number | undefined {
   const [grid, setGrid] = useState<ArrivalGrid>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!node) return
     let live = true
-    loadArrivalGrid(node).then(
-      (loaded) => live && setGrid(loaded),
-      () => {},
+    void bestEffort(
+      "unknown",
+      loadArrivalGrid(node).then((loaded) => live && setGrid(loaded)),
     )
     return () => {
       live = false
@@ -37,6 +39,7 @@ export function useDepositArrivalMinutes(node: AztecNode | undefined): number | 
   }, [node])
 
   const [minutes, setMinutes] = useState<number>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!grid) return
     const compute = () =>

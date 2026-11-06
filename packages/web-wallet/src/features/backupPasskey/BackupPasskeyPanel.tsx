@@ -1,45 +1,48 @@
 import { useEffect, useRef, useState } from "react"
 import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import {
+  backupFundingQuote,
   cancelRotation,
   cancellable,
   fundingLanding,
   fundRotation,
   moveDeclined,
-  moveProgress,
   noteRecovery,
   recordMoved,
+  recoveryState,
   RotationFlowError,
   signRotation,
   type BackupRotationRecord,
   type FlowRefusal,
+  type RecoveryState,
 } from "@obsidion/front-core"
-import { passkeyWritten } from "@obsidion/passkey-web"
+import { BackupPasskeyRefusedError, passkeyWritten } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
-import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
-import { shortAddr, tokenFigure } from "../../ui/format"
+import { errorMessage } from "../../errors/catalog"
+import { useL1Links, whenLabel } from "../../ui/detailRows"
+import { shortAddr, tokenFigure, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
-import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
+import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { DepositExitModal } from "../deposit/DepositExitModal/DepositExitModal"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
-import type { StrandedToken } from "../deposit/sipaRecovery"
+import type { StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { BackupStepError, LeftoverPasskeyError, passkeyDeclined } from "./backupPasskeyAdd"
 import {
   approveCopy,
   attentionCopy,
+  costCopy,
   entryCopy,
   fundCopy,
   moveCopy,
   panelCopy,
   recoveryCopy,
-  recoveryState,
   rotationSteps,
   stepDetail,
   stepIndex,
   type NamedLine,
-  type RecoveryState,
 } from "./backupPasskeyCopy"
 import type { BackupFlowDeps } from "./backupPasskeyRuntime"
 import { getRotationDriver, useRotationDrive } from "./rotationDrive"
@@ -49,15 +52,20 @@ export const formatDai = (atomic: bigint) =>
   tokenFigure(formatUnits(atomic, DEFAULT_DECIMALS), "DAI")
 
 /**
- * Logs a failure by its name and, for a step the record refused, its code. No message, cause or
- * field reaches the console: the driver's and the flow's errors are not a secrecy boundary.
+ * Logs a failure by its name and, for a step the record refused or a `WalletError`, its code. No
+ * message, cause or field reaches the console: the driver's and the flow's errors are not a secrecy
+ * boundary.
  */
 export function warnFailure(what: string, error: unknown): void {
   if (error instanceof LeftoverPasskeyError)
     return warnFailure(`${what} after creation`, error.cause)
   const name = error instanceof Error ? error.name : typeof error
   const code =
-    error instanceof BackupStepError || error instanceof RotationFlowError ? ` ${error.code}` : ""
+    error instanceof BackupStepError ||
+    error instanceof RotationFlowError ||
+    error instanceof WalletError
+      ? ` ${error.code}`
+      : ""
   console.warn(`[backup-passkey] ${what}: ${name}${code}`)
 }
 
@@ -67,9 +75,15 @@ export function warnFailure(what: string, error: unknown): void {
  */
 export function errorLine(error: unknown): string {
   if (error instanceof LeftoverPasskeyError)
-    return `${failureLine(error.cause)} ${panelCopy.leftoverPasskey}`
+    return withLeftover(failureLine(error.cause), error.cause)
   const line = failureLine(error)
-  return written(error) ? `${line} ${panelCopy.leftoverPasskey}` : line
+  return written(error) ? withLeftover(line, error) : line
+}
+
+/** The leftover line after `line`, unless the refusal already says where to remove the passkey. */
+function withLeftover(line: string, error: unknown): string {
+  if (error instanceof BackupPasskeyRefusedError && error.removalAdvice) return line
+  return `${/[.!?…]$/.test(line) ? line : `${line}.`} ${panelCopy.leftoverPasskey}`
 }
 
 function written(error: unknown): boolean {
@@ -87,6 +101,7 @@ const refusalLine: Partial<Record<FlowRefusal, string>> = {
 }
 
 function failureLine(error: unknown): string {
+  if (error instanceof BackupPasskeyRefusedError) return errorMessage(error)
   if (error instanceof DepositReadError) return error.message
   if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
   if (error instanceof BackupCredentialIdLengthError) return panelCopy.credentialIdTooLong
@@ -163,26 +178,41 @@ function FundScreen({
   onCancel: () => void
 }) {
   const plan = record.plan!
-  const amount = BigInt(plan.fundingAmount)
-  const credited = BigInt(plan.credited)
+  const { sent, fees, credited } = backupFundingQuote(plan)
+  // Dollars, as the funding's Activity row and the balance show them.
+  const usd = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
   return (
     <div className="ww-backup__fund" data-testid="backup-fund">
       <div className="ww-sheet__facts">
         <DepositFact label={fundCopy.destination}>
           <b>{shortAddr(plan.address)}</b>
         </DepositFact>
-        <DepositFact label={fundCopy.fees}>
-          <b>{formatDai(amount - credited)}</b>
+        <DepositFact label={costCopy.sent}>
+          <b>{usd(sent)}</b>
         </DepositFact>
+        {typeof fees === "bigint" ? (
+          <DepositFact label={costCopy.fees}>
+            <b>-{usd(fees)}</b>
+          </DepositFact>
+        ) : (
+          <>
+            <DepositFact label={costCopy.withdrawalFee}>
+              <b>-{usd(fees.withdrawal)}</b>
+            </DepositFact>
+            <DepositFact label={costCopy.accountChangeFee}>
+              <b>-{usd(fees.accountChange)}</b>
+            </DepositFact>
+          </>
+        )}
         <DepositFact label={fundCopy.approvals}>
-          <b>{fundCopy.approvalsValue(plan.approvals, plan.moves)}</b>
+          <b>{fundCopy.approvalsValue(plan.approvals, plan.moves, plan.refunds)}</b>
         </DepositFact>
         <DepositFact label={fundCopy.takes}>
           <b>{fundCopy.takesValue}</b>
         </DepositFact>
         <hr className="ww-divider" />
         <DepositFact label={fundCopy.receive}>
-          <b>{formatDai(credited)}</b>
+          <b>{usd(credited)}</b>
         </DepositFact>
       </div>
       <div className="ww-backup__actions">
@@ -265,6 +295,7 @@ function RecoveryCard({
   onRecover: () => void
   onDone: () => void
 }) {
+  const { l1TxUrl, l1AddressUrl } = useL1Links()
   // A funding that landed after the backup was added: the backup stands, only that funding is held.
   const extra = record.suspended === "done"
   const line =
@@ -402,6 +433,7 @@ export function BackupPasskeyPanel({
   const drive = useRotationDrive(record.owner)
   // Closing the panel withdraws its taps: a send that has not asked for the passkey yet stops.
   const open = useRef<AbortController>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const controller = new AbortController()
     open.current = controller
@@ -659,7 +691,11 @@ export function BackupPasskeyPanel({
           record={record}
           approver={approver}
           waiting={
-            wait === "approval" || declinedMove ? moveCopy.line(moveProgress(record)) : undefined
+            wait === "approval" || declinedMove
+              ? moveCopy.line(record)
+              : wait === "link"
+              ? moveCopy.linkExpiring
+              : undefined
           }
         />
       )}

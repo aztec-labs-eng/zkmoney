@@ -4,29 +4,26 @@
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
+import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
-import {
-  memoryStore,
-  resource,
-  setActiveGenerationNode,
-  type ReadonlyStore,
-  type Resource,
-} from "@obsidion/front-core"
-import { ObsidionWallet } from "@obsidion/sdk"
-import { getConfig } from "../config/env"
+import { memoryStore, resource, type ReadonlyStore, type Resource } from "@obsidion/front-core"
+import { ObsidionWallet, type ContractServiceFactory } from "@obsidion/sdk"
+import type { WebWalletConfig } from "../config/env"
 import { fireEvent } from "../lib/analytics"
 import { provingDevice } from "../lib/provingDevice"
 import type { PxeBootTarget } from "../ui/PxeBoot"
 import { barretenbergWasm } from "./bbWasmPath"
 import { isActiveTab } from "./storage/activeTab"
+import { tabStash } from "./storage/tabStash"
 import { reloadPage } from "./storage/walletStorage"
 
 export type PxeTarget = Extract<PxeBootTarget, { kind: "pxe" }>
-/** `bb` is where the PXE's prover loads bb.js, when the page serves it. */
+/** `bb` is the page's bb.js options, which the PXE's prover starts on. */
 export type CreateWallet = (
   node: AztecNode,
   target: PxeTarget,
-  bb: { wasmPath?: string },
+  bb: ReturnType<typeof barretenbergWasm>,
+  contractService: ContractServiceFactory,
 ) => Promise<ObsidionWallet>
 
 /** The node did not answer a request; the transport error rides as `cause`. */
@@ -59,9 +56,9 @@ function isModuleDownloadFailure(e: unknown): boolean {
 
 function takeDownloadReload(): boolean {
   try {
-    const reloads = Number(sessionStorage.getItem(DOWNLOAD_RELOADS_KEY)) || 0
+    const reloads = Number(tabStash.get(DOWNLOAD_RELOADS_KEY)) || 0
     if (reloads >= MAX_DOWNLOAD_RELOADS) return false
-    sessionStorage.setItem(DOWNLOAD_RELOADS_KEY, String(reloads + 1))
+    tabStash.set(DOWNLOAD_RELOADS_KEY, String(reloads + 1))
     return true
   } catch {
     return false
@@ -70,49 +67,56 @@ function takeDownloadReload(): boolean {
 
 function clearDownloadReloads(): void {
   try {
-    sessionStorage.removeItem(DOWNLOAD_RELOADS_KEY)
+    tabStash.remove(DOWNLOAD_RELOADS_KEY)
   } catch {
     return
   }
 }
 
-/** The wallet pinned to the identity the active tab checked against L1. */
-const createWallet: CreateWallet = (node, { store, identity }, { wasmPath }) => {
-  const config = getConfig()
-  const pxeConfig = {
-    proverEnabled: config.proverEnabled,
-    proveTxPerfLogs: true,
-    l1ChainId: l1ChainIdForNetwork(config.network),
-  }
-  return ObsidionWallet.create(
-    node,
-    pxeConfig,
-    {
-      loggers: {
-        pxe: createLogger("pxe"),
-        store: createLogger("pxe:store"),
-        prover: createLogger("pxe:prover"),
+/** The wallet pinned to the identity the active tab checked against L1, its waits on `pace`. */
+export const createWallet =
+  (config: WebWalletConfig, pace: Pace): CreateWallet =>
+  (node, { store, identity }, bb, contractService) => {
+    const pxeConfig = {
+      proverEnabled: config.proverEnabled,
+      proveTxPerfLogs: true,
+      l1ChainId: l1ChainIdForNetwork(config.network),
+    }
+    return ObsidionWallet.create(
+      node,
+      pxeConfig,
+      {
+        loggers: {
+          pxe: createLogger("pxe"),
+          store: createLogger("pxe:store"),
+          prover: createLogger("pxe:prover"),
+        },
+        // The boot's bb.js, so the first proof downloads it no second time.
+        proverOrOptions: bb,
+        store,
       },
-      // The boot's bb.js, so the first proof downloads it no second time.
-      proverOrOptions: wasmPath ? { wasmPath } : undefined,
-      store,
-    },
-    {
-      chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
-      networkId: identity.rollupAddress,
-    },
-  )
-}
+      {
+        chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
+        networkId: identity.rollupAddress,
+        pace,
+        contractService,
+      },
+    )
+  }
 
 /**
  * Boots the PXE. A tab another tab took over while it booted keeps it pending: it is reloading, and
  * closed the store under the PXE, so a failure is expected. A failed module download reloads the
  * page, twice at most.
  */
-async function boot(node: AztecNode, target: PxeTarget, create: CreateWallet) {
+async function boot(
+  node: AztecNode,
+  target: PxeTarget,
+  create: CreateWallet,
+  contractService: ContractServiceFactory,
+) {
   try {
-    const wallet = await create(node, target, barretenbergWasm())
-    setActiveGenerationNode(wallet.node)
+    const wallet = await create(node, target, barretenbergWasm(), contractService)
     fireEvent("pxe_boot_completed", {
       duration_ms: Math.round(performance.now() - target.bootStartedAt),
       attempts: target.attempts,
@@ -128,36 +132,35 @@ async function boot(node: AztecNode, target: PxeTarget, create: CreateWallet) {
   }
 }
 
-const demanded = memoryStore(false)
-/** A screen asked for the wallet. */
-export const walletDemanded: ReadonlyStore<boolean> = demanded.readonly
-
-/** Stands in on a page whose tab opened no store: demo mode boots no wallet, so it stays pending. */
-const NO_WALLET = resource(
-  "wallet",
-  { from: [], lazy: true, backoff: "manual" },
-  () => new Promise<ObsidionWallet>(() => {}),
-)
-let page: Resource<ObsidionWallet> | undefined
-
-/** Builds the page's wallet over the active tab's store; the first call wins. */
-export function startPageWallet(
-  node: AztecNode,
-  target: PxeTarget,
-  create: CreateWallet = createWallet,
-): Resource<ObsidionWallet> {
-  if (page) return page
-  const built = resource("wallet", { from: [], lazy: true, backoff: "manual" }, () =>
-    boot(node, target, create),
-  )
-  page = {
-    ...built,
-    demand() {
-      demanded.set(true)
-      built.demand()
-    },
-  }
-  return page
+/** The page's wallet, the no-wallet stand-in until the active tab opens its store. */
+export interface PageWallet {
+  /** Pending until `openWallet`: demo mode opens none. */
+  wallet: Resource<ObsidionWallet>
+  /** A screen asked for the opened wallet. */
+  walletDemanded: ReadonlyStore<boolean>
+  /** Builds the wallet over the active tab's store; the first call wins. */
+  openWallet(node: AztecNode, target: PxeTarget, create: CreateWallet): void
 }
 
-export const pageWallet = (): Resource<ObsidionWallet> => page ?? NO_WALLET
+/** A demand before the store opens boots nothing, even once it opens. */
+export function createPageWallet(contractService: ContractServiceFactory): PageWallet {
+  const demanded = memoryStore(false)
+  let opened: (() => Promise<ObsidionWallet | undefined>) | undefined
+  const built = resource("wallet", { from: [], lazy: true, backoff: "manual" }, async () =>
+    opened?.(),
+  )
+  return {
+    wallet: {
+      ...built,
+      demand() {
+        if (!opened) return
+        demanded.set(true)
+        built.demand()
+      },
+    },
+    walletDemanded: demanded.readonly,
+    openWallet(node, target, create) {
+      opened ??= () => boot(node, target, create, contractService)
+    },
+  }
+}

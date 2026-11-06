@@ -2,9 +2,9 @@ import { useEffect, useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Modal } from "../../ui/Modal"
 import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
-import { useDepositTokens } from "../deposit/loadDepositFacts"
+import { useDepositTokens } from "../sipa/loadDepositFacts"
 import type { SipaCapacityKey } from "@obsidion/front-core"
-import { sipaProcessingObserver } from "../deposit/sipaProcessing"
+import { useSession } from "../../session/session"
 import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
 import { sourceFromSipaKey } from "./capacitySources"
 import { useAboutLimitsCapacity, type CapacitySource } from "./useAboutLimitsCapacity"
@@ -102,10 +102,10 @@ function PolicyAndCapacitySheet({
 /** Adds the signed-in account's allowance, which needs the account context. */
 function AccountAboutLimitsSheet(props: WalletSheetProps) {
   const { snapshot, refresh } = useSponsoredAllowance()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     // Uses change with every sponsored batch, so opening the sheet reads again.
     refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per opening
   }, [])
   return (
     <PolicyAndCapacitySheet
@@ -143,9 +143,10 @@ export function PendingLimitsLink({
   settlementSymbol?: string
   detail?: ReactNode
 }) {
+  const session = useSession()
   const capacity = sourceFromSipaKey(
     capacityKey,
-    () => void sipaProcessingObserver()?.retry(sipaAddress),
+    () => void session.sipaProcessingObserver?.retry(sipaAddress),
   )
   return (
     <LimitsInfoButton

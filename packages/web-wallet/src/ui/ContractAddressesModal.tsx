@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react"
 import { GradientText } from "@obsidion/web-ds"
-import { useContractServiceContext, useResource } from "@obsidion/front-core"
+import { useResource } from "@obsidion/front-core"
 import { PER_INSTANCE_CONTRACTS } from "@obsidion/config-client"
 import { DEFAULT_CONTRACTS_NAME } from "@obsidion/core/constants"
 import type { ContractName, OxideEnvTuple } from "@obsidion/core/types"
 import { Modal } from "./Modal"
 import { useCopy } from "./hooks"
-import { useSession } from "../platform/session"
+import { useSession } from "../session/session"
 
 type Chain = "L1" | "L2"
 
@@ -38,6 +38,7 @@ type TupleNonAddress =
   | "bridgeId"
   | "features"
   | "l2TokenImmutables"
+  | "priorSipaGenerations"
 
 const OXIDE_CHAIN = {
   portal: "L1",
@@ -122,11 +123,14 @@ function AddressRow({ row }: { row: Row }) {
 
 /** Deployment contracts the wallet points at: profile L2 set, oxide manifest tuple, Aztec protocol. */
 export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(useSession().contractService)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const node = obsidionWallet?.node
   const [groups, setGroups] = useState<Group[]>()
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!contractService) {
       setGroups([])

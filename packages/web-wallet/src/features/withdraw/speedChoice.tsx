@@ -99,6 +99,7 @@ export function useSpeedOutcome(
 ): SpeedOutcome {
   const { offer, settled, held, speed, setSpeed } = choice
   const blocked = offer && !settled && !held && covers === false ? blockedCopy : undefined
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (blocked) setSpeed("standard")
   }, [blocked, setSpeed])

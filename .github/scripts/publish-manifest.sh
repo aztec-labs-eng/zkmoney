@@ -15,8 +15,8 @@
 #   publish-manifest.sh preflight <target> <layer>...        env-only, no mutation
 #   publish-manifest.sh snapshot-current <target>            records current.json's ETag before
 #       a deploy mutates anything; a later promotion must present the same value
-#   publish-manifest.sh infra     <target> <full-sha>        urls from the facts bus;
-#       $NODE_URL (SSM fallback); targets/<tier>.json's public l1RpcUrl; $PAYLINK_DOMAIN
+#   publish-manifest.sh infra     <target> <full-sha>        service, paylink and public l1RpcUrl
+#       urls from the resolved target; $NODE_URL (SSM fallback)
 #   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
 #       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL plus
 #       $OXIDE_PORTAL, asserted against the envelope's own provenance so the recorded portal can
@@ -74,7 +74,7 @@ if [ "${ACTION}" = preflight ]; then
   [ $# -gt 0 ] || { echo "preflight needs at least one layer" >&2; exit 1; }
   for layer in "$@"; do
     case "${layer}" in
-      infra) : "${PAYLINK_DOMAIN:?PAYLINK_DOMAIN unset — the infra publish will fail}" ;;
+      infra) ;;
       contracts)
         : "${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset — the contracts publish will fail}"
         : "${OXIDE_PORTAL:?OXIDE_PORTAL unset — the contracts publish will fail}"
@@ -360,8 +360,8 @@ if [ "${ACTION}" = finalize ]; then
       { echo "entry ${ver} is missing a layer's slice — refusing to promote (did a --skip-* omit its publish?)" >&2; exit 1; }
   fi
 
-  # Compose stamped publishedAt before this document became a workflow artifact. Do not stamp it
-  # again here: publish-profile and promote must agree on the exact bytes the new tasks rolled on.
+  # Compose stamped publishedAt. Do not stamp it again here: the version publish and the promote
+  # must agree on the exact bytes the new tasks rolled on.
   echo "${doc}" | jq . > "${OUT_FILE}"
 
   # The store accepts only what the profile validator accepts — the same rulebook CI runs over
@@ -382,7 +382,7 @@ if [ "${ACTION}" = finalize ]; then
   # A key another publish allocated is never overwritten. A re-run of this same commit may correct
   # its own version in place, compare-and-swapped on the ETag it read; that exceptional mutable path
   # waits for its invalidation before the version is handed to the roll. Promotion must see the
-  # exact bytes publish-profile stored and copies them without rewriting the version.
+  # exact bytes the version publish stored and copies them without rewriting the version.
   vkey="$(version_key "${ver}")"
   put_args=(--bucket "${CS_BUCKET}" --key "${vkey}" --body "${OUT_FILE}"
     --content-type application/json --cache-control "public, max-age=60, must-revalidate"
@@ -523,11 +523,9 @@ case "${ACTION}" in
     L1_RPC_URL_VAL="$(jq -r '.l1RpcUrl // empty' "${TARGET_FILE}")"
     [ -n "${L1_RPC_URL_VAL}" ] ||
       { echo "no l1RpcUrl in ${TARGET_FILE} — the published endpoint must be a public one" >&2; exit 1; }
-    PAYLINK_VAL="${PAYLINK_DOMAIN:?PAYLINK_DOMAIN unset — cannot publish}"
-    { read -r ACCOUNT_URL; read -r ZKMONEY_URL; } < <(
-      "${READ_SSM_FACTS}" "${TARGET}" \
-        services/account-service/url services/zkmoney-api/url
-    )
+    PAYLINK_VAL="$(jq -r .paylinkDomain "${TARGET_FILE}")"
+    ACCOUNT_URL="$(jq -r .accountServiceUrl "${TARGET_FILE}")"
+    ZKMONEY_URL="$(jq -r '.zkmoneyApiUrl // "NONE"' "${TARGET_FILE}")"
     doc="$(echo "${doc}" | jq --arg ver "${ver}" \
       --arg node "${NODE_URL_VAL}" --arg l1rpc "${L1_RPC_URL_VAL}" \
       --arg account "${ACCOUNT_URL}" --arg zkmoney "${ZKMONEY_URL}" \

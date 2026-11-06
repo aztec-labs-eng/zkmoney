@@ -4,6 +4,7 @@ import {
   type PortalCapacityKey,
   type PortalCapacityState,
 } from "@obsidion/front-core"
+import { useSession } from "../../session/session"
 import { activeCapacityKey, depositCapacityStore } from "../deposit/capacityStore"
 import { fundingCapacityView } from "../deposit/fundingCapacity"
 import { capacityFacts } from "./aboutLimitsFacts"
@@ -32,18 +33,20 @@ export function useAboutLimitsCapacity(
   source: CapacitySource,
   symbol: string,
 ): { facts: CapacityFacts; retry?: () => void } {
+  const { page } = useSession()
   const active = source.kind === "active"
   const activeToken = source.kind === "active" ? source.token : undefined
   const [activeKey, setActiveKey] = useState<PortalCapacityKey>()
   const [keyFailed, setKeyFailed] = useState(false)
   const [keyAttempt, setKeyAttempt] = useState(0)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!active) return
     let stale = false
     setKeyFailed(false)
     setActiveKey(undefined)
-    activeCapacityKey(activeToken).then(
+    activeCapacityKey(page, activeToken).then(
       (key) => {
         if (!stale) setActiveKey(key)
       },
@@ -55,10 +58,10 @@ export function useAboutLimitsCapacity(
     return () => {
       stale = true
     }
-  }, [active, activeToken, keyAttempt])
+  }, [active, activeToken, keyAttempt, page])
 
   const key = source.kind === "key" ? source.key : active ? activeKey : undefined
-  const store = useMemo(() => (key ? depositCapacityStore(key) : undefined), [key])
+  const store = useMemo(() => (key ? depositCapacityStore(page, key) : undefined), [key, page])
   const state: PortalCapacityState | undefined = useSyncExternalStore(
     store ? store.subscribe : noSubscribe,
     store ? store.getState : noState,

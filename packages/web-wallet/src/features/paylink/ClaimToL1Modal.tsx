@@ -9,15 +9,15 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { getConfig } from "../../config/env"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { usdFigure, shortL1Addr } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
-import { useUserFlowActive } from "../provingGate"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { useL1Wallet } from "../deposit/l1Wallet"
+import { useL1Wallet } from "../../session/l1Wallet"
+import { useSession } from "../../session/session"
+import type { PageChain } from "../../session/pageChain"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
@@ -41,7 +41,7 @@ import { claimWindowRevertCopy } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { closedLinkMessage } from "./claimWindow"
 import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
-import { useBusyLabel } from "../operations/operations"
+import { useBusyLabel, useUserFlowActive } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { Warning } from "../../ui/Warning"
@@ -115,7 +115,8 @@ export function ClaimToL1Modal({
   const txAmountCap = useTxAmountCap()
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
-  const config = getConfig()
+  const { page } = useSession()
+  const { config, chain } = page
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const saved = useSavedL1Wallets()
   const [recipient, setRecipient] = useState("")
@@ -152,6 +153,7 @@ export function ClaimToL1Modal({
     { debounceMs: 300 },
   )
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     emailAbort.current?.abort()
     attempt.current++
@@ -194,6 +196,7 @@ export function ClaimToL1Modal({
     setEmailError(undefined)
     try {
       const proof = await obtainEmailL1Proof(
+        page,
         caller,
         {
           paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
@@ -228,14 +231,14 @@ export function ClaimToL1Modal({
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const readSource = useCallback(async () => {
     if (!link.tokenAddress) throw new Error("The link token is not available yet")
-    return paylinkTuple(link.tokenAddress)
-  }, [link.tokenAddress])
+    return paylinkTuple({ config, chain }, link.tokenAddress)
+  }, [link.tokenAddress, config, chain])
   const simulateSourceSwap = useCallback<SimulateSwap>(
-    async (args) => simulateSwapForTuple(args, await readSource()),
+    async (args, page) => simulateSwapForTuple(args, await readSource(), page),
     [readSource],
   )
   const readSourceExecutor = useCallback(
-    async () => withdrawalExecutor(await readSource()),
+    async (reads: PageChain) => withdrawalExecutor(reads, await readSource()),
     [readSource],
   )
   // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user
@@ -289,6 +292,7 @@ export function ClaimToL1Modal({
       ? swapLeg?.leg.plan.escrow ?? (receiveOption.direct ? getAddress(recipient) : undefined)
       : undefined
   const caller = emailCaller && emailCaller.payee === emailPayee ? emailCaller.caller : undefined
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!emailPayee) return
     let live = true
@@ -309,6 +313,7 @@ export function ClaimToL1Modal({
 
   // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
   const replan = !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip > 0n)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!replan) return
     emailAbort.current?.abort()
@@ -323,6 +328,7 @@ export function ClaimToL1Modal({
 
   // A failed plan stays failed until the address or asset changes: re-planning on every quote
   // refresh would loop on a persistent error.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
     if (!swapCommit || belowSwapFloor || amountAtomic === undefined || overLimit) return

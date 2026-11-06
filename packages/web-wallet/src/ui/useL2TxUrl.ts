@@ -1,7 +1,6 @@
 import { l2ExplorerTxEffectsBase, useResource } from "@obsidion/front-core"
 import { useEffect, useState } from "react"
-import { getConfig } from "../config/env"
-import { useSession } from "../platform/session"
+import { useSession } from "../session/session"
 import { retiredRollupMajor } from "../platform/sourceGeneration"
 
 /**
@@ -10,20 +9,23 @@ import { retiredRollupMajor } from "../platform/sourceGeneration"
  * wrong explorer.
  */
 export function useL2TxUrl(networkId: string | undefined): ((txHash: string) => string) | null {
-  const { network, nodeUrl } = getConfig()
-  const active = useResource(useSession().wallet)?.networkId
+  const session = useSession()
+  const { network, nodeUrl } = session.page.config
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const active = useResource(session.wallet)?.networkId
   const current = !networkId || networkId.toLowerCase() === active?.toLowerCase()
   const [resolved, setResolved] = useState<{ networkId: string; major?: string }>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (current) return
     let cancelled = false
-    void retiredRollupMajor(networkId).then(
+    void retiredRollupMajor(session.page.config, networkId).then(
       (major) => !cancelled && setResolved({ networkId, major }),
     )
     return () => {
       cancelled = true
     }
-  }, [current, networkId])
+  }, [session.page.config, current, networkId])
   if (!current && resolved?.networkId !== networkId) return null
   const base = l2ExplorerTxEffectsBase(network, nodeUrl, current ? undefined : resolved?.major)
   return (txHash) => `${base}${txHash}`

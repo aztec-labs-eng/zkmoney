@@ -3,12 +3,9 @@
  * newest first. Views render from `selectFeed` and the selectors over it, never from the records.
  */
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
-import {
-  hiddenBehindOwnWithdrawal,
-  itemStartTime,
-  type ActivityItem,
-} from "../core/services/bridge/BridgeActivityFeed"
+import { hiddenBehindOwnWithdrawal, itemStartTime, type ActivityItem } from "./feedRules"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
+import type { BackupRotationRecord } from "./backupRotations"
 import { WITHDRAWAL_TERMINAL_PHASES } from "../core/services/bridge/types"
 import {
   isFundsLegUnsent,
@@ -21,14 +18,13 @@ import { isWithdrawalDelayed } from "../core/services/bridge/withdrawalPhases"
 import type { ActivityCsvSources, SavingsCsvSources } from "../core/services/activity/activityCsv"
 import { depositAmounts } from "../core/services/deposits/depositAmounts"
 import { sipaReasonShown, type SipaProcessingState } from "../core/services/deposits/sipaProcessing"
-import { sipaCredits } from "../core/services/deposits/sipaCredits"
+import { isFirstSipaPayment, sipaCredits } from "../core/services/deposits/sipaCredits"
 import {
   isAccountMoveSipa,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
-  type SIPADepositRecord,
-} from "../core/services/deposits/SIPADepositStore"
-import { requestLinkedSipaAddresses } from "../core/paymentRequest/sipaRequestFulfillment"
+  type SipaDeposit,
+} from "./sipaDeposits"
 import { upgradeRecipients, upgradeRunsOf, type UpgradeRun } from "../core/migration/upgradeRuns"
 import { chainUpgradeBatches } from "../core/migration/chainUpgradeBatches"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
@@ -49,19 +45,33 @@ import {
   resolveContactForTx,
   type TxContactDirectory,
 } from "../core/txContactResolution"
-import type { ContactRow } from "../hooks/useContactsDirectory"
+import type { ContactRow } from "./contacts"
 import type {
   FaucetTransaction,
   PaylinkTransaction,
   TokenTransaction,
   Transaction,
+  TransactionStatus,
 } from "../types/transactions"
+import { FUNDING_STATUS, operationIndex, withOperation } from "./operations"
+import type { Funding, OperationIndex } from "./operations"
+import type { OperationRecord } from "./operationTransition"
+import type { PaylinkRecord } from "./paylinkTransition"
+import { fundingKeys, isLinkFunding } from "./paylinks"
 import { normalizeTag } from "../utils/normalizeTag"
 import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
+  backupAddCost,
+  backupAdded,
   bridgeItemTime,
   depositExitOffer,
+  depositRowPayment,
+  fundingRecovery,
+  isAddedBackupDeposit,
+  isMoveFromPrevious,
+  isWaitingAtPrevious,
   isSavingsMoveSettled,
+  isStoppedBackupDeposit,
   migrationAmounts,
   neverCreditsL2,
   registrationFor,
@@ -69,7 +79,10 @@ import {
   registrationTagForSipa,
   tagPriceOf,
   withdrawalExit,
+  withdrawalIntent,
+  type BackupAddCost,
   type DepositOffer,
+  type FundingRecovery,
   type Registrations,
   type WithdrawalExit,
 } from "./feedRules"
@@ -86,16 +99,20 @@ export interface Money {
 /** The stored records the feed reads, and wall time. */
 export interface FeedSources {
   /**
-   * The activity rows the feed lists, with every pending row, paylink row and request payment, so
-   * lookups by hash, link or request find theirs. `loaded` once every read landed.
+   * The transfers the feed lists, with every pending one and
+   * request payment, so lookups by hash or request find theirs. `loaded` once every read landed.
    */
   rows: RecordSet<Transaction>
+  /** The links the feed lists; their funding transfers among `rows` show as the link. */
+  links: RecordSet<PaylinkRecord>
+  /** Every operation: a link's funding and refund state are its operations'. */
+  operations: RecordSet<OperationRecord>
   /** The time of the oldest row listed while older rows are not read: older items wait for them. */
   cutoff?: number
   requests: readonly PaymentRequest[]
   /** False until the saved requests load. */
   requestsLoaded?: boolean
-  deposits: Loaded<SIPADepositRecord>
+  deposits: RecordSet<SipaDeposit>
   withdrawals: Loaded<WithdrawalRecord>
   /** `recipients`: every deposit address a run pays, a live source's included. */
   upgrades: {
@@ -108,8 +125,8 @@ export interface FeedSources {
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
   /** Why a deposit waits for its sweep, by lowercase address. */
   processing: ReadonlyMap<string, SipaProcessingState>
-  /** Paylink secrets whose refund this page runs. */
-  refunding: ReadonlySet<string>
+  /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
+  rotations: readonly BackupRotationRecord[] | "unread"
   catchingUp: boolean
   now: number
 }
@@ -129,9 +146,16 @@ export interface FeedContext {
   /** When each stored balance's read resolved, ms. */
   balanceReadAt?: { main?: number; savings?: number }
   sharePrice?: bigint
+  /** The L1 token of Savings' row: a deposit swept on it lands in Savings. */
+  savingsToken?: string
+  /** Whether Savings has a row is not known yet, so no swept deposit can be placed. */
+  savingsUnknown?: boolean
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
-  /** A rotated wallet's previous account; deposits to it show on its own Home line. */
+  /**
+   * A rotated wallet's previous account. Transfers from it leave the feed, and so do deposits still
+   * waiting there, which the Passkeys panel's check finds.
+   */
   previousAccount?: string
 }
 
@@ -164,9 +188,19 @@ export type FeedItem = Base &
         contact?: ContactRow
         /** The counterparty's tag, saved or not: its conversation opens by it. */
         counterpartyTag?: string
+        /** A claim of a link: what its row shows. */
         link?: PaylinkRowView
-        paylinkStatus?: PaylinkStatusKind
-        refundStatus?: Transaction["status"]
+      }
+    | {
+        kind: "link"
+        link: PaylinkRecord
+        funding: Funding
+        /** The operation that funded it, while this device keeps it. */
+        op?: OperationRecord
+        amount: Money
+        view: PaylinkRowView
+        paylinkStatus: PaylinkStatusKind
+        refundStatus?: TransactionStatus
         creatorAction?: CreatorLinkAction
       }
     | { kind: "upgrade"; run: UpgradeRun }
@@ -183,26 +217,42 @@ export type FeedItem = Base &
     | {
         kind: "withdrawal"
         record: WithdrawalRecord
+        /** What the burn paid for, as {@link withdrawalIntent} reads it. */
+        intent: WithdrawalRecord["intent"]
         delayed: boolean
         exit?: WithdrawalExit
         /** A burn to this wallet's registration SIPA paid for its tag. */
         registrationTag?: string
+        recovery?: FundingRecovery
+        /** A backup passkey funding whose add ran, as {@link backupAdded} reads it. */
+        added?: true
+        /** A backup passkey funding, once its deposit address credited the rest back. */
+        cost?: BackupAddCost
       }
     | {
         kind: "deposit"
-        record: SIPADepositRecord
-        /** Another token the address credited, split out of its record. */
-        credit?: string
+        record: SipaDeposit
+        /** The inbox index of a past payment to the address, split out of its record. */
+        payment?: string
         processing?: SipaProcessingState
-        intent: "deposit" | "registration" | "migration"
+        intent: "deposit" | "registration" | "migration" | "backup"
+        /** A backup passkey's deposit whose add stopped, shown when no funding here carries it. */
+        stopped?: true
+        /** A backup passkey's deposit that was swept: the add ran. */
+        added?: true
         tag?: string
+        /**
+         * The price its tag purchase row lists, in the record's units. The row's figure adds it to
+         * what landed, so the two rows net what the balance gained.
+         */
+        tagPrice?: bigint
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
         /** A migration's arrival before its funds land; no figure while a fee is unknown. */
         arriving?: { net?: bigint }
       }
-    | { kind: "tagPurchase"; record: SIPADepositRecord; tag: string; price: bigint }
+    | { kind: "tagPurchase"; record: SipaDeposit; tag: string; price: bigint }
     | { kind: "registration" }
     | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
   )
@@ -311,6 +361,7 @@ const isPaidLink = (r: PaymentRequest) =>
   r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled"
 
 // A refund is not a movement of its own: the creator's PAY row carries the round trip.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const VISIBLE_ACTIONS = new Set<string>([
   "send",
   "receive",
@@ -324,51 +375,94 @@ type VisibleTx = TokenTransaction | FaucetTransaction | PaylinkTransaction
 const isVisible = (tx: Transaction): tx is VisibleTx =>
   "token" in tx && tx.token != null && VISIBLE_ACTIONS.has(tx.action)
 
+/** The state of the transaction `txHash`, as its operation or its row has it. */
+function statusOf(
+  txHash: string | undefined,
+  ops: OperationIndex,
+  rows: ReadonlyMap<string, TransactionStatus>,
+): TransactionStatus | undefined {
+  if (!txHash) return undefined
+  const { op, funding } = withOperation({ txHash }, ops)
+  return op ? FUNDING_STATUS[funding] : rows.get(lower(txHash))
+}
+
+function linkItems(
+  links: readonly PaylinkRecord[],
+  ops: OperationIndex,
+  statusByHash: ReadonlyMap<string, TransactionStatus>,
+  sources: Pick<FeedSources, "now">,
+  ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account">,
+): FeedItem[] {
+  const { chainNowSec } = ctx
+  const clockSec = chainNowSec ?? Math.floor(sources.now / 1000)
+  return links.map((link): FeedItem => {
+    const { op, funding, refunding } = withOperation(link, ops)
+    const status = FUNDING_STATUS[funding]
+    const linkStatus = paylinkStatusFor(link, clockSec)
+    const refundStatus = statusOf(link.refundTxHash, ops, statusByHash)
+    const view = paylinkRowView(link, {
+      status,
+      create: true,
+      linkStatus,
+      offer:
+        chainNowSec != null
+          ? creatorLinkAction(link, status, {
+              nowSec: chainNowSec,
+              liveStatus: linkStatus,
+              account: ctx.account,
+            })
+          : null,
+      refundStatus,
+      refundStarting: !!refunding,
+      retired: isOtherRollupLink(link, ctx.activeNetworkId),
+      nowSec: clockSec,
+    })
+    const paylinkStatus = view.refunded ? "refunded" : linkStatus
+    return {
+      kind: "link",
+      id: link.txHash ? lower(link.txHash) : link.id,
+      ts: link.timestamp,
+      direction: "out",
+      pending: status === "pending" || (status === "success" && paylinkStatus === "awaitingClaim"),
+      link,
+      funding,
+      op,
+      amount: { atomic: link.amountAtomic, decimals: link.token?.decimals ?? DEFAULT_DECIMALS },
+      view,
+      paylinkStatus,
+      refundStatus,
+      creatorAction: view.recovery ?? undefined,
+    }
+  })
+}
+
 function txItems(
   rows: readonly Transaction[],
   requests: readonly PaymentRequest[],
   directory: TxContactDirectory,
-  sources: Pick<FeedSources, "refunding" | "now">,
-  ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account">,
+  funded: ReadonlySet<string>,
+  nowSec: number,
+  previousAccount: string | undefined,
 ): FeedItem[] {
-  const { chainNowSec } = ctx
   // A receive that paid a request link shows as the paid link.
   const paidByLink = new Set(
     requests.flatMap((r) =>
       isPaidLink(r) && r.fulfillmentTxHash ? [lower(r.fulfillmentTxHash)] : [],
     ),
   )
-  const statusByHash = new Map(
-    rows.flatMap((tx) => (tx.txHash ? [[tx.txHash, tx.status] as const] : [])),
-  )
-  const clockSec = chainNowSec ?? Math.floor(sources.now / 1000)
   return rows
     .filter(isVisible)
+    .filter((tx) => !isLinkFunding(tx, funded))
     .filter((tx) => tx.action !== "receive" || !tx.txHash || !paidByLink.has(lower(tx.txHash)))
+    .filter((tx) => !isMoveFromPrevious(tx, previousAccount))
     .sort((a, b) => b.timestamp - a.timestamp)
     .map((tx): FeedItem => {
+      // A created link's row with no link record: one an older build never finished.
       const create = tx.action === PaylinkActionEnum.PAY
-      const isLink = create || tx.action === PaylinkActionEnum.CLAIM
-      const link = isLink ? (tx as PaylinkTransaction) : undefined
-      const linkStatus = create ? paylinkStatusFor(link!, clockSec) : undefined
-      const refundStatus = link?.refundTxHash ? statusByHash.get(link.refundTxHash) : undefined
-      const view = link
-        ? paylinkRowView(link, {
-            linkStatus,
-            offer:
-              linkStatus && chainNowSec != null
-                ? creatorLinkAction(link, {
-                    nowSec: chainNowSec,
-                    liveStatus: linkStatus,
-                    account: ctx.account,
-                  })
-                : null,
-            refundStatus,
-            refundStarting: sources.refunding.has(link.payToEmailSecret ?? ""),
-            retired: isOtherRollupLink(link, ctx.activeNetworkId),
-            nowSec: clockSec,
-          })
-        : undefined
+      const view =
+        create || tx.action === PaylinkActionEnum.CLAIM
+          ? paylinkRowView(tx as PaylinkTransaction, { status: tx.status, create, nowSec })
+          : undefined
       let contact: ContactRow | undefined
       let counterpartyTag: string | undefined
       if (!view && tx.action === "send") {
@@ -386,34 +480,68 @@ function txItems(
         counterpartyTag =
           from && !validateAddress(from) ? normalizeTag(from) ?? undefined : undefined
       }
-      const paylinkStatus = view?.refunded ? "refunded" : linkStatus
-      const out = tx.action === "send" || create
       return {
         kind: "tx",
         id: tx.txHash || tx.id,
         ts: tx.timestamp,
-        direction: out ? "out" : "in",
-        pending:
-          tx.status === "pending" || (tx.status === "success" && paylinkStatus === "awaitingClaim"),
+        direction: tx.action === "send" || create ? "out" : "in",
+        pending: tx.status === "pending",
         tx,
         amount: { atomic: tx.amountAtomic, decimals: tx.token?.decimals ?? DEFAULT_DECIMALS },
         contact,
         counterpartyTag: contact?.addressKind === "aztec-l2" ? contact.tag : counterpartyTag,
         link: view,
-        paylinkStatus,
-        refundStatus,
-        creatorAction: view?.recovery ?? undefined,
       }
     })
+}
+
+type DepositView = Extract<ActivityItem, { kind: "bridge.sipaDeposit" }>
+
+/**
+ * The deposit row a paid request link stands for: the payment `resolveRequests` counted for it, by
+ * its sweep's inbox index, or the address's own row when that payment has none.
+ */
+function paidLinkDeposit(
+  { paidByDeposit: paid }: PaymentRequest,
+  views: readonly DepositView[],
+): DepositView | undefined {
+  if (!paid) return undefined
+  const address = lower(paid.sipaAddress)
+  return views.find(
+    (view) =>
+      lower(view.record.sipaAddress) === address &&
+      (paid.inboxIndex ? depositRowPayment(view) === paid.inboxIndex : !view.payment),
+  )
+}
+
+/**
+ * The deposit rows request links stand for: every payment at an address with a pending request,
+ * and the payment that paid a paid one. Any other payment there is a deposit of its own, at a
+ * cancelled request's address too: a payment that paid it would make it read paid.
+ */
+function requestLinkedDeposits(
+  requests: readonly PaymentRequest[],
+  paidBy: (request: PaymentRequest) => DepositView | undefined,
+): (view: DepositView) => boolean {
+  const pending = new Set<string>()
+  const paying = new Set<DepositView>()
+  for (const request of requests) {
+    if (!request.sipaAddress) continue
+    if (request.status === "pending") pending.add(lower(request.sipaAddress))
+    const paid = request.status === "fulfilled" && paidBy(request)
+    if (paid) paying.add(paid)
+  }
+  return (view) => pending.has(lower(view.record.sipaAddress)) || paying.has(view)
 }
 
 function requestItems(
   requests: readonly PaymentRequest[],
   rows: readonly Transaction[],
-  deposits: readonly SIPADepositRecord[],
+  deposits: readonly SipaDeposit[],
   directory: TxContactDirectory,
   ctx: FeedContext,
   now: number,
+  paidBy: (request: PaymentRequest) => DepositView | undefined,
 ): FeedItem[] {
   const contactsCurrent = ctx.contacts.hydrated && !ctx.contacts.failed
   const tags = approvedContactTags(ctx.contacts.rows)
@@ -454,7 +582,7 @@ function requestItems(
       }
     })
   const paid = requests.filter(isPaidLink).map((request): FeedItem => {
-    const deposit = request.sipaAddress ? bySipa.get(lower(request.sipaAddress)) : undefined
+    const deposit = paidBy(request)?.record
     const receive = fulfillingReceive(request, rows)
     const net = deposit ? depositAmounts(deposit).netAtomic : 0n
     const amount: Money = receive
@@ -488,8 +616,8 @@ function bridgeOf(sources: FeedSources): ActivityItem[] {
     ...sources.deposits.records
       .filter((record) => !hiddenBehindOwnWithdrawal(record, withdrawals, sources.now))
       .flatMap((stored) =>
-        sipaCredits(stored).map(({ record, token }): ActivityItem => {
-          if (token) return { kind: "bridge.sipaDeposit", record, credit: token }
+        sipaCredits(stored).map(({ record, payment }): ActivityItem => {
+          if (payment) return { kind: "bridge.sipaDeposit", record, payment }
           const processing = sources.processing.get(lower(record.sipaAddress))
           return processing
             ? { kind: "bridge.sipaDeposit", record, processing }
@@ -529,17 +657,25 @@ function withdrawalItem(
   const recipient = sources.deposits.records.find(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
+  const recovery = fundingRecovery(record, sources.rotations, recipient)
   return {
     ...base,
     kind: "withdrawal",
     direction: "out",
-    pending: !WITHDRAWAL_TERMINAL_PHASES.has(record.phase),
+    pending:
+      !WITHDRAWAL_TERMINAL_PHASES.has(record.phase) ||
+      recovery?.state === "sent" ||
+      recovery?.state === "unread",
     record,
+    intent: withdrawalIntent(record, recipient),
     delayed:
       isWithdrawalDelayed(record, sources.now) ||
       (exit?.kind === "swap" && exit.reason === "stuck"),
     exit,
     registrationTag: registrationTagForSipa(ctx.registrations, record.recipient, recipient),
+    recovery,
+    ...(backupAdded(record, sources.rotations, recipient) ? { added: true as const } : {}),
+    cost: backupAddCost(record, recipient),
   }
 }
 
@@ -547,9 +683,9 @@ function depositItems(
   item: Extract<ActivityItem, { kind: "bridge.sipaDeposit" }>,
   sources: FeedSources,
   ctx: FeedContext,
-  hide: { linked: ReadonlySet<string>; upgradeArrivals: ReadonlySet<string> },
+  hide: { linked: (view: DepositView) => boolean; upgradeArrivals: ReadonlySet<string> },
 ): FeedItem[] {
-  const { record, processing, credit } = item
+  const { record, processing, payment } = item
   const address = lower(record.sipaAddress)
   if (hide.upgradeArrivals.has(address)) return []
   const burn = sources.withdrawals.records.find(
@@ -557,7 +693,7 @@ function depositItems(
   )
   const unfunded = isUnfundedSipaDeposit(record)
   // A migration's arrival shows from its exit on; unfunded behind a failed burn it never fills.
-  if (((!burn || burn.phase === "failed") && unfunded) || hide.linked.has(address)) return []
+  if (((!burn || burn.phase === "failed") && unfunded) || hide.linked(item)) return []
   const arriving = !!burn && unfunded
   const exitTime = burn ? burn.endTime ?? burn.startTime : undefined
   // A migration's arrival sits directly above its exit.
@@ -571,15 +707,17 @@ function depositItems(
     registration: registrationFor(ctx.registrations, record.sipaAddress),
     now: sources.now,
   })
+  if (isWaitingAtPrevious(record, ctx.previousAccount, offer)) return []
   const subline = sipaReasonShown(processing, record, sources.now)
     ? { reason: processing.reason.kind }
     : offer?.waiting
     ? ("stuck" as const)
     : undefined
-  // The tag's price came out of the deposit before it reached L2; its own row says where it went.
+  // The tag's price came out of the address's first payment before it reached L2; its own row says
+  // where it went.
   const price = tagPriceOf(record)
   const purchase: FeedItem[] =
-    tag && price && record.phase === "claimed" && !credit
+    tag && price && record.phase === "claimed" && isFirstSipaPayment(record)
       ? [
           {
             kind: "tagPurchase",
@@ -597,16 +735,28 @@ function depositItems(
     ...purchase,
     {
       kind: "deposit",
-      // A token the address credited beside its own is a row of its own.
-      id: credit ? `${record.sipaAddress}:${credit.toLowerCase()}` : record.sipaAddress,
+      // A past payment to the address is a row of its own.
+      id: payment ? `${record.sipaAddress}:${payment}` : record.sipaAddress,
       ts,
       direction: "in",
       pending: !isSettledSipaPhase(record.phase),
       record,
-      ...(credit ? { credit } : {}),
+      ...(payment ? { payment } : {}),
       processing,
-      intent: tag ? "registration" : burn || isAccountMoveSipa(record) ? "migration" : "deposit",
+      intent: tag
+        ? "registration"
+        : burn
+        ? "migration"
+        : isAccountMoveSipa(record)
+        ? "backup"
+        : "deposit",
+      ...(isStoppedBackupDeposit(record)
+        ? { stopped: true as const }
+        : isAddedBackupDeposit(record)
+        ? { added: true as const }
+        : {}),
       tag,
+      ...(purchase.length ? { tagPrice: price } : {}),
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,
@@ -643,17 +793,21 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
 
 /**
  * Funds each balance is owed but does not hold yet, at what will land, so a balance never drops
- * when funds arrive. A deposit counts once its sweep fixes the net; a migration or a Savings move
- * once its burn has left the source, at its quote, then at its deposit once the escrow has run,
- * until its destination's balance is read after this device stored the claim. A move rebuilt from
+ * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net,
+ * Savings' at the share price. A migration or a Savings move counts once its burn has left the
+ * source, at its quote, then at its deposit once the escrow has run, until its destination's
+ * balance is read after this device stored the claim. A move rebuilt from
  * a rescan has no quote and counts only from its deposit. An upgrade's own deposits never count:
  * the upgrade lock holds Home's figure until the balance holds them.
  */
 export function arrivingFunds(input: {
-  deposits: readonly SIPADepositRecord[]
+  deposits: readonly SipaDeposit[]
   burns: readonly WithdrawalRecord[]
   moves: readonly SavingsMoveRecord[]
   sharePrice?: bigint
+  savingsToken?: string
+  /** A deposit is held until its row can be placed: the balance rises late, never drops. */
+  savingsUnknown?: boolean
   rows: readonly Transaction[]
   balanceReadAt?: { main?: number; savings?: number }
   upgradeRecipients?: ReadonlySet<string>
@@ -664,23 +818,32 @@ export function arrivingFunds(input: {
   const upgrades = input.upgradeRecipients ?? new Set<string>()
   let main = input.oldVersions?.main ?? 0n
   let savings = input.oldVersions?.savings ?? 0n
-  const swept = (record: SIPADepositRecord) =>
-    record.phase === "pendingClaim" && record.netAmount != null
+  const swept = (record: SipaDeposit) => record.phase === "pendingClaim" && record.netAmount != null
+  // A spent deposit is history the balance already holds or spent.
+  const spent = (record: SipaDeposit) =>
+    !!record.pendingSweeps?.some((s) => s.inboxIndex === record.inboxIndex && s.spent)
   const depositBySipa = new Map(deposits.map((d) => [lower(d.sipaAddress), d] as const))
   // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>
     !!burn && burn.phase !== "submitting" && burn.phase !== "failed"
   // A read resolved after a claim landed holds it, though the record still awaits `claimed`.
-  const held = ({ claimLanded, inboxIndex }: SIPADepositRecord) =>
+  const held = ({ claimLanded, inboxIndex }: SipaDeposit, into: keyof ArrivingFunds) =>
     !!claimLanded &&
     claimLanded.inboxIndex === inboxIndex &&
-    (balanceReadAt.main ?? 0) >= claimLanded.at
+    (balanceReadAt[into] ?? 0) >= claimLanded.at
   const previous = input.previousAccount && lower(input.previousAccount)
+  const savingsToken = input.savingsToken && lower(input.savingsToken)
   for (const record of deposits) {
     // A SIPA the account pays itself is not a deposit the user waits on.
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
-    if (swept(record) && !held(record) && !upgrade && !toPrevious) main += BigInt(record.netAmount!)
+    if (!swept(record) || spent(record) || upgrade || toPrevious || input.savingsUnknown) continue
+    // A swept record reads as its row's token.
+    const into = lower(record.tokenAddress ?? "") === savingsToken ? "savings" : "main"
+    if (held(record, into)) continue
+    const net = BigInt(record.netAmount!)
+    if (into === "main") main += net
+    else if (sharePrice !== undefined) savings += savingsValue(net, sharePrice)
   }
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue
@@ -734,9 +897,11 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const moves = sources.moves.records
   const groups = withdrawalGroupsOf(withdrawals)
   const upgradeRuns = upgradeRunsOf(bridge)
+  const views = bridge.filter((item): item is DepositView => item.kind === "bridge.sipaDeposit")
+  const paidBy = (request: PaymentRequest) => paidLinkDeposit(request, views)
   const hide = {
     // Request-link SIPAs show as the request.
-    linked: requestLinkedSipaAddresses(sources.requests),
+    linked: requestLinkedDeposits(sources.requests, paidBy),
     // An upgrade is one row over its batches; their deposits are its legs.
     upgradeArrivals: upgradeRecipients(bridge),
   }
@@ -745,9 +910,18 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     withdrawals.filter((r) => r.intent === "registration").map((r) => lower(r.recipient)),
   )
   const { registration } = ctx
+  const ops = operationIndex(sources.operations.records)
+  const links = sources.links.records
+  const statusByHash = new Map(
+    rows.flatMap((tx) => (tx.txHash ? [[lower(tx.txHash), tx.status] as const] : [])),
+  )
+  // A listed link's funding transfer shows as the link.
+  const funded = fundingKeys(links)
+  const clockSec = ctx.chainNowSec ?? Math.floor(now / 1000)
   const items: FeedItem[] = [
-    ...requestItems(sources.requests, rows, deposits, directory, ctx, now),
-    ...txItems(rows, sources.requests, directory, sources, ctx),
+    ...requestItems(sources.requests, rows, deposits, directory, ctx, now, paidBy),
+    ...linkItems(links, ops, statusByHash, { now }, ctx),
+    ...txItems(rows, sources.requests, directory, funded, clockSec, ctx.previousAccount),
     ...upgradeRuns.map(
       (run): FeedItem => ({
         kind: "upgrade",
@@ -809,8 +983,13 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     hydrated:
       sources.rows.loaded &&
       !sources.rows.failed &&
+      sources.links.loaded &&
+      !sources.links.failed &&
+      sources.operations.loaded &&
+      !sources.operations.failed &&
       sources.requestsLoaded !== false &&
-      sources.deposits.hydrated &&
+      sources.deposits.loaded &&
+      !sources.deposits.failed &&
       sources.upgrades.loaded &&
       sources.withdrawals.hydrated &&
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
@@ -822,6 +1001,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       burns: withdrawals,
       moves,
       sharePrice: ctx.sharePrice,
+      savingsToken: ctx.savingsToken,
+      savingsUnknown: ctx.savingsUnknown,
       rows,
       balanceReadAt: ctx.balanceReadAt,
       upgradeRecipients: sources.upgrades.recipients,
@@ -834,7 +1015,15 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       hydrated: sources.moves.hydrated,
       ledger: sources.moves.hydrated ? savingsLedger([...moves], burns) : undefined,
     },
-    csv: { transactions: rows, items: bridge, requests: sources.requests },
+    csv: {
+      transactions: rows,
+      links: links.map((link) => ({
+        link,
+        status: FUNDING_STATUS[withOperation(link, ops).funding],
+      })),
+      items: bridge,
+      requests: sources.requests,
+    },
     savingsCsv: { moves, burns },
   }
 }

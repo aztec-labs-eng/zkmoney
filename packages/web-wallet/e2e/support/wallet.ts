@@ -4,20 +4,20 @@
  */
 import { expect, type Locator, type Page } from "@playwright/test"
 import { CHAIN_MINE_INTERVAL_MS, CHAIN_POLL, mineBlocks } from "./chain"
-import { readAccountStorage, walletEntries } from "./browser"
+import { storedRecords, walletEntries } from "./browser"
 import { fundSipaAddress } from "./l1"
-
-// SIPADepositStore key, under the account-scoped namespace.
-const DEPOSITS_KEY = "@obsidion/sipa-deposits/records"
 
 export interface StoredDepositRecord {
   sipaAddress: string
   phase: string
+  /** Set on an address this wallet derived for itself. */
+  slot?: { day: number; nonce: number }
+  broadcast?: { kind: string; state: string }
 }
 
+/** The session store's deposit records (`acct/sipaDeposits`). */
 export async function depositRecords(page: Page): Promise<StoredDepositRecord[]> {
-  const records = await readAccountStorage<Record<string, StoredDepositRecord>>(page, DEPOSITS_KEY)
-  return records ? Object.values(records) : []
+  return storedRecords<StoredDepositRecord>(await walletEntries(page), "sipaDeposits")
 }
 
 /**
@@ -120,7 +120,7 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
 
 /**
  * The depth the background refill fills the SIPA pool to before stopping. Mirrors
- * `SIPA_POOL_TARGET` in src/features/deposit/sipaGateway.ts, which the e2e cannot import (it would
+ * `SIPA_POOL_TARGET` in src/features/deposit/sipaAddresses.ts, which the e2e cannot import (it would
  * pull the browser module graph into Node).
  */
 export const SIPA_POOL_TARGET = 1
@@ -151,10 +151,10 @@ export async function waitForDepositPool(page: Page, depth = 1) {
           lastMined = Date.now()
           await mineBlocks(1)
         }
-        const entries = await walletEntries(page, "webwallet.sipa.address.")
-        return Object.entries(entries).some(
-          ([k, v]) => k.endsWith(".pool") && (JSON.parse(v) as unknown[]).length >= depth,
+        const pooled = (await depositRecords(page)).filter(
+          (r) => r.broadcast?.kind === "pool" && r.broadcast.state === "landed",
         )
+        return pooled.length >= depth
       },
       { timeout: 300_000, intervals: [1_000] },
     )
@@ -197,4 +197,20 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
     { timeout: 300_000 },
   )
   return sipa
+}
+
+/** Sends Settings' Recover a Deposit form for `sipa` and `token`. */
+export async function recoverFromSettings(
+  page: Page,
+  sipa: string,
+  token: string,
+  opts?: { previousVersion: true },
+) {
+  await navigateTo(page, "Settings")
+  await page.getByText("Recover a Deposit", { exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Recover a deposit token" })
+  await form.getByLabel("Deposit address").fill(sipa)
+  await form.getByLabel("Token address").fill(token)
+  if (opts?.previousVersion) await form.getByRole("switch").click()
+  await form.getByRole("button", { name: "Continue" }).click()
 }
