@@ -4,11 +4,22 @@ import type {
   OxideDeploymentTable,
   PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
-import type { EnsClient, Resource, SkyFactoryPortals, SkySavings } from "@obsidion/front-core"
+import type {
+  EnsClient,
+  EnsNames,
+  RegistryTagResolution,
+  Resource,
+  SkyFactoryPortals,
+  SipaRecordRoute,
+  SkySavings,
+  TrackerRails,
+} from "@obsidion/front-core"
 import type {
   OxideTokenImmutables,
   PortalDomain,
   RegisteredTeeSigner,
+  SipaPortalTerms,
+  SwapOnWithdrawSimulator,
   WithdrawalExecutor,
   WithdrawalExecutorKind,
 } from "@obsidion/sdk"
@@ -54,6 +65,13 @@ export interface PageChain {
   tokenImmutables(portal: Address): Resource<OxideTokenImmutables>
   /** The published immutables of `token`, checked against its portal. */
   tokenImmutablesOf(token: string): Resource<OxideTokenImmutables>
+  /**
+   * The terms of the row a recorded SIPA's funds settle on: the row of `token`, the token they are
+   * in, or the intent's settlement row while none is recorded.
+   */
+  sipaPortalTerms(route: SipaRecordRoute, token: string | undefined): Resource<SipaPortalTerms>
+  /** `token`'s ERC-20 symbol and decimals, both immutable. */
+  tokenMetadata(token: Address): Resource<{ symbol: string; decimals: number }>
   /** The portal's `TX_AMOUNT_CAP()`, read through `client` when the caller has one. */
   txAmountCap(portal: Address, client?: PublicClient): Resource<bigint>
   /** The pinned deployment's `TX_AMOUNT_CAP()`. */
@@ -69,6 +87,10 @@ export interface PageChain {
   ): Resource<WithdrawalExecutor>
   /** The withdrawal subsidy the executor at `address` created. */
   executorSubsidyAt(address: Address): Resource<Address>
+  /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
+  withdrawalRails: Resource<TrackerRails | null>
+  /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */
+  swapSimulator(tuple: OxideEnvTuple): Resource<SwapOnWithdrawSimulator>
   /** The portals a Sky escrow factory's escrows deposit into. */
   skyFactoryPortalsAt(factory: Address): Resource<SkyFactoryPortals>
   /** The co-signer of `token`'s deployment. */
@@ -80,8 +102,12 @@ export interface PageChain {
   /** The Savings bridge; null where the pinned deployment has none. */
   savingsTuple: Resource<OxideEnvTuple | null>
   broadcasterArtifact: ReturnType<typeof webBroadcasterArtifact>
+  /** `tag`'s Registry resolution; a demand once it settles reads again. */
+  tagResolution(tag: string): Resource<RegistryTagResolution>
   /** The L1's ENS client, or null when that chain has no ENS registry (a local chain). */
   ensClient(): EnsClient | null
+  /** ENS primary names over {@link ensClient}, read once per address. */
+  ensName: EnsNames
 }
 
 /** What a page-wide read takes: the page's config and its memoized reads. */

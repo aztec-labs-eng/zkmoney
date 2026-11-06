@@ -65,7 +65,6 @@ import {
   type SipaProcessingObserver,
   type Task,
   type TeeSignerSource,
-  type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
@@ -158,7 +157,6 @@ export interface SessionDeps {
   pace: Pace
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
-  withdrawalRails(): Promise<TrackerRails | null>
   /** Why the account's deposits wait for their sweeps; undefined while it cannot read L1. */
   sipaProcessingObserver?(
     deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
@@ -348,7 +346,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       wallet,
       store: withdrawals,
       operations,
-      rails: deps.withdrawalRails,
+      rails: () => readyValue(deps.page.chain.withdrawalRails),
     }),
     wake,
     auth: deps.auth,

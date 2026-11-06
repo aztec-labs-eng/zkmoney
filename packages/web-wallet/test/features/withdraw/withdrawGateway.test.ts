@@ -88,7 +88,7 @@ vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn()
 const SUSDS = `0x${"5d".repeat(20)}`
 const l1Symbol = async (token: string) => (token === SUSDS ? "sUSDS" : "DAI")
 vi.mock("../../../src/features/sipa/loadDepositFacts", () => ({
-  tokenMetadata: async (_config: unknown, token: string) => ({
+  tokenMetadata: async (_page: unknown, token: string) => ({
     symbol: await l1Symbol(token),
     decimals: 18,
   }),

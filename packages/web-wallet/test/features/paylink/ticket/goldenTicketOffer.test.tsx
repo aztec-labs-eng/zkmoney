@@ -9,12 +9,15 @@ const config = await (await import("../../../support/seedBootConfig")).sandboxCo
 const { prefetchGoldenTicketOffer, useGoldenTicketOffer } = await import(
   "../../../../src/features/paylink/goldenTicketOffer"
 )
+const { openTestSession } = await import("../../../support/session")
+const { closeSession } = await import("../../../../src/session/session")
 
 const OFFER = { threshold: "3", schedule: { fee: "1", minDeposit: "0" } }
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 let retry: () => void
+let offers: ReturnType<typeof openTestSession>["page"]["ticketOffer"]
 function Probe() {
-  const read = useGoldenTicketOffer(config)
+  const read = useGoldenTicketOffer()
   retry = read.retry
   return (
     <span data-testid="read">
@@ -37,6 +40,7 @@ const mount = () => act(async () => root.render(<Probe />))
 beforeEach(() => {
   fetchMock.mockReset()
   vi.stubGlobal("fetch", fetchMock)
+  offers = openTestSession({ config }).page.ticketOffer
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -44,6 +48,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  closeSession()
   vi.unstubAllGlobals()
 })
 
@@ -70,14 +75,14 @@ describe("useGoldenTicketOffer", () => {
 
   it("starts a later read on the page from scratch, never from the early read another took", async () => {
     fetchMock.mockResolvedValueOnce(response({ goldenTicket: OFFER }))
-    await act(async () => prefetchGoldenTicketOffer(config))
+    await act(async () => prefetchGoldenTicketOffer(offers))
     await mount()
     act(() => root.unmount())
     root = createRoot(container)
 
     const seen: string[] = []
     function Later() {
-      const { offer } = useGoldenTicketOffer(config)
+      const { offer } = useGoldenTicketOffer()
       const shown = offer ? `offer:${offer.threshold}` : "loading"
       if (seen.at(-1) !== shown) seen.push(shown)
       return null

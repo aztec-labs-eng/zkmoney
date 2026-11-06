@@ -19,6 +19,7 @@ import {
   type IdentityView,
 } from "@obsidion/front-core"
 import { selfSipaNonce } from "@obsidion/sdk"
+import { createPageChain } from "../../../../src/app/pageChain"
 import { createSipaAddresses } from "../../../../src/features/deposit/sipaAddresses"
 import { windowKeys, type SipaKeys } from "../../../../src/features/deposit/sipaRail"
 import { defaultConfig } from "../../../support/page"
@@ -94,7 +95,10 @@ describe("recordShown", () => {
     const timestamp = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
     const store = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
     const addresses = createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
+      page: {
+        config: defaultConfig,
+        chain: createPageChain(defaultConfig, undefined, { tuple: TUPLE }),
+      },
       store,
       wallet: fixed("wallet", {
         node: { getBlock: async () => ({ header: { globalVariables: { timestamp } } }) },

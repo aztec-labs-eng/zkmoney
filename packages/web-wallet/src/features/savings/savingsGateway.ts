@@ -44,15 +44,14 @@ import {
   type Withdrawals,
   ON_DEMAND,
   resource,
+  useResource,
   type ReadonlyStore,
   type Resource,
   type ResourceState,
 } from "@obsidion/front-core"
-import { useSyncExternalStore } from "react"
 import { formatUnits, type Address, type Hex } from "viem"
 import { usdAtomicFloor } from "../../ui/format"
 import { ASSET_TUPLE_TIMEOUT_MS, l1PublicClient } from "../../config/oxideTuple"
-import { createExternalState } from "../../lib/externalState"
 import { withTimeout } from "../../lib/withTimeout"
 import {
   assertWithinWithdrawalLimit,
@@ -72,11 +71,8 @@ import {
 } from "../withdraw/withdrawGateway"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { l2TokenService } from "../token/l2TokenService"
-import { accountKitOf, type AccountKit, type Session } from "../../session/session"
+import { accountKitOf, useSession, type AccountKit, type Session } from "../../session/session"
 import type { PageFacts, PageChain } from "../../session/pageChain"
-
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
-const savingsAvailable = createExternalState(false)
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -106,13 +102,10 @@ export function readSkySavings({ config, chain }: PageFacts): Promise<SkySavings
 }
 
 /** The Savings bridge; undefined where the pinned deployment has none, and nothing then shows. */
-export function savingsTuple(reads: Pick<PageChain, "skySavings">): Promise<OxideEnvTuple | null> {
-  const tuple = readyValue(reads.skySavings).then((sky) => sky?.deployments.savings ?? null)
-  tuple.then(
-    (found) => savingsAvailable.set(!!found),
-    () => {},
-  )
-  return tuple
+export async function savingsTuple(
+  reads: Pick<PageChain, "skySavings">,
+): Promise<OxideEnvTuple | null> {
+  return (await readyValue(reads.skySavings))?.deployments.savings ?? null
 }
 
 export async function readLiveSavingsApy({ config, chain }: PageFacts): Promise<number | undefined> {
@@ -203,7 +196,7 @@ async function knownSkyExecutors(
 
 /** Whether Sky savings has been found for this profile: what shows the Savings surfaces. */
 export const useSavingsAvailable = (): boolean =>
-  useSyncExternalStore(savingsAvailable.subscribe, savingsAvailable.get)
+  !!useResource(useSession().page.chain.savingsTuple)
 
 /** The session's token service is Main's: the source of a move in, and what claims a move out. */
 export interface SavingsDeps {

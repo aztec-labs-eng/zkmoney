@@ -206,7 +206,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
   const migration = intent === "migration"
   // A burn to a backup passkey's deposit address pays for the key; the add has this one row.
   const backup = intent === "backup"
-  const ensName = useEnsName(record.recipient, useSession().page.chain.ensClient)
+  const ensName = useEnsName(record.recipient, useSession().page.chain.ensName)
   const hash = record.l2TxHash
   return (
     <ActivityListRow

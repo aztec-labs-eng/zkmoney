@@ -62,7 +62,7 @@ export function emailL1Caller(executor: Address, payee: Address): Promise<Fr> {
  * {@link emailL1Caller} ahead of it. No account/cache access.
  */
 export async function obtainEmailL1Proof(
-  clientId: string | undefined,
+  { config, noirWasm }: Pick<Session["page"], "config" | "noirWasm">,
   caller: Fr,
   params: EmailLock,
   onStage: (stage: EmailClaimStage) => void,
@@ -70,6 +70,7 @@ export async function obtainEmailL1Proof(
   signal?: AbortSignal,
 ): Promise<CachedZkProof> {
   if (!params.commitment) throw new Error("This link's escrow has not been read yet — try again")
+  const clientId = config.googleClientId
   if (!clientId) throw new Error("Google sign-in is not configured here")
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, caller.toBigInt())
@@ -79,7 +80,7 @@ export async function obtainEmailL1Proof(
   assertJwtEmailMatchesCommitment(jwt, "google", BigInt(params.commitment), params.email)
   onStage("proving-jwt")
   const bundle = await generateZkJwtProof(
-    new WebZkJwtProver(),
+    new WebZkJwtProver(noirWasm),
     jwt,
     "google",
     preimage,
@@ -133,7 +134,8 @@ export async function obtainEmailClaimProof(
   // The claims the registry + circuit check: aud must be in the registry allowlist, iss/jwk
   // must match its seeded keys, email must hash to the link's commitment, iat must be fresh.
   onStage?.("proving-jwt")
-  const proof = await generateZkJwtProof(new WebZkJwtProver(), jwt, "google", preimage, caller)
+  const prover = new WebZkJwtProver(own.page.noirWasm)
+  const proof = await generateZkJwtProof(prover, jwt, "google", preimage, caller)
   await own.zkJwtProofs.save(sealer, proof)
   return claimProof(proof)
 }

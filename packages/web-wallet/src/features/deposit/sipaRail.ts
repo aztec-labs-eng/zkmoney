@@ -31,24 +31,23 @@ import {
   type Resource,
   type SipaRow,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 
 /** The pinned deployment's token, which every self-derived address names before it is funded. */
 export async function pinnedToken(
-  config: WebWalletConfig,
+  page: PageFacts,
   tuple: OxideEnvTuple,
 ): Promise<{ address: Address; symbol: string; decimals: number }> {
   const address = requireTupleField(tuple, "token") as Address
-  return { address, ...(await tokenMetadata(config, address)) }
+  return { address, ...(await tokenMetadata(page, address)) }
 }
 
 /** The pinned table's rows the pipeline claims through, each token's metadata read off L1. */
 export async function railRows({ config, chain }: PageFacts): Promise<SipaRow[]> {
   const table = await readyValue(chain.deploymentTable)
-  return sipaRows(table, config.l1ChainId, (token) => tokenMetadata(config, token))
+  return sipaRows(table, config.l1ChainId, (token) => tokenMetadata({ chain }, token))
 }
 
 /** The unlocked account's keys the rail derives, observes and claims with. */
@@ -160,7 +159,7 @@ export function resolverDeploymentsResource(
     { from: [keys], lazy: true, backoff: "manual" },
     async ([keys]) => {
       const tuple = await readyValue(chain.oxideTuple)
-      const [meta, rows] = await Promise.all([pinnedToken(config, tuple), railRows(page)])
+      const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
       const deployments = await readResolverDeployments({
         publicClient: l1PublicClient(config),
         sources: [

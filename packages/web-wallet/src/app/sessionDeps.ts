@@ -46,12 +46,12 @@ import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
-import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { liveSavingsApy, type LiveApy } from "../features/savings/savingsGateway"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
 import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
+import { pageTicketOffer, type PageTicketOffer } from "../features/paylink/ticketOffer"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
@@ -76,6 +76,8 @@ import { pageWallet } from "../platform/wallet"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
 import { createPageChain, type PrimedReads } from "./pageChain"
+import type { NoirWasm } from "../platform/noirProver"
+import { pageNoirWasm } from "../platform/noirWasmStart"
 
 const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
@@ -149,8 +151,12 @@ export interface Page extends PageSessions {
   landingRate: Resource<LiveApy>
   /** The taps the pre-boot screen took before the wallet's router was up. */
   preBoot: PreBoot
+  /** The witness wasm every proof on the page waits for: started once, a failed start again. */
+  noirWasm: NoirWasm
   /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
   preparedTicket: PreparedTicket
+  /** The claim server's ticket offer, which the pre-boot visitor page reads early. */
+  ticketOffer: PageTicketOffer
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -189,6 +195,7 @@ export function openPage(
   // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
   const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
   const wagmi = wagmiConfig(config)
+  const noirWasm = pageNoirWasm()
   const page: Page = {
     config,
     chain,
@@ -211,7 +218,9 @@ export function openPage(
     sponsors: pageSponsors(auth),
     landingRate: liveSavingsApy({ config, chain }),
     preBoot: createPreBoot(),
-    preparedTicket: createPreparedTicket(),
+    noirWasm,
+    preparedTicket: createPreparedTicket(noirWasm),
+    ticketOffer: pageTicketOffer(config),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource: {
       get label() {
@@ -262,7 +271,6 @@ export const pageSessionDeps =
       pace: page.pace,
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
-      withdrawalRails: () => withdrawalRails(page),
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
       features: sessionTasks,

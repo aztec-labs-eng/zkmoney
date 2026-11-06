@@ -3,15 +3,13 @@ import { useEffect, useState } from "react"
 import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  SwapOnWithdrawSimulator,
   SwapTipExceedsInputError,
   type RelayerTipEstimate,
   type SwapEscrowOutput,
   type WithdrawalExecutor,
 } from "@obsidion/sdk"
-import { formatUnits, type Address, type PublicClient } from "viem"
+import { formatUnits, type Address } from "viem"
 import { Warning } from "../../ui/Warning"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts, PageChain } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
@@ -110,23 +108,6 @@ const echoEstimate = (amountAtomic?: bigint): SwapEstimate | undefined =>
     ? { amountOut: amountAtomic, decimals: DEFAULT_DECIMALS }
     : undefined
 
-// Caches the deployment reads (escrow implementation, feed, balance slot) across simulations.
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let simulatorCache: { key: string; simulator: SwapOnWithdrawSimulator } | undefined
-
-function swapSimulator(client: PublicClient, tuple: OxideEnvTuple): SwapOnWithdrawSimulator {
-  const addresses = {
-    swapEscrowFactoryV2: requireTupleField(tuple, "swapEscrowFactoryV2") as Address,
-    operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-    token: requireTupleField(tuple, "token") as Address,
-  }
-  const key = Object.values(addresses).join("|")
-  if (simulatorCache?.key !== key) {
-    simulatorCache = { key, simulator: new SwapOnWithdrawSimulator(client, addresses) }
-  }
-  return simulatorCache.simulator
-}
-
 /** The executor terms a quote prices: its fee, and who receives it. */
 export type ExecutorTerms = Pick<WithdrawalExecutor, "fee" | "beneficiary">
 
@@ -160,7 +141,7 @@ export async function simulateSwapForTuple(
   tuple: OxideEnvTuple,
   page: PageFacts,
 ): Promise<SwapQuote> {
-  const simulator = swapSimulator(l1PublicClient(page.config), tuple)
+  const simulator = await readyValue(page.chain.swapSimulator(tuple))
   const proverTip = args.proverTip ?? 0n
   const daiForGas = args.daiForGas ?? 0n
   const executor = await withdrawalExecutor(page.chain, tuple)

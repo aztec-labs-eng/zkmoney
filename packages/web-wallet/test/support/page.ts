@@ -16,6 +16,7 @@ import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
+import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
 import { createPageChain, type PrimedReads } from "../../src/app/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
@@ -32,6 +33,7 @@ import { TEST_CONFIG } from "./seedBootConfig"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
+import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -94,6 +96,8 @@ export function testPage(
   primed?: PrimedReads,
 ): Page {
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
+  // Read on a proof's first call: a suite that mocks the prover names no init.
+  const noirWasm = pageNoirWasm()
   const page: Page = {
     ...testCore(),
     config,
@@ -115,7 +119,9 @@ export function testPage(
     sponsors: pageSponsors(pageAuth),
     landingRate: fixed("landingRate", { apy: undefined }),
     preBoot: createPreBoot(),
-    preparedTicket: createPreparedTicket(),
+    noirWasm,
+    preparedTicket: createPreparedTicket(noirWasm),
+    ticketOffer: pageTicketOffer(config),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },

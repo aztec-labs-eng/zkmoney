@@ -17,10 +17,11 @@ const FIELDS: Record<Field, true> = {
   currentTxAmountCap: true,
   skySavings: true,
   savingsTuple: true,
+  withdrawalRails: true,
 }
 
 /** Members that are no read: a fake for one stands as given. */
-const PLAIN = new Set(["invalidateDeployment", "broadcasterArtifact", "ensClient"])
+const PLAIN = new Set(["invalidateDeployment", "broadcasterArtifact", "ensClient", "ensName"])
 
 /** Page reads over fakes of their reads: each demand calls its fake again, an undefined answer as null. */
 export const fakeReads = (fakes: Record<string, (...args: never[]) => unknown>) =>

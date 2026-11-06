@@ -180,7 +180,8 @@ async function broadcastSipa(
   const { config } = opts.session.page
   const publicClient = l1PublicClient(config)
   const contractService = await readyValue(opts.session.contractService)
-  const derived = slot && (await deriveSipa(config, wallet, tuple, keys, slot.day, slot.nonce))
+  const derived =
+    slot && (await deriveSipa(opts.session.page, wallet, tuple, keys, slot.day, slot.nonce))
   // The user already holds the address and may have shared it. Broadcasting anything else strands
   // whatever they were sent.
   const inputs: SipaPublishInputs | null =

@@ -43,7 +43,6 @@ import {
   type SipaDeposits,
   type Task,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { RegistrationPendingError } from "../registration/registrationRail"
@@ -159,13 +158,14 @@ export function slotFloor(salts: ReadonlySet<string>, selfSipaKey: Fr, day: numb
  * so the broadcast re-derives it rather than threading state through.
  */
 export async function deriveSipa(
-  config: WebWalletConfig,
+  page: PageFacts,
   wallet: ObsidionWallet,
   tuple: OxideEnvTuple,
   keys: SipaKeys,
   day: number,
   nonce: number,
 ) {
+  const { config } = page
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
   const user = keys.recipient
   const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
@@ -185,7 +185,7 @@ export async function deriveSipa(
     forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
     rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
   })
-  const meta = await pinnedToken(config, tuple)
+  const meta = await pinnedToken(page, tuple)
   const fields: SipaDepositFields = {
     sipaAddress: address,
     phase: "resolved",
@@ -289,14 +289,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       if (!shown && unpublished >= SELF_SLOTS.lookahead) throw new AddressesPublishingError()
       const day = shown?.day ?? (await chainEpochDay(wallet))
       const nonce = shown?.nonce ?? (await nextNonce(wallet, tuple, keys, day))
-      const { address, fields } = await deriveSipa(
-        deps.page.config,
-        wallet,
-        tuple,
-        keys,
-        day,
-        nonce,
-      )
+      const { address, fields } = await deriveSipa(deps.page, wallet, tuple, keys, day, nonce)
       const slot = { day, nonce, ...(owed.kind === "pool" ? { deployment: owed.deployment } : {}) }
       const owes = owed.kind === "pool" ? { kind: owed.kind } : owed
       await store.applyAll([

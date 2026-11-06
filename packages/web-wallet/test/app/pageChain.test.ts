@@ -194,19 +194,27 @@ describe("createPageChain", () => {
       oxideEnv: reads.oxideEnv,
       tokenImmutables: reads.tokenImmutables(PORTAL),
       tokenImmutablesOf: reads.tokenImmutablesOf(FEE_TOKEN),
+      sipaPortalTerms: reads.sipaPortalTerms({ forwardingTable: PORTAL, intent: 0 }, undefined),
+      tokenMetadata: reads.tokenMetadata(FEE_TOKEN),
       txAmountCap: reads.txAmountCap(PORTAL),
       currentTxAmountCap: reads.currentTxAmountCap,
       portalDomain: reads.portalDomain(PORTAL),
       bridgeOfToken: reads.bridgeOfToken(FEE_TOKEN),
       withdrawalExecutorAt: reads.withdrawalExecutorAt(PORTAL),
       executorSubsidyAt: reads.executorSubsidyAt(PORTAL),
+      withdrawalRails: reads.withdrawalRails,
+      swapSimulator: reads.swapSimulator(DEMO_OXIDE_TUPLE),
       skyFactoryPortalsAt: reads.skyFactoryPortalsAt(PORTAL),
       teeSignerOfToken: reads.teeSignerOfToken(FEE_TOKEN),
       connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
       skySavings: reads.skySavings,
       savingsTuple: reads.savingsTuple,
+      tagResolution: reads.tagResolution("alice"),
     } satisfies Record<
-      Exclude<keyof PageChain, "invalidateDeployment" | "broadcasterArtifact" | "ensClient">,
+      Exclude<
+        keyof PageChain,
+        "invalidateDeployment" | "broadcasterArtifact" | "ensClient" | "ensName"
+      >,
       Resource<unknown>
     >
     const settled = Promise.allSettled(
