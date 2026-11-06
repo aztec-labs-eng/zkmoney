@@ -39,7 +39,7 @@ runs:
           'packages/config-client/src/**', 'packages/config-client/package.json',
           'packages/config-client/tsconfig.json', 'packages/config-client/tsconfig.build.json', 'packages/passkey-web/src/**',
           'packages/passkey-web/package.json', 'packages/passkey-web/tsconfig.json', 'packages/passkey-web/tsconfig.build.json',
-          'packages/contracts/src/**', 'packages/contracts/package.json',
+          'packages/contracts/src/**', 'packages/contracts/pinned/**', 'packages/contracts/package.json',
           'packages/contracts/tsconfig.json', 'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
           'packages/sdk/src/**', 'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
