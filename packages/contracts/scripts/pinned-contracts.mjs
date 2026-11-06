@@ -17,6 +17,7 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
+import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { gunzipSync, gzipSync } from "node:zlib"
@@ -233,14 +234,23 @@ async function pin(names) {
   }
   const compiled = selected.filter((n) => !pins[n]?.upstream)
   for (const name of compiled) rmSync(path.join(TARGET, name), { recursive: true, force: true })
+  // pins.json records the tree's version, so only that toolchain compiles.
+  const version = treeAztecVersion()
+  const bin = path.join(os.homedir(), ".aztec", "versions", version, "bin")
   if (compiled.length) {
+    if (!existsSync(path.join(bin, "aztec"))) {
+      throw new Error(`no Aztec ${version} toolchain at ${bin}; run pnpm bootstrap to install it`)
+    }
     execFileSync("bash", ["packages/contracts/scripts/build_contracts.sh"], {
       cwd: repoRoot,
       stdio: "inherit",
-      env: { ...process.env, PIN_REBUILD: compiled.join(" ") },
+      env: {
+        ...process.env,
+        PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+        PIN_REBUILD: compiled.join(" "),
+      },
     })
   }
-  const version = treeAztecVersion()
   for (const name of compiled) {
     const files = readdirSync(path.join(TARGET, name))
       .filter((f) => f.endsWith(".json"))

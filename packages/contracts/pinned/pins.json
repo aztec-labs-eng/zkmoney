@@ -19,7 +19,9 @@
     "dir": "packages/contracts/contracts/alpha/alpha_account_simulated",
     "source": "97a217a4b5c0f3913850ce6b3a60a9f8df04196ef7713ac1be26b33651040cbd",
     "aztecVersion": "6.0.0",
-    "deps": ["https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"],
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
+    ],
     "artifacts": {
       "obsidion_alpha_account_simulated-ObsidionAccountAlphaSimulated.json": {
         "sha256": "922b98d3aa1832ff7325464d7418904d9d4d4fc625b6e47c7e0d62528aaebb89",
@@ -128,7 +130,9 @@
     "dir": "packages/contracts/contracts/link_locator",
     "source": "f778d7ec5963accdea52f52803d728060081c0e7f77cd4db787845b2469b87b7",
     "aztecVersion": "6.0.0",
-    "deps": ["https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"],
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
+    ],
     "artifacts": {
       "link_locator-LinkLocator.json": {
         "sha256": "02db538f7efdbbdc7634cfcbf904bc8b7e1956385e01c632f1ab7a1ebd41b1ff",
