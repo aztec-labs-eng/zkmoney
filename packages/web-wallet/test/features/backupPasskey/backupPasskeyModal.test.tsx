@@ -9,6 +9,7 @@ vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
+  GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: (p: {
     title: string
@@ -422,10 +423,12 @@ describe("the Passkeys modal's add entry", () => {
     expect(start()?.disabled).toBe(false)
   })
 
-  it("a failed creation keeps the picker and says why", async () => {
+  it("a closed prompt raises its sheet, whose Try again asks for the passkey again", async () => {
+    let asked = 0
     h.deps = makeBackupAddDeps({
       store: rotations,
       driver: async () => {
+        asked++
         throw new DOMException("Dismissed", "NotAllowedError")
       },
     }).deps
@@ -434,8 +437,12 @@ describe("the Passkeys modal's add entry", () => {
     await act(async () => save()!.click())
     await flush(3)
     expect(panel()).toBeNull()
-    expect(save()?.disabled).toBe(false)
-    expect(text()).toContain("The passkey request was closed or timed out.")
+    expect(save()).toBeNull()
+    await act(async () => byTestId("backup-failed-retry")!.click())
+    await flush(3)
+    expect(asked).toBe(2)
+    expect(h.addInputs).toMatchObject([{ choice: "phone" }, { choice: "phone" }])
+    expect(await rotations.get(OWNER)).toBeNull()
   })
 
   it("shows a pending record even once the account lists two keys, with no new entry", async () => {

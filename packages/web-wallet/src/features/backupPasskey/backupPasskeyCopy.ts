@@ -164,9 +164,7 @@ export const panelCopy = {
   title: "Backup passkey",
   approving: "Approving…",
   cancel: "Cancel",
-  checkAgain: "Check again",
   tryAgain: "Try again",
-  startOver: "Start over",
   done: "Done",
   doneLine:
     "Your backup passkey is ready. It opens this account on any device once that device signs in by tag.",
@@ -176,7 +174,6 @@ export const panelCopy = {
     "The backup passkey stays on your device but does not open this account. You can delete it from your passkey manager.",
   /** From `signed` on, the approval already given stays usable until the account next changes. */
   approvalStays: "The approval you gave stays usable until your account next changes.",
-  conflict: "Your passkeys changed on another device. Start again from the current list.",
   unverifiable: "Could not check, try again",
   fundingOnItsWay: "Your funding is on its way.",
   notCancellable:

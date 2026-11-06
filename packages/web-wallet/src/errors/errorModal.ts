@@ -44,8 +44,8 @@ export function showErrorModal(raised: Omit<ErrorModalPayload, "env">): void {
   else if (pending.length < MAX_PENDING) pending.push(payload)
 }
 
-/** The error shows whether or not the device can be described. */
-function reportEnv(): PasskeyReportEnv | undefined {
+/** The device and passkey provider a report sends; undefined when they can't be described. */
+export function reportEnv(): PasskeyReportEnv | undefined {
   try {
     return passkeyReportEnvFor(passkeyTelemetry.snapshot())
   } catch {

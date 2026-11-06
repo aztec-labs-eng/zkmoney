@@ -1,6 +1,5 @@
 /** Guards: the backup screens offer only safe actions, publish once, and stop once closed. */
 import { createPace } from "@obsidion/core/cadence"
-import type { ReactNode } from "react"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -11,7 +10,8 @@ import {
 } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   PrimaryGradientButton: ({
     title,
     onClick,
@@ -33,12 +33,6 @@ vi.mock("@obsidion/web-ds", () => ({
   IconCircle: () => null,
   Spinner: () => null,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="badge">{label}</span>,
-  SheetShell: ({ title, children }: { title: string; children?: ReactNode }) => (
-    <div className="zkm-sheet-shell">
-      <h2>{title}</h2>
-      {children}
-    </div>
-  ),
 }))
 
 /** The explorer links read the booted app's config, which a unit test has none of. */
@@ -201,9 +195,7 @@ async function render(made: Made, strict: boolean, pollMs = 0, approver?: string
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  const host = (
-    <Host deps={made.deps} approver={approver} onFinished={onFinished} />
-  )
+  const host = <Host deps={made.deps} approver={approver} onFinished={onFinished} />
   await act(async () => {
     root.render(strict ? <StrictMode>{host}</StrictMode> : host)
   })
@@ -212,8 +204,11 @@ async function render(made: Made, strict: boolean, pollMs = 0, approver?: string
 }
 
 const text = () => container.textContent ?? ""
-const button = (label: string) =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent === label)
+/** A button by its label or its test id. */
+const button = (name: string) =>
+  [...container.querySelectorAll("button")].find(
+    (b) => b.textContent === name || b.dataset.testid === name,
+  )
 const click = async (label: string) => {
   const b = button(label)
   if (!b) throw new Error(`no button ${label}`)
@@ -262,17 +257,16 @@ describe("BackupPasskeyScreens", () => {
     const made = await mount(signedRecord(), { world: { route: "route" } }, NO_POLL)
     await untilPhase(made.store, "attention")
     await flush(2)
-    expect(text()).toContain("The network is not paying for this right now.")
+    expect(errorText()).toBeUndefined()
     const route = made.deps.route as ReturnType<typeof vi.fn>
     route.mockRejectedValueOnce(new Error("rpc down"))
-    await click("Check again")
+    await click("backup-failed-check")
     await flush(3)
-    expect(text()).toContain("Could not check, try again")
-    expect(text()).not.toContain("The network is not paying for this right now.")
+    expect(errorText()).toBe(panelCopy.unverifiable)
     expect((await made.store.get(OWNER))?.attention).toBe("route")
-    expect(button("Cancel")).toBeDefined()
+    expect(button("backup-failed-cancel")).toBeDefined()
     made.world.route = "ok"
-    await click("Check again")
+    await click("backup-failed-check")
     await untilPhase(made.store, "published")
     await flush(3)
     expect(fundScreen()).not.toBeNull()
