@@ -66,6 +66,7 @@ export function useFeed({
   const savingsUnknown = savings === undefined
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
   const previousAccount = useStore(session.savedPreviousAccount.address)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const activeNetworkId = useResource(useSession().wallet)?.networkId
   const regSipa = registration?.sipaAddress
   const regTs = registration?.ts

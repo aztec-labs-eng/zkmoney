@@ -99,8 +99,10 @@ export async function readChainReads(
 ): Promise<ChainReads & { token: string }> {
   const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new WalletError("account.locked", "wallet locked")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const client = l1PublicClient(config)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const envTuple = await getFeeTokenBridgeTuple(config)
   const [funding, [main, ...others]] = await Promise.all([
     readBridgeDestination(client, envTuple).then((tuple) =>
@@ -142,6 +144,7 @@ function useBackupLinks(
   token: string | undefined,
 ): { open: PaylinkRecord[]; hold?: BackupLinkHold } | "unreadable" | undefined {
   const rescanned = useStore(useSession().paylinkSweep.rescanned)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const network = useResource(useSession().wallet)?.networkId
   // The links still in escrow, once loaded: a link not yet read is not "none".
   const links = useStore(useSession().reads.open)
@@ -214,6 +217,7 @@ export function useBackupEntryFacts(
   const synced = useAfter(useSession().milestones, READ_AFTER)
   const savingsMoves = useStore(useSession().savingsMoves.view)
   const replayed = useSavingsMovesReplayed(identity)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!active || !wallet || !contractService || !synced) return
     let stale = false

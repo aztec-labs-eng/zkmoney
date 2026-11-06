@@ -31,6 +31,7 @@ export function generationAddresses(config: WebWalletConfig, publicKeyHex: strin
 
 /** The configured node of a retired rollup, by rollup version. */
 async function retiredNodeOf(config: WebWalletConfig, rollupVersion: string) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const retired = (await getRetiredRollupSources(config)).find(
     (tuple) => tuple.rollupVersion === rollupVersion,
   )

@@ -122,6 +122,7 @@ export function useClaimCountdown(
   node: AztecNode | undefined,
 ): string | undefined {
   const [grid, setGrid] = useState<SlotGrid>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!node) return
     let live = true
@@ -145,6 +146,7 @@ export function useClaimCountdown(
   // says "about" until then.
   const [lead, setLead] = useState<number>()
   const firstRead = useRef<number>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (chainNow === undefined) return
     if (firstRead.current === undefined) firstRead.current = chainNow
@@ -152,6 +154,7 @@ export function useClaimCountdown(
   }, [chainNow])
 
   const [now, setNow] = useState<number>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!claimWait) return
     const read = () => setNow(Date.now() / 1000)

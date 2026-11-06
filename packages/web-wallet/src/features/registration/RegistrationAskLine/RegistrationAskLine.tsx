@@ -70,6 +70,7 @@ export function useRegistrationAsk(): RegistrationAsk | null {
 export function RegistrationAskLine() {
   const ask = useRegistrationAsk()
   if (!ask) return null
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   return (
     <p className="ww-deposit__ask" data-testid="deposit-registration-ask">

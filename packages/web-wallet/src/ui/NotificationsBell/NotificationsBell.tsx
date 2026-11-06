@@ -91,6 +91,7 @@ export function NotificationsBell({
   const hasPending = entries.some((e) => e.pending)
   const spinning = running || hasPending
   const wasOpen = useRef(open)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (wasOpen.current && !open) markAllRead()
     wasOpen.current = open
@@ -105,6 +106,7 @@ export function NotificationsBell({
   const [since] = useState(Date.now)
   const [queue, setQueue] = useState<NotificationEntry[]>([])
   const toast = queue[0] ?? null
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!hydrated) return
     const fresh = seen.current ? freshToasts(entries, seen.current, since) : []
@@ -112,15 +114,18 @@ export function NotificationsBell({
     if (fresh.length) setQueue((q) => [...q, ...fresh])
   }, [entries, hydrated, since])
   const dropToast = useCallback(() => setQueue((q) => q.slice(1)), [])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!toast) return
     const t = setTimeout(dropToast, 8000)
     return () => clearTimeout(t)
   }, [toast, dropToast])
   // Opening the panel shows the same entries; a toast for a dismissed entry has nothing to open.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (open) setQueue([])
   }, [open])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (toast && !entries.some((e) => e.id === toast.id)) dropToast()
   }, [entries, toast, dropToast])
@@ -131,6 +136,7 @@ export function NotificationsBell({
     opener(toast)?.()
   }
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {

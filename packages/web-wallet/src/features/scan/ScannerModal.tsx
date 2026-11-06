@@ -42,6 +42,7 @@ export function ScannerModal(props: ScannerModalProps) {
     if (!leaving.current && document.activeElement === document.body) closeButton.current?.focus({ preventScroll: true })
   }, [camera.state, error, busy, departing])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     mounted.current = true
     const transfer = createScanHandoff({

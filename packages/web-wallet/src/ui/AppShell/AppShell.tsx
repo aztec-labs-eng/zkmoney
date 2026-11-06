@@ -93,6 +93,7 @@ const NAV_TABS: NavItem[] = NAV_PHONE.filter(
 const navItems = (items: NavItem[], savings: boolean) =>
   items.filter((item) => item.path !== "/savings" || savings)
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw"])
 /** Nav items that start an action. */
 const NAV_ACTIONS: Record<string, WalletAction> = {
@@ -169,6 +170,7 @@ export function SidebarLayout({
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const finishLogout = useCallback(
     () => logout(session, () => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
@@ -177,6 +179,7 @@ export function SidebarLayout({
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useResource(useSession().account) || isDemoMode()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =
@@ -258,9 +261,11 @@ export function SidebarLayout({
     [openMenu, openReceive, openScanner, scannerAvailable],
   )
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     setOpen(false)
   }, [location.key, phone])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (notificationsOpen) setOpen(false)
   }, [notificationsOpen])

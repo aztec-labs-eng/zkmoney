@@ -167,6 +167,7 @@ export function EarningsCalculator({
   const [start, setStart] = useState(() => calculatorStart(balances))
   // A balance read after the sheet opened still fills the field, until the user has typed in it.
   const touched = useRef(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!touched.current) setStart(calculatorStart(balances))
   }, [balances?.savings, balances?.main])
@@ -174,6 +175,7 @@ export function EarningsCalculator({
   // The assumed rate follows the live APY until the user types one; Reset hands it back.
   const [rate, setRate] = useState(apy)
   const [rateTouched, setRateTouched] = useState(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!rateTouched) setRate(apy)
   }, [apy, rateTouched])

@@ -137,6 +137,7 @@ export async function checkFreshAddress(
 
 function liveDeps(open: Pick<Session, "withdrawals" | "contacts">): FreshAddressCheckDeps {
   return {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     client: l1PublicClient(getConfig()),
     withdrawals: () => open.withdrawals.all(),
     contacts: async () => (open.contacts ? open.contacts.all() : []),
@@ -156,6 +157,7 @@ export function useFreshAddressVerdict(
   const session = useSession()
   const [result, setResult] = useState<{ address: Address; verdict: FreshAddressVerdict }>()
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!address) return
     let active = true

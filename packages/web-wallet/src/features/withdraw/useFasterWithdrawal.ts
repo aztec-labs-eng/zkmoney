@@ -53,6 +53,7 @@ export function fasterWithdrawalOffer({
 }
 
 // Keeps the proof-latency calibration across quotes.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let estimatorCache:
   | { network: Network; node: WithdrawalSpeedupNode; estimator: WithdrawalSpeedupEstimator }
   | undefined
@@ -78,7 +79,9 @@ export const loadFasterWithdrawal = async (
   node: WithdrawalSpeedupNode,
   durations: BurnDurations,
 ): ReturnType<LoadFasterWithdrawal> => {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const publicClient = l1PublicClient(config)
   const estimate = await speedupEstimator(config.network, node, publicClient).estimate(
@@ -121,6 +124,7 @@ export function useFasterWithdrawal({
   const [answered, setAnswered] = useState(false)
   const on = active && node !== undefined
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     setOffer(undefined)
     setAnswered(false)

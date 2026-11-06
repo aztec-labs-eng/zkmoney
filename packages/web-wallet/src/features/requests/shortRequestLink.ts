@@ -149,7 +149,9 @@ interface ShortLink {
 }
 
 // One record per request across every mount, so a remounted sheet neither re-keys nor re-sends.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1628
 const links = new Map<string, ShortLink>()
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1628
 const listeners = new Set<() => void>()
 const changed = () => listeners.forEach((listener) => listener())
 
@@ -161,10 +163,13 @@ const changed = () => listeners.forEach((listener) => listener())
  */
 export function useShortRequestLink(code: ShareableRequest | undefined) {
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const obsidionAccount = useResource(session.account)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { contractService } = useContractServiceContext()
   const [, rerender] = useReducer((n: number) => n + 1, 0)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     listeners.add(rerender)
     return () => void listeners.delete(rerender)
@@ -217,6 +222,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
 
 function useShortLinksEnabled(contractService: ContractService | null | undefined): boolean {
   const [enabled, setEnabled] = useState(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!contractService) return
     let stopped = false

@@ -25,10 +25,13 @@ export interface WithdrawableSource {
   registration(): ReturnType<typeof createWebMetadataMigration>
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const withdrawable = createExternalState<readonly WithdrawableSource[]>([])
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let published: readonly WithdrawableSource[] = []
 // Portals whose funds no refund batch can take, such as a note above the portal's cap. A page serves
 // one account.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const unrefundable = new Set<string>()
 const skipKey = (portal: string) => portal.toLowerCase()
 
@@ -57,6 +60,7 @@ export function useWithdrawableSources(): readonly WithdrawableSource[] {
   return useSyncExternalStore(withdrawable.subscribe, withdrawable.get)
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const withdrawals = createExternalState(0)
 
 /** A withdrawal ended: the migration check reads the old versions again. */
@@ -85,6 +89,7 @@ export async function openOldVersionExit(
   { source, open }: Pick<WithdrawableSource, "source" | "open">,
   recipient?: Address,
 ): Promise<OldVersionExit> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const client = l1PublicClient(getConfig())
   const token = bridgeUnderlying(source) as Address
   const [session, symbol, decimals] = await Promise.all([

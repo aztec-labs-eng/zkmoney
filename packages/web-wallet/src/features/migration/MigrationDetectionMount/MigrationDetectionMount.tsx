@@ -183,9 +183,11 @@ const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
 class UpgradeStopped extends Error {}
 
 function useProfileRepoint(): boolean {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const booted = getConfig().oxideProfile.portal.toLowerCase()
   const { data } = useQuery({
     queryKey: ["profile-portal", booted],
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     queryFn: () => fetchLiveProfilePortal(),
     initialData: booted,
     staleTime: PROFILE_REPOINT_POLL_MS,
@@ -208,12 +210,14 @@ function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean 
 
 export function MigrationDetectionMount() {
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1625
   const obsidionWallet = useResource(session.wallet)
   const obsidionAccount = useResource(session.account)
   const tokenService = useResource(session.token)
   const { auth, balances, balanceStore, sipaDeposits, registrations, device, namespace, identity } =
     session
   const named = useStore(identity, (s) => !!s.value?.handle)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { contractService } = useContractServiceContext()
   const { notifications, milestones } = session
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
@@ -301,7 +305,9 @@ export function MigrationDetectionMount() {
   const withdrawing = useLocation().pathname.startsWith("/withdraw")
   const networkReady = useNetworkReady()
   const ask = useApprovalAsk()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => migrationRun.current?.abort(), [obsidionWallet, obsidionAccount])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionAccount) return
     const account = obsidionAccount.getAddress().toString()
@@ -323,6 +329,7 @@ export function MigrationDetectionMount() {
   // upgrade, read within `RECORD_CHECK_WAIT_MS`.
   const account = obsidionAccount?.getAddress().toString()
   const [bootChoice, setBootChoice] = useState<{ account: string; choose: boolean }>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionAccount) return
     const account = obsidionAccount.getAddress().toString()
@@ -356,6 +363,7 @@ export function MigrationDetectionMount() {
   const mainBalance = useStore(balances.view)
   const oldHoldings = useOldVersionHoldings()
   // Old versions not read yet hold the boot sync open.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!oldHoldings.pending) milestones.mark("oldVersionsRead")
   }, [oldHoldings.pending, milestones])
@@ -431,8 +439,10 @@ export function MigrationDetectionMount() {
     },
     [session, obsidionWallet, obsidionAccount, identity],
   )
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => clearTimeout(probeRetry.current), [refresh])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount) return
     let cancelled = false
@@ -489,6 +499,7 @@ export function MigrationDetectionMount() {
   const followRun = useRef<(source: OxideEnvTuple, promptless: boolean, shown?: boolean) => void>(
     () => {},
   )
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     // A follower needs both services, so the saved runs are read only once it can start.
     if (!obsidionWallet || !obsidionAccount || !current || !historic) return
@@ -636,7 +647,7 @@ export function MigrationDetectionMount() {
       followRun.current = () => {}
     }
     // A finished run's refreshes need not restart the follow.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
   }, [
     obsidionWallet,
     obsidionAccount,
@@ -648,6 +659,7 @@ export function MigrationDetectionMount() {
     featurePending,
   ])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionWallet) return
     void reconcilePendingPaylinks(session, obsidionWallet, checkSpent).catch((error) =>
@@ -668,6 +680,7 @@ export function MigrationDetectionMount() {
   }>()
   // The last scan left an old version's holdings unread.
   const [holdingsUnread, setHoldingsUnread] = useState(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     // A running migration moves the funds it would quote; it quotes them again once it stops.
     if (migrating) return
@@ -699,6 +712,7 @@ export function MigrationDetectionMount() {
         const portal = destination.portal.toLowerCase()
         if (destination === current || prices.has(portal)) continue
         try {
+          // eslint-disable-next-line local/page-singleton -- ZKM-1778
           const client = l1PublicClient(getConfig())
           const vault = await readSavingsVault(client, destination.portal as `0x${string}`)
           prices.set(portal, (await readSavingsPrice(client, vault)).sharePrice)
@@ -830,12 +844,13 @@ export function MigrationDetectionMount() {
     .filter((r) => r.awaitingFreeze)
     .map((r) => r.tuple.portal.toLowerCase())
     .join(",")
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!awaitingPortals) return
     const awaiting = residuals.filter((r) => r.awaitingFreeze).map((r) => r.tuple)
     return watchForFreeze(awaiting, () => void refresh(), session.pace)
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
   }, [awaitingPortals, refresh, session.pace])
   // Withdraw refunds a frozen source to L1 instead, while no upgrade run holds its funds.
   const withdrawable = useMemo(
@@ -893,7 +908,7 @@ export function MigrationDetectionMount() {
             }))
         : [],
     // `following` is what `followed` reads.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
     [
       metadataFlow,
       obsidionWallet,
@@ -909,14 +924,18 @@ export function MigrationDetectionMount() {
       destinationOf,
     ],
   )
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => setWithdrawableSources(withdrawable), [withdrawable])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => setWithdrawableSources([]), [])
   const withdrawn = useOldVersionWithdrawals()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (withdrawn) void refresh()
   }, [withdrawn, refresh])
   // A frozen source waits for its destination's migration feature: each poll reads only the
   // manifest again, and probes again once a waiting source has a route, with no reload.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!featurePending || !current) return
     const waiting = residuals
@@ -928,10 +947,11 @@ export function MigrationDetectionMount() {
       session.pace,
     )
     // `featurePending` names the watched set; a new residuals array alone does not restart it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
   }, [featurePending, current, destinationOf, refresh, session.pace])
   // A run waits with its source for the migration feature, as at boot; the saved runs are read
   // again once the feature is back.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (migrating || !resumeSource) return
     if (!featurePending.split(",").includes(resumeSource.portal.toLowerCase())) return
@@ -992,6 +1012,7 @@ export function MigrationDetectionMount() {
     metadataFlow &&
     registrationAnswer?.ask === registrationAsk &&
     !!registrationAnswer?.failed
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!registrationAsk) return
     const ask = registrationAsk
@@ -1044,6 +1065,7 @@ export function MigrationDetectionMount() {
     railPending === true &&
     !railUnread &&
     named
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionAccount || !askRegisteredHere) return
     let cancelled = false
@@ -1060,12 +1082,14 @@ export function MigrationDetectionMount() {
   }, [obsidionAccount, askRegisteredHere, registrations])
   // Home waits until a check reads every old version, unless the deployment counts none. With the
   // wallet locked nothing can be read in this page.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionAccount) return
     if (probed && scanned && !metadataFlow)
       markOldHoldingsRead(obsidionAccount.getAddress().toString())
     releaseOldHoldingsWait(probed && !scanned)
   }, [obsidionAccount, probed, scanned, metadataFlow])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => releaseOldHoldingsWait(false), [])
   // No check has read every old version yet, and the last one left one unread.
   const holdingsMissing =
@@ -1075,6 +1099,7 @@ export function MigrationDetectionMount() {
     (registrationNeeded ? current : registrationNeeded === false ? fundsOnly[0]?.tuple : undefined)
   const request = useMigrationDialogRequest()
   const seenRequest = useRef(request)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (request === seenRequest.current) return
     seenRequest.current = request
@@ -1222,6 +1247,7 @@ export function MigrationDetectionMount() {
   const stuckKey = dataKey(stuck)
   // Only a complete scan judges the row; an incomplete one leaves it as it is.
   const scanComplete = scanned && !scanFailed && !checkingMovable && !chainTimeUnknown
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!scanComplete) return
     if (stuck.length === 0)
@@ -1237,7 +1263,7 @@ export function MigrationDetectionMount() {
       }),
     )
     // `stuck` is read whenever its data changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
   }, [scanComplete, stuckKey, notifications])
 
   // The run the dialog shows goes on without the user, from before its saved record is read.
@@ -1304,6 +1330,7 @@ export function MigrationDetectionMount() {
   const registration = metadataFlow && (!!source || finishing)
   // A run's operation keeps the tab, as the bell says.
   const keepOpen = metadataFlow && runActive && losesTransaction
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(
     () =>
       setUpgradeStatus({
@@ -1314,8 +1341,10 @@ export function MigrationDetectionMount() {
       }),
     [state, runPhase, registration, keepOpen],
   )
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
   // What an answered check found, so the next boot shows 1 Choose before its probe answers.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionAccount || !metadataFlow) return
     if (state === "offered" || state === "finishing" || state === "none")
@@ -1325,6 +1354,7 @@ export function MigrationDetectionMount() {
   // a declined prompt 2 Sign again. A run still arriving stays the user's until one of these.
   const runStopped =
     metadataRecord?.phase === "needsAttention" || metadataRecord?.phase === "needsApproval"
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!flowRun || runActive) return
     setLeaving(false)
@@ -1347,6 +1377,7 @@ export function MigrationDetectionMount() {
     }
   }, [flowRun, runActive, state, runStopped, metadataRecord?.phase])
   // Any finished upgrade, a followed run's too.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (state === "none" || metadataRecord?.phase === "done")
       notifyIfArmed(upgradeDoneCopy.title, upgradingCopy.doneNotice)
@@ -1359,6 +1390,7 @@ export function MigrationDetectionMount() {
   useBackGuard(preparingShown, () => setLeaving(true))
   // Fully upgraded here: Home shows the live balance again.
   const [releaseRetries, setReleaseRetries] = useState(0)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (state !== "none" || !obsidionAccount) return
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -1376,6 +1408,7 @@ export function MigrationDetectionMount() {
     locked: lock.state === "held",
     lockChecked: lock.checked,
   })
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!requested || !cleared || !actionAsked?.then) return
     const run = actionAsked.then
@@ -1393,6 +1426,7 @@ export function MigrationDetectionMount() {
     (!probed || (metadataFlow && residuals.some((r) => movableState(r) !== false)))
   const repointAsked = repointed && !repointDismissed && !losesTransaction
   const onScreen = expected && !withdrawing && !repointAsked
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (account && chooseFirst && !(onScreen && !actionAsked))
       setBootChoice({ account, choose: false })
@@ -1400,6 +1434,7 @@ export function MigrationDetectionMount() {
   // It shows before Home, which holds every way to ask for the dialog, so no request can reach it.
   // One that does is reported, and still answered.
   const askedOverChoose = onScreen && requested
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!askedOverChoose) return
     console.warn("[migration] a dialog request reached boot's 1 Choose")
@@ -1412,6 +1447,7 @@ export function MigrationDetectionMount() {
     (probed && !scanned) ||
     SENT.has(metadataRecord?.phase ?? "preparing")
   const needsYou = waiting ?? (state === "failed" ? "failed" : undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!needsYou) {
       const retract = async () => {

@@ -99,6 +99,7 @@ export const PUBLIC_OPTIMISM_RPC_URL = "https://optimism-rpc.publicnode.com"
  * `VITE_ETHEREUM_MAINNET_RPC_URL` names that RPC; the public one stands in otherwise.
  */
 export function etherfiFactoryClient(): Reader {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   if (config.network === Network.MAINNET) return l1PublicClient(config)
   const url = import.meta.env.VITE_ETHEREUM_MAINNET_RPC_URL || PUBLIC_MAINNET_RPC_URL
@@ -127,6 +128,7 @@ export function useEtherfiAddressVerdict(
 ): EtherfiAddressVerdict {
   const [result, setResult] = useState<{ address: Address; verdict: EtherfiAddressVerdict }>()
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!address) return
     let active = true

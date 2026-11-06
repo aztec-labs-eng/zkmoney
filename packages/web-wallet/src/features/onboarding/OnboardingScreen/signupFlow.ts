@@ -245,6 +245,7 @@ function previewOf(mock: OnboardingMock | null): {
       tag: mock.handle,
       nameHash: `0x${"11".repeat(32)}` as Hex,
       l2Address: `0x${"22".repeat(32)}` as Hex,
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       l1ChainId: getConfig().l1ChainId,
       sipaAddress: `0x${"0".repeat(38)}c3`,
       fee: "0",
@@ -264,6 +265,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   // What the signup is decides at open; the rest is read as it acts.
   const inputs = live()
   const { draftTag, routeHandle, params } = inputs
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const { signup, pastUser, claims } = deps.session
   /** The session commands run under: the screen's, then whatever each hand-off returns. */
@@ -1642,6 +1644,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           const wallet = await readyValue(session.wallet, signal)
           if (!peekTicketSignup(tabStash)?.paid)
             prewarmGoldenTicket(session.page.preparedTicket, wallet, ticketFragment)
+          // eslint-disable-next-line local/page-singleton -- ZKM-1778
           await oxideEnvFor(config)
         }
         void bestEffort("unknown", warm())

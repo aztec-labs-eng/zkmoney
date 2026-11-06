@@ -94,6 +94,7 @@ export function ReceiveScreen() {
   const card = useSaveCard(tag ?? "")
   const session = useSession()
   const tokenService = useResource(session.token)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const wallet = useResource(session.wallet)
   const [who, setWho] = useState<"contact" | "anyone">("anyone")
   const [sending, setSending] = useState<string>()

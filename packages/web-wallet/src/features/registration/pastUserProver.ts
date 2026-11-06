@@ -16,6 +16,7 @@ export function signPastUserMessage(wagmi: Config, account: Hex): Promise<Hex> {
 }
 
 export function pastUserLeavesUrl(): string {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return new URL(`${getConfig().accountServiceUrl}/domain/eligibility/leaves`, location.href).href
 }
 

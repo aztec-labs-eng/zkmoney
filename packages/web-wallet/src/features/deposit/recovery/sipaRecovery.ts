@@ -230,9 +230,11 @@ export async function recoverDeposit(
   record: SipaDeposit,
   opts: RecoverDepositOptions,
 ): Promise<Hex> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   if (record.l1ChainId !== config.l1ChainId) throw new WalletError("recovery.wrongChain")
   const publicClient = l1PublicClient(config)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const token = requireTupleField(tuple, "token") as Address
 
@@ -348,6 +350,7 @@ async function recoveryDeployment(
   }
   const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
   if (!record.origin) {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     const { historic } = await detectHistoricDeployments({
       ...config.oxideProfile,
@@ -403,7 +406,9 @@ async function registrationCandidate(
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await session.auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   const derive = createRegistrationSipaDeriver({
     publicClient,
@@ -458,6 +463,7 @@ export async function readStrandedToken(
   networkId: string,
   previousVersion = false,
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const stored = async () => (await session.sipaDeposits.get(sipa)) ?? null
   // A registration address has a deposit record only once one is seeded: from this device's

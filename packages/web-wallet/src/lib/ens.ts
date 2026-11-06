@@ -4,6 +4,7 @@ import { getConfig, l1ChainFor, l1Transport } from "../config/env"
 
 /** The active L1's ENS client, or null when that chain has no ENS registry (a local chain). */
 export function ensClient(): EnsClient | null {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const chain = l1ChainFor(config.l1ChainId)
   if (!chain.contracts?.ensUniversalResolver) return null

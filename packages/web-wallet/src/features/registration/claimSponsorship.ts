@@ -178,6 +178,7 @@ export async function claimSponsorContext(
   opts: ClaimSponsorRailOptions = {},
 ): Promise<ClaimSponsorContext> {
   const { sponsor, rail } = await claimSponsorRail(deps, railName, opts)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   if (opts.tuple && rail.gate !== "registration") {
     throw new WalletError(
@@ -321,6 +322,7 @@ async function recoverNameClaim(
   { address, tag }: { address: string; tag: string },
   config: WebWalletConfig,
 ): Promise<NameClaimRecord | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const accountFactory = resolveOxideAccountFactory({ tuple })
   const registry = requireTupleField(tuple, "registry") as Hex
@@ -454,6 +456,7 @@ async function registrationSponsor(
   },
 ): Promise<ClaimSponsorContext> {
   const token = AztecAddress.fromStringUnsafe(
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     ctx.tuple?.l2Token ?? (await getOxideTuple(ctx.config)).l2Token,
   )
   const { acting } = ctx.accounts

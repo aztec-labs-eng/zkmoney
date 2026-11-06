@@ -255,6 +255,7 @@ export function HomeScreen() {
 
 function Home() {
   const { identity } = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const networkId = useResource(useSession().wallet)?.networkId
   const navigate = useNavigate()
   const phone = usePhoneLayout()
@@ -358,6 +359,7 @@ function Home() {
           savingsLedger?.excluded.map((e) => `${e.withdrawalLocalId}:${e.reason}:${e.backfilling}`),
         ].join("|")
       : undefined
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (hiddenKey === undefined) return
     console.info(
@@ -379,7 +381,7 @@ function Home() {
       }`,
     )
     // Keyed on what the line would say, so it prints once per change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806
   }, [hiddenKey])
   const totalText = hideBal
     ? HIDDEN_BALANCE
@@ -399,6 +401,7 @@ function Home() {
   const { claims } = useSession()
   const requestedClaim = useStore(claims.state, (s) => s.requested)
   const shownClaim = requestedClaim ?? claimFragment
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const { requests: requestItems, feed: feedItems } = selectHome(feed)
 

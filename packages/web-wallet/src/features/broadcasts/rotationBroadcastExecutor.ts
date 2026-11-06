@@ -122,8 +122,10 @@ export function rotationExecutor(
       const rotation = signedRotation(record)
       const keys = await unlockedSessionKeys(session, wallet)
       if (!keys) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const contractService = ContractService.getInstance()
       const sponsorDeps = { session, wallet, account: keys.account, contractService }
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const tuple = await getFeeTokenBridgeTuple(config)
       const sipa = rotation.sipa
       const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([

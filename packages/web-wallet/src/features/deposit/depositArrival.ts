@@ -25,6 +25,7 @@ export async function loadArrivalGrid(
  */
 export function useDepositArrivalMinutes(node: AztecNode | undefined): number | undefined {
   const [grid, setGrid] = useState<ArrivalGrid>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!node) return
     let live = true
@@ -38,6 +39,7 @@ export function useDepositArrivalMinutes(node: AztecNode | undefined): number | 
   }, [node])
 
   const [minutes, setMinutes] = useState<number>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!grid) return
     const compute = () =>

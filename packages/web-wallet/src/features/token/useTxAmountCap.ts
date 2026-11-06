@@ -15,13 +15,15 @@ export function useTxAmountCap(
   deployment?: () => Promise<Pick<OxideEnvTuple, "portal"> | undefined>,
 ): bigint | undefined {
   const [cap, setCap] = useState<bigint>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let live = true
     const read = deployment
       ? deployment().then((tuple) =>
+          // eslint-disable-next-line local/page-singleton -- ZKM-1778
           tuple ? txAmountCap(l1PublicClient(getConfig()), tuple.portal as Address) : undefined,
         )
-      : currentTxAmountCap()
+      : currentTxAmountCap() // eslint-disable-line local/page-singleton -- ZKM-1778
     void bestEffort(
       "unknown",
       read.then((value) => live && setCap(value)),
@@ -40,13 +42,14 @@ export function useTxAmountCap(
 export function useRowTxAmountCap(rowToken: string | undefined): bigint | undefined {
   const [cap, setCap] = useState<{ token: string; cap?: bigint }>()
   const token = rowToken?.toLowerCase()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!token) return
     let live = true
     void bestEffort(
       "unknown",
       Promise.resolve()
-        .then(() => getDeploymentTable(getConfig()))
+        .then(() => getDeploymentTable(getConfig())) // eslint-disable-line local/page-singleton -- ZKM-1778
         .then(
           (table) => live && setCap({ token, cap: tableRowByToken(table, token)?.txAmountCap }),
         ),

@@ -344,6 +344,7 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
   }, [])
 
   // Clamp scroll offsets when content or viewport changes.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     setScrollLeft((s) => Math.min(s, maxScrollLeft))
     setScrollTop((s) => Math.min(s, maxScrollTop))
@@ -1116,8 +1117,10 @@ export function ProfilePanel() {
   const [recording, setRecording] = useState(false)
   const [report, setReport] = useState<ProfileReport | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     void profiler.install()
     // The same handle the panel drives, for scripted recordings from the console or a Playwright
@@ -1126,6 +1129,7 @@ export function ProfilePanel() {
   }, [])
 
   // instrumentWallet is idempotent per wallet instance, so a re-render cannot double-wrap.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!obsidionWallet) return
     profiler.instrumentWallet(obsidionWallet)

@@ -135,6 +135,7 @@ export interface XmtpInboxReceiverDriverOptions {
 }
 
 export class XmtpInboxReceiverDriver {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1628
   private static instance: XmtpInboxReceiverDriver | null = null
 
   /**

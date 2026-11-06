@@ -68,7 +68,7 @@ function markerRead(fragment: string): KnownRead | null {
     amount:
       marker.amount === undefined
         ? undefined
-        : formatUnits(BigInt(marker.amount), tokenDecimalsForNetwork(getConfig().network)),
+        : formatUnits(BigInt(marker.amount), tokenDecimalsForNetwork(getConfig().network)), // eslint-disable-line local/page-singleton -- ZKM-1778
     claimableFrom: marker.claimableFrom,
     claimableUntil: marker.claimableUntil,
     memo: marker.memo,

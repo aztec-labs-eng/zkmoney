@@ -181,6 +181,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         : copy.unlockFailed
       : undefined
   const accountExists = useStore(session.accountRecord?.view ?? NO_RECORD, existence)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const { busy, run } = useAsyncAction()
   // `asked`: the key the refused unlock asked for, when the user chose one; its retries ask it again.
@@ -194,6 +195,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const phoneRef = useRef(false)
 
   // Leaving the screen ends the attempt behind its prompt: nothing commits for a pane that is gone.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(
     () => () => {
       attemptRef.current?.unmounted()
@@ -207,6 +209,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   if (accountExists === false || toEnter) return <Navigate to="/enter" replace />
   if (
     accountExists &&
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     (!credentialId || !hasRecordFor(passkeyMap, getConfig().rpId, credentialId))
   ) {
     return <Navigate to="/enter" replace />
@@ -326,7 +329,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   // On a card that leads with the phone, the credential that returned the wrong key is hidden there.
   const avoid = refusal?.macPhone ? failed : undefined
   const { cards, others } = credentialId
-    ? sessionKeys(passkeyMap, getConfig().rpId, credentialId, failed)
+    ? sessionKeys(passkeyMap, getConfig().rpId, credentialId, failed) // eslint-disable-line local/page-singleton -- ZKM-1778
     : { cards: undefined, others: [] }
   const exits = (
     <>

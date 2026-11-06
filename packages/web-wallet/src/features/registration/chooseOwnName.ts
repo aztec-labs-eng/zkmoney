@@ -64,6 +64,7 @@ export async function chooseOwnName(
     console.warn("[passkey] rename skipped: no active credential")
     return
   }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { rpId } = getConfig()
   const userHandle = userHandleFor(passkeyMap, rpId, credentialId)
   if (userHandle) renamePasskey(rpId, base64UrlToBytes(userHandle), tag)

@@ -62,6 +62,7 @@ export function WithdrawFreshScreen() {
     rescreen,
   } = useScreenedAddress(parsed, "withdraw", { debounceMs: 300 })
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     fireEvent("withdraw_opened", { method: "fresh" })
   }, [])

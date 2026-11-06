@@ -96,6 +96,7 @@ function ContactDetail() {
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
   const tokenService = useResource(session.token)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const networkId = useResource(session.wallet)?.networkId
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
   const book = contactBook(session)
@@ -189,6 +190,7 @@ function ContactDetail() {
   )
   const requestForm = useRef<HTMLDivElement>(null)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     routeVisit.current += 1
     // The previous person's page and its open forms must not survive into this route.
@@ -202,6 +204,7 @@ function ContactDetail() {
 
   // A person the book did not hold when the visit first read it is asked of the registry.
   const asksRegistry = loaded && firstSeen === null
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!asksRegistry) return
     let cancelled = false
@@ -303,6 +306,7 @@ function ContactDetail() {
     entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag,
   )
   const notUpgraded = upgraded === false
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (notUpgraded) setRequestDraft(undefined)
   }, [notUpgraded])
@@ -311,6 +315,7 @@ function ContactDetail() {
     if (!entry?.tag || !requestDraft || submitting || upgraded !== true) return
     setSubmitting(true)
     try {
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const config = getConfig()
       const walletAsset = resolveAssetConstants(config.network).DAI
       const row = newOutgoingRequest(

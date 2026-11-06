@@ -252,6 +252,7 @@ export async function scheduleSource(
   config: WebWalletConfig,
   client: PublicClient,
 ): Promise<Address> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const registry = requireTupleField(await getOxideTuple(config), "registry") as Address
   const controller = await bestEffort(
     "unknown",

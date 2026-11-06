@@ -28,6 +28,7 @@ export async function getSipaSweepRoutes(
       },
     ]
   }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const table = await getSipaDeploymentTable(config, sipaArgs.forwardingTable)
   return sipaSweepRoutes(table, config.l1ChainId, intent, sipaFactory)
 }

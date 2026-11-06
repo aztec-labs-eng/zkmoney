@@ -24,6 +24,7 @@ export type DeviceStorageKey = (typeof DEVICE_STORAGE_KEYS)[number]
 /** One active rollup per page, shared by every instance of this module. */
 const PARTITION_STATE = Symbol.for("zk.money/rollup-partition")
 type PartitionState = { version?: string }
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const state: PartitionState = ((globalThis as { [PARTITION_STATE]?: PartitionState })[
   PARTITION_STATE
 ] ??= {})

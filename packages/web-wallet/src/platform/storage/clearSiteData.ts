@@ -35,6 +35,7 @@ const browserDeps: ClearSiteDataDeps = {
 }
 
 // A page that just closed releases its OPFS handles and pool lock a moment later.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const TRANSIENT = new Set([
   "SqlitePoolBusyError",
   "NoModificationAllowedError",

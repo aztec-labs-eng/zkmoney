@@ -114,8 +114,10 @@ export function watchRequestPayment(
 export function useReceiveCode(enabled: boolean) {
   const identity = useStore(useSession().identity).value
   const tag = identity?.handle
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const rollupAddress = obsidionWallet?.networkId
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { contractService } = useContractServiceContext()
   const tokenService = useResource(useSession().token)
   const session = useSession()
@@ -200,6 +202,7 @@ export function useReceiveCode(enabled: boolean) {
   ])
   // Dev demo has no wallet; a production build drops this body and the import with it.
   const [demoDeps, setDemoDeps] = useState<CodeDeps>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!import.meta.env.DEV || !isDemoMode() || !enabled || !tag || !receiveCodes) return
     void import("../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => {
@@ -235,7 +238,9 @@ export function useReceiveCode(enabled: boolean) {
   const refresh = useCallback(() => load(currentCode), [load])
 
   // Each visit opens on a plain code, retried while it cannot be made.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => load(openCode), [load])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!failed || code) return
     const timer = setTimeout(() => load(openCode), POLL_MS)
@@ -244,6 +249,7 @@ export function useReceiveCode(enabled: boolean) {
 
   // A paid code never shows again: it is dropped at once and its replacement retried until minted.
   const retry = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => () => clearTimeout(retry.current), [])
   const paid = useCallback(
     (paidCode: ReceiveCode, found: Omit<PaidCode, "hadAddress">) => {
@@ -266,12 +272,14 @@ export function useReceiveCode(enabled: boolean) {
   const demo = import.meta.env.DEV && isDemoMode()
   const watched = useDepositWatch(code?.address && !payment && !demo ? code.address : null)
   const { record } = watched
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (code?.address && record && !isUnfundedSipaDeposit(record))
       paid(code, { via: "ethereum", amount: Number(record.amount) })
   }, [code, record, paid])
 
   // A code waiting for an address takes one when ready, and a stale one is replaced.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!code || payment || demo) return
     const replaceStale = () => {
@@ -281,6 +289,7 @@ export function useReceiveCode(enabled: boolean) {
   }, [code, payment, demo, refresh, deps?.requester, session.pace])
 
   // Private: a receive carrying the code's request id pays it.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!code || payment) return
     return watchRequestPayment(code, {

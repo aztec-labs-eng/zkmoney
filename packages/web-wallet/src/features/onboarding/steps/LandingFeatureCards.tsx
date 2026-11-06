@@ -52,6 +52,7 @@ const cardsShown = () =>
  * landing back behind the boot screen.
  */
 export function useLandingRate(): { ready: boolean; apy: number | undefined } {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const rate = useLiveSavingsApy()
   const [waits] = useState(cardsShown)
   return { ready: rate.settled || !waits, apy: rate.settled ? rate.apy : undefined }

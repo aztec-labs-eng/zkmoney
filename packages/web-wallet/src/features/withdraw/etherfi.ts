@@ -65,6 +65,7 @@ export async function saveEtherfiAddress(
  * `undefined` until the manifest answers; one that cannot be read fails closed.
  */
 export function useEtherfiAvailable(): boolean | undefined {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const swapStack = networkHasSwapStack(getConfig().network)
   const tuple = useOxideTuple(!SWAP_ROUTE_SHOWCASE && swapStack)
   if (SWAP_ROUTE_SHOWCASE) return true

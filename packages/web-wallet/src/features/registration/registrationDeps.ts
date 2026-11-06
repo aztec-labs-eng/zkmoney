@@ -95,6 +95,7 @@ export async function registrationAddressDeps(
   l1Client?: PublicClient,
   grantToken?: string,
 ) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { tuple, env, publicClient: envClient } = await oxideEnvFor(config)
   const publicClient = l1Client ?? envClient
   return {
@@ -170,6 +171,7 @@ export async function buildRetrySignDeps(
   deposits: Pick<SipaDeposits, "get" | "apply">,
   account: AccountOf,
 ): Promise<OxideSignDeps> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
     masterSecret: keys.secretKey,
@@ -223,6 +225,7 @@ export async function buildClaimSubscribeWitness(
   config: WebWalletConfig,
   nameHash?: Hex,
 ): Promise<NameClaimWitness> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const node = nameHash ?? composeWireNameHash(handle, ensDomain)

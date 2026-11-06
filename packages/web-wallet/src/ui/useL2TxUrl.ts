@@ -10,10 +10,13 @@ import { retiredRollupMajor } from "../platform/sourceGeneration"
  * wrong explorer.
  */
 export function useL2TxUrl(networkId: string | undefined): ((txHash: string) => string) | null {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { network, nodeUrl } = getConfig()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const active = useResource(useSession().wallet)?.networkId
   const current = !networkId || networkId.toLowerCase() === active?.toLowerCase()
   const [resolved, setResolved] = useState<{ networkId: string; major?: string }>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (current) return
     let cancelled = false

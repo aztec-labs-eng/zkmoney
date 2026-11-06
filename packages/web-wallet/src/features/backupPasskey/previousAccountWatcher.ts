@@ -461,6 +461,7 @@ async function moveDeps(
   if (keys.authProvider !== previous.signer)
     throw new WalletError("aborted", "a new session took over")
   const destination = keys.account.getAddress()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const contractService = ContractService.getInstance()
   const node = walletOutcomeNode(wallet)
   let named: Promise<boolean> | undefined
@@ -514,6 +515,7 @@ async function namedOnL1(
   secretKey: Fr,
   l2Address: string,
 ): Promise<boolean> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const generations = await loadOxideGenerations(wallet, ContractService.getInstance(), getConfig())
   const outcome = await resolveOxideIdentity(
     { ...generations, admissibleRollupVersions: new Set([generations.rollupVersion]) },
@@ -523,6 +525,7 @@ async function namedOnL1(
   return outcome.kind === "verified"
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1710
 let watcher: PreviousAccountWatcher | undefined
 
 /** The page's watcher. */

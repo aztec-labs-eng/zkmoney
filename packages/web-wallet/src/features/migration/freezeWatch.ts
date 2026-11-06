@@ -18,6 +18,7 @@ export function watchForFreeze(
   pace: Pick<Pace, "every">,
   intervalMs = FREEZE_POLL_MS,
   isFrozen = (tuple: OxideEnvTuple) =>
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     portalContract(l1PublicClient(getConfig()), tuple.portal as Address).isFrozen(),
 ): () => void {
   let stopped = false

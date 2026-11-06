@@ -23,6 +23,7 @@ export function useL1TokenBalance(opts: {
   const { account, wrongChain, token, pace } = opts
   const [balance, setBalance] = useState<L1TokenBalance>()
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     setBalance(undefined)
     if (!account || wrongChain) return

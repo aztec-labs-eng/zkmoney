@@ -43,7 +43,9 @@ export type NameProbe = { status: NameAvailability; grantValid: boolean; grantBo
 async function readAvailability(handle: string, grantToken?: string) {
   const bare = normalizeTag(handle)
   if (bare === null) throw new WalletError("name.invalid", handle)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const nameHash = composeWireNameHash(bare, requireTupleField(tuple, "ensDomain"))
   return accountServiceReader(config).availableNameDetails(nameHash, grantToken)
@@ -51,7 +53,9 @@ async function readAvailability(handle: string, grantToken?: string) {
 
 /** A tag the claim server draws for a visitor with no passkey yet, with the grant its claim spends. */
 export function drawTag(): Promise<DrawnNameResponse> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return getOxideTuple(config).then((tuple) =>
     new AccountServiceClient(config.accountServiceUrl, { readOnly: true }).drawName(
       requireTupleField(tuple, "ensDomain"),

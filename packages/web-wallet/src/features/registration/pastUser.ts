@@ -129,6 +129,7 @@ export function createPastUser(stash: typeof tabStash, wagmi: Config, auth: WebA
           const keys = await collectOnboardingKeys({ auth }, obsidionAccount)
           await claimPastUser(signature, {
             keys,
+            // eslint-disable-next-line local/page-singleton -- ZKM-1778
             accountService: accountServiceFor(getConfig(), keys),
             prove: provePastUser,
           })

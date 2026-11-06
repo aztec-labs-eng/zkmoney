@@ -111,6 +111,7 @@ export function useProvingOutcome(flow: string) {
     [flow],
   )
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const onPageHide = () => report("proving_abandoned")
     window.addEventListener("pagehide", onPageHide)
@@ -145,6 +146,7 @@ export function useCopy() {
   const [copied, setCopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => () => clearTimeout(timer.current), [])
 
   // A refused clipboard (permission denied, no gesture, insecure context) is ordinary and

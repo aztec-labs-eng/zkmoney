@@ -128,6 +128,7 @@ export function GoldenTicketIntro({
     if (matches("(prefers-reduced-motion: reduce)")) gone()
     else setState((now) => (now === "shown" ? "leaving" : now))
   }
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (state === "gone") return
     if (state === "leaving") {
@@ -139,6 +140,7 @@ export function GoldenTicketIntro({
     return () => clearTimeout(timer)
   }, [state])
   // Past the art breakpoint the intro is hidden and nothing it waits for happens: hand back now.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (typeof matchMedia !== "function") return
     const wide = matchMedia("(min-width: 960px)")

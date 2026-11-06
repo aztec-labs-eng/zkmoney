@@ -98,6 +98,7 @@ export function SavingsMoveDetailModal({
   onWithdraw?: () => void
   onClose: () => void
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const into = move.direction === "in"
   const from = into ? "Main Account" : "Savings"

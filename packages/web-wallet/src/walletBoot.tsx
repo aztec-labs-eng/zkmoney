@@ -45,12 +45,14 @@ async function resolveAndSeed(): Promise<PageBoot> {
   const onboardingMock = import.meta.env.DEV
     ? (await import("./dev/mockOnboarding")).mockOnboarding
     : undefined
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return { ...config, page: openPage(getConfig(), { onboardingMock }) }
 }
 
 /** The landing's rate needs only the config, so its read starts with it rather than with the app. */
 async function resolveAndPrefetch(): Promise<PageBoot> {
   const resolved = await resolveAndSeed()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   prefetchLiveSavingsApy()
   return resolved
 }

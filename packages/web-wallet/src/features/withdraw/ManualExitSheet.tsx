@@ -82,6 +82,7 @@ export function ManualExitSheet({
   done: ReactNode
   onClose: () => void
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const { pace } = useSession()
   const { copied, copy } = useCopy()

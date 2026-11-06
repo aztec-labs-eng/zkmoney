@@ -19,6 +19,7 @@ export interface NoirCircuit {
   abi: unknown
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let wasmReady: Promise<void> | null = null
 /** A failed init is not kept, so a warm-up that failed leaves the proof its own attempt. */
 function initWasm(): Promise<void> {

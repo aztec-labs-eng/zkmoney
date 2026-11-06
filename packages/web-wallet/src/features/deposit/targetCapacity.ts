@@ -61,6 +61,7 @@ const UNPROVEN: CapacityEligibility = {
   detail: "The portal this address forwards to can't be confirmed.",
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const terms = new Map<string, Promise<SipaPortalTerms>>()
 
 /** A recorded SIPA's row: its route, and the token its funds are in, which names the row they settle on. */
@@ -79,6 +80,7 @@ export function sipaPortalTerms(
   const id = recordedRowKey(route, token)
   let read = terms.get(id)
   if (!read) {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     read = loadDepositTokens(config, sipaIntentName(route.intent)).then((tokens) =>
       readSipaPortalTerms(l1PublicClient(config), {
@@ -114,6 +116,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
 
   const [resolved, setResolved] = useState<Resolved>()
   const [attempt, setAttempt] = useState(0)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!id) return
     let stale = false
@@ -122,6 +125,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
       : sipaPortalTerms(route!, record?.tokenAddress).then((read) => ({
           terms: read,
           key: portalCapacityKey({
+            // eslint-disable-next-line local/page-singleton -- ZKM-1778
             chainId: getConfig().l1ChainId,
             portal: read.portal,
             token: read.token,

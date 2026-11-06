@@ -5,6 +5,7 @@ import type { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 // is unset (pre-boot).
 type GenerationNode = ReturnType<typeof createAztecNodeClient>
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let activeNode: GenerationNode | undefined
 
 export function setActiveGenerationNode(node: GenerationNode | undefined): void {

@@ -252,10 +252,12 @@ export async function selfFinalize(
   wallet: FinalizeWallet | null,
   opts: SelfFinalizeOptions,
 ): Promise<Hex> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const wiring =
     recordWiring(record) ??
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await getOxideTuple(config))))
   if (!wiring) {
     throw new Error("Finalizing by hand isn't available on this network.")

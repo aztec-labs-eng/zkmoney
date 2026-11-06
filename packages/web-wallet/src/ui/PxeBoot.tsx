@@ -69,6 +69,7 @@ interface PxeBootState {
 const PxeBootContext = createContext<PxeBootTarget | undefined>(undefined)
 
 const retryBoot = () => void reloadPage()
+// eslint-disable-next-line local/page-singleton -- ZKM-1778
 const demandBoot = () => pageWallet().demand()
 
 /**
@@ -77,6 +78,7 @@ const demandBoot = () => pageWallet().demand()
  */
 export function usePxeBoot(): PxeBootState {
   const target = useContext(PxeBootContext)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const state = useStore(pageWallet())
   const demanded = useStore(walletDemanded)
   const identity = useStore(useOpenIdentity())
@@ -216,12 +218,14 @@ export function describeBootError(e: unknown): BootError {
     return {
       kind: "mismatch",
       field: e.field,
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       title: `The node at ${getConfig().nodeUrl} is not on this rollup`,
       message: `It reports ${e.field} ${e.got}; ${expected}. The wallet does not use a node that disagrees with L1.`,
     }
   }
   if (e instanceof ProfileRollupSkewError) {
     // Only a custom node or RPC can make the pinned version the user's doing; the enclave cannot.
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const { node, l1Rpc } = getConfig().endpoints
     const custom = !node.isDefault || !l1Rpc.isDefault
     return {
@@ -240,6 +244,7 @@ export function describeBootError(e: unknown): BootError {
     return {
       kind: "mismatch",
       field: e.field,
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       title: `The Ethereum RPC at ${shownL1Rpc(getConfig())} is on the wrong chain`,
       message: `It answered chain id ${e.got}; this network is chain ${e.expected}.`,
     }
@@ -247,6 +252,7 @@ export function describeBootError(e: unknown): BootError {
   if (e instanceof L1RpcSimulationUnsupportedError) {
     return {
       kind: "l1-rpc-no-simulate",
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       title: `The Ethereum RPC at ${shownL1Rpc(getConfig())} can't price withdrawals`,
       message:
         "It does not support eth_simulateV1, which the wallet needs to price a withdrawal to USDC, USDT or ETH. " +
@@ -254,6 +260,7 @@ export function describeBootError(e: unknown): BootError {
     }
   }
   if (e instanceof L1IdentityUnavailableError) {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     return {
       kind: "l1-unavailable",
@@ -349,7 +356,9 @@ export function PxeBootProvider({
   pxeBoot: PxeBootTarget
   children: ReactNode
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const state = useStore(pageWallet())
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (state.status === "failed" && pxeBoot.kind === "pxe") reportBootFailure(state.error, pxeBoot)
   }, [state, pxeBoot])
@@ -361,6 +370,7 @@ export function BootDemand() {
   const { pathname } = useLocation()
   const identity = useOpenIdentity()
   // On a route change only: an identity saved on a pay page waits for the screen that needs it.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!bootWaitsForDemand(identity.get(), pathname)) demandBoot()
   }, [identity, pathname])
@@ -368,8 +378,10 @@ export function BootDemand() {
 }
 
 const mountedSplashes: { inShell: boolean; covers: boolean }[] = []
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let bootScreenShown = false
 /** The app has drawn its first screen, so a screen standing in for it must go. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const firstScreen = createExternalState(false)
 
 export function useFirstScreenShown(): boolean {
@@ -380,7 +392,9 @@ const rootShowsText = () => {
   const root = document.getElementById("root")
   return (root?.innerText ?? root?.textContent ?? "").trim() !== ""
 }
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let splashWatch: number | undefined
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let splashLeaving: ReturnType<typeof setTimeout> | undefined
 
 /** The splash's fade in index.html. */
@@ -459,6 +473,7 @@ export function BootSplash({
   inShell?: boolean
   covers?: boolean
 }) {
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useLayoutEffect(() => {
     const copy = { inShell, covers }
     mountedSplashes.push(copy)

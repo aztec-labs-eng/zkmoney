@@ -20,17 +20,22 @@ export type UpgradeLock =
 const lockKey = (account: string) => `webwallet.upgradeLock/${account.toLowerCase()}`
 const versionKey = (account: string) => `webwallet.version/${account.toLowerCase()}`
 const createdKey = (account: string) => `webwallet.createdOn/${account.toLowerCase()}`
+// eslint-disable-next-line local/page-singleton -- ZKM-1778
 const pinned = () => getConfig().oxideProfile.portal.toLowerCase()
 // v2: a read settled before registration commitments were scanned is read again.
 const sourceReadKey = (account: string, source: string) =>
   `webwallet.retiredSourceRead.v2/${pinned()}/${source.toLowerCase()}/${account.toLowerCase()}`
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const changes = createExternalState(0)
 const changed = () => changes.set(changes.get() + 1)
 // Accounts whose saved runs were read this page, so the lock can be trusted.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const checked = createExternalState<ReadonlySet<string>>(new Set())
 // Storage shows a write before it is saved: a release reads as held until it is, and a failed one stays held.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const releasing = new Map<string, { lock: UpgradeLock; saved: Promise<void> }>()
 // A take not saved yet, which a second take waits on rather than reading it as held.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const acquiring = new Map<string, Promise<void>>()
 
 export function upgradeLock(account: string): UpgradeLock {
