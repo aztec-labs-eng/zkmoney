@@ -47,6 +47,7 @@ import {
   tokenResource,
   useStore,
   withdrawalTracker,
+  WITHDRAWAL_STEP_MS,
   type AccountResource,
   type Balances,
   type CatchUp,
@@ -79,6 +80,7 @@ import type {
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
+import { l1Spread } from "../config/env"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
@@ -342,6 +344,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       store: withdrawals,
       operations,
       rails: () => readyValue(deps.page.chain.withdrawalRails),
+      spread: l1Spread(WITHDRAWAL_STEP_MS),
     }),
     wake,
     auth: deps.auth,

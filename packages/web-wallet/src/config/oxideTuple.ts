@@ -7,6 +7,7 @@ import {
   oxideEnvFromTuple,
   readyValue,
   resolveOxideAccountFactory,
+  type SipaScanDeps,
 } from "@obsidion/front-core"
 import {
   oxideManifestDeployments,
@@ -17,6 +18,9 @@ import {
 } from "@obsidion/core/oxide"
 import type { PageChain } from "../session/pageChain"
 import { l1Transport, type WebWalletConfig } from "./env"
+import { depositGroup, SHARED, withdrawalGroup, type IsolationGroup } from "./isolation"
+import { groupsIsolated } from "../platform/groupFetch"
+import { spreadOver, staggered } from "../lib/jitter"
 
 /** How long one manifest tuple fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
@@ -101,7 +105,7 @@ export async function withRegistryController(
     return tuple
   }
   try {
-    const controller = await l1PublicClient(config).readContract({
+    const controller = await l1PublicClient(config, SHARED).readContract({
       address: tuple.registry as Address,
       abi: REGISTRY_CONTROLLER_ABI,
       functionName: "registrationController",
@@ -131,12 +135,38 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
   return value
 }
 
-/** One L1 public client over the configured chain + RPC. */
-export function l1PublicClient(config: WebWalletConfig): PublicClient {
+/** One L1 public client over the configured chain + RPC, in `group` (`l1Transport`). */
+export function l1PublicClient(config: WebWalletConfig, group?: IsolationGroup): PublicClient {
   return createPublicClient({
     chain: config.l1Chain,
-    transport: l1Transport(config),
+    transport: l1Transport(config, group),
   }) as PublicClient
+}
+
+/**
+ * With groups isolated, a client per withdrawal record, in the record's own group. Otherwise
+ * undefined, and every record reads through the page's client.
+ */
+export function withdrawalClients(
+  config: WebWalletConfig,
+): ((localId: string) => PublicClient) | undefined {
+  if (!groupsIsolated()) return undefined
+  return (localId) => l1PublicClient(config, withdrawalGroup(localId))
+}
+
+/**
+ * With groups isolated, reads each SIPA through its own group and spreads their start times over
+ * `windowMs`. Otherwise `{}`, which reads all SIPAs together.
+ */
+export function sipaReadsApart(
+  config: WebWalletConfig,
+  windowMs = 5_000,
+): Pick<SipaScanDeps, "clientFor" | "spread"> {
+  if (!groupsIsolated()) return {}
+  return {
+    clientFor: (sipa) => l1PublicClient(config, depositGroup(sipa)),
+    spread: spreadOver(windowMs),
+  }
 }
 
 /** An L1 client that folds the contract reads it is handed within 50 ms into one Multicall3 call. */
@@ -150,6 +180,27 @@ export function l1MulticallClient(config: WebWalletConfig): PublicClient {
     transport: l1Transport(config),
     // viem's default 1 KiB of calldata per batch holds six predictSIPA reads.
     batch: { multicall: { wait: 50, batchSize: 16_384 } },
+  }) as PublicClient
+}
+
+/**
+ * The client for reads that each name one deposit, note or commitment. With groups isolated, it
+ * sends each request in a group of its own, without Multicall3, and spaces out their start times
+ * (`staggered`). Otherwise it folds contract reads into Multicall3 calls.
+ */
+export function l1ApartClient(config: WebWalletConfig): PublicClient {
+  if (!groupsIsolated()) return l1MulticallClient(config)
+  const stagger = staggered()
+  return createPublicClient({
+    chain: config.l1Chain,
+    transport: (params) => {
+      const base = l1Transport(config)(params)
+      const request: typeof base.request = async (args, options) => {
+        await stagger(options?.signal)
+        return l1Transport(config)(params).request(args, options)
+      }
+      return { ...base, request }
+    },
   }) as PublicClient
 }
 

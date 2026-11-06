@@ -5,6 +5,7 @@ import { isZeroAddress } from "../utils/validate"
 import { L1_PLACEHOLDER_NAME, isUserLabel, type Contact, type Contacts } from "./contacts"
 import type { EnsNames } from "../core/services/ens"
 import { bestEffort, WalletError } from "./errors"
+import { allAtOnce, type Spread } from "./spread"
 
 const UNKNOWN_PROVIDER = "unknown"
 
@@ -92,28 +93,39 @@ const unnamedL1 = (entry: Contact): boolean =>
 /**
  * Names each unlabeled L1 contact (stored as the placeholder, so shown by its address) after its
  * ENS primary name, now and after every change of the book. A label the user typed is never
- * replaced. Returns the unsubscribe.
+ * replaced. `spread` decides when each lookup starts. Returns a function that stops the naming and
+ * cancels the lookups that have not started yet.
  */
 export function nameL1ContactsByEns(
   contacts: Pick<Contacts, "view" | "nameUnlabeledL1Contact">,
   names: EnsNames,
+  spread: Spread = allAtOnce,
 ): () => void {
+  const stopped = new AbortController()
   const run = () => {
     const { records, loaded } = contacts.view.get()
     if (!loaded) return
     void bestEffort(
       "unknown",
-      Promise.all(
-        records.filter(unnamedL1).map(async ({ address, l1Wallet }) => {
+      spread(
+        records.filter(unnamedL1),
+        async ({ address, l1Wallet }) => {
           const name = await names(address as Address)
           if (!name) return
           await contacts.nameUnlabeledL1Contact({ address, provider: l1Wallet!.provider }, name)
-        }),
-      ),
+        },
+        stopped.signal,
+      ).catch((error: unknown) => {
+        if (!stopped.signal.aborted) throw error
+      }),
     )
   }
   run()
-  return contacts.view.subscribe(run)
+  const unsubscribe = contacts.view.subscribe(run)
+  return () => {
+    unsubscribe()
+    stopped.abort()
+  }
 }
 
 export interface UpdateSavedL1WalletContactParams {

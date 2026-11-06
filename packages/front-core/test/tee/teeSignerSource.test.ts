@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
+import { http } from "viem"
 import { sepolia } from "viem/chains"
 
 // ---------------------------------------------------------------------------
@@ -50,7 +51,7 @@ function makeFakeClient(tuple: any = null) {
 }
 
 const L1_OPTS = {
-  l1RpcUrl: "http://l1.rpc",
+  l1Transport: http("http://l1.rpc"),
   l1Chain: sepolia,
   oxideClient: () => oxideClientHolder.current,
 }

@@ -4,7 +4,9 @@
  */
 import type { Address, Hex, PublicClient } from "viem"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
-import { observeSipas } from "../../../oxide/sipaObservation"
+import { allAtOnce } from "../../../engine/spread"
+import type { SipaScanDeps } from "../../../oxide/sipaScan"
+import { observeSipas, observeSipasApart } from "../../../oxide/sipaObservation"
 
 /** The minimum secret-bearing identity needed to find refundable value on L1. */
 export interface RefundableSipaSource {
@@ -49,8 +51,11 @@ export interface RefundableDepositScan {
   inTransit: InTransitSipaDeposit[]
 }
 
-/** Where one retired deployment's observation reads: its portal, its token and its window. */
-export interface RefundScanTarget {
+/**
+ * The L1 portal, token and block range to scan for one retired deployment. With `clientFor`, each
+ * SIPA is read through its own client (see `SipaScanDeps`).
+ */
+export interface RefundScanTarget extends Pick<SipaScanDeps, "clientFor" | "spread"> {
   publicClient: PublicClient
   portal: Address
   token: Address
@@ -69,7 +74,7 @@ export async function scanRefundableDeposits(
   consumed?: (deposits: readonly RefundableDeposit[]) => Promise<boolean[]>,
 ): Promise<RefundableDepositScan> {
   if (!sources.length) return { refundable: [], inTransit: [] }
-  const { observed, strays } = await observeSipas(target.publicClient, {
+  const params = {
     portals: [target.portal],
     tokens: [target.token],
     head: target.head,
@@ -80,7 +85,10 @@ export async function scanRefundableDeposits(
       inflows: false,
       ...(source.direct ? { direct: true } : {}),
     })),
-  })
+  }
+  const { observed, strays } = target.clientFor
+    ? await observeSipasApart(target.clientFor, target.spread ?? allAtOnce, params)
+    : await observeSipas(target.publicClient, params)
   if (strays.length)
     throw new Error(
       `${strays.length} portal deposit(s) to this account came from SIPAs it did not derive`,

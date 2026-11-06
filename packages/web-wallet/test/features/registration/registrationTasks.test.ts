@@ -57,6 +57,13 @@ import {
   table,
   type Step,
 } from "../../../../front-core/test/engine/taskTable"
+
+/** The Desktop build, with the launcher's Tor setting on. */
+function torOn() {
+  vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+  vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit", capabilities: ["tor"] })
+}
+
 fakeClock()
 const ends: (() => void)[] = []
 afterEach(() => {
@@ -446,6 +453,25 @@ describe("registrationRefunds", () => {
     expect(r.reconcile).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(r.reconcile).toHaveBeenCalledTimes(3)
+  })
+
+  it("with Tor on in the Desktop build, spreads the records over the interval, and a hide cancels the wait", async () => {
+    torOn()
+    try {
+      const r = refunds([pendingRecord(), pendingRecord({ sipaAddress: "0xc4" })])
+      r.h.start()
+      await flush()
+      expect(r.reconcile).not.toHaveBeenCalled()
+      r.h.hide()
+      await vi.advanceTimersByTimeAsync(4 * 15_000)
+      expect(r.reconcile).not.toHaveBeenCalled()
+      r.h.show()
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(r.reconcile).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+    }
   })
 })
 

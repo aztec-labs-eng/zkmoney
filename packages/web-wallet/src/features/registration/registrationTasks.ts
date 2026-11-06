@@ -34,6 +34,7 @@ import {
 } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import type { PageFacts } from "../../session/pageChain"
+import { l1Spread } from "../../config/env"
 import { depositAdmitted, depositShown, expectsEarned } from "./admission"
 import { readRegistrationStage } from "./openRegistration"
 import { askedTotal, signedSchedule, signedWithoutSchedule, termsUnpriced } from "./registrationAsk"
@@ -142,22 +143,25 @@ export function registrationHeal(
   })
 }
 
+const REFUNDS_MS = 15_000
+
 /** Remembers each refund the chain settled off the account's registration addresses. */
 export function registrationRefunds(own: {
   registrations: Pick<RegistrationStore, "view">
   sipaDeposits: Pick<SipaDeposits, "view">
   recovery: Pick<RegistrationRecovery, "reconcile">
 }): Task {
+  const spread = l1Spread(REFUNDS_MS)
   return task("registrationRefunds", {
     needs: {},
-    every: 15_000,
+    every: REFUNDS_MS,
     whenHidden: "pause",
     backoff: { baseMs: 15_000, maxMs: 300_000 },
     async run({ signal }) {
       const reconciled = Promise.all([
         loadRecords(own.registrations.view),
         loadRecords(own.sipaDeposits.view),
-      ]).then(([records]) => Promise.all(records.map((r) => own.recovery.reconcile(r))))
+      ]).then(([records]) => spread(records, (r) => own.recovery.reconcile(r), signal))
       await within(reconciled, "registrationRefunds", { signal })
     },
   })

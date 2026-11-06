@@ -21,6 +21,7 @@ import {
   previousAccountScan,
   provingBusy,
   rebuildPaylinks,
+  REFUND_CHECK_MS,
   resource,
   reorg,
   savingsLookup,
@@ -112,6 +113,7 @@ import {
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
+import { l1Spread } from "../config/env"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
@@ -276,7 +278,7 @@ export function sessionTasks(session: Core) {
           rows: derived([built.reads.paying], (rows) => rows.records),
           approve: (address) => contacts.approveAutoAdded(address),
         }),
-        nameL1ContactsByEns(contacts, session.page.chain.ensName),
+        nameL1ContactsByEns(contacts, session.page.chain.ensName, l1Spread(10_000)),
       )
     }
     return built
@@ -390,6 +392,7 @@ export function sessionTasks(session: Core) {
           settleOldVersionWithdrawal(session.page.config, session.savingsMoves, id, (hash) =>
             broadcastState(wallet, hash),
           ),
+        spread: l1Spread(REFUND_CHECK_MS),
       }),
       ...historicImports(
         wallet,

@@ -7,6 +7,7 @@ import {
   type RegistrationRecovery,
   type RegistrationRecoveryDeps,
 } from "@obsidion/front-core"
+import { depositGroup } from "../../config/isolation"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
@@ -22,7 +23,7 @@ export function registrationRecovery(
   return createRegistrationRecovery({
     registrations: own.registrations,
     sipaDeposits: own.sipaDeposits,
-    l1: () => l1PublicClient(config),
+    l1: (sipa) => l1PublicClient(config, depositGroup(sipa)),
     fundingTokens: (fee) => sipaFundingTokens(own.page, fee, "registration"),
     // The listed decimals when the table reads, the token's own otherwise: a failed table read
     // must not leave a confirmed refund unsized.

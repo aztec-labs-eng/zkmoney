@@ -14,6 +14,7 @@ import {
   type TokenTransfer,
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
+import type { Spread } from "../engine/spread"
 
 /** One SIPA address to observe. */
 export interface SipaSubject {
@@ -212,6 +213,43 @@ export async function observeSipas(
     balances ? holdings.map((a) => [a.toLowerCase(), balances.get(a.toLowerCase())!]) : [],
   )
   return { observed: out, strays, held, chainTime: holdingsRead?.timestamp }
+}
+
+/**
+ * {@link observeSipas}, but no single L1 request names two SIPAs with different commitments. SIPAs
+ * that share a commitment are read together, through the client `clientFor` gives the first one.
+ * Each address in `holdings` is read on its own. `spread` decides when each of these reads starts.
+ */
+export async function observeSipasApart(
+  clientFor: (address: Address) => PublicClient,
+  spread: Spread,
+  params: Parameters<typeof observeSipas>[1],
+  signal?: AbortSignal,
+): ReturnType<typeof observeSipas> {
+  const byCommitment = new Map<string, SipaSubject[]>()
+  for (const s of params.subjects) {
+    const key = s.commitment.toLowerCase()
+    byCommitment.set(key, [...(byCommitment.get(key) ?? []), s])
+  }
+  const sets = [
+    ...[...byCommitment.values()].map((subjects) => ({ subjects, holdings: [] })),
+    ...(params.holdings ?? []).map((address) => ({ subjects: [], holdings: [address] })),
+  ]
+  const parts: Awaited<ReturnType<typeof observeSipas>>[] = []
+  await spread(
+    sets,
+    async (set) => {
+      const anchor = set.subjects[0]?.address ?? set.holdings[0]!
+      parts.push(await observeSipas(clientFor(anchor), { ...params, ...set }))
+    },
+    signal,
+  )
+  return {
+    observed: new Map(parts.flatMap((part) => [...part.observed])),
+    strays: parts.flatMap((part) => part.strays),
+    held: new Map(parts.flatMap((part) => [...part.held])),
+    chainTime: parts.find((part) => part.chainTime !== undefined)?.chainTime,
+  }
 }
 
 /** Every address's balances and the head's timestamp in one read; undefined when it failed. */

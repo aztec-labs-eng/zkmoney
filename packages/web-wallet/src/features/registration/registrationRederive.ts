@@ -8,6 +8,7 @@ import type { Address, Hex } from "viem"
 import { REGISTRATION_SIGNED_FEES } from "@obsidion/core/constants"
 import {
   composeWireNameHash,
+  createOxideL1Reader,
   deriveBootstrapKey,
   deriveRegistrationAddress,
   legacyRegistrationSalt,
@@ -16,7 +17,7 @@ import {
 } from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PageFacts } from "../../session/pageChain"
-import { l1MulticallClient } from "../../config/oxideTuple"
+import { l1MulticallClient, l1PublicClient } from "../../config/oxideTuple"
 import { registrationAddressDeps } from "./registrationDeps"
 
 /** What every registration address of one wallet and name derives from. */
@@ -47,8 +48,14 @@ export async function registrationCandidates(
     deposits,
     l1MulticallClient(page.config),
   )
+  // The account address is read apart from the candidates' multicall, which carries the name: one
+  // request with both would link the account to the name.
+  const accountReader = createOxideL1Reader(l1PublicClient(page.config))
   const [owner, scheduleFee, { resolver }] = await Promise.all([
-    deps.l1.predictAccountAddress(deps.env.factory, deriveBootstrapKey(secret).address as Address),
+    accountReader.predictAccountAddress(
+      deps.env.factory,
+      deriveBootstrapKey(secret).address as Address,
+    ),
     deps.scheduleFee(),
     readyValue(page.chain.oxideEnv),
   ])

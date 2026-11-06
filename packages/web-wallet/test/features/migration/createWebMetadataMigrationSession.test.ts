@@ -95,6 +95,7 @@ async function compose(): Promise<Run> {
     toTokenService: {} as never,
     historic: tuple,
     current: tuple,
+    apartClient: () => ({} as never),
   })
   return run as unknown as Run
 }

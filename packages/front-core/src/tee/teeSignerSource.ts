@@ -1,4 +1,4 @@
-import { createPublicClient, fallback, http, type Chain, type Hex } from "viem"
+import { createPublicClient, fallback, type Chain, type Hex, type HttpTransport } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { loadTeeSigner, type ContractService, type RegisteredTeeSigner } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
@@ -26,23 +26,29 @@ export interface TeeSignerSource {
 /** Connects a signer for the domain of the L1 portal `portal` over the enclave fleet at `fleetUrl`. */
 export type FleetSignerConnector = (fleetUrl: string, portal: Hex) => Promise<RegisteredTeeSigner>
 
-/** Connects fresh `FleetSigner`s, reading each portal's `TeeRegistry` over `l1RpcUrl`. */
-export function fleetSignerConnector(l1RpcUrl: string, l1Chain: Chain): FleetSignerConnector {
+/**
+ * Connects a new `FleetSigner` per call, reading each portal's `TeeRegistry` over `l1Transport`.
+ * That transport's timeout is the only limit on the L1 reads `FleetSigner.connect()` makes, since
+ * its own AbortController does not cover them.
+ */
+export function fleetSignerConnector(
+  l1Transport: HttpTransport,
+  l1Chain: Chain,
+): FleetSignerConnector {
   // `ViemClient` requires `FallbackTransport<HttpTransport[]>`, and the `as unknown` bridges the readonly-vs-mutable
-  // tuple mismatch between this viem copy and the one the sdk uses. The http `timeout` bounds the L1 reads (the portal
-  // domain and the `TeeRegistry` registration) that `FleetSigner.connect()` makes outside its own AbortController.
+  // tuple mismatch between this viem copy and the one the sdk uses.
   const client = () =>
     createPublicClient({
       chain: l1Chain,
-      transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
+      transport: fallback([l1Transport]),
     }) as unknown as Parameters<typeof loadTeeSigner>[2]
   return (fleetUrl, portal) => loadTeeSigner(fleetUrl, portal, client())
 }
 
 export interface OxideTeeSignerSourceOptions {
-  /** L1 JSON-RPC URL for the chain the TEE binding lives on. */
-  l1RpcUrl: string
-  /** Viem `Chain` for the L1 (must match `l1RpcUrl`). */
+  /** L1 transport for the chain the TEE binding lives on. */
+  l1Transport: HttpTransport
+  /** Viem `Chain` for the L1 (must match `l1Transport`). */
   l1Chain: Chain
   /**
    * Optional transform applied to the manifest's `enclaveUrl` before connecting — lets a caller
@@ -76,7 +82,7 @@ export interface OxideTeeSignerSourceOptions {
  */
 export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions): TeeSignerSource {
   const { l1Chain, transformEnclaveUrl, getTuple, oxideClient } = options
-  const connect = options.connect ?? fleetSignerConnector(options.l1RpcUrl, l1Chain)
+  const connect = options.connect ?? fleetSignerConnector(options.l1Transport, l1Chain)
 
   return {
     label: `remote:${l1Chain.id}`,

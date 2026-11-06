@@ -28,6 +28,7 @@ import {
   type TrackerWiring,
   type WithdrawalTrackerNode,
 } from "../../src/engine/withdrawalTracker"
+import type { Spread } from "../../src/engine/spread"
 import {
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   SWAP_STUCK_THRESHOLD_MS,
@@ -625,6 +626,42 @@ describe("withdrawal tracker (chain-watching)", () => {
     })
   })
 
+  describe("isolation", () => {
+    it("reads each record through its own rails, started by the given spread", async () => {
+      const store = await seedStore()
+      for (const [id, tx] of [
+        ["w1", L2TX_1],
+        ["w2", L2TX_2],
+      ] as const) {
+        await store.create(submittingRecord(id))
+        await store.apply(id, { type: "mined", l2TxHash: tx, blockNumber: 100, rawAmount: "1" })
+      }
+      const shared = makeReader()
+      const own = new Map<string, WithdrawalFinalizationReader>()
+      const forRecord = (localId: string): TrackerRails => {
+        if (!own.has(localId)) own.set(localId, makeReader())
+        return { finalizationReader: own.get(localId)!, deployment: DEPLOYMENT }
+      }
+      const started: string[][] = []
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: shared,
+        forRecord,
+        spread: async (items, run) => {
+          started.push(items.map((r) => (r as WithdrawalRecord).localId))
+          await Promise.all(items.map(run))
+        },
+      })
+      await tracker.syncOnce()
+
+      expect(started).toEqual([["w1", "w2"]])
+      expect(shared.isSpent).not.toHaveBeenCalled()
+      expect(own.get("w1")!.isSpent).toHaveBeenCalledWith(WID_1)
+      expect(own.get("w2")!.isSpent).toHaveBeenCalledWith(WID_2)
+    })
+  })
+
   describe("a pass", () => {
     it("drives non-terminal records forward, and never regresses a done record", async () => {
       const store = await seedStore()
@@ -1202,7 +1239,11 @@ describe("withdrawalTracker task", () => {
     vi.useRealTimers()
   })
 
-  function harness(rails: () => Promise<TrackerRails | null>, store?: Withdrawals) {
+  function harness(
+    rails: () => Promise<TrackerRails | null>,
+    store?: Withdrawals,
+    spread?: Spread,
+  ) {
     const wallet = memoryStore<ResourceState<{ node: WithdrawalTrackerNode }>>({
       status: "pending",
     })
@@ -1213,6 +1254,7 @@ describe("withdrawalTracker task", () => {
       store: store ?? createWithdrawals({ db }),
       operations: { live: NO_FLOWS },
       rails,
+      spread,
     })
     let runtime: Runtime | undefined
     const start = () => {
@@ -1261,6 +1303,27 @@ describe("withdrawalTracker task", () => {
     h.ready()
     await runtime.wake(h.tracker)
     expect(rails).not.toHaveBeenCalled()
+  })
+
+  it("hands the pass's spread the run's signal, which a stop aborts", async () => {
+    const store = await seedStore()
+    await store.create({ ...submittingRecord("w1"), l2TxHash: L2TX_1 })
+    const signals: (AbortSignal | undefined)[] = []
+    const spread: Spread = (_items, _run, signal) => {
+      signals.push(signal)
+      return new Promise(() => {})
+    }
+    const rails = async (): Promise<TrackerRails> => ({
+      finalizationReader: makeReader(),
+      deployment: DEPLOYMENT,
+    })
+    const h = harness(rails, store, spread)
+    h.start()
+    h.ready()
+    await vi.waitFor(() => expect(signals).toHaveLength(1))
+    expect(signals[0]?.aborted).toBe(false)
+    h.stop()
+    expect(signals[0]?.aborted).toBe(true)
   })
 
   it("steps over the wallet's node; a wake during a pass runs again for records created meanwhile", async () => {

@@ -25,7 +25,8 @@ import {
   type SipaRecordRoute,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
-import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
+import { l1ChainFor, l1Transport, teeRegistryTransport, type WebWalletConfig } from "../config/env"
+import { SHARED } from "../config/isolation"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   fleetUrl,
@@ -34,6 +35,7 @@ import {
   loadManifestDeployments,
   oxideEnvOf,
   requireTupleField,
+  withdrawalClients,
   withRegistryController,
 } from "../config/oxideTuple"
 import {
@@ -78,6 +80,7 @@ export function createPageChain(
 ): PageChain {
   const { network } = config
   const client = () => l1PublicClient(config)
+  const shared = () => l1PublicClient(config, SHARED)
   const scans = deploymentScans()
   // After an invalidation each fetch revalidates with the host, so a host `max-age` cannot delay
   // a feature.
@@ -99,7 +102,7 @@ export function createPageChain(
   const table = resource(
     "deploymentTable",
     { ...ON_DEMAND, keep: DEPLOYMENT_TABLE_TTL_MS },
-    async () => readDeploymentTable(client(), (await readyValue(deployment)).deployment),
+    async () => readDeploymentTable(shared(), (await readyValue(deployment)).deployment),
   )
   const otherManifestSources = resource("otherManifestSources", ON_DEMAND, () => {
     const pins = (config.sourceRollups ?? []).flatMap((rollup) =>
@@ -132,7 +135,7 @@ export function createPageChain(
   const txAmountCap = keyedResource("txAmountCap", (portal: Address, publicClient?: PublicClient) =>
     readWithRetry(() => portalContract(publicClient ?? client(), portal).getTxAmountCap()),
   )
-  const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
+  const connect = fleetSignerConnector(teeRegistryTransport(config), config.l1Chain)
   const portalTerms = keyedResource(
     "sipaPortalTerms",
     async (_row: string, route: SipaRecordRoute, token: string | undefined) => {
@@ -183,7 +186,7 @@ export function createPageChain(
         const others = (await readyValue(reads.manifestBridges))
           .filter(({ portal }) => !pinnedPortals.has(lower(portal)))
           .map(bridgeOfTuple)
-        return readDeploymentTable(client(), {
+        return readDeploymentTable(shared(), {
           ...current,
           forwardingTable,
           bridges: [...current.bridges, ...others],
@@ -270,7 +273,7 @@ export function createPageChain(
       keep: 0,
     }),
     withdrawalRails: resource("withdrawalRails", ON_DEMAND, async () =>
-      trackerRails(client(), await readyValue(tuple)),
+      trackerRails(client(), await readyValue(tuple), withdrawalClients(config)),
     ),
     ...withdrawalReads(client),
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */

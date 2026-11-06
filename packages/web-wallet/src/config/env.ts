@@ -28,8 +28,16 @@ import {
 } from "@obsidion/core/constants"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
-import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
-import { http } from "viem"
+import {
+  allAtOnce,
+  WalletError,
+  type PredicateScreeningConfig,
+  type Spread,
+} from "@obsidion/front-core"
+import { http, type HttpTransport } from "viem"
+import { groupFetch, groupsIsolated } from "../platform/groupFetch"
+import type { IsolationGroup } from "./isolation"
+import { spreadOver } from "../lib/jitter"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type EndpointSource = "settings" | "default"
@@ -604,9 +612,60 @@ export async function resolveBootConfig(
 }
 
 /**
- * The L1 transport every browser-side public client shares — one seam for endpoint policy.
- * Same-tick requests coalesce into one JSON-RPC batch, so parallel reads cost one round trip.
+ * The L1 transport for requests in `group`. Requests made in the same tick go out as one JSON-RPC
+ * batch. With groups isolated, each call returns a new transport that batches only its own
+ * requests, so a batch never mixes groups. Otherwise the group is ignored.
  */
-export function l1Transport(config: WebWalletConfig) {
-  return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
+export function l1Transport(config: WebWalletConfig, _group?: IsolationGroup): HttpTransport {
+  if (!groupsIsolated()) return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
+  return groupTransport(config.l1RpcUrl)
+}
+
+/** The `fetch` for one L1 request made outside viem: in a group of its own when isolated. */
+export function l1Fetch(): typeof fetch {
+  return groupsIsolated() ? groupFetch("l1") : fetch
+}
+
+/**
+ * A transport to another chain's RPC at `url`: in a group of its own when groups are isolated, where
+ * viem's timeout is off because the group fetch sets its own.
+ */
+export function otherChainTransport(url: string): HttpTransport {
+  return groupsIsolated()
+    ? http(url, { timeout: 0, fetchFn: l1Fetch() })
+    : http(url, { timeout: 15_000 })
+}
+
+/** How a poll's per-group L1 reads start: spread over `windowMs` when isolated, else at once. */
+export function l1Spread(windowMs: number): Spread {
+  return groupsIsolated() ? spreadOver(windowMs) : allAtOnce
+}
+
+/**
+ * The transport for TEE registry reads: a new group of its own when groups are isolated, else
+ * unbatched with a 10 s timeout.
+ */
+export function teeRegistryTransport(config: WebWalletConfig): HttpTransport {
+  return groupsIsolated() ? l1Transport(config) : http(config.l1RpcUrl, { timeout: 10_000 })
+}
+
+/**
+ * viem merges the batches of all transports that share a URL and abort signal. Each group's
+ * requests get their own signal, which never aborts, so groups never share a batch. A request that
+ * brings its own signal is sent unbatched. viem does not retry, so retries stay in one layer.
+ */
+function groupTransport(url: string): HttpTransport {
+  const own = new AbortController().signal
+  const base = http(url, { batch: true, retryCount: 0, fetchFn: groupFetch("l1") })
+  return (params) => {
+    const transport = base(params)
+    return {
+      ...transport,
+      request: (args, options) =>
+        transport.request(args, {
+          ...options,
+          signal: options?.signal ? AbortSignal.any([own, options.signal]) : own,
+        }),
+    }
+  }
 }

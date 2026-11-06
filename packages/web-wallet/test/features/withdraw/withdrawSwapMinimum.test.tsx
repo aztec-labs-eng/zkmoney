@@ -32,9 +32,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   const { fakeSwapSimulator } = await import("../../fixtures/fakeSwapSimulator")
   return { ...sdk, SwapOnWithdrawSimulator: fakeSwapSimulator(sdk, control) }
 })
-vi.mock("../../../src/config/env", () => ({
-  l1Transport: () => ({}),
-}))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),

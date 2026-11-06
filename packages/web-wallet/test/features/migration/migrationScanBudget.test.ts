@@ -297,7 +297,10 @@ async function boot(
     if (chain.rejectSources) throw new Error("exceed maximum block range: 50000")
     return sourcesOf(sources)
   })
-  const found = await probeAccountResiduals(session, wallet, account, h.identity.current?.handle)
+  const found = await probeAccountResiduals(session, wallet, account, h.identity.current?.handle, {
+    client: () => (h.active.current as CountingClient).client,
+    sipas: () => ({}),
+  })
   return { l1, residuals: found?.residuals ?? [] }
 }
 

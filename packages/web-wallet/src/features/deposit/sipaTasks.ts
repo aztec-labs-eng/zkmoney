@@ -49,7 +49,8 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { SHARED } from "../../config/isolation"
+import { l1PublicClient, requireTupleField, sipaReadsApart } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import type { Session } from "../../session/session"
 import { fireEvent } from "../../lib/analytics"
@@ -70,6 +71,12 @@ const WATCH_MS = 4_000
 const ACTIVE_MS = 12_000
 /** A full pass once nothing is expected to change soon. */
 const IDLE_MS = 60_000
+/**
+ * The longest a scan pass spends spreading out its per-address reads, so a deposit screen's first
+ * check never waits long behind an idle pass. A pass spreads its reads in three rounds, one after
+ * another, so each round gets a third of this.
+ */
+const PASS_SPREAD_MS = 12_000
 /** How long one read of the resolver deployments serves the window. */
 const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
@@ -191,10 +198,13 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     keys: SipaKeys,
     recipient: AztecAddress,
     inputs: Awaited<ReturnType<typeof railInputs>>,
+    /** The pass's interval, which bounds how long its per-address reads are spread over. */
+    everyMs = WATCH_MS,
   ) => {
-    const publicClient = l1PublicClient(inputs.config)
+    const publicClient = l1PublicClient(inputs.config, SHARED)
     return {
       publicClient,
+      ...sipaReadsApart(inputs.config, Math.min(everyMs, PASS_SPREAD_MS) / 3),
       wallet,
       node: wallet.node,
       masterNullifierHidingKey: keys.nullifierHidingKey,
@@ -344,7 +354,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         oneAtATime("sipaCheck", signal, async () => {
           const inputs = await railInputs(deps.page, store, wallet.networkId)
           return scanPass({
-            ...scanDeps(wallet, keys, keys.recipient, inputs),
+            ...scanDeps(wallet, keys, keys.recipient, inputs, pace),
             discover: false,
             signal,
           })
@@ -359,6 +369,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     },
   })
 
+  let scanEvery = ACTIVE_MS
   const scan: Task = task("sipaScan", {
     needs: { wallet: deps.wallet, keys: deps.keys },
     // The PXE reads the events once the first balance is in.
@@ -379,7 +390,15 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             ? (await bestEffort("scan.incomplete", resolverCandidates(keys, signal))) ?? []
             : []
           return scanPass({
-            ...scanDeps(wallet, keys, keys.recipient, inputs),
+            ...scanDeps(
+              wallet,
+              keys,
+              keys.recipient,
+              inputs,
+              // An open deposit screen waits for this pass, so spread its reads over the short
+              // interval.
+              watchers.get() > 0 ? WATCH_MS : scanEvery,
+            ),
             discover: true,
             resolverCandidates: candidates,
             selfCandidates: (deployment, records, salts) =>
@@ -402,7 +421,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       } finally {
         end?.()
       }
-      return { nextMs: result.active === 0 ? IDLE_MS : ACTIVE_MS }
+      scanEvery = result.active === 0 ? IDLE_MS : ACTIVE_MS
+      return { nextMs: scanEvery }
     },
   })
 

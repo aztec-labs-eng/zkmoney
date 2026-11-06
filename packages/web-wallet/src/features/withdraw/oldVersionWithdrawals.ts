@@ -15,6 +15,7 @@ import {
   type SavingsMoves,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
+import { withdrawalGroup } from "../../config/isolation"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
@@ -108,7 +109,7 @@ export async function settleOldVersionWithdrawal(
     record.refunds.map(async (refund) => {
       if (refund.l1TxHash || refund.dropped) return
       const l1TxHash = await refundTx(
-        l1PublicClient(config),
+        l1PublicClient(config, withdrawalGroup(id)),
         refund.portal as Address,
         refund.ids,
         BigInt(record.fromBlock),

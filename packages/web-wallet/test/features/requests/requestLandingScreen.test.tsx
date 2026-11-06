@@ -56,12 +56,6 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagForCommit: (_page: unknown, tag: string) => tagLookup(tag),
 }))
-vi.mock("../../../src/config/env", async () => {
-  const { http } = await import("viem")
-  return {
-    l1Transport: () => http("http://127.0.0.1:8545"),
-  }
-})
 vi.mock("../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, unknown>, key: string) => tuple[key],
   l1PublicClient: () => "l1-client",

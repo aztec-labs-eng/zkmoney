@@ -97,6 +97,7 @@ const own = {
 const destinationDeployment = { features: [], bridges: [] }
 const route = { executor: "0xroute", subsidy: "0xsubsidy" }
 const current = { portal: "0xcurrent", rollupVersion: "7" } as never
+const apartClient = () => ({ getBlockNumber: async () => 9n } as never)
 const historic = { portal: "0xv5portal", rollupVersion: "5", l2Token: "0xsource-token" } as never
 const context = {
   destination: { portal: "0xdestportal", operationExecutor: "0xexecutor" },
@@ -114,6 +115,7 @@ async function sourceFor(destination = current, withdrawal?: { tipRecipient?: `0
     contractService: {} as never,
     toTokenService: {} as never,
     historic,
+    apartClient,
     current: destination,
     withdrawal: !!withdrawal,
     tipRecipient: withdrawal?.tipRecipient,
@@ -231,6 +233,7 @@ it("passes an ordinary-recovery queue role through to the shared session", async
     contractService: {} as never,
     toTokenService: {} as never,
     historic,
+    apartClient,
     current,
     recoveryOnly: true,
   })
@@ -264,6 +267,7 @@ describe("a manifest that can't be read", () => {
     contractService: {} as never,
     toTokenService: {} as never,
     historic,
+    apartClient,
     current,
   }
 
