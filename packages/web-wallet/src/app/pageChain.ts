@@ -77,13 +77,18 @@ export function slotGrid(wallet: Resource<{ node: AztecNode }>): Resource<Arriva
 /** How long the accepted tokens wait before a failed read is read again, doubling to 5 min. */
 export const DEPOSIT_TOKENS_RETRY_MS = 5_000
 
-/** What a SIPA of the pinned table accepts for each intent, read once a page; a failure retries. */
-export const depositTokenReads = (page: PageFacts) =>
-  keyedResource(
-    "depositTokens",
-    async (intent: SipaIntentName) => (await depositFacts()).loadDepositTokens(page, intent),
-    { backoff: { baseMs: DEPOSIT_TOKENS_RETRY_MS, maxMs: 300_000 } },
-  )
+/**
+ * What a SIPA of the pinned table accepts for each intent. A failure retries; a reader that opens
+ * after the table's reuse window reads it again, so a changed route shows.
+ */
+export const depositTokenReads = (
+  page: PageFacts,
+  load = async (intent: SipaIntentName) => (await depositFacts()).loadDepositTokens(page, intent),
+) =>
+  keyedResource("depositTokens", load, {
+    keep: DEPLOYMENT_TABLE_TTL_MS,
+    backoff: { baseMs: DEPOSIT_TOKENS_RETRY_MS, maxMs: 300_000 },
+  })
 
 /** What a page's reads start from in place of the manifest: the demo's fixtures. */
 export interface PrimedReads {
