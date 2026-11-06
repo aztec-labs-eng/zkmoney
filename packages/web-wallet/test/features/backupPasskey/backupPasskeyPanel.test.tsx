@@ -64,6 +64,7 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
 
 import { BackupPasskeyScreens } from "../../../src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
+import { recoveryCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import { EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
@@ -413,11 +414,11 @@ describe("BackupPasskeyScreens", () => {
     await flush(2)
     vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
     await click("Recover funds")
-    expect(text()).toContain("Nothing at the deposit address right now.")
+    expect(text()).toContain(recoveryCopy.nothingYet)
     await act(async () => void (await made.store.put(stranded("attempt-2"))))
     await flush(2)
-    expect(text()).not.toContain("Nothing at the deposit address right now.")
-    expect(button("Recover funds")).toBeDefined()
+    expect(text()).not.toContain(recoveryCopy.nothingYet)
+    expect(text()).toContain(recoveryCopy.gas)
   })
 
   it("offers a declined move's retry only once no earlier chunk is back in flight", async () => {
