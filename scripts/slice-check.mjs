@@ -3,7 +3,8 @@
 // (docs/proposals/web-wallet-refactor-preamble.md). Usage:
 //   node scripts/slice-check.mjs [base] [--write-layout-baseline] [--write-store-baseline]
 // A line ending in `// slice-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
-// The base must be an ancestor of HEAD: a stale or missing base would count its own commits as added.
+// The lines count from the merge base with the target branch, main unless CI3 names another
+// (see countFrom).
 // The layout check reads the web wallet's imports at HEAD and fails on each one the baseline does not
 // list; `--write-layout-baseline` rewrites the baseline from HEAD. The storage check does the
 // same for legacy stores and banned browser storage, but `--write-store-baseline` only prunes.
@@ -26,7 +27,10 @@ process.chdir(execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: 
 
 const writeLayoutBaseline = process.argv.includes("--write-layout-baseline")
 const writeStoreBaseline = process.argv.includes("--write-store-baseline")
-const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "origin/main"
+// The branch a PR targets, or the pushed branch (CI3's TARGET_BRANCH).
+const TARGET = process.env.TARGET_BRANCH || "main"
+const remote = `origin/${TARGET}`
+const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? remote
 const SCOPE = ["packages/web-wallet", "packages/front-core", "packages/passkey-web"]
 
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)
@@ -105,30 +109,57 @@ const RULES = [
 ]
 const IGNORE = /\/\/\s*slice-check-ignore\b(:\s*(\S.*))?/
 
-try {
-  execFileSync("git", ["merge-base", "--is-ancestor", base, "HEAD"], { stdio: "ignore" })
-} catch {
-  console.error(
-    `slice-check: ${base} is missing or not an ancestor of HEAD. Fetch it and rebase onto it first ` +
-      "(for example `git fetch origin main`).",
-  )
+const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 })
+const tryGit = (...args) => {
+  try {
+    return git(...args).trim()
+  } catch {
+    return undefined
+  }
+}
+const fail = (message) => {
+  console.error(`slice-check: ${message}`)
   process.exit(2)
 }
 
-const diff = execFileSync(
-  "git",
-  ["diff", "-U0", "--diff-filter=AMRD", `${base}...HEAD`, "--", ...SCOPE],
-  {
-    encoding: "utf8",
-    maxBuffer: 1 << 28,
-  },
-)
+// The commit the slice's lines are counted from. An explicit base must be an ancestor of HEAD, since
+// one that moved since HEAD left it would count its old commits as HEAD's. The default is the merge
+// base with the target branch, or HEAD's parent when HEAD is on it. A shallow clone (CI3's) fetches
+// the branch and deepens until the merge base is there.
+function countFrom() {
+  if (base !== remote) {
+    if (tryGit("merge-base", "--is-ancestor", base, "HEAD") === undefined)
+      fail(`${base} is missing or not an ancestor of HEAD. Rebase onto it, or omit it.`)
+    return git("rev-parse", base)
+  }
+  const head = git("rev-parse", "HEAD").trim()
+  const shallow = () => git("rev-parse", "--is-shallow-repository").trim() === "true"
+  // A shallow clone deepens HEAD too, fetched by sha; CI3 runs only pushed commits.
+  const fetch = (...args) => {
+    const refs = [...(shallow() ? [head] : []), `+refs/heads/${TARGET}:refs/remotes/${remote}`]
+    if (tryGit("fetch", "--quiet", ...args, "origin", ...refs) === undefined)
+      fail(`cannot fetch ${TARGET} from origin.`)
+  }
+  if (tryGit("rev-parse", "--verify", "--quiet", `${remote}^{commit}`) === undefined)
+    fetch(...(shallow() ? ["--depth=1"] : []))
+  for (let depth = 50; ; depth *= 2) {
+    const found = tryGit("merge-base", "HEAD", remote)
+    if (found !== undefined && found !== head) return found
+    if (found === head) {
+      if (tryGit("rev-parse", "--verify", "--quiet", "HEAD^") === undefined) fetch("--deepen=1")
+      return git("rev-parse", "HEAD^")
+    }
+    if (!shallow() || depth > 25_600) fail(`HEAD and ${remote} share no history.`)
+    fetch(`--deepen=${depth}`)
+  }
+}
+const mergeBase = countFrom().trim()
+
+const diff = git("diff", "-U0", "--diff-filter=AMRD", `${mergeBase}..HEAD`, "--", ...SCOPE)
 
 // A mock specifier resolves to a repo path at its revision: the base for a removed line, HEAD for
 // an added one. A removed mock's module maps through git's renames to where HEAD keeps it, commit by
 // commit, so a pure move stays a move after a later commit rewrites the file.
-const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 })
-const mergeBase = git("merge-base", base, "HEAD").trim()
 const tree = (rev) => new Set(git("ls-tree", "-r", "--name-only", rev).split("\n"))
 const baseFiles = tree(mergeBase)
 const headFiles = tree("HEAD")
