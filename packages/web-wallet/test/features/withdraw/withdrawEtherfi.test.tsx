@@ -23,12 +23,6 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  ContactStorage: {
-    get: () => ({
-      getEntries: () => Promise.resolve(contacts.entries),
-      onChange: () => () => {},
-    }),
-  },
   upsertSavedL1WalletContact: upsert,
   updateSavedL1WalletContact: update,
 }))
@@ -75,6 +69,9 @@ const { WithdrawEtherfiScreen } = await import(
 const { default: copy } = await import(
   "../../../src/features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen.copy"
 )
+const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
+const { testContacts } = await import("../../support/contacts")
 
 describe("WithdrawEtherfiScreen", () => {
   let container: HTMLDivElement
@@ -92,14 +89,21 @@ describe("WithdrawEtherfiScreen", () => {
       setter.call(input(), value)
       input().dispatchEvent(new Event("input", { bubbles: true }))
     })
-  const render = () =>
-    act(async () => {
+  /** The session's book, holding `contacts.entries` once the test renders. */
+  let book: ReturnType<typeof testContacts>
+  const render = async () => {
+    book = testContacts()
+    await book.addEntries(contacts.entries as never)
+    await book.all()
+    openTestSession({ contacts: book })
+    await act(async () => {
       root.render(
         <MemoryRouter initialEntries={["/withdraw/etherfi"]}>
           <WithdrawEtherfiScreen />
         </MemoryRouter>,
       )
     })
+  }
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -118,6 +122,7 @@ describe("WithdrawEtherfiScreen", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    closeSession()
   })
 
   it("keeps a pasted address as the ether.fi contact and opens the modal narrowed to USDC and USDT", async () => {
@@ -128,7 +133,7 @@ describe("WithdrawEtherfiScreen", () => {
     await type(RECIPIENT)
     expect(button(copy.continue).disabled).toBe(false)
     await click(button(copy.continue))
-    expect(upsert).toHaveBeenCalledWith({
+    expect(upsert).toHaveBeenCalledWith(book, {
       address: RECIPIENT,
       name: "ether.fi Cash",
       provider: "etherfi",
@@ -140,6 +145,7 @@ describe("WithdrawEtherfiScreen", () => {
         walletName: "ether.fi Cash",
         receiveAsset: "USDC",
         receiveAssets: ["USDC", "USDT"],
+        recipientWarning: undefined,
       }),
     )
   })
@@ -173,6 +179,22 @@ describe("WithdrawEtherfiScreen", () => {
     await type(RECIPIENT)
     expect(button(copy.continue).disabled).toBe(false)
     expect(text()).toContain(copy.verdict.unknown.title)
+    await click(button(copy.continue))
+    expect(modal).toHaveBeenLastCalledWith(
+      expect.objectContaining({ recipientWarning: copy.verdict.unknown }),
+    )
+  })
+
+  it.each([
+    [false, false],
+    [true, true],
+  ] as const)("screening cleared %s: the ether.fi status shows %s", async (cleared, shown) => {
+    factory.kind = "checking"
+    screening.cleared = cleared
+    await render()
+    await type(RECIPIENT)
+    expect(text().includes(copy.checking)).toBe(shown)
+    expect(!!container.querySelector("[data-screening]")).toBe(!cleared)
   })
 
   it("holds Continue while the screener has the address", async () => {
@@ -223,7 +245,7 @@ describe("WithdrawEtherfiScreen", () => {
     await click(button(copy.change))
     await type(RECIPIENT)
     await click(button(copy.continue))
-    expect(update).toHaveBeenCalledWith({
+    expect(update).toHaveBeenCalledWith(book, {
       originalAddress: SAVED,
       provider: "etherfi",
       address: RECIPIENT,
@@ -241,7 +263,7 @@ describe("WithdrawEtherfiScreen", () => {
     await type(RECIPIENT)
     await click(button(copy.continue))
     await act(async () => {})
-    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ address: RECIPIENT }))
+    expect(upsert).toHaveBeenCalledWith(book, expect.objectContaining({ address: RECIPIENT }))
   })
 
   it("starts from the most recently used ether.fi row", async () => {

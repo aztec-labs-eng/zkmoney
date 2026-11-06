@@ -1,8 +1,4 @@
-/**
- * The ticket offer read behind the visitor's "Receive to zk.money". A failed `/domain/info` is not
- * a confirmed absence: the hook says so and retries on demand, so the page never starts the paid
- * signup on a network blip.
- */
+// Guards: a failed offer read is not an absent offer; a stale prefetch never wins.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

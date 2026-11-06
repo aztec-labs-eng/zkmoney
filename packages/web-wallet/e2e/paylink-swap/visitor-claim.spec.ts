@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import type { Address } from "viem"
 import { mineBlocks, warpChainBy } from "../support/chain"

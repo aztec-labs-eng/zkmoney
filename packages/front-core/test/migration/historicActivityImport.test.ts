@@ -1,34 +1,30 @@
 import { describe, expect, it, vi } from "vitest"
+import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { QueueStatus } from "@obsidion/sdk"
 import {
   ACCOUNT_STORAGE_KEY,
-  AccountStorage,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   importHistoricActivity,
-  KEY_SAVINGS_MOVES,
   retiredDatabaseOf,
-  SavingsMoveStorage,
+  retiredSipaDeposit,
   TRANSACTIONS_STORAGE_KEY,
-  TRANSFER_SCAN_CURSOR_PREFIX,
-  transferScanNetworkOf,
+  scannedNetworks,
   type RetiredDatabase,
   type SavingsMoveRecord,
   type WithdrawalRecord,
 } from "../../src/core"
-import { createActivity } from "../../src/engine/activity"
+import { createTransfers } from "../../src/engine/transfers"
+import { createSavingsMoves } from "../../src/engine/savingsMoves"
+import { KEY_SAVINGS_MOVES } from "../../src/storageMigrations/savingsMoves"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
-import {
-  createSipaDeposits,
-  KEY_SIPA_DEPOSITS,
-  type SipaDeposit,
-} from "../../src/engine/sipaDeposits"
-import { createWithdrawals, KEY_WITHDRAWALS } from "../../src/engine/withdrawals"
+import { createSipaDeposits, type SipaDeposit } from "../../src/engine/sipaDeposits"
+import { createWithdrawals } from "../../src/engine/withdrawals"
+import { KEY_SIPA_DEPOSITS } from "../../src/storageMigrations/sipaDeposits"
+import { KEY_WITHDRAWALS } from "../../src/storageMigrations/withdrawals"
 import type { TokenInTxService, TokenTransaction, Transaction } from "../../src/types"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
-import { resetSingleton } from "../__test-helpers__/resetSingleton"
 
 const ACTIVE = "0xactive"
 const OLD = "0xold"
@@ -82,7 +78,7 @@ const withdrawal = (overrides: Partial<WithdrawalRecord>): WithdrawalRecord =>
     ...overrides,
   } as WithdrawalRecord)
 
-const cursorKey = (networkId: string) => `${TRANSFER_SCAN_CURSOR_PREFIX}${networkId}/${ACCOUNT}`
+const cursorKey = (networkId: string) => `@obsidion/transfer-scan/cursor/v1/${networkId}/${ACCOUNT}`
 
 const retired = retiredDatabaseOf
 
@@ -121,14 +117,12 @@ const readOf =
     Promise.resolve(dbs.map(read))
 
 function setup() {
-  resetSingleton(AccountStorage as unknown as { instance: AccountStorage | null })
   const storage = new InMemoryStorageAdapter()
-  AccountStorage.get(storage)
-  const transactions = createActivity({ db: openDatabase(memoryBackend()) })
+  const transactions = createTransfers({ db: openDatabase(memoryBackend()) })
   const sipaBackend = memoryBackend()
   const sipaDeposits = createSipaDeposits({ db: openDatabase(sipaBackend), account: true })
   const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
-  const savingsMoves = new SavingsMoveStorage(storage)
+  const savingsMoves = createSavingsMoves({ db: openDatabase(memoryBackend()) })
   const deps = (dbs: RetiredDatabase[], ownsStorage?: () => boolean) => ({
     storage,
     readOtherDatabases: readOf(dbs),
@@ -255,7 +249,22 @@ describe("importHistoricActivity", () => {
     })
 
     expect((await importHistoricActivity(deps([db])))?.savingsMoves).toBe(1)
-    expect(savingsMoves.list()).toEqual([{ ...move("w1", { deposit: claimed }), retired: true }])
+    expect(await savingsMoves.all()).toEqual([
+      { ...move("w1", { deposit: claimed }), retired: true },
+    ])
+  })
+
+  it("skips a retired Savings move that does not read, and carries the rest", async () => {
+    const { savingsMoves, deps } = setup()
+    const good = { withdrawalLocalId: "w1", direction: "in", amount: "5", startTime: 1 }
+    const db = database("7", {
+      scanned: [OLD],
+      withdrawals: [withdrawal({}), withdrawal({ localId: "w2" })],
+      savingsMoves: [good, { withdrawalLocalId: "w2", amount: "5" }] as SavingsMoveRecord[],
+    })
+
+    expect((await importHistoricActivity(deps([db])))?.savingsMoves).toBe(1)
+    expect(await savingsMoves.all()).toEqual([{ ...good, retired: true }])
   })
 
   it("dedups link rows by link when they carry no hash", async () => {
@@ -533,13 +542,33 @@ describe("importHistoricActivity from a source generation", () => {
   })
 })
 
-describe("transferScanNetworkOf", () => {
-  it("reads the network off a cursor key, with or without an endpoint scope", () => {
-    expect(transferScanNetworkOf(cursorKey(OLD))).toBe(OLD)
-    expect(transferScanNetworkOf(`${TRANSFER_SCAN_CURSOR_PREFIX}${OLD}/abc123/${ACCOUNT}`)).toBe(
-      OLD,
-    )
-    expect(transferScanNetworkOf(`${TRANSFER_SCAN_CURSOR_PREFIX}/${ACCOUNT}`)).toBeUndefined()
-    expect(transferScanNetworkOf("@obsidion/transfer-scan/joined/v1/0xold/0xacc")).toBeUndefined()
+describe("retiredSipaDeposit", () => {
+  it("finds an unswept deposit the import skips, stamped with the database's network", () => {
+    const unswept = deposit({ sipaAddress: "0xSIPA9", phase: "broadcast" })
+    const db = database("7", { scanned: [OLD], deposits: [unswept] })
+
+    expect(retiredSipaDeposit(db, "0xsipa9")).toEqual({ ...unswept, networkId: OLD })
+    expect(retiredSipaDeposit(db, "0xother")).toBeNull()
+  })
+
+  it("returns null for a record whose network cannot be told", () => {
+    const db = database("7", {
+      scanned: [OLD, "0xolder"],
+      deposits: [deposit({ phase: "broadcast" })],
+    })
+
+    expect(retiredSipaDeposit(db, "0xsipa1")).toBeNull()
+  })
+})
+
+describe("scannedNetworks", () => {
+  it("reads the networks off cursor keys in both layouts, with or without an endpoint scope", () => {
+    const db = retired("7", {
+      [cursorKey(OLD)]: "1",
+      [`acct/transferScanCursor/0xnew/abc123/${ACCOUNT}`]: "2",
+      [`acct/transferScanCursor//${ACCOUNT}`]: "3",
+      "@obsidion/transfer-scan/joined/v1/0xother/0xacc": "4",
+    })
+    expect([...scannedNetworks(db)].sort()).toEqual(["0xnew", OLD].sort())
   })
 })

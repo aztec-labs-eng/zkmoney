@@ -19,14 +19,15 @@ import { provingDevice } from "../lib/provingDevice"
 import type { PxeBootTarget } from "../ui/PxeBoot"
 import { barretenbergWasm } from "./bbWasmPath"
 import { isActiveTab } from "./storage/activeTab"
+import { tabStash } from "./storage/tabStash"
 import { reloadPage } from "./storage/walletStorage"
 
 export type PxeTarget = Extract<PxeBootTarget, { kind: "pxe" }>
-/** `bb` is where the PXE's prover loads bb.js, when the page serves it. */
+/** `bb` is the page's bb.js options, which the PXE's prover starts on. */
 export type CreateWallet = (
   node: AztecNode,
   target: PxeTarget,
-  bb: { wasmPath?: string },
+  bb: ReturnType<typeof barretenbergWasm>,
 ) => Promise<ObsidionWallet>
 
 /** The node did not answer a request; the transport error rides as `cause`. */
@@ -59,9 +60,9 @@ function isModuleDownloadFailure(e: unknown): boolean {
 
 function takeDownloadReload(): boolean {
   try {
-    const reloads = Number(sessionStorage.getItem(DOWNLOAD_RELOADS_KEY)) || 0
+    const reloads = Number(tabStash.get(DOWNLOAD_RELOADS_KEY)) || 0
     if (reloads >= MAX_DOWNLOAD_RELOADS) return false
-    sessionStorage.setItem(DOWNLOAD_RELOADS_KEY, String(reloads + 1))
+    tabStash.set(DOWNLOAD_RELOADS_KEY, String(reloads + 1))
     return true
   } catch {
     return false
@@ -70,14 +71,14 @@ function takeDownloadReload(): boolean {
 
 function clearDownloadReloads(): void {
   try {
-    sessionStorage.removeItem(DOWNLOAD_RELOADS_KEY)
+    tabStash.remove(DOWNLOAD_RELOADS_KEY)
   } catch {
     return
   }
 }
 
 /** The wallet pinned to the identity the active tab checked against L1. */
-const createWallet: CreateWallet = (node, { store, identity }, { wasmPath }) => {
+const createWallet: CreateWallet = (node, { store, identity }, bb) => {
   const config = getConfig()
   const pxeConfig = {
     proverEnabled: config.proverEnabled,
@@ -94,7 +95,7 @@ const createWallet: CreateWallet = (node, { store, identity }, { wasmPath }) => 
         prover: createLogger("pxe:prover"),
       },
       // The boot's bb.js, so the first proof downloads it no second time.
-      proverOrOptions: wasmPath ? { wasmPath } : undefined,
+      proverOrOptions: bb,
       store,
     },
     {

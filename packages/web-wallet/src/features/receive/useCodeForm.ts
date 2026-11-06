@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { amountError, decimalInput } from "../../ui/format"
-import type { CodeForm, ReceiveCode } from "./receiveCode"
+import type { ReceiveCode } from "@obsidion/front-core"
+import type { CodeForm } from "./receiveCode"
 import { parseRequestAmount } from "./receiveView"
 
 /** Typing settles for this long before the code is minted again. */

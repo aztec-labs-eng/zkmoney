@@ -415,6 +415,8 @@ export const encodeRecoverErc20Call = encodeRecoverCall
 type RecoveryDeployment =
   | { protocol: "legacy-eoa"; sipaFactory: Address; args: LegacySipaDeployArgs }
   | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs }
+  /** Encoded by the generation whose factory it calls. */
+  | { protocol: "account"; sipaFactory: Address; deployCall: Hex }
 
 /** One transaction that recovers each of `recoveries`, one token each, from the same SIPA. */
 export function buildSipaRecoverCall(params: {
@@ -448,7 +450,9 @@ export function buildSipaRecoverCall(params: {
       target: deployment.sipaFactory,
       allowFailure: false,
       callData:
-        deployment.protocol === "legacy-eoa"
+        "deployCall" in deployment
+          ? deployment.deployCall
+          : deployment.protocol === "legacy-eoa"
           ? encodeLegacySipaDeploy(deployment.args)
           : encodeDeploySIPA(deployment.args),
     })

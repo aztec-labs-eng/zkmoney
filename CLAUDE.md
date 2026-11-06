@@ -43,7 +43,7 @@ When adding or changing a package:
 - add a root `build:<target>` command only when humans need a clean-checkout entry point;
 - run `pnpm graph:check` and the appropriate root build closure.
 
-When adding or moving tests:
+When adding or moving tests, follow [write-tests](.claude/skills/write-tests/SKILL.md) for what a test asserts, and:
 
 - sandbox-free tests must be collected automatically by the owning package's canonical `test` through a directory or filename convention, never by adding an individual path to an allowlist;
 - in the SDK every `*.test.ts` is a unit test; a test that needs the sandbox opts in with `.sandbox.test.ts` and runs through `pnpm test:sandbox`, and the canonical suite rejects any non-loopback network call;
@@ -139,7 +139,7 @@ cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a loc
 cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres
 pnpm build:backend                              # Aggregate build/typecheck across all backend services
 cd packages/web-wallet && pnpm typecheck        # Incremental; about 10s after the first run
-cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x874,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
+cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x879,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
@@ -200,6 +200,7 @@ packages/
     zkmoney-api/      — Receives analytics events and user-submitted error reports
   tooling/           — Operator and developer tooling (see "Where the tooling packages sit" below)
     ci-planner/      — @obsidion/ci-planner: package graph validation, CI planning and task execution
+    l1-sim/          — @obsidion/l1-sim: an in-process Ethereum L1 for tests, behind an EIP-1193 provider or a local JSON-RPC URL
     l2-contracts-deployer/ — @obsidion/l2-contracts-deployer: deploys, seeds and funds the Obsidion L2 contract graph on every network, plus the FPC deploy helpers
     sandbox-env/      — @obsidion/sandbox-env: local sandbox bring-up, funding, generated manifest and .env.sandbox files
       mock-oxide-tee/   — Mock Oxide TEE and proxy
@@ -255,11 +256,16 @@ call of its own. It is becoming framework-free: `src/engine/` holds the primitiv
 `derived`, `batch`, the catch-up flag, the ticking `clock`, the async `Database` over a platform's
 `DatabaseBackend` with `persistentStore` and its indexed queries on it, error codes, and the task
 runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
-read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
+the account's last balance reads, written by the sync coordinator and fenced by anchor in
+`balanceTransition`, read by the views as bigint through `useSession().balances`; `transfers`, every transfer the
+chain shows that this device did not start; `requests`, which
 stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
 only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits with the broadcasts it
 owes, which change only
-through `sipaDepositTransition`), and the pure
+through `sipaDepositTransition`; `registrations`, one record per registration SIPA with its terms,
+route and notices, which change only through `registrationTransition`; `contacts`, an account's
+book, whose merge and validation rules are pure functions over its records; `savingsMoves`, the
+account's Savings moves, whose writes resolve once committed and whose reads fail closed), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
 inputs. Background work is a runtime task with `needs`, `after`, a cadence and persisted backoff,
@@ -267,13 +273,32 @@ never a `*Mount` component; web's `openSession` starts each session's tasks. The
 hooks and mounts still here predate that; new view code reads engine state through
 `useStore(store, selector)` and adds no hook that loads or subscribes on its own.
 
-**5. `web-wallet/src/`** — The browser wallet app. The `web-wallet/src/platform/` subtree holds the
-browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP); the rest of `src/` is the
-React app surface that composes front-core services with those adapters. Top of the stack — nothing
-imports from here. Feed rows render from `selectFeed` items (`ui/activity/`), and
-`ActivityDetailHost` owns every detail and exit sheet a row opens, plus the router deep links into
-them. Migrated views take their words from a colocated `Foo.copy.ts` (a plain object, `as const`)
-and fill `{placeholders}` with `fmt` (`src/lib/fmt.ts`), which type-checks them.
+**5. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
+Its layout is the [preamble's](./docs/proposals/web-wallet-refactor-preamble.md), and each slice
+moves the code it converts into it:
+
+- `app/` composes the page: `openPage` in `sessionDeps.ts` builds the `Page` every session shares,
+  `pageSessionDeps` gives a session its deps, and `sessionTasks.ts` builds its feature tasks,
+  services and views.
+- `session/` holds `openSession` and the shared state over it (the account identity, the L1
+  wallet, the wallet prompt, the pre-boot taps). It imports no feature. A flow takes the session it
+  runs in from whoever starts it: a view's `useSession()`, or the session `sessionTasks.ts` builds a
+  task in. Nothing outside React reads the current session. Page-wide objects (`proving`,
+  `walletPrompt`, `registrationTurn`, `sponsors`, `preBoot`, `preparedTicket`) are read through
+  `session.page`, never copied onto the session.
+- `platform/` holds the browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP). It
+  imports only `platform/`.
+- `features/<x>/` holds one domain each, and a feature imports only the features ranked below it.
+  `registration` is the headless registration rail, and `onboarding` holds its screens. `sipa` is
+  the SIPA L1 code that registration and deposit share.
+
+`node scripts/slice-check.mjs` fails on an import that breaks these rules unless
+`scripts/slice-check-layout-baseline.txt` lists it.
+
+Feed rows render from `selectFeed` items (`ui/activity/`), and `ActivityDetailHost` owns every
+detail and exit sheet a row opens, plus the router deep links into them. Migrated views take their
+words from a colocated `Foo.copy.ts` (a plain object, `as const`) and fill `{placeholders}` with
+`fmt` (`src/lib/fmt.ts`), which type-checks them.
 
 ### Where the config-client leaf sits
 
@@ -322,6 +347,7 @@ persists state, talks to an HTTP backend, or transforms
 browser-only runtime adapters or wallet UI                  → web-wallet
 deploys or funds L2 contracts as an operator                → tooling/l2-contracts-deployer
 stands up, funds, or stands in for the local sandbox        → tooling/sandbox-env
+runs an L1 inside a test's own process                     → tooling/l1-sim
 ```
 
 If two rules match, prefer the deepest one — the shallower layers can import from the deeper ones,
@@ -331,7 +357,7 @@ never the reverse.
 
 **Belongs in `core`:**
 
-- `Network` enum, `L1_CHAIN_ID`, `QueueStatus`, `NETWORK_STORAGE_KEY` and friends — small,
+- `Network` enum, `L1_CHAIN_ID`, `QueueStatus` and friends — small,
   runtime-free constants and enums imported by every other package.
 - DTO type aliases that don't carry behavior (e.g. shared shape types that contracts, sdk,
   front-core, and web-wallet all need to agree on).
@@ -354,15 +380,12 @@ never the reverse.
 **Belongs in `front-core`:**
 
 - `createSipaDeposits` — the session's SIPA deposit records on the `Database`, each changed only through `sipaDepositTransition`. No contract calls.
-- `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
-  `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
-  RPC, not contract interaction — it stays in front-core.
 - `withdrawalTracker` — the session task that drives a withdrawal record through its phases by
   watching chain (node RPC plus an injected sdk finalization reader), writing transition events to
   the session's withdrawal store. Node RPC, not contract interaction — it stays in front-core.
-- `selectFeed` — merges the activity rows, requests, SIPA deposits, withdrawals, upgrades and Savings
-  moves into one keyed list of typed items, every exclusion applied in one place. A pure selector
-  over records, node-tested.
+- `selectFeed` — merges the transfer rows, own operations, links, requests, SIPA deposits, withdrawals, upgrades
+  and Savings moves into one keyed list of typed items, every exclusion applied in one place. A
+  pure selector over records, node-tested.
 
 **Belongs in `sdk`:**
 
@@ -374,8 +397,8 @@ never the reverse.
 
 **Belongs in `web-wallet`:**
 
-- `WebStorageAdapter` — `IStorageAdapter` impl over `localStorage`. The adapter interface is in front-core;
-  the browser implementation isn't.
+- `opfsBackend` — the `DatabaseBackend` over the rollup's OPFS wallet database. The `Database` and
+  every store over it are in front-core; the browser backend isn't.
 - `createPxeStore` — the OPFS-sqlite PXE store. Browser-only by runtime.
 
 ### Common gotchas
@@ -384,10 +407,10 @@ never the reverse.
    hits the gateway HTTP endpoint and then runs business logic is front-core, not sdk. Only contract
    method calls justify sdk placement.
 
-2. **A storage class belongs where the data lives, not where the consumer lives.** All current
-   storage classes live in front-core. Most are pure-DTO persistence; `NetworkStorage` additionally
-   calls `createAztecNodeClient` to validate a node URL via RPC, which is fine under gotcha #1 —
-   node RPC is not contract interaction.
+2. **A store belongs where the data lives, not where the consumer lives.** Every store is a
+   `persistentStore` in front-core's `engine/`, built by the session that owns it; a platform
+   implements only `DatabaseBackend`. `IStorageAdapter`, `WebStorageAdapter` and `RecordStorage`
+   remain only for the rollup migration (ZKM-1625).
 
 3. **HTTP services are front-core.** Relayer, gateway clients, etc. are pure HTTP wrappers. They
    don't call contracts. (See "Pending follow-ups" below for SDK-side HTTP clients that pre-date

@@ -20,10 +20,10 @@ import {
   settlementSymbol as settledSymbol,
   settlementToken,
   useDepositTokens,
-} from "../../features/deposit/loadDepositFacts"
+} from "../../features/sipa/loadDepositFacts"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
-import { DepositProcessingNotice } from "../../features/deposit/DepositProcessingNotice"
+import { DepositProcessingNotice } from "../../features/deposit/DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "../../features/deposit/sipaProcessing"
 import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"

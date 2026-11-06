@@ -31,9 +31,11 @@ Verified against the vendored Oxide contracts at the current pin.
 
 ### Subjects
 
-A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, user-operation addresses and resolver payments. Sources add subjects to the session's deposit store (`session.sipaDeposits`, `engine/sipaDeposits.ts`). They never read L1 themselves. A record changes only through `sipaDepositTransition`, one event per write; the store keeps one key per record under `acct/sipaDeposits` and indexes records by recipient.
+A subject is one SIPA address the wallet tracks, with the commitment its sweeps deposit to and the tokens it can be funded with. Every flavor is a subject: resolver deposits, self-resolved deposits, registration addresses, add-passkey addresses and resolver payments. Sources add subjects to the session's deposit store (`session.sipaDeposits`, `engine/sipaDeposits.ts`). They never read L1 themselves. A record changes only through `sipaDepositTransition`, one event per write; the store keeps one key per record under `acct/sipaDeposits` and indexes records by recipient.
 
 Several addresses can share one commitment: a registration and the user operation that may stand behind its event share a salt. A sweep is attributed to an address by the outflow `Transfer` in the same transaction, so the observation never needs to know a flavor up front.
+
+A deployment can replace its SIPA contracts (factory, implementations, table, subsidies) in place. The manifest entry's `revisions` lists the values each publish replaced, so `sipaGenerations` (core `oxide/sipaGenerations.ts`) rebuilds every earlier set. An event that no record shows funded also adds its address under each earlier set as a subject, until that address has a record of its own. An address the chain shows in use gets a record with its set's origin, so it is priced on its own table and published through its own factory and subsidy. Only events derive these addresses, so a set the cursors were not read with is backfilled from the history start by the next discovery pass; a pass without events neither spends nor records that backfill. Every pass adopts a stray. Its origin comes from the clone: the vouching factory, the implementation that factory reports, and the clone's own intent hash, table and recovery commitment. The origin is kept only when the recovery commitment is this wallet's. A pass that backfills every SIPA leaves a record whose plan failed its whole history to re-read, so one failing plan does not repeat the backfill.
 
 ### One observation per tick
 
@@ -72,7 +74,7 @@ Lanes, per-SIPA cursors, retry blocks, `historyScanned`, the receipt read and th
 
 ### Broadcasts on the record
 
-An address this wallet publishes carries its broadcast on its record (`broadcast`): the kind (registration, deposit or pool), the source the executor rebuilds it from, the state (`queued`, `proving`, `sent` or `landed`), the failure count, the retry time, the hash, the operation the attempts report through, and `wait` when it waits for an unlock, a registration or a balance move. The hand-out, the registration surfaces and the rotation flow owe a broadcast (`oweBroadcast`); an address with no record yet gets one that holds only its broadcast until a creation event fills it in. The `sipaBroadcasts` session task runs them one at a time, registrations first, then funded addresses, the user's own and the pool. It asks the chain before every attempt, saves the hash before the node takes the tx, retries a failure after a backoff of 30 s to 5 min without end, and decides a sent hash from its receipt every 5 s. A page that sends an address's tx itself holds the address, so the task leaves it until the send settles. A landed broadcast changes only when the address is paid again and is published once more. The store's version 2 folds the account's jobs from the legacy `@obsidion/sipa-broadcasts` blob into their records; a saved wait text becomes `wait`, and any other failure text becomes `failure`.
+An address this wallet publishes carries its broadcast on its record (`broadcast`): the kind (registration, deposit or pool), the source the executor rebuilds it from, the state (`queued`, `proving`, `sent` or `landed`), the failure count, the retry time, the hash, the operation the attempts report through, and `wait` when it waits for an unlock, a registration or a balance move. The hand-out and the rotation flow owe a broadcast (`oweBroadcast`). A registration owes its broadcast in the write that confirms its tag (`registrations.start` when the route confirms it, `registrations.confirmTag` otherwise), through `deposits.apply` in the same transaction; an address with no record yet gets one that holds only its broadcast until a creation event fills it in. The `sipaBroadcasts` session task runs them one at a time, registrations first, then funded addresses, the user's own and the pool. It asks the chain before every attempt, saves the hash before the node takes the tx, retries a failure after a backoff of 30 s to 5 min without end, and decides a sent hash from its receipt every 5 s. A page that sends an address's tx itself holds the address, so the task leaves it until the send settles. A landed broadcast changes only when the address is paid again and is published once more. The store's version 2 folds the account's jobs from the legacy `@obsidion/sipa-broadcasts` blob into their records; a saved wait text becomes `wait`, and any other failure text becomes `failure`.
 
 ## How a pass works
 
@@ -84,7 +86,7 @@ flowchart TD
   end
   E --> P
   R --> P
-  P["plan: per event or record, derive the address and commitment<br/>offline; a non-deposit event also names its user-op candidates"]
+  P["plan: per event or record, derive the address and commitment<br/>offline; a non-deposit event also names its add-passkey candidates"]
   P --> W{"window per SIPA"}
   W -->|no observedFrom| B["backfill: history start → head"]
   W -->|rescanFrom| X["rescan: its missed window → head"]
@@ -99,7 +101,7 @@ flowchart TD
   end
   M["one Multicall3: balances + ETH"] --> A
   O --> A["attribute each deposit to the SIPA that sent tokens in its tx;<br/>outflows with no deposit are recoveries"]
-  A --> Q["finish: resolve intent (user op swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
+  A --> Q["finish: resolve intent (add-passkey swept? else registration),<br/>write discovery, then the phase machine per SIPA"]
   Q -->|sweep| PS["pendingClaim: pendingSweeps keeps the claim inputs"]
   PS --> N["one batched nullifier lookup per row L2 token:<br/>a spent deposit's sweep is marked spent"]
   Q -->|balance, no sweep| FL["sweeping / recoverable by the deposit floor"]
@@ -167,13 +169,15 @@ Each row is a way funds can sit with nothing acting on them. "Phase" says which 
 | A swept SIPA this device never derived, such as a name's registration at another fee: its deposit goes to a tracked commitment from an untracked address | Unclaimed | Phase 1b: a deposit is attributed only to the SIPA that sent tokens in its transaction, and a stray one's own `Sweep` log names its SIPA, which is tracked and claimed on the next pass |
 | An L1 reorg removes a sweep after its claim | The record stays `claimed` | Open. The SIPA claim is a local `store_deposit` simulation with no claim transaction, so nothing reads it back from a receipt; an L1 sweep reorg after a claim has no handling |
 | A claimed record whose event never arrived is skipped once settled, so a second payment there goes unwatched | Unwatched | Phase 1: every subject is in every steady window |
-| A resolver deposit funded after the resolver pruned its resolution (one day) never gets an event, and the scan's resolver window only looks at the chain's today and yesterday | No record, no exit | Open. The salt is an ECDH secret the wallet can derive, so a search over past days is possible. Needs a decision on how far back and how often |
-| A funded, sweepable address the relayer dropped after 14 days | Funds sit, no broadcast | Phase 1b: a record `sweeping` for `SWEEP_OVERDUE_MS` (1 hour) asks the caller to publish it again, at most once per `REPUBLISH_INTERVAL_MS` (a day) whatever the answer. The web gateway repeats this wallet's own broadcasts; a resolver-published address has none to repeat |
+| A resolver deposit: the resolver hands out the address but does not publish it, so the relayer never learns of it and no event arrives | No record, no exit, beyond the resolver window | The salt is an ECDH secret the wallet derives. While the page is shown, each full pass reads the addresses of the last 24 chain days (`RESOLVER_LOOKBACK_DAYS`), each day up to 15 nonces past the highest recorded one (about three resolutions) and never more than 60, in the pass's one Multicall3. A funded one is recorded and owes a funded deposit broadcast in the same write, so it is published before any pool fill. An ETH-only one owes none. A payment older than 24 days has no record |
+| A funded, sweepable address the relayer dropped after 14 days | Funds sit, no broadcast | Phase 1b: a record `sweeping` for `SWEEP_OVERDUE_MS` (1 hour) owes its broadcast again, at most once per `REPUBLISH_INTERVAL_MS` (a day), in the pass's own write. The record's own broadcast is repeated; with none, a resweepable address owes one its deposit record rebuilds, so a device that never published the address, a resolver-published address and a previous account's address are covered. The broadcast executor drops one whose record no longer deploys to the address. A registration's or a rotation's address is repeated only by the device that holds its signed inputs |
+| A claimed address paid again, on a device with no broadcast for it (a new browser, cleared storage) | Funds sit, no broadcast; only the manual exits | The same republish: the pass that sees the new funds owes a broadcast the record rebuilds, which lands only once mined after the payment was seen and counts as that day's overdue ask |
 | A `recoverable` record waits for the user, and notifications stay quiet | Waits | Open, needs a product call |
 | ETH at a legacy-eoa SIPA | "Contact support" | Open: the legacy contract source is not in the pin |
 | Retired generations: the rail follows the live portal only, and the historic probe counts residuals without acting | Counted, not acted on; a failed read can count as nothing | Phase 4 makes the count one observation per portal and marks a failed or stray read `incomplete`. Acting on residuals stays the upgrade dialog's |
+| An address handed out before the deployment replaced its SIPA contracts in place | Found, priced, published and claimed under its own set | `revisions` names every earlier set: discovery reads an event's address under each one, strays are vouched by any set's factory and filed with their set's origin, and a broadcast deploys through the address's own factory and subsidy. A registration address of an earlier set cannot register: the current controller accepts only its own factory's clones, so it is recovered |
 | An address typed into the stranded-recovery screen with no record | No path | Open |
-| A backup passkey rotation's funded user-op address whose change can no longer run | Recover in the Passkeys panel; the attempt ends `recovered` | The rotation's record carries its `account` origin, so the Settings recovery deploys the clone and the account's passkey signs ([ZKM-1583](https://linear.app/aztec-labs/issue/ZKM-1583)). The activity row offers no exit on it |
+| A backup passkey rotation's funded add-passkey address whose change can no longer run | Recover in the Passkeys panel; the attempt ends `recovered` | The rotation's record carries its `account` origin, so the Settings recovery deploys the clone and the account's passkey signs ([ZKM-1583](https://linear.app/aztec-labs/issue/ZKM-1583)). The activity row offers no exit on it |
 
 An accepted limitation: if the PXE store is lost while the wallet database survives, the rail does not store claimed deposits again, so the balance under-counts until a full reset. A `stored_deposits` utility in Oxide is the fix.
 
@@ -216,7 +220,7 @@ The probe keeps no state: every boot runs one observation per retired deployment
 
 ### Action-time reads go through the rail
 
-A refund, a recovery or a new address must not act on a record that is up to one tick stale. `assertRegistrationUnfunded`, `assertRegistrationRefunded` and `reconcileRegistrationRefund` (`registrationQuoteRecovery.ts`) run a scan for the address and read its record, instead of their own balance reads. `prepareRegistrationRefund` needs one token's raw balance, which the record does not hold, so it keeps its read, as do the recovery and manual-sweep paths (raw per-token balances, ETH, deployed code).
+A refund, a recovery or a new address must not act on a record that is up to one tick stale. The registration recovery's `assertUnfunded`, `assertRefunded` and `reconcile` (front-core `registrationRefunds.ts`) run a scan for the address and read its record, instead of their own balance reads. Its `prepare` needs one token's raw balance, which the record does not hold, so it keeps its read, as do the recovery and manual-sweep paths (raw per-token balances, ETH, deployed code).
 
 ### Phase 4 deletions
 

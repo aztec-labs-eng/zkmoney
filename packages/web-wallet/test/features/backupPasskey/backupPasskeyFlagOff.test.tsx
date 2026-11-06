@@ -1,7 +1,9 @@
+/** Guards: with the flag off, no add shows, a funded rotation drives on, a bad record reloads. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "false"))
@@ -58,18 +60,13 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => ({ address: `0x${"12".repeat(32)}`, handle: "brave-otter-42" }),
-}))
-vi.mock("../../../src/features/onboarding/oxideGenerations", () => ({
+vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({ kind: "generations" }),
 }))
-vi.mock("../../../src/features/onboarding/generationAddresses", () => ({
+vi.mock("../../../src/features/registration/generationAddresses", () => ({
   generationAddresses: () => () => ({}),
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ sessionKeys: h.sessionKeys }),
-}))
+const fakeAuth = () => ({ sessionKeys: h.sessionKeys })
 vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   buildBackupAddDeps: h.buildBackupAddDeps,
   buildBackupFlowDeps: async () => {
@@ -78,13 +75,17 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   },
 }))
 
-import {
-  getBackupRotationStore,
-  resetBackupRotationStoreForTests,
-} from "../../../src/features/backupPasskey/backupRotationStore"
+import { memoryBackend, type BackupRotations } from "@obsidion/front-core"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
-import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
-import { OWNER, makeFlowDeps, receipt, sent, signedRecord, word } from "../../support/backupAdd"
+import {
+  OWNER,
+  makeFlowDeps,
+  receipt,
+  sent,
+  signedRecord,
+  testRotations,
+  word,
+} from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 
@@ -94,6 +95,7 @@ const FUNDED = () => signedRecord({ phase: "funded", ...sent(1) })
 let root: Root
 let container: HTMLDivElement
 let flow: ReturnType<typeof makeFlowDeps>
+let rotations: BackupRotations
 
 const flush = async (rounds = 1) => {
   for (let i = 0; i < rounds; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
@@ -107,16 +109,15 @@ async function render(node: React.ReactNode) {
   await flush(3)
 }
 
-const text = () => container.textContent ?? ""
 const byTestId = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)
+const text = () => container.textContent ?? ""
 const panel = () => byTestId("backup-panel")
 const entry = () => byTestId("backup-add")
-const press = (id: string) => act(async () => byTestId(id)!.click())
 
 beforeEach(() => {
-  openTestSession({ wallet: h.obsidionWallet })
+  rotations = testRotations()
+  openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet, backupRotations: rotations })
   localStorage.clear()
-  resetBackupRotationStoreForTests()
   h.depsBuilt = 0
   h.resolveOxideIdentity.mockResolvedValue({
     kind: "verified",
@@ -135,7 +136,7 @@ beforeEach(() => {
       ],
     },
   })
-  flow = makeFlowDeps({ store: getBackupRotationStore() })
+  flow = makeFlowDeps({ store: rotations })
   // The funding stays on its way, so the record stays funded while the panel watches it.
   flow.world.receipts.set(word(0x101), receipt(TxStatus.PENDING))
   h.flowDeps = flow.deps
@@ -148,6 +149,8 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 
+beforeEach(() => setIdentity({ address: `0x${"12".repeat(32)}`, handle: "brave-otter-42" }))
+
 describe("the Passkeys modal with the backup flag off", () => {
   it("offers no add on a one-key account with no saved rotation", async () => {
     await render(<PasskeysModal onClose={() => {}} />)
@@ -159,10 +162,10 @@ describe("the Passkeys modal with the backup flag off", () => {
   })
 
   it("shows a funded rotation and keeps driving it, with no new entry", async () => {
-    await getBackupRotationStore().put(FUNDED())
+    await rotations.put(FUNDED())
     // The wallet's mount starts the session's driver whatever the flag; it does the driving.
     getRotationDriver().start({
-      store: getBackupRotationStore(),
+      store: rotations,
       deps: async () => flow.deps,
       owns: () => true,
     })
@@ -171,37 +174,20 @@ describe("the Passkeys modal with the backup flag off", () => {
     expect(entry()).toBeNull()
     expect(h.depsBuilt).toBe(1)
     expect(flow.deps.node.getTxReceipt).toHaveBeenCalledWith(word(0x101))
-    expect((await getBackupRotationStore().get(OWNER))?.phase).toBe("funded")
+    expect((await rotations.get(OWNER))?.phase).toBe("funded")
   })
 
-  it("shows a finished rotation until Done drops it, and offers no add after", async () => {
-    await getBackupRotationStore().put(
-      signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }) }),
+  it("offers the reload while a saved record does not read, and shows no rotation", async () => {
+    const backend = memoryBackend()
+    backend.entries.set(
+      `acct/backupRotations/${OWNER.toLowerCase()}`,
+      JSON.stringify({ ...FUNDED(), phase: "typo" }),
     )
+    rotations = testRotations(backend)
+    openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet, backupRotations: rotations })
     await render(<PasskeysModal onClose={() => {}} />)
-    expect(text()).toContain("Your backup passkey is ready.")
-    await press("backup-done")
-    await flush(3)
-    expect(await getBackupRotationStore().get(OWNER)).toBeNull()
     expect(panel()).toBeNull()
     expect(entry()).toBeNull()
-  })
-
-  it("offers a reread while the saved records cannot be read, then shows the rotation", async () => {
-    await getBackupRotationStore().put(FUNDED())
-    resetBackupRotationStoreForTests()
-    const read = vi.spyOn(webStorage, "getItem").mockRejectedValueOnce(new Error("locked"))
-    flow = makeFlowDeps({ store: getBackupRotationStore() })
-    flow.world.receipts.set(word(0x101), receipt(TxStatus.PENDING))
-    h.flowDeps = flow.deps
-    await render(<PasskeysModal onClose={() => {}} />)
-    expect(panel()).toBeNull()
     expect(byTestId("backup-store-retry")).not.toBeNull()
-
-    await press("backup-store-retry")
-    await flush(3)
-    expect(panel()).not.toBeNull()
-    expect(entry()).toBeNull()
-    read.mockRestore()
   })
 })

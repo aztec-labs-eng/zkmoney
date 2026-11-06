@@ -3,6 +3,7 @@ import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { portalContract } from "../token/oxideToken"
+import { pollEvery } from "@obsidion/core/cadence"
 
 /** How often a live portal of another generation is checked for its freeze. */
 export const FREEZE_POLL_MS = 30_000
@@ -25,10 +26,10 @@ export function watchForFreeze(
     stop()
     onFrozen()
   }
-  const id = setInterval(() => void poll(), intervalMs)
+  const id = pollEvery(intervalMs, poll)
   const stop = () => {
     stopped = true
-    clearInterval(id)
+    id()
   }
   return stop
 }
@@ -87,9 +88,9 @@ export function watchForFeature(
       reading = false
     }
   }
-  const id = setInterval(() => void poll(), intervalMs)
+  const id = pollEvery(intervalMs, poll)
   return () => {
     stopped = true
-    clearInterval(id)
+    id()
   }
 }

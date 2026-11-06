@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react"
-import { ContactStorage, type RegistryTagResolution } from "@obsidion/front-core"
+import type { RegistryTagResolution } from "@obsidion/front-core"
+import { accountContacts } from "../../session/contacts"
+import { useSession } from "../../session/session"
 import { resolveTagViaRegistry } from "./registryResolution"
 
 const resolutions = new Map<string, Promise<RegistryTagResolution | undefined>>()
 
 /** Shares a read still running; each list visit reads again. A failed read gives undefined. */
-function resolve(tag: string): Promise<RegistryTagResolution | undefined> {
+export function resolve(tag: string): Promise<RegistryTagResolution | undefined> {
   let read = resolutions.get(tag)
   if (!read) {
     read = resolveTagViaRegistry(tag)
@@ -21,6 +23,7 @@ function resolve(tag: string): Promise<RegistryTagResolution | undefined> {
  * address until its tag resolves here; then the book takes the new one.
  */
 export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string> {
+  const session = useSession()
   const [stale, setStale] = useState<ReadonlySet<string>>(new Set())
   const key = [...new Set(tags.map((t) => t.toLowerCase()))].sort().join("\n")
   useEffect(() => {
@@ -30,7 +33,7 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
       key.split("\n").map(async (tag) => {
         const resolution = await resolve(tag)
         if (resolution?.status === "resolved") {
-          await ContactStorage.get()
+          await accountContacts(session)
             .updateL2Address(tag, resolution.l2Address)
             .catch(() => undefined)
         }
@@ -40,6 +43,6 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
     return () => {
       live = false
     }
-  }, [key])
+  }, [key, session])
   return stale
 }

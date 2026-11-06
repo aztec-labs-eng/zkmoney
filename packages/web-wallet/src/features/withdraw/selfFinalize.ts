@@ -14,11 +14,13 @@
  * and the TEE signer live in React context, so the call site hands them in — or hands in nothing,
  * which is what a locked or still-connecting wallet looks like from here.
  */
+import { foreignPollMs } from "@obsidion/core/cadence"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
+import type { Config } from "wagmi"
 import {
   buildWithdrawFinalizationCall,
   isWithdrawalSpent,
@@ -43,10 +45,10 @@ import {
   injectedWalletChannel,
   type L1ExitChannel,
   type L1ExitStage,
-} from "../deposit/sipaRecovery"
+} from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { portalDomain } from "../token/oxideToken"
-import { session } from "../../platform/session"
+import type { Session } from "../../session/session"
 
 /** Said whenever the withdrawal turns out to be released already, from either check. */
 const ALREADY_RELEASED =
@@ -176,12 +178,15 @@ function finalizationFailureMessage(err: unknown): string {
 }
 
 export interface SelfFinalizeOptions {
+  wagmi: Config
   /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
   from?: Hex
   /** The deployment the burn was made on; Main's live one when absent. A Savings move out's is Savings'. */
   tuple?: OxideEnvTuple
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  /** The session whose burn this is. */
+  session: Pick<Session, "withdrawals">
 }
 
 /**
@@ -204,7 +209,11 @@ export async function finalizeChannel(params: {
 }): Promise<L1ExitChannel> {
   const { config, record, opts } = params
   if (!isDesktopL1SubmitActive()) {
-    return await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
+    return await injectedWalletChannel(config, {
+      wagmi: opts.wagmi,
+      from: opts.from,
+      onStage: opts.onStage,
+    })
   }
   const { final, viaEscrow } = withdrawalRecipients(record)
   return desktopBridgeChannel({
@@ -240,10 +249,13 @@ async function demoBuilder(portal: Address): Promise<FinalizationBuilder | undef
 export async function selfFinalize(
   record: WithdrawalRecord,
   wallet: FinalizeWallet | null,
-  opts: SelfFinalizeOptions = {},
+  opts: SelfFinalizeOptions,
 ): Promise<Hex> {
   const config = getConfig()
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  const publicClient = createPublicClient({
+    pollingInterval: foreignPollMs(4_000),
+    transport: l1Transport(config),
+  })
   const wiring =
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await getOxideTuple(config))))
@@ -267,7 +279,7 @@ export async function selfFinalize(
     channel,
     build,
     ...ctx,
-    store: session().withdrawals,
+    store: opts.session.withdrawals,
   })
 }
 

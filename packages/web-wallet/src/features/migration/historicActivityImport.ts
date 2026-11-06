@@ -8,16 +8,15 @@ import {
   importHistoricActivity,
   importHistoricContacts,
   task,
-  type ContactStorage,
+  type Contacts,
   type HistoricActivityImported,
   type Resource,
   type RetiredDatabase,
   type Task,
 } from "@obsidion/front-core"
-import { getActiveStorageId, withSessionLock } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session } from "../../platform/session"
-import { getSavingsMoveStore } from "../savings/savingsMoveStore"
+import type { Session, SessionDeps } from "../../session/session"
+import { stillCommitted } from "../../session/stillCommitted"
 
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()
 
@@ -27,8 +26,12 @@ export interface HistoricSource {
   read(): Promise<RetiredDatabase>
 }
 
+type ImportSession = Pick<SessionDeps, "device" | "namespace" | "sessionLock"> &
+  Pick<Session, "transfers" | "sipaDeposits" | "withdrawals" | "savingsMoves">
+
 /** This browser's retired databases, or `from` in their place. */
 export function importHistoricActivityOnce(
+  session: ImportSession,
   storageId: string,
   from?: HistoricSource,
 ): Promise<HistoricActivityImported | null> {
@@ -41,12 +44,12 @@ export function importHistoricActivityOnce(
       readOtherDatabases: from
         ? async (read) => [read(await from.read())]
         : (read) => webStorage.readOtherDatabases(read),
-      transactions: session().activity,
-      sipaDeposits: session().sipaDeposits,
-      withdrawals: session().withdrawals,
-      savingsMoves: getSavingsMoveStore(),
-      ownsStorage: () => getActiveStorageId() === storageId,
-      holdSession: withSessionLock,
+      transactions: session.transfers,
+      sipaDeposits: session.sipaDeposits,
+      withdrawals: session.withdrawals,
+      savingsMoves: session.savingsMoves,
+      ownsStorage: () => stillCommitted(session),
+      holdSession: session.sessionLock,
     })
     imports.set(memo, run)
     run.catch(() => {
@@ -62,16 +65,17 @@ export function importHistoricActivityOnce(
  */
 export function historicImports(
   wallet: Resource<unknown>,
-  { storageId, contacts }: { storageId: string; contacts: ContactStorage },
+  { storageId, contacts }: { storageId: string; contacts: Contacts },
+  own: ImportSession,
   imports = {
-    activity: importHistoricActivityOnce,
-    contacts: (storageId: string, contacts: ContactStorage) =>
+    activity: (storageId: string) => importHistoricActivityOnce(own, storageId),
+    contacts: (_storageId: string, contacts: Contacts) =>
       importHistoricContacts({
         storage: webStorage,
         readOtherDatabases: (read) => webStorage.readOtherDatabases(read),
         contacts,
-        ownsStorage: () => getActiveStorageId() === storageId,
-        holdSession: withSessionLock,
+        ownsStorage: () => stillCommitted(own),
+        holdSession: own.sessionLock,
       }),
   },
 ): Task[] {

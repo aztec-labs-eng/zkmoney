@@ -1,5 +1,5 @@
 /** The upgrade's screens (Figma "Migration" page, LobEQ1bmcPDw0ahexKy1iI). */
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { GradientSpinner, PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { usdAtomicFloor } from "../../ui/format"
@@ -24,7 +24,7 @@ import {
   Title,
   type Step,
 } from "../cutover/parts"
-import { cutoverAccount } from "../cutover/account"
+import { useCutoverAccount } from "../cutover/account"
 import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
 import { ChooseTransactions } from "../cutover/ChooseTransactions/ChooseTransactions"
 import { ProgressScreen } from "../cutover/ProgressScreen"
@@ -61,8 +61,6 @@ function figures(balance: UpgradeBalance) {
 function moving({ balance, updateOnly }: { balance: UpgradeBalance; updateOnly?: boolean }) {
   return updateOnly ? undefined : { label: upgradingCopy.moving, value: figures(balance).total }
 }
-
-const account = cutoverAccount
 
 const CHECK_SLOW_AFTER_MS = 30_000
 
@@ -119,10 +117,16 @@ export function UpgradeChoose(props: {
   waiting?: { until: string }
   /** The check that offers the upgrade is still running, so neither choice can start yet. */
   checking?: boolean
+  /** The offer is on screen, its check answered. */
+  onShown?: () => void
   overlay?: ReactNode
 }) {
   // A phone that sleeps suspends the run, so every migration screen keeps it awake.
   useWakeLock(true)
+  const { checking, onShown } = props
+  useEffect(() => {
+    if (!checking) onShown?.()
+  }, [checking, onShown])
   const shown = amounts(props.balance)
   const { waiting } = props
   const [transactionsOpen, setTransactionsOpen] = useState(false)
@@ -131,7 +135,7 @@ export function UpgradeChoose(props: {
   return (
     <>
       <CutoverPage
-        account={account()}
+        account={useCutoverAccount()}
         testId="cutover-choose"
         footer={
           <div className="ww-cutover__actions">
@@ -234,7 +238,7 @@ export function UpgradePreparing(props: {
   const { percent } = props.ring
   return (
     <ProgressScreen
-      account={account()}
+      account={useCutoverAccount()}
       testId="cutover-upgrading"
       percent={percent}
       tip={upgradingCopy.tip}
@@ -278,7 +282,7 @@ export function UpgradeMoving(props: {
   const longer = elapsed !== undefined && elapsed > SLOW_AFTER_MS
   return (
     <ProgressScreen
-      account={account()}
+      account={useCutoverAccount()}
       testId="cutover-upgrading"
       percent={percent}
       caption={longer ? upgradingCopy.longerRing : undefined}
@@ -313,7 +317,7 @@ export function UpgradeDone(props: {
   useWakeLock(true)
   const shown = figures(props.balance)
   return (
-    <CutoverPage account={account()} testId="cutover-upgrade-done" center>
+    <CutoverPage account={useCutoverAccount()} testId="cutover-upgrade-done" center>
       <span className="ww-cutover__hero" aria-hidden>
         <img src={doneBadge} alt="" />
       </span>
@@ -357,7 +361,7 @@ export function UpgradeLeft(props: {
   useWakeLock(true)
   return (
     <>
-      <CutoverPage account={account()} testId="cutover-stopped" center>
+      <CutoverPage account={useCutoverAccount()} testId="cutover-stopped" center>
         <div className="ww-cutover__intro">
           <Badge icon="refresh" />
           <Title>{stoppedCopy.title}</Title>
@@ -387,7 +391,7 @@ export function UpgradeFinish(props: { balance: UpgradeBalance; onResume: () => 
   steps[1]!.status = finishCopy.started
   return (
     <ProgressScreen
-      account={account()}
+      account={useCutoverAccount()}
       testId="cutover-finish"
       title={finishCopy.title}
       body={finishCopy.body}

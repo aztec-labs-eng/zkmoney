@@ -17,11 +17,15 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError, type SipaDeposit, type SipaDeposits } from "@obsidion/front-core"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
-import type { submitViaDesktopBridge } from "../../platform/desktopBridge"
-import type { getL1Clients } from "./l1Wallet"
+import {
+  DesktopSendUnresolvedError,
+  type submitViaDesktopBridge,
+} from "../../platform/desktopBridge"
+import { isWalletRejection, type getL1Clients } from "../../session/l1Wallet"
 import { InsufficientL1BalanceError, type L1TokenBalance } from "./l1DepositTokenBalance"
-import type { loadDepositDisplayFacts } from "./loadDepositFacts"
-import type { DepositAddress, DepositStage } from "./sipaAddresses"
+import type { loadDepositDisplayFacts } from "../sipa/loadDepositFacts"
+import type { DepositStage } from "./sipaAddresses"
+import type { DepositAddress } from "../sipa/depositTarget"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */
 const SANDBOX_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -54,32 +58,6 @@ export type FundingStamp = Pick<SipaDeposit, "fundingTxHash" | "walletName" | "w
   Partial<Pick<SipaDeposit, "tokenSymbol">> & {
     fundingTxHash: Hex
   }
-
-/**
- * Funding hashes whose record discovery has not created yet, kept for the session. Only the
- * pipeline's discovery creates a record, since the event fields recovery needs are not in hand
- * here; the funding receipt can beat it, so an unmatched hash waits for the next scan. An
- * app close before then costs a display row.
- */
-export function createFundingStamps(store: Pick<SipaDeposits, "apply">) {
-  const pending = new Map<string, FundingStamp>()
-  return {
-    /** Stamps the transfer onto the deposit it funded, or keeps it for the record's discovery. */
-    async stamp(sipa: Address, stamp: FundingStamp): Promise<void> {
-      const fields = Object.fromEntries(Object.entries(stamp).filter(([, v]) => v !== undefined))
-      const changed = await store.apply(sipa, { type: "fundingSent", fields })
-      if (!changed) pending.set(sipa.toLowerCase(), stamp)
-    },
-    /** Lands every kept hash whose record now exists. */
-    async drain(): Promise<void> {
-      for (const [sipa, stamp] of [...pending]) {
-        if (await store.apply(sipa, { type: "fundingSent", fields: stamp })) pending.delete(sipa)
-      }
-    },
-  }
-}
-
-export type FundingStamps = ReturnType<typeof createFundingStamps>
 
 /** A mined-but-reverted transfer funded nothing; it must never be stamped as a deposit. */
 async function confirmed(
@@ -121,18 +99,39 @@ export interface FundDepositParams {
    * may follow, or reject so the send is refused.
    */
   beforeApprove?: (submission: string) => Promise<void>
+  /**
+   * Browser wallet only: runs right before the wallet prompt. It must resolve once it has durably
+   * recorded that a send may follow, or reject so the send is refused.
+   */
+  beforeSend?: () => Promise<void>
+}
+
+const BROWSER = "browser:"
+
+/** The id a hold saved before a browser wallet's prompt carries. */
+export const browserSubmission = () => `${BROWSER}${crypto.randomUUID()}`
+
+/**
+ * Whether a funding that failed ends the hold saved under `submission`: a desktop one's, unless the
+ * helper's send stayed unresolved; a browser wallet's only on the wallet's refusal, since any other
+ * failure may follow its broadcast.
+ */
+export function holdEnds(submission: string, e: unknown): boolean {
+  if (submission.startsWith(BROWSER)) return isWalletRejection(e)
+  return !(e instanceof DesktopSendUnresolvedError)
 }
 
 /** What a funding transfer reads and drives: the pinned deployment, L1 and the desktop bridge. */
 export interface FundDepositDeps {
-  fundingStamps: FundingStamps
+  /** The wallet's own deposit addresses: each has its record before it can be funded. */
+  deposits: Pick<SipaDeposits, "apply">
   wakeBroadcasts(): void
   tuple(): Promise<OxideEnvTuple>
   publicClient: Pick<PublicClient, "waitForTransactionReceipt">
   tokenMetadata(token: Address): Promise<{ symbol: string; decimals: number }>
   displayFacts: typeof loadDepositDisplayFacts
   balance(account: Address, token: Address): Promise<L1TokenBalance>
-  l1Clients: typeof getL1Clients
+  l1Clients: (chainId: number, from?: Hex) => ReturnType<typeof getL1Clients>
   desktop: { active(): boolean; submit: typeof submitViaDesktopBridge }
 }
 
@@ -181,7 +180,7 @@ export async function fundDeposit(
    */
   const stampFunding = async (stamp: FundingStamp) => {
     try {
-      await deps.fundingStamps.stamp(address, stamp)
+      await deps.deposits.apply(address, { type: "fundingSent", fields: stamp })
     } catch (err) {
       console.warn("[fundDeposit] could not record the funding transaction locally", err)
     }
@@ -257,6 +256,7 @@ export async function fundDeposit(
   const balance = await deps.balance(account, token)
   if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
   await params.preflight({ feeDisplay })
+  await params.beforeSend?.()
 
   onStage("sending")
   const txHash = await walletClient.writeContract({

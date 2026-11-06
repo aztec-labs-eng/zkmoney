@@ -5,6 +5,7 @@
  * (the local mirror until it vendors).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { Config } from "wagmi"
 import {
   decodeFunctionData,
   formatUnits,
@@ -48,21 +49,15 @@ const bridge = vi.hoisted(() => ({
   isDesktopL1SubmitActive: vi.fn(() => false),
 }))
 
-vi.mock("../../../../src/features/deposit/l1Wallet", () => l1Clients)
+vi.mock("../../../../src/session/l1Wallet", () => l1Clients)
 vi.mock("../../../../src/platform/desktopBridge", () => bridge)
 
 const { SELF_BROADCAST_RESWEEPABLE, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
   await import("@obsidion/sdk")
-const {
-  AlreadySweptError,
-  selfSweepDeposit,
-  sweepChannel,
-  sweepDeployArgs,
-  sweepManifestFrom,
-  SweepRefusedError,
-} = await import("../../../../src/features/deposit/sipaSweep")
+const { selfSweepDeposit, sweepChannel, sweepDeployArgs, sweepManifestFrom, SweepRefusedError } =
+  await import("../../../../src/features/sipa/sipaSweep")
 const { encodeErrorResult, toFunctionSelector } = await import("viem")
-const { STUCK_SWEEP_MS } = await import("../../../../src/features/deposit/sipaRecovery")
+const { STUCK_SWEEP_MS } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
 
 /** The deposit intent this wallet's stealth `recipientHash` (COMMITMENT) commits to. */
 const depositIntent = buildDepositIntent({ implementation: IMPL, recipientCommitment: COMMITMENT })
@@ -121,6 +116,8 @@ const tuple = {
   forwardingTable: FORWARDING_TABLE,
   depositSubsidy: SUBSIDY,
 } satisfies OxideEnvTuple
+
+const WAGMI = {} as Config
 
 describe("sweepManifestFrom", () => {
   it("names the manifest field a thin deployment is missing", () => {
@@ -234,32 +231,29 @@ describe("selfSweepDeposit", () => {
 
   it("refuses a deposit whose derived address inputs are missing", async () => {
     const d = deps()
-    await expect(selfSweepDeposit(record({ recipientHash: "" }), d)).rejects.toThrow(
-      /still looking up this deposit's details/,
-    )
+    await expect(selfSweepDeposit(record({ recipientHash: "" }), d)).rejects.toMatchObject({
+      code: "sweep.detailsPending",
+    })
     expect(d.readFunding).not.toHaveBeenCalled()
   })
 
   it("aborts on an empty SIPA — the relayer won the race", async () => {
     await expect(
       selfSweepDeposit(record({ tokenAddress: RECORD_TOKEN }), deps({ balance: 0n })),
-    ).rejects.toBeInstanceOf(AlreadySweptError)
+    ).rejects.toMatchObject({ code: "deposit.alreadySwept" })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
   it("keeps an empty read on a record without its own token reportable", async () => {
     const sweep = selfSweepDeposit(record(), deps({ balance: 0n }))
-    await expect(sweep).rejects.not.toBeInstanceOf(AlreadySweptError)
-    await expect(sweep).rejects.toThrow(/predates token tracking/)
+    await expect(sweep).rejects.toMatchObject({ code: "deposit.untrackedEmpty" })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
   it("aborts on a balance that no longer clears the deposit fee, and says so", async () => {
     const floor = selfSweepDeposit(record(), deps({ balance: FEE }))
     await expect(floor).rejects.toBeInstanceOf(SweepRefusedError)
-    await expect(floor).rejects.toThrow(
-      /at or below the network's deposit fee, so it can't be moved into your private balance/,
-    )
+    await expect(floor).rejects.toMatchObject({ code: "sweep.belowFee" })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
     // One unit above the fee is the first balance that moves.
     await expect(selfSweepDeposit(record(), deps({ balance: FEE + 1n }))).resolves.toBe(HASH)
@@ -271,10 +265,7 @@ describe("selfSweepDeposit", () => {
     const over = deps({ balance: TX_AMOUNT_CAP + FEE + 1n })
     const sweep = selfSweepDeposit(record(), over)
     await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
-    await expect(sweep).rejects.toThrow(
-      /larger than the network can process in one deposit, so it can't be swept\. Recover it/,
-    )
-    await expect(sweep).rejects.not.toThrow(/cap|2[,.]?583/)
+    await expect(sweep).rejects.toMatchObject({ code: "sweep.operationCap" })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
     // Exactly at it still sweeps.
     await expect(selfSweepDeposit(record(), deps({ balance: TX_AMOUNT_CAP + FEE }))).resolves.toBe(
@@ -290,9 +281,9 @@ describe("selfSweepDeposit", () => {
       scale: 10n ** 12n,
       fee: parseEther("0.25"),
     })
-    await expect(selfSweepDeposit(record(), usdc)).rejects.toThrow(
-      /larger than the network can process in one deposit/,
-    )
+    await expect(selfSweepDeposit(record(), usdc)).rejects.toMatchObject({
+      code: "sweep.operationCap",
+    })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
@@ -322,7 +313,9 @@ describe("selfSweepDeposit", () => {
 
   it("refuses to deploy when the args predict a different address", async () => {
     const d = deps({ predicted: OTHER_SIPA })
-    await expect(selfSweepDeposit(record(), d)).rejects.toThrow(/different address/)
+    await expect(selfSweepDeposit(record(), d)).rejects.toMatchObject({
+      code: "sweep.addressMismatch",
+    })
     expect(d.predict).toHaveBeenCalledWith(sweepDeployArgs(record(), manifest, IMPL))
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
@@ -344,9 +337,10 @@ describe("selfSweepDeposit", () => {
 
   it("reports a reverted sweep as unexplained, a race being one possibility, and writes nothing", async () => {
     channel.waitForReceipt.mockResolvedValue(false)
-    await expect(selfSweepDeposit(record(), deps())).rejects.toThrow(
-      /could not determine why\. A relayer may have swept this deposit first/,
-    )
+    await expect(selfSweepDeposit(record(), deps())).rejects.toMatchObject({
+      code: "sweep.reverted",
+      data: { hash: HASH },
+    })
     expect(store.apply).not.toHaveBeenCalled()
   })
 
@@ -390,18 +384,15 @@ describe("selfSweepDeposit", () => {
     })
 
     it("names a portal refusal decoded from the estimate", async () => {
-      for (const [error, copy] of [
-        [
-          "Caps__GlobalLimitSurpassed",
-          /capacity is currently insufficient for this deposit, so the sweep did not go through/,
-        ],
-        ["Caps__TxLimitSurpassed", /larger than the network can process in one deposit/],
-        ["OxidePortal__FrozenPortal", /not accepting deposits right now/],
+      for (const [error, code] of [
+        ["Caps__GlobalLimitSurpassed", "sweep.globalLimit"],
+        ["Caps__TxLimitSurpassed", "sweep.operationCap"],
+        ["OxidePortal__FrozenPortal", "sweep.frozen"],
       ] as const) {
         channel.sendTransaction.mockRejectedValueOnce(revert(error))
         const sweep = selfSweepDeposit(record(), deps())
         await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
-        await expect(sweep).rejects.toThrow(copy)
+        await expect(sweep).rejects.toMatchObject({ code })
       }
     })
 
@@ -497,9 +488,7 @@ describe("selfSweepDeposit", () => {
         .mockResolvedValueOnce({ reason: blocked.reason })
         .mockResolvedValueOnce(blocked)
       const sweep = selfSweepDeposit(record(), { ...deps(), checkCapacity })
-      await expect(sweep).rejects.toThrow(
-        /could not determine why\..* Network capacity is currently insufficient for this deposit\.$/,
-      )
+      await expect(sweep).rejects.toMatchObject({ code: "sweep.revertedCapacity" })
       await expect(sweep).rejects.not.toBeInstanceOf(SweepRefusedError)
       expect(store.apply).not.toHaveBeenCalled()
     })
@@ -525,10 +514,10 @@ describe("sweepChannel", () => {
       config,
       record: record(),
       publicClient: {} as never,
-      opts: { from: WALLET },
+      opts: { wagmi: WAGMI, from: WALLET },
     })
     expect(channel.target).toBe(WALLET)
-    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(11155111, WALLET)
+    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(WAGMI, 11155111, WALLET)
   })
 
   it("tips the typed address through the desktop helper page", async () => {
@@ -539,7 +528,7 @@ describe("sweepChannel", () => {
       config,
       record: record(),
       publicClient: { waitForTransactionReceipt } as never,
-      opts: { destination: TYPED },
+      opts: { wagmi: WAGMI, destination: TYPED },
     })
 
     expect(channel.target).toBe(TYPED)
@@ -557,15 +546,15 @@ describe("sweepChannel", () => {
   it("refuses bridge mode without a valid address to tip", async () => {
     bridge.isDesktopL1SubmitActive.mockReturnValue(true)
     await expect(
-      sweepChannel({ config, record: record(), publicClient: {} as never, opts: {} }),
-    ).rejects.toThrow(/network tip/)
+      sweepChannel({ config, record: record(), publicClient: {} as never, opts: { wagmi: WAGMI } }),
+    ).rejects.toMatchObject({ code: "sweep.tipDestinationMissing" })
     await expect(
       sweepChannel({
         config,
         record: record(),
         publicClient: {} as never,
-        opts: { destination: "0xnope" as Address },
+        opts: { wagmi: WAGMI, destination: "0xnope" as Address },
       }),
-    ).rejects.toThrow(/network tip/)
+    ).rejects.toMatchObject({ code: "sweep.tipDestinationMissing" })
   })
 })

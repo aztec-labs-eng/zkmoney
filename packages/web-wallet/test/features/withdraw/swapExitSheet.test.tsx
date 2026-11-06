@@ -12,7 +12,7 @@ import {
   type SavingsMoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
+import { useWalletPrompt } from "../../../src/session/walletPrompt"
 
 const h = vi.hoisted(() => ({
   executeSwapWithdrawal: vi.fn(),
@@ -33,7 +33,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
     },
   }),
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => ({
     account: "0x00000000000000000000000000000000000000aa",
@@ -98,6 +98,8 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { SwapExitModal } = await import("../../../src/features/withdraw/SwapExitModal")
+const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -164,6 +166,7 @@ describe("SwapExitModal", () => {
     h.recoverSwapWithdrawal.mockResolvedValue(L1_TX)
     h.runSkyEscrowMove.mockResolvedValue(L1_TX)
     h.recoverSkyEscrowMove.mockResolvedValue(L1_TX)
+    openTestSession()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -172,8 +175,8 @@ describe("SwapExitModal", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    closeSession()
     vi.clearAllMocks()
-    clearWalletPrompt()
   })
 
   describe("a stuck swap", () => {
@@ -306,6 +309,7 @@ describe("SwapExitModal", () => {
       })
       await act(async () => button(/^Recover DAI to/)!.click())
       expect(h.recoverSkyEscrowMove).toHaveBeenCalledWith(
+        expect.anything(),
         move,
         burn,
         expect.objectContaining({ destination: typed }),

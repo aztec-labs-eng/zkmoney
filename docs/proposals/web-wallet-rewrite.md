@@ -299,20 +299,21 @@ Where the v6 branch stands against this model:
 - **Writes that form one fact commit together.** A store write takes an optional `w`: a fact that spans stores opens one `db.write` and passes `w` to each. There is no transaction manager.
 - **A persistent store keeps one key per record** (`acct/‹store›/‹id›` under the account's prefix) and one per index entry (`acct/‹store›.i/‹index›/‹value›/‹id›`, time values zero-padded). Its schema version is `acct/meta/‹store›`. There are no whole-collection blobs.
 - **Index entries are written in the same transaction as their record.** The store diffs old against new, so an entry moves when its indexed field changes.
-- **A new schema version runs the store's async `migrate` at open, then rebuilds its indexes** in chunks of about 200 records, each committed with its cursor, so an interrupted build resumes. `ready` resolves after the build. Migrations read legacy keys through the `Database`, never through `walletStorage`'s copy.
+- **A new schema version runs the store's async `migrate` at open, then rebuilds its indexes** in chunks of about 200 records, each committed with its cursor, so an interrupted build resumes. `ready` resolves after the build. Storage migrations, the code that reads or moves an older build's stored data, live under the package's `storageMigrations/` directory (web-wallet's under `platform/storage/storageMigrations/`). Each file states its removal condition. They read legacy keys through the `Database`, never through `walletStorage`'s copy.
 - **Migrate only what the chain can't give back.** Data the chain can rebuild migrates to empty and the scan refills it; data it cannot is carried forward. The old key is kept for one release.
 - **A store's memory is its declared load plus its open queries, nothing else.** `view` holds what the spec's `load` declares: all, a window, or one index value. `store.query(index, key | range)` is a shared, read-only store of `{ records, loaded, failed }`: it loads on first subscribe, updates after commits that touch its range, and is released when unsubscribed. A new consumer gets an index, never a bigger window.
 - **A failed commit rejects and changes nothing. A failed load or query reports `failed`, never empty.** Stores never retry; flows and the runtime's backoff do.
-- **`walletStorage` keeps its synchronous full load only for code not yet converted** (§12). `opfsBackend` shares its connection and commit queue, so legacy writes and new transactions commit in call order. Its copy leaves out the persistent stores' `acct/` keys, which only the `Database` reads.
+- **`walletStorage` keeps its synchronous full load only for the rollup migration** (§12). `opfsBackend` shares its connection and commit queue, so legacy writes and new transactions commit in call order. Its copy leaves out the persistent stores' `acct/` keys, which only the `Database` reads.
 - **A store holds what two screens read.** Component state is only form input, focus and whether a sheet is open.
-- **Device keys** (≤10) live behind one typed `localStorage` helper. **Cross-navigation stashes** go through one `sessionStorage` helper.
-- **Nothing else touches storage.** A lint rule bans direct `localStorage` and `walletStorage` access outside platform storage.
+- **Device keys** (the session tuple, the passkey identity map, the local settings and this browser's preferences) live in the wallet database beside the accounts' namespaces. The page loads them once into `Page.device` after the database opens, and each commit's writes update it. The account's identity is its own store, `acct/identity/current`. **Cross-navigation stashes** go through one `sessionStorage` helper, `tabStash`.
+- **Nothing else touches storage.** `localStorage` keeps four keys, all read or captured before a database opens: `webwallet.endpoints`, `zkm_bid`, `webwallet.attribution` and `webwallet.inbound-invite`. A lint rule bans direct `localStorage` and `walletStorage` access outside platform storage. `scripts/store-map.mjs` lists every file that still keeps state through a legacy channel, and `slice-check` fails on one its baseline does not list.
 
 **What each store loads**
 
 | Store | Loads | Indexes and their readers |
 |---|---|---|
-| Activity | its newest 10 rows, which Home and the recent feed read | `time`: the Activity screen and the cutover sheet page older rows 50 at a time, the bell reads receives from 24 hours before its oldest unread one, the reorg monitor its 24-hour margin, and the Send and Contacts screens' recent people the newest 100 rows (approximate beyond the newest 100 rows). `hash`: the scan and the rescan dedupe, a hash-matched write, a deep link to a row. `request`: request resolution and payer approval, every row that pays a request (§12). `peer` (address or tag): contact chat, a stale tag's past address. `link` (a paylink row's secret): keyed lookups by the claim reconciler and the creator-row writes. `open`: the created links still in escrow, which Home and the bell read. `claimed` (claim time): the bell's claim and reversal entries. `pending`: failing interrupted rows, arriving funds, the reorg monitor's pending rows, and Home's pending items. CSV export, the migration probes and other rollups' databases read a full range on demand. |
+| Activity | its newest 10 rows, which Home and the recent feed read | `time`: the Activity screen and the cutover sheet page older rows 50 at a time, the bell reads receives from 24 hours before its oldest unread one, the reorg monitor its 24-hour margin, and the Send and Contacts screens' recent people the newest 100 rows (approximate beyond the newest 100 rows). `hash`: the scan and the rescan dedupe, a hash-matched write, a deep link to a row. `request`: request resolution and payer approval, every row that pays a request (§12). `peer` (address or tag): contact chat, a stale tag's past address. `pending`: failing interrupted rows, arriving funds, the reorg monitor's pending rows, and Home's pending items. CSV export, the migration probes and other rollups' databases read a full range on demand. |
+| Paylinks | every link the account made, which each feed folds into its funding row | `open`: the links still in escrow, which Home, the bell and the backup check list wherever their row sits. `claimed` (claim time): the bell's claim and reversal entries. `hash` (funding and refund hash): the rescan, the sweep and the migrated mark. `operation`: the create's own writes. A link is keyed by `paylinkIdentity`, so no key holds its secret. |
 | Notifications | the unread ones | `unread`: the load, and the bell's activity range, which starts 24 hours before the oldest unread receive or claim. `seen` (first seen, or reported anew): the last 24 hours, which the bell lists with the load, and the limit's trim, once per page. "Already rang" checks read one record by id. |
 | Requests | all (§12) | — |
 | Withdrawals | all | `hash` (burn hash): the tracker's submit and hash lookups, and the adopt check of the withdrawal rescan and the historic import. |
@@ -403,7 +404,9 @@ Steps 1–6 are the shape `createRequests` and the scan take on the async storag
 
 `memoryStore` or `persistentStore`? If losing it on reload would be wrong, it is persistent. If it is rebuilt every session anyway (a running flag, sync progress, the clock), it is a memory store.
 
-Derived values are selectors (`select*`), never state: the activity feed, arriving funds, balance plus arriving, notification text, the contact chat. They work in bigint end to end. Multi-step flows (onboarding, sign-in, deposit, withdraw, claim) are typed reducers in the engine. One shared clock store replaces the per-component `setNow(Date.now())` intervals. There is no event bus: "something happened" is a record in a store. Hooks never return JSX.
+Derived values are selectors (`select*`), never state: the activity feed, arriving funds, balance plus arriving, notification text, the contact chat. They work in bigint end to end. Multi-step flows (onboarding, sign-in, deposit, withdraw, claim) are typed reducers; the screen flows below hold onboarding's and sign-in's. One shared clock store replaces the per-component `setNow(Date.now())` intervals. There is no event bus: "something happened" is a record in a store. Hooks never return JSX.
+
+**Screen flows.** A screen whose steps span several async commands (signup, sign-in) builds one flow per mount with `useScreenFlow` (`ui/useScreenFlow.ts`): a `memoryStore` of the screen's state, one pure `<screen>Transition` over it, and the commands, which read the latest render's inputs through `live()`. The flow starts once the screen shows and aborts when it goes, so a command that ends after that commits nothing. The screen reads the state with `useStore` and calls the commands. The reducers (`signupTransition`, `signInTransition`) live beside their screens in `web-wallet`, not in the engine, because they classify `passkey-web` errors, which front-core does not import.
 
 ### 4.5 Task runtime
 
@@ -451,7 +454,9 @@ after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
 session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins a run in flight
 ```
 
-- **About 18 tasks:** transfer scan, SIPA observe, resolver payments, withdrawal tracker, reorg, operations settle, broadcast ledger, paylink rescan, registration, migration probe, savings, XMTP inbox, XMTP device sync, and others.
+- **The tasks:** transfer scan, SIPA observe, resolver payments, withdrawal tracker, reorg, operations settle, broadcast ledger, paylink rescan, the registration tasks (detection, rederive, heal, refund reconcile, entry and sponsored-rail readiness), migration probe, savings, XMTP inbox, XMTP device sync, and others.
+- **The registration rederive derives, then seeds.** It derives every address the account's tag could have used and seeds each into the SIPA deposit store. The SIPA pass then watches them at no extra cost per address.
+- **The sweep fee and the registration schedule are lazy session resources.** A screen demands them, and a failed read retries on the resource's backoff.
 - **No `*Mount` components.** `openSession` starts the session's runtime. A visitor's session runs the tasks that need no account, such as the withdrawal tracker and the reorg pass.
 - **Task state feeds a store,** so "Syncing deposits" and progress rows are selectors.
 - **One sponsored-transaction primitive** (`runSponsored(op, build)`) with one stage type replaces the six copies.
@@ -478,14 +483,14 @@ session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins 
 | Milestone | Reached when | Waiting for it | Bound |
 |---|---|---|---|
 | `firstBalance` | first balance read | SIPA pass, Savings lookup, broadcasts, reorg sync, XMTP, migration probe | scan catch-up |
-| `depositsReplayed` | first clean SIPA pass | paylink rescan, registration discovery; Savings moves and withdrawal rescan unless catching up | 60 s |
-| `movesReplayed` | a catching-up device's Savings moves settled; at `firstBalance` otherwise | paylink rescan, registration discovery | 60 s |
+| `depositsReplayed` | first clean SIPA pass | paylink rescan, registration rederive; Savings moves and withdrawal rescan unless catching up | 60 s |
+| `movesReplayed` | a catching-up device's Savings moves settled; at `firstBalance` otherwise | paylink rescan, registration rederive | 60 s |
 | `oldVersionsRead` | what old versions hold was read | the sync indicator | 180 s after `firstBalance` |
-| `historyAtHead` | activity scan reached head | deposit pool fill, historic imports, refunded links, the bell | 60 s |
+| `historyAtHead` | activity scan reached head | deposit pool fill, historic imports, refunded links, the bell, the previous account's scan | 60 s |
 
 ### 4.6 Session
 
-`openSession(account)` builds the account's stores once per page, after sign-in, and one React context (`useSession`) hands them down. Each store gets its inputs there, as other stores. Switching account reloads the page, so nothing follows an account change: there is no `switched` and no `getX()` getter. The session also carries what was global (registry, open generations, runtime, config, sdk), which replaces the 14 contexts, the static singletons, `getConfig()`, every `*ForTests` export and the global `beforeEach` DB reset.
+`openPage(config)` builds what every session shares once: the database, the device store, the auth service and the session lock. `openSession` builds an account's stores, and one React context (`useSession`) hands them down. Each store gets its inputs there, as other stores. A sign-in's commit makes its session current once its registrations and identity have loaded. Switching to another account reloads the page, so nothing follows an account change: there is no `switched` and no `getX()` getter. The session also carries what was global (registry, open generations, runtime, config, sdk), which replaces the 14 contexts, the static singletons, `getConfig()`, every `*ForTests` export and the global `beforeEach` DB reset.
 
 ### 4.7 Errors
 
@@ -524,7 +529,7 @@ const CATALOG = { "tag.taken": { severity: "warn", retry: false, report: false }
 1. **Engine unit tests (node, no jsdom).** Only pure domain logic and state machines: SIPA attribution and phases, withdrawal phases, registration machine, migration driver, operations, fee and capacity math, selectors.
    - Dependencies are injected as in-memory fakes of the public interfaces.
    - Every fake has a contract test that runs the same cases against the real implementation (the `operationsParity.test.tsx` pattern).
-   - Models to copy: `front-core/test/storages/ContactStorage.test.ts` and `test/migration/migrationFlow.test.ts`.
+   - Models to copy: `front-core/test/engine/contacts.test.ts` and `test/migration/migrationFlow.test.ts`.
 2. **Sandbox integration tests.** About one suite per domain (deposit/SIPA, withdraw, paylink, registration, migration) at engine level, against the real sandbox. These replace the mocked-sdk suites such as `sipaClaims.test.ts`.
 3. **Playwright, 8–10 journeys:** onboarding-claim, recovery, send, request, deposit, fresh-device deposit, withdraw, paylink (+swap), savings balances, migration. They assert outcomes (balances to the wei, rows by role or test id), not wording. Passkey and tag variants move into unit tests of the policy.
 4. **React component tests** only for interaction contracts (focus, sheets), and few of them.
@@ -584,7 +589,7 @@ Domain stores and their selectors count in their feature rows. The overlap betwe
 - Cross-tab locks (`contactsLock.ts`, `withWebLock`) and `navigator.locks` leader election.
 - `IStorageAdapter.watch/subscribe`.
 - Legacy storage migrations, `NetworkStorage`'s persisted network list, and `rollupStorage`.
-- `GENERATIONS`, `stack: "v4"` branches, `migrationFlow.ts`, `detectGenerations`, `activeGenerationNode`, and the legacy store names.
+- `GENERATIONS`, `migrationFlow.ts`, `detectGenerations`, `activeGenerationNode`, and the legacy store names.
 - Duplicate passkey files in `web-wallet/src/platform/auth/` (`passkeyErrors.ts` and five others; ~470 LOC with no app importers).
 - Notification producers that persist English text. Notifications become a selector over records, plus `readAt`/`dismissedAt`.
 - `isDemoMode()` checks in production files (22 files). The demo becomes a fake `Session`.
@@ -715,7 +720,7 @@ With no feature cuts, the domain code gets ported line for line either way. A cl
 - The old path is gone.
 - The state-tooling comparison is written up.
 
-**Size targets apply to the whole refactor, not to one slice.** Overall, the refactor should cut about 70% of total code (source plus tests). A single slice may be flat on size when it removes structural debt, such as duplicate sources of truth, event buses, singletons or float amounts.
+**Size targets apply to the whole refactor and to each slice.** Overall, the refactor should cut about 70% of total code (source plus tests). App source is net-negative over each slice, measured with `scripts/slice-loc.mjs`. A slice that grows needs the owner's sign-off first, and the slice plan records the reason.
 
 **A slice fails, and the in-place approach is reconsidered, if any of these holds:**
 
@@ -754,24 +759,25 @@ What the code still holds that the design above does not. A change that resolves
 
 | Debt | Resolved by |
 |---|---|
-| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: Savings moves, old-version withdrawals, pending registrations, upgrades, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
-| Page-wide legacy singletons (`ContactStorage.get`, `PendingRegistrationStore.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
-| `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting those stores. |
+| Rollup-migration sources read through `legacyStore` / `legacyRecords`: old-version withdrawals and upgrade runs, page-wide singletons (`getOldVersionWithdrawalStore`, `UpgradeActivity.get`) that `app/sessionDeps.ts` hands each session. `IStorageAdapter`, `WebStorageAdapter` (which reads the storage id from `walletStorage` through `adapterAccount()`) and `RecordStorage` remain only for the rollup migration's stores | ZKM-1625: the generations slice converts or deletes them. |
+| The rollup migration's page-wide singletons (`getOldVersionWithdrawalStore`, `UpgradeActivity.get`) hold one account's records for the page: the old-version withdrawals load once, on an account session's first read. One account per page depends on the reload | ZKM-1625, with the stores above. |
 | Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | ZKM-1628: a time-ordered `paying` activity index and a lower bound that moves with the oldest open request; nothing computed is stored (§4.4 rule 3). |
-| `walletStorage` full load for unconverted code: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by legacy platform and feature code. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | The load goes when the last legacy reader converts. |
+| `walletStorage` full load for the rollup migration: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by the rollup migration, the demo seed and auth's cross-rollup reads. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | ZKM-1625: the load goes with the last rollup-migration reader. |
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
-| Four migration suites mock `platform/session`: `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget`, `sourceFrozenEscrows` | The generations slice: converting them to the real `openSession`. |
-| The migration arrival broadcast (`publishMigrationArrival`) sends with no `onTxHash`: no record owns its hash | The generations slice: a record that owns the hash. |
-| A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
-| Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |
+| Four suites mock `session/session`: the migration suites `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget` and `sourceFrozenEscrows` | The generations slice: converting them to the real `openSession`. |
+| Balances written outside the sync coordinator: `MigrationDetectionMount.tsx` and `createWebMetadataMigration.ts` record old-version holdings through the session's balance store | The generations slice. |
 | `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |
 | A React component reports a milestone: `MigrationDetectionMount` marks `oldVersionsRead` | The generations slice (ZKM-1625), when it becomes a task. |
 | No handling for an L1 sweep reorg after its SIPA deposit is claimed | ZKM-1680. |
 | A deposit already stored but still `pendingClaim` counts twice until the next claim run, and a PXE store lost under a surviving wallet DB leaves the balance under-counted | ZKM-1684: an oxide `stored_deposits` token utility. |
-| `registrationClaimBurn.test.ts` mocks `registrationExecutor`, because the test session takes no custom broadcast deps | ZKM-1681. |
 | The SIPA tasks have no lifecycle test tables (§11 shape D) | ZKM-1682. |
 | `SipaBroadcast.shownAt` is read only by its own setters | ZKM-1679, in its store migration. |
 | A retired deployment's unshown pool records, and other rollups' legacy `.pool` keys, stay on disk | ZKM-1625. |
-| English `Error`s: the "wallet is locked" callers and `observeDeposit` in `backupRotationFlow.ts` | ZKM-1671. |
-| `useOweRegistrationBroadcast` owes from an effect (§11 shape A) | ZKM-1631. |
+| English `Error`: `observeDeposit` in `backupRotationFlow.ts` | ZKM-1710 (backup rotation). |
+| `walletStorage` readers outside converted domains: auth's cross-rollup reads (`WebPasskeyIdentityMap.readFromOtherDatabases`, `retiredSession`) and the fenced migration files (`oldVersionBalance`, `upgradeLock`) | ZKM-1625. |
+| Test files over 600 lines with own-module `vi.mock`: the auth suites and backup's. `depositExitSheet` mocks auth and identity | ZKM-1712 (auth), ZKM-1710 (backup) and ZKM-1709 (`depositExitSheet`). |
+| The passkey identity map overwrites an unreadable map as empty | ZKM-1704. |
+| The registration rebuild catches a claim-server failure (`rebuildBody` in `oxideRegistration.ts`) and picks its own retry delay | Accepted exception: throwing would surface `broadcastFailed` where the rebuild now defers. |
+| Each identity save also writes the legacy `webwallet.identity` key, so a rollback build reads it | One release after ZKM-1631 ships: `stageIdentity` stops writing it. |
+| A submitted funding transfer's hash lives only in memory | ZKM-1705. |

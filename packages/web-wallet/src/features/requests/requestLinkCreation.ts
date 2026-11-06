@@ -9,7 +9,6 @@ import {
   type SipaOrigin,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { session } from "../../platform/session"
 
 /** Request links land on this deploy's pay page, unless a scanner would refuse its origin. */
 export function requestLinkOrigin(): string {
@@ -20,11 +19,6 @@ export interface RequestLinkStore {
   add(row: StoredRequest): Promise<void>
 }
 
-/** What this wallet recorded when it derived `sipa`. */
-async function recordedSipaOrigin(sipa: string): Promise<SipaOrigin | undefined> {
-  return (await session().sipaDeposits.get(sipa))?.origin
-}
-
 /**
  * Persist the fulfilled-signal join row before exposing the shareable URL. A link with an address
  * carries its preimage, and a code its deployment tag, so a payer can check it against the active
@@ -33,7 +27,8 @@ async function recordedSipaOrigin(sipa: string): Promise<SipaOrigin | undefined>
 export async function createAndStoreRequestLink(
   input: MintRequestLinkArgs,
   store: RequestLinkStore,
-  originOf: (sipa: string) => Promise<SipaOrigin | undefined> = recordedSipaOrigin,
+  /** What this wallet recorded when it derived `sipa`. */
+  originOf: (sipa: string) => Promise<SipaOrigin | undefined>,
 ): Promise<MintedRequestLink> {
   const origin = input.sipaAddress ? await originOf(input.sipaAddress) : undefined
   const minted = mintRequestLink({

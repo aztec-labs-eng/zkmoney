@@ -1,7 +1,7 @@
 import { vi } from "vitest"
 import type { Address } from "viem"
 import { memoryStore, type Task } from "@obsidion/front-core"
-import { session } from "../../src/platform/session"
+import { openTestSession } from "./session"
 import { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } from "./sipaDeposits"
 
 /** The check task's pace while a screen shows an address. */
@@ -18,7 +18,7 @@ export function provideFakeDepositRail(opts: {
   held: (address: Address) => bigint | Promise<bigint>
   token?: (address: Address) => Address | undefined
 }) {
-  const open = session()
+  const open = openTestSession()
   const observedAt = memoryStore<number | undefined>(undefined)
   const check = vi.fn(async () => {
     for (const address of opts.addresses()) {

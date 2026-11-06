@@ -4,19 +4,17 @@
  * `getConfig()` throws until a profile has resolved, so any test that mounts a component reaching
  * for config has to boot one first — the app does it once in `main.tsx` before it renders anything.
  */
-import { sandboxProfile, testnetProfile } from "../fixtures/sandboxProfile"
+import { sandboxProfile } from "../fixtures/sandboxProfile"
 
-/** Resolve the boot config from an in-process profile. Safe to call more than once. */
-export const seedBootConfig = () =>
-  seed(sandboxProfile(), "http://localhost:8083/profiles/sandbox.json")
-
-/** The same on testnet, whose L1 has a public explorer. */
-export const seedTestnetBootConfig = () =>
-  seed(testnetProfile(), "https://cdn.zk.money/profiles/v5/current.json")
+/** Resolve the boot config from an in-process profile, `env` over its own. Safe to call again. */
+export const seedBootConfigWith = (env: Record<string, string>) =>
+  seed(sandboxProfile(), "http://localhost:8083/profiles/sandbox.json", env)
+export const seedBootConfig = () => seedBootConfigWith({})
 
 async function seed(
   profile: { profileId: string; network: string },
   profileUrl: string,
+  env: Record<string, string> = {},
 ): Promise<void> {
   const { resolveBootConfig } = await import("../../src/config/env")
   await resolveBootConfig({
@@ -24,6 +22,7 @@ async function seed(
       VITE_NETWORK: profile.network,
       VITE_CONFIG_PROFILE_URL: profileUrl,
       VITE_CONFIG_EXPECTED_PROFILE_ID: profile.profileId,
+      ...env,
     },
     fetchImpl: (async () =>
       new Response(JSON.stringify(profile), {

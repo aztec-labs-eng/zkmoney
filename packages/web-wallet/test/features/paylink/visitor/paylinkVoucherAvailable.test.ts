@@ -7,6 +7,7 @@
  * whether the create renews it.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fixed } from "@obsidion/front-core"
 
 await (await import("../../../support/seedBootConfig")).seedBootConfig()
 const { claimSponsorRail } = vi.hoisted(() => ({
@@ -15,7 +16,7 @@ const { claimSponsorRail } = vi.hoisted(() => ({
     rail: {},
   })),
 }))
-vi.mock("../../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorRail,
   claimSponsorContext: vi.fn(),
   noteSubscribed: vi.fn(),
@@ -30,7 +31,16 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { voucherAvailable } = await import("../../../../src/features/paylink/sponsoredPaylink")
 
-const deps = { wallet: {}, account: { getAddress: () => ({}) }, contractService: {} } as never
+/** The session's resources, each ready. */
+const deps = {
+  session: {
+    wallet: fixed("wallet", {}),
+    account: fixed("account", { getAddress: () => ({}) }),
+    contractService: fixed("contractService", {}),
+    token: fixed("token", {}),
+    teeSigner: fixed("teeSigner", {}),
+  },
+} as never
 
 const allowance = (over: Record<string, unknown>) => ({
   subscribed: true,

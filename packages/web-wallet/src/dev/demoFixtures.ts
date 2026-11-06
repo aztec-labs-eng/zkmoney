@@ -23,7 +23,7 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
-import { STUCK_SWEEP_MS } from "../features/deposit/sipaRecovery"
+import { STUCK_SWEEP_MS } from "../features/deposit/recovery/sipaRecovery"
 import { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_PORTAL, DEMO_WITHDRAWAL_FEE } from "./fakeL1Rpc"
 export { DEMO_L1_TOKEN }
 
@@ -41,7 +41,7 @@ export const DEMO_PASSKEY_PUBKEY_HEX = "c1".repeat(64)
 export const DEMO_L2_ADDRESS = `0x${"1f".repeat(32)}`
 export const DEMO_COMPLETE_ADDRESS = `0x${"ab".repeat(288)}`
 
-/** L2 oxide token — the address TokenStorage and BalanceStorage agree on. */
+/** L2 oxide token — the address the token rows and the balance store agree on. */
 export const DEMO_L2_TOKEN = `0x${"5c".repeat(32)}`
 
 /** The network every seeded record is stamped with: demo mode boots no wallet. */
@@ -294,7 +294,7 @@ const DEMO_PAYLINK = "https://zk.money/link#demo"
  * The creator "Sent via paylink" rows, one per state the detail modal's recovery gate separates: a
  * link still in its grace window (offers Cancel link), an email and a direct link past their
  * windows (offer Reclaim funds), and a claimed and a refunded row that offer neither. The settled two carry no
- * `paylink`: `markCreateRowClaimed` / `markCreateRowRefunded` scrub it as they set the flag. Their
+ * `paylink`: `markLinkClaimed` / `markLinkRefunded` scrub it as they set the flag. Their
  * status pill reads `paylinkStatusFor`, which never looks at the URL.
  */
 function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAtomic">[] {

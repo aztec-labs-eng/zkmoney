@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { pauseWhenHidden } from "../../platform/visibilityScheduler"
+import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
+import { pollEvery } from "@obsidion/core/cadence"
 
 /**
  * Chain timestamps move per block, not per wall-clock second — poll the tip so time gates stay
@@ -28,7 +29,8 @@ type Subscriber = (seconds: number) => void
 
 interface Clock {
   subscribers: Set<Subscriber>
-  timer: unknown | null
+  /** Stops the clock's polling: its tip reads and its read on returning to the tab. */
+  timer: (() => void) | null
   /** Block the cached `seconds` was read from; `null` until the first header lands. */
   block: number | null
   seconds: number | undefined
@@ -66,7 +68,7 @@ async function readTip(node: AztecNode, clock: Clock): Promise<void> {
   }
 }
 
-function subscribeToChainSeconds(node: AztecNode, notify: Subscriber): () => void {
+export function subscribeToChainSeconds(node: AztecNode, notify: Subscriber): () => void {
   const clock: Clock = clocks.get(node) ?? {
     subscribers: new Set(),
     timer: null,
@@ -88,15 +90,26 @@ function subscribeToChainSeconds(node: AztecNode, notify: Subscriber): () => voi
     // the first read fetch the header, so the value arrives without waiting for the chain to move.
     clock.block = null
     void readTip(node, clock)
-    // Paused while the tab is hidden: the value's only consumer is a label on screen, and the
-    // scheduler reads once on return so nothing renders against a stale tip.
-    clock.timer = pauseWhenHidden.setInterval(() => void readTip(node, clock), CHAIN_POLL_MS)
+    // Paused while the tab is hidden: the value's only consumer is a label on screen, and a read
+    // on return means nothing renders against a stale tip.
+    const hidden = () => document.visibilityState === "hidden"
+    const stopPolling = pollEvery(CHAIN_POLL_MS, () => (hidden() ? undefined : readTip(node, clock)))
+    // The handler also runs at once with the current state, which the read above already covers.
+    let returning = false
+    const stopWatching = whenVisibilityChanges({
+      onShow: () => void (returning && readTip(node, clock)),
+    })
+    returning = true
+    clock.timer = () => {
+      stopPolling()
+      stopWatching()
+    }
   }
 
   return () => {
     clock.subscribers.delete(notify)
     if (clock.subscribers.size === 0 && clock.timer !== null) {
-      pauseWhenHidden.clearInterval(clock.timer)
+      clock.timer()
       clock.timer = null
     }
   }

@@ -7,9 +7,8 @@ import { resolveAssetConstants, valueOf } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
-import { session } from "../../platform/session"
+import type { Session } from "../../session/session"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
-import { loadWalletIdentity } from "../identity/walletIdentity"
 import { verifyTag } from "./registryResolution"
 import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
 
@@ -17,8 +16,10 @@ export async function resolveXmtpAddress(tag: string): Promise<string | null> {
   return (await verifyTag(tag))?.xmtpAddress ?? null
 }
 
-export async function declineRequestById(id: string): Promise<boolean> {
-  const { requests, wallet } = session()
+type RequestSession = Pick<Session, "requests" | "wallet">
+
+export async function declineRequestById(session: RequestSession, id: string): Promise<boolean> {
+  const { requests, wallet } = session
   // The wire value peers compare on receive.
   const networkId = valueOf(wallet)?.networkId
   if (!networkId) return false
@@ -38,17 +39,22 @@ export async function declineRequestById(id: string): Promise<boolean> {
   return declined
 }
 
-export async function cancelRequestById(id: string): Promise<boolean> {
-  const { applied } = await session().requests.cancel(id)
+export async function cancelRequestById(session: RequestSession, id: string): Promise<boolean> {
+  const { applied } = await session.requests.cancel(id)
   return applied
 }
 
 /**
  * Re-announce a stored outgoing request over XMTP, recording the reminder once it is delivered.
- * `tokenAddress` comes from the session's token.
+ * `requesterTag` is the identity's, and `tokenAddress` comes from the session's token.
  */
-export async function remindRequestById(id: string, tokenAddress?: string): Promise<boolean> {
-  const store = session().requests
+export async function remindRequestById(
+  session: RequestSession,
+  id: string,
+  requesterTag: string | undefined,
+  tokenAddress?: string,
+): Promise<boolean> {
+  const store = session.requests
   // Demo mounts no XMTP; the reminder is acknowledged without a delivery.
   if (import.meta.env.DEV && isDemoMode()) {
     await store.markReminded(id, Date.now())
@@ -56,8 +62,7 @@ export async function remindRequestById(id: string, tokenAddress?: string): Prom
   }
   const target = await store.get(id)
   const broadcaster = getRequestBroadcaster()
-  const requesterTag = loadWalletIdentity()?.handle
-  const networkId = valueOf(session().wallet)?.networkId
+  const networkId = valueOf(session.wallet)?.networkId
   if (!target || !broadcaster || !requesterTag || !tokenAddress || !networkId) return false
   const config = getConfig()
   const walletAsset = resolveAssetConstants(config.network).DAI

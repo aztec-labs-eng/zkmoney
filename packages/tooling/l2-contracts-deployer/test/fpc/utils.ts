@@ -62,7 +62,10 @@ export async function setupFeesTestHarness(
   options: FeesTestHarnessOptions = {},
 ): Promise<FeesTestHarness> {
   const node = createAztecNodeClient(AZTEC_NODE_URL)
-  const wallet = await ObsidionWalletTest.create(node)
+  // Its own store: files run side by side, each against its own chain.
+  const wallet = await ObsidionWalletTest.create(node, {
+    dataDirectory: `pxe-fpc-${process.pid}-${Math.random().toString(16).slice(2, 10)}`,
+  })
 
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(

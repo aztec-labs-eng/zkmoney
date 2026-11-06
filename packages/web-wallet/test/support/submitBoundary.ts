@@ -15,7 +15,11 @@ export async function sendLikeTheWallet(
   options: WalletSendOptions,
   txHash: string,
   node: () => void,
+  /** A create's link, which the sdk hands over before it signs. */
+  prepared?: unknown,
 ): Promise<void> {
+  if (prepared !== undefined)
+    await (options as { onPrepared?: (link: unknown) => Promise<void> }).onPrepared?.(prepared)
   await options.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
   provingProgress.emitStageStart(ProvingStage.Mining, options.operationId ?? "", txHash)
   node()

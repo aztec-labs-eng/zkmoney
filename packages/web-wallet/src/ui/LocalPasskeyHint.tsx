@@ -9,26 +9,12 @@ import {
 } from "@obsidion/passkey-web"
 import { provingProgress } from "@obsidion/proving-progress"
 import { type AnswerRecord, answerRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
-import { getActiveCredentialId } from "../platform/storage/activeStorage"
-import { deviceStorage } from "../platform/storage/rollupStorage"
+import { bestEffort } from "@obsidion/core/errors"
+import { countHintShowing, savePrefs, type DeviceState } from "../platform/storage/deviceKeys"
+import { useSession } from "../session/session"
 
-const SHOWN_KEY = "webwallet.local-passkey-hint-shown"
 /** Signature attempts the line accompanies before it stops by itself. */
 const MAX_SHOWN = 3
-
-const shownCount = () => Number(deviceStorage.getItem(SHOWN_KEY)) || 0
-
-/** Counts one more attempt; false once they are spent. A store that fails costs a showing, not the beat. */
-function countAttempt(): boolean {
-  try {
-    const shown = shownCount()
-    if (shown >= MAX_SHOWN) return false
-    deviceStorage.setItem(SHOWN_KEY, String(shown + 1))
-  } catch {
-    // Best-effort.
-  }
-  return true
-}
 
 type Readers = {
   posture: () => DevicePosture
@@ -38,15 +24,17 @@ type Readers = {
   osFamily: () => OsFamily
 }
 
-const LIVE: Readers = {
+/** The readers over the page's saved device keys. */
+export const liveHintReaders = ({
+  credentialId,
+  passkeyMap,
+  localPasskeyHintShown,
+}: DeviceState): Readers => ({
   posture: currentDevicePosture,
-  shown: shownCount,
-  record: () => {
-    const credentialId = getActiveCredentialId()
-    return credentialId ? answerRecordFor(credentialId) : undefined
-  },
+  shown: () => localPasskeyHintShown,
+  record: () => (credentialId ? answerRecordFor(passkeyMap, credentialId) : undefined),
   osFamily: () => currentUserAgentInfoSync().osFamily,
-}
+})
 
 /**
  * Whether to tell a laptop user that this computer's copy of the passkey may answer. `remote` says
@@ -54,7 +42,7 @@ const LIVE: Readers = {
  * the copy, not proof one exists: a known hardware key and an iCloud Keychain passkey off a Mac are
  * left out, since neither can have one here.
  */
-export function localPasskeyHintApplies(read: Readers = LIVE): boolean {
+export function localPasskeyHintApplies(read: Readers): boolean {
   if (read.posture() !== "laptop" || read.shown() >= MAX_SHOWN) return false
   const record = read.record()
   if (record?.answered !== "remote") return false
@@ -74,23 +62,26 @@ export const localPasskeyHintCopy = (osFamily: OsFamily) =>
  * sits beside is one showing; it stays through the last one.
  */
 export function LocalPasskeyHint() {
+  const { database, device } = useSession()
   const [show, setShow] = useState(() => {
     try {
-      return localPasskeyHintApplies()
+      return localPasskeyHintApplies(liveHintReaders(device.get()))
     } catch {
       return false
     }
   })
   useEffect(() => {
     if (!show) return
-    const onAttempt = () => {
-      if (!countAttempt()) setShow(false)
-    }
+    // Each attempt counts one showing; once they are spent the line goes.
+    const onAttempt = () =>
+      void bestEffort("unknown", countHintShowing(database, MAX_SHOWN)).then((shown) => {
+        if (shown !== undefined && shown >= MAX_SHOWN) setShow(false)
+      })
     provingProgress.on("signing-start", onAttempt)
     return () => {
       provingProgress.off("signing-start", onAttempt)
     }
-  }, [show])
+  }, [show, database])
 
   if (!show) return null
   return (
@@ -100,11 +91,7 @@ export function LocalPasskeyHint() {
         type="button"
         className="zkm-btn-reset ww-pay__hint-dismiss"
         onClick={() => {
-          try {
-            deviceStorage.setItem(SHOWN_KEY, String(MAX_SHOWN))
-          } catch {
-            // Hidden for this mount either way.
-          }
+          savePrefs(database, { localPasskeyHintShown: String(MAX_SHOWN) })
           setShow(false)
         }}
       >
