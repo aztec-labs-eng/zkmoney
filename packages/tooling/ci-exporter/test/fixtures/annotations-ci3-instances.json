@@ -7,7 +7,7 @@
   {
     "annotation_level": "notice",
     "title": "ci3 instance",
-    "message": "{\"id\":\"i-03f4aaf31170feda9\",\"type\":\"m7a.16xlarge\",\"lifecycle\":\"on-demand\",\"launched_at\":\"2026-11-06T00:58:40+00:00\",\"state\":\"terminated\",\"state_reason\":\"Client.UserInitiatedShutdown\",\"transition\":\"User initiated (2026-11-06 01:03:25 GMT)\"}"
+    "message": "{\"id\":\"i-0f1e2d3c4b5a69788\",\"type\":\"m7a.16xlarge\",\"lifecycle\":\"on-demand\",\"launched_at\":\"2026-11-06T00:58:40+00:00\",\"state\":\"terminated\",\"state_reason\":\"Client.UserInitiatedShutdown\",\"transition\":\"User initiated (2026-11-06 01:03:25 GMT)\"}"
   },
   {
     "annotation_level": "warning",
