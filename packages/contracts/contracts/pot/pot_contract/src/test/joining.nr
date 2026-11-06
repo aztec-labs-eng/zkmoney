@@ -38,18 +38,6 @@ unconstrained fn wrong_link_secret_fails() {
     join(c.w, c.setup, c.w.eve, MIN);
 }
 
-#[test(should_fail_with = "Unknown auth witness for message hash")]
-unconstrained fn join_needs_the_joiner() {
-    let c = cast();
-    let w = c.w;
-    // Dave's account is scoped in, so only his consent is missing.
-    let _ = w.env.call_private_opts(
-        w.eve,
-        CallPrivateOptions::new().with_additional_scopes([c.pot, w.dave]),
-        Pot::at(c.pot).join(w.dave, secret(w.dave), c.setup.invites, TAG, MIN, META, 1),
-    );
-}
-
 #[test(should_fail_with = "below the minimum contribution")]
 unconstrained fn join_below_minimum_fails() {
     let c = cast();
@@ -76,18 +64,6 @@ unconstrained fn join_cannot_pass_the_share_cap() {
     join(c.w, c.setup, c.w.dave, MAX_SHARES - 60 + 1);
 }
 
-#[test(should_fail_with = "the pot cannot be a member")]
-unconstrained fn pot_cannot_claim_an_invite() {
-    let c = cast();
-    let w = c.w;
-    // Eve uses Frank's link to make the pot a member: its transfer to itself needs no authwit.
-    let _ = w.env.call_private_opts(
-        w.eve,
-        CallPrivateOptions::new().with_additional_scopes([c.pot]),
-        Pot::at(c.pot).join(c.pot, secret(w.frank), c.setup.invites, TAG, MIN, META, 0),
-    );
-}
-
 #[test(should_fail_with = "invites do not match this pot")]
 unconstrained fn join_needs_the_pots_invites() {
     let c = cast();
@@ -98,6 +74,6 @@ unconstrained fn join_needs_the_pots_invites() {
     let _ = w.env.call_private_opts(
         w.eve,
         CallPrivateOptions::new().with_additional_scopes([c.pot]),
-        Pot::at(c.pot).join(w.eve, secret(w.eve), invites, TAG, MIN, META, 0),
+        Pot::at(c.pot).join(secret(w.eve), invites, TAG, MIN, META, 0),
     );
 }

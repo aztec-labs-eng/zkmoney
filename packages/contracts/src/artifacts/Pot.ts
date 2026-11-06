@@ -144,8 +144,8 @@ executed: {
     /** approve(member: struct, proposal_hash: field, authwit_nonce: field) */
     approve: ((member: AztecAddressLike, proposal_hash: FieldLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** contribute(account: struct, amount: integer, meta: array, transfer_nonce: field) */
-    contribute: ((account: AztecAddressLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** contribute(amount: integer, meta: array, transfer_nonce: field) */
+    contribute: ((amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** execute(proposal: struct, approvers: array) */
     execute: ((proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, approvers: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -165,8 +165,8 @@ executed: {
     /** is_member(account: struct) */
     is_member: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** join(account: struct, invite_secret: field, invites: array, tag: field, amount: integer, meta: array, transfer_nonce: field) */
-    join: ((account: AztecAddressLike, invite_secret: FieldLike, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** join(invite_secret: field, invites: array, tag: field, amount: integer, meta: array, transfer_nonce: field) */
+    join: ((invite_secret: FieldLike, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

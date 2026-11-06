@@ -189,12 +189,10 @@ pub contract Pot {
         ));
     }
 
-    /// Claims the invite whose link carries `invite_secret`, with at least the minimum
-    /// contribution. `invites` are the pot's, as its `Invites` events carry them. The joiner's
-    /// transfer authwit is the consent.
+    /// Claims the invite whose link carries `invite_secret` for the sender, with at least the
+    /// minimum contribution. `invites` are the pot's, as its `Invites` events carry them.
     #[external("private")]
     fn join(
-        account: AztecAddress,
         invite_secret: Field,
         invites: [Field; MAX_INVITES],
         tag: Field,
@@ -202,9 +200,7 @@ pub contract Pot {
         meta: [Field; TRANSFER_META_LEN],
         transfer_nonce: Field,
     ) {
-        assert(!account.is_zero(), "account required");
-        // The pot's transfer to itself needs no authwit and moves no funds.
-        assert(account != self.address, "the pot cannot be a member");
+        let account = self.msg_sender();
         let config = self.storage.config.get_note();
         before_expiry(self.context, config.expires_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
@@ -262,14 +258,10 @@ pub contract Pot {
         self.emit(Joined { account, amount, tag }).deliver_to(self.address, to_pot(self.address));
     }
 
-    /// Adds to a member's shares.
+    /// Adds to the sender's shares.
     #[external("private")]
-    fn contribute(
-        account: AztecAddress,
-        amount: u128,
-        meta: [Field; TRANSFER_META_LEN],
-        transfer_nonce: Field,
-    ) {
+    fn contribute(amount: u128, meta: [Field; TRANSFER_META_LEN], transfer_nonce: Field) {
+        let account = self.msg_sender();
         let config = self.storage.config.get_note();
         before_expiry(self.context, config.expires_at);
         assert(amount > 0, "amount required");

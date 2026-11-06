@@ -268,7 +268,7 @@ pub unconstrained fn join_with(
     w.env.call_private_opts(
         account,
         scoped(pot),
-        Pot::at(pot).join(account, invite_secret, setup.invites, TAG, amount, META, nonce),
+        Pot::at(pot).join(invite_secret, setup.invites, TAG, amount, META, nonce),
     );
 }
 
@@ -278,7 +278,7 @@ pub unconstrained fn contribute(w: World, pot: AztecAddress, account: AztecAddre
     w.env.call_private_opts(
         account,
         scoped(pot),
-        Pot::at(pot).contribute(account, amount, META, nonce),
+        Pot::at(pot).contribute(amount, META, nonce),
     );
 }
 

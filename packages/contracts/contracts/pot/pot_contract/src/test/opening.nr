@@ -161,6 +161,6 @@ unconstrained fn contributing_fails_before_open() {
     let _ = w.env.call_private_opts(
         w.alice,
         scoped(setup.address),
-        Pot::at(setup.address).contribute(w.alice, 10, META, 5),
+        Pot::at(setup.address).contribute(10, META, 5),
     );
 }

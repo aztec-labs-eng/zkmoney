@@ -1,5 +1,4 @@
-use crate::{Pot, test::utils::{cast, contribute, META, run, shares, state, vendor_bill, wallet}};
-use aztec::test::helpers::test_environment::CallPrivateOptions;
+use crate::test::utils::{cast, contribute, run, shares, state, vendor_bill, wallet};
 
 #[test]
 unconstrained fn member_tops_up() {
@@ -18,18 +17,6 @@ unconstrained fn member_tops_up() {
 unconstrained fn non_member_cannot_contribute() {
     let c = cast();
     contribute(c.w, c.pot, c.w.dave, 10);
-}
-
-#[test(should_fail_with = "Unknown auth witness for message hash")]
-unconstrained fn contribution_needs_the_contributor() {
-    let c = cast();
-    let w = c.w;
-    // Bob's account is scoped in, so only his consent is missing.
-    let _ = w.env.call_private_opts(
-        w.eve,
-        CallPrivateOptions::new().with_additional_scopes([c.pot, w.bob]),
-        Pot::at(c.pot).contribute(w.bob, 10, META, 1),
-    );
 }
 
 #[test(should_fail_with = "pot is closed")]
