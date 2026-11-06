@@ -19,11 +19,14 @@ export const minutes = (ms: number) => Math.ceil(ms / MINUTE)
 /** The passkey that approves, by the key list's name for it. */
 export const approverOf = ({ approver }: Pick<Tracked, "approver">) => approver ?? copy.yourPasskey
 
+export const approveLabel = (screen: Pick<Tracked, "approver">) =>
+  fmt(copy.approve, { approver: approverOf(screen) })
+
 /**
- * The current step's line. `quiet` keeps a line that changes every minute out of the screen
- * reader's announcements.
+ * The current step's line. A warning or error is announced as `say`, else as the line itself, so
+ * a line that changes every minute can say what holds the step once.
  */
-export type StepLine = Pick<TrackerStep, "detail" | "tone"> & { quiet?: true }
+export type StepLine = Pick<TrackerStep, "detail" | "tone"> & { say?: string }
 
 /** A closed prompt names the step to retry; other failures say what stopped it. */
 const failedLine = (failure: BackupFailure): StepLine => ({
@@ -39,7 +42,7 @@ export function delayedLine({ checkedAgoMs }: Pick<Tracked, "checkedAgoMs">): St
       : checkedAgoMs < MINUTE
       ? copy.checkedNow
       : fmt(copy.checkedAgo, { minutes: Math.floor(checkedAgoMs / MINUTE) })
-  return { detail, tone: "warning", quiet: true }
+  return { detail, tone: "warning", say: copy.delayed }
 }
 
 /** Closes the sheet, where the host can; the add goes on without it. */
@@ -87,7 +90,7 @@ export function AddTracker({ screen, line }: { screen: Tracked; line?: StepLine 
               : fmt(copy.paid, { amount: dollars(screen.paid) }),
           state: "done",
         }
-      : { label: fmt(copy.approve, { approver }), ...at(2) },
+      : { label: approveLabel(screen), ...at(2) },
     step > 3
       ? { label: copy.confirmed, detail: copy.confirmedDetail, state: "done" }
       : { label: step === 3 ? copy.waiting : copy.wait, ...at(3) },
@@ -96,9 +99,9 @@ export function AddTracker({ screen, line }: { screen: Tracked; line?: StepLine 
   return (
     <>
       <StepTracker label={copy.label} progress={fmt(copy.progress, { step })} steps={steps} />
-      {shown?.tone && shown.tone !== "progress" && !shown.quiet && (
+      {shown?.tone && shown.tone !== "progress" && (
         <p className={styles.announce} role="alert">
-          {shown.detail}
+          {shown.say ?? shown.detail}
         </p>
       )}
     </>

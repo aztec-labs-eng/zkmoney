@@ -19,12 +19,12 @@ export default {
     detail: "Approved · now pay {amount}",
     cost: "Cost",
     breakdown: "How the cost adds up",
-    sent: "Sent from your balance",
-    back: "Back to your balance",
+    note: "Paying sends {sent} from your balance, and {back} of it comes back once the backup is added.",
     time: "Time",
     timeValue: "Up to {minutes} min",
     pay: "Pay {amount}",
   },
+  // Proposed: no frame shows the note beside Cancel.
   stays: {
     title: "If you cancel",
     body: "The approval you gave stays usable until your account next changes.",

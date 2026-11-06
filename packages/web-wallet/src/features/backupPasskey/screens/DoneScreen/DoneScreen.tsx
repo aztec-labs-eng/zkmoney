@@ -7,7 +7,7 @@ import copy from "./DoneScreen.copy"
 const ROLE = { "sign-up": copy.signUp, "backup": copy.backup, "unknown": copy.other } as const
 
 const keyDetail = ({ name, provider }: Pick<BackupKey, "name" | "provider">) =>
-  [name, provider].filter(Boolean).join(copy.separator) || copy.added
+  [name, provider].filter(Boolean).join(copy.separator) || copy.unnamed
 
 const savedDetail = (saved?: BackupSaved) =>
   !saved ? copy.added : "securityKey" in saved ? copy.securityKey : saved.manager
@@ -40,7 +40,7 @@ export function DoneScreen({ screen, actions }: BackupScreenProps<"done">) {
       </SheetCard>
       {paid !== undefined && <FactBox facts={[{ label: copy.cost, value: dollars(paid) }]} />}
       {failure && (
-        <p className="zkm-field__error" role="alert">
+        <p className="zkm-field__error" role="alert" style={{ margin: 0 }}>
           {failureLine(failure)}
         </p>
       )}

@@ -3,10 +3,7 @@ import type { BackupActions, BackupDelay, Tracked } from "../../backupScreen"
 import { AddTracker, closeAction, delayedLine } from "../AddTracker/AddTracker"
 import copy from "./DelayedSheet.copy"
 
-/**
- * C6: a paid add held past its time, by the route, or on the sponsor's uses. The funds are safe
- * and nothing can be cancelled, so the sheet offers a fresh check and Close.
- */
+/** C6: a paid add held past its time, by the route, or on the sponsor's uses. */
 export function DelayedSheet({
   screen,
   actions,
