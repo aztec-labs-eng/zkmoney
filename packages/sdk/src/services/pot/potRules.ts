@@ -12,16 +12,15 @@ import {
   DOM_SEP__POT_INVITES,
 } from "@obsidion/core/constants"
 
-export const POT_MAX_MEMBERS = 11
-export const POT_MAX_INVITES = POT_MAX_MEMBERS - 1
+/** One member per invite. */
+export const POT_MAX_MEMBERS = 10
 
 /** The pot's terms. */
 export interface PotConfig {
-  creator: AztecAddress
   token: AztecAddress
   minContribution: bigint
   threshold: number
-  /** The creator plus one per invite. */
+  /** One per invite. */
   maxMembers: number
   /** Unix seconds from which the pot only refunds. */
   expiresAt: bigint
@@ -30,7 +29,6 @@ export interface PotConfig {
 
 /** A config as `open` takes it. */
 export interface PotConfigArgs {
-  creator: AztecAddress
   token: AztecAddress
   min_contribution: bigint
   threshold: number
@@ -62,7 +60,7 @@ function padded<T>(items: T[], length: number, pad: T, what: string): T[] {
 
 /** The invitees, each a `potLinkInvitee`, as `open` and `join` take them, zero-padded. */
 export function potInvitesArgs(invitees: Fr[]): Fr[] {
-  return padded(invitees, POT_MAX_INVITES, Fr.ZERO, "invites")
+  return padded(invitees, POT_MAX_MEMBERS, Fr.ZERO, "invites")
 }
 
 export function potInvitesHash(invitees: Fr[]): Promise<Fr> {
@@ -76,7 +74,6 @@ export function potLinkInvitee(inviteSecret: Fr): Promise<Fr> {
 
 export function potConfigArgs(config: PotConfig): PotConfigArgs {
   return {
-    creator: config.creator,
     token: config.token,
     min_contribution: config.minContribution,
     threshold: config.threshold,
@@ -98,12 +95,7 @@ export function potProposalArgs(proposal: PotProposal): PotProposalArgs {
 /** Hashes the proposal's Noir serialization. */
 export function potProposalHash(args: PotProposalArgs): Promise<Fr> {
   return poseidon2HashWithSeparator(
-    [
-      args.salt,
-      new Fr(args.valid_until),
-      args.recipient.toField(),
-      new Fr(args.amount),
-    ],
+    [args.salt, new Fr(args.valid_until), args.recipient.toField(), new Fr(args.amount)],
     DOM_SEP__POT_PROPOSAL,
   )
 }
@@ -118,29 +110,23 @@ export function potApprovalMet(approvals: number, threshold: number): boolean {
   return approvals >= threshold
 }
 
-/** A member as its share note records it: the invite it claimed, zero for the creator. */
+/** A member as its share note records it: the invite it claimed. */
 export interface PotMember {
   account: AztecAddress
   invitee: Fr
 }
 
 /**
- * The roster as `close_down` takes it: the creator, then the account that claimed each invite,
- * zero where none did.
+ * The roster as `close_down` takes it: the account that claimed each invite, zero where none did.
  */
-export function potRoster(
-  creator: AztecAddress,
-  invitees: Fr[],
-  members: PotMember[],
-): AztecAddress[] {
+export function potRoster(invitees: Fr[], members: PotMember[]): AztecAddress[] {
   const invites = potInvitesArgs(invitees)
-  const roster = [creator, ...Array<AztecAddress>(POT_MAX_INVITES).fill(AztecAddress.ZERO)]
+  const roster = Array<AztecAddress>(POT_MAX_MEMBERS).fill(AztecAddress.ZERO)
   for (const member of members) {
-    if (member.account.equals(creator)) continue
     const slot = invites.findIndex((invite) => !invite.isZero() && invite.equals(member.invitee))
     if (slot < 0) throw new Error("a member holds an invite the pot does not list")
-    if (roster[slot + 1]?.isZero() === false) throw new Error("two members hold one invite")
-    roster[slot + 1] = member.account
+    if (roster[slot]?.isZero() === false) throw new Error("two members hold one invite")
+    roster[slot] = member.account
   }
   return roster
 }

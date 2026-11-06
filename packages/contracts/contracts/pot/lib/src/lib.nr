@@ -8,10 +8,9 @@ pub mod notes;
 pub mod proposal;
 pub mod shares;
 
-/// The creator plus one member per invite. An event holds at most 10 fields, so one `Invites`
-/// event carries every invite.
-pub global MAX_MEMBERS: u32 = 11;
-pub global MAX_INVITES: u32 = MAX_MEMBERS - 1;
+/// One member per invite. An event holds at most 10 fields, so one `Invites` event carries every
+/// invite.
+pub global MAX_MEMBERS: u32 = 10;
 
 /// "POTI", "POTL", "POTP". `@obsidion/core/constants` pins the same values.
 pub global DOM_SEP__POT_INVITES: u32 = 0x504f5449;

@@ -100,7 +100,7 @@ unconstrained fn join_needs_the_pots_invites() {
     let w = c.w;
     // Eve adds herself to the invites she presents.
     let mut invites = c.setup.invites;
-    invites[4] = link(w.eve);
+    invites[5] = link(w.eve);
     let _ = w.env.call_private_opts(
         w.eve,
         CallPrivateOptions::new().with_additional_scopes([c.pot]),

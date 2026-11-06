@@ -57,16 +57,8 @@ unconstrained fn close_down_takes_each_member_under_their_invite() {
     close_down_with(c.w, c.pot, members);
 }
 
-#[test(should_fail_with = "the creator comes first")]
-unconstrained fn close_down_starts_with_the_creator() {
-    let c = expired();
-    let mut members = roster(c.w, c.pot);
-    members[0] = c.w.bob;
-    members[1] = c.w.alice;
-    close_down_with(c.w, c.pot, members);
-}
-
-#[test(should_fail_with = "member past the invites")]
+// Every member's note is under a claimed invite, so padding takes nobody.
+#[test(should_fail_with = "member listed under another invite")]
 unconstrained fn close_down_lists_nobody_past_the_invites() {
     let c = expired();
     let mut members = roster(c.w, c.pot);

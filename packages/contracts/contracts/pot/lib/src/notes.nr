@@ -12,7 +12,7 @@ pub struct StateNote {
 }
 
 /// One member's shares: one per unit they contributed, none once refunded. `invitee` is the invite
-/// the member claimed, zero for the creator. A finalized note takes no more contributions.
+/// the member claimed. A finalized note takes no more contributions.
 #[derive(Deserialize, Eq, Packable, Serialize)]
 #[note]
 pub struct ShareNote {

@@ -36,7 +36,6 @@ pub contract Pot {
     use pot_lib::{
         approvals::count_approvers,
         config::{check_config, compute_invites_hash, compute_link_invitee, PotConfig},
-        MAX_INVITES,
         MAX_MEMBERS,
         notes::{RefundNote, ShareNote, StateNote},
         proposal::{check_proposal, Proposal},
@@ -45,13 +44,12 @@ pub contract Pot {
 
     global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
 
-    /// The slots one `finalize_shares` call takes: the creator's and five invites, then the other
-    /// five.
-    global FRAME: u32 = 6;
+    /// The slots one `finalize_shares` call takes.
+    global FRAME: u32 = MAX_MEMBERS / 2;
 
     #[event]
     pub struct Invites {
-        pub invites: [Field; MAX_INVITES],
+        pub invites: [Field; MAX_MEMBERS],
     }
 
     /// `tag` is the joiner's claim; wallets check it against the Registry before showing it.
@@ -142,29 +140,21 @@ pub contract Pot {
     // OPEN AND JOIN
     // =============================================
 
-    /// Checks the config and the invites, publishes the invites, and adds the creator as a member
-    /// with `amount`. The creator's transfer authwit is the consent. The creator sends it before
+    /// Checks the config and the invites and publishes them. It adds no member: the creator joins
+    /// with their own invite like everyone else. Anyone can send it, so the creator sends it before
     /// sharing the pot: until it lands, anyone holding the instance can open it on other terms.
     ///
     /// Not an `#[initializer]`: every other function already proves `open` ran, by reading the
     /// config note or a member claim, so the macro's init check would be a redundant nullifier
     /// read. Initializing `config` and `state` already makes `open` run once.
     #[external("private")]
-    fn open(
-        config: PotConfig,
-        invites: [Field; MAX_INVITES],
-        tag: Field,
-        amount: u128,
-        meta: [Field; TRANSFER_META_LEN],
-        transfer_authwit_nonce: Field,
-    ) {
+    fn open(config: PotConfig, invites: [Field; MAX_MEMBERS]) {
         assert(
             compute_invites_hash(invites) == config.invites_hash,
             "invites do not match this pot",
         );
         check_config(config, invites);
         before_expiry(self.context, config.expires_at);
-        assert(amount >= config.min_contribution, "below the minimum contribution");
 
         self.storage.config.initialize(config).deliver(to_pot(self.address));
         self.storage.state.initialize(StateNote { paid: 0 }, self.address).deliver(to_pot(
@@ -172,27 +162,18 @@ pub contract Pot {
         ));
 
         self.emit(Invites { invites }).deliver_to(self.address, to_pot(self.address));
-
-        self.internal.add_member(config.creator, 0, amount, tag);
-        self.call(OxideToken::at(config.token).transfer(
-            config.creator,
-            self.address,
-            amount,
-            meta,
-            transfer_authwit_nonce,
-        ));
     }
 
     /// Claims the invite whose link carries `invite_secret` for `account`, with at least the
     /// minimum contribution. `invites` are the pot's, as its `Invites` events carry them. The
     /// account's authwit is the consent, so a sponsoring FPC can send it. The pot gives none, so it
-    /// is never a member.
+    /// is never a member. An account joins once, so it holds at most one invite.
     #[authorize_once("account", "join_authwit_nonce")]
     #[external("private")]
     fn join(
         account: AztecAddress,
         invite_secret: Field,
-        invites: [Field; MAX_INVITES],
+        invites: [Field; MAX_MEMBERS],
         tag: Field,
         amount: u128,
         meta: [Field; TRANSFER_META_LEN],
@@ -202,6 +183,7 @@ pub contract Pot {
         let config = self.storage.config.get_note();
         before_expiry(self.context, config.expires_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
+        assert(amount <= MAX_MEMBER_SHARES, "shares above the member cap");
         assert(
             compute_invites_hash(invites) == config.invites_hash,
             "invites do not match this pot",
@@ -210,26 +192,12 @@ pub contract Pot {
         let invitee = compute_link_invitee(invite_secret);
         // A hash, so never the zero padding.
         let mut listed = false;
-        for i in 0..MAX_INVITES {
+        for i in 0..MAX_MEMBERS {
             listed |= invites[i] == invitee;
         }
         assert(listed, "not invited");
         self.storage.claimed_invites.at(invitee).at(self.address).claim();
 
-        self.internal.add_member(account, invitee, amount, tag);
-        self.call(OxideToken::at(config.token).transfer(
-            account,
-            self.address,
-            amount,
-            meta,
-            transfer_authwit_nonce,
-        ));
-    }
-
-    /// An account is added once, so it holds at most one invite. Its shares open with the buy-in.
-    #[internal("private")]
-    fn add_member(account: AztecAddress, invitee: Field, amount: u128, tag: Field) {
-        assert(amount <= MAX_MEMBER_SHARES, "shares above the member cap");
         self.storage.members.at(account).at(self.address).claim();
         self
             .storage
@@ -244,6 +212,13 @@ pub contract Pot {
             self.address,
             to_pot_unconstrained(self.address),
         );
+        self.call(OxideToken::at(config.token).transfer(
+            account,
+            self.address,
+            amount,
+            meta,
+            transfer_authwit_nonce,
+        ));
     }
 
     /// Adds to a member's shares.
@@ -392,19 +367,17 @@ pub contract Pot {
     // =============================================
 
     /// Finalizes every member's shares once the pot expired. Refunds wait for it. Anyone can send
-    /// it. `members[0]` is the creator and `members[i + 1]` the account that claimed `invites[i]`,
-    /// zero if none did. Each member's note is finalized under the invite it claimed and each
-    /// unclaimed invite is burned, so leaving a member out means burning their claimed invite,
-    /// which fails. Runs may spend tokens sent to the pot from outside, so the balance stops at
-    /// zero.
+    /// it. `members[i]` is the account that claimed `invites[i]`, zero if none did. Each member's
+    /// note is finalized under the invite it claimed and each unclaimed invite is burned, so
+    /// leaving a member out means burning their claimed invite, which fails. Runs may spend tokens
+    /// sent to the pot from outside, so the balance stops at zero.
     #[external("private")]
-    fn close_down(members: [AztecAddress; MAX_MEMBERS], invites: [Field; MAX_INVITES]) {
+    fn close_down(members: [AztecAddress; MAX_MEMBERS], invites: [Field; MAX_MEMBERS]) {
         let config = self.storage.config.get_note();
         assert(
             compute_invites_hash(invites) == config.invites_hash,
             "invites do not match this pot",
         );
-        assert(members[0] == config.creator, "the creator comes first");
         assert(anchor_timestamp(self.context) >= config.expires_at, "pot has not expired");
 
         let state = self.storage.state.get_note();
@@ -415,17 +388,11 @@ pub contract Pot {
         let mut first_invitees = [0; FRAME];
         let mut rest_members = [AztecAddress::zero(); FRAME];
         let mut rest_invitees = [0; FRAME];
-        first_members[0] = members[0];
-        for i in 0..MAX_INVITES {
-            // Padding holds nobody, so the creator is listed once.
-            assert((invites[i] != 0) | members[i + 1].is_zero(), "member past the invites");
-            if i + 1 < FRAME {
-                first_members[i + 1] = members[i + 1];
-                first_invitees[i + 1] = invites[i];
-            } else {
-                rest_members[i + 1 - FRAME] = members[i + 1];
-                rest_invitees[i + 1 - FRAME] = invites[i];
-            }
+        for i in 0..FRAME {
+            first_members[i] = members[i];
+            first_invitees[i] = invites[i];
+            rest_members[i] = members[FRAME + i];
+            rest_invitees[i] = invites[FRAME + i];
         }
         let total = self.call_self.finalize_shares(first_members, first_invitees)
             + self.call_self.finalize_shares(rest_members, rest_invitees);
@@ -438,7 +405,7 @@ pub contract Pot {
             .deliver(to_pot(self.address));
     }
 
-    /// Finalizes or burns a frame of the roster and returns its shares. Its own call: eleven
+    /// Finalizes or burns a frame of the roster and returns its shares. Its own call: ten
     /// finalized notes, each a nullifier and a constrained delivery, would pass the limit of 16
     /// nullifiers.
     #[external("private")]

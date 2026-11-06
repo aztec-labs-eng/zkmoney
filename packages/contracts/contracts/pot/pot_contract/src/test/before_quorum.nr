@@ -7,7 +7,7 @@ use crate::test::utils::{
 unconstrained fn under_filled() -> (World, PotSetup) {
     let mut w = world();
     let invites = cast_invites(w);
-    let config = pot_config(w, w.alice, 3, 5, invites);
+    let config = pot_config(w, 3, 5, invites);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, MIN);
     join(w, setup, w.bob, MIN);
@@ -65,8 +65,9 @@ unconstrained fn newcomer_approval_completes_the_run() {
 unconstrained fn lone_creator_gets_buy_in_back_at_expiry() {
     let mut w = world();
     let mut invites = no_invites();
-    invites[0] = link(w.bob);
-    let config = pot_config(w, w.alice, 2, 2, invites);
+    invites[0] = link(w.alice);
+    invites[1] = link(w.bob);
+    let config = pot_config(w, 2, 2, invites);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     let pot = setup.address;
     open(w, setup, MIN);

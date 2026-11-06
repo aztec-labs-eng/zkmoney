@@ -28,12 +28,13 @@ unconstrained fn approvals_stay_in_their_pot() {
 unconstrained fn invite_stays_in_its_pot() {
     let c = cast();
     let mut w = c.w;
-    // A second pot of Alice's, inviting Bob, Carol and Eve.
+    // A second pot, for Alice, Bob, Carol and Eve.
     let mut invites = no_invites();
-    invites[0] = link(w.bob);
-    invites[1] = link(w.carol);
-    invites[2] = link(w.eve);
-    let config = pot_config(w, w.alice, 2, 4, invites);
+    invites[0] = link(w.alice);
+    invites[1] = link(w.bob);
+    invites[2] = link(w.carol);
+    invites[3] = link(w.eve);
+    let config = pot_config(w, 2, 4, invites);
     let other = deploy_pot(&mut w, OTHER_SECRET, config, invites);
     open(w, other, MIN);
     join(w, other, w.dave, MIN);

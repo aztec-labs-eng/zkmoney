@@ -3,7 +3,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   POT_MAX_MEMBERS,
-  POT_MAX_INVITES,
   potApprovalMet,
   potApprovers,
   potConfigArgs,
@@ -32,7 +31,6 @@ describe("pot rules", () => {
     expect(invitesHash.toString()).toBe(INVITES_VECTOR)
     expect((await potLinkInvitee(new Fr(7n))).toString()).toBe(LINK_VECTOR)
     const config = {
-      creator: address(0xa11cen),
       token: address(0x70cn),
       minContribution: 20n,
       threshold: 2,
@@ -41,7 +39,6 @@ describe("pot rules", () => {
       invitesHash,
     }
     expect(potConfigArgs(config)).toEqual({
-      creator: config.creator,
       token: config.token,
       min_contribution: 20n,
       threshold: 2,
@@ -81,9 +78,9 @@ describe("pot rules", () => {
 
   it("pads invites to the contract's width and refuses more", () => {
     const invites = potInvitesArgs(fourInvites)
-    expect(invites).toHaveLength(POT_MAX_INVITES)
+    expect(invites).toHaveLength(POT_MAX_MEMBERS)
     expect(invites[4]).toEqual(Fr.ZERO)
-    const tooMany = Array.from({ length: POT_MAX_INVITES + 1 }, () => fourInvites[0])
+    const tooMany = Array.from({ length: POT_MAX_MEMBERS + 1 }, () => fourInvites[0])
     expect(() => potInvitesArgs(tooMany)).toThrow("at most 10 invites")
   })
 
@@ -99,19 +96,17 @@ describe("pot rules", () => {
     expect(potApprovalMet(3, 3)).toBe(true)
   })
 
-  it("lists the creator, then each invite's member", () => {
-    const creator = address(1n)
-    const roster = potRoster(creator, fourInvites, [
+  it("lists each invite's member", () => {
+    const roster = potRoster(fourInvites, [
       { account: address(7n), invitee: fourInvites[2] },
-      { account: creator, invitee: Fr.ZERO },
       { account: address(5n), invitee: fourInvites[0] },
     ])
-    expect(roster.map((a) => a.toBigInt())).toEqual([1n, 5n, 0n, 7n, 0n, 0n, 0n, 0n, 0n, 0n, 0n])
+    expect(roster.map((a) => a.toBigInt())).toEqual([5n, 0n, 7n, 0n, 0n, 0n, 0n, 0n, 0n, 0n])
+    expect(() => potRoster(fourInvites, [{ account: address(5n), invitee: new Fr(9n) }])).toThrow(
+      "does not list",
+    )
     expect(() =>
-      potRoster(creator, fourInvites, [{ account: address(5n), invitee: new Fr(9n) }]),
-    ).toThrow("does not list")
-    expect(() =>
-      potRoster(creator, fourInvites, [
+      potRoster(fourInvites, [
         { account: address(5n), invitee: fourInvites[0] },
         { account: address(6n), invitee: fourInvites[0] },
       ]),
