@@ -218,6 +218,26 @@ const MIGRATION_SUBSIDY_FUNDING = 1_000n * 10n ** 18n
  * and the manifest feature that publishes it. Its subsidy pays in the harness token, accepts only the sweep's
  * `OperationExecutor`, and is configured and funded, so the relayer runs a migration at a profit.
  */
+/** A destination bridge a migration lands in: Main's (`mainBridge`) or a holding's. */
+export interface DestinationBridge {
+  id: string
+  portal: string
+  token: string
+  l2Token: string
+  symbol: string
+}
+
+export function mainBridge(sandbox: OxideTokenSandbox): DestinationBridge {
+  const d = sandbox.oxideStack.l1Deployment
+  return {
+    id: "harness",
+    portal: d.tokenPortal,
+    token: d.testToken,
+    l2Token: sandbox.tokenContract.address.toString(),
+    symbol: "TST",
+  }
+}
+
 export async function deployMigrationExecutorFeature(
   sandbox: OxideTokenSandbox,
   args: {
@@ -225,15 +245,17 @@ export async function deployMigrationExecutorFeature(
     sweep: Awaited<ReturnType<typeof deployMigrationSweep>>
     /** The ETH/USD feed the subsidy prices gas with (`installEthUsdFeed`). */
     priceFeed: Address
+    destination?: DestinationBridge
   },
 ) {
+  const bridge = args.destination ?? mainBridge(sandbox)
   const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
   const client = l1Client(sandbox)
   const code = await publicClient.getCode({ address: args.sweep.operationExecutor })
   if (!code) throw new Error(`OperationExecutor ${args.sweep.operationExecutor} has no code`)
   const deployed = await deployMigrationExecutor(client, {
     sourcePortal: EthAddress.fromString(args.sourcePortal),
-    destinationPortal: EthAddress.fromString(d.tokenPortal),
+    destinationPortal: EthAddress.fromString(bridge.portal),
     payoutToken: EthAddress.fromString(d.testToken),
     subsidyOwner: EthAddress.fromString(client.account.address),
     operationExecutorCodeHash: keccak256(code),
@@ -255,9 +277,10 @@ export async function deployMigrationExecutorFeature(
     subsidy,
     MIGRATION_SUBSIDY_FUNDING,
   )
+  const id = `fea-migration-${bridge.id}`
   const feature = {
     project: "migration",
-    bridges: { destination: "harness" },
+    bridges: { destination: bridge.id },
     contracts: { migrationExecutor: executor, migrationExecutorSubsidy: subsidy },
     variables: {
       sourcePortal: args.sourcePortal,
@@ -269,17 +292,17 @@ export async function deployMigrationExecutorFeature(
     executor,
     subsidy,
     /** The deployment's `features`, as the manifest lists them. */
-    features: { "fea-migration-harness": feature },
+    features: { [id]: feature },
     /** The destination deployment as the wallet parses it: what `migrationRouteFor` reads. */
     deployment: {
-      features: [{ id: "fea-migration-harness", ...feature }],
+      features: [{ id, ...feature }],
       bridges: [
         {
-          id: "harness",
-          underlying: d.testToken,
-          token: d.testToken,
-          portal: d.tokenPortal,
-          l2Token: sandbox.tokenContract.address.toString(),
+          id: bridge.id,
+          underlying: bridge.token,
+          token: bridge.token,
+          portal: bridge.portal,
+          l2Token: bridge.l2Token,
           tuple: {} as OxideEnvTuple,
         },
       ],
@@ -404,16 +427,19 @@ export function sandboxDepositRail(
     masterNullifierHidingKey: GrumpkinScalar
     /** Only a legacy-eoa SIPA's recovery address uses it; account-protocol SIPAs recover to `recoveryAccount`. */
     stealthSecret: Fr
+    /** The bridge it claims on; Main's when absent. */
+    bridge?: DestinationBridge
   },
 ): Record<"received" | "swept", (sipa: Address) => Promise<boolean>> & {
   directDepositClaimed(recipientCommitment: Hex): Promise<bigint>
 } {
   const { publicClient, l1Deployment: d } = sandbox.oxideStack
   const { db, store } = deviceStore()
+  const bridge = o.bridge ?? mainBridge(sandbox)
   const tuple = {
-    portal: d.tokenPortal,
-    token: d.testToken,
-    l2Token: sandbox.tokenContract.address.toString(),
+    portal: bridge.portal,
+    token: bridge.token,
+    l2Token: bridge.l2Token,
     rollupVersion: sandbox.rollupVersion.toString(),
     sipaFactory: d.sipaFactory,
     forwardingTable: d.forwardingTable,
@@ -425,11 +451,11 @@ export function sandboxDepositRail(
   } as OxideEnvTuple
   const rows = [
     {
-      portal: d.tokenPortal as Address,
+      portal: bridge.portal as Address,
       l2Token: tuple.l2Token,
       token: {
-        address: d.testToken as Address,
-        symbol: "TST",
+        address: bridge.token as Address,
+        symbol: bridge.symbol,
         decimals: sandbox.tokenDecimals,
       },
       swapped: [],

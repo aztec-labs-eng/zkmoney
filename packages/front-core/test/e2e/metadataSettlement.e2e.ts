@@ -16,6 +16,7 @@ import { readRecordUpdateResult } from "@oxide/oxide-client/record_update.js"
 import {
   createWalletClient,
   erc20Abi,
+  erc4626Abi,
   getContractAddress,
   http,
   keccak256,
@@ -74,6 +75,11 @@ import {
   TEST_RAIL_REGISTRATION_BROADCAST,
 } from "../../../sdk/test/utils/claimFpc/claimFpcFixture.js"
 import { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
+import {
+  oldVersionValue,
+  selectOldVersionTotals,
+} from "../../src/core/migration/oldVersionHoldings"
+import { SHARE, savingsValue } from "../../src/core/services/savings/savingsMath"
 import { MigrationFundingStore } from "../../src/core/migration/MigrationFundingStore"
 import {
   deployMigrationExecutorFeature,
@@ -87,6 +93,11 @@ import {
   setupMigrationSandbox,
   userOperationCost,
 } from "./metadataMigration/fixture"
+import {
+  deployHoldingDestination,
+  sandboxVaultHoldings,
+  vaultShareFunder,
+} from "./metadataMigration/holdingSource"
 import { MigrationRelayer } from "./metadataMigration/migrationRelayer"
 import { replaceMetadataRegistry } from "./metadataMigration/registry"
 import {
@@ -112,7 +123,10 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
  * moves only funds: the destination deploys a migration executor for it, and after the record update a funds-only run
  * refunds the notes, each deposit, and the unprocessed one through the L1 Inbox, each straight into the destination
  * portal as a direct deposit with no tip. The deposit rail learns of each one from its L2 announcement and claims it.
- * `two-rollup-deposits` freezes a portal holding only deposits.
+ * `two-rollup-deposits` freezes a portal holding only deposits. With `METADATA_HOLDING_SOURCE=1`, `two-rollup-holding`
+ * runs `two-rollup-frozen` once per ERC-4626 holding the sandbox profile lists (`pnpm sandbox:up` as the source):
+ * the source portal holds the vault's share, the destination deploys its own portal for the share, and the position
+ * lands there.
  *
  * Needs `aztec start --local-network` and the sandbox relayer runtime; the relayer fixture builds the runtime's test
  * signer when it is missing. Run via `pnpm test:e2e:metadata-settlement`. The two-rollup modes need
@@ -128,11 +142,16 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
  */
 
 const SOURCE_NODE_URL = process.env.METADATA_SOURCE_NODE_URL
-const MODES = SOURCE_NODE_URL
-  ? (["two-rollup-frozen", "two-rollup-deposits"] as const)
+const HOLDINGS =
+  SOURCE_NODE_URL && process.env.METADATA_HOLDING_SOURCE === "1" ? await sandboxVaultHoldings() : []
+if (process.env.METADATA_HOLDING_SOURCE === "1" && HOLDINGS.length === 0)
+  throw new Error("METADATA_HOLDING_SOURCE needs METADATA_SOURCE_NODE_URL and an ERC-4626 holding")
+const holdingMode = (featureId: string) => `two-rollup-holding:${featureId}`
+const MODES: readonly string[] = SOURCE_NODE_URL
+  ? ["two-rollup-frozen", "two-rollup-deposits", ...HOLDINGS.map((h) => holdingMode(h.featureId))]
   : process.env.METADATA_V5_SOURCE === "1"
-  ? (["v5-frozen"] as const)
-  : (["compatible", "absent", "subscribed-first"] as const)
+  ? ["v5-frozen"]
+  : ["compatible", "absent", "subscribed-first"]
 /** Anvil account 3: the destination record's resolver operator. */
 const DESTINATION_RESOLVER_KEY =
   "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
@@ -285,6 +304,17 @@ describe("metadata migration through the real relayer", () => {
         policy: registeredRail.policy,
       }
       const destination = migrationDestination(sandbox, sweep)
+      const railKeys = {
+        wallet,
+        recipient: user.getAddress(),
+        recoveryAccount: owner,
+        masterNullifierHidingKey: (
+          await (
+            await user.makeDepositSpendMetadataResolver()
+          )(user.getAddress())
+        ).masterNullifierHidingKey as never,
+        stealthSecret: new Fr(123456n),
+      }
       const context = {
         client: publicClient,
         wallet,
@@ -295,23 +325,26 @@ describe("metadata migration through the real relayer", () => {
         tokenService: sandbox.tokenService,
         broadcaster,
         registered,
-        ...sandboxDepositRail(sandbox, {
-          wallet,
-          recipient: user.getAddress(),
-          recoveryAccount: owner,
-          masterNullifierHidingKey: (
-            await (
-              await user.makeDepositSpendMetadataResolver()
-            )(user.getAddress())
-          ).masterNullifierHidingKey as never,
-          stealthSecret: new Fr(123456n),
-        }),
+        ...sandboxDepositRail(sandbox, railKeys),
       }
       const dir = await mkdtemp(join(tmpdir(), "wallet-metadata-settlement-"))
       const file = (key: string) => join(dir, encodeURIComponent(key))
       const storage = {
         getItem: async (key: string) => readFile(file(key), "utf8").catch(() => null),
         setItem: async (key: string, value: string) => writeFile(file(key), value),
+      }
+      const holding = HOLDINGS.find((h) => mode === holdingMode(h.featureId))
+      // A vault position lands in the destination's portal for the same share.
+      const held = holding && (await deployHoldingDestination(sandbox, user, holding))
+      const landing = held && {
+        destination: { ...destination, portal: held.bridge.portal as Hex, token: holding.share },
+        token: held.tokenContract,
+        tokenService: held.tokenService,
+        ...sandboxDepositRail(sandbox, {
+          ...railKeys,
+          bridge: held.bridge,
+          tokenService: held.tokenService,
+        }),
       }
       const frozenSource =
         sourceChain &&
@@ -320,6 +353,10 @@ describe("metadata migration through the real relayer", () => {
           sourceUser!,
           sourceChain,
           mode === "two-rollup-deposits" ? "deposits" : "notes",
+          holding && {
+            address: holding.share,
+            fund: vaultShareFunder(publicClient as never, holding.share),
+          },
         ))
       if (v5Keys) v5Source = await prepareV5FrozenSource(sandbox, v5Keys)
       const frozenFunds = frozenSource ?? v5Source
@@ -331,19 +368,21 @@ describe("metadata migration through the real relayer", () => {
           sourcePortal: frozenFunds.tuple.portal as Hex,
           sweep,
           priceFeed: ETH_USD_FEED,
+          ...(held ? { destination: held.bridge } : {}),
         }))
       const route =
         frozenFunds &&
         migrationRouteFor(
           feature!.deployment,
           frozenFunds.tuple.portal as Hex,
-          d.tokenPortal as Hex,
+          (held?.bridge.portal ?? d.tokenPortal) as Hex,
           sweep.operationExecutor,
         )
       if (frozenFunds) expect(route).toBeDefined()
+      const destinationPortal = (held?.bridge.portal ?? d.tokenPortal) as Hex
       const sourceBalance = () =>
         publicClient.readContract({
-          address: d.testToken,
+          address: holding?.share ?? d.testToken,
           abi: erc20Abi,
           functionName: "balanceOf",
           args: [frozenFunds!.tuple.portal as Hex],
@@ -369,10 +408,31 @@ describe("metadata migration through the real relayer", () => {
         )
         sourceOptions = {
           ...context,
+          ...landing,
           account: user,
           source: { tuple: frozenSource.tuple, tokenService: frozenSource.tokenService },
           batches: fundsBatches,
         }
+      }
+      if (held) {
+        // Before the upgrade, the old version's balance shows the position in Savings, at the price
+        // of the destination's share.
+        const value = await oldVersionValue(
+          publicClient as never,
+          { kind: "yield", portal: destinationPortal },
+          frozenSource!.total,
+        )
+        const sharePrice = await publicClient.readContract({
+          address: holding!.share,
+          abi: erc4626Abi,
+          functionName: "convertToAssets",
+          args: [SHARE],
+        })
+        expect(value).toBe(savingsValue(frozenSource!.total, sharePrice))
+        const source = frozenSource!.tuple.portal
+        expect(
+          selectOldVersionTotals([{ source, value }], new Map([[source.toLowerCase(), "yield"]])),
+        ).toEqual({ main: 0n, savings: value, invest: 0n })
       }
       // Each wallet restart rebuilds the sources, services and controllers from storage alone.
       // The v5 bundle refunds through the destination's migration executor, as the web wallet's does.
@@ -407,6 +467,7 @@ describe("metadata migration through the real relayer", () => {
       const serviceFor = (source: MetadataMigrationSource, recoveryOnly = false) =>
         new MetadataMigrationService({
           ...context,
+          ...(recoveryOnly ? landing : {}),
           ...(recoveryOnly ? { recoveryOnly: true } : {}),
           record: {
             ...oldRecord,
@@ -594,7 +655,7 @@ describe("metadata migration through the real relayer", () => {
             if (!batch.direct || !batch.broadcastTx || batch.received) continue
             const landed = await readPortalDeposits(
               publicClient,
-              [d.tokenPortal],
+              [destinationPortal],
               [batch.direct.recipientCommitment],
               BigInt(batch.fromBlock),
               await publicClient.getBlockNumber({ cacheTime: 0 }),
@@ -630,7 +691,7 @@ describe("metadata migration through the real relayer", () => {
           // The executor deposited straight into the portal, in the same transaction, and no SIPA swept.
           const landed = await readPortalDeposits(
             publicClient,
-            [d.tokenPortal],
+            [destinationPortal],
             [recipientCommitment],
             BigInt(batch.fromBlock),
             head,
@@ -641,7 +702,9 @@ describe("metadata migration through the real relayer", () => {
         }
         expect(migrated).toBe(frozenFunds.total)
         // What the source held lands on the destination in full: the subsidy, not the user, pays the relayer.
-        expect(await sandbox.tokenService.getBalance(user)).toBe(frozenFunds.total)
+        // A vault position lands in the destination's holding for its share, and Main stays empty.
+        expect(await (held ?? sandbox).tokenService.getBalance(user)).toBe(frozenFunds.total)
+        if (held) expect(await sandbox.tokenService.getBalance(user)).toBe(0n)
         expect(sourceBefore! - (await sourceBalance())).toBe(frozenFunds.total)
         // A fresh device, holding only the account's keys, rebuilds the same balance from chain data alone.
         const device = await setupAdditionalPXE(wallet.node, `pxe-fresh-${Date.now()}`)
@@ -655,9 +718,11 @@ describe("metadata migration through the real relayer", () => {
           const tokenService = await TokenService.create(
             device.wallet,
             fresh!,
-            sandbox.tokenContract.address,
+            (held?.tokenContract ?? sandbox.tokenContract).address,
           )
+          if (held) tokenService.setTeeSigner(held.signer)
           const freshRail = sandboxDepositRail(sandbox, {
+            ...(held ? { bridge: held.bridge } : {}),
             wallet: device.wallet,
             tokenService,
             recipient: fresh!.getAddress(),

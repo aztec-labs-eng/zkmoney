@@ -5,7 +5,7 @@ import { Buffer32 } from "@aztec-labs/foundation/buffer"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { SignatureBudget } from "@oxide/tee-enclave/signature_budget.js"
 import { PortalLink } from "@oxide/oxide-lib/types.js"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import { foundry } from "viem/chains"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName, OxideEnvTuple } from "@obsidion/core/types"
@@ -97,11 +97,15 @@ export type FrozenFunds = "notes" | "deposits"
 
 const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
-/** A second portal on `chain`, on the destination's L1 token, holding one claimed deposit for `user`. */
-async function deploySourcePortal(
+/** Gives `to` a portal's underlying, which the test token's mint cannot. */
+export type FundUnderlying = (to: Address, amount: bigint) => Promise<void>
+
+/** A portal on `chain` over `underlying` (the destination's L1 token by default), its TEE linked. */
+export async function deployTokenPortal(
   sandbox: OxideTokenSandbox,
   user: ObsidionAccount,
   chain: SourceChain,
+  underlying: Address = sandbox.oxideStack.l1Deployment.testToken as Address,
 ) {
   const { wallet, node, accounts, rollupVersion } = chain
   const unlinked = new LocalTeeSigner(
@@ -117,26 +121,16 @@ async function deploySourcePortal(
   const publisher = publishThrough(tokenService, accounts[0]!)
   const stack = await tryDeploySandboxTeePortalStack(node, unlinked, {
     publishL2Token: publisher.publishL2Token,
-    existingTestToken: sandbox.oxideStack.l1Deployment.testToken,
+    existingTestToken: underlying,
     relayerPrivateKey: sandbox.oxideStack.relayerPrivateKey,
   })
-  if (!stack) throw new Error("The source portal stack needs the sandbox's L1")
+  if (!stack) throw new Error("The portal stack needs the sandbox's L1")
   const token = publisher.published()
   await waitForSandboxL1ToL2Message(node, stack.teeRegistration.messageKey, {
     nodeUrl: chain.nodeUrl,
   })
   const { teeSigner } = linkSandboxTeeSigner(unlinked, stack)
   tokenService.setTeeSigner(teeSigner)
-  const total = 50n * 10n ** 18n
-  const deposit = await l1DepositAndClaimPrivateBalance({
-    oxideStack: stack,
-    wallet,
-    recipient: user.getAddress(),
-    amount: total,
-    sharedSecretFr: Fr.random(),
-    tokenContract: token,
-    nodeUrl: chain.nodeUrl,
-  })
   // Each service retains its own token; restore the composition root's default to the destination.
   await sandbox.contractService.setContractAddress(
     DEFAULT_CONTRACTS.oxideToken,
@@ -151,8 +145,6 @@ async function deploySourcePortal(
     rollupVersion: String(rollupVersion),
   } as OxideEnvTuple
   return {
-    total,
-    deposit,
     stack,
     tokenContract: token,
     tokenService,
@@ -160,6 +152,28 @@ async function deploySourcePortal(
     tuple,
     signer: teeSigner,
   }
+}
+
+/** A source portal on `chain` holding one claimed deposit for `user`. */
+async function deploySourcePortal(
+  sandbox: OxideTokenSandbox,
+  user: ObsidionAccount,
+  chain: SourceChain,
+  share?: { address: Address; fund: FundUnderlying },
+) {
+  const portal = await deployTokenPortal(sandbox, user, chain, share?.address)
+  const total = 50n * 10n ** 18n
+  const deposit = await l1DepositAndClaimPrivateBalance({
+    oxideStack: portal.stack,
+    wallet: chain.wallet,
+    recipient: user.getAddress(),
+    amount: total,
+    sharedSecretFr: Fr.random(),
+    tokenContract: portal.tokenContract,
+    nodeUrl: chain.nodeUrl,
+    ...(share ? { fund: share.fund } : {}),
+  })
+  return { ...portal, total, deposit }
 }
 
 /**
@@ -172,8 +186,11 @@ export async function prepareFrozenMetadataSource(
   user: ObsidionAccount,
   chain: SourceChain,
   funds: FrozenFunds = "notes",
+  /** A vault share the portal holds instead of the destination's token. */
+  share?: { address: Address; fund: FundUnderlying },
 ) {
-  const source = await deploySourcePortal(sandbox, user, chain)
+  const source = await deploySourcePortal(sandbox, user, chain, share)
+  const fund = share ? { fund: share.fund } : {}
   const send = async (amount: bigint) => {
     const sent = await source.tokenService.sendToken(user.getAddress(), amount.toString(), {
       userAccount: user,
@@ -192,6 +209,7 @@ export async function prepareFrozenMetadataSource(
       sharedSecretFr: Fr.random(),
       tokenContract: source.tokenContract,
       nodeUrl: chain.nodeUrl,
+      ...fund,
     })
   // The funding deposit is first: in `notes` it is claimed before the freeze, so it refunds as notes.
   const descriptors = [source.deposit]
@@ -214,6 +232,7 @@ export async function prepareFrozenMetadataSource(
     recipient: user.getAddress(),
     amount: UNPROCESSED_DEPOSIT,
     sharedSecretFr: Fr.random(),
+    ...fund,
   })
   descriptors.push(unprocessed)
   const { publicClient } = source.stack

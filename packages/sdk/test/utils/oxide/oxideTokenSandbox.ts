@@ -297,6 +297,8 @@ export async function l1PortalDeposit(params: {
   recipient: AztecAddress
   amount: bigint
   sharedSecretFr: Fr
+  /** Gives `to` the portal's underlying; mints the test token when absent. */
+  fund?: (to: Address, amount: bigint) => Promise<void>
 }): Promise<FrozenDepositDescriptor> {
   const portalAddr = params.oxideStack.l1Deployment.tokenPortal as Address
   const recipientHashHex = await computeStealthRecipientHash(
@@ -311,13 +313,15 @@ export async function l1PortalDeposit(params: {
     throw new Error("l1PortalDeposit: relayer wallet has no account")
   }
 
-  await mintTestTokens(
-    relayerWallet,
-    publicClient,
-    l1Deployment.testToken,
-    relayerAddr,
-    params.amount,
-  )
+  if (params.fund) await params.fund(relayerAddr, params.amount)
+  else
+    await mintTestTokens(
+      relayerWallet,
+      publicClient,
+      l1Deployment.testToken,
+      relayerAddr,
+      params.amount,
+    )
 
   const erc20 = getContract({
     address: l1Deployment.testToken,
@@ -359,6 +363,7 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   tokenContract: OxideTokenContract
   /** URL of `wallet`'s node, when it is not the default sandbox node. */
   nodeUrl?: string
+  fund?: (to: Address, amount: bigint) => Promise<void>
 }): Promise<FrozenDepositDescriptor> {
   const { wallet } = params
   const deposit = await l1PortalDeposit(params)
