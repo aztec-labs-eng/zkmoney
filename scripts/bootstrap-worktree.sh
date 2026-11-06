@@ -172,11 +172,9 @@ else
     # The Nix store caches a Nix build; only host builds enter the store that bootstraps without ENABLE_NIX restore.
     [ "${ENABLE_NIX:-0}" = 1 ] || noir_cache save --no-prune
   fi
-  # A hit skips build_contracts.sh's codegen and VK pinning, so redo both from the restored artifacts.
+  # A hit skips build_contracts.sh's VK pinning, so redo it from the restored artifacts.
   if ! grep -qx 'hit-count=0' <<<"$out"; then
-    step "contract artifacts: regenerating bindings and VK pins"
-    pnpm codegen
-    rm -f codegenCache.json
+    step "contract artifacts: regenerating VK pins"
     # The same 15-minute cap as build_contracts.sh: Barretenberg has hung here before.
     to=$(command -v gtimeout || command -v timeout || true)
     for c in golden_ticket eligibility; do
@@ -187,6 +185,10 @@ else
   # build_contracts.sh stamps only an unfiltered build; the desktop build rebuilds every contract without it.
   echo "$NOIR_KEY" > "$NOIR_STAMP"
 fi
+# A build skips codegen for pinned packages, so regenerate every binding before the check.
+step "contract artifacts: regenerating bindings"
+pnpm codegen
+rm -f codegenCache.json
 # A bad cache, a different toolchain or uncommitted contract changes all show up as generated bindings that differ
 # from the commit.
 step "contract artifacts: drift check"
