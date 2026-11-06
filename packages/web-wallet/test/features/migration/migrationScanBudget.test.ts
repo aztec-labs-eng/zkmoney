@@ -180,6 +180,17 @@ const h = vi.hoisted(() => ({
 
 /** The session the probe runs in. */
 const session = {
+  page: {
+    config: {
+      oxideProfile: {
+        manifestUrl: "https://manifest.example/staging.v4.json",
+        portal: "0x" + "01".repeat(20),
+      },
+      network: "sandbox",
+      l1ChainId: 11155111,
+      assets: [],
+    },
+  },
   namespace: { id: "acct" },
   device: { get: () => ({ storageId: "acct" }) },
   transfers: { all: async () => [] },
@@ -211,17 +222,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     keys.map(() => false),
   readDepositSIPAImplementation: async () => "0x" + "dd".repeat(20),
   TokenService: { create: async () => ({ getBalance: async () => h.balance.current }) },
-}))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({
-    oxideProfile: {
-      manifestUrl: "https://manifest.example/staging.v4.json",
-      portal: "0x" + "01".repeat(20),
-    },
-    network: "sandbox",
-    l1ChainId: 11155111,
-    assets: [],
-  }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => (h.active.current as CountingClient).client,

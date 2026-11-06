@@ -12,7 +12,7 @@ import { WalletError, stageIdentity } from "@obsidion/front-core"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
-import { getConfig } from "../config/env"
+import type { WebWalletConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
@@ -26,7 +26,6 @@ import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/acti
 import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
 import { originWasFresh } from "../platform/storage/freshOrigin"
 import { carryRetiredConfig } from "../platform/storage/retiredConfig"
-import { activeRollup } from "../platform/storage/rollupStorage"
 import { removeOldWalletKeys } from "../platform/storage/storageMigrations/oldLocalStorage"
 import {
   closeWalletStore,
@@ -87,8 +86,7 @@ async function openPxeStore(
 }
 
 function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = page
   const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
   let reads: ReturnType<typeof identityReads> | undefined
   let identity: Promise<ChainIdentity> | undefined
@@ -110,8 +108,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       if (!isPayPath(location.pathname)) warmPxe()
       // The fresh-origin check must not see this page's own database.
       await originWasFresh()
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      await openWalletStore(activeRollup(), { persistent: await opfsAvailable() })
+      await openWalletStore(config.profileRollupVersion, { persistent: await opfsAvailable() })
       try {
         // A retired database's preferences first: the device load carries older builds'
         // `localStorage` copies only into keys still absent.
@@ -152,7 +149,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
     // Nothing reads those keys, so a failed removal is left to the next activation or logout.
     prepare: async (opened) => {
       try {
-        removeOldWalletKeys()
+        removeOldWalletKeys(config.profileRollupVersion)
       } catch (e) {
         console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
       }
@@ -160,7 +157,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         stageIdentity(w, activeNamespace(page.device).prefix, null),
       )
       await page.auth.findRetiredSession()
-      const wallet = startPageWallet(opened.node, opened.pxeBoot, createWallet(page.pace))
+      const wallet = startPageWallet(opened.node, opened.pxeBoot, createWallet(config, page.pace))
       bindWalletAuth(page.auth, wallet, accountsOfSession)
       const session = page.switchTo(activeNamespace(page.device))
       // The tag's pending state derives from these stores, and the first render reads them. A
@@ -198,8 +195,7 @@ export function ActiveTabGate({ boot }: { boot: PageBoot }) {
  */
 function DemoWallet({ boot }: { boot: PageBoot }) {
   const [activeTab] = useState<ActiveTabBoot>(() => {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const config = getConfig()
+    const { config } = boot.page
     return {
       node: createNode(config.nodeUrl, config.nodeApiKey),
       pxeBoot: { kind: "demo" },
@@ -254,7 +250,7 @@ function ActiveTabWallet({ boot }: { boot: PageBoot }) {
         </TabNotice>
       )
     case "failed":
-      return <BootFailure error={state.error} />
+      return <BootFailure error={state.error} config={boot.page.config} />
     default: {
       const unhandled: never = state
       throw new WalletError(
@@ -296,23 +292,24 @@ function TabNotice({ title, children }: { title: string; children: ReactNode }) 
   )
 }
 
-function BootFailure({ error }: { error: unknown }) {
+function BootFailure({ error, config }: { error: unknown; config: WebWalletConfig }) {
   const shown = useRef(false)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (shown.current) return
     shown.current = true
-    reportBootFailure(error, { bootStartedAt, attempts: pxeOpenAttempts })
-  }, [error])
+    reportBootFailure(error, config, { bootStartedAt, attempts: pxeOpenAttempts })
+  }, [error, config])
   return (
     <>
       {/* A failed boot ends this page's run as the active tab for good, so a retry is a new page. */}
       <BootErrorScreen
-        error={describeBootError(error)}
+        error={describeBootError(error, config)}
         onRetry={() => void reloadPage()}
         walletOpen={false}
+        config={config}
       />
-      <ErrorModalHost />
+      <ErrorModalHost network={config.network} />
     </>
   )
 }

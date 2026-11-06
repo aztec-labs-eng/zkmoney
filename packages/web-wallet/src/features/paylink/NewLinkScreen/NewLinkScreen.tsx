@@ -154,7 +154,7 @@ export function NewLinkScreen() {
   const voucherKnown = voucher !== undefined
   // The visitor page reads the same offer and amount: a link at the threshold, carrying a voucher,
   // pays a new user's tag.
-  const { offer } = useGoldenTicketOffer()
+  const { offer } = useGoldenTicketOffer(useSession().page.config)
   const ticketMinimum =
     offer && decimals !== undefined ? ticketThresholdLabel(offer.threshold, decimals) : undefined
   const amountUnits =

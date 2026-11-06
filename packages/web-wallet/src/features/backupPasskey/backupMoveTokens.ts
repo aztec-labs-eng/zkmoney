@@ -8,32 +8,22 @@ import {
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import { getConfig } from "../../config/env"
-import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { getSavingsTuple } from "../savings/savingsGateway"
-import { bridgeOfToken, txAmountCap } from "../token/oxideToken"
+import { requireTupleField } from "../../config/oxideTuple"
+import type { PageChain } from "../../session/pageChain"
 
 /**
  * The tokens a backup add moves to the new account: Main Account's first, then Savings' shares
  * where the deployment has Savings.
  */
-export async function backupMoveTokens(): Promise<string[]> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const [main, savings] = await Promise.all([
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    getFeeTokenBridgeTuple(config),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    getSavingsTuple(config),
-  ])
+export async function backupMoveTokens(reads: PageChain): Promise<string[]> {
+  const [main, savings] = await Promise.all([reads.feeTokenBridgeTuple(), reads.savingsTuple()])
   return (savings ? [main, savings] : [main]).map((tuple) => requireTupleField(tuple, "l2Token"))
 }
 
 /** The most one transfer of `token` moves: its own portal's cap. */
-export async function moveCap(token: string): Promise<bigint> {
-  const { portal } = await bridgeOfToken(token)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  return txAmountCap(l1PublicClient(getConfig()), portal as Address)
+export async function moveCap(reads: PageChain, token: string): Promise<bigint> {
+  const { portal } = await reads.bridgeOfToken(token)
+  return reads.txAmountCap(portal as Address)
 }
 
 /** A balance the add moves, and the most one transfer of it moves. */
@@ -45,17 +35,18 @@ export interface MoveBalance {
 
 /** Each balance a backup add moves out of `owner`, Main Account's first. */
 export async function readMoveBalances(
+  reads: PageChain,
   wallet: ObsidionWallet,
   contractService: ContractService,
   owner: AztecAddress,
 ): Promise<MoveBalance[]> {
   return Promise.all(
-    (await backupMoveTokens()).map(async (token) => {
+    (await backupMoveTokens(reads)).map(async (token) => {
       const [shape, cap] = await Promise.all([
         getWebOxideToken(wallet, contractService, token).then((oxide) =>
           readSpendShape(wallet, oxide, owner),
         ),
-        moveCap(token),
+        moveCap(reads, token),
       ])
       return { token, shape, cap }
     }),

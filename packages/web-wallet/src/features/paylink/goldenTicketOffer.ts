@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { AccountServiceClient } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { createExternalState } from "../../lib/externalState"
 import { isBaseUnits } from "./ticketThreshold"
 
@@ -15,9 +15,10 @@ export interface GoldenTicketOffer {
  * schedule in `/domain/info`: without the schedule the wallet cannot price the slice before
  * spending a ticket, so the link is claimed on Home after an ordinary signup instead.
  */
-export async function fetchGoldenTicketOffer(): Promise<GoldenTicketOffer | null> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const info = await new AccountServiceClient(getConfig().accountServiceUrl, {
+export async function fetchGoldenTicketOffer(
+  config: WebWalletConfig,
+): Promise<GoldenTicketOffer | null> {
+  const info = await new AccountServiceClient(config.accountServiceUrl, {
     readOnly: true,
   }).domainInfo()
   const ticket = info.goldenTicket
@@ -43,9 +44,9 @@ const prefetchedOffer = createExternalState<{ offer: GoldenTicketOffer | null } 
 )
 
 /** Starts the read before the page that shows it mounts; that page's first read takes it. */
-export function prefetchGoldenTicketOffer(): void {
+export function prefetchGoldenTicketOffer(config: WebWalletConfig): void {
   if (prefetched) return
-  prefetched = fetchGoldenTicketOffer()
+  prefetched = fetchGoldenTicketOffer(config)
   prefetched.then(
     (offer) => prefetchedOffer.set({ offer }),
     () => {},
@@ -57,7 +58,7 @@ export function usePrefetchedGoldenTicketOffer(): GoldenTicketOffer | null | und
   return useSyncExternalStore(prefetchedOffer.subscribe, prefetchedOffer.get)?.offer
 }
 
-export function useGoldenTicketOffer(): GoldenTicketOfferRead {
+export function useGoldenTicketOffer(config: WebWalletConfig): GoldenTicketOfferRead {
   // A prefetch that already landed shows from the first frame, for the read that takes it.
   const [offer, setOffer] = useState<GoldenTicketOffer | null | undefined>(() =>
     prefetched ? prefetchedOffer.get()?.offer : undefined,
@@ -73,7 +74,7 @@ export function useGoldenTicketOffer(): GoldenTicketOfferRead {
       setOffer(undefined)
       setFailed(false)
     }
-    ;(early ?? fetchGoldenTicketOffer()).then(
+    ;(early ?? fetchGoldenTicketOffer(config)).then(
       (result) => {
         if (live) setOffer(result)
       },
@@ -84,7 +85,7 @@ export function useGoldenTicketOffer(): GoldenTicketOfferRead {
     return () => {
       live = false
     }
-  }, [attempt])
+  }, [attempt, config])
   const retry = useCallback(() => setAttempt((n) => n + 1), [])
   return { offer, failed, retry }
 }

@@ -39,9 +39,6 @@ vi.mock("@obsidion/sdk", () => ({
   frozenRuntimeFromSourceGeneration: h.fromGeneration,
   migrationRouteFor: (...args: unknown[]) => h.routeFor(...args),
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "testnet", oxideProfile: { portal: "0xcurrent" } }),
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({ getBlockNumber: async () => 9n }),
   getRetiredRollupSources: async () => [historic],
@@ -84,7 +81,9 @@ const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await 
 const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
 
 const account = { getAddress: () => "0xacct" } as never
+const config = { network: "testnet", oxideProfile: { portal: "0xcurrent" } }
 const own = {
+  page: { config },
   namespace: { id: "store", prefix: "" },
   device: { get: () => ({ storageId: "store", credentialId: "cred" }) },
   balanceStore: { write: h.writeBalance },
@@ -172,7 +171,7 @@ describe("createWebMetadataMigration — a source this release reads", () => {
     h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
     h.localSource.mockResolvedValue("local")
     await expect(sourceFor()).resolves.toBe("local")
-    expect(h.historicTokenContext).toHaveBeenCalledWith("w", "a", historic)
+    expect(h.historicTokenContext).toHaveBeenCalledWith(config, "w", "a", historic)
     expect(h.localSource.mock.calls[0]![0]).toMatchObject({
       teeSigner: "tee",
       source: { tuple: historic, tokenService: "ts" },

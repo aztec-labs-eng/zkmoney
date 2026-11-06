@@ -1,4 +1,6 @@
-import type { WebWalletConfig } from "../config/env"
+import { createPublicClient } from "viem"
+import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
+import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import {
   getDeploymentTable,
   getFeeTokenBridgeTuple,
@@ -29,8 +31,8 @@ import { withdrawalReads } from "../features/withdraw/executorReads"
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const savings = () => import("../features/savings/savingsGateway")
 
-/** The page's reads over `config`. */
-export function createPageChain(config: WebWalletConfig): PageChain {
+/** The page's reads over `config`, and the profile's class catalog `resolve`. */
+export function createPageChain(config: WebWalletConfig, resolve?: WebClassArtifactResolver) {
   return {
     // eslint-disable-next-line local/page-singleton -- ZKM-1778
     oxideTuple: () => getOxideTuple(config),
@@ -55,17 +57,23 @@ export function createPageChain(config: WebWalletConfig): PageChain {
     portalTuple: (portal, expectedGitSha) => getPortalTuple(config, portal, expectedGitSha),
     // eslint-disable-next-line local/page-singleton -- ZKM-1778
     oxideEnv: () => oxideEnvFor(config),
-    tokenImmutables: (portal) => tokenImmutables(l1PublicClient(config), portal),
-    tokenImmutablesOf: (token) => oxideTokenImmutablesOf(token),
+    tokenImmutables: (portal) => tokenImmutables(config, portal),
+    tokenImmutablesOf: (token) => oxideTokenImmutablesOf(config, token),
     txAmountCap: (portal) => txAmountCap(l1PublicClient(config), portal),
     // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    currentTxAmountCap: () => currentTxAmountCap(),
-    portalDomain: (portal) => portalDomain(portal),
-    bridgeOfToken: (token) => bridgeOfToken(token),
-    teeSignerOfToken: (token) => teeSignerOfToken(token),
+    currentTxAmountCap: () => currentTxAmountCap(config),
+    portalDomain: (portal) => portalDomain(config, portal),
+    bridgeOfToken: (token) => bridgeOfToken(config, token),
+    teeSignerOfToken: (token) => teeSignerOfToken(config, token),
     ...withdrawalReads(() => l1PublicClient(config)),
     // Loaded on first read, so building the reads loads no Savings code.
     skySavings: async () => (await savings()).getSkySavings(config),
     savingsTuple: async () => (await savings()).getSavingsTuple(config),
-  }
+    broadcasterArtifact: webBroadcasterArtifact(resolve),
+    ensClient: () => {
+      const chain = l1ChainFor(config.l1ChainId)
+      if (!chain.contracts?.ensUniversalResolver) return null
+      return createPublicClient({ chain, transport: l1Transport(config) })
+    },
+  } satisfies PageChain
 }

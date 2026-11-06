@@ -176,7 +176,11 @@ function FullRequestLanding({
   // A signed-in payer who chose the Ethereum route on the send sheet comes back here for it.
   const forceExternal = (location.state as { external?: boolean } | null)?.external === true
   const session = useSession()
-  const entered = enteredIdentity(useStore(session.identity), useStore(session.device).passkeyMap)
+  const entered = enteredIdentity(
+    useStore(session.identity),
+    useStore(session.device).passkeyMap,
+    session.page.config.rpId,
+  )
   const standing = !fragment && pathTag !== undefined
   const packet = useMemo(() => {
     // The link is untrusted input and its tag derives the payee's deposit address, which a
@@ -307,7 +311,7 @@ function SignedInRequest({
   // The boot screen stays up through the hand-off to the send screen.
   if (!problem && !error) return <BootSplash />
   return (
-    <InvitationChrome>
+    <InvitationChrome config={config}>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         <PaySummary packet={packet} />
         <p className="ww-paylink-summary__caption">
@@ -375,7 +379,7 @@ function AccountlessRequest({
   // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
   const [receiving, setReceiving] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
-  const { demandBoot } = usePxeBoot()
+  const { demandBoot } = usePxeBoot(config)
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
   // Keep one resolution per packet/attempt, including development effect replay.
@@ -481,7 +485,7 @@ function AccountlessRequest({
 
   if (signup) {
     return (
-      <InvitationChrome>
+      <InvitationChrome config={config}>
         <Outlet />
       </InvitationChrome>
     )
@@ -489,7 +493,7 @@ function AccountlessRequest({
 
   if (receiving) {
     return (
-      <InvitationChrome>
+      <InvitationChrome config={config}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
           <span className="ww-invite-modal-badge">
             <Icon name="arrow-down" size={32} color="#fff" />
@@ -538,7 +542,7 @@ function AccountlessRequest({
   }
 
   return (
-    <InvitationChrome>
+    <InvitationChrome config={config}>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         {own && (
           <span className="ww-invite__back">

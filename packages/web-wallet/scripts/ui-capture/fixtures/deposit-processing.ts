@@ -22,7 +22,7 @@ export const sipaProcessingObserver: typeof actual.sipaProcessingObserver = (pag
   })
   return createSipaProcessingObserver({
     deposits: derived([deposits], (set) => ({ ...set, records: set.records.map(asDemo) })),
-    capacity: depositCapacityStore,
+    capacity: (key) => depositCapacityStore(page, key),
     readTerms: captureSipaPortalTerms,
     l1ChainId,
   })

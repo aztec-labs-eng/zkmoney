@@ -8,11 +8,11 @@ import {
 } from "@obsidion/front-core"
 import { quoteWithdrawalProverTip, type ProverTipQuote } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
-import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { SWAP_QUOTE_REFRESH_MS } from "./withdrawQuote"
 import { burnLanding } from "./burnTiming"
 import { useSession } from "../../session/session"
+import type { PageFacts } from "../../session/pageChain"
 
 /** A tip that saves less than this for certain is not worth paying. */
 export const FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS = 60
@@ -78,11 +78,9 @@ export function speedupEstimator(
 export const loadFasterWithdrawal = async (
   node: WithdrawalSpeedupNode,
   durations: BurnDurations,
+  { config, chain }: PageFacts,
 ): ReturnType<LoadFasterWithdrawal> => {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(config)
+  const tuple = await chain.oxideTuple()
   const publicClient = l1PublicClient(config)
   const estimate = await speedupEstimator(config.network, node, publicClient).estimate(
     await burnLanding(durations),
@@ -119,7 +117,7 @@ export function useFasterWithdrawal({
   /** Stop loading after this long without a first answer; a later answer still lands. */
   answerWithinMs?: number
 }): FasterWithdrawalState {
-  const { burnDurations } = useSession()
+  const { burnDurations, page } = useSession()
   const [offer, setOffer] = useState<FasterWithdrawal | undefined>(undefined)
   const [answered, setAnswered] = useState(false)
   const on = active && node !== undefined
@@ -143,7 +141,7 @@ export function useFasterWithdrawal({
       }
       inFlight = true
       try {
-        const loaded = await (load ? load(node) : loadFasterWithdrawal(node, burnDurations))
+        const loaded = await (load ? load(node) : loadFasterWithdrawal(node, burnDurations, page))
         if (!live) return
         loadedAt = Date.now()
         setOffer(fasterWithdrawalOffer(loaded))
@@ -165,7 +163,7 @@ export function useFasterWithdrawal({
       window.clearInterval(interval)
       window.clearTimeout(giveUp)
     }
-  }, [active, node, load, burnDurations, refreshMs, answerWithinMs])
+  }, [active, node, load, burnDurations, page, refreshMs, answerWithinMs])
 
   return on ? { offer, loading: !answered } : { loading: false }
 }

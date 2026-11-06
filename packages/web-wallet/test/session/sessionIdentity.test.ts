@@ -85,11 +85,11 @@ describe("the session's identity", () => {
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(openedSession.get()?.namespace.id).toBeNull()
     const unloaded = { value: null, loaded: false, failed: false }
-    expect(enteredIdentity(unloaded, passkeyFor(ADDRESS))).toBeUndefined()
+    expect(enteredIdentity(unloaded, passkeyFor(ADDRESS), "localhost")).toBeUndefined()
     release()
     await following
     const { identity, device } = openedSession.get()!
-    expect(enteredIdentity(identity.get(), device.get().passkeyMap)).toEqual(LEGACY)
+    expect(enteredIdentity(identity.get(), device.get().passkeyMap, "localhost")).toEqual(LEGACY)
   })
 
   it("reads a failed load as unknown, never as onboarding", async () => {
@@ -99,7 +99,7 @@ describe("the session's identity", () => {
     await follow()
     const { identity, device } = openedSession.get()!
     expect(identity.get()).toMatchObject({ failed: true })
-    expect(enteredIdentity(identity.get(), device.get().passkeyMap)).toBeUndefined()
+    expect(enteredIdentity(identity.get(), device.get().passkeyMap, "localhost")).toBeUndefined()
     expect(bootWaitsForDemand(identity.get(), "/pay/river")).toBe(false)
   })
 })

@@ -42,23 +42,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   buildWithdrawFinalizationCall: sdk.buildWithdrawFinalizationCall,
 }))
-vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/token/oxideToken")>()),
-  portalDomain: sdk.portalDomain,
-}))
 vi.mock("../../../src/platform/desktopBridge", () => bridge)
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
   l1Transport: () => () => ({ request: async () => null }),
-}))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({
-    portal: `0x${"cc".repeat(20)}`,
-    l2Token: `0x${"0b".repeat(32)}`,
-    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
-  }),
 }))
 
 const { WithdrawFinalizationError } = await import("@obsidion/sdk")
@@ -194,7 +181,21 @@ describe("selfFinalizeWithdrawal", () => {
 })
 
 /** The session whose burns these are. */
-const session = { withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }), pace }
+const session = {
+  withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }),
+  pace,
+  page: {
+    config: { l1ChainId: 11155111 },
+    chain: {
+      oxideTuple: async () => ({
+        portal: PORTAL,
+        l2Token: `0x${"0b".repeat(32)}`,
+        plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+      }),
+      portalDomain: sdk.portalDomain,
+    },
+  } as never,
+}
 
 describe("selfFinalize", () => {
   // A link's burn has no recovery events to build the calldata from.

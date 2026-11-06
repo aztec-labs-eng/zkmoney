@@ -5,7 +5,7 @@ import {
   type AllowanceSnapshot,
   useResource,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { readSponsoredAllowance } from "./readAllowance"
 import { readAllowanceUsage } from "./readAllowanceUsage"
 import { useSession } from "../../session/session"
@@ -14,10 +14,8 @@ import { useSession } from "../../session/session"
 const store = new SponsoredAllowanceStore()
 
 /** The account and deployment the allowance belongs to; undefined while no account is signed in. */
-function scopeKey(account: string | undefined): string | undefined {
+function scopeKey(config: WebWalletConfig, account: string | undefined): string | undefined {
   if (!account) return undefined
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
   return [account, config.network, config.oxideProfile.portal, config.claimFpcAddress ?? ""].join(
     "|",
   )
@@ -38,7 +36,7 @@ export function useSponsoredAllowance(active = true): {
   const obsidionAccount = useResource(session.account)
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
-  const key = scopeKey(obsidionAccount?.getAddress().toString())
+  const key = scopeKey(session.page.config, obsidionAccount?.getAddress().toString())
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {

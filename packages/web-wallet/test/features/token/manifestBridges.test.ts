@@ -6,14 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../../src/config/env"
 
-const h = vi.hoisted(() => ({ loadOxideManifestTuple: vi.fn(), config: {} as unknown }))
+const h = vi.hoisted(() => ({ loadOxideManifestTuple: vi.fn() }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   loadOxideManifestTuple: h.loadOxideManifestTuple,
-}))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => h.config,
 }))
 
 const { getManifestBridges } = await import("../../../src/config/oxideTuple")
@@ -83,17 +79,16 @@ describe("getManifestBridges", () => {
 
 describe("bridgeOfToken", () => {
   it("finds a bridge added since the list was fetched", async () => {
-    h.config = config()
+    const pinned = config()
     served = manifest(bridge(1))
-    await getManifestBridges(h.config as WebWalletConfig, { fresh: true })
+    await getManifestBridges(pinned, { fresh: true })
     served = manifest(bridge(1), bridge(2))
-    expect((await bridgeOfToken(token(2))).portal).toBe(portal(2))
+    expect((await bridgeOfToken(pinned, token(2))).portal).toBe(portal(2))
   })
 
   it("names a token no manifest lists", async () => {
-    h.config = config()
     served = manifest(bridge(1))
-    await expect(bridgeOfToken(token(9))).rejects.toThrow(
+    await expect(bridgeOfToken(config(), token(9))).rejects.toThrow(
       `No oxide bridge lists the token ${token(9)}`,
     )
   })

@@ -331,7 +331,7 @@ async function recoveryDeployment(
   // Another generation's factory takes its own args, so only that generation encodes the deploy.
   const major =
     origin?.protocol === "account" && record.networkId
-      ? await retiredRollupMajor(record.networkId)
+      ? await retiredRollupMajor(session.page.config, record.networkId)
       : undefined
   if (origin?.protocol === "account" && major) {
     const deployCall = (await loadSourceGeneration(major)).encodeSipaDeploy(origin) as Hex

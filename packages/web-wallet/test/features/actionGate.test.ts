@@ -192,7 +192,7 @@ describe("starting an action from a press", () => {
   // The wallet's mount reads the account's upgrade runs once a page; until then every press waits.
   beforeAll(async () => {
     const { checkUpgradeLock } = await import("../../src/features/migration/upgradeLock")
-    await checkUpgradeLock("0xabc")
+    await checkUpgradeLock({ oxideProfile: { portal: "0x" + "11".repeat(20) } } as never, "0xabc")
   })
   function press(action: Action) {
     let guard!: ReturnType<typeof useActionGuard>

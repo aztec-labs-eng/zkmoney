@@ -26,7 +26,7 @@ import {
   useMemo,
   useSyncExternalStore,
 } from "react"
-import { getConfig, type WebWalletConfig } from "../config/env"
+import type { WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 import { openedSession } from "../session/session"
@@ -76,15 +76,15 @@ const demandBoot = () => pageWallet().demand()
  * The page wallet's boot, as the screens show it. Demo mode boots none and reads as ready. Outside
  * the provider, before the active tab opens a store (the pre-boot layer), it reads as booting.
  */
-export function usePxeBoot(): PxeBootState {
+export function usePxeBoot(config: WebWalletConfig): PxeBootState {
   const target = useContext(PxeBootContext)
   // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const state = useStore(pageWallet())
   const demanded = useStore(walletDemanded)
   const identity = useStore(useOpenIdentity())
   const bootError = useMemo(
-    () => (state.status === "failed" ? describeBootError(state.error) : undefined),
-    [state],
+    () => (state.status === "failed" ? describeBootError(state.error, config) : undefined),
+    [state, config],
   )
   if (target?.kind === "demo" || state.status === "ready") {
     return { bootStatus: "ready", retryBoot, demandBoot }
@@ -210,7 +210,7 @@ const isCorrupt = (e: unknown): boolean =>
   e instanceof SqliteCorruptionError || (e instanceof AggregateError && e.errors.some(isCorrupt))
 
 /** A title names the endpoint at fault, when the boot knows it, so the user knows which to change. */
-export function describeBootError(e: unknown): BootError {
+export function describeBootError(e: unknown, config: WebWalletConfig): BootError {
   if (e instanceof NodeIdentityMismatchError) {
     // The chain id is the network's constant, which L1 need not have answered.
     const expected =
@@ -218,15 +218,13 @@ export function describeBootError(e: unknown): BootError {
     return {
       kind: "mismatch",
       field: e.field,
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      title: `The node at ${getConfig().nodeUrl} is not on this rollup`,
+      title: `The node at ${config.nodeUrl} is not on this rollup`,
       message: `It reports ${e.field} ${e.got}; ${expected}. The wallet does not use a node that disagrees with L1.`,
     }
   }
   if (e instanceof ProfileRollupSkewError) {
     // Only a custom node or RPC can make the pinned version the user's doing; the enclave cannot.
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const { node, l1Rpc } = getConfig().endpoints
+    const { node, l1Rpc } = config.endpoints
     const custom = !node.isDefault || !l1Rpc.isDefault
     return {
       kind: "profile-skew",
@@ -244,24 +242,20 @@ export function describeBootError(e: unknown): BootError {
     return {
       kind: "mismatch",
       field: e.field,
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      title: `The Ethereum RPC at ${shownL1Rpc(getConfig())} is on the wrong chain`,
+      title: `The Ethereum RPC at ${shownL1Rpc(config)} is on the wrong chain`,
       message: `It answered chain id ${e.got}; this network is chain ${e.expected}.`,
     }
   }
   if (e instanceof L1RpcSimulationUnsupportedError) {
     return {
       kind: "l1-rpc-no-simulate",
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      title: `The Ethereum RPC at ${shownL1Rpc(getConfig())} can't price withdrawals`,
+      title: `The Ethereum RPC at ${shownL1Rpc(config)} can't price withdrawals`,
       message:
         "It does not support eth_simulateV1, which the wallet needs to price a withdrawal to USDC, USDT or ETH. " +
         "Use an RPC that supports it, or go back to the default.",
     }
   }
   if (e instanceof L1IdentityUnavailableError) {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const config = getConfig()
     return {
       kind: "l1-unavailable",
       title: `The Ethereum RPC at ${shownL1Rpc(config)} gave no rollup identity`,
@@ -298,9 +292,10 @@ export function describeBootError(e: unknown): BootError {
  */
 export function reportBootFailure(
   e: unknown,
+  config: WebWalletConfig,
   { bootStartedAt, attempts }: { bootStartedAt: number | undefined; attempts: number },
 ): void {
-  const { kind, title } = describeBootError(e)
+  const { kind, title } = describeBootError(e, config)
   fireEvent("pxe_boot_failed", {
     duration_ms:
       bootStartedAt === undefined ? undefined : Math.round(performance.now() - bootStartedAt),
@@ -351,17 +346,20 @@ export function bootWaitsForDemand(identity: IdentityView, pathname = location.p
 /** Reports a failed boot of the page wallet; `pxeBoot` is the store the active tab opened. */
 export function PxeBootProvider({
   pxeBoot,
+  config,
   children,
 }: {
   pxeBoot: PxeBootTarget
+  config: WebWalletConfig
   children: ReactNode
 }) {
   // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const state = useStore(pageWallet())
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (state.status === "failed" && pxeBoot.kind === "pxe") reportBootFailure(state.error, pxeBoot)
-  }, [state, pxeBoot])
+    if (state.status === "failed" && pxeBoot.kind === "pxe")
+      reportBootFailure(state.error, config, pxeBoot)
+  }, [state, pxeBoot, config])
   return <PxeBootContext.Provider value={pxeBoot}>{children}</PxeBootContext.Provider>
 }
 

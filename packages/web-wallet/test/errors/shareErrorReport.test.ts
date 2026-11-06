@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllGlobals())
 async function copied(payload: Parameters<typeof copyErrorReport>[0]): Promise<string[]> {
   const writeText = vi.fn(async (_text: string) => {})
   vi.stubGlobal("navigator", { clipboard: { writeText } })
-  await copyErrorReport(payload)
+  await copyErrorReport(payload, getConfig().network)
   expect(writeText).toHaveBeenCalledOnce()
   return writeText.mock.calls[0]![0].split("\n")
 }

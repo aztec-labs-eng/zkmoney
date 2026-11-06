@@ -20,7 +20,7 @@ const m = vi.hoisted(() => ({
   screening: { cleared: true, screener: {} },
 }))
 vi.mock("../../../../src/features/paylink/emailClaim", () => ({
-  obtainEmailL1Proof: m.verify,
+  obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => m.verify(...a),
   emailL1Caller: m.caller,
 }))
 vi.mock("../../../../src/features/paylink/paylinkSource", () => ({

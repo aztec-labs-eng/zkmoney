@@ -122,7 +122,7 @@ function createAppServices(
   device: ReadonlyStore<DeviceState>,
   config: WebWalletConfig,
 ) {
-  TokenService.setImmutablesSource(oxideTokenImmutablesOf)
+  TokenService.setImmutablesSource((token) => oxideTokenImmutablesOf(config, token))
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => device.get().analyticsConsent)
   wireTxTimingAnalytics()
@@ -139,20 +139,22 @@ function createAppServices(
 
 /** The PXE and the contract service are up. Demo mode never boots a PXE, so it has no service. */
 function useBootReady(): boolean {
-  const { bootStatus } = usePxeBoot()
+  const session = useSession()
+  const { bootStatus } = usePxeBoot(session.page.config)
   // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(useSession().contractService)
+  const contractService = useResource(session.contractService)
   return bootStatus === "ready" && (Boolean(contractService) || isDemoMode())
 }
 
 /** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
 export function BootHold() {
-  const { bootStatus, bootError, retryBoot, demandBoot } = usePxeBoot()
+  const { config } = useSession().page
+  const { bootStatus, bootError, retryBoot, demandBoot } = usePxeBoot(config)
   const ready = useBootReady()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(demandBoot, [demandBoot])
   if (bootStatus === "error")
-    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen />
+    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen config={config} />
   if (!ready) return <BootSplash />
   return <Outlet />
 }
@@ -185,7 +187,11 @@ export function WalletEntryGate() {
   const session = useSession()
   const draft = useStore(session.signup.state, (s) => s.drawnOffer)
   const device = useStore(session.device)
-  const entered = enteredIdentity(useStore(session.identity), device.passkeyMap)
+  const entered = enteredIdentity(
+    useStore(session.identity),
+    device.passkeyMap,
+    session.page.config.rpId,
+  )
   const leaving = useStore(session.leaving)
   if (entered === null && !draft && !leaving)
     return (
@@ -211,7 +217,7 @@ function WalletGate() {
   const session = useSession()
   const draft = useStore(session.signup.state, (s) => s.drawnOffer)
   const { passkeyMap } = useStore(session.device)
-  const entered = enteredIdentity(useStore(session.identity), passkeyMap)
+  const entered = enteredIdentity(useStore(session.identity), passkeyMap, session.page.config.rpId)
   if (entered === null && draft) return <DraftHome tag={draft} />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect. While the
@@ -341,7 +347,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                 <ProfilePanel />
               </Suspense>
             )}
-            <PxeBootProvider pxeBoot={activeTab.pxeBoot}>
+            <PxeBootProvider pxeBoot={activeTab.pxeBoot} config={page.config}>
               <AppRouter preBoot={boot.page.preBoot}>
                 <BootDemand />
                 {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
@@ -483,7 +489,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                 </ScanNavigationProvider>
               </AppRouter>
               {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
-              <ErrorModalHost />
+              <ErrorModalHost network={page.config.network} />
             </PxeBootProvider>
           </RainbowKitModalLayer>
         </RainbowKitProvider>

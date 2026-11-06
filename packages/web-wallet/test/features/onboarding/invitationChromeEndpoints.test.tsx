@@ -19,6 +19,12 @@ vi.mock("../../../src/ui/PxeBoot", () => ({
 }))
 
 const { InvitationChrome } = await import("../../../src/features/onboarding/InvitationChrome")
+const config = () =>
+  ({
+    endpoints: Object.fromEntries(
+      ["node", "l1Rpc", "enclave"].map((kind) => [kind, { source: "default", isDefault: true }]),
+    ),
+  } as never)
 
 let root: Root
 let container: HTMLDivElement
@@ -47,7 +53,7 @@ const mount = (holders: boolean[] = []) =>
         {holders.map((active, i) => (
           <Holder key={i} active={active} />
         ))}
-        <InvitationChrome>content</InvitationChrome>
+        <InvitationChrome config={config()}>content</InvitationChrome>
       </>,
     ),
   )

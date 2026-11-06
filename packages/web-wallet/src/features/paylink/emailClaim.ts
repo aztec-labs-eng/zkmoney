@@ -13,7 +13,7 @@ import {
   plainUserPayload,
 } from "@obsidion/sdk"
 import { generateZkJwtProof, type ZkJwtProof, type ZkJwtProofs } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
+import type { Session } from "../../session/session"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { signInWithGoogleIdToken } from "./googleRelay"
 import { WebZkJwtProver } from "./zkJwtProver"
@@ -36,7 +36,7 @@ const claimProof = ({ proof, vkey, publicInputs, metadata }: ZkJwtProof): Cached
 })
 
 /** What a claim reads its proofs through: the account's key and its sealed proofs. */
-export interface EmailClaimOwner {
+export interface EmailClaimOwner extends Pick<Session, "page"> {
   auth: ConstructorParameters<typeof MskWebCryptoProvider>[0]
   zkJwtProofs: ZkJwtProofs
 }
@@ -62,6 +62,7 @@ export function emailL1Caller(executor: Address, payee: Address): Promise<Fr> {
  * {@link emailL1Caller} ahead of it. No account/cache access.
  */
 export async function obtainEmailL1Proof(
+  clientId: string | undefined,
   caller: Fr,
   params: EmailLock,
   onStage: (stage: EmailClaimStage) => void,
@@ -69,8 +70,6 @@ export async function obtainEmailL1Proof(
   signal?: AbortSignal,
 ): Promise<CachedZkProof> {
   if (!params.commitment) throw new Error("This link's escrow has not been read yet — try again")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const clientId = getConfig().googleClientId
   if (!clientId) throw new Error("Google sign-in is not configured here")
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, caller.toBigInt())
@@ -119,8 +118,7 @@ export async function obtainEmailClaimProof(
   const saved = await own.zkJwtProofs.find(sealer, caller, commitment)
   if (saved) return claimProof(saved)
 
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const clientId = getConfig().googleClientId
+  const clientId = own.page.config.googleClientId
   if (!clientId) {
     throw new Error("Google sign-in is not configured here — claim this link in the zk.money app")
   }

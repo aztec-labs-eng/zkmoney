@@ -107,7 +107,7 @@ vi.mock("../../../src/features/registration/registrationResume", async (importOr
 })
 vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/token/oxideToken")>()),
-  bridgeOfToken: async (token: string) => ({
+  bridgeOfToken: async (_config: unknown, token: string) => ({
     portal: token === SAVINGS_TOKEN ? SAVINGS_PORTAL : `0x${"b0".repeat(20)}`,
   }),
   txAmountCap: async (_client: unknown, portal: string) =>

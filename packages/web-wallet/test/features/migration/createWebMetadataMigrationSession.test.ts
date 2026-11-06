@@ -25,7 +25,6 @@ vi.mock("@obsidion/sdk", () => ({
   FrozenMetadataMigrationSource: class {},
   frozenRuntimeFromSourceGeneration: vi.fn(),
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({}),
   getFeeTokenBridgeTuple: async () => ({ portal: `0x${"ab".repeat(20)}` }),
@@ -78,6 +77,7 @@ async function compose(): Promise<Run> {
     deposits: { get: async () => undefined },
     auth: { signMetadataChallenge: h.sign } as never,
     own: {
+      page: { config: { network: "sandbox" } },
       namespace: { id: "wallet-1" },
       device: testCore().device,
       balanceStore: {},

@@ -165,6 +165,7 @@ const rescanDeps = () => ({
   l1Symbol,
   wake: () => {},
   readExecutor: (...args: unknown[]) => executorAt(...args) as never,
+  config: {} as never,
 })
 
 describe("submitSponsoredWithdrawal", () => {

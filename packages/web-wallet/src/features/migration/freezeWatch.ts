@@ -1,6 +1,6 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { portalContract } from "../token/oxideToken"
 import type { Pace } from "@obsidion/core/cadence"
@@ -13,13 +13,13 @@ export const FREEZE_POLL_MS = 30_000
  * stops. A failed read is retried at the next poll. Returns the stop function.
  */
 export function watchForFreeze(
+  config: WebWalletConfig,
   tuples: readonly OxideEnvTuple[],
   onFrozen: () => void,
   pace: Pick<Pace, "every">,
   intervalMs = FREEZE_POLL_MS,
   isFrozen = (tuple: OxideEnvTuple) =>
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    portalContract(l1PublicClient(getConfig()), tuple.portal as Address).isFrozen(),
+    portalContract(l1PublicClient(config), tuple.portal as Address).isFrozen(),
 ): () => void {
   let stopped = false
   const poll = async () => {

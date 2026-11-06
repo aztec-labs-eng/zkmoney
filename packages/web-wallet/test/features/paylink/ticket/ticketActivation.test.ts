@@ -95,15 +95,16 @@ describe("a ticket signup reopened on this browser", () => {
     records: PendingRegistrationRecord[],
     saved?: string,
     loaded = true,
-  ): Pick<Session, "registrations" | "device"> => {
+  ): Pick<Session, "registrations" | "device" | "page"> => {
     const key = `${TICKET_SIGNUP_PREFIX}${getConfig().rpId}:${paylinkId}`
     return {
+      page: { config: getConfig() },
       registrations: { view: memoryStore({ records, loaded: true, failed: false }) },
       device: memoryStore({
         loaded,
         ticketSignups: new Map(saved === undefined ? [] : [[key, saved]]),
       }),
-    } as unknown as Pick<Session, "registrations" | "device">
+    } as unknown as Pick<Session, "registrations" | "device" | "page">
   }
   const account = JSON.stringify({ credentialId: "c1", l2Address: `0x${"ab".repeat(32)}` })
   const creating = JSON.stringify({ phase: "creating", attemptId: "a1", tag: "taga" })

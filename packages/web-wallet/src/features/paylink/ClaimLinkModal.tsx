@@ -6,7 +6,7 @@ import {
   StatusBadge,
 } from "@obsidion/web-ds"
 import googleLogo from "../../assets/paylink/google-logo.png"
-import { getConfig } from "../../config/env"
+import { useSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
@@ -74,8 +74,7 @@ export function ClaimLinkModal({
   /** Open the external-wallet claim sheet instead of claiming into the wallet. */
   onClaimToL1?: () => void
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = useSession().page
   const closed = closedLinkMessage(link.status)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()

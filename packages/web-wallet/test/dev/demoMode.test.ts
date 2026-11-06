@@ -12,7 +12,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 import type { Hex } from "viem"
-import { DEMO_ROLLUP, setActiveRollup } from "../../src/platform/storage/rollupStorage"
+import { DEMO_ROLLUP } from "../../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
   openWalletStore,
@@ -82,8 +82,6 @@ beforeEach(async () => {
   vi.resetModules()
   localStorage.clear()
   sessionStorage.clear()
-  // The partition outlives the module graph; each test starts on the real one, as a fresh page does.
-  setActiveRollup(sandboxProfile().shared.rollupVersion)
   window.history.replaceState({}, "", "/")
   vi.spyOn(console, "info").mockImplementation(() => {})
 })
@@ -156,18 +154,17 @@ describe("demo flag", () => {
 })
 
 describe("explorer links", () => {
-  const l1TxUrl = async () => (await import("../../src/ui/detailRows")).l1TxUrl
+  const l1TxUrl = async () =>
+    (await import("../../src/ui/detailRows")).l1Links((await bootConfig()).config).l1TxUrl
 
   it("links L1 hashes in demo mode, where the chain carries no explorer", async () => {
     window.history.replaceState({}, "", "/?demo=activity")
-    await bootConfig()
     expect((await l1TxUrl())("0xabc")).toBe("https://sepolia.etherscan.io/tx/0xabc")
   })
 
   it("leaves the hash bare off demo when the chain carries no explorer", async () => {
-    await bootConfig()
-    const { getConfig } = await import("../../src/config/env")
-    expect(getConfig().l1Chain.blockExplorers).toBeUndefined()
+    const { config } = await bootConfig()
+    expect(config.l1Chain.blockExplorers).toBeUndefined()
     expect((await l1TxUrl())("0xabc")).toBeUndefined()
   })
 
@@ -185,9 +182,9 @@ describe("explorer links", () => {
 async function entered() {
   const { enteredIdentity } = await import("../../src/session/account")
   const { openTestSession } = await import("../support/session")
-  const { identity, device } = openTestSession()
+  const { identity, device, page } = openTestSession()
   await identity.ready
-  return enteredIdentity(identity.get(), device.get().passkeyMap)
+  return enteredIdentity(identity.get(), device.get().passkeyMap, page.config.rpId)
 }
 
 /** An entered identity in the open wallet database, as a real wallet saves it, and its reader. */
@@ -310,7 +307,6 @@ describe("existing wallet guard", () => {
     const { isDemoMode, demoScenario } = await import("../../src/dev/demoFlag")
     expect(demoScenario()).toBe("recovery")
 
-    setActiveRollup(DEMO_ROLLUP)
     await openWalletStore(DEMO_ROLLUP, { persistent: false })
     const alice = await saveAlice()
     localStorage.setItem("obsidion.marker", "untouched")

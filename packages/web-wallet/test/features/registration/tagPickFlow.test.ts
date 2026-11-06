@@ -3,11 +3,10 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { composeWireNameHash } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { getConfig } from "../../../src/config/env"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
+import type { PageFacts, PageChain } from "../../../src/session/pageChain"
 import { createSignupStash } from "../../../src/features/registration/signupStash"
 import { openTagPickFlow, type TagPickDeps } from "../../../src/features/registration/tagPickFlow"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { sandboxConfig } from "../../support/seedBootConfig"
 import { fakeTabStash } from "../../support/tabStash"
 
 const ENS = "obsidion.eth"
@@ -17,9 +16,11 @@ const DEBOUNCE = 350
 let answers: Record<string, "available" | "reserved" | "blocked">
 const reads: string[] = []
 
+let page: PageFacts
 beforeAll(async () => {
-  await seedBootConfig()
-  primeOxideTuple(getConfig(), { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple)
+  const tuple = { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple
+  const chain = { oxideTuple: async () => tuple } as PageChain
+  page = { config: await sandboxConfig(), chain }
 })
 
 beforeEach(() => {
@@ -47,6 +48,7 @@ afterEach(() => {
 function sheet(over: Partial<TagPickDeps> = {}) {
   const fired: [string, unknown][] = []
   const flow = openTagPickFlow({
+    page,
     screen: "deposit",
     fire: (event, props) => void fired.push([event, props]),
     ...over,

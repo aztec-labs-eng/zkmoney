@@ -29,7 +29,7 @@ export function FrozenDepositRefundModal({
   onClose: () => void
 }) {
   const session = useSession()
-  const { savingsMoves, pace } = session
+  const { pace } = session
   const { config } = session.page
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -114,7 +114,7 @@ export function FrozenDepositRefundModal({
                   pace,
                 })
               : await injectedWalletChannel(config, { wagmi, from, onStage, pace })
-            const result = await refundFrozenDeposit(savingsMoves, frozen, to, channel, nextRequest)
+            const result = await refundFrozenDeposit(session, frozen, to, channel, nextRequest)
             setPaid({ amount: result.refunded, to })
             return result.hashes
           },

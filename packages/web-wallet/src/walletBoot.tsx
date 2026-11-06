@@ -1,7 +1,7 @@
 import { BootGate } from "./BootGate"
 import bakedProfile from "virtual:baked-config-profile"
 import { resolveBootConfig, type ResolveBootConfigInput } from "./config/env"
-import { profileFetch } from "./config/profilePrefetch"
+import { useCallback } from "react"
 import { demoScenario } from "./dev/demoFlag"
 import { markInAppBrowser } from "./features/identity/inAppHost"
 import { warmBoot } from "./bootWarmup"
@@ -23,7 +23,7 @@ markInAppBrowser()
  * `import.meta.env.DEV` is a build-time literal — production drops the branch and the chunks
  * behind it.
  */
-async function resolveAndSeed(): Promise<PageBoot> {
+async function resolveAndSeed(profileFetch?: typeof fetch): Promise<PageBoot> {
   const previewInput = async (input: ResolveBootConfigInput): Promise<ResolveBootConfigInput> =>
     import.meta.env.VITE_CONFIG_EDITOR === "true"
       ? {
@@ -48,12 +48,13 @@ async function resolveAndSeed(): Promise<PageBoot> {
 }
 
 /** The landing's rate needs only the config, so its read starts with it rather than with the app. */
-async function resolveAndPrefetch(): Promise<PageBoot> {
-  const resolved = await resolveAndSeed()
+async function resolveAndPrefetch(profileFetch?: typeof fetch): Promise<PageBoot> {
+  const resolved = await resolveAndSeed(profileFetch)
   resolved.page.landingRate.demand()
   return resolved
 }
 
-export default function WalletBoot() {
-  return <BootGate resolveBoot={resolveAndPrefetch} />
+export default function WalletBoot({ profileFetch }: { profileFetch?: typeof fetch }) {
+  const resolveBoot = useCallback(() => resolveAndPrefetch(profileFetch), [profileFetch])
+  return <BootGate resolveBoot={resolveBoot} />
 }

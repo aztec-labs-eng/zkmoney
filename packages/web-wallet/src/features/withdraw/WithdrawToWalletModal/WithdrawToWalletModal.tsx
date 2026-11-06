@@ -27,7 +27,6 @@ import {
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { Warning } from "../../../ui/Warning"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "../withdrawGateway"
-import { getConfig } from "../../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   settledFloor,
@@ -157,8 +156,7 @@ export function WithdrawToWalletModal({
     receiveAsset,
     amountAtomic: burnAtomic,
     recipient,
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    network: getConfig().network,
+    network: session.page.config.network,
     proverTip: speed.pricedTip,
   })
   // A floor learned this render re-prices the burn at once, before anything is committed. The fee

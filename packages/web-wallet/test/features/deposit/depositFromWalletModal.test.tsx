@@ -77,7 +77,7 @@ const capacity = vi.hoisted(() => ({
   rowTokens: [] as (string | undefined)[],
 }))
 vi.mock("../../../src/features/deposit/capacityStore", () => ({
-  activeCapacityKey: async (rowToken?: string) => {
+  activeCapacityKey: async (_page: unknown, rowToken?: string) => {
     capacity.rowTokens.push(rowToken)
     return {
       chainId: 11155111,

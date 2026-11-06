@@ -15,9 +15,10 @@ import {
   type PortalCapacityRegistry,
   type PortalCapacityStore,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { bridgeByToken, bridgeUnderlying } from "@obsidion/core/oxide"
-import { getOxideDeployment, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let registry: PortalCapacityRegistry | undefined
@@ -25,10 +26,8 @@ let registry: PortalCapacityRegistry | undefined
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let preBootNode: AztecNode | undefined
 
-function capacityRegistry(): PortalCapacityRegistry {
+function capacityRegistry(config: WebWalletConfig): PortalCapacityRegistry {
   if (!registry) {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const config = getConfig()
     const client = l1PublicClient(config)
     registry = createPortalCapacityRegistry({
       // The key's chain id goes to the reader, so a key for another chain fails closed on this client.
@@ -52,24 +51,26 @@ function capacityRegistry(): PortalCapacityRegistry {
  * The shared store for one capacity bucket. Pass the portal a deposit was made to (it may differ from the active
  * deployment), or `await activeCapacityKey()` for new funding. Throws on a malformed key.
  */
-export function depositCapacityStore(key: PortalCapacityKey): PortalCapacityStore {
-  return capacityRegistry().store(key)
+export function depositCapacityStore(
+  { config }: Pick<PageFacts, "config">,
+  key: PortalCapacityKey,
+): PortalCapacityStore {
+  return capacityRegistry(config).store(key)
 }
 
 /**
  * The bucket new deposits fund: the portal of `rowToken`'s row, or the pinned bridge's when no row is named. A row
  * the pinned deployment has no bridge for throws.
  */
-export async function activeCapacityKey(rowToken?: string): Promise<PortalCapacityKey> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+export async function activeCapacityKey(
+  { chain }: PageFacts,
+  rowToken?: string,
+): Promise<PortalCapacityKey> {
   if (!rowToken) {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const tuple = await getOxideTuple(config)
+    const tuple = await chain.oxideTuple()
     return portalCapacityKey({ ...tuple, token: bridgeUnderlying(tuple) })
   }
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const bridge = bridgeByToken((await getOxideDeployment(config)).deployment, rowToken)
+  const bridge = bridgeByToken((await chain.oxideDeployment()).deployment, rowToken)
   if (!bridge) throw new Error(`The pinned deployment has no bridge for ${rowToken}`)
   return portalCapacityKey({ ...bridge.tuple, token: bridge.underlying })
 }

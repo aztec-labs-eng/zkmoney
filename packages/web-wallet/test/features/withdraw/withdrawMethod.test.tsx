@@ -19,12 +19,12 @@ const STACK = {
 
 const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: env.network }) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: () => env.tuple?.() ?? new Promise(() => {}),
 }))
 
 const { WithdrawMethodScreen } = await import("../../../src/features/withdraw/WithdrawMethodScreen")
+const { openTestSession } = await import("../../support/session")
 
 const Probe = () => <output data-location>{useLocation().pathname}</output>
 
@@ -58,6 +58,7 @@ describe("WithdrawMethodScreen", () => {
   beforeEach(() => {
     env.network = Network.SANDBOX
     env.tuple = () => Promise.resolve(STACK)
+    openTestSession({ config: env as never })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

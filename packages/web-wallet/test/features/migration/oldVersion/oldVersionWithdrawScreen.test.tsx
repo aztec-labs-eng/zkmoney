@@ -51,7 +51,7 @@ vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../../../../src/ui/detailRows", () => ({ HashRow: () => null, l1TxUrl: () => undefined }))
+vi.mock("../../../../src/ui/detailRows", () => ({ HashRow: () => null, useL1Links: () => ({}) }))
 vi.mock("../../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
@@ -66,7 +66,7 @@ vi.mock("../../../../src/features/migration/migrationDialog", () => ({
 }))
 vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
   noteOldVersionWithdrawn: vi.fn(),
-  openOldVersionExit: async (ws: { savings: boolean; source: { portal: string } }) => {
+  openOldVersionExit: async (_: unknown, ws: { savings: boolean; source: { portal: string } }) => {
     if (ws.source.portal === "0xdown") throw new Error("savings node down")
     return { runtime: { candidates: async () => ({}) }, symbol: ws.savings ? "sUSDS" : "DAI" }
   },

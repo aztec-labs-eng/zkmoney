@@ -57,7 +57,6 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { formatUnits, type Address } from "viem"
-import { fetchLiveProfilePortal, getConfig } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { showReportableError } from "../../../errors/errorModal"
 import { BootSplash } from "../../../ui/PxeBoot"
@@ -84,7 +83,7 @@ import {
   watchForFreeze,
 } from "../freezeWatch"
 import { itemNote, lockedUntil, money } from "../residualNotes"
-import { useSession } from "../../../session/session"
+import { useSession, type Session } from "../../../session/session"
 import {
   isFlowCancelled,
   runListedOperation,
@@ -181,13 +180,11 @@ const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
 /** The upgrade stopped for the user: the dialog and the bell say why. */
 class UpgradeStopped extends Error {}
 
-function useProfileRepoint(): boolean {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const booted = getConfig().oxideProfile.portal.toLowerCase()
+function useProfileRepoint({ config, liveProfilePortal }: Session["page"]): boolean {
+  const booted = config.oxideProfile.portal.toLowerCase()
   const { data } = useQuery({
     queryKey: ["profile-portal", booted],
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    queryFn: () => fetchLiveProfilePortal(),
+    queryFn: () => liveProfilePortal(),
     initialData: booted,
     staleTime: PROFILE_REPOINT_POLL_MS,
     refetchInterval: PROFILE_REPOINT_POLL_MS,
@@ -219,6 +216,7 @@ export function MigrationDetectionMount() {
   // eslint-disable-next-line local/held-service -- ZKM-1625
   const contractService = useResource(session.contractService)
   const { notifications, milestones } = session
+  const { config } = session.page
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
@@ -245,7 +243,7 @@ export function MigrationDetectionMount() {
   const [residualsAsked, setResidualsAsked] = useState(false)
   // An action asked: the sheet is titled for it, and a held one starts once no upgrade is needed.
   const [actionAsked, setActionAsked] = useState<Exclude<MigrationDialogReason, string>>()
-  const repointed = useProfileRepoint()
+  const repointed = useProfileRepoint(session.page)
   const [repointDismissed, setRepointDismissed] = useState(false)
   // Its Reload would end a running proof, so the prompt waits for the transaction to settle.
   const losesTransaction = useLeavingLosesTransaction()
@@ -313,7 +311,7 @@ export function MigrationDetectionMount() {
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const check = () =>
-      checkUpgradeLock(account).catch((error) => {
+      checkUpgradeLock(config, account).catch((error) => {
         console.warn("[migration] upgrade lock check failed:", error)
         if (live) timer = setTimeout(check, LOCK_RETRY_MS)
       })
@@ -322,7 +320,7 @@ export function MigrationDetectionMount() {
       live = false
       clearTimeout(timer)
     }
-  }, [obsidionAccount])
+  }, [config, obsidionAccount])
   // Boot decides once, before the wallet shows, whether 1 Choose stands in for Home while the check
   // runs: from this browser's last answer, else whether the account's L1 record still waits for the
   // upgrade, read within `RECORD_CHECK_WAIT_MS`.
@@ -336,10 +334,10 @@ export function MigrationDetectionMount() {
     const decide = (choose: boolean) => {
       if (live) setBootChoice((now) => (now?.account === account ? now : { account, choose }))
     }
-    const answered = upgradeMovedFunds(account)
+    const answered = upgradeMovedFunds(config, account)
     if (answered !== undefined) decide(answered)
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
-    webAccountRecordStale({ auth }, obsidionAccount)
+    webAccountRecordStale(session, obsidionAccount)
       .then((stale) => {
         console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
         decide(stale)
@@ -352,13 +350,13 @@ export function MigrationDetectionMount() {
       live = false
       clearTimeout(wait)
     }
-  }, [auth, obsidionAccount])
+  }, [session, config, obsidionAccount])
   const chooseFirst =
     account === undefined
       ? undefined
       : bootChoice?.account === account
       ? bootChoice.choose
-      : upgradeMovedFunds(account)
+      : upgradeMovedFunds(config, account)
   const mainBalance = useStore(balances.view)
   const oldHoldings = useOldVersionHoldings()
   // Old versions not read yet hold the boot sync open.
@@ -428,7 +426,7 @@ export function MigrationDetectionMount() {
         return
       }
       setCurrent(found.current)
-      setOldVersionDestinations(found.current.portal, found.destinations ?? NO_DESTINATIONS)
+      setOldVersionDestinations(config, found.current.portal, found.destinations ?? NO_DESTINATIONS)
       setDestinations(found.destinations ?? NO_DESTINATIONS)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
@@ -436,7 +434,7 @@ export function MigrationDetectionMount() {
       // A source that froze since the last probe is historic now.
       setHistoric(found.historic ?? [])
     },
-    [session, obsidionWallet, obsidionAccount, identity],
+    [session, config, obsidionWallet, obsidionAccount, identity],
   )
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => clearTimeout(probeRetry.current), [refresh])
@@ -464,7 +462,7 @@ export function MigrationDetectionMount() {
       setProbed(true)
       if (!found) return
       setCurrent(found.current)
-      setOldVersionDestinations(found.current.portal, found.destinations ?? NO_DESTINATIONS)
+      setOldVersionDestinations(config, found.current.portal, found.destinations ?? NO_DESTINATIONS)
       setDestinations(found.destinations ?? NO_DESTINATIONS)
       setResiduals(found.residuals)
       setPendingWithdrawals(found.pendingWithdrawals)
@@ -486,7 +484,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       clearTimeout(retry)
     }
-  }, [session, obsidionWallet, obsidionAccount, checks, milestones, identity])
+  }, [session, config, obsidionWallet, obsidionAccount, checks, milestones, identity])
 
   // The sources that wait for their migration feature: a saved run of one waits with it.
   const featurePending = residuals
@@ -711,8 +709,7 @@ export function MigrationDetectionMount() {
         const portal = destination.portal.toLowerCase()
         if (destination === current || prices.has(portal)) continue
         try {
-          // eslint-disable-next-line local/page-singleton -- ZKM-1778
-          const client = l1PublicClient(getConfig())
+          const client = l1PublicClient(config)
           const vault = await readSavingsVault(client, destination.portal as `0x${string}`)
           prices.set(portal, (await readSavingsPrice(client, vault)).sharePrice)
         } catch (error) {
@@ -741,7 +738,7 @@ export function MigrationDetectionMount() {
           }
           await balanceStore
             .write(
-              oldVersionScope(tuple.portal, obsidionAccount.getAddress().toString()),
+              oldVersionScope(config, tuple.portal, obsidionAccount.getAddress().toString()),
               tuple.l2Token,
               0n,
             )
@@ -790,7 +787,7 @@ export function MigrationDetectionMount() {
       if (cancelled) return
       setChecked({ residuals, quotes: next, prices, failed })
       setHoldingsUnread(unread)
-      if (!unread) markOldHoldingsRead(obsidionAccount.getAddress().toString())
+      if (!unread) markOldHoldingsRead(config, obsidionAccount.getAddress().toString())
     })()
     return () => {
       cancelled = true
@@ -798,6 +795,7 @@ export function MigrationDetectionMount() {
     }
   }, [
     session,
+    config,
     auth,
     device,
     namespace,
@@ -847,7 +845,7 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!awaitingPortals) return
     const awaiting = residuals.filter((r) => r.awaitingFreeze).map((r) => r.tuple)
-    return watchForFreeze(awaiting, () => void refresh(), session.pace)
+    return watchForFreeze(config, awaiting, () => void refresh(), session.pace)
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
   }, [awaitingPortals, refresh, session.pace])
@@ -941,7 +939,7 @@ export function MigrationDetectionMount() {
       .filter((r) => r.awaitingFeature)
       .map((r) => ({ source: r.tuple, destination: destinationOf(r.tuple) ?? current }))
     return watchForFeature(
-      () => migrationFeatureListed(waiting),
+      () => migrationFeatureListed(session.page.chain, waiting),
       () => void refresh({ ifIdle: true }),
       session.pace,
     )
@@ -1085,14 +1083,16 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!obsidionAccount) return
     if (probed && scanned && !metadataFlow)
-      markOldHoldingsRead(obsidionAccount.getAddress().toString())
+      markOldHoldingsRead(config, obsidionAccount.getAddress().toString())
     releaseOldHoldingsWait(probed && !scanned)
-  }, [obsidionAccount, probed, scanned, metadataFlow])
+  }, [config, obsidionAccount, probed, scanned, metadataFlow])
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => releaseOldHoldingsWait(false), [])
   // No check has read every old version yet, and the last one left one unread.
   const holdingsMissing =
-    holdingsUnread && !!obsidionAccount && !oldHoldingsRead(obsidionAccount.getAddress().toString())
+    holdingsUnread &&
+    !!obsidionAccount &&
+    !oldHoldingsRead(config, obsidionAccount.getAddress().toString())
   const source =
     resumeSource ??
     (registrationNeeded ? current : registrationNeeded === false ? fundsOnly[0]?.tuple : undefined)
@@ -1347,8 +1347,12 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!obsidionAccount || !metadataFlow) return
     if (state === "offered" || state === "finishing" || state === "none")
-      markUpgradeMovesFunds(obsidionAccount.getAddress().toString(), state === "offered" && funded)
-  }, [obsidionAccount, metadataFlow, state, funded])
+      markUpgradeMovesFunds(
+        config,
+        obsidionAccount.getAddress().toString(),
+        state === "offered" && funded,
+      )
+  }, [config, obsidionAccount, metadataFlow, state, funded])
   // A run the user started here ends: a stop asks for the user, an upgraded account shows 5 Done, and
   // a declined prompt 2 Sign again. A run still arriving stays the user's until one of these.
   const runStopped =
@@ -1393,12 +1397,12 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (state !== "none" || !obsidionAccount) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    releaseUpgradeLock(obsidionAccount.getAddress().toString()).catch((error) => {
+    releaseUpgradeLock(config, obsidionAccount.getAddress().toString()).catch((error) => {
       console.warn("[migration] upgrade lock release failed:", error)
       timer = setTimeout(() => setReleaseRetries((n) => n + 1), LOCK_RETRY_MS)
     })
     return () => clearTimeout(timer)
-  }, [state, obsidionAccount, releaseRetries])
+  }, [config, state, obsidionAccount, releaseRetries])
   // A held action goes ahead once the gate would let a press through now.
   const lock = useUpgradeLock(obsidionAccount?.getAddress().toString())
   const cleared = !upgradeVerdict({
@@ -1602,7 +1606,7 @@ export function MigrationDetectionMount() {
     left.current = false
     try {
       const address = obsidionAccount.getAddress().toString()
-      await acquireUpgradeLock(address, heldMain, heldSavings)
+      await acquireUpgradeLock(config, address, heldMain, heldSavings)
       const lead = registers ? undefined : await registrationLead(run.signal)
       if (lead) setUpdatesAccount(true)
       if (upgradeSources.length > 1 || registers || lead) {

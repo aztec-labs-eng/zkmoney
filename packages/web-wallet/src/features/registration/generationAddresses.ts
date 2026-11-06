@@ -16,10 +16,10 @@ export function generationAddresses(config: WebWalletConfig, publicKeyHex: strin
   return (msk: Fr, l2Address: string): L2AddressOn =>
     async (rollupVersion) => {
       const nodeUrl = await retiredNodeOf(config, rollupVersion)
-      if (!nodeUrl || !(await isOtherGeneration(nodeUrl))) return l2Address
+      if (!nodeUrl || !(await isOtherGeneration(config, nodeUrl))) return l2Address
       const rollup = config.sourceRollups?.find((r) => r.nodeUrl === nodeUrl)
       if (!rollup) return undefined
-      const generation = await loadSourceGeneration(await nodeAztecMajor(nodeUrl))
+      const generation = await loadSourceGeneration(await nodeAztecMajor(config, nodeUrl))
       return generation.accountAddress({
         secretKey: msk.toString(),
         publicKeyHex,

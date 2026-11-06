@@ -107,6 +107,7 @@ export interface Page extends PageSessions {
   /** The resolved config ContractService was built from. */
   config: WebWalletConfig
   chain: PageChain
+  liveProfilePortal: WebBootConfig["liveProfilePortal"]
   database: Database
   auth: WebAlphaAuthService
   visible: ReadonlyStore<boolean>
@@ -156,7 +157,7 @@ export interface Page extends PageSessions {
 export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(
-  { config, contractServiceOptions }: WebBootConfig,
+  { config, contractServiceOptions, liveProfilePortal }: WebBootConfig,
   dev: Pick<Page, "onboardingMock" | "demoDepositAddress"> = {},
 ): Page {
   const database = openDatabase(opfsBackend)
@@ -175,7 +176,7 @@ export function openPage(
       l1RpcUrl: config.l1RpcUrl,
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
-      connect: connectFleetSigner,
+      connect: (fleet, portal) => connectFleetSigner(config, fleet, portal),
       // eslint-disable-next-line local/page-singleton -- ZKM-1778
       oxideClient: () => valueOf(page.contractService(pageWallet()))?.getOxideClient(),
     }))
@@ -184,7 +185,8 @@ export function openPage(
   const wagmi = wagmiConfig(config)
   const page: Page = {
     config,
-    chain: createPageChain(config),
+    chain: createPageChain(config, contractServiceOptions.resolveClassArtifact),
+    liveProfilePortal,
     ...core,
     auth,
     visible: documentVisible,
@@ -193,7 +195,7 @@ export function openPage(
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, wagmi, auth),
+    pastUser: createPastUser(tabStash, wagmi, auth, config),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),

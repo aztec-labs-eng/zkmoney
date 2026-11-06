@@ -111,7 +111,6 @@ import {
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
-import { ensClient } from "../lib/ens"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
@@ -276,7 +275,7 @@ export function sessionTasks(session: Core) {
           rows: derived([built.reads.paying], (rows) => rows.records),
           approve: (address) => contacts.approveAutoAdded(address),
         }),
-        nameL1ContactsByEns(contacts, ensClient),
+        nameL1ContactsByEns(contacts, session.page.chain.ensClient),
       )
     }
     return built
@@ -365,6 +364,7 @@ export function sessionTasks(session: Core) {
       l1Symbol: (token) => tokenMetadata(session.page.config, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: session.page.chain.withdrawalExecutorAt,
+      config: session.page.config,
     }
     const rescan = rescanWithdrawals(rescanDeps)
     // Sky burns stay out: the Savings settle would try to claim their deposits for the session's
@@ -386,7 +386,7 @@ export function sessionTasks(session: Core) {
         wallet,
         records: session.rollup.oldVersionWithdrawals(),
         settle: (id, wallet) =>
-          settleOldVersionWithdrawal(session.savingsMoves, id, (hash) =>
+          settleOldVersionWithdrawal(session.page.config, session.savingsMoves, id, (hash) =>
             broadcastState(wallet, hash),
           ),
       }),
@@ -546,7 +546,7 @@ export function sessionTasks(session: Core) {
       const { storageId, msk } = deps.device.get()
       return storageId === namespace.id && msk !== null
     },
-    save: (identity) => saveIdentity(deps, identity),
+    save: (identity) => saveIdentity(deps.page, identity),
   })
   const seeding = { ...registrationBroadcasts, config: () => session.page.config }
   const recovery = registrationRecovery(seeding)

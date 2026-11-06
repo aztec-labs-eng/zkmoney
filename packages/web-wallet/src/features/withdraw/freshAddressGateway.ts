@@ -23,7 +23,6 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
-import { currentTxAmountCap } from "../token/oxideToken"
 import { accountKitOf } from "../../session/session"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
@@ -74,8 +73,7 @@ export async function submitFreshAddressWithdrawal(
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
   const { record } = await runOperation(deps.session, operation, async (op) => {
     onStage("building")
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
+    assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap())
     const ctx = await burnContext(kit, recipient)
     const { proverTip = 0n } = quote
     const recoverer = await sessionSwapRecoverer(deps.session, ctx.tuple)

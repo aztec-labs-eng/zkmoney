@@ -357,7 +357,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   ) => {
     if (!ours()) return
     await saveIdentity(
-      handOffAccount(session, account),
+      handOffAccount(session, account).page,
       { ...entered, claimedAt: Date.now() },
       ours,
     )
@@ -403,7 +403,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     if (record) await result.session.confirmTag(record)
     if (!ours()) return
     const identity = { handle: tag, address, claimedAt: Date.now(), pending: true }
-    await saveIdentity(handOffAccount(result.session, result.account), identity, ours)
+    await saveIdentity(handOffAccount(result.session, result.account).page, identity, ours)
     if (!ours()) return
     io.fireOnboarding("login_succeeded", { method })
     intoWallet()
@@ -420,7 +420,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     const ours = () => !entry.op.signal.aborted && result.held()
     let nameHashes: Awaited<ReturnType<typeof reservedNameHashes>>
     try {
-      nameHashes = await io.reservedNameHashes(result.bootstrap)
+      nameHashes = await io.reservedNameHashes(result.bootstrap, config)
     } catch (e) {
       if (!ours()) return true
       // The lookup is the way in, so its failure is the committed error with a retry.
@@ -697,7 +697,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
           return dispatch({ type: "field", notice: { kind: found.kind, tag } })
         // No account on the network yet: a reserved name is one whose signup still waits for its
         // deposit, and its way in is the passkey it was reserved with.
-        const { status } = await io.probeName(tag)
+        const { status } = await io.probeName(session.page, tag)
         if (signal.aborted) return
         const reserved = status === "reserved" || status === "blocked-reserved"
         dispatch({ type: "field", notice: { kind: reserved ? "reserved" : "notFound", tag } })

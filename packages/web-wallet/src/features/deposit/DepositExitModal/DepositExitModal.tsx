@@ -35,7 +35,7 @@ import { errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
-import { HashRow, l1TxUrl, whenLabel } from "../../../ui/detailRows"
+import { HashRow, l1Links, whenLabel } from "../../../ui/detailRows"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
@@ -127,6 +127,7 @@ export function DepositExitModal({
   onClose: () => void
 }) {
   const { config } = useSession().page
+  const { l1TxUrl } = l1Links(config)
   const depositTokens = useDepositTokens()
   const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))

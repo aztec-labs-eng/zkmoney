@@ -11,7 +11,6 @@ import { useEffect, useState } from "react"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Address, PublicClient } from "viem"
 import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { useSession, type Session } from "../../session/session"
 
@@ -135,10 +134,9 @@ export async function checkFreshAddress(
   return { kind: answered ? "fresh" : "unknown" }
 }
 
-function liveDeps(open: Pick<Session, "withdrawals" | "contacts">): FreshAddressCheckDeps {
+function liveDeps(open: Pick<Session, "withdrawals" | "contacts" | "page">): FreshAddressCheckDeps {
   return {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    client: l1PublicClient(getConfig()),
+    client: l1PublicClient(open.page.config),
     withdrawals: () => open.withdrawals.all(),
     contacts: async () => (open.contacts ? open.contacts.all() : []),
   }

@@ -1,6 +1,7 @@
 /** A queued error report keeps the passkey provider from when it was raised (privacy). */
 import { APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
 import type { PasskeyEnvironment } from "@obsidion/passkey-web"
+import { Network } from "@obsidion/core/constants"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -75,7 +76,7 @@ describe("the device a report says it came from", () => {
     bindPasskeyEnvironment(() => earlier)
     const errors = await import("../../src/errors/errorModal")
     const { ErrorModalHost: Host } = await import("../../src/errors/ErrorModalHost")
-    act(() => root.render(<Host />))
+    act(() => root.render(<Host network={Network.SANDBOX} />))
     raise = (title) =>
       act(() => errors.showErrorModal({ title, message: "failed", showReport: true }))
     const fake = new FakePasskeyCeremony({
