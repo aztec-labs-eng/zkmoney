@@ -13,7 +13,7 @@ use aztec::{
 };
 use oxide_token_contract::OxideToken;
 use pot_lib::{
-    config::{compute_invites_hash, compute_link_invitee, PotConfig},
+    config::{compute_link_invitee, PotConfig},
     MAX_MEMBERS,
     notes::RefundNote,
     proposal::Proposal,
@@ -162,19 +162,13 @@ pub unconstrained fn cast_invites(w: World) -> [Field; MAX_MEMBERS] {
     invites
 }
 
-pub unconstrained fn pot_config(
-    w: World,
-    threshold: u8,
-    max_members: u8,
-    invites: [Field; MAX_MEMBERS],
-) -> PotConfig {
+pub unconstrained fn pot_config(w: World, threshold: u8, max_members: u8) -> PotConfig {
     PotConfig {
         token: w.token,
         min_contribution: MIN,
         threshold,
         max_members,
         expires_at: now(w) + 30 * DAY,
-        invites_hash: compute_invites_hash(invites),
     }
 }
 
@@ -204,14 +198,14 @@ unconstrained fn setup_of(w: World, pot: AztecAddress) -> PotSetup {
 
 /// The account that claimed each invite: what a wallet reads from the members' notes.
 pub unconstrained fn members_of(w: World, pot: AztecAddress) -> [AztecAddress; MAX_MEMBERS] {
-    let setup = setup_of(w, pot);
+    let invites = pot_invites(w, pot);
     let mut members = [AztecAddress::zero(); MAX_MEMBERS];
     for p in 0..w.people.len() {
         let account = w.people.get(p);
         if is_member(w, pot, account) {
             let invitee = w.env.execute_utility(Pot::at(pot).get_share(account)).invitee;
             for i in 0..MAX_MEMBERS {
-                if setup.invites[i] == invitee {
+                if invites[i] == invitee {
                     members[i] = account;
                 }
             }
@@ -223,7 +217,7 @@ pub unconstrained fn members_of(w: World, pot: AztecAddress) -> [AztecAddress; M
 /// Alice's 2-of-5 pot with a minimum of 20, expiring 30 days out, not yet opened.
 pub unconstrained fn cast_pot(w: &mut World, secret: Field) -> PotSetup {
     let invites = cast_invites(*w);
-    let config = pot_config(*w, 2, 5, invites);
+    let config = pot_config(*w, 2, 5);
     deploy_pot(w, secret, config, invites)
 }
 
@@ -284,7 +278,7 @@ pub unconstrained fn join(w: World, setup: PotSetup, account: AztecAddress, amou
     join_with(w, setup, account, secret(account), amount);
 }
 
-/// Joins with the invites the pot's `Invites` events carry.
+/// Joins with the link that carries `invite_secret`.
 pub unconstrained fn join_with(
     w: World,
     setup: PotSetup,
@@ -298,7 +292,7 @@ pub unconstrained fn join_with(
     w.env.call_private_opts(
         account,
         scoped(pot),
-        Pot::at(pot).join(account, invite_secret, setup.invites, TAG, amount, META, nonce, 0),
+        Pot::at(pot).join(account, invite_secret, TAG, amount, META, nonce, 0),
     );
 }
 
@@ -318,8 +312,7 @@ pub unconstrained fn relay_join(w: World, setup: PotSetup, account: AztecAddress
     let pot = setup.address;
     let nonce = fresh_nonce(w);
     authorize_transfer(w, account, pot, amount, nonce);
-    let call =
-        Pot::at(pot).join(account, secret(account), setup.invites, TAG, amount, META, nonce, nonce);
+    let call = Pot::at(pot).join(account, secret(account), TAG, amount, META, nonce, nonce);
     add_private_authwit_from_call(w.env, account, w.relayer, call);
     w.env.call_private_opts(
         w.relayer,
@@ -414,7 +407,7 @@ pub unconstrained fn close_down_with(
     pot: AztecAddress,
     members: [AztecAddress; MAX_MEMBERS],
 ) {
-    let call = Pot::at(pot).close_down(members, setup_of(w, pot).invites);
+    let call = Pot::at(pot).close_down(members);
     w.env.call_private_opts(w.relayer, scoped(pot), call);
 }
 
@@ -475,6 +468,10 @@ pub unconstrained fn state(w: World, pot: AztecAddress) -> PotState {
         balance = refunds.balance;
     }
     PotState { members, closed_down, shares: held, balance }
+}
+
+pub unconstrained fn pot_invites(w: World, pot: AztecAddress) -> [Field; MAX_MEMBERS] {
+    w.env.execute_utility(Pot::at(pot).get_invites())
 }
 
 pub unconstrained fn is_member(w: World, pot: AztecAddress, account: AztecAddress) -> bool {

@@ -33,11 +33,6 @@ tag: FieldLike
       }
     
 
-      export type Invites = {
-        invites: FieldLike[]
-      }
-    
-
       export type Executed = {
         proposal_hash: FieldLike
       }
@@ -108,33 +103,36 @@ export class PotContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'config' | 'state' | 'shares' | 'refunds' | 'claimed_invites' | 'members' | 'approvals' | 'executed'> {
+  public static get storage(): ContractStorageLayout<'config' | 'invites' | 'state' | 'shares' | 'refunds' | 'claimed_invites' | 'members' | 'approvals' | 'executed'> {
       return {
         config: {
       slot: new Fr(1n),
     },
-state: {
+invites: {
       slot: new Fr(2n),
     },
-shares: {
+state: {
       slot: new Fr(3n),
     },
-refunds: {
+shares: {
       slot: new Fr(4n),
     },
-claimed_invites: {
+refunds: {
       slot: new Fr(5n),
     },
-members: {
+claimed_invites: {
       slot: new Fr(6n),
     },
-approvals: {
+members: {
       slot: new Fr(7n),
     },
-executed: {
+approvals: {
       slot: new Fr(8n),
+    },
+executed: {
+      slot: new Fr(9n),
     }
-      } as ContractStorageLayout<'config' | 'state' | 'shares' | 'refunds' | 'claimed_invites' | 'members' | 'approvals' | 'executed'>;
+      } as ContractStorageLayout<'config' | 'invites' | 'state' | 'shares' | 'refunds' | 'claimed_invites' | 'members' | 'approvals' | 'executed'>;
     }
     
 
@@ -147,8 +145,8 @@ executed: {
     /** approve(member: struct, proposal_hash: field, authwit_nonce: field) */
     approve: ((member: AztecAddressLike, proposal_hash: FieldLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** close_down(members: array, invites: array) */
-    close_down: ((members: AztecAddressLike[], invites: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** close_down(members: array) */
+    close_down: ((members: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** contribute(account: struct, amount: integer, meta: array, transfer_authwit_nonce: field, contribute_authwit_nonce: field) */
     contribute: ((account: AztecAddressLike, amount: (bigint | number), meta: FieldLike[], transfer_authwit_nonce: FieldLike, contribute_authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -161,6 +159,9 @@ executed: {
 
     /** get_config() */
     get_config: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** get_invites() */
+    get_invites: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_refunds() */
     get_refunds: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -180,14 +181,14 @@ executed: {
     /** is_member(account: struct) */
     is_member: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** join(account: struct, invite_secret: field, invites: array, tag: field, amount: integer, meta: array, transfer_authwit_nonce: field, join_authwit_nonce: field) */
-    join: ((account: AztecAddressLike, invite_secret: FieldLike, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_authwit_nonce: FieldLike, join_authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** join(account: struct, invite_secret: field, tag: field, amount: integer, meta: array, transfer_authwit_nonce: field, join_authwit_nonce: field) */
+    join: ((account: AztecAddressLike, invite_secret: FieldLike, tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_authwit_nonce: FieldLike, join_authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** open(config: struct, invites: array) */
-    open: ((config: { token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), expires_at: (bigint | number), invites_hash: FieldLike }, invites: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    open: ((config: { token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), expires_at: (bigint | number) }, invites: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** propose(member: struct, proposal: struct, authwit_nonce: field) */
     propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), recipient: AztecAddressLike, amount: (bigint | number) }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -206,7 +207,7 @@ executed: {
   };
 
   
-    public static get events(): { Withdrawn: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Proposed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Joined: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Invites: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Executed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Contributed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    public static get events(): { Withdrawn: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Proposed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Joined: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Executed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Contributed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
     return {
       Withdrawn: {
         abiType: {
@@ -355,26 +356,6 @@ Joined: {
 },
         eventSelector: EventSelector.fromString("0x1a8c14a0"),
         fieldNames: ["account","amount","tag"],
-      },
-Invites: {
-        abiType: {
-    "kind": "struct",
-    "fields": [
-        {
-            "name": "invites",
-            "type": {
-                "kind": "array",
-                "length": 10,
-                "type": {
-                    "kind": "field"
-                }
-            }
-        }
-    ],
-    "path": "Pot::Invites"
-},
-        eventSelector: EventSelector.fromString("0x3fefbd93"),
-        fieldNames: ["invites"],
       },
 Executed: {
         abiType: {

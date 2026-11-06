@@ -1,7 +1,15 @@
+use crate::MAX_MEMBERS;
 use aztec::{
     macros::notes::note,
     protocol::{address::AztecAddress, traits::{Deserialize, Packable, Serialize}},
 };
+
+/// The pot's invitees, each a `compute_link_invitee`, zero-padded.
+#[derive(Deserialize, Eq, Packable, Serialize)]
+#[note]
+pub struct InvitesNote {
+    pub invitees: [Field; MAX_MEMBERS],
+}
 
 /// What the pot's runs paid out. Only runs change it, so joins and contributions never wait on
 /// each other.

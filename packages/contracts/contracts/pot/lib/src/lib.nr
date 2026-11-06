@@ -8,10 +8,10 @@ pub mod notes;
 pub mod proposal;
 pub mod shares;
 
-/// One member per invite, capped so the pot's `finalize_shares` takes them all in one call.
+/// One member per invite, capped so the pot's `finalize_shares` takes them all in one call and one
+/// `InvitesNote` holds every invite: a note packs at most 8 fields.
 pub global MAX_MEMBERS: u32 = 8;
 
-/// "POTI", "POTL", "POTP". `@obsidion/core/constants` pins the same values.
-pub global DOM_SEP__POT_INVITES: u32 = 0x504f5449;
+/// "POTL", "POTP". `@obsidion/core/constants` pins the same values.
 pub global DOM_SEP__POT_LINK: u32 = 0x504f544c;
 pub global DOM_SEP__POT_PROPOSAL: u32 = 0x504f5450;

@@ -9,15 +9,13 @@ import {
   potLinkInvitee,
   potProposalArgs,
   potProposalHash,
-  potCloseDownArgs,
+  potCloseDownMembers,
   potRefund,
   potInvitesArgs,
-  potInvitesHash,
 } from "../../../src/services/pot/potRules.js"
 import type { PotProposal } from "../../../src/services/pot/potRules.js"
 
 // The vectors `pot/lib`'s Noir tests pin (config.nr, proposal.nr).
-const INVITES_VECTOR = "0x22af6f91b27732462a7fbf86ec2d69db5f541fecc7088a45c48b2eed77025ca2"
 const LINK_VECTOR = "0x0ce32087dbbe408032f015ec587f6b0b5c858138537c09dc3152ca367a0ce6b0"
 const PROPOSAL_VECTOR = "0x0d001e250cd22c85b2b794a42cf03ced9bcfa98dce0864149543c226eaf3adc9"
 
@@ -26,9 +24,7 @@ const address = (n: bigint) => AztecAddress.fromBigIntUnsafe(n)
 const fourInvites = [0, 1, 2, 3].map((i) => new Fr(0x100n + BigInt(i)))
 
 describe("pot rules", () => {
-  it("matches the contract's invites and link invitee hashes, and maps the config for `open`", async () => {
-    const invitesHash = await potInvitesHash(fourInvites)
-    expect(invitesHash.toString()).toBe(INVITES_VECTOR)
+  it("matches the contract's link invitee hash, and maps the config for `open`", async () => {
     expect((await potLinkInvitee(new Fr(7n))).toString()).toBe(LINK_VECTOR)
     const config = {
       token: address(0x70cn),
@@ -36,7 +32,6 @@ describe("pot rules", () => {
       threshold: 2,
       maxMembers: 5,
       expiresAt: 1_800_000_000n,
-      invitesHash,
     }
     expect(potConfigArgs(config)).toEqual({
       token: config.token,
@@ -44,7 +39,6 @@ describe("pot rules", () => {
       threshold: 2,
       max_members: 5,
       expires_at: 1_800_000_000n,
-      invites_hash: invitesHash,
     })
   })
 
@@ -97,17 +91,16 @@ describe("pot rules", () => {
   })
 
   it("lists each invite's member for `close_down`", () => {
-    const args = potCloseDownArgs(fourInvites, [
+    const members = potCloseDownMembers(fourInvites, [
       { account: address(7n), invitee: fourInvites[2] },
       { account: address(5n), invitee: fourInvites[0] },
     ])
-    expect(args.members.map((a) => a.toBigInt())).toEqual([5n, 0n, 7n, 0n, 0n, 0n, 0n, 0n])
-    expect(args.invites).toEqual(potInvitesArgs(fourInvites))
+    expect(members.map((a) => a.toBigInt())).toEqual([5n, 0n, 7n, 0n, 0n, 0n, 0n, 0n])
     expect(() =>
-      potCloseDownArgs(fourInvites, [{ account: address(5n), invitee: new Fr(9n) }]),
+      potCloseDownMembers(fourInvites, [{ account: address(5n), invitee: new Fr(9n) }]),
     ).toThrow("does not list")
     expect(() =>
-      potCloseDownArgs(fourInvites, [
+      potCloseDownMembers(fourInvites, [
         { account: address(5n), invitee: fourInvites[0] },
         { account: address(6n), invitee: fourInvites[0] },
       ]),

@@ -1,16 +1,12 @@
 /**
- * The pot's rules (`pot/lib` in `@obsidion/contracts`): the hashes its invites and approvals
+ * The pot's rules (`pot/lib` in `@obsidion/contracts`): the hashes its links and proposals
  * commit to, the argument layouts its calls take, its approval rule and its refund. Domain types are
  * camelCase; each `pot*Args` maps one to the snake_case shape the binding takes.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import {
-  DOM_SEP__POT_LINK,
-  DOM_SEP__POT_PROPOSAL,
-  DOM_SEP__POT_INVITES,
-} from "@obsidion/core/constants"
+import { DOM_SEP__POT_LINK, DOM_SEP__POT_PROPOSAL } from "@obsidion/core/constants"
 
 /** One member per invite. */
 export const POT_MAX_MEMBERS = 8
@@ -24,7 +20,6 @@ export interface PotConfig {
   maxMembers: number
   /** Unix seconds from which the pot only refunds. */
   expiresAt: bigint
-  invitesHash: Fr
 }
 
 /** A config as `open` takes it. */
@@ -34,7 +29,6 @@ export interface PotConfigArgs {
   threshold: number
   max_members: number
   expires_at: bigint
-  invites_hash: Fr
 }
 
 /** A payment out of the pot as a whole. */
@@ -58,13 +52,9 @@ function padded<T>(items: T[], length: number, pad: T, what: string): T[] {
   return [...items, ...Array<T>(length - items.length).fill(pad)]
 }
 
-/** The invitees, each a `potLinkInvitee`, as `open` and `join` take them, zero-padded. */
+/** The invitees, each a `potLinkInvitee`, as `open` takes them, zero-padded. */
 export function potInvitesArgs(invitees: Fr[]): Fr[] {
   return padded(invitees, POT_MAX_MEMBERS, Fr.ZERO, "invites")
-}
-
-export function potInvitesHash(invitees: Fr[]): Promise<Fr> {
-  return poseidon2HashWithSeparator(potInvitesArgs(invitees), DOM_SEP__POT_INVITES)
 }
 
 /** An invite's invitee. Only the holder of its link knows `inviteSecret`. */
@@ -79,7 +69,6 @@ export function potConfigArgs(config: PotConfig): PotConfigArgs {
     threshold: config.threshold,
     max_members: config.maxMembers,
     expires_at: config.expiresAt,
-    invites_hash: config.invitesHash,
   }
 }
 
@@ -116,13 +105,11 @@ export interface PotMember {
   invitee: Fr
 }
 
-/** `close_down`'s arguments: the invites, and the account that claimed each, zero if none did. */
-export interface PotCloseDownArgs {
-  members: AztecAddress[]
-  invites: Fr[]
-}
-
-export function potCloseDownArgs(invitees: Fr[], members: PotMember[]): PotCloseDownArgs {
+/**
+ * `close_down`'s members: the account that claimed each of `invitees`, the pot's invites as
+ * `get_invites` returns them, zero if none did.
+ */
+export function potCloseDownMembers(invitees: Fr[], members: PotMember[]): AztecAddress[] {
   const invites = potInvitesArgs(invitees)
   const accounts = Array<AztecAddress>(POT_MAX_MEMBERS).fill(AztecAddress.ZERO)
   for (const member of members) {
@@ -131,7 +118,7 @@ export function potCloseDownArgs(invitees: Fr[], members: PotMember[]): PotClose
     if (accounts[index]?.isZero() === false) throw new Error("two members hold one invite")
     accounts[index] = member.account
   }
-  return { members: accounts, invites }
+  return accounts
 }
 
 /**

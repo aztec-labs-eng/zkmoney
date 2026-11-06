@@ -34,7 +34,7 @@ unconstrained fn invite_stays_in_its_pot() {
     invites[1] = link(w.bob);
     invites[2] = link(w.carol);
     invites[3] = link(w.eve);
-    let config = pot_config(w, 2, 4, invites);
+    let config = pot_config(w, 2, 4);
     let other = deploy_pot(&mut w, OTHER_SECRET, config, invites);
     open(w, other, MIN);
     join(w, other, w.dave, MIN);

@@ -1,4 +1,4 @@
-use crate::{DOM_SEP__POT_INVITES, DOM_SEP__POT_LINK, MAX_MEMBERS};
+use crate::{DOM_SEP__POT_LINK, MAX_MEMBERS};
 use aztec::{
     macros::notes::note,
     protocol::{
@@ -20,12 +20,6 @@ pub struct PotConfig {
     /// From this unix time the pot only refunds. Every pot expires, so its funds are out before
     /// the network is migrated.
     pub expires_at: u64,
-    pub invites_hash: Field,
-}
-
-/// Over the invitees, each a `compute_link_invitee`, zero-padded.
-pub fn compute_invites_hash(invites: [Field; MAX_MEMBERS]) -> Field {
-    poseidon2_hash_with_separator(invites, DOM_SEP__POT_INVITES)
 }
 
 /// An invite's invitee: only the holder of its link knows the secret.
@@ -55,8 +49,8 @@ pub fn check_config(config: PotConfig, invites: [Field; MAX_MEMBERS]) {
 }
 
 mod test {
-    use crate::{DOM_SEP__POT_INVITES, DOM_SEP__POT_LINK, MAX_MEMBERS};
-    use super::{check_config, compute_invites_hash, compute_link_invitee, PotConfig};
+    use crate::{DOM_SEP__POT_LINK, MAX_MEMBERS};
+    use super::{check_config, compute_link_invitee, PotConfig};
     use aztec::protocol::{address::AztecAddress, traits::FromField};
 
     fn invites(count: u32) -> [Field; MAX_MEMBERS] {
@@ -76,13 +70,11 @@ mod test {
             threshold,
             max_members,
             expires_at: 1_800_000_000,
-            invites_hash: compute_invites_hash(invites(max_members as u32)),
         }
     }
 
     #[test]
-    fn separators_spell_their_names() {
-        assert_eq(DOM_SEP__POT_INVITES, 0x504f5449);
+    fn separator_spells_its_name() {
         assert_eq(DOM_SEP__POT_LINK, 0x504f544c);
     }
 
@@ -142,13 +134,9 @@ mod test {
         check_config(config(2, 5), invites);
     }
 
-    // The sdk's pot hashing pins the same vectors.
+    // The sdk's pot hashing pins the same vector.
     #[test]
-    fn hash_vectors() {
-        assert_eq(
-            compute_invites_hash(invites(4)),
-            0x22af6f91b27732462a7fbf86ec2d69db5f541fecc7088a45c48b2eed77025ca2,
-        );
+    fn link_vector() {
         assert_eq(
             compute_link_invitee(7),
             0x0ce32087dbbe408032f015ec587f6b0b5c858138537c09dc3152ca367a0ce6b0,

@@ -2,8 +2,8 @@ use crate::{
     Pot,
     test::utils::{
         authorize_transfer, cast_invites, cast_pot, deploy_pot, invite_claimed, is_member, join,
-        link, META, MIN, no_invites, open, open_with, pot_config, POT_SECRET, scoped, shares, state,
-        wallet, World, world,
+        link, META, MIN, no_invites, open, open_with, pot_config, pot_invites, POT_SECRET, scoped,
+        shares, state, wallet, World, world,
     },
 };
 use pot_lib::{config::compute_link_invitee, MAX_MEMBERS};
@@ -26,6 +26,14 @@ unconstrained fn opening_adds_no_member() {
             assert(!invite_claimed(w, pot, invitee));
         }
     }
+}
+
+#[test]
+unconstrained fn opening_stores_the_invites() {
+    let mut w = world();
+    let setup = cast_pot(&mut w, POT_SECRET);
+    open_with(w, setup, setup.config, setup.invites);
+    assert_eq(pot_invites(w, setup.address), setup.invites);
 }
 
 #[test]
@@ -68,7 +76,7 @@ unconstrained fn open_bad(threshold: u8, max_members: u8, min: u128) {
             }
         }
     }
-    let mut config = pot_config(w, threshold, max_members, invites);
+    let mut config = pot_config(w, threshold, max_members);
     config.min_contribution = min;
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open_with(w, setup, setup.config, setup.invites);
@@ -96,7 +104,7 @@ unconstrained fn open_rejects_zero_minimum() {
 
 unconstrained fn open_with_invites(w: World, invites: [Field; MAX_MEMBERS]) {
     let mut w = w;
-    let config = pot_config(w, 2, 5, invites);
+    let config = pot_config(w, 2, 5);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open_with(w, setup, config, invites);
 }
@@ -123,15 +131,6 @@ unconstrained fn open_rejects_a_repeated_invite() {
     let mut invites = cast_invites(w);
     invites[2] = invites[1];
     open_with_invites(w, invites);
-}
-
-#[test(should_fail_with = "invites do not match this pot")]
-unconstrained fn open_rejects_an_invite_the_config_does_not_hash() {
-    let mut w = world();
-    let setup = cast_pot(&mut w, POT_SECRET);
-    let mut invites = setup.invites;
-    invites[2] = link(w.eve);
-    open_with(w, setup, setup.config, invites);
 }
 
 #[test(should_fail_with = "Failed to get a note")]

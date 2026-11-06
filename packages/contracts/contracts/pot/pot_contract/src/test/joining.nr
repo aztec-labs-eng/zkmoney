@@ -45,7 +45,7 @@ unconstrained fn join_needs_the_joiner() {
     let _ = w.env.call_private_opts(
         w.eve,
         CallPrivateOptions::new().with_additional_scopes([c.pot, w.dave]),
-        Pot::at(c.pot).join(w.dave, secret(w.dave), c.setup.invites, TAG, MIN, META, 1, 1),
+        Pot::at(c.pot).join(w.dave, secret(w.dave), TAG, MIN, META, 1, 1),
     );
 }
 
@@ -58,7 +58,7 @@ unconstrained fn pot_cannot_claim_an_invite() {
     let _ = w.env.call_private_opts(
         w.eve,
         CallPrivateOptions::new().with_additional_scopes([c.pot]),
-        Pot::at(c.pot).join(c.pot, secret(w.frank), c.setup.invites, TAG, MIN, META, 0, 1),
+        Pot::at(c.pot).join(c.pot, secret(w.frank), TAG, MIN, META, 0, 1),
     );
 }
 
@@ -92,18 +92,4 @@ unconstrained fn member_claims_one_invite() {
 unconstrained fn join_cannot_pass_the_share_cap() {
     let c = cast();
     join(c.w, c.setup, c.w.dave, MAX_MEMBER_SHARES + 1);
-}
-
-#[test(should_fail_with = "invites do not match this pot")]
-unconstrained fn join_needs_the_pots_invites() {
-    let c = cast();
-    let w = c.w;
-    // Eve adds herself to the invites she presents.
-    let mut invites = c.setup.invites;
-    invites[5] = link(w.eve);
-    let _ = w.env.call_private_opts(
-        w.eve,
-        CallPrivateOptions::new().with_additional_scopes([c.pot]),
-        Pot::at(c.pot).join(w.eve, secret(w.eve), invites, TAG, MIN, META, 0, 0),
-    );
 }

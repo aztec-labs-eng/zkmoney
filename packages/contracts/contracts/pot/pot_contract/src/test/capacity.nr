@@ -13,7 +13,7 @@ unconstrained fn full_pot_opens() {
     for i in 0..MAX_MEMBERS {
         invites[i] = compute_link_invitee(0x1000 + i as Field);
     }
-    let config = pot_config(w, 2, MAX_MEMBERS as u8, invites);
+    let config = pot_config(w, 2, MAX_MEMBERS as u8);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open_with(w, setup, config, invites);
     for i in 0..MAX_MEMBERS {
@@ -38,7 +38,7 @@ unconstrained fn full_pot(threshold: u8) -> (World, AztecAddress, [AztecAddress;
     for i in 0..MAX_MEMBERS {
         invites[i] = link(members[i]);
     }
-    let config = pot_config(w, threshold, MAX_MEMBERS as u8, invites);
+    let config = pot_config(w, threshold, MAX_MEMBERS as u8);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, MIN);
     for i in 1..MAX_MEMBERS {
