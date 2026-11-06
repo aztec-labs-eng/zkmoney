@@ -3,11 +3,14 @@ import { createPace } from "@obsidion/core/cadence"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   type BackupRotations,
   fundingLocalId,
+  memoryStore,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
+import { formatUnits } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@obsidion/web-ds", () => ({
@@ -64,14 +67,28 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
 
 import { BackupPasskeyPanel } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
+import { fundCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
+import {
+  FASTER_WITHDRAWAL_CHECKING,
+  etaLabel,
+  type WithdrawalSpeed,
+} from "../../../src/features/withdraw/WithdrawalSpeedPicker"
+import speedCopy from "../../../src/features/withdraw/WithdrawalSpeedPicker.copy"
+import { SWAP_QUOTE_REFRESH_MS } from "../../../src/features/withdraw/withdrawQuote"
+import { fmt } from "../../../src/lib/fmt"
 import { EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import { closeSession } from "../../../src/session/session"
+import { usdFigure } from "../../../src/ui/format"
 import { openTestSession } from "../../support/session"
+import { balancesOf } from "../../support/balances"
 import {
   OWNER,
+  PLAN,
   SIPA,
+  fasterQuote,
   makeBackupAddDeps,
   makeFlowDeps,
   phaseLine,
@@ -79,6 +96,7 @@ import {
   sent,
   signedRecord,
   word,
+  type World,
 } from "../../support/backupAdd"
 
 /** The store's first record as an external store, as the modal reads the view. */
@@ -179,9 +197,21 @@ function drive(made: Made, pollMs: number) {
   })
 }
 
+/** Main's balance as the session shows it; the Fund step reads its fit again when it moves. */
+const SHOWN_BALANCE = balancesOf({ main: 3n * 10n ** 18n, live: true }).view.get()
+const mainBalance = memoryStore(SHOWN_BALANCE)
+/** The wallet's node, which the Fund step's Faster quote is asked over. */
+const NODE = {}
+const openSession = () =>
+  openTestSession({
+    config: { l1ChainId: 31337 } as never,
+    wallet: { node: NODE },
+    balances: { view: mainBalance.readonly, records: balancesOf().records },
+  })
+
 async function render(made: Made, strict: boolean, pollMs = 0, approver?: string) {
   // The deposit address's broadcast row reads the session's deposit records, its links the L1.
-  openTestSession({ config: { l1ChainId: 31337 } as never })
+  openSession()
   drive(made, pollMs)
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -211,6 +241,19 @@ const row = (label: string) =>
     .find((fact) => fact.firstElementChild?.textContent === label)
     ?.querySelector("b")?.textContent
 const fundScreen = () => container.querySelector('[data-testid="backup-fund"]')
+const fundButton = () =>
+  container.querySelector<HTMLButtonElement>('[data-testid="backup-fund-continue"]')
+/** The Speed row's trigger, reading the chosen speed; absent without an offer. */
+const speed = () => container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')
+const speedOptions = async () => {
+  await act(async () => speed()!.click())
+  return [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+}
+const pickSpeed = async (key: WithdrawalSpeed) => {
+  const option = (await speedOptions()).find((o) => o.textContent?.startsWith(speedCopy[key]))!
+  await act(async () => option.click())
+  await flush()
+}
 const errorText = () => container.querySelector('[data-testid="backup-error"]')?.textContent
 const badge = () => container.querySelector('[data-testid="badge"]')?.textContent
 
@@ -226,6 +269,8 @@ afterEach(async () => {
   container.remove()
   closeSession()
   vi.clearAllMocks()
+  vi.useRealTimers()
+  mainBalance.set(SHOWN_BALANCE)
 })
 
 describe("BackupPasskeyPanel", () => {
@@ -473,6 +518,7 @@ describe("BackupPasskeyPanel", () => {
     const made = makeFlowDeps()
     await made.store.put(signedRecord({ phase: "published" }))
     getRotationDriver().stop()
+    openSession()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -486,5 +532,228 @@ describe("BackupPasskeyPanel", () => {
     drive(made, 0)
     await flush(3)
     expect(fundScreen()).not.toBeNull()
+  })
+})
+
+describe("the Fund step's speed", () => {
+  const DAI = 10n ** 18n
+  const TIP = (4n * DAI) / 10n
+  const OFFER = {
+    proverTip: TIP,
+    standardEtaSeconds: 1800,
+    tippedEtaSeconds: 600,
+    worstSpeedupSeconds: 900,
+    measured: true,
+  }
+  const TIPPED = { fundingAmount: (2n * DAI + TIP).toString(), proverTip: TIP.toString() }
+  const UNTIPPED = { fundingAmount: (2n * DAI).toString() }
+  const usd = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
+  /** The Withdrawal fee row over the plan's 2 DAI funding and 1.8 DAI deposit, with `tip` on top. */
+  const withdrawalFee = (tip: bigint) => `-${usd(2n * DAI + tip - BigInt(PLAN.deposited))}`
+  const takes = {
+    standard: fundCopy.takesValue(fmt(speedCopy.eta, { eta: etaLabel(OFFER.standardEtaSeconds) })),
+    faster: fundCopy.takesValue(fmt(speedCopy.eta, { eta: etaLabel(OFFER.tippedEtaSeconds) })),
+  }
+
+  /**
+   * The Fund step over a published record; the cap admits the tipped funding unless `world` says
+   * otherwise.
+   */
+  const fundStep = async (world: Partial<World> = {}) => {
+    const made = await mount(signedRecord({ phase: "published" }), {
+      world: { cap: 5n * DAI, ...world },
+    })
+    await flush(3)
+    expect(fundScreen()).not.toBeNull()
+    return made
+  }
+  const sentPlan = (made: Made) => vi.mocked(made.deps.fund).mock.calls[0]![0].plan
+  const fund = async (made: Made) => {
+    await click("Fund and continue")
+    await flush(3)
+    expect(made.deps.fund).toHaveBeenCalledTimes(1)
+    return (await made.store.get(OWNER))!.plan!
+  }
+
+  it("opens on Faster, prices Sent, the fee and Takes with the tip, and sends it inside the funding", async () => {
+    const made = await fundStep({ faster: OFFER })
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(row("Sent to set up your new account")).toBe(usd(2n * DAI + TIP))
+    expect(row("Withdrawal fee")).toBe(withdrawalFee(TIP))
+    expect(row("Takes")).toBe(takes.faster)
+    expect(row("You'll receive")).toBe(usd(BigInt(PLAN.credited)))
+    expect(fundButton()!.disabled).toBe(false)
+    const stored = await fund(made)
+    expect(sentPlan(made)).toMatchObject(TIPPED)
+    expect(stored).toMatchObject({ ...TIPPED, deposited: PLAN.deposited, credited: PLAN.credited })
+    expect(current()).toContain("Waiting for the network")
+    expect(text()).toContain("takes about 20 minutes")
+  })
+
+  it("sends no tip once Standard is picked, and says how long Standard takes", async () => {
+    const made = await fundStep({ faster: OFFER })
+    await pickSpeed("standard")
+    expect(speed()?.textContent).toBe(speedCopy.standard)
+    expect(row("Withdrawal fee")).toBe(withdrawalFee(0n))
+    expect(row("Takes")).toBe(takes.standard)
+    const stored = await fund(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
+    expect(stored.proverTip).toBeUndefined()
+  })
+
+  it("refuses Faster when one transfer cannot carry the funding and the tip, and sends none", async () => {
+    // The cap equals the untipped funding, so the tip on top never fits.
+    const made = await fundStep({ faster: OFFER, cap: 2n * DAI })
+    expect(speed()?.textContent).toBe(speedCopy.standard)
+    expect(row("Withdrawal fee")).toBe(withdrawalFee(0n))
+    expect(row("Takes")).toBe(takes.standard)
+    const [standard, blocked] = await speedOptions()
+    expect(standard!.textContent).toContain(etaLabel(OFFER.standardEtaSeconds))
+    expect(blocked!.textContent).toContain(BALANCE_TIP_BLOCKED_COPY)
+    expect(blocked!.disabled).toBe(true)
+    await act(async () => standard!.click())
+    const stored = await fund(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
+    expect(stored.proverTip).toBeUndefined()
+  })
+
+  it("refuses Faster when the balance itself is short of the funding and the tip", async () => {
+    const held = (22n * DAI) / 10n
+    await fundStep({ faster: OFFER, shape: { notes: [held], depositTotal: 0n, balance: held } })
+    expect(speed()?.textContent).toBe(speedCopy.standard)
+    const [, blocked] = await speedOptions()
+    expect(blocked!.textContent).toContain(BALANCE_TIP_BLOCKED_COPY)
+    expect(blocked!.disabled).toBe(true)
+  })
+
+  it("reads the fit again once Main's balance moves, so funds that land open Faster", async () => {
+    const held = (22n * DAI) / 10n
+    mainBalance.set({ ...SHOWN_BALANCE, main: { atomic: held } })
+    const made = await fundStep({
+      faster: OFFER,
+      shape: { notes: [held], depositTotal: 0n, balance: held },
+    })
+    expect(speed()?.textContent).toBe(speedCopy.standard)
+    made.world.shape = { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI }
+    await act(async () => mainBalance.set({ ...SHOWN_BALANCE, main: { atomic: 3n * DAI } }))
+    await flush(3)
+    await pickSpeed("faster")
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(row("Withdrawal fee")).toBe(withdrawalFee(TIP))
+    const stored = await fund(made)
+    expect(sentPlan(made)).toMatchObject(TIPPED)
+    expect(stored).toMatchObject(TIPPED)
+  })
+
+  it("burns no tip on an offer that would not save a minute, and shows Faster closed", async () => {
+    const made = await fundStep({ faster: { ...OFFER, worstSpeedupSeconds: 30 } })
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(speed()?.disabled).toBe(true)
+    expect(row("Withdrawal fee")).toBe(withdrawalFee(0n))
+    expect(row("Takes")).toBe(takes.standard)
+    const stored = await fund(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
+    expect(stored.proverTip).toBeUndefined()
+  })
+
+  it("holds the button while the first quote is out, then opens on Faster with it", async () => {
+    const made = makeFlowDeps({ world: { cap: 5n * DAI } })
+    let answer = () => {}
+    vi.mocked(made.deps.quoteFaster).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve(fasterQuote(OFFER)))),
+    )
+    await made.store.put(signedRecord({ phase: "published" }))
+    await render(made, false)
+    await flush(3)
+    expect(container.querySelector('[aria-busy="true"]')?.textContent).toContain(
+      FASTER_WITHDRAWAL_CHECKING,
+    )
+    expect(fundButton()!.disabled).toBe(true)
+    expect(row("Withdrawal fee")).toBe(withdrawalFee(0n))
+    await act(async () => answer())
+    await flush()
+    expect(fundButton()!.disabled).toBe(false)
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(row("Withdrawal fee")).toBe(withdrawalFee(TIP))
+  })
+
+  it("drops the tip with the offer once Faster was chosen", async () => {
+    // Only the re-quote's interval is faked: the flow and the driver run on real timeouts.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
+    const made = await fundStep({ faster: OFFER })
+    expect(row("Withdrawal fee")).toBe(withdrawalFee(TIP))
+    made.world.faster = undefined
+    await act(async () => vi.advanceTimersByTimeAsync(SWAP_QUOTE_REFRESH_MS))
+    await flush()
+    expect(speed()).toBeNull()
+    expect(row("Withdrawal fee")).toBe(withdrawalFee(0n))
+    expect(row("Takes")).toBe(fundCopy.takesValue())
+    const stored = await fund(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
+    expect(stored.proverTip).toBeUndefined()
+  })
+
+  it("lets the tip through when the fit cannot be read", async () => {
+    const made = makeFlowDeps({ world: { faster: OFFER, cap: 2n * DAI } })
+    vi.mocked(made.deps.fundable).mockRejectedValue(new Error("unreadable"))
+    await made.store.put(signedRecord({ phase: "published" }))
+    await render(made, false)
+    await flush(3)
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(fundButton()!.disabled).toBe(false)
+    const stored = await fund(made)
+    expect(sentPlan(made)).toMatchObject(TIPPED)
+    expect(stored).toMatchObject(TIPPED)
+  })
+
+  it("holds the button on Faster while the fit is unread, and opens it on Standard", async () => {
+    const made = makeFlowDeps({ world: { faster: OFFER, cap: 5n * DAI } })
+    vi.mocked(made.deps.fundable).mockImplementation(() => new Promise(() => {}))
+    await made.store.put(signedRecord({ phase: "published" }))
+    await render(made, false)
+    await flush(3)
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(fundButton()!.disabled).toBe(true)
+    await pickSpeed("standard")
+    expect(fundButton()!.disabled).toBe(false)
+    const stored = await fund(made)
+    expect(sentPlan(made)).toMatchObject(UNTIPPED)
+    expect(stored.proverTip).toBeUndefined()
+  })
+
+  /**
+   * Holds the route read the send starts with until the returned release runs: the Fund step stays
+   * on screen with its send in flight, as over a slow chain.
+   */
+  const holdRoute = (made: Made) => {
+    const route = vi.mocked(made.deps.route)
+    let release = () => {}
+    route.mockImplementation(
+      () =>
+        new Promise<"ok" | "route">((resolve) => {
+          release = () => {
+            route.mockImplementation(async () => made.world.route)
+            resolve("ok")
+          }
+        }),
+    )
+    return () => act(async () => release())
+  }
+
+  it("keeps the choice and the rows it was sent with while the funding goes out", async () => {
+    const made = await fundStep({ faster: OFFER })
+    const release = holdRoute(made)
+    await click("Fund and continue")
+    await flush()
+    // The quote stops while the funding goes out: the rows are the choice it was sent with.
+    expect(fundButton()!.disabled).toBe(true)
+    expect(speed()?.textContent).toBe(speedCopy.faster)
+    expect(speed()?.disabled).toBe(true)
+    expect(row("Withdrawal fee")).toBe(withdrawalFee(TIP))
+    expect(row("Takes")).toBe(takes.faster)
+    await release()
+    await untilPhase(made.store, "funded")
+    expect(sentPlan(made)).toMatchObject(TIPPED)
+    expect((await made.store.get(OWNER))!.plan).toMatchObject(TIPPED)
   })
 })

@@ -2,9 +2,11 @@ import { useId, useRef, useState } from "react"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { Icon } from "@obsidion/web-ds"
+import { fmt } from "../../lib/fmt"
 import { tokenAmount } from "../../ui/format"
 import type { FasterWithdrawal } from "./useFasterWithdrawal"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
+import copy from "./WithdrawalSpeedPicker.copy"
 
 export type WithdrawalSpeed = "standard" | "faster"
 
@@ -39,6 +41,7 @@ export function WithdrawalSpeedPicker({
   faster,
   settled,
   fasterBlocked,
+  disabled,
 }: {
   value: WithdrawalSpeed
   onChange: (speed: WithdrawalSpeed) => void
@@ -47,6 +50,8 @@ export function WithdrawalSpeedPicker({
   settled?: boolean
   /** Why Faster cannot be chosen now; it is listed but disabled. */
   fasterBlocked?: string
+  /** The choice is frozen, as while the burn it priced goes out. */
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const labelId = useId()
@@ -58,13 +63,14 @@ export function WithdrawalSpeedPicker({
   const options: { id: WithdrawalSpeed; name: string; detail: string; disabled?: boolean }[] = [
     {
       id: "standard",
-      name: "Standard",
-      detail: `${etaLabel(faster.standardEtaSeconds)} once confirmed`,
+      name: copy.standard,
+      detail: fmt(copy.eta, { eta: etaLabel(faster.standardEtaSeconds) }),
     },
     {
       id: "faster",
-      name: "Faster",
-      detail: fasterBlocked ?? `${etaLabel(faster.tippedEtaSeconds)} once confirmed · ${tip}`,
+      name: copy.faster,
+      detail:
+        fasterBlocked ?? fmt(copy.fasterDetail, { eta: etaLabel(faster.tippedEtaSeconds), tip }),
       disabled: fasterBlocked !== undefined,
     },
   ]
@@ -84,13 +90,13 @@ export function WithdrawalSpeedPicker({
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={listboxId}
-          disabled={settled}
+          disabled={settled || disabled}
           onClick={() => setOpen((current) => !current)}
         >
           {selected.name}
           {!settled && <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />}
         </button>
-        {open && !settled && (
+        {open && !settled && !disabled && (
           <div
             id={listboxId}
             className="ww-deposit__picker"

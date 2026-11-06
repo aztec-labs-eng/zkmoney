@@ -6,6 +6,7 @@ import {
   deriveBootstrapKey,
   deriveStealthKey,
   FUNDING_STATUS,
+  fundingFits,
   loadRecords,
   observeSipas,
   operationIndex,
@@ -58,6 +59,7 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
+import { withTimeout } from "../../lib/withTimeout"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
@@ -77,6 +79,7 @@ import {
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
 import { l2TokenService } from "../token/l2TokenService"
+import { loadFasterWithdrawal, type LoadFasterWithdrawal } from "../withdraw/useFasterWithdrawal"
 import {
   currentDeployment,
   noteSponsoredMine,
@@ -196,10 +199,21 @@ export async function buildBackupAddDeps(input: {
   }
 }
 
+/** How long the Fund step's fit read may take before it counts as failed. */
+const FIT_ANSWER_WITHIN_MS = 15_000
+
 /** The flow's dependencies plus the reads the panel runs before signing and before a recovery. */
 export interface BackupFlowDeps extends RotationFlowDeps {
   /** The change for the record's backup, priced and planned over the chain now. */
   prepare(record: BackupRotationRecord): Promise<SignInput>
+  /**
+   * Whether the one-key account funds an amount in one transfer of the funding token, over its
+   * balance as read now: the Fund step's check before it offers a tip on top. Rejects when the read
+   * fails or runs past its bound.
+   */
+  fundable(): Promise<(amount: bigint) => boolean>
+  /** The Fund step's Faster quote, timed by this device's burns. */
+  quoteFaster: LoadFasterWithdrawal
   /**
    * Writes the recovery origin on the deposit address's rail record if it lacks one, then reads the
    * fee token held there, for the Settings recovery sheet.
@@ -285,7 +299,8 @@ export async function buildBackupFlowDeps(input: {
       userOpHash: userOpHash(rotation),
     }
   }
-  const liveFunding = () => fundingAmount(client, { tuple, plainWithdrawalExecutor, proverTip: 0n })
+  const liveFunding = (proverTip: bigint) =>
+    fundingAmount(client, { tuple, plainWithdrawalExecutor, proverTip })
   const finalizedBlock = () => client.getBlock({ blockTag: "finalized" })
   /** The one-key account under the root passkey alone: the move spends from it after the re-root. */
   let oneKey: Promise<ObsidionAccount> | undefined
@@ -434,16 +449,17 @@ export async function buildBackupFlowDeps(input: {
         metadataRegistry: tuple.metadataRegistry,
       }),
     // The sweep is quoted over what the deposit address holds once the saved funding is released,
-    // against the route's charges read live.
+    // against the route's charges read live, with the tip the funding carried.
     route: async (rotation) => {
+      const plan = (await store.get(owner))?.plan
       let live: FundingAmount
       try {
-        live = await liveFunding()
+        live = await liveFunding(BigInt(plan?.proverTip ?? 0))
       } catch (err) {
         if (err instanceof RotationRouteNotLiveError) return "route"
         throw err
       }
-      const funding = sweepFunding(live, (await store.get(owner))?.plan?.fundingAmount)
+      const funding = sweepFunding(live, plan?.fundingAmount)
       if (funding === undefined) return "route"
       const operation = await buildBackupSweep(
         client,
@@ -546,7 +562,7 @@ export async function buildBackupFlowDeps(input: {
           add,
           recipient,
         }),
-        liveFunding(),
+        liveFunding(0n),
         readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
         client.getBlockNumber(),
         linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
@@ -581,6 +597,20 @@ export async function buildBackupFlowDeps(input: {
         fromBlock: Number(head),
       }
     },
+    fundable: () =>
+      withTimeout(
+        Promise.all([
+          getWebOxideToken(wallet, contractService, l2Token).then((oxide) =>
+            readSpendShape(wallet, oxide, keys.account.getAddress()),
+          ),
+          moveCap(chain, l2Token),
+        ]).then(([shape, cap]) => {
+          const deposits = unreadDeposits(shape)
+          return (amount: bigint) => fundingFits(amount, cap, shape, deposits).kind === "fits"
+        }),
+        FIT_ANSWER_WITHIN_MS,
+      ),
+    quoteFaster: (node) => loadFasterWithdrawal(node, session.burnDurations, session.page),
     sign: async (prepared) => {
       const passkey = await oxideAccountPasskey(keys.authProvider)
       if (!passkey) throw new Error("the session key is not a passkey")
@@ -620,6 +650,7 @@ export async function buildBackupFlowDeps(input: {
       const sipa = record.rotation?.sipa
       if (!plan || !sipa) throw new Error("nothing signed to fund")
       const amount = BigInt(plan.fundingAmount)
+      const proverTip = BigInt(plan.proverTip ?? 0)
       const tokenService = await sponsoredTokenService(session.page, wallet, keys.account, l2Token)
       const [token, sponsor, deployment, withdrawalFee] = await Promise.all([
         tokenService.fetchTokenInformation(),
@@ -648,6 +679,7 @@ export async function buildBackupFlowDeps(input: {
               relayerTip: WITHDRAW_RELAYER_TIP.toString(),
               // What the add's cost is checked against: the release is the gross less these.
               withdrawalFee: withdrawalFee.toString(),
+              ...(proverTip ? { proverTip: proverTip.toString() } : {}),
               tokenSymbol: token.symbol,
               tokenDecimals: token.decimals,
               phase: "submitting",
@@ -663,7 +695,7 @@ export async function buildBackupFlowDeps(input: {
                   userAccount: keys.account,
                   useRawAmount: true,
                   withdrawal: withdrawalOptions(config, envTuple),
-                  proverTip: 0n,
+                  proverTip,
                   operationId: op.operationId,
                   onTxHash,
                 },
