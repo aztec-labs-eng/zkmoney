@@ -258,7 +258,7 @@ function ClaimPendingGate() {
  */
 export function ActionGate({ action }: { action: WalletAction }) {
   const verdict = useActionVerdict(action)
-  const { pace } = useSession()
+  const { pace } = useSession().page
   switch (verdict) {
     case "open":
       return <Outlet />
