@@ -1,5 +1,4 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { AUTH_TYPE } from "@obsidion/sdk"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -706,17 +705,10 @@ export async function buildBackupFlowDeps(input: {
           },
           account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),
           persist: async (account) => {
-            const accounts = signedInAccount(session)
-            const stored = await accounts.get()
-            await accounts.save({
+            await signedInAccount(session).apply({
+              type: "moved",
               completeAddress: account.getCompleteAddress().toString(),
-              signKeyConfig: {
-                type: AUTH_TYPE.WEB_AUTHN,
-                webauthnData: stored?.signKeyConfig.webauthnData ?? {
-                  credentialId,
-                  pubkey: rootPubkeyHex,
-                },
-              },
+              signer: { credentialId, pubkey: rootPubkeyHex },
             })
             const identity = session.identity.get().value
             if (identity)

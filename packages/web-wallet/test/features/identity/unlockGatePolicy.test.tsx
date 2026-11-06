@@ -4,7 +4,6 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { AUTH_TYPE } from "@obsidion/sdk"
 import { committed, seedDeviceKeys } from "../../support/page"
 import catalogCopy from "../../../src/errors/catalog.copy"
 
@@ -86,13 +85,7 @@ async function openLockedSession() {
   }
   const session = openTestSession({ wallet: h.wallet, auth })
   await giveAccountRecord(
-    {
-      completeAddress: "0xacct",
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: { credentialId: "cred", pubkey: "p" },
-      },
-    },
+    { type: "saved", completeAddress: "0xacct", signer: { credentialId: "cred", pubkey: "p" } },
     session,
   )
   let builds = 0

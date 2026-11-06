@@ -444,7 +444,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     else
       void bestEffort(
         "unknown",
-        session.accountRecord?.firstEntry() ?? Promise.resolve(false),
+        session.accountRecord?.apply({ type: "entered" }) ?? Promise.resolve(undefined),
       ).then((first) => first && report())
     intoWallet()
   }
