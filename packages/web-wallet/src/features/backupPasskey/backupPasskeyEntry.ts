@@ -1,5 +1,4 @@
 import type { BackupLinkHold, ChunkFit } from "@obsidion/front-core"
-import { lockedUntil } from "../migration/residualNotes"
 
 /** Where the user goes to clear a condition; `signOut` to sign in again with the first passkey. */
 export type EntryAction = "activity" | "deposit" | "migration" | "savings" | "signOut"
@@ -88,55 +87,4 @@ export function entryBlocks(c: EntryConditions): EntryBlock[] {
     check(c.plan, { id: "synced" }),
     check(c.usesLeft, { id: "uses" }),
   ]
-}
-
-function holdLine(hold: BackupLinkHold, date: (sec: number) => string): string {
-  switch (hold.kind) {
-    case "creating":
-      return "Finish creating your paylink first"
-    case "token":
-      return "Cancel your paylinks from before the upgrade first"
-    case "cancel":
-      return "Cancel your paylink in Activity first"
-    case "expiry":
-      return `A paylink you made can't be cancelled until it expires on ${date(
-        hold.until,
-      )}. Try again then.`
-  }
-}
-
-/** The add row's one line for the first unmet condition. */
-export function entryLine(
-  block: OpenEntryBlock,
-  amount: (atomic: bigint) => string,
-  date: (sec: number) => string = lockedUntil,
-): string {
-  switch (block.id) {
-    case "firstPasskey":
-      return "Use your first passkey to add a backup"
-    case "registered":
-      return block.finishing
-        ? "Your registration is still finishing. Try again in a moment."
-        : "This account is not registered yet"
-    case "route":
-      return "Not available on this network yet"
-    case "savings":
-      return "Finish your Savings move first"
-    case "withdrawal":
-      return "Finish your withdrawal first"
-    case "link":
-      return holdLine(block.hold, date)
-    case "migration":
-      return "Finish your migration first"
-    case "balance":
-      return `You need at least ${amount(block.need)} to add a backup`
-    case "pieces":
-      return `Your balance is in too many small pieces to fund this. Send yourself ${amount(
-        block.send,
-      )} first.`
-    case "synced":
-      return "Part of your balance is still syncing. Try again in a moment."
-    case "uses":
-      return "Not enough sponsored transactions left this period"
-  }
 }

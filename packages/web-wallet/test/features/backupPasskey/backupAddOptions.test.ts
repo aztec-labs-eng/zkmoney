@@ -18,38 +18,35 @@ const ids = (reach: "unknown" | "no-hybrid" = "unknown") =>
 afterEach(() => vi.unstubAllGlobals())
 
 describe("backupAddSheetOptions", () => {
-  it("offers 1Password first and opens on it where its script answers the page", () => {
+  it("offers 1Password where its script answers the page, still opening on the phone", () => {
     browser(MAC_CHROME_UA, onePasswordCreate())
-    expect(ids()[0]).toBe("1password")
-    expect(backupAddSheetOptions({ reach: "unknown" }).selected).toBe("1password")
+    expect(ids()).toEqual(["phone", "key", "1password", "computer"])
+    expect(backupAddSheetOptions({ reach: "unknown" }).selected).toBe("phone")
   })
 
-  it("offers Proton Pass and opens on it where the page-start lock kept its wrapper", () => {
+  it("offers Proton Pass where the page-start lock kept its wrapper", () => {
     browser(MAC_CHROME_UA)
     vi.stubGlobal(KEPT_PASSKEY_API_KEY, { create: () => null })
-    expect(ids()).toContain("proton")
-    expect(backupAddSheetOptions({ reach: "unknown" }).selected).toBe("proton")
+    expect(ids()).toEqual(["phone", "key", "proton", "computer"])
   })
 
-  it("opens on this computer, labeled for a Mac, with no extension or kept wrapper", () => {
+  it("lists this computer last, labeled for a Mac, with no extension or kept wrapper", () => {
     browser(MAC_CHROME_UA)
     const { options, selected } = backupAddSheetOptions({ reach: "unknown" })
-    expect(selected).toBe("computer")
-    expect(options.find((o) => o.id === "computer")?.label).toBe(
-      SIGN_UP_SHEET_COPY.computer.macLabel,
-    )
+    expect(selected).toBe("phone")
+    expect(options.at(-1)?.label).toBe(SIGN_UP_SHEET_COPY.computer.macLabel)
     expect(options.map((o) => o.id)).not.toContain("1password")
   })
 
   it("merges phone and key where the browser ignores hints, as every browser on Windows does", () => {
     browser(WINDOWS_CHROME_UA)
-    expect(ids()).toEqual(["computer", "phone-or-key"])
+    expect(ids()).toEqual(["phone-or-key", "computer"])
     browser(MAC_CHROME_UA)
-    expect(ids()).toEqual(["computer", "phone", "key"])
+    expect(ids()).toEqual(["phone", "key", "computer"])
   })
 
   it("offers no phone where the probe found no hybrid transport", () => {
     browser(MAC_CHROME_UA)
-    expect(ids("no-hybrid")).toEqual(["computer", "key"])
+    expect(ids("no-hybrid")).toEqual(["key", "computer"])
   })
 })

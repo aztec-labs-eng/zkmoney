@@ -30,7 +30,9 @@ import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/B
 import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "../features/backupPasskey/backupPasskeyEntry"
 import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
+import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import type { BackupKey, KeysRead } from "../features/backupPasskey/backupScreen"
+import { hostSheetShows } from "../features/backupPasskey/screens/KeysScreen/keysSheet"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
@@ -282,21 +284,32 @@ export function PasskeysModal({
           count: keys.authKeyCount,
         }
       : keys
+  // The record the host reads.
+  const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
+  const list =
+    (keys === "unverified" || typeof keys === "object") &&
+    !hostSheetShows(keys === "unverified" ? 0 : keys.rows.length, saved)
+  // The modal's title stays over its own list and its key-read lines. With the flag on, the
+  // backup's own sheet says the keys did not read.
+  const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
+  const own = list || keys === undefined || unreadLine
 
   return (
     <Modal variant="create" label="Passkeys" onClose={onClose} className="ww-feedback">
-      <div className="ww-passkeys__head">
-        <span className="ww-deposit__connect-icon">
-          <Icon name="key" size={24} color="#fff" />
-        </span>
-        <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-          Passkeys
-        </GradientText>
-      </div>
-      <div className="ww-addresses ww-passkeys">
+      {own && (
+        <div className="ww-passkeys__head">
+          <span className="ww-deposit__connect-icon">
+            <Icon name="key" size={24} color="#fff" />
+          </span>
+          <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+            Passkeys
+          </GradientText>
+        </div>
+      )}
+      {/* A sheet of the host's scrolls with the modal, not in a box of its own. */}
+      <div className={own ? "ww-addresses ww-passkeys" : "ww-passkeys__host"}>
         {keys === undefined && <p className="ww-sheet__note">Loading…</p>}
-        {/* With the flag on, the backup's own sheet says the keys did not read. */}
-        {keys === "unreadable" && !backupPasskeySettingsEnabled && (
+        {unreadLine && (
           <p className="ww-sheet__note">
             Couldn't read the account's keys.{" "}
             <button
@@ -309,10 +322,10 @@ export function PasskeysModal({
             </button>
           </p>
         )}
-        {keys === "unverified" && (
+        {keys === "unverified" && list && (
           <p className="ww-sheet__note">Keys appear once the account is registered.</p>
         )}
-        {typeof keys === "object" && (
+        {typeof keys === "object" && list && (
           <section className="ww-contacts__section">
             <span className="ww-contacts__label">Keys on the account</span>
             <div className="ww-contacts__group">

@@ -70,8 +70,6 @@ export type NamedLine = readonly [before: string, name: string, after: string]
  * started it is the one it signed in with; `name` is that key as the key list names it.
  */
 export const approveCopy = {
-  ahead:
-    "You'll use two passkeys: first save the new backup, then approve it with the passkey you signed in with.",
   button: (name?: string) => `Approve with ${name ?? "your current passkey"}`,
   detail: (name?: string): NamedLine =>
     name
@@ -116,16 +114,9 @@ export const moveCopy = {
 }
 
 export const entryCopy = {
-  row: "Add a backup passkey",
   checking: "Checking…",
   unreadable: "Could not check, try again",
 }
-
-/** What the add does with the account's open payment links: their funds land before the move. */
-export const linksCopy = (count: number) =>
-  count === 1
-    ? "Your open payment link will be cancelled. Its funds move with your balance."
-    : `Your ${count} open payment links will be cancelled. Their funds move with your balance.`
 
 /** Why a new paylink waits for the add: its escrow would refund only the account the add moves off. */
 export const linkWaitsCopy = {
@@ -173,9 +164,7 @@ export const panelCopy = {
   title: "Backup passkey",
   approving: "Approving…",
   cancel: "Cancel",
-  checkAgain: "Check again",
   tryAgain: "Try again",
-  startOver: "Start over",
   done: "Done",
   doneLine:
     "Your backup passkey is ready. It opens this account on any device once that device signs in by tag.",
@@ -185,7 +174,6 @@ export const panelCopy = {
     "The backup passkey stays on your device but does not open this account. You can delete it from your passkey manager.",
   /** From `signed` on, the approval already given stays usable until the account next changes. */
   approvalStays: "The approval you gave stays usable until your account next changes.",
-  conflict: "Your passkeys changed on another device. Start again from the current list.",
   unverifiable: "Could not check, try again",
   fundingOnItsWay: "Your funding is on its way.",
   notCancellable:

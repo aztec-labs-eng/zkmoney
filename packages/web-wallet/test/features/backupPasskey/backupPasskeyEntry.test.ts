@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest"
 import {
   entryBlocks,
-  entryLine,
   type EntryConditions,
 } from "../../../src/features/backupPasskey/backupPasskeyEntry"
 import { ENTRY_READY } from "../../support/backupAdd"
@@ -77,24 +76,5 @@ describe("the add entry's conditions", () => {
 
   it("a balance exactly at the funding amount is enough", () => {
     expect(open({ balance: 2n * DAI })).toEqual([])
-  })
-})
-
-describe("the add row's line", () => {
-  const amount = (atomic: bigint) => `A${atomic / DAI}`
-  const date = (sec: number) => `D${sec}`
-  const line = (over: Partial<EntryConditions>) => entryLine(open(over)[0]!, amount, date)
-
-  it("fills in the amounts and the date its condition carries", () => {
-    expect(line({ balance: DAI })).toContain("A2")
-    expect(line({ chunk: { kind: "short", chunk: 3n * DAI } })).toContain("A3")
-    expect(line({ linkHold: { kind: "expiry", until: 2000 } })).toContain("D2000")
-  })
-
-  it("words each kind of paylink hold apart", () => {
-    const holds = (["creating", "token", "cancel"] as const).map((kind) =>
-      line({ linkHold: { kind } }),
-    )
-    expect(new Set(holds).size).toBe(3)
   })
 })

@@ -466,9 +466,23 @@ describe("selectBackupScreen, the add", () => {
     expect(select({ entry: entry(), start: "intro" })).toEqual({
       id: "intro",
       links: 1,
+      picker: false,
       device: DEVICE,
+      busy: false,
     })
     expect(select({ entry: entry(), start: "place" })).toMatchObject({ id: "intro" })
+    expect(select({ laptop: true, entry: entry({ place: PLACE }), start: "intro" })).toMatchObject({
+      id: "intro",
+      picker: true,
+    })
+  })
+
+  it("quotes the add's cost and time on A2", () => {
+    const quote = { total: DAI, fixed: DAI / 2n, network: DAI / 2n, takesMs: 45 * 60_000 }
+    expect(select({ entry: entry({ facts: { ...FACTS, quote } }), start: "intro" })).toMatchObject({
+      id: "intro",
+      quote,
+    })
   })
 
   it("raises the add's failure over the screen it started from, with nothing charged", () => {
