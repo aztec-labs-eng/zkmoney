@@ -82,6 +82,7 @@ function EntryReads({
   laptop: boolean
   children: (entry: EntryInput, refresh: () => void) => ReactNode
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { contractService } = useContractServiceContext()
   const allowance = useSponsoredAllowance()
   const chain = useBackupEntryFacts(wallet, contractService, verified)
@@ -91,6 +92,7 @@ function EntryReads({
   // The entry waits for this read, so a device whose own manager cannot hold a backup sees its
   // line before any press opens the sheet.
   const [device, setDevice] = useState<UserAgentInfo>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let live = true
     void currentUserAgentInfoSoon().then((info) => {
@@ -101,6 +103,7 @@ function EntryReads({
     }
   }, [])
   const [reach, setReach] = useState<PhoneReach>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!laptop) return
     let live = true
@@ -151,6 +154,7 @@ interface HostProps {
  */
 export function BackupPasskeyHost(props: HostProps) {
   const saved = useBackupRotation(props.owner)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const wallet = useResource(useSession().wallet)
   const flow = useFlowDeps(pendingRecord(props.keys, saved), wallet)
   return <BackupPasskeyScreens {...props} saved={saved} flow={flow} {...(wallet && { wallet })} />
@@ -201,6 +205,7 @@ export function BackupPasskeyScreens({
     setPicked(undefined)
   }
   const open = useRef<AbortController>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const controller = new AbortController()
     open.current = controller
@@ -356,6 +361,7 @@ function useFlowDeps(
   const current =
     record && wallet && built && built.wallet === wallet && sameOwner(built.owner, record.owner)
   // Every write of the record builds again after a failed build, as the chain may have answered.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!record || !wallet || current) return
     let stale = false
