@@ -21,7 +21,6 @@ fi
 [ "${1:-}" = "init" ] && exit 0
 
 source "$repo/ci3/source_bootstrap"
-source "$repo/scripts/node-env.sh"
 
 export DENOISE=${DENOISE:-1}
 export MAKEFLAGS="-j${MAKE_JOBS:-$(get_num_cpus)}"
@@ -370,6 +369,22 @@ function test {
   source scripts/test-env.sh
   test_cmds | filter_test_cmds | parallelize
 }
+
+### NODE.JS ############################################################################################################
+# The .nvmrc release first on the PATH (scripts/node-env.sh), from CI3's cache after the first run downloads it.
+function node_patterns {
+  echo '^\.nvmrc$'
+}
+function node_outputs {
+  echo ".test-all/node-v$(cat .nvmrc)"
+}
+function node_download {
+  source scripts/node-env.sh
+}
+if [ "$(node --version 2>/dev/null)" != "v$(cat .nvmrc)" ] && [ ! -x "$(node_outputs)/bin/node" ]; then
+  cached "node-$(uname -s)-$(uname -m)" "$(hash_of node_patterns)" node_download node_outputs >&2
+fi
+source scripts/node-env.sh
 
 ### CLEANUP ON EXIT ####################################################################################################
 function cleanup {
