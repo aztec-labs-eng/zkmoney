@@ -76,7 +76,7 @@ describe("l1Transport", () => {
     expect(posts.find((p) => named(p.body).has(A))!.body).toHaveLength(2)
   })
 
-  it("with Tor on in the Desktop build, keeps a caller's signalled request out of other groups' batches", async () => {
+  it("with Tor on in the Desktop build, keeps a caller's signaled request out of other groups' batches", async () => {
     torOn()
     const signal = new AbortController().signal
     const a = l1Transport(config, depositGroup(A))({ chain: foundry, retryCount: 0 })
