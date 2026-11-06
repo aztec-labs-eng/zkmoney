@@ -2,6 +2,7 @@
  * Drives the saved backup-passkey rotations of the session's account for as long as the session
  * lives, so a rotation advances whichever screen is open. No UI, no React.
  */
+import { pollAfter } from "@obsidion/core/cadence"
 import type { BackupRotationRecord, BackupRotations } from "../../engine/backupRotations"
 import { WalletError } from "../../engine/errors"
 import {
@@ -54,7 +55,8 @@ interface Lane {
   /** A resume waits behind the current run. */
   queued: boolean
   tail: Promise<void>
-  timer?: ReturnType<typeof setTimeout>
+  /** Cancels the wait for the lane's next resume poll. */
+  timer?: () => void
   deps?: Promise<RotationFlowDeps>
 }
 
@@ -123,7 +125,7 @@ export class RotationDriver {
     this.generation++
     this.unsubscribe?.()
     this.unsubscribe = undefined
-    for (const lane of this.lanes.values()) clearTimeout(lane.timer)
+    for (const lane of this.lanes.values()) lane.timer?.()
     this.lanes.clear()
     this.source = undefined
     this.publish()
@@ -182,13 +184,13 @@ export class RotationDriver {
       if (seen.has(lane.owner)) continue
       lane.active = false
       lane.ran = undefined
-      clearTimeout(lane.timer)
+      lane.timer?.()
     }
     this.publish()
   }
 
   private kick(lane: Lane): void {
-    clearTimeout(lane.timer)
+    lane.timer?.()
     lane.timer = undefined
     if (!lane.active || lane.queued) return
     lane.queued = true
@@ -229,7 +231,7 @@ export class RotationDriver {
   ): Promise<FlowResult> {
     const lane = this.lanes.get(owner.toLowerCase())
     if (!lane?.active) return Promise.reject(new Error("backup rotation: nothing to drive"))
-    clearTimeout(lane.timer)
+    lane.timer?.()
     const generation = this.generation
     return this.enqueue(lane, async () => {
       this.assertLive(lane, generation)
@@ -276,8 +278,8 @@ export class RotationDriver {
       (resume.wait !== undefined && !USER_WAITS.has(resume.wait)) ||
       parked(lane.drive.record)
     if (!due) return
-    clearTimeout(lane.timer)
-    lane.timer = setTimeout(() => this.kick(lane), this.source?.pollMs ?? RESUME_POLL_MS)
+    lane.timer?.()
+    lane.timer = pollAfter(this.source?.pollMs ?? RESUME_POLL_MS, () => this.kick(lane))
   }
 
   private update(lane: Lane, generation: number, fields: Partial<RotationDrive>): void {

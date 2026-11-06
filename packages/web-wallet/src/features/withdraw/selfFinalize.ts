@@ -14,6 +14,7 @@
  * and the TEE signer live in React context, so the call site hands them in — or hands in nothing,
  * which is what a locked or still-connecting wallet looks like from here.
  */
+import { foreignPollMs } from "@obsidion/core/cadence"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
@@ -251,7 +252,10 @@ export async function selfFinalize(
   opts: SelfFinalizeOptions,
 ): Promise<Hex> {
   const config = getConfig()
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  const publicClient = createPublicClient({
+    pollingInterval: foreignPollMs(4_000),
+    transport: l1Transport(config),
+  })
   const wiring =
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await getOxideTuple(config))))

@@ -776,7 +776,6 @@ What the code still holds that the design above does not. A change that resolves
 | A retired deployment's unshown pool records, and other rollups' legacy `.pool` keys, stay on disk | ZKM-1625. |
 | English `Error`: `observeDeposit` in `backupRotationFlow.ts` | ZKM-1710 (backup rotation). |
 | `walletStorage` readers outside converted domains: auth's cross-rollup reads (`WebPasskeyIdentityMap.readFromOtherDatabases`, `retiredSession`) and the fenced migration files (`oldVersionBalance`, `upgradeLock`) | ZKM-1625. |
-| Module-level state in registration and onboarding: `resumeTail`, the sponsor resolver and subscription checks, the sponsor-account cache, the reported-quote dedupe, `preBootTaps`, the prover-tip effect and the `TicketSheet` probe | ZKM-1713. |
 | Test files over 600 lines with own-module `vi.mock`: the auth suites, `enterAppScreenPolicy` and backup's. `depositExitSheet` mocks auth and identity | ZKM-1712 (auth), ZKM-1710 (backup) and ZKM-1709 (`depositExitSheet`). |
 | The passkey identity map overwrites an unreadable map as empty | ZKM-1704. |
 | The registration rebuild catches a claim-server failure (`rebuildBody` in `oxideRegistration.ts`) and picks its own retry delay | Accepted exception: throwing would surface `broadcastFailed` where the rebuild now defers. |

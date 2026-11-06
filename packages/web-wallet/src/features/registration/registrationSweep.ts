@@ -1,3 +1,4 @@
+import { foreignPollMs } from "@obsidion/core/cadence"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 /**
  * Manual sweep for a funded registration deposit: the user submits the relayer's own
@@ -150,7 +151,10 @@ export async function manualRegistrationSweep(
       channel: () =>
         registrationSweepChannel(
           record,
-          createPublicClient({ transport: l1Transport(config) }),
+          createPublicClient({
+            pollingInterval: foreignPollMs(4_000),
+            transport: l1Transport(config),
+          }),
           opts,
         ),
       registrations: session.registrations,

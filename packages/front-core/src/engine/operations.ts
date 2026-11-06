@@ -4,7 +4,7 @@ import { isFailedSubmission } from "../core/services/transactions/trackSubmissio
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
 import type { Transaction, TransactionStatus } from "../types/transactions"
 import type { Database, Write } from "./database"
-import { bestEffort } from "./errors"
+import { bestEffort, WalletError } from "./errors"
 import {
   operationTransition,
   type OperationBase,
@@ -42,7 +42,11 @@ export interface Operations {
   /** A `local` one this page runs: closing, reloading or logging out would lose it. */
   readonly tabBound: ReadonlyStore<OperationRecord | undefined>
   get(operationId: string): Promise<OperationRecord | undefined>
-  /** A `local` record this page runs, once the view loaded; owned only once the write lands. */
+  /**
+   * A `local` record this page runs, once the view loaded; owned only once the write lands. An id
+   * this page runs, or one already `sent` or `settled`, is refused; a `failed` or stale record
+   * under the id is replaced.
+   */
   begin(input: OperationInput, now?: number): Promise<void>
   /** Applies `event` through `operationTransition`. An ending releases it. */
   apply(operationId: string, event: OperationEvent, w?: Write): Promise<OperationRecord | undefined>
@@ -193,6 +197,8 @@ export function createOperations({
     migrate: (from, w) => migrateOperations(from, w, { db, prefix: PREFIX, legacy }),
   })
   const live = memoryStore<ReadonlySet<string>>(new Set())
+  /** Ids whose begin is writing their record. */
+  const beginning = new Set<string>()
   const own = (operationId: string, on: boolean) => {
     if (live.get().has(operationId) === on) return
     const next = new Set(live.get())
@@ -222,8 +228,19 @@ export function createOperations({
       // The tab binding reads the view: a flow begun before its first load waits for it, and one
       // whose view cannot load starts nothing.
       await loadRecords(store.view)
-      await store.put({ ...input, state: "local", startedAt: now })
-      own(input.operationId, true)
+      const { operationId } = input
+      if (live.get().has(operationId) || beginning.has(operationId))
+        throw new WalletError("operation.running", operationId)
+      const held = store.view.get().records.find((r) => r.operationId === operationId)
+      if (held?.state === "sent" || held?.state === "settled")
+        throw new WalletError("operation.sent", operationId)
+      beginning.add(operationId)
+      try {
+        await store.put({ ...input, state: "local", startedAt: now })
+      } finally {
+        beginning.delete(operationId)
+      }
+      own(operationId, true)
     },
     async apply(operationId, event, w) {
       if (event.type === "settled" || event.type === "failed") own(operationId, false)

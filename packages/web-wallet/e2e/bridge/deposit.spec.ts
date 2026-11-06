@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import { CHAIN_READ_POLL } from "../support/chain"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { onboard } from "../support/onboarding"

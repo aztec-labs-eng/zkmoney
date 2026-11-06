@@ -1,6 +1,6 @@
 /**
  * How an upgrade shares the prover with the user's own transactions. Local proving is single-flight
- * (`provingGate`): only the steps that ask the user something run as a user flow, and each step
+ * (`page.proving`): only the steps that ask the user something run as a user flow, and each step
  * that sends one transaction runs as its own background operation.
  */
 import {
@@ -8,9 +8,8 @@ import {
   runListedOperation,
   type OperationInput,
 } from "../operations/operations"
-import type { Operations } from "@obsidion/front-core"
 import type { MigrationSendGate } from "@obsidion/sdk"
-import { runUserFlow } from "../provingGate"
+import type { Session } from "../../session/session"
 import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
 
 /**
@@ -19,10 +18,10 @@ import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
  * inside another background operation, because it would wait for itself.
  */
 export const backgroundSend =
-  (operations: Operations): MigrationSendGate =>
+  (session: Pick<Session, "operations" | "page">): MigrationSendGate =>
   (step) =>
     runBackgroundOperation(
-      operations,
+      session,
       { operationId: `migration_${crypto.randomUUID()}`, flow: "migration", summary: "Upgrade" },
       (op) => step(op.operationId, op.sent),
     )
@@ -34,7 +33,7 @@ export const backgroundSend =
  * each transaction through {@link backgroundSend}.
  */
 export function runGatedMigrationQueue<T extends MigrationQueueJob>(
-  operations: Operations,
+  session: Pick<Session, "operations" | "page">,
   operation: OperationInput,
   jobs: T[],
   options: Omit<Parameters<typeof runMigrationQueue<T>>[1], "prepare" | "exclusive"> & {
@@ -45,11 +44,11 @@ export function runGatedMigrationQueue<T extends MigrationQueueJob>(
     onEnd?(sent: boolean): void
   },
 ): Promise<boolean> {
-  return runListedOperation(operations, operation, async () => {
+  return runListedOperation(session, operation, async () => {
     const sent = await runMigrationQueue(jobs, {
       ...options,
-      prepare: runUserFlow,
-      exclusive: backgroundSend(operations),
+      prepare: (flow) => session.page.proving.runUserFlow(flow),
+      exclusive: backgroundSend(session),
     })
     options.onEnd?.(sent)
     return sent

@@ -6,6 +6,7 @@ import {
 } from "@obsidion/core/types"
 import { createNode, WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
+import { iosSettings } from "./bbWasmPath"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
 
 /** Where the build serves each source generation's bundle, by Aztec major version. */
@@ -180,5 +181,6 @@ async function open(nodeUrl: string, account: ObsidionAccount, auth: SecretKey) 
     contracts: rollup.contracts,
     artifacts: rollup.artifacts,
     proverEnabled: config.proverEnabled,
+    bb: iosSettings(),
   })
 }

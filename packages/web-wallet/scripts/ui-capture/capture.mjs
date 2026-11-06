@@ -27,7 +27,7 @@ Options:
   --scenario NAME        ${scenarioNames.join(", ")} (default: activity)
   --plan FILE            JSON interaction plan; CLI values override plan values
   --preset SIZE|all      390x844 (default), 402x879, 390x667, or all three
-  --viewport WIDTHxHEIGHT  Custom CSS viewport (e.g. 1280x832, or 402x874,1280x832); excludes --preset
+  --viewport WIDTHxHEIGHT  Custom CSS viewport (e.g. 1280x832, or 402x879,1280x832); excludes --preset
   --record               Exact-size WebM recording; requires ffmpeg and ffprobe
   --full-page            Supplemental full-page screenshots (default: viewport only)
   --output-dir DIR       Output outside the repository; default: a unique /tmp directory

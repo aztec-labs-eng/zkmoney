@@ -29,8 +29,9 @@ vi.mock("../../../src/features/paylink/goldenTicketProver", () => ({
   warmGoldenTicketProver: h.warm,
 }))
 
-const { PREPARED_ROOT_MAX_AGE_BLOCKS, prewarmGoldenTicket, redeemGoldenTicketForLink } =
-  await import("../../../src/features/onboarding/goldenTicket")
+const ticket = await import("../../../src/features/onboarding/goldenTicket")
+const { PREPARED_ROOT_MAX_AGE_BLOCKS, prewarmGoldenTicket, redeemGoldenTicketForLink } = ticket
+const prepared = ticket.createPreparedTicket()
 
 const DAI = 10n ** 18n
 const offer = {
@@ -64,6 +65,7 @@ const redeem = (wallet = walletAt({ block: 5 }), info: object = offer, onProving
     secretKey: {} as never,
     fragment: "frag",
     device: {} as never,
+    prepared,
     onProving,
   })
 
@@ -139,7 +141,7 @@ describe("redeemGoldenTicketForLink", () => {
     it("reads the witness again once its root has aged past the bound", async () => {
       const head = { block: 5 }
       const wallet = walletAt(head)
-      prewarmGoldenTicket(wallet, "frag")
+      prewarmGoldenTicket(prepared, wallet, "frag")
       head.block = 5 + PREPARED_ROOT_MAX_AGE_BLOCKS + 1
       h.prepare.mockImplementation(async () => preparedAt(head.block))
       h.redeem.mockResolvedValueOnce({ status: "created" })
@@ -152,7 +154,7 @@ describe("redeemGoldenTicketForLink", () => {
       const head = { block: 5 }
       const wallet = walletAt(head)
       h.prepare.mockImplementationOnce(async () => preparedAt(9))
-      prewarmGoldenTicket(wallet, "frag")
+      prewarmGoldenTicket(prepared, wallet, "frag")
       h.redeem.mockResolvedValueOnce({ status: "created" })
       await redeem(wallet)
       expect(h.prepare).toHaveBeenCalledTimes(2)
@@ -162,7 +164,7 @@ describe("redeemGoldenTicketForLink", () => {
     it("reads the witness again on the retry after the service refused its root", async () => {
       const head = { block: 5 }
       const wallet = walletAt(head)
-      prewarmGoldenTicket(wallet, "frag")
+      prewarmGoldenTicket(prepared, wallet, "frag")
       h.redeem.mockRejectedValueOnce(new AccountServiceError(400, "ticket_root_mismatch"))
       await expect(redeem(wallet)).rejects.toThrow("ticket_root_mismatch")
       expect(h.prepare).toHaveBeenCalledTimes(1)
@@ -177,7 +179,7 @@ describe("redeemGoldenTicketForLink", () => {
 
     it("spends no ticket on a prepared note the link spent since, and reads it again on the retry", async () => {
       const wallet = walletAt({ block: 5 })
-      prewarmGoldenTicket(wallet, "frag")
+      prewarmGoldenTicket(prepared, wallet, "frag")
       const spent = new GoldenTicketWitnessError(
         "The link's note is no longer in this wallet's view.",
       )
@@ -206,7 +208,7 @@ describe("redeemGoldenTicketForLink", () => {
     it("reads the witness again when the early read failed", async () => {
       const wallet = walletAt({ block: 5 })
       h.prepare.mockRejectedValueOnce(new Error("note not synced"))
-      prewarmGoldenTicket(wallet, "frag")
+      prewarmGoldenTicket(prepared, wallet, "frag")
       h.redeem.mockResolvedValueOnce({ status: "created" })
       await expect(redeem(wallet)).resolves.toEqual({ status: "created", amount: 3n * DAI })
       expect(h.prepare).toHaveBeenCalledTimes(2)

@@ -120,3 +120,12 @@ ds-bundle/
 .noir-store/
 .pw-browsers/
 .nargo-home/
+
+# scripts/test-all.sh run output
+/.test-all/
+
+# CI3 test engine output
+joblog.txt
+.logged_test_flakes
+# pnpm's store, which it keeps at the root of the filesystem it installs onto (a CI3 build instance's repo volume)
+.pnpm-store/

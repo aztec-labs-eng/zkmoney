@@ -17,7 +17,6 @@ import {
 } from "@obsidion/front-core"
 import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
 import { runOperation } from "../../../../src/features/operations/operations"
-import { runUserFlow } from "../../../../src/features/provingGate"
 import { createClaims } from "../../../../src/features/paylink/claims"
 import { claimNote } from "../../../../src/features/paylink/sponsoredPaylink"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
@@ -351,7 +350,7 @@ it("stops after one try on a link that does not match its escrow, and stays stop
   } as never
   const refused = () =>
     runOperation(
-      openTestSession().operations,
+      openTestSession(),
       { operationId: nextOperationId("paylink-claim"), flow: "paylink-claim", summary: "" },
       async (op) => {
         await claimNote(
@@ -379,7 +378,9 @@ it("stops after one try on a link that does not match its escrow, and stays stop
 it("waits for a transaction the user runs, then claims on a later pass", async () => {
   vi.useFakeTimers()
   let finish: () => void = () => {}
-  const send = runUserFlow(() => new Promise<void>((resolve) => (finish = resolve)))
+  const send = openTestSession().page.proving.runUserFlow(
+    () => new Promise<void>((resolve) => (finish = resolve)),
+  )
   const h = await harness()
   h.start()
   h.ready()

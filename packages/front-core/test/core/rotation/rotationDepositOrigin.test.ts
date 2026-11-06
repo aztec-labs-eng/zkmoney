@@ -1,6 +1,6 @@
 /**
  * A stranded rotation's funding leaves through the account recovery: the origin a rotation's record
- * yields must pass that recovery's own checks and deploy the user-op clone.
+ * yields must pass that recovery's own checks and deploy the add-passkey clone.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -65,7 +65,7 @@ function recover(rotation: ReturnType<typeof storedRotation>) {
 }
 
 describe("rotationDepositOrigin", () => {
-  it("lets the account recovery sign with the salt and deploy the user-op clone it was prepared on", async () => {
+  it("lets the account recovery sign with the salt and deploy the add-passkey clone it was prepared on", async () => {
     const rotation = rotationFor(storedRotation().owner)
     const { run, signAccount, sendTransaction } = recover(rotation)
     expect(await run).toBe(word(0xab))

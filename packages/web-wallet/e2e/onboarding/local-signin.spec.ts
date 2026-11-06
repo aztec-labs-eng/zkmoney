@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { devices, expect, test, type Page } from "@playwright/test"
+import { devices, expect, test, type Page } from "../support/test"
 import {
   addVirtualAuthenticator,
   assertionCount,
@@ -155,6 +155,15 @@ test.describe("local route", () => {
     await expect(list).toBeVisible({ timeout: 120_000 })
     const rows = page.getByTestId("sign-in-account")
     await expect(rows).toHaveCount(101)
+    // The sheet scales in: both boxes are read once it has landed, or each comes from another frame.
+    await page.evaluate(() =>
+      Promise.allSettled(
+        document
+          .getAnimations()
+          .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+          .map((animation) => animation.finished),
+      ),
+    )
     const rowBox = (await rows.first().boundingBox())!
     const listBox = (await list.boundingBox())!
     expect(listBox.height).toBeLessThanOrEqual(VISIBLE_ROWS * rowBox.height + 2)

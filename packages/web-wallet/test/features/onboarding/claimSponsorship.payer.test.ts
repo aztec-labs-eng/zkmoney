@@ -35,7 +35,6 @@ vi.mock("../../../src/features/registration/registrationDeps", () => ({
 
 import {
   claimSponsorContext,
-  setSponsorAccountsResolver,
   type SponsorAccounts,
 } from "../../../src/features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
@@ -74,22 +73,19 @@ async function setup(subscribed: string[], accounts: SponsorAccounts) {
     })
   collectOnboardingKeys.mockResolvedValue({ secretKey: "0xmsk", pubkeyHex: "0xpub" })
   buildClaimSubscribeWitness.mockResolvedValue({ nameHash: new Uint8Array(32) })
+  const sponsors = { ...session.page.sponsors, accounts: async () => accounts }
   return {
-    session,
+    session: Object.assign(Object.create(session), { page: { ...session.page, sponsors } }),
     wallet: { pxe: {}, node: {} },
     account: accounts.acting,
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },
-    payerFor: async () => accounts,
   } as never
 }
 
 const askedFor = () => hasClaimFpcSubscription.mock.calls.map(([, , , user]) => user.toString())
 
 describe("the payer of a sponsored batch", () => {
-  afterEach(() => {
-    setSponsorAccountsResolver(undefined)
-    closeSession()
-  })
+  afterEach(() => closeSession())
 
   it("is the acting account on its own note when the payer's is gone", async () => {
     const payer = account("0xpayer2")
@@ -114,19 +110,5 @@ describe("the payer of a sponsored batch", () => {
       (deps as { session: unknown }).session,
       acting,
     )
-  })
-
-  it("comes from the installed resolver when the deps name none", async () => {
-    const payer = account("0xpayer5")
-    const acting = account("0xacting5")
-    const deps = await setup(["0xpayer5"], { payer, acting })
-    delete (deps as { payerFor?: unknown }).payerFor
-    setSponsorAccountsResolver(async () => ({ payer, acting }))
-    expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer?.toString()).toBe("0xpayer5")
-
-    setSponsorAccountsResolver(undefined)
-    hasClaimFpcSubscription.mockResolvedValue(true)
-    expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer).toBeUndefined()
-    expect(askedFor()).toEqual(["0xpayer5", "0xacting5"])
   })
 })

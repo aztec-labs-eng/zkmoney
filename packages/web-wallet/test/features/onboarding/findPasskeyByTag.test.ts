@@ -291,7 +291,11 @@ beforeEach(() => {
   // No L1 account for an unhinted sign-in's installed-key read.
   h.getCode.mockResolvedValue(undefined)
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  // A test that wraps a prototype method calls the one it found there: a spy left from an earlier test would call itself.
+  vi.restoreAllMocks()
+})
 afterEach(closeSession)
 
 describe("enterWithPasskey under a credential hint", () => {

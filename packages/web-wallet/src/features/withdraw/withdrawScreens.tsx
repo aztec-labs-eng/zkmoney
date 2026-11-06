@@ -68,8 +68,7 @@ export function WithdrawChoice(props: {
   zkMoneyFee?: bigint
   /** Its fee could not be read. */
   zkMoneyFeeFailed: boolean
-  /** What the zk.money route moves before its fee, which can be less than `total`. */
-  zkMoneyMoving?: bigint
+  receive: Record<WithdrawRoute, string>
   /** The wallet route's gas, in USD; undefined while not read. */
   walletFee?: bigint
   route: WithdrawRoute
@@ -139,11 +138,7 @@ export function WithdrawChoice(props: {
                 ? choiceCopy.zkMoney.low(fee, balance)
                 : props.zkMoneyFeeFailed
                 ? choiceCopy.zkMoney.feeFailed
-                : choiceCopy.zkMoney.value(
-                    props.zkMoneyMoving === undefined || props.zkMoneyFee === undefined
-                      ? "…"
-                      : usdAtomicFloor(props.zkMoneyMoving - props.zkMoneyFee),
-                  )
+                : choiceCopy.zkMoney.value(props.receive["zk-money"])
             }
             active
             onSelect={() => props.onRoute("zk-money")}
@@ -154,10 +149,10 @@ export function WithdrawChoice(props: {
             title={choiceCopy.wallet.title}
             body={
               low
-                ? choiceCopy.wallet.lowBody(walletFee, balance)
+                ? choiceCopy.wallet.lowBody(walletFee, props.receive.wallet)
                 : choiceCopy.wallet.body(walletFee)
             }
-            value={choiceCopy.wallet.value(balance)}
+            value={choiceCopy.wallet.value(props.receive.wallet)}
             active={low || !!waiting}
             onSelect={() => props.onRoute("wallet")}
           />

@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, signalledPolls, test, type Page } from "../support/test"
 import { pacedMiner } from "../support/chain"
 import {
   addVirtualAuthenticator,
@@ -23,8 +23,20 @@ import { depositIntoWallet, navigateTo } from "../support/wallet"
  */
 const DEPOSIT_TOKENS = 40n
 const SAMPLE_MS = 100
-const RECOVERY_WATCH_MS = Number(process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? 150_000)
-const CLAIM_WATCH_MS = 15_000
+/**
+ * How long a figure is watched for a late change: a live stack's polls run on their own intervals, so the watch spans
+ * them; in a world every poll runs as soon as the chains change, so a few seconds cover every pass that could still
+ * move a figure.
+ */
+const watchFor = (worldMs: number, liveMs: number) => (signalledPolls ? worldMs : liveMs)
+/** After recovery: on a live stack a fixed window; in a world, from the balance settling. */
+const RECOVERY_WATCH_MS = Number(
+  process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? watchFor(5_000, 150_000),
+)
+const CLAIM_WATCH_MS = watchFor(3_000, 15_000)
+const BEFORE_WIPE_WATCH_MS = watchFor(3_000, 20_000)
+/** How often a watch checks whether what it waits for happened. */
+const UNTIL_CHECK_MS = signalledPolls ? 100 : 1_000
 const CLAIM_TIMEOUT_MS = 900_000
 /** Fee rises a move may confirm through; the shared stack's L1 gas moves between review and confirm. */
 const MAX_REQUOTES = 3
@@ -74,7 +86,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   ]
 
   await page.getByRole("button", { name: "Select account" }).click()
-  const before = await watchFigures(page, 20_000)
+  const before = await watchFigures(page, BEFORE_WIPE_WATCH_MS)
   const mainBefore = last(before, "main")!
   const savingsBefore = last(before, "savings")!
   console.log(`--- before the wipe: main ${mainBefore} | savings ${savingsBefore}`)
@@ -88,7 +100,15 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
 
   // The account menu lists both balances; it stays open until something outside it is pressed.
   await page.getByRole("button", { name: "Select account" }).click()
-  const samples = await watchFigures(page, RECOVERY_WATCH_MS)
+  const samples = await watchFigures(
+    page,
+    RECOVERY_WATCH_MS,
+    signalledPolls
+      ? async () =>
+          (await page.evaluate(() => (window as { bootOrder?: BootOrder }).bootOrder?.settled)) !==
+          undefined
+      : undefined,
+  )
   // Balance first: the figure shows from the first notes read, as syncing, before the balance settles.
   const boot = await page.evaluate(() => (window as { bootOrder?: BootOrder }).bootOrder)
   expect(boot?.figure?.busy, "the first figure did not show as syncing").toBe(true)
@@ -200,7 +220,7 @@ async function watchFigures(
         ])
     const busy = (await page.locator('.ww-home__balance-value[aria-busy="true"]').count()) > 0
     samples.push({ at: Date.now() - start, main, savings, earned, busy })
-    if (until && end === Infinity && Date.now() - checked >= 1_000) {
+    if (until && end === Infinity && Date.now() - checked >= UNTIL_CHECK_MS) {
       checked = Date.now()
       if (await until()) end = Date.now() + ms
     }

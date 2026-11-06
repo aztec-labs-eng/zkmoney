@@ -97,7 +97,7 @@ export function sendToContact(
   // operation that is this send's record (there is no txHash until the wallet reaches Mining).
   const operationId = nextOperationId("send")
   return runOperation(
-    session.operations,
+    session,
     { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
     (op) => sendToContactFlow(op, session, args, onStage),
     (r) => r.txHash,
@@ -213,7 +213,7 @@ async function sendResolved(
   } finally {
     submission.stop()
   }
-  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+  if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   const txHash = result.txHash
   onStage("submitting")

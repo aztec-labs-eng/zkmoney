@@ -108,7 +108,7 @@ import {
 } from "@aztec-labs/aztec.js/contracts"
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec-labs/aztec.js/wallet"
-import { waitForTx } from "@aztec-labs/aztec.js/node"
+import { waitForTx } from "../utils/waitForTx.js"
 import { displayDebugLogs } from "@aztec-labs/pxe/client/lazy"
 import { inspect } from "util"
 import {
@@ -202,6 +202,9 @@ export async function readNetworkId(
 ): Promise<string> {
   return opts?.networkId ?? (await node.getNodeInfo()).l1ContractAddresses.rollupAddress.toString()
 }
+
+/** Reads of one snapshot before it gives up on an anchor that keeps moving. */
+const SNAPSHOT_READ_ATTEMPTS = 3
 
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
@@ -700,14 +703,17 @@ export class ObsidionWallet extends BaseWallet {
     this.snapshotHeld = true
     try {
       if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.pxe.sync()
-      const before = await this.pxe.getSyncedBlockHeader()
-      const beforeHash = (await before.hash()).toString()
-      const value = await read()
-      const after = await this.pxe.getSyncedBlockHeader()
-      if ((await after.hash()).toString() !== beforeHash) {
-        throw new Error("PXE anchor changed during wallet snapshot; retry the read")
+      // A sync that started before the hold can still land mid-read: read again at its anchor, a few times.
+      for (let attempt = 1; ; attempt++) {
+        const before = await this.pxe.getSyncedBlockHeader()
+        const beforeHash = (await before.hash()).toString()
+        const value = await read()
+        const after = await this.pxe.getSyncedBlockHeader()
+        if ((await after.hash()).toString() === beforeHash)
+          return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
+        if (attempt === SNAPSHOT_READ_ATTEMPTS)
+          throw new Error("PXE anchor changed during wallet snapshot; retry the read")
       }
-      return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
     } finally {
       this.snapshotHeld = false
     }

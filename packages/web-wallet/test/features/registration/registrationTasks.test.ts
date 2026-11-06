@@ -148,7 +148,7 @@ describe("a session's detection", () => {
       run: async () => void runs++,
     })
     const features = (core: Parameters<SessionDeps["features"]>[0]) => {
-      const real = sessionTasks(core, testPage())
+      const real = sessionTasks(core)
       return { ...real, tasks: [probe], named: { ...real.named, registrationDetection: probe } }
     }
     const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })

@@ -68,6 +68,7 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
     OXIDE_MANIFEST_URL: MANIFEST_URL,
     OXIDE_PORTAL: PORTAL,
     READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
+    DEPLOY_TARGETS_DIR: join(dir, "targets"),
     PATH: `${join(dir, "bin")}:${process.env.PATH}`,
     ...overrides,
   }
@@ -310,6 +311,7 @@ describe("finalize: the store accepts only what the validator accepts", () => {
       MANIFEST_AZTEC_VERSION: "v5",
       MANIFEST_DIR: outDir,
       READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
+      DEPLOY_TARGETS_DIR: join(dir, "targets"),
       PATH: `${join(dir, "bin")}:${process.env.PATH}`,
       ...overrides,
     }

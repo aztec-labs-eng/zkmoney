@@ -13,7 +13,7 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import type { Address, Hex } from "viem"
-import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
+import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import type { PasskeyRequestScope } from "@obsidion/passkey-web"
 import {
   pageHide,
@@ -894,7 +894,6 @@ describe("DepositExitModal waiting on the wallet", () => {
     await act(async () => root.unmount())
     container.remove()
     vi.clearAllMocks()
-    clearWalletPrompt()
   })
 
   it("offers a way back after 30 seconds at the prompt, and a late rejection reports nothing", async () => {
