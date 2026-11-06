@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { useId, useRef, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import styles from "./RingLoader.module.css"
 import { useDomEffect } from "../../useDomEffect"
@@ -12,22 +12,19 @@ export type RingPhase = "bridging" | "arriving" | "arrived" | "failed"
 /** The token size the ring's faces are drawn at. */
 export const RING_TOKEN_SIZE = 72
 
-const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-
-/**
- * A transfer's progress ring. Every layer stays mounted so a phase change transitions. Leaving
- * bridging, the flip runs on to its front face before the ring shows the new phase.
- */
+/** A transfer's progress ring. Every layer stays mounted so a phase change transitions. */
 export function RingLoader({
   phase,
-  onSettled,
+  next,
+  onLanded,
   front,
   back,
   landing,
 }: {
   phase: RingPhase
-  /** Called with each phase the ring shows, once it shows it. */
-  onSettled?: (phase: RingPhase) => void
+  /** Sent to `onLanded` once the flip lands on its front face or the breathe on its first size. */
+  next?: RingPhase
+  onLanded?: (phase: RingPhase) => void
   /** The flipper's two faces, drawn at `RING_TOKEN_SIZE`. */
   front: ReactNode
   back: ReactNode
@@ -37,29 +34,15 @@ export function RingLoader({
   const gradient = useId()
   const flipper = useRef<HTMLSpanElement>(null)
   const center = useRef<HTMLDivElement>(null)
-  const [displayed, setDisplayed] = useState(phase)
-  // Leaving bridging waits for the flip to end on its front face; leaving arriving, for the
-  // breathe to end at its initial size.
-  const waitOn =
-    displayed === phase
-      ? undefined
-      : displayed === "bridging"
-      ? flipper
-      : displayed === "arriving" && phase !== "bridging"
-      ? center
-      : undefined
-  if (displayed !== phase && !waitOn) setDisplayed(phase)
   useDomEffect(() => {
-    const el = waitOn?.current
-    if (!el) return
-    const settle = (e: AnimationEvent) => e.target === el && setDisplayed(phase)
-    el.addEventListener("animationiteration", settle)
-    return () => el.removeEventListener("animationiteration", settle)
-  }, [waitOn, phase])
-  const shown = reducedMotion() ? phase : displayed
-  useEffect(() => onSettled?.(shown), [shown, onSettled])
+    const el = (phase === "bridging" ? flipper : center).current
+    if (!next || !el) return
+    const land = (e: AnimationEvent) => e.target === el && onLanded?.(next)
+    el.addEventListener("animationiteration", land)
+    return () => el.removeEventListener("animationiteration", land)
+  }, [phase, next, onLanded])
   return (
-    <div className={styles.ring} data-phase={shown} aria-hidden>
+    <div className={styles.ring} data-phase={phase} aria-hidden>
       <span className={styles.ripple} />
       <span className={styles.ripple} />
       <svg className={styles.track} viewBox="0 0 136 136">

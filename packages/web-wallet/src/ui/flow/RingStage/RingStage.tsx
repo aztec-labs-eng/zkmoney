@@ -1,16 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
+import { useStore } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { useDomEffect } from "../../useDomEffect"
 import { RingLoader, type RingPhase } from "./RingLoader"
+import { createRingSchedule } from "./ringSchedule"
 import styles from "./RingStage.module.css"
 
 export { RING_TOKEN_SIZE, type RingPhase } from "./RingLoader"
-
-/** The ring takes a new phase halfway through the old block's fade-out. */
-const RING_LAG_MS = 150
-/** The new block fades in 100ms after the old one's 300ms fade-out ends. */
-const IN_AT_MS = 400
-/** The arc's closing sweep, which the arrived block waits for. */
-const ARC_CLOSE_MS = 900
 
 const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
 
@@ -52,49 +48,20 @@ export function RingStage({
   landing: ReactNode
   blocks: readonly RingStageBlock[]
 }) {
-  const [lagged, setLagged] = useState(ring)
-  useEffect(() => {
-    if (lagged === ring) return
-    const timer = setTimeout(() => setLagged(ring), RING_LAG_MS)
-    return () => clearTimeout(timer)
-  }, [ring, lagged])
+  const [schedule] = useState(() => createRingSchedule(ring, active))
+  useDomEffect(() => schedule.start(), [schedule])
   const reduced = reducedMotion()
-  const shownRing = reduced ? ring : lagged
-
-  // No block shows between a change and the ring settling on it.
-  const [target, setTarget] = useState(active)
-  const [current, setCurrent] = useState<string | null>(active)
-  if (target !== active) {
-    setTarget(active)
-    setCurrent(null)
-  }
-  const changedAt = useRef(0)
-  useEffect(() => {
-    changedAt.current = performance.now()
-  }, [active])
-  const [settled, setSettled] = useState<{ ring: RingPhase; at: number }>()
-  const onSettled = useCallback(
-    (phase: RingPhase) => setSettled({ ring: phase, at: performance.now() }),
-    [],
-  )
-  useEffect(() => {
-    // Only arrived waits for the ring, then for its arc to close.
-    const waits = ring === "arrived"
-    if (current !== null || (waits && settled?.ring !== ring)) return
-    const due = Math.max(
-      changedAt.current + IN_AT_MS,
-      waits && settled ? settled.at + ARC_CLOSE_MS : 0,
-    )
-    const timer = setTimeout(() => setCurrent(active), Math.max(0, due - performance.now()))
-    return () => clearTimeout(timer)
-  }, [current, settled, ring, active])
-  const shownBlock = reduced ? active : current
+  const change = schedule.change(ring, active, { reducedMotion: reduced })
+  const state = useStore(schedule.state)
+  const shownRing = reduced ? ring : state.ring
+  const shownBlock = reduced ? active : state.change === change ? state.block : null
 
   return (
     <div className={styles.stage}>
       <RingLoader
         phase={shownRing}
-        onSettled={onSettled}
+        next={reduced ? undefined : state.next}
+        onLanded={schedule.settled}
         front={front}
         back={back}
         landing={landing}
