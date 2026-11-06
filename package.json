@@ -15,6 +15,7 @@
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
     "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
     "graph:check": "node packages/tooling/ci-planner/check-package-graph.mjs",
+    "lint:tests": "node packages/tooling/test-lint/ratchet.mjs",
     "ci:plan": "node packages/tooling/ci-planner/ci-plan.mjs",
     "ci:run-plan": "node packages/tooling/ci-planner/run-ci-plan.mjs",
     "build:core": "pnpm --filter '@obsidion/core...' --filter '!@oxide/*' -r --if-present run build",
