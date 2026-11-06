@@ -17,11 +17,11 @@ import {
   createPortalCapacityStore,
   type CapacityEligibility,
   type RequiredCredit,
+  readyValue,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
   capacityHold,
-  sipaPortalTerms,
   targetEligibility,
   type TargetCapacity,
 } from "../../../src/features/deposit/targetCapacity"
@@ -137,12 +137,12 @@ beforeAll(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-describe("sipaPortalTerms", () => {
+describe("the page chain's sipaPortalTerms", () => {
   it("reads the row a recorded SIPA's token settles on, once per row", async () => {
     const { calls } = node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
 
-    const terms = await sipaPortalTerms(page, route, DAI)
+    const terms = await readyValue(page.chain.sipaPortalTerms(route, DAI))
 
     expect(terms).toEqual({
       portal: PORTAL,
@@ -151,10 +151,10 @@ describe("sipaPortalTerms", () => {
       txAmountCap: CAP,
     })
     const reads = calls.length
-    expect(sipaPortalTerms(page, { ...route }, DAI.toLowerCase())).toBe(
-      sipaPortalTerms(page, route, DAI),
+    expect(page.chain.sipaPortalTerms({ ...route }, DAI.toLowerCase())).toBe(
+      page.chain.sipaPortalTerms(route, DAI),
     )
-    await sipaPortalTerms(page, route, DAI)
+    await readyValue(page.chain.sipaPortalTerms(route, DAI))
     expect(calls).toHaveLength(reads)
   })
 
@@ -162,8 +162,8 @@ describe("sipaPortalTerms", () => {
     node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     const [dai, susds] = await Promise.all([
-      sipaPortalTerms(page, route, DAI),
-      sipaPortalTerms(page, route, SUSDS),
+      readyValue(page.chain.sipaPortalTerms(route, DAI)),
+      readyValue(page.chain.sipaPortalTerms(route, SUSDS)),
     ])
     expect(dai).toMatchObject({ portal: PORTAL, token: DAI, depositFee: TIP + BENEFICIARY_FEE })
     expect(susds).toMatchObject({ portal: SUSDS_PORTAL, token: SUSDS, depositFee: BENEFICIARY_FEE })
@@ -171,24 +171,24 @@ describe("sipaPortalTerms", () => {
 
   it("settles on the intent's default row while no token is recorded", async () => {
     node()
-    const terms = await sipaPortalTerms(
-      page,
-      { forwardingTable: freshTable(), intent: SipaIntent.Deposit },
-      undefined,
+    const terms = await readyValue(
+      page.chain.sipaPortalTerms(
+        { forwardingTable: freshTable(), intent: SipaIntent.Deposit },
+        undefined,
+      ),
     )
     expect(terms.token).toBe(DAI)
   })
 
-  it("drops a failed read, so the next call reads again", async () => {
+  it("keeps no failed read, so the next demand reads again", async () => {
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     node(Infinity)
-    const failed = sipaPortalTerms(page, route, DAI)
-    await expect(failed).rejects.toThrow()
+    await expect(readyValue(page.chain.sipaPortalTerms(route, DAI))).rejects.toThrow()
 
     node()
-    const retried = sipaPortalTerms(page, route, DAI)
-    expect(retried).not.toBe(failed)
-    await expect(retried).resolves.toMatchObject({ portal: PORTAL })
+    await expect(readyValue(page.chain.sipaPortalTerms(route, DAI))).resolves.toMatchObject({
+      portal: PORTAL,
+    })
   })
 })
 

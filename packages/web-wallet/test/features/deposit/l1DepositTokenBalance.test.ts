@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** An L1 token balance for the funding form: the balance read every time, the metadata once. */
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeFunctionResult, erc20Abi, getAddress, type Address, type Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -60,17 +60,19 @@ function node(balance: bigint, decimals: number, symbol: string, failDecimals = 
 
 afterEach(() => vi.unstubAllGlobals())
 
-/** The page the reads run on. */
-const page = () =>
-  testPage(undefined, defaultConfig, {
+/** The page the reads run on: one per test, so each test reads metadata afresh. */
+let page: ReturnType<typeof testPage>
+beforeEach(() => {
+  page = testPage(undefined, defaultConfig, {
     tuple: { rollupVersion: "7", token: MANIFEST_TOKEN } as OxideEnvTuple,
   })
+})
 
 describe("readL1DepositTokenBalance", () => {
   it("reads the manifest token by default and formats the balance exactly", async () => {
     const { balanceReads } = node(1_234_567n, 6, "USDC")
 
-    const balance = await readL1DepositTokenBalance(ACCOUNT, undefined, page())
+    const balance = await readL1DepositTokenBalance(ACCOUNT, undefined, page)
 
     expect(balance).toEqual({
       raw: 1_234_567n,
@@ -86,7 +88,7 @@ describe("readL1DepositTokenBalance", () => {
     const token = freshToken()
     const { balanceReads } = node(1n, 18, "DAI")
 
-    await readL1DepositTokenBalance(ACCOUNT, token, page())
+    await readL1DepositTokenBalance(ACCOUNT, token, page)
 
     expect(balanceReads).toEqual([token])
   })
@@ -95,8 +97,8 @@ describe("readL1DepositTokenBalance", () => {
     const token = freshToken()
     const { calls } = node(5n * 10n ** 18n, 18, "DAI")
 
-    await readL1DepositTokenBalance(ACCOUNT, token, page())
-    const second = await readL1DepositTokenBalance(ACCOUNT, token, page())
+    await readL1DepositTokenBalance(ACCOUNT, token, page)
+    const second = await readL1DepositTokenBalance(ACCOUNT, token, page)
 
     expect(second.raw).toBe(5n * 10n ** 18n)
     expect(calls.filter((s) => s === BALANCE_OF)).toHaveLength(2)
@@ -108,8 +110,8 @@ describe("readL1DepositTokenBalance", () => {
     const token = freshToken()
     const { calls } = node(10n ** 18n, 18, "DAI", 1)
 
-    await expect(readL1DepositTokenBalance(ACCOUNT, token, page())).rejects.toThrow()
-    await expect(readL1DepositTokenBalance(ACCOUNT, token, page())).resolves.toMatchObject({
+    await expect(readL1DepositTokenBalance(ACCOUNT, token, page)).rejects.toThrow()
+    await expect(readL1DepositTokenBalance(ACCOUNT, token, page)).resolves.toMatchObject({
       symbol: "DAI",
       decimals: 18,
     })
