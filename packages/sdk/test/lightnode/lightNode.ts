@@ -558,16 +558,19 @@ export class LightAztecNode {
     const valid = await this.isValidTx(tx)
     if (valid.result !== "valid") throw new Error(`Invalid tx: ${valid.reason.join(", ")}`)
     const hash = (await tx.getTxHash()).toString()
-    if (this.held) {
-      this.pending.set(hash, tx)
-      return
-    }
-    if (!this.inclusionDelayMs) {
-      await this.build(tx)
-      this.mined.set(hash, tx)
-      return
-    }
+    // In the pool until mined: its block is visible before build returns, and a reader of the block's logs
+    // fetches it by hash, as Oxide's relayer does.
     this.pending.set(hash, tx)
+    if (this.held) return
+    if (!this.inclusionDelayMs) {
+      try {
+        await this.build(tx)
+        this.mined.set(hash, tx)
+      } finally {
+        this.pending.delete(hash)
+      }
+      return
+    }
     setTimeout(() => {
       this.build(tx)
         .then(() => this.mined.set(hash, tx))
@@ -582,10 +585,14 @@ export class LightAztecNode {
     return this.archiver.getTxEffect(txHash)
   }
   getTxByHash(txHash: TxHash) {
-    return Promise.resolve(this.mined.get(txHash.toString()))
+    return Promise.resolve(this.poolTx(txHash.toString()))
   }
   getTxsByHash(txHashes: TxHash[]) {
-    return Promise.resolve(txHashes.flatMap((hash) => this.mined.get(hash.toString()) ?? []))
+    return Promise.resolve(txHashes.flatMap((hash) => this.poolTx(hash.toString()) ?? []))
+  }
+  /** A sent tx, from the pool until mined, as a full node serves it. */
+  private poolTx(hash: string) {
+    return this.mined.get(hash) ?? this.pending.get(hash)
   }
   getPendingTxs() {
     return Promise.resolve([])
