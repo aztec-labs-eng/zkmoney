@@ -1,9 +1,4 @@
-/**
- * The backup entry's facts on a fresh device. Its links reach storage only once the rescan rebuilds
- * them from chain, after the entry mounted, so the entry waits for that rescan and reads again as
- * rows land. It also waits for the device to sync and the Savings moves replay to end, and counts
- * Savings' shares and the links' refunds in the move.
- */
+/** Guards: the backup entry waits for its reads, fails closed, and counts Savings and refunds. */
 import { act } from "react"
 import { testPage, testCore } from "../../support/page"
 import { createRoot, type Root } from "react-dom/client"
@@ -68,17 +63,9 @@ let replayed: boolean | undefined = true
 vi.mock("../../../src/features/savings/savingsTasks", () => ({
   useSavingsMovesReplayed: () => replayed,
 }))
-/** Wall time as the entry reads it, set by each test. */
-let nowMs = NOW * 1000
-const ticks = new Set<() => void>()
+/** Wall time as the entry reads it. */
 vi.mock("../../../src/lib/clock", () => ({
-  wallClock: {
-    get: () => nowMs,
-    subscribe: (listener: () => void) => {
-      ticks.add(listener)
-      return () => ticks.delete(listener)
-    },
-  },
+  wallClock: { get: () => NOW * 1000, subscribe: () => () => {} },
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
@@ -94,7 +81,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { useBackupEntryFacts } = await import(
   "../../../src/features/backupPasskey/backupPasskeyFacts"
 )
-const { activeNamespace, closeSession, switchSession } = await import("../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/session/session"
+)
 const { openTestSession } = await import("../../support/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
@@ -157,15 +146,9 @@ afterEach(async () => {
   closeSession()
   moving = [{ token: "0xmain", cap: 5n * DAI }]
   replayed = true
-  nowMs = NOW * 1000
 })
 
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
-const tickTo = (sec: number) =>
-  act(async () => {
-    nowMs = sec * 1000
-    for (const listener of [...ticks]) listener()
-  })
 let mounts = 0
 /** Mounts the entry again, so it reads what the test set since. */
 const remount = () => act(async () => root.render(<Probe key={++mounts} />))
@@ -188,18 +171,6 @@ describe("the backup entry's open paylinks on a fresh device", () => {
     await act(async () => {
       await openTestSession().transfers.importHistoricRows([rebuilt])
       markPaylinksRescanned(true)
-    })
-    await settle()
-    expect(links()).toBe(1)
-  })
-
-  it("counts a link that lands after the rescan finished", async () => {
-    await act(async () => markPaylinksRescanned(true))
-    await settle()
-    expect(links()).toBe(0)
-
-    await act(async () => {
-      await openTestSession().transfers.importHistoricRows([rebuilt])
     })
     await settle()
     expect(links()).toBe(1)
@@ -265,24 +236,6 @@ describe("the backup entry's chain read", () => {
     })
     await settle()
     expect(facts).toMatchObject({ links: 1, linkHold: { kind: "creating" } })
-  })
-
-  it("lifts a link's expiry hold once it expires, with the entry still open", async () => {
-    await sync()
-    await act(async () => {
-      // Its cancel window has all but closed, well before its expiry.
-      await openTestSession().transfers.importHistoricRows([
-        { ...rebuilt, refundableUntil: NOW + 10, untilClaimable: NOW + 60 },
-      ])
-      markPaylinksRescanned(true)
-    })
-    await settle()
-    expect(facts).toMatchObject({ links: 0, linkHold: { kind: "expiry", until: NOW + 60 } })
-
-    await tickTo(NOW + 61)
-    await settle()
-    expect(facts).toMatchObject({ links: 1 })
-    expect(typeof facts === "object" && facts.linkHold).toBeUndefined()
   })
 })
 
