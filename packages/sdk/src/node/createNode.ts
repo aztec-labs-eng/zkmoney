@@ -5,6 +5,7 @@ import { isProtocolContract } from "@aztec-labs/protocol-contracts"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
+import { startSlots } from "../utils/startSlots.js"
 
 /**
  * How long a client reuses one `getNodeInfo` answer.
@@ -107,19 +108,18 @@ export interface GroupedNodeOptions {
   bucketCount?: number
   /**
    * The window over which groups' first requests are spread. When a group sends after being idle
-   * for `jitterMs`, its request waits for a random free start slot within the next `jitterMs`, at
-   * least {@link MIN_GROUP_GAP_MS} from any other group's start. Requests while the group is busy,
-   * or within `jitterMs` of its last answer, are not delayed again.
+   * for `jitterMs`, its request waits for a start slot within the next `jitterMs` (`startSlots`).
+   * Requests while the group is busy, or within `jitterMs` of its last answer, are not delayed
+   * again.
    */
   jitterMs?: number
+  now?: () => number
   random?: () => number
 }
 
 export const SHARED_NODE_GROUP = "shared"
 export const DEFAULT_LEAF_BUCKETS = 32
 const MAX_GROUP_CLIENTS = 256
-/** The least time between two groups' first requests, so the node never sees them as one burst. */
-export const MIN_GROUP_GAP_MS = 200
 
 const TREE_NAMES: Record<MerkleTreeId, string> = {
   [MerkleTreeId.NULLIFIER_TREE]: "nullifier",
@@ -173,6 +173,7 @@ export function createGroupedNode({
   clientFor,
   bucketCount = DEFAULT_LEAF_BUCKETS,
   jitterMs = 0,
+  now = Date.now,
   random = Math.random,
 }: GroupedNodeOptions): GroupedAztecNode {
   const shared = clientFor(SHARED_NODE_GROUP)
@@ -190,19 +191,7 @@ export function createGroupedNode({
     return client
   }
 
-  // Start slots already taken by groups waking from idle, counted in units of MIN_GROUP_GAP_MS.
-  const taken = new Set<number>()
-  const slotDelay = () => {
-    const now = Date.now()
-    const first = Math.ceil(now / MIN_GROUP_GAP_MS)
-    const count = Math.max(1, Math.floor(jitterMs / MIN_GROUP_GAP_MS))
-    for (const slot of taken) if (slot < first) taken.delete(slot)
-    const free = Array.from({ length: count }, (_, i) => first + i).filter((s) => !taken.has(s))
-    let slot = free.length ? free[Math.floor(random() * free.length)]! : first + count
-    while (taken.has(slot)) slot++
-    taken.add(slot)
-    return slot * MIN_GROUP_GAP_MS - now
-  }
+  const slotDelay = startSlots({ windowMs: jitterMs, now, random })
 
   const send = <T>(
     group: string,
@@ -212,14 +201,14 @@ export function createGroupedNode({
     if (group === SHARED_NODE_GROUP) return call(shared)
     const client = clientOf(group)
     if (jitterMs <= 0 || !jitter) return call(client.node)
-    if (client.inFlight === 0 && Date.now() >= client.idleAt) {
+    if (client.inFlight === 0 && now() >= client.idleAt) {
       const delay = slotDelay()
       client.ready = new Promise((resolve) => setTimeout(resolve, delay))
     }
     client.inFlight++
     const settle = () => {
       client.inFlight--
-      client.idleAt = Date.now() + jitterMs
+      client.idleAt = now() + jitterMs
     }
     const answer = client.ready!.then(() => call(client.node))
     answer.then(settle, settle)

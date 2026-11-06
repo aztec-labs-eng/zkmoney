@@ -11,7 +11,8 @@ import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { Tx } from "@aztec-labs/stdlib/tx"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createGroupedNode, MIN_GROUP_GAP_MS } from "../../src/node/createNode.js"
+import { createGroupedNode } from "../../src/node/createNode.js"
+import { MIN_START_GAP_MS } from "../../src/utils/startSlots.js"
 
 type Call = { group: string; method: string; args: unknown[]; at: number }
 
@@ -196,7 +197,7 @@ describe("createGroupedNode", () => {
       .sort((a, b) => a - b)
     starts
       .slice(1)
-      .forEach((at, i) => expect(at - starts[i]!).toBeGreaterThanOrEqual(MIN_GROUP_GAP_MS))
+      .forEach((at, i) => expect(at - starts[i]!).toBeGreaterThanOrEqual(MIN_START_GAP_MS))
     expect(starts.slice(0, 10).every((at) => at < 2000)).toBe(true)
 
     // A second call inside the group's burst is not delayed again.
