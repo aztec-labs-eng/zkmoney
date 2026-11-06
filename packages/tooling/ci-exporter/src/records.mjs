@@ -47,10 +47,6 @@ export const runnerLost = (annotations) =>
     (a) => a.annotation_level === "failure" && /lost communication with the server/.test(a.message),
   )
 
-/** Whether a job's annotations can show a runner loss. */
-export const mayHaveLostRunner = (j) =>
-  j.runner_id != null && (j.conclusion === "failure" || j.conclusion === "cancelled")
-
 /**
  * One record per job of the attempt that got a runner. Skipped jobs and jobs cancelled while queued
  * have none. A job that "re-run failed jobs" carried over from an earlier attempt keeps that
@@ -79,7 +75,7 @@ export function jobRecords(run, jobs, { repo, pr, prDraft = null, annotations = 
         started_at: j.started_at,
         completed_at: j.completed_at,
         queue_s: reused ? null : seconds(j.created_at, j.started_at),
-        duration_s: reused ? 0 : seconds(j.started_at, j.completed_at) ?? 0,
+        duration_s: reused ? 0 : (seconds(j.started_at, j.completed_at) ?? 0),
         trigger: run.event,
         branch_class: branchClass(run, pr),
         pr_number: pr,
@@ -88,12 +84,47 @@ export function jobRecords(run, jobs, { repo, pr, prDraft = null, annotations = 
     })
 }
 
-/** One record for the run attempt, summing its non-reused jobs. */
-export function runRecord(run, jobs, { repo, pr, prDraft = null, previousConclusion }) {
+/** One record per CI3 build instance, from the "ci3 instance" notices that the CI3 job writes. */
+export function instanceRecords(run, jobs, { repo, pr, prDraft = null, annotations = new Map() }) {
+  return jobs.flatMap((j) =>
+    (annotations.get(j.id) ?? [])
+      .filter((a) => a.annotation_level === "notice" && a.title === "ci3 instance")
+      .map((a) => JSON.parse(a.message))
+      .map((i) => ({
+        event: "ci.instance",
+        repo,
+        workflow: run.name,
+        run_id: run.id,
+        run_attempt: run.run_attempt,
+        job_id: j.id,
+        instance_id: i.id,
+        instance_type: i.type,
+        lifecycle: i.lifecycle,
+        evicted: i.evicted,
+        requested_at: i.requested_at,
+        ended_at: i.ended_at,
+        instance_s: seconds(i.requested_at, i.ended_at),
+        trigger: run.event,
+        branch_class: branchClass(run, pr),
+        pr_number: pr,
+        pr_draft: prDraft,
+      })),
+  )
+}
+
+/**
+ * One record for the run attempt, summing its non-reused jobs. Self-hosted time is Gantry jobs'
+ * and CI3 build instances'.
+ */
+export function runRecord(
+  run,
+  jobs,
+  { repo, pr, prDraft = null, previousConclusion, instances = [] },
+) {
   const runner = jobs.reduce((s, j) => s + j.duration_s, 0)
-  const selfHosted = jobs
-    .filter((j) => j.runner_class.startsWith("gantry"))
-    .reduce((s, j) => s + j.duration_s, 0)
+  const selfHosted =
+    jobs.filter((j) => j.runner_class.startsWith("gantry")).reduce((s, j) => s + j.duration_s, 0) +
+    instances.reduce((s, i) => s + i.instance_s, 0)
   return {
     event: "ci.run",
     repo,
@@ -114,5 +145,7 @@ export function runRecord(run, jobs, { repo, pr, prDraft = null, previousConclus
     wall_s: seconds(run.run_started_at, run.updated_at),
     runner_s: runner,
     self_hosted_s: selfHosted,
+    instance_count: instances.length,
+    spot_evictions: instances.filter((i) => i.evicted).length,
   }
 }
