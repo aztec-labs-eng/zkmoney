@@ -61,8 +61,8 @@ What every change to the build or the tests holds to. A change that breaks one s
   (`SLOW_TEST_SECONDS`), but a minute is the line to look into.
 
 Where the suite falls short today: the Postgres suites (`account-service`'s and `zkmoney-api`'s `test:pg`,
-the web wallet's `test:reports`) each start a throwaway Postgres container, the guard's one exception
-(`TEST_REAL_POSTGRES=1`), and the metadata settlement suite opens
+the web wallet's `test:reports`) need a real Postgres beside them, which CI3 starts as a compose project
+(`scripts/postgres-suite.sh`) rather than the test, and the metadata settlement suite opens
 loopback ports (`LIGHT_NODE_HTTP`) for its relayer's child process. Besides the E2E world's snapshot,
 the light node restores a checked-in L1 fixture, and light suites that share a setup snapshot it once
 per run.
@@ -124,7 +124,9 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | An SDK `*.sandbox.test.ts`, a deployer FPC suite or a front-core `test/e2e/*.e2e.ts` suite | Its own light node and L1, in the test process. |
 | A front-core `*.l1.test.ts` | Its own [L1 sim](../../packages/tooling/l1-sim). |
 | A web wallet E2E test | Its own E2E world in the Playwright worker. |
-| A package typecheck, a Postgres suite, a repository check | As the package defines it. |
+| A package typecheck, a repository check | As the package defines it. |
+| A Postgres suite (`test:pg`, the web wallet's `test:reports`) | A disposable Postgres 16 beside it, as a CI3 compose project (`scripts/postgres-suite.sh`), on the host's network: a project network's interface would make the E2E tests' browsers drop requests. The suite reads `TEST_DATABASE_URL` and runs no docker. |
+| The reader provisioner's suites (`zkmoney-api`'s `test:provisioner`, `ci-full` only) | Postgres 16's server and `psql`, fetched without root into a temporary directory of a container of its own (CI3's `ISOLATE=1`). |
 | The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own (CI3's `ISOLATE=1`), with the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
 
 Vitest runs with `--experimental.fsModuleCache`, so a source file is transformed once for every
