@@ -64,6 +64,7 @@ function EndpointsPill() {
   const [open, setOpen] = useState(false)
   const held = useEndpointsHeld()
   const { bootStatus } = usePxeBoot()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const label = customEndpointsLabel(getConfig().endpoints)
   return (
     <>

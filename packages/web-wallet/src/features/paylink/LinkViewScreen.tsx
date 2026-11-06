@@ -43,7 +43,9 @@ export function LinkViewScreen() {
 
 function ShortLinkView({ seed }: { seed: Uint8Array }) {
   const navigate = useNavigate()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { contractService } = useContractServiceContext()
   const node = obsidionWallet?.node
   const resolve = useMemo(() => {
@@ -92,8 +94,10 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
  */
 function FullLinkView({ fragment }: { fragment: string }) {
   const navigate = useNavigate()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const rollupAddress = obsidionWallet?.networkId
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { contractService } = useContractServiceContext()
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
@@ -110,6 +114,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
   )
   const handoff = !visitor && decoded !== null
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!handoff) return
     stashClaimLink(tabStash, fragment)
@@ -118,6 +123,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
 
   // Fetched while the PXE registers the escrow's class, which needs no network: the simulator's
   // wasm, and the token and ClaimFPC artifacts an unclaimed link's reads register next.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (handoff || !decoded) return
     void warmNoirWasm().catch(() => {})
@@ -128,6 +134,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
 
   // Claim-funnel top for the visitor page; a handoff mount stays silent — useClaimLinkFlow emits.
   const openedFragment = useRef<string>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (handoff || !decoded || !rollupAddress || openedFragment.current === fragment) return
     openedFragment.current = fragment
@@ -148,6 +155,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
   const [statusSettled, setStatusSettled] = useState(false)
   const [noteMissed, setNoteMissed] = useState(false)
   const [statusAttempt, setStatusAttempt] = useState(0)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (handoff || !decoded || !statusDeps) return
     setStatusSettled(false)

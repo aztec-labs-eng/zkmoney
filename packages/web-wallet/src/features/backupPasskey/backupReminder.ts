@@ -89,4 +89,5 @@ export function homeNudge(facts: HomeNudgeFacts): HomeNudge | undefined {
  * Set when the Passkeys sheet reads more than one key on the account. Held for the page, which
  * serves one account; the next sign-in here writes the chain's key set to the record.
  */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1710
 export const backupSeenOnChain = createExternalState(false)

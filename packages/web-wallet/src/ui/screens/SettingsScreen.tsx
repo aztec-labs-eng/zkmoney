@@ -77,6 +77,7 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
 /** Settings card: identity, feedback banner, general/others/socials groups, version. */
 export function SettingsScreen() {
   const navigate = useNavigate()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const { database, device, identity: entered } = useSession()
   const hideBal = useStore(device, (s) => s.hideBalances)
@@ -100,10 +101,10 @@ export function SettingsScreen() {
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()
   const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     // Uses change with every sponsored batch, so each visit reads again.
     allowance.refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit
   }, [])
 
   return (

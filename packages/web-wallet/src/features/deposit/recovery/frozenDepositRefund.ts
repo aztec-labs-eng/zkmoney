@@ -45,12 +45,15 @@ export async function findFrozenDeposit(
   session: Session,
   record: SipaDeposit,
 ): Promise<FrozenDeposit | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const { sipaDeposits, wallet, account, token, contractService, auth } = session
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getOxideTuple(config),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getRetiredRollupSources(config),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])

@@ -46,6 +46,7 @@ export function ChooseNameSheet({
   const { pathname } = useLocation()
   const session = useSession()
   const obsidionAccount = useResource(session.account)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const [route, setRoute] = useState<"invite" | "past-user" | "pay">("pay")
   const verified = usePastUserCheck().state.step === "confirmed"

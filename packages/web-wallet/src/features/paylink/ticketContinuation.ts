@@ -224,6 +224,7 @@ export function ticketSignupResumable(
   const paylinkId = identityOf(fragment)
   if (!paylinkId) return false
   try {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const attempt = loadTicketSignupAttempt(session, getConfig().rpId, paylinkId)
     return attempt !== null && !isTicketSignupCreating(attempt)
   } catch {

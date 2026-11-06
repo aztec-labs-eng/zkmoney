@@ -10,6 +10,7 @@ import initABI, {
 } from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { createLogger } from "@aztec-labs/foundation/log"
+import { WalletError } from "@obsidion/core/errors"
 import { barretenbergWasm } from "./bbWasmPath"
 import type { IosSettings } from "./bbWasmPath"
 
@@ -18,6 +19,7 @@ export interface NoirCircuit {
   abi: unknown
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let wasmReady: Promise<void> | null = null
 /** A failed init is not kept, so a warm-up that failed leaves the proof its own attempt. */
 function initWasm(): Promise<void> {
@@ -85,7 +87,10 @@ export async function proveNoirCircuit(
   const witnessMap = abiEncode(circuit.abi as never, inputs as never)
   const bytecode = Uint8Array.from(atob(circuit.bytecode), (c) => c.charCodeAt(0))
   const solved = await executeCircuit(bytecode, witnessMap, () => {
-    throw new Error(`${label} has no oracles — a foreign call means the wrong circuit`)
+    throw new WalletError(
+      "invariant",
+      `${label} has no oracles — a foreign call means the wrong circuit`,
+    )
   }).catch((err: unknown) => {
     throw circuitError(circuit, err)
   })

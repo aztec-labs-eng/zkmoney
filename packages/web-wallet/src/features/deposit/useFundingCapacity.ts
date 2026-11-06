@@ -52,11 +52,13 @@ export function useFundingCapacity(input: {
   const { rowToken } = input
 
   // Another row is another bucket: neither the last key nor its failure carries over.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     setKey(undefined)
     setKeyFailed(false)
   }, [rowToken])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let stale = false
     let again: ReturnType<typeof setTimeout> | undefined

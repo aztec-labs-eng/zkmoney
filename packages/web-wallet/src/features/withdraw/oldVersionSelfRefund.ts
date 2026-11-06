@@ -107,6 +107,7 @@ async function refundChannel(
   refund: OldVersionRefund,
   opts: SelfRefundOptions,
 ): Promise<L1ExitChannel> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   if (!isDesktopL1SubmitActive())
     return await injectedWalletChannel(config, {

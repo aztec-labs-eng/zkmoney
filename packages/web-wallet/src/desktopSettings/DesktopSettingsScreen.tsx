@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import type { Network } from "@obsidion/core/constants"
 import { tryNormalizeEndpoint } from "../config/endpointOverrides"
@@ -11,6 +11,7 @@ import {
   type ConfigValues,
   type DesktopSettingsState,
 } from "./state"
+import { useDomEffect } from "../ui/useDomEffect"
 
 const ENV_NAMES: Record<ConfigKey, string> = {
   configProfileUrl: "OBSIDION_CONFIG_PROFILE_URL",
@@ -188,7 +189,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
   const canSave = editor.valid && urlError === undefined && !busy && !relaunching
 
   // Closing the page mid-save would leave it half done with nobody told.
-  useEffect(() => {
+  useDomEffect(() => {
     if (!busy) return
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()
     window.addEventListener("beforeunload", warn)

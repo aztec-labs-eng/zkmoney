@@ -203,7 +203,6 @@ export interface PageSessions {
  * `app/sessionTasks.ts` adds its builder's result here as `features` and the page as `page`, so
  * `session/` names those types without importing `app/`.
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an augmentation target
 export interface SessionParts {}
 type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 type SessionPage = SessionParts extends { page: infer P } ? P : never
@@ -268,6 +267,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const opened = () => {
     const { storageId, passkeyMap, credentialId } = deps.device.get()
     if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     return recordAddress(passkeyMap, getConfig().rpId, credentialId)
   }
   const identity = createIdentity({ db, legacy: deps.database, opened })
@@ -277,6 +277,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     // Older builds kept the hold under the page's root, by network and account.
     legacyKey: () => {
       const address = opened()?.toLowerCase()
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       return address && `webwallet.deposit.unresolved-send.${getConfig().network}.${address}`
     },
   })
@@ -551,8 +552,10 @@ export function openSession(deps: SessionDeps): Session {
   }
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const current = memoryStore<Session | null>(null)
 /** The first account this page served: no other account's stores open before it reloads. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let pageAccount: string | undefined
 
 /** The open session: null before boot opens one and once sign-out closes it. */
@@ -577,7 +580,10 @@ function nextSession(
     console.error("[session] another account signed in on this page; it serves the first one")
     return open ? { next: open } : nextSession(namespaceOf(null), sessions)
   }
-  if (open && (open.namespace.id === namespace.id || open.namespace.id !== null)) {
+  // A hand-off over a record that failed to open gets a new session, which reads the save.
+  const failed =
+    handoff && open?.accountRecord?.view.get().failed && open.namespace.id === namespace.id
+  if (open && !failed && (open.namespace.id === namespace.id || open.namespace.id !== null)) {
     if (handoff) open.account?.handOff(handoff)
     return { next: open }
   }
@@ -586,9 +592,10 @@ function nextSession(
 
 /**
  * Makes the namespace's session current: at boot and from the demo seed. The same namespace keeps
- * the open session, which takes `handoff` as its account; an open account's session stays until
- * it closes. Another account's never opens on this page: its sign-in reloads first, and reaching
- * here instead is a bug. `sessions` builds the deps of a session this opens.
+ * the open session, which takes `handoff` as its account, unless its account record failed to
+ * open; an open account's session stays until it closes. Another account's never opens on this
+ * page: its sign-in reloads first, and reaching here instead is a bug. `sessions` builds the deps
+ * of a session this opens.
  */
 export function switchSession(
   namespace: Namespace,
@@ -714,6 +721,7 @@ export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 /** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useAssetDemand(ready: boolean): void {
   const { token, teeSigner } = useSession()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!ready) return
     token?.demand()

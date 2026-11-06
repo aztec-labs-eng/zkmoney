@@ -1,3 +1,4 @@
+import { bestEffortSync } from "@obsidion/core/errors"
 import { currentIsInAppBrowser, currentIsXInAppBrowser } from "@obsidion/passkey-web"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { tabStash } from "../platform/storage/tabStash"
@@ -109,13 +110,14 @@ function readStored(now: number): Attribution {
 }
 
 function store(value: Attribution, now: number): void {
-  try {
-    deviceStorage.setItem(STORAGE_KEY, JSON.stringify({ ...value, at: now }))
-  } catch {
-    // Unstored attribution lasts the page.
-  }
+  // Unstored attribution lasts the page.
+  bestEffortSync(
+    () => deviceStorage.setItem(STORAGE_KEY, JSON.stringify({ ...value, at: now })),
+    undefined,
+  )
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let landing: Attribution = NO_ATTRIBUTION
 
 /**
@@ -175,6 +177,7 @@ export function markTicketChannel(now = Date.now()): void {
 }
 
 /** True the first time `name` is asked for in this tab; tabs without storage answer true per page. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const askedThisPage = new Set<string>()
 export function firstInTab(name: string): boolean {
   const key = `zkm.once.${name}` as const

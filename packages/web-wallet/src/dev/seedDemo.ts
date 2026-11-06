@@ -10,7 +10,7 @@
 import SCENARIO_HELP from "./demoScenarios.json"
 import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
+import { EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
   WalletError,
   fundingOf,
@@ -97,12 +97,10 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
     pubkey: DEMO_PASSKEY_PUBKEY_HEX,
     isMskRoot: true,
   })
-  await signedInAccount(committed.session).save({
+  await signedInAccount(committed.session).apply({
+    type: "saved",
     completeAddress: DEMO_COMPLETE_ADDRESS,
-    signKeyConfig: {
-      type: AUTH_TYPE.WEB_AUTHN,
-      webauthnData: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
-    },
+    signer: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
   })
   await saveIdentity(page, { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
   return committed.session
@@ -220,6 +218,7 @@ function demoHelp(): string {
  * untouched.
  */
 export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const page = openPage(config, { onboardingMock, demoDepositAddress })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's

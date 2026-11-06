@@ -14,6 +14,7 @@ export const whenLabel = (ms: number) => `${formatDateLabel(ms)}, ${formatTimeLa
  * explorer, so it borrows one: the links are there to show the UI, not to resolve.
  */
 function explorerChainId(): number {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { l1ChainId } = getConfig()
   return etherscanTx(l1ChainId, "0x") === null && isDemoMode() ? sepolia.id : l1ChainId
 }

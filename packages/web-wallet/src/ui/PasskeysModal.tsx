@@ -123,6 +123,7 @@ async function readAccountKeys(
 ): Promise<AccountKeys | "unverified"> {
   const keys = await auth.sessionKeys()
   if (!keys || !address) throw new Error("wallet locked")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const generations = await loadOxideGenerations(wallet, contractService, config)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
@@ -208,6 +209,7 @@ function BackupEntry({
   // The row waits for this read, so a device whose own manager cannot hold a backup sees its line
   // before any press opens the sheet.
   const [device, setDevice] = useState<UserAgentInfo>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let live = true
     void currentUserAgentInfoSoon().then((info) => {
@@ -223,6 +225,7 @@ function BackupEntry({
   const [reach, setReach] = useState<PhoneReach>()
   const [picked, setPicked] = useState<BackupAddChoice>()
   const pickerLabel = useId()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!laptop) return
     let cancelled = false
@@ -537,9 +540,11 @@ export function PasskeysModal({
   /** Where an entry condition sends the user. */
   onAction?: (action: EntryAction) => void
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { contractService } = useContractServiceContext()
   const session = useSession()
   const { auth, database, device, identity, backupRotations } = session
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
   const names = useStore(device, (s) => s.passkeyNames)
@@ -556,8 +561,10 @@ export function PasskeysModal({
   // Closing the modal ends the add in flight wherever it is: the creation, the seal or the record
   // write. The entry itself comes and goes with the record, so it cannot own the attempt.
   const attempt = useRef<AbortController | undefined>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => () => attempt.current?.abort(), [])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!contractService || !obsidionWallet) {
       setKeys("unreadable")
@@ -589,6 +596,7 @@ export function PasskeysModal({
 
   // A saved record needs the flow's dependencies before the panel can act. They come from the
   // record and the session, so the panel stands whether or not the key list was read.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!record || !obsidionWallet) return
     if (deps.current && sameOwner(deps.current.owner, record.owner)) return

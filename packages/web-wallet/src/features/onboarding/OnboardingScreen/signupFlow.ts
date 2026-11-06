@@ -18,7 +18,7 @@ import {
   type PendingRegistrationRecord,
   type RegistrationRoute,
 } from "@obsidion/front-core"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
@@ -245,6 +245,7 @@ function previewOf(mock: OnboardingMock | null): {
       tag: mock.handle,
       nameHash: `0x${"11".repeat(32)}` as Hex,
       l2Address: `0x${"22".repeat(32)}` as Hex,
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       l1ChainId: getConfig().l1ChainId,
       sipaAddress: `0x${"0".repeat(38)}c3`,
       fee: "0",
@@ -264,6 +265,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   // What the signup is decides at open; the rest is read as it acts.
   const inputs = live()
   const { draftTag, routeHandle, params } = inputs
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const { signup, pastUser, claims } = deps.session
   /** The session commands run under: the screen's, then whatever each hand-off returns. */
@@ -442,7 +444,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     else
       void bestEffort(
         "unknown",
-        session.accountRecord?.firstEntry() ?? Promise.resolve(false),
+        session.accountRecord?.apply({ type: "entered" }) ?? Promise.resolve(undefined),
       ).then((first) => first && report())
     intoWallet()
   }
@@ -734,13 +736,12 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       signup.setChosenTag(undefined)
     } catch (err) {
       if (ran !== op || isGateCancelled(err) || signal.aborted) return
-      if (fromPaylink) {
-        try {
-          dispatch({ type: "ticketAttempt", attempt: readTicketAttempt() })
-        } catch {
-          /* The original error is shown below. */
-        }
-      }
+      // An unreadable attempt leaves the original error, shown below.
+      if (fromPaylink)
+        bestEffortSync(
+          () => dispatch({ type: "ticketAttempt", attempt: readTicketAttempt() }),
+          undefined,
+        )
       const code = failureCode(err)
       if (s().keys) return claimFailed(err)
       io.fire("action_failed", { action: "create_account", code })
@@ -1477,12 +1478,8 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       dispatch({ type: "ticketAttempt", attempt: null })
       return true
     } catch (err) {
-      let attempt = s().ticketAttempt
-      try {
-        attempt = readTicketAttempt()
-      } catch {
-        /* Show the restart error. */
-      }
+      // An unreadable attempt keeps the saved one, and the restart error shows.
+      const attempt = bestEffortSync(readTicketAttempt, s().ticketAttempt)
       fastRefusals = 0
       dispatch({ type: "ticketAttempt", attempt, error: err })
       return false
@@ -1647,6 +1644,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           const wallet = await readyValue(session.wallet, signal)
           if (!peekTicketSignup(tabStash)?.paid)
             prewarmGoldenTicket(session.page.preparedTicket, wallet, ticketFragment)
+          // eslint-disable-next-line local/page-singleton -- ZKM-1778
           await oxideEnvFor(config)
         }
         void bestEffort("unknown", warm())

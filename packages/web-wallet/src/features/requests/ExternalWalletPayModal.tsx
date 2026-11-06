@@ -93,6 +93,7 @@ export function ExternalWalletPayModal({
   // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
   const rowToken = settlementToken(depositTokens, result.token) ?? result.token
   const txAmountCap = useRowTxAmountCap(rowToken)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
@@ -225,6 +226,7 @@ export function ExternalWalletPayModal({
     void l1.connect()
   }
   // As on the deposit screen: the click that opened the picker pays once a wallet connects.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!payOnConnect) return
     if (canFund) {
@@ -235,6 +237,7 @@ export function ExternalWalletPayModal({
     }
   }, [payOnConnect, canFund, l1.pickerOpen, over])
   // A payment that becomes known not to fit is no longer offered: its QR and warning close.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!over) return
     setQr(false)

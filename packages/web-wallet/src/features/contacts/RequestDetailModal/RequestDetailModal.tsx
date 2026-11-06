@@ -104,6 +104,7 @@ export function RequestDetailModal({
   const [busy, setBusy] = useState(false)
   const session = useSession()
   const { requests } = session
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let open = true
     // Loads once per open — the modal owns the row for its lifetime.
@@ -119,9 +120,10 @@ export function RequestDetailModal({
     return () => {
       open = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806
   }, [requestId])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (step !== "cancelled") return
     const t = setTimeout(onClose, 1600)
@@ -159,6 +161,7 @@ export function RequestDetailModal({
     )
   }
 
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const status = STATUS_VIEW[row.status]
   const txHash = row.fulfillmentTxHash

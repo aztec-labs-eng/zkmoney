@@ -12,6 +12,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 
 export type WebClassArtifactResolver = ReturnType<typeof createClassArtifactResolver>
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let resolveWebClassArtifact: WebClassArtifactResolver | undefined
 
 export function setWebClassArtifactResolver(resolve: WebClassArtifactResolver): void {

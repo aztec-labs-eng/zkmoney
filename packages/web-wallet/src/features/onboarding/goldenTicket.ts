@@ -60,6 +60,7 @@ export function createPreparedTicket() {
       if (!prepared || !holds(wallet, fragment)) {
         const witness = (async () =>
           prepareGoldenTicketWitness(
+            // eslint-disable-next-line local/page-singleton -- ZKM-1778
             { wallet, contractService: ContractService.getInstance() },
             decodePaylinkInline(fragment),
           ))()
@@ -109,6 +110,7 @@ async function redeemableWitness(
   if (reuse && age >= 0 && age <= PREPARED_ROOT_MAX_AGE_BLOCKS) {
     const settled = early
       ? assertGoldenTicketNoteSettled(
+          // eslint-disable-next-line local/page-singleton -- ZKM-1778
           { wallet, contractService: ContractService.getInstance() },
           decodePaylinkInline(fragment),
           reuse,

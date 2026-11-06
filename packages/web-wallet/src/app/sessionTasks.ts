@@ -362,7 +362,9 @@ export function sessionTasks(session: Core) {
     )
     const rescanDeps: RescanDeps = {
       store: withdrawals,
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       deployment: () => getOxideTuple(getConfig()),
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       l1Symbol: (token) => tokenMetadata(getConfig(), token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
     }
@@ -533,6 +535,7 @@ export function sessionTasks(session: Core) {
   const registrationReads = resource(
     "registrationReads",
     { from: [], lazy: true, backoff: "manual" },
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     () => buildWebDetectionDeps(getConfig(), registrationBroadcasts),
   )
   const detection = registrationDetection(session.registrations, registrationReads)
@@ -546,11 +549,14 @@ export function sessionTasks(session: Core) {
     },
     save: (identity) => saveIdentity(deps, identity),
   })
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const seeding = { ...registrationBroadcasts, config: getConfig }
   const recovery = registrationRecovery(seeding)
   const refunds = registrationRefunds({ ...seeding, recovery })
   // A visitor's claim prices its link's split too.
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const pricing = registrationPricing(chainPricing(getConfig))
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const funding = fundingTransfers(chainFunding(getConfig), sipaDeposits)
   /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
   const confirmTag = async (record: Pick<PendingRegistrationRecord, "sipaAddress">) => {
@@ -570,10 +576,12 @@ export function sessionTasks(session: Core) {
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...gate,
     executors: (wallet) => ({
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       rotation: rotationExecutor(wallet, getConfig(), session),
       slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
       registration: registrationExecutor(
         wallet,
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         getConfig(),
         registrationBroadcasts,
         contractService,
@@ -690,10 +698,12 @@ export function sessionTasks(session: Core) {
       sipaPipeline: pipeline,
       /** Sends `params` from the connected L1 wallet and stamps the transfer on its deposit. */
       fundDeposit(params: FundDepositParams) {
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         const config = getConfig()
         return fundDeposit(params, {
           deposits: sipaDeposits,
           wakeBroadcasts,
+          // eslint-disable-next-line local/page-singleton -- ZKM-1778
           tuple: () => getOxideTuple(config),
           publicClient: l1PublicClient(config),
           pace: deps.pace,

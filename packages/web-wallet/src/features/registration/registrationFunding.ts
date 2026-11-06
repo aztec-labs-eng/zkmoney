@@ -131,6 +131,7 @@ export const chainFunding =
 export function useFundingTransfer(record: PendingRegistrationRecord | null) {
   const { fundingTransfers } = useSession()
   const read = record ? fundingTransfers.of(record) : null
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => read?.demand(), [read])
   return useResource(read)
 }

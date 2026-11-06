@@ -20,6 +20,7 @@ function isNormalized(name: string): boolean {
   }
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const names = new Map<string, Promise<string | null>>()
 
 /** The address's ENS primary name, cached per address. Best effort: any failure reads as none. */
@@ -56,6 +57,7 @@ export function ensNameOf(text: string): string | undefined {
 }
 
 /** Universal Resolver reverts that mean the name has no address, not that the lookup failed. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const NO_ADDRESS = new Set([
   "ResolverNotFound",
   "ResolverNotContract",

@@ -42,6 +42,7 @@ export async function sourceFrozenEscrows(o: {
   const { wallet, account } = o.chain
   const token = AztecAddress.fromStringUnsafe(o.tuple.l2Token)
   const tokenService = await TokenService.create(wallet, account, token)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const contractService = ContractService.getInstance()
   return discoverFrozenEscrows({
     paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
@@ -111,6 +112,7 @@ export async function sourceLinkRows(o: {
     const [link] = await creatorLinksFromRows([row])
     if (
       link &&
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       link.chainId === getConfig().l1ChainId &&
       link.rollupVersion === Number(o.tuple.rollupVersion)
     )

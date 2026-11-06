@@ -1,5 +1,4 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { AUTH_TYPE } from "@obsidion/sdk"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -261,6 +260,7 @@ export async function buildBackupFlowDeps(input: {
 }): Promise<BackupFlowDeps> {
   const { session, wallet, owner } = input
   const store = accountRotations(session)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const client = l1PublicClient(config)
   const { auth, device } = session
@@ -268,13 +268,16 @@ export async function buildBackupFlowDeps(input: {
   if (!credentialId) throw new Error("wallet locked")
   const rootKey = await sessionRootKey(session, wallet)
   const { keys, rootPubkeyHex } = rootKey
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const envTuple = await getFeeTokenBridgeTuple(config)
   const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     oxideEnvFor(config),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const contractService = ContractService.getInstance()
   const sponsorDeps = { session, wallet, account: keys.account, contractService }
 
@@ -418,6 +421,7 @@ export async function buildBackupFlowDeps(input: {
     store,
     now: Date.now,
     mintAttemptId: () => crypto.randomUUID(),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     activeSince: activeTabSince(),
     session: WALLET_LIFE,
 
@@ -701,17 +705,10 @@ export async function buildBackupFlowDeps(input: {
           },
           account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),
           persist: async (account) => {
-            const accounts = signedInAccount(session)
-            const stored = await accounts.get()
-            await accounts.save({
+            await signedInAccount(session).apply({
+              type: "moved",
               completeAddress: account.getCompleteAddress().toString(),
-              signKeyConfig: {
-                type: AUTH_TYPE.WEB_AUTHN,
-                webauthnData: stored?.signKeyConfig.webauthnData ?? {
-                  credentialId,
-                  pubkey: rootPubkeyHex,
-                },
-              },
+              signer: { credentialId, pubkey: rootPubkeyHex },
             })
             const identity = session.identity.get().value
             if (identity)
