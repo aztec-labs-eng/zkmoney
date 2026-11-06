@@ -42,6 +42,13 @@ async function nodeLogin(name: string, password: string, target = database): Pro
   }
 }
 
+/**
+ * The container's own address, where its pg_hba asks for a password: its bridge address, or loopback on the host's
+ * network (test/support/globalSetup.ts sets loopback to scram-sha-256 there).
+ */
+const LOGIN_HOST =
+  process.env.TEST_DB_HOST_NETWORK === "1" ? "127.0.0.1" : '"$(hostname -i | cut -d " " -f 1)"'
+
 /** libpq SCRAM login to the container's own address; credentials travel only in the environment. */
 function libpqLogin(name: string, password: string, target = database): string {
   const result = spawnSync(
@@ -57,7 +64,7 @@ function libpqLogin(name: string, password: string, target = database): string {
       container,
       "sh",
       "-c",
-      'psql -X -h "$(hostname -i | cut -d " " -f 1)" -Atc "SELECT current_user"',
+      `psql -X -h ${LOGIN_HOST} -Atc "SELECT current_user"`,
     ],
     { env: { ...process.env, PGPASSWORD: password, PGUSER: name, PGDATABASE: target } },
   )

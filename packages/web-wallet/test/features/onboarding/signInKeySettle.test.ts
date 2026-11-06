@@ -16,7 +16,6 @@ import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
 import { testCore } from "../../support/page"
-import { session } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 
 const h = vi.hoisted(() => ({
@@ -217,7 +216,7 @@ const enter = (
   options: { chooser?: boolean; signal?: AbortSignal; tiers?: AnchorTier[] } = {},
 ) =>
   enterWithPasskey(wallet, config, undefined, {
-    ...signInDeps,
+    signIn: signInDeps,
     contractService: {} as never,
     gate,
     tiers: options.tiers ?? registry,
@@ -279,11 +278,11 @@ const stopHandedToRead = () => h.readInstalledPasskeyKey.mock.calls.at(-1)?.[2]?
 let warn: ReturnType<typeof vi.spyOn>
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
-/** What a sign-in reads beside its request: the account records and the page's auth. */
+/** What a sign-in reads beside its request: the account records and the session it starts in. */
 const signInDeps = {
   accounts,
-  get auth() {
-    return session().auth
+  get session() {
+    return openTestSession()
   },
 }
 
@@ -343,7 +342,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     h.enterTiers.mockReturnValue(registry)
     const { gate } = gateFor()
     await enterWithPasskey(wallet, config, "alice", {
-      ...signInDeps,
+      signIn: signInDeps,
       contractService: {} as never,
       gate,
       chooser: true,

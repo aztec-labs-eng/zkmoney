@@ -249,7 +249,7 @@ async function openPage() {
   const { startPageWallet } = await import("../../../src/platform/wallet")
   const { namespaceOf, switchSession } = await import("../../../src/session/session")
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-  const { testPage } = await import("../../support/page")
+  const { sessionPage } = await import("../../support/session")
   const { contractServiceResource } = await import("@obsidion/front-core")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
@@ -267,7 +267,7 @@ async function openPage() {
   }
   // The session of the account the device names, as boot opens it; its account tasks left out.
   // The suite's stand-in contract service (the front-core mock above), as the page would build it.
-  const page = { ...testPage(auth), contractService: () => contractServiceResource({} as never) }
+  const page = sessionPage(auth, { contractService: () => contractServiceResource({} as never) })
   const deps = pageSessionDeps(page)
   switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
     ...deps(namespace),
@@ -1392,7 +1392,7 @@ describe("EnterAppScreen account switch", () => {
     it("replaces the document before a named account reaches the wallet", async () => {
       commits("storage-b", named, true)
       await render()
-      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(assign).toHaveBeenCalledWith("/enter?named=alice")
       expect(h.saveIdentity).not.toHaveBeenCalled()
     })
 
@@ -1426,7 +1426,7 @@ describe("EnterAppScreen account switch", () => {
       await flush()
       await act(async () => land())
       await flush()
-      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(assign).toHaveBeenCalledWith("/enter?named=alice")
       expect(h.saveIdentity).not.toHaveBeenCalled()
     })
 
@@ -1462,7 +1462,7 @@ describe("EnterAppScreen account switch", () => {
     await seedDevice({ storageId: "storage-b" })
     commits("storage-b", named, true)
     await render()
-    expect(assign).toHaveBeenCalledWith("/enter")
+    expect(assign).toHaveBeenCalledWith("/enter?named=alice")
     expect(h.saveIdentity).not.toHaveBeenCalled()
   })
 })
@@ -1893,7 +1893,7 @@ describe("EnterAppScreen passkey telemetry", () => {
         return ENTERED
       })
       await click("sign-in-show-passkeys")
-      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(assign).toHaveBeenCalledWith("/enter?named=alice")
       const sent = h.fireEvent.mock.calls.findIndex(([name]) => name === "passkey_ceremony")
       expect(events()).toEqual([expect.objectContaining({ outcome: "succeeded" })])
       expect(h.fireEvent.mock.invocationCallOrder[sent]).toBeLessThan(

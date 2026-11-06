@@ -6,7 +6,7 @@ import { errorMessage } from "../../../errors/catalog"
 import {
   depositLimits,
   floorToTypeable,
-  WalletError,
+  isHoldRefusal,
   type UsdValuation,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -42,7 +42,7 @@ import {
   useDepositTokens,
   type DepositTokenOption,
 } from "../../sipa/loadDepositFacts"
-import { session } from "../../../session/session"
+import { useSession } from "../../../session/session"
 import type { DepositStage } from "../sipaAddresses"
 import type { DepositAddress } from "../../sipa/depositTarget"
 import type { DepositTarget } from "../../sipa/depositTarget"
@@ -55,10 +55,10 @@ import { useFundingCapacity } from "../useFundingCapacity"
 import {
   useWalletPrompt,
   useWalletPromptStall,
-  WalletPromptNote,
   WalletPromptOpenError,
-  type WalletPromptToken,
-} from "../walletPrompt"
+} from "../../../session/walletPrompt"
+import type { WalletPromptToken } from "../../../session/walletPrompt"
+import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import {
   LimitNotice,
   OperationLimits,
@@ -85,15 +85,11 @@ export function chargedAmount(amount: string, fee: string, decimals: number): st
   }
 }
 
-/** The approval's hold could not be saved, or another send's hold refused it. */
-const isHoldRefusal = (e: unknown): e is WalletError =>
-  e instanceof WalletError && (e.code === "deposit.sendHeld" || e.code === "deposit.holdUnsaved")
-
 /**
  * Amount entry → confirmation → ERC-20 transfer from the connected L1 wallet (or, on the desktop
  * launcher, a helper page in the user's default browser) to the generated deposit address. `onSent`
  * fires as soon as the transfer is broadcast, with what the caller needs to show the deposit's
- * progress before the store has a record for it; `onSendFailed` fires if it then fails to confirm.
+ * progress before discovery fills its record; `onSendFailed` fires if it then fails to confirm.
  */
 export interface SentDeposit {
   address: DepositAddress["address"]
@@ -191,6 +187,7 @@ export function DepositFromWalletModal({
   useEffect(() => setShortfall(undefined), [balance])
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const prompt = useWalletPrompt()
+  const session = useSession()
   const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
   // Back to the confirm step; the transfer the wallet still holds is handled when it answers.
   const cancelPrompt = () => {
@@ -295,7 +292,7 @@ export function DepositFromWalletModal({
     const { store, required } = capacity
     try {
       request = prompt.begin()
-      await session().fundDeposit({
+      await session.fundDeposit({
         target: deposit,
         amountDisplay: charged!,
         from: l1.account ?? undefined,

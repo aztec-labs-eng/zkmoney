@@ -143,6 +143,9 @@ function useDialogFocus() {
         dialog.close()
         dialog.setAttribute("aria-modal", "false")
         dialog.show()
+        // show() focuses the sheet's card; the dialog that suspends it records the focused element as the one to
+        // return to when it closes, which is the control that opened it.
+        returnFocus?.focus({ preventScroll: true })
         lowered = true
       },
       resume() {

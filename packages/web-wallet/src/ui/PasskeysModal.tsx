@@ -66,7 +66,7 @@ import {
   type BackupFlowDeps,
 } from "../features/backupPasskey/backupPasskeyRuntime"
 import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
-import { accountRotations, useBackupRotation } from "../features/backupPasskey/backupRotations"
+import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
 import { generationAddresses } from "../features/registration/generationAddresses"
@@ -217,7 +217,8 @@ function BackupEntry({
       live = false
     }
   }, [])
-  const { auth, backupRotations } = useSession()
+  const session = useSession()
+  const { auth } = session
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [reach, setReach] = useState<PhoneReach>()
   const [picked, setPicked] = useState<BackupAddChoice>()
@@ -286,8 +287,8 @@ function BackupEntry({
     attempt.current = abort
     try {
       const deps = await buildBackupAddDeps({
+        session,
         wallet,
-        rotations: accountRotations({ backupRotations }),
         owner: keys.owner,
         ...(option ? { choice: option.id } : {}),
       })
@@ -537,8 +538,9 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const { contractService } = useContractServiceContext()
-  const { auth, database, device, identity, backupRotations } = useSession()
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  const { auth, database, device, identity, backupRotations } = session
+  const obsidionWallet = useResource(session.wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
   const names = useStore(device, (s) => s.passkeyNames)
   const [reads, setReads] = useState(0)
@@ -593,10 +595,10 @@ export function PasskeysModal({
     let stale = false
     setDepsFailed(false)
     buildBackupFlowDeps({
+      session,
       wallet: obsidionWallet,
       owner: record.owner as Address,
-      switchAccount: handOffAccount,
-      rotations: accountRotations({ backupRotations }),
+      switchAccount: (account) => handOffAccount(session, account),
     }).then(
       (built) => {
         if (stale) return
@@ -611,7 +613,7 @@ export function PasskeysModal({
     return () => {
       stale = true
     }
-  }, [record, obsidionWallet, depsRun, backupRotations])
+  }, [record, obsidionWallet, depsRun, backupRotations, session])
 
   // A pending record shows whatever the account's key count is, and whether or not the keys could
   // be read, so it can always be finished or dropped. A new add starts only on a one-key account

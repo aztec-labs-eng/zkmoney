@@ -16,8 +16,7 @@
  */
 import { execSync } from "node:child_process"
 import { writeFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { resolve } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -60,7 +59,11 @@ import {
 import { withClaimFpcGasCapture } from "../utils/claimFpc/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpc/claimFpcShapes.js"
 import { inspectTransaction } from "../utils/bench/txInspector.js"
-import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/bench/benchmarkReporter.js"
+import {
+  BENCHMARK_OUTPUT_DIR,
+  type BenchmarkEntry,
+  writeBenchmarkReport,
+} from "../utils/bench/benchmarkReporter.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const TEST_TOKEN_TRANSFER = "sponsor[authorize_intents,test_token.transfer]"
@@ -142,12 +145,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       minFeePerL2Gas: String(minFees.feePerL2Gas),
       pinnedOverheadGas: claimFpcOverheadGas(),
     }
-    const metaPath = resolve(
-      dirname(fileURLToPath(import.meta.url)),
-      "../../benchmark",
-      REPORT_NAME,
-      "run-meta.json",
-    )
+    const metaPath = resolve(BENCHMARK_OUTPUT_DIR, REPORT_NAME, "run-meta.json")
     writeFileSync(metaPath, JSON.stringify(meta, null, 2) + "\n")
     console.log(`Run metadata written to: ${metaPath}`)
   })

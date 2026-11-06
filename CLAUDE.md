@@ -43,7 +43,7 @@ When adding or changing a package:
 - add a root `build:<target>` command only when humans need a clean-checkout entry point;
 - run `pnpm graph:check` and the appropriate root build closure.
 
-When adding or moving tests:
+When adding or moving tests, follow [write-tests](.claude/skills/write-tests/SKILL.md) for what a test asserts, and:
 
 - sandbox-free tests must be collected automatically by the owning package's canonical `test` through a directory or filename convention, never by adding an individual path to an allowlist;
 - in the SDK every `*.test.ts` is a unit test; a test that needs the sandbox opts in with `.sandbox.test.ts` and runs through `pnpm test:sandbox`, and the canonical suite rejects any non-loopback network call;
@@ -139,7 +139,7 @@ cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a loc
 cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres
 pnpm build:backend                              # Aggregate build/typecheck across all backend services
 cd packages/web-wallet && pnpm typecheck        # Incremental; about 10s after the first run
-cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x874,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
+cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x879,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
@@ -200,6 +200,7 @@ packages/
     zkmoney-api/      — Receives analytics events and user-submitted error reports
   tooling/           — Operator and developer tooling (see "Where the tooling packages sit" below)
     ci-planner/      — @obsidion/ci-planner: package graph validation, CI planning and task execution
+    l1-sim/          — @obsidion/l1-sim: an in-process Ethereum L1 for tests, behind an EIP-1193 provider or a local JSON-RPC URL
     l2-contracts-deployer/ — @obsidion/l2-contracts-deployer: deploys, seeds and funds the Obsidion L2 contract graph on every network, plus the FPC deploy helpers
     sandbox-env/      — @obsidion/sandbox-env: local sandbox bring-up, funding, generated manifest and .env.sandbox files
       mock-oxide-tee/   — Mock Oxide TEE and proxy
@@ -276,10 +277,15 @@ hooks and mounts still here predate that; new view code reads engine state throu
 Its layout is the [preamble's](./docs/proposals/web-wallet-refactor-preamble.md), and each slice
 moves the code it converts into it:
 
-- `app/` composes the page: `sessionDeps.ts` gives a session the page's deps, and `sessionTasks.ts`
-  builds its feature tasks, services and views.
+- `app/` composes the page: `openPage` in `sessionDeps.ts` builds the `Page` every session shares,
+  `pageSessionDeps` gives a session its deps, and `sessionTasks.ts` builds its feature tasks,
+  services and views.
 - `session/` holds `openSession` and the shared state over it (the account identity, the L1
-  wallet). It imports no feature.
+  wallet, the wallet prompt, the pre-boot taps). It imports no feature. A flow takes the session it
+  runs in from whoever starts it: a view's `useSession()`, or the session `sessionTasks.ts` builds a
+  task in. Nothing outside React reads the current session. Page-wide objects (`proving`,
+  `walletPrompt`, `registrationTurn`, `sponsors`, `preBoot`, `preparedTicket`) are read through
+  `session.page`, never copied onto the session.
 - `platform/` holds the browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP). It
   imports only `platform/`.
 - `features/<x>/` holds one domain each, and a feature imports only the features ranked below it.
@@ -341,6 +347,7 @@ persists state, talks to an HTTP backend, or transforms
 browser-only runtime adapters or wallet UI                  → web-wallet
 deploys or funds L2 contracts as an operator                → tooling/l2-contracts-deployer
 stands up, funds, or stands in for the local sandbox        → tooling/sandbox-env
+runs an L1 inside a test's own process                     → tooling/l1-sim
 ```
 
 If two rules match, prefer the deepest one — the shallower layers can import from the deeper ones,

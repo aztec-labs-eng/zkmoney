@@ -230,8 +230,10 @@ export function ActivityDetailHost({
   const navigate = useNavigate()
   const guard = useActionGuard()
   const pauseForMove = useBalanceMovingPause()
-  const tokenService = useResource(useSession().token)
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  const tokenService = useResource(session.token)
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
@@ -271,8 +273,8 @@ export function ActivityDetailHost({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
-    chainNode: paylinkDeps?.wallet.node,
-    account: paylinkDeps?.account.getAddress().toString(),
+    chainNode: paylinkDeps && obsidionWallet?.node,
+    account: paylinkDeps && obsidionAccount?.getAddress().toString(),
     rows,
     txHash: openTxHash ?? shownHash,
   })
@@ -281,7 +283,7 @@ export function ActivityDetailHost({
   const back = backRun ? () => setSheet({ detail: { kind: "upgradeRun", id: backRun } }) : undefined
   const exit = sheet && "exit" in sheet ? sheet.exit : undefined
   const close = useCallback(() => setSheet(null), [])
-  const sweep = useSession().paylinkSweep
+  const sweep = session.paylinkSweep
   const open = useCallback(
     (target: DetailTarget) => {
       // A sent link's sheet asks the chain whether it was claimed since the last sweep.
@@ -323,7 +325,9 @@ export function ActivityDetailHost({
       }),
     )
   const decline = (id: string) =>
-    void declineRequestById(id).catch((err) => console.warn("[activity] decline failed:", err))
+    void declineRequestById(session, id).catch((err) =>
+      console.warn("[activity] decline failed:", err),
+    )
   const savingsEta = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
 

@@ -143,12 +143,12 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const nowMs = useStore(wallClock)
   const open = useOpenRegistration()
   const record = open?.record ?? null
-  const own = useSession()
-  const deposits = useStore(own.sipaDeposits.view)
-  const observer = own.sipaProcessingObserver
+  const session = useSession()
+  const deposits = useStore(session.sipaDeposits.view)
+  const observer = session.sipaProcessingObserver
   useStore(observer?.states ?? NO_STATES)
   const railAt = railStage(
-    currentRegistration(loadedRegistrations(own.registrations)),
+    currentRegistration(loadedRegistrations(session.registrations)),
     deposits,
     (sipa) => observer?.stateFor(sipa),
     nowMs,
@@ -162,10 +162,10 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
   const stashed = peekClaimStash(tabStash)
   const stashedLink = stashed === null ? null : linkOf(stashed)
-  const claims = useStore(own.claims.state)
+  const claims = useStore(session.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
-  const operations = useStore(own.operations.view, (view) => view.records)
-  const node = useResource(own.wallet)?.node
+  const operations = useStore(session.operations.view, (view) => view.records)
+  const node = useResource(session.wallet)?.node
   const chainNow = usePolledChainSeconds(stashedLink === null ? undefined : node)
   const opensAt = stashedLink?.claimableFrom ?? undefined
   const countdown = useClaimCountdown(claimWaitSeconds(opensAt, chainNow), chainNow, node)
@@ -178,7 +178,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     unsignedFallback,
   )
   const [detailOpen, setDetailOpen] = useState(false)
-  const burns = useStore(own.withdrawals.list)
+  const burns = useStore(session.withdrawals.list)
 
   // Unknown while the withdrawals load: the card waits rather than ask for a funded deposit.
   if (!open || !record || open.stage === undefined || !burns.hydrated) return null
@@ -187,7 +187,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   // publishes the SIPA. What it needs is decided before any price: progress while this page claims
   // or the burn is on its way; the claim while the bound link is on this tab; else the way back to
   // the link or the renewal.
-  const ticket = ticketActivation(record, terms, burns.records, nowMs)
+  const ticket = ticketActivation(session, record, terms, burns.records, nowMs)
   if (ticket) {
     const holdEnds = reservedUntil(terms, nowMs)
     const heldFor =
@@ -250,7 +250,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         data-testid="secure-name-notice"
         data-ticket-state={ticket.state}
         aria-label={fmt(copy.activateLabel, { tag })}
-        onClick={() => openTicketClaimReview(own.claims) || navigate(`/claim/${record.tag}`)}
+        onClick={() => openTicketClaimReview(session) || navigate(`/claim/${record.tag}`)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">{title}</span>
@@ -323,7 +323,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
           data-testid="claiming-notice"
           aria-label={fmt(copy.claiming, { tag: record.tag })}
           onClick={() =>
-            openTicketClaimReview(own.claims) ||
+            openTicketClaimReview(session) ||
             (selectSipaDeposit(deposits, record.sipaAddress)
               ? setDetailOpen(true)
               : navigate(`/claim/${record.tag}`))
@@ -382,7 +382,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
             : fmt(copy.linkFunding.claimLabel, { tag: record.tag })
         }
         disabled={checking}
-        onClick={() => own.claims.request(linkFunding.fragment)}
+        onClick={() => session.claims.request(linkFunding.fragment)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">

@@ -40,10 +40,10 @@ import type { L1ExitStage } from "../../sipa/l1ExitChannels"
 import {
   useWalletPrompt,
   useWalletPromptStall,
-  WalletPromptNote,
   WalletPromptOpenError,
-  type WalletPromptToken,
-} from "../../deposit/walletPrompt"
+} from "../../../session/walletPrompt"
+import type { WalletPromptToken } from "../../../session/walletPrompt"
+import { WalletPromptNote } from "../../deposit/WalletPromptNote/WalletPromptNote"
 import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
@@ -400,9 +400,8 @@ export function ManualSweepAction({
   showReason?: boolean
 }) {
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
-  const own = useSession()
-  const { auth } = own
-  const obsidionWallet = useResource(own.wallet)
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
   // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
@@ -472,22 +471,22 @@ export function ManualSweepAction({
       const signal = op.current.signal
       const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
       attempt.current = signIn
-      const keys = await signIn.run((own) =>
+      const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
-          { auth, accounts: signedInAccount },
+          { session, accounts: () => signedInAccount(session) },
           record.l2Address,
           undefined,
           gate,
           signal,
-          own,
+          scope,
         ),
       )
-      if (reloadIfSessionSwitched(own, record.l2Address)) return
+      if (reloadIfSessionSwitched(session, record.l2Address)) return
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.
-      await manualRegistrationSweep(own, record, {
+      await manualRegistrationSweep(session, record, {
         wagmi: l1.wagmi,
         keys,
         ...opts,

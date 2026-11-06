@@ -33,8 +33,7 @@ import {
 } from "../../../ui/format"
 import { useProvingOutcome } from "../../../ui/hooks"
 import { DepositFact } from "../../../ui/screens/DepositFact"
-import { useUserFlowActive } from "../../provingGate"
-import { useBusyLabel } from "../../operations/operations"
+import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
@@ -118,10 +117,11 @@ export function WithdrawFreshModal({
   onDone: () => void
 }) {
   const txAmountCap = useTxAmountCap()
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const tokenService = useResource(useSession().token)
-  const { balances, contacts, burnDurations } = useSession()
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
+  const tokenService = useResource(session.token)
+  const { balances, contacts, burnDurations } = session
   const { contractService } = useContractServiceContext()
   const wallet = useStore(balances.view)
   const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
@@ -272,15 +272,9 @@ export function WithdrawFreshModal({
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
-      // The confirm CTA gates on `ready`, so the four context values are present here.
+      // The confirm CTA gates on `ready`, so the session's resources are ready here.
       const record = await submitFreshAddressWithdrawal(
-        {
-          wallet: obsidionWallet!,
-          account: obsidionAccount!,
-          tokenService: tokenService!,
-          contractService: contractService!,
-          screener,
-        },
+        { screener, session },
         {
           recipient,
           recipientAlias: walletName,

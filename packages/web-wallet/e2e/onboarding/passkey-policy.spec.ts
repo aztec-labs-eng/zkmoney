@@ -1,5 +1,6 @@
+import { FIRST_LOAD_MS } from "../support/onboarding"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { devices, expect, test, type Page } from "@playwright/test"
+import { devices, expect, test, type Page } from "../support/test"
 import {
   addVirtualAuthenticator,
   continuePastPhoneSteps,
@@ -38,7 +39,9 @@ const readIdentityMap = async (page: Page) => {
 async function startCreation(page: Page, browser: "laptop" | "phone", caseId: string) {
   const handle = suiteHandle(caseId)
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: FIRST_LOAD_MS,
+  })
   await page.getByTestId("unlock-access").click()
   // The registration sheet's title depends on whether the name is free; the pill names the handle.
   await expect(

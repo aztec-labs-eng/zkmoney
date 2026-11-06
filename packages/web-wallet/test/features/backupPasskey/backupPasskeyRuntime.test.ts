@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { deriveBootstrapKey, type BackupRotations } from "@obsidion/front-core"
+import { deriveBootstrapKey } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import {
   encodeUserHandle,
@@ -18,7 +18,7 @@ import {
   DepositReadError,
   EmptyDepositError,
 } from "../../../src/features/deposit/depositReadErrors"
-import { closeSession } from "../../../src/session/session"
+import { closeSession, type Session } from "../../../src/session/session"
 import {
   OWNER as RECORD_OWNER,
   PLAN,
@@ -137,20 +137,6 @@ vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   creatorLinkFor: async (_stores: unknown, fragment: string) =>
     fakes.rows.find((row) => `frag-${row.secret}` === fragment) ?? null,
 }))
-// The open session, its links and operations replaced by the test's.
-vi.mock("../../../src/session/session", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../../src/session/session")>()
-  const view = (records: () => unknown[]) => ({
-    get: () => ({ records: records(), loaded: true, failed: false }),
-    subscribe: () => () => {},
-  })
-  const paylinks = { view: view(() => fakes.rows) }
-  const operations = { view: view(() => fakes.ops) }
-  return {
-    ...real,
-    session: () => Object.assign(Object.create(real.session()), { paylinks, operations }),
-  }
-})
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => fakes.tuple,
@@ -174,6 +160,18 @@ beforeEach(async () => {
   await seedDeviceKeys({ credentialId: "root-credential" })
   openTestSession({ auth: fakeAuth() })
 })
+
+const view = (records: () => unknown[]) => ({
+  get: () => ({ records: records(), loaded: true, failed: false }),
+  subscribe: () => () => {},
+})
+/** The open session, with the paylink and operation rows this file drives, over `rotations`. */
+const sessionWith = (rotations: unknown = fakes.store): Session =>
+  Object.assign(Object.create(openTestSession()), {
+    paylinks: { view: view(() => fakes.rows) },
+    operations: { view: view(() => fakes.ops) },
+    backupRotations: rotations,
+  })
 
 describe("buildBackupAddDeps", () => {
   it("creates through the auth service under the session's name, with the pick and the signal", async () => {
@@ -200,7 +198,12 @@ describe("buildBackupAddDeps", () => {
     const signal = new AbortController().signal
 
     const rotations = testRotations()
-    const picked = await buildBackupAddDeps({ wallet, owner: OWNER, choice: "phone", rotations })
+    const picked = await buildBackupAddDeps({
+      session: sessionWith(rotations),
+      wallet,
+      owner: OWNER,
+      choice: "phone",
+    })
     expect(picked.owner).toBe(OWNER)
     expect(picked.store).toBe(rotations)
     expect(picked.masterKey()).toEqual(new Uint8Array(secret))
@@ -214,7 +217,11 @@ describe("buildBackupAddDeps", () => {
       signal,
     })
 
-    const unpicked = await buildBackupAddDeps({ wallet, owner: OWNER, rotations })
+    const unpicked = await buildBackupAddDeps({
+      session: sessionWith(rotations),
+      wallet,
+      owner: OWNER,
+    })
     await unpicked.create(ceremony, observe)
     expect(seen[1]).toEqual({
       driver: runBackupPasskeyCreation,
@@ -328,7 +335,7 @@ describe("the move's send", () => {
       deps: await buildBackupFlowDeps({
         wallet,
         owner: RECORD_OWNER,
-        rotations: fakes.store as BackupRotations,
+        session: sessionWith(),
       }),
       wallet,
       contractService,
@@ -397,7 +404,7 @@ describe("the move's paylinks", () => {
     return buildBackupFlowDeps({
       wallet,
       owner: RECORD_OWNER,
-      rotations: fakes.store as BackupRotations,
+      session: sessionWith(),
     })
   }
 
@@ -510,7 +517,7 @@ describe("the move's tokens", () => {
     return buildBackupFlowDeps({
       wallet,
       owner: RECORD_OWNER,
-      rotations: fakes.store as BackupRotations,
+      session: sessionWith(),
     })
   }
 
@@ -596,7 +603,7 @@ describe("the stranded deposit's recovery", () => {
     return buildBackupFlowDeps({
       wallet: {} as ObsidionWallet,
       owner,
-      rotations: fakes.store as BackupRotations,
+      session: sessionWith(),
     })
   }
 
@@ -708,7 +715,7 @@ describe("the re-root", () => {
     const deps = await buildBackupFlowDeps({
       wallet,
       owner: RECORD_OWNER,
-      rotations: fakes.store as BackupRotations,
+      session: sessionWith(),
     })
 
     await deps.reroot(signedRecord(), async () => {})

@@ -15,6 +15,7 @@
  * Nothing is settled here. A confirmed sweep only moves the funds into the portal; the L2 claim is
  * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
  */
+import { foreignPollMs } from "@obsidion/core/cadence"
 import {
   createPublicClient,
   formatUnits,
@@ -60,7 +61,7 @@ import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { session } from "../../session/session"
+import type { Session } from "../../session/session"
 import {
   loadDepositTokens,
   settlementOf,
@@ -311,6 +312,7 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
 }
 
 export interface SelfSweepOptions {
+  session: Pick<Session, "sipaDeposits" | "sipaProcessingObserver">
   wagmi: Config
   /** Required in bridge mode: the address the deposit fee is paid to. */
   destination?: Address
@@ -330,7 +332,7 @@ export async function sweepChannel(params: {
   record: Pick<SipaDeposit, "sipaAddress" | "tokenSymbol" | "amount" | "netAmount" | "fee">
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
-  opts: SelfSweepOptions
+  opts: Omit<SelfSweepOptions, "session">
 }): Promise<L1ExitChannel> {
   const { config, record, opts } = params
   if (!isDesktopL1SubmitActive()) {
@@ -400,7 +402,10 @@ export async function recordedSweepRow(
 /** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
 export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Promise<Hex> {
   const config = getConfig()
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  const publicClient = createPublicClient({
+    pollingInterval: foreignPollMs(4_000),
+    transport: l1Transport(config),
+  })
   const tuple = await getOxideTuple(config)
   // A record that predates token tracking holds the pinned bridge's row token.
   const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }
@@ -451,9 +456,9 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
       Promise.resolve(
         sipaAddressFromArgs(record.origin?.sipaFactory ?? manifest.sipaFactory, args),
       ),
-    store: session().sipaDeposits,
+    store: opts.session.sipaDeposits,
     checkCapacity: (live) =>
-      session().sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
+      opts.session.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
       Promise.resolve(undefined),
   })
 }

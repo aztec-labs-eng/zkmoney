@@ -127,11 +127,12 @@ export class DeviceBoundPasskeyError extends PasskeyPolicyError {
 
 /**
  * A laptop's own passkey the local route cannot keep: saved in Apple Passwords where it gives no
- * key or is not admitted (`apple`), by a manager that withheld its id (`unnamed`), or not by a
- * manager on this computer at all (`not-local`, an extension relabelling its in-page answer).
- * Each names the managers the row admits and the phone.
+ * key or is not admitted (`apple`), by a manager that withheld its id (`unnamed`), by one that
+ * withheld it on the row admitting Windows Hello, the only admitted manager measured to do so
+ * (`windows-hello`), or not by a manager on this computer at all (`not-local`, an extension
+ * relabelling its in-page answer). Each names the managers the row admits and the phone.
  */
-export type LaptopRefusalKind = "apple" | "unnamed" | "not-local"
+export type LaptopRefusalKind = "apple" | "unnamed" | "windows-hello" | "not-local"
 
 export class LaptopPasskeyRefusedError extends PasskeyPolicyError {
   /**
@@ -162,6 +163,13 @@ function laptopRefusalLead(kind: LaptopRefusalKind, appleWithdrawn: boolean): st
   }
   if (kind === "unnamed") {
     return "zk.money couldn't tell which passkey manager saved this one, so it can't use it."
+  }
+  if (kind === "windows-hello") {
+    // Proposed: an id-less answer on the row admitting Windows Hello.
+    return (
+      "This PC saved a passkey without the details zk.money needs, most likely in " +
+      `${WINDOWS_HELLO}, so zk.money can't use it.`
+    )
   }
   return (
     "The passkey wasn't saved by a password manager on this computer, so zk.money can't use it " +

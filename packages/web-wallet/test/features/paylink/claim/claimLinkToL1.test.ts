@@ -36,14 +36,14 @@ const SWAP_TUPLE = {
   l2Broadcaster: `0x${"1b".repeat(32)}`,
 }
 
-const link = () => ({
+// Each fragment is its own link.
+const link = (fragment = "0xsecret") => ({
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
-  secret: { toString: () => "0xsecret", toBuffer: () => new Uint8Array(32) },
+  secret: { toString: () => fragment, toBuffer: () => new Uint8Array(32) },
   classId: { toString: () => "0x1234" },
   chainId: 31337,
   rollupVersion: 1,
 })
-const linkParams = link()
 /** A create's link as the sdk prepares it. */
 const prepared = {
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
@@ -124,7 +124,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     claimSponsoredPaylink = sends.claimSponsoredPaylink
     refundSponsoredPaylink = sends.refundSponsoredPaylink
   },
-  decodePaylinkInline: () => linkParams,
+  decodePaylinkInline: (fragment: string) => link(fragment),
   readPaylinkEscrowNote: async () => ({
     amount: escrowAmount,
     tokenAddress: { toString: () => SWAP_TUPLE.l2Token },
@@ -139,17 +139,16 @@ vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) =
 
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("../../../../src/features/paylink/sponsoredPaylink")
-const { TxInFlightError } = await import("@obsidion/front-core")
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/session/session"
-)
+const { TxInFlightError, fixed } = await import("@obsidion/front-core")
+const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
+const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(
   () =>
     void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
 )
 afterEach(closeSession)
-const withdrawals = () => session().withdrawals
+const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(
     withdrawals()
@@ -157,15 +156,20 @@ const clearWithdrawals = () =>
       .records.map((r) => withdrawals().remove(r.localId)),
   )
 
-const deps = () =>
+const deps = (node: object = { getContract: async () => ({}) }) =>
   ({
-    wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
-    account: { getAddress: () => ({ toString: () => "0xuser" }) },
-    contractService: {},
-    tokenService: { fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }) },
-    teeSigner: {},
     rollupAddress: {},
-    burnDurations: BURNS,
+    // The session's stores, with the flow's own burn timing and its fakes.
+    session: Object.assign(Object.create(openTestSession()), {
+      burnDurations: BURNS,
+      wallet: fixed("wallet", { networkId: "0xnet", node, pxe: {} }),
+      account: fixed("account", { getAddress: () => ({ toString: (): string => "0xuser" }) }),
+      contractService: fixed("contractService", {}),
+      token: fixed("token", {
+        fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }),
+      }),
+      teeSigner: fixed("teeSigner", {}),
+    }),
   } as unknown as Parameters<typeof claimLinkToL1>[0])
 /** The flow's own burn timing, apart from the session's. */
 const BURNS = { add: async () => {}, samples: async () => [] }
@@ -187,12 +191,14 @@ describe("claimLinkToL1's saved recipient", () => {
 
   it("goes to the book the deps carry, and nowhere for a visitor", async () => {
     const contacts = { upsertL1WalletContact: vi.fn() }
-    await claimLinkToL1({ ...deps(), contacts }, "frag-direct", RECIPIENT, screener, vi.fn())
+    const d = deps()
+    const session = Object.assign(Object.create(d.session), { contacts })
+    await claimLinkToL1({ ...d, session }, "frag-direct", RECIPIENT, screener, vi.fn())
     await vi.waitFor(() =>
       expect(saved).toHaveBeenCalledWith(contacts, expect.objectContaining({ address: RECIPIENT })),
     )
     vi.mocked(saved).mockClear()
-    await claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn())
+    await claimLinkToL1(deps(), "frag-visitor", RECIPIENT, screener, vi.fn())
     expect(saved).not.toHaveBeenCalled()
   })
 })
@@ -305,10 +311,7 @@ describe("claimLinkToL1", () => {
       await sendLikeTheWallet(args[4] as WalletSendOptions, L2_TX, () => {})
       throw new Error("Receipt timed out")
     })
-    const d = deps()
-    ;(d.wallet as unknown as { node: object }).node = {
-      getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })),
-    }
+    const d = deps({ getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) })
     const record = await claimLinkToL1(d, "frag-direct", RECIPIENT, screener, vi.fn())
     expect(record).toMatchObject({ phase: "submitting", l2TxHash: L2_TX })
     expect(record.failure).toBeUndefined()
@@ -522,9 +525,7 @@ describe("a link's submit boundary", () => {
     },
   ]
   function on() {
-    const d = deps()
-    ;(d.wallet as unknown as { node: object }).node = node
-    return d
+    return deps(node)
   }
 
   beforeEach(() => localStorage.clear())

@@ -5,8 +5,6 @@ import { profileFetch } from "./config/profilePrefetch"
 import { demoScenario } from "./dev/demoFlag"
 import { markInAppBrowser } from "./features/identity/inAppHost"
 import { warmBoot } from "./bootWarmup"
-import { setSponsorAccountsResolver } from "./features/registration/claimSponsorship"
-import { sessionSponsorAccounts } from "./features/registration/sponsorAccounts"
 import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
 import { openPage, type PageBoot } from "./app/sessionDeps"
 
@@ -41,19 +39,13 @@ async function resolveAndSeed(): Promise<PageBoot> {
       )
     : await resolveBootConfig(await previewInput({ bakedProfile, fetchImpl: profileFetch }))
   const seeded = scenario && (await (await import("./dev/seedDemo")).seedDemo(scenario))
-  if (seeded) return withSponsorAccounts({ ...resolved, page: seeded })
+  if (seeded) return { ...resolved, page: seeded }
   // A refusal (this origin holds a real wallet) boots the real app from the real profile.
   const config = scenario ? await resolveBootConfig(await previewInput({ bakedProfile })) : resolved
   const onboardingMock = import.meta.env.DEV
     ? (await import("./dev/mockOnboarding")).mockOnboarding
     : undefined
-  return withSponsorAccounts({ ...config, page: openPage(getConfig(), { onboardingMock }) })
-}
-
-/** Sponsored batches name their payer through the page's auth service. */
-function withSponsorAccounts(boot: PageBoot): PageBoot {
-  setSponsorAccountsResolver(sessionSponsorAccounts(boot.page.auth))
-  return boot
+  return { ...config, page: openPage(getConfig(), { onboardingMock }) }
 }
 
 /** The landing's rate needs only the config, so its read starts with it rather than with the app. */

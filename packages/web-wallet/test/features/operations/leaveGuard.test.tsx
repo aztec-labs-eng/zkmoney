@@ -20,8 +20,8 @@ async function page() {
   const { runOperation } = await import("../../../src/features/operations/operations")
   const { LeaveGuardMount } = await import("../../../src/features/operations/LeaveGuardMount")
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
-  ;(await import("../../support/operations")).testOperations()
-  return { provingProgress, trackSubmission, runOperation, LeaveGuardMount, revokeTab }
+  const session = (await import("../../support/operations")).testSession()
+  return { provingProgress, trackSubmission, runOperation, session, LeaveGuardMount, revokeTab }
 }
 
 let m: Awaited<ReturnType<typeof page>>
@@ -58,7 +58,7 @@ function leave(): boolean {
 async function start(operationId: string, flow: "send" | "withdraw" = "withdraw") {
   let done!: Promise<void>
   await act(async () => {
-    done = m.runOperation({ operationId, flow, summary: "$25" }, (op) => {
+    done = m.runOperation(m.session, { operationId, flow, summary: "$25" }, (op) => {
       saveHash = op.sent
       const submission = m.trackSubmission(operationId)
       return new Promise<void>((resolve) => {

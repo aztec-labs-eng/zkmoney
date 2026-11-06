@@ -55,13 +55,13 @@ export const unknownResult = (extra: object = {}) => ({
   addresses: [OTHER],
   ...extra,
 })
-/** A recovered account with no registered name, committed under `own`. */
-export const nameless = (own: Session, extra: object = {}) => ({
+/** A recovered account with no registered name, committed under `session`. */
+export const nameless = (session: Session, extra: object = {}) => ({
   entered: false,
   reason: "unclaimed",
   account: { getAddress: () => ({ toString: () => L2 }) },
   held: () => true,
-  own,
+  session,
   bootstrap: { address: "0xE0A0000000000000000000000000000000000001" },
   ensDomain: "zk.money",
   ...extra,
@@ -100,12 +100,12 @@ export async function openSignIn(
   search = "",
   options: { start?: boolean; next?: string; wallet?: unknown } = {},
 ) {
-  const own = openTestSession({
+  const session = openTestSession({
     wallet: options.wallet ?? { networkId: "0xnet" },
     contractService: {},
     auth: { recoverFromCache: vi.fn(async () => undefined), recordsStale: () => false },
   })
-  await own.registrations.ready
+  await session.registrations.ready
   const io = {
     telemetry: () => createPasskeyTelemetry({ send: () => {} }),
     fire: vi.fn(),
@@ -137,7 +137,7 @@ export async function openSignIn(
     gate,
   }
   const flow = openSignInFlow(
-    { own, origin: "http://localhost:3000", io: io as never },
+    { session, origin: "http://localhost:3000", io: io as never },
     () => inputs,
   )
   const ended = new AbortController()
@@ -157,7 +157,7 @@ export async function openSignIn(
       .filter(([name]) => name === "action_failed")
       .map(([, props]) => [(props as { action: string }).action, (props as { code: string }).code])
   const entered = () => navigate.mock.calls.some(([to]) => to === "/")
-  return { flow, io, own, gate, navigate, ended, start, lastEntry, failures, entered }
+  return { flow, io, session, gate, navigate, ended, start, lastEntry, failures, entered }
 }
 
 /** Types `tag` and leaves the field, so it is read at once. */

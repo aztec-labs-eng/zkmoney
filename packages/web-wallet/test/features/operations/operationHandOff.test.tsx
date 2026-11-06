@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { act, createRef } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
 import { type OperationFlow } from "../../../src/features/operations/operations"
 import {
@@ -21,14 +21,14 @@ const hash = `0x${"ab".repeat(32)}`
 
 let container: HTMLDivElement
 let root: Root
-let onLeave: ReturnType<typeof vi.fn>
+let onLeave: Mock<() => void>
 let ids: string[]
 
 beforeEach(() => {
   openTestSession()
   container = document.createElement("div")
   root = createRoot(container)
-  onLeave = vi.fn()
+  onLeave = vi.fn<() => void>()
   ids = []
 })
 afterEach(async () => {
@@ -97,7 +97,7 @@ describe("OperationHandOff", () => {
     )
     expect(onLeave).toHaveBeenCalledOnce()
 
-    onLeave = vi.fn()
+    onLeave = vi.fn<() => void>()
     await act(async () => root.render(<OperationHandOff key="b" onLeave={onLeave} />))
     await begin("op-node")
     await act(async () => store().apply("op-node", { type: "sent", txHash: hash }))

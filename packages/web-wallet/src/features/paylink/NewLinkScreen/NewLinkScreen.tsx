@@ -39,7 +39,6 @@ import {
 } from "../ticketThreshold"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
-import { useUserFlowActive } from "../../provingGate"
 import {
   amountError,
   decimalInput,
@@ -49,7 +48,7 @@ import {
   usd,
 } from "../../../ui/format"
 import { emailLockedLinksEnabled } from "../../../config/features"
-import { useBusyLabel } from "../../operations/operations"
+import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import {

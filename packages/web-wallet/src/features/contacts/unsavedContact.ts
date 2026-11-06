@@ -7,7 +7,7 @@ import {
   type Contacts,
   type Transaction,
 } from "@obsidion/front-core"
-import { session } from "../../session/session"
+import type { Session } from "../../session/session"
 import { addContact } from "./useInlineContactSearch"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
@@ -39,16 +39,17 @@ export function pastAddressOf(
  * still on an older zk.money opens at the address its past transfers used, so its history shows.
  */
 export async function lookUpUnsavedContact(
+  session: Pick<Session, "transfers" | "reads">,
   idOrTag: string,
-  own: string | undefined,
+  self: string | undefined,
 ): Promise<Contact | null> {
   const tag = normalizeTag(idOrTag)
-  if (!tag || (own && normalizeTag(own) === tag)) return null
+  if (!tag || (self && normalizeTag(self) === tag)) return null
   try {
     const resolution = await resolveTagViaRegistry(tag)
     if (resolution.status === "resolved") return unsavedContact(tag, resolution.l2Address)
     if (resolution.status === "notFound") return null
-    const { transfers, reads } = session()
+    const { transfers, reads } = session
     // This device's own sends are their operations, beside the chain's rows.
     const rows = [
       ...(await loadRecords(transfers.query("peer", tag))),

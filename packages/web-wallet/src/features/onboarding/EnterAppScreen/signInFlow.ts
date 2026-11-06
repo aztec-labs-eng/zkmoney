@@ -140,7 +140,7 @@ export const SIGN_IN_IO = {
 
 export interface SignInDeps {
   /** The session the screen opened under. */
-  own: Session
+  session: Session
   /** The page's origin: a destination outside it is dropped. */
   origin: string
   io?: Partial<typeof SIGN_IN_IO>
@@ -157,8 +157,8 @@ export interface SignInInputs {
 
 export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   const io = { ...SIGN_IN_IO, ...deps.io }
-  const { own } = deps
-  const { auth, device } = own
+  const { session } = deps
+  const { auth, device } = session
   const config = getConfig()
   const passkeyMap = () => device.get().passkeyMap
   const keysOf = (credentialId: string) => walletKeysFor(passkeyMap(), config.rpId, credentialId)
@@ -174,7 +174,8 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
       next: walletPath(nextRoute ?? params.get("next") ?? undefined, deps.origin),
       /** The passkey's own name, carried over a reload; it names a reservation but never fills the field. */
       named: params.get("named") ?? undefined,
-      grantToken: handle && params.get("bound") === "1" ? own.signup.grantToken(handle) : undefined,
+      grantToken:
+        handle && params.get("bound") === "1" ? session.signup.grantToken(handle) : undefined,
       // `strict=1`: a by-tag entry reloaded after switching accounts; only the URL's tag names the claim.
       strict: params.get("strict") === "1",
       // `?choose=1`: the user asked for a different passkey, so no cached key answers and Show
@@ -313,7 +314,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   const storesStale = () =>
     auth.recordsStale() ||
     servesAnotherAccount(device) ||
-    (own.namespace.id !== null && !stillCommitted(own))
+    (session.namespace.id !== null && !stillCommitted(session))
 
   /**
    * This screen again, for the account recovery just committed. The selected tag and the
@@ -357,7 +358,11 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     method: LoginMethod = "chooser",
   ) => {
     if (!ours()) return
-    await saveIdentity(handOffAccount(account), { ...entered, claimedAt: Date.now() }, ours)
+    await saveIdentity(
+      handOffAccount(session, account),
+      { ...entered, claimedAt: Date.now() },
+      ours,
+    )
     if (!ours()) return
     io.fireOnboarding("login_succeeded", { method })
     intoWallet()
@@ -377,11 +382,11 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     let outcome: Awaited<ReturnType<typeof claimTag>>
     try {
       if (!ours()) return
-      const keys = await io.collectKeys(result.account)
+      const keys = await io.collectKeys(result.session, result.account)
       if (!ours()) return
-      const wallet = valueOf(result.own.wallet)
+      const wallet = valueOf(result.session.wallet)
       if (!wallet) throw new WalletError("wallet.notReady")
-      outcome = await io.claimTag(result.own, tag, keys, config, wallet)
+      outcome = await io.claimTag(result.session, tag, keys, config, wallet)
     } catch (e) {
       if (!ours()) return
       failEntry(entry.action, failureCode(e))
@@ -394,13 +399,13 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
       return finish(result.account, { handle: tag, address }, ours, method)
     // The reservation is the tag the signup settled on; this browser just never saw it confirmed.
     const record = latestRegistration(
-      loadedRegistrations(result.own.registrations),
+      loadedRegistrations(result.session.registrations),
       outcome.oxideAccount,
     )
-    if (record) await result.own.confirmTag(record)
+    if (record) await result.session.confirmTag(record)
     if (!ours()) return
     const identity = { handle: tag, address, claimedAt: Date.now(), pending: true }
-    await saveIdentity(handOffAccount(result.account), identity, ours)
+    await saveIdentity(handOffAccount(result.session, result.account), identity, ours)
     if (!ours()) return
     io.fireOnboarding("login_succeeded", { method })
     intoWallet()
@@ -461,7 +466,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     const fragment = peekClaimStash(tabStash)
     if (!fragment) return undefined
     try {
-      const pending = loadTicketSignupAttempt(own, config.rpId, linkIdentity(fragment))
+      const pending = loadTicketSignupAttempt(session, config.rpId, linkIdentity(fragment))
       if (!pending || isTicketSignupCreating(pending)) return undefined
       const address = result.account.getAddress().toString().toLowerCase()
       return pending.l2Address.toLowerCase() === address ? fragment : undefined
@@ -510,10 +515,16 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
 
   /** The branches every sign-in result takes, whichever prompt produced it. */
   const settle = async (result: EnterResult, entry: Entry) => {
-    // A reserved recovery commits and reloads to shed record stores this document already read
-    // stale; the passkey's own name rides that reload, so the re-entry (recovered from the cache,
-    // which carries no name) still names the held reservation.
-    const named = !result.entered && result.reason === "unclaimed" ? result.userHandle : undefined
+    // A recovery commits and reloads to shed record stores this document already read stale; the
+    // name it found rides that reload (the tag it entered, or a reserved recovery's passkey name),
+    // so the re-entry (recovered from the cache, which carries no name) still names the claim.
+    const named = result.entered
+      ? result.handle === entry.tag
+        ? undefined
+        : result.handle
+      : result.reason === "unclaimed"
+      ? result.userHandle
+      : undefined
     if (reloadIfSwitched(entry, named)) return
     const ours = () => !entry.op.signal.aborted
     // An entry is committed by the time it is reported; the identity save and the move into the
@@ -591,19 +602,22 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     void run(async () => {
       let result: EnterResult
       try {
-        const wallet = valueOf(own.wallet)
-        const contractService = valueOf(own.contractService)
+        const wallet = valueOf(session.wallet)
+        const contractService = valueOf(session.contractService)
         if (!wallet || !contractService) throw new WalletError("wallet.notReady")
         const options = pinned
           ? { hints: pinned.hints, restoreCache: false }
           : action.kind === "probe"
-          ? { strictTag: strict, cacheOnly: true }
+          ? {
+              strictTag: strict,
+              cacheOnly: true,
+              ...(route().named ? { named: route().named } : {}),
+            }
           : { strictTag: strict, chooser: chooseAll || route().chooser, restoreCache: false }
         result = await begun.run(
           (scope) =>
             io.enterWithPasskey(wallet, config, tag || undefined, {
-              auth,
-              accounts: signedInAccount,
+              signIn: { session, accounts: () => signedInAccount(session) },
               contractService,
               ...(grantToken ? { grantToken } : {}),
               gate: promptGate,
@@ -764,8 +778,8 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
 
   /** Once the wallet is ready: the chooser and `pick` show the screen; anything else probes. */
   const arrive = async (signal: AbortSignal) => {
-    await readyValue(own.wallet, signal)
-    await readyValue(own.contractService, signal)
+    await readyValue(session.wallet, signal)
+    await readyValue(session.contractService, signal)
     const { chooser, pick } = route()
     if (!chooser && !pick) return signIn({ kind: "probe" })
     showScreen(true)

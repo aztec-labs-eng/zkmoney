@@ -38,7 +38,7 @@ const keys = {
 
 const config = { accountServiceUrl: "http://127.0.0.1:5060" } as WebWalletConfig
 const wallet = { wallet: true } as never
-const device = {} as never
+const device = { page: {} } as never
 const DAI = 10n ** 18n
 const ticket = () =>
   stashTicketSignup(tabStash, {

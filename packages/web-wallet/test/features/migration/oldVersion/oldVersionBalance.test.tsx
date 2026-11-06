@@ -19,7 +19,6 @@ import { walletStorage } from "../../../../src/platform/storage/walletStorage"
 import { seedBootConfig } from "../../../support/seedBootConfig"
 import { seedDeviceKeys } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
-import { session } from "../../../../src/session/session"
 
 let PINNED = ""
 beforeAll(async () => {
@@ -53,7 +52,7 @@ it.each([[false, false]])(
         JSON.stringify(["0xoldsavings"]),
       )
     markOldHoldingsRead("0xabc")
-    const balances = session().balanceStore!
+    const balances = openTestSession().balanceStore!
     await balances.write(oldVersionScope("0xoldmain", "0xabc"), "0xtoken", 59n * wad)
     await balances.write(oldVersionScope("0xoldsavings", "0xabc"), "0xshares", 40n * wad)
     let shown!: ReturnType<typeof useOldVersionHoldings>
@@ -80,7 +79,7 @@ it("counts an upgraded account's old versions again while a later check offers t
   // The upgrade did not see these funds, as when it could not read v5, and released the lock.
   walletStorage.setItem("webwallet.version/0xabc", PINNED)
   markOldHoldingsRead("0xabc")
-  const balances = session().balanceStore!
+  const balances = openTestSession().balanceStore!
   await balances.write(oldVersionScope("0xoldmain", "0xabc"), "0xtoken", 12n * wad)
   await balances.write(oldVersionScope("0xoldsavings", "0xabc"), "0xshares", 0n)
   let shown!: ReturnType<typeof useOldVersionHoldings>
@@ -117,8 +116,8 @@ it("waits while the balance store has not read its records, or failed to", async
   markOldHoldingsRead("0xdef")
   walletStorage.setItem(`webwallet.oldSavingsSources/${PINNED}`, JSON.stringify([]))
   const view = memoryStore<RecordSet<BalanceEntry>>({ records: [], loaded: false, failed: false })
-  const real = session().balanceStore
-  Object.defineProperty(session(), "balanceStore", { configurable: true, value: { view } })
+  const real = openTestSession().balanceStore
+  Object.defineProperty(openTestSession(), "balanceStore", { configurable: true, value: { view } })
   let shown!: ReturnType<typeof useOldVersionHoldings>
   function Holdings() {
     shown = useOldVersionHoldings()
@@ -134,6 +133,6 @@ it("waits while the balance store has not read its records, or failed to", async
     expect(shown.pending).toBe(false)
   } finally {
     act(() => root.unmount())
-    Object.defineProperty(session(), "balanceStore", { configurable: true, value: real })
+    Object.defineProperty(openTestSession(), "balanceStore", { configurable: true, value: real })
   }
 })

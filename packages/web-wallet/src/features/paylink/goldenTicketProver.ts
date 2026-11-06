@@ -32,12 +32,9 @@ export async function proveGoldenTicketInBrowser(
   const started = performance.now()
   let status = "failed"
   try {
-    const result = await proveNoirCircuit(
-      circuit,
-      inputs,
-      "golden-ticket",
-      (lap, ms) => (laps[lap] = ms),
-    )
+    const result = await proveNoirCircuit(circuit, inputs, "golden-ticket", {
+      onLap: (lap, ms) => (laps[lap] = ms),
+    })
     status = "ok"
     return result
   } finally {

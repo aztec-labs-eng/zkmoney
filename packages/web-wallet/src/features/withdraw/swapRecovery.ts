@@ -36,8 +36,8 @@ import {
   type L1ExitStage,
 } from "../sipa/l1ExitChannels"
 import { getL1Clients } from "../../session/l1Wallet"
-import { ownSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
-import { session } from "../../session/session"
+import { sessionSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
+import type { Session } from "../../session/session"
 
 export interface SwapExitOptions {
   wagmi: Config
@@ -49,6 +49,8 @@ export interface SwapExitOptions {
   linkFragment?: string
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  /** The session whose burn this is. */
+  session: Pick<Session, "withdrawals" | "auth">
 }
 
 /**
@@ -104,7 +106,7 @@ export async function executeSwapWithdrawal(
     "Run your zk.money swap",
     opts,
   )
-  return await runSwapEscrowExecute({ record, channel, reader, store: session().withdrawals })
+  return await runSwapEscrowExecute({ record, channel, reader, store: opts.session.withdrawals })
 }
 
 /**
@@ -130,7 +132,7 @@ export async function recoverSwapWithdrawal(
   const l1 = l1PublicClient(config)
   const { account, secret, signAccount } = opts.linkFragment
     ? bearerRecoverer(record, opts.linkFragment, opts.wagmi, opts.from)
-    : await walletRecoverer(l1)
+    : await walletRecoverer(opts.session, l1)
   const { reader, dai } = await escrowReader()
   const channel = await swapExitChannel(
     record,
@@ -142,7 +144,7 @@ export async function recoverSwapWithdrawal(
     record,
     channel,
     reader,
-    store: session().withdrawals,
+    store: opts.session.withdrawals,
     recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
     signAccount,
     target,
@@ -195,7 +197,7 @@ export async function recoverSkyEscrowMove(
   const target = moveEscrow(move, burn)
   const config = getConfig()
   const l1 = l1PublicClient(config)
-  const { account, secret, signAccount } = await walletRecoverer(l1)
+  const { account, secret, signAccount } = await walletRecoverer(opts.session, l1)
   const { reader, dai } = await escrowReader()
   const channel = await swapExitChannel(
     burn,
@@ -225,11 +227,15 @@ export async function recoverSkyEscrowMove(
 
 type Recoverer = SwapRecoverer & { signAccount: (account: Address, digest: Hex) => Promise<Hex> }
 
-async function walletRecoverer(l1: ReturnType<typeof l1PublicClient>): Promise<Recoverer> {
+async function walletRecoverer(
+  session: Pick<Session, "auth">,
+  l1: ReturnType<typeof l1PublicClient>,
+): Promise<Recoverer> {
   const config = getConfig()
-  const keys = await session().auth.sessionKeys()
+  const keys = await session.auth.sessionKeys()
   if (!keys) throw new Error("Unlock your wallet with your passkey and try again.")
-  const { account, secret } = await ownSwapRecoverer(await getOxideTuple(config), keys.secretKey)
+  const tuple = await getOxideTuple(config)
+  const { account, secret } = await sessionSwapRecoverer(session, tuple, keys.secretKey)
   const passkey = await oxideAccountPasskey(keys.authProvider)
   const reader = createOxideL1Reader(l1)
   return {

@@ -1,5 +1,5 @@
 /** What the e2e specs copy from a page's console into the run log. */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest"
 import type { Page } from "@playwright/test"
 import { forwardBrowserProblems } from "../../e2e/support/console"
 
@@ -17,7 +17,7 @@ function fakePage() {
   return { page, log, throwError: (err: Error) => emit("pageerror", err) }
 }
 
-let printed: ReturnType<typeof vi.spyOn>
+let printed: MockInstance<typeof console.log>
 beforeEach(() => {
   printed = vi.spyOn(console, "log").mockImplementation(() => {})
 })

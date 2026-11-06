@@ -14,6 +14,7 @@
  * and the TEE signer live in React context, so the call site hands them in — or hands in nothing,
  * which is what a locked or still-connecting wallet looks like from here.
  */
+import { foreignPollMs } from "@obsidion/core/cadence"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
@@ -47,7 +48,7 @@ import {
 } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { portalDomain } from "../token/oxideToken"
-import { session } from "../../session/session"
+import type { Session } from "../../session/session"
 
 /** Said whenever the withdrawal turns out to be released already, from either check. */
 const ALREADY_RELEASED =
@@ -184,6 +185,8 @@ export interface SelfFinalizeOptions {
   tuple?: OxideEnvTuple
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  /** The session whose burn this is. */
+  session: Pick<Session, "withdrawals">
 }
 
 /**
@@ -249,7 +252,10 @@ export async function selfFinalize(
   opts: SelfFinalizeOptions,
 ): Promise<Hex> {
   const config = getConfig()
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  const publicClient = createPublicClient({
+    pollingInterval: foreignPollMs(4_000),
+    transport: l1Transport(config),
+  })
   const wiring =
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await getOxideTuple(config))))
@@ -273,7 +279,7 @@ export async function selfFinalize(
     channel,
     build,
     ...ctx,
-    store: session().withdrawals,
+    store: opts.session.withdrawals,
   })
 }
 

@@ -27,7 +27,7 @@ import {
 import { getConfig } from "../../config/env"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session, type Session, type SessionDeps } from "../../session/session"
+import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
@@ -73,13 +73,13 @@ export async function markRefundedSourceLinks(o: {
     paylinkRows: () =>
       sourceLinkRows({
         ...o,
-        rows: () => linkedActivity(session().transfers, session().paylinks, session().operations),
+        rows: () => linkedActivity(o.own.transfers, o.own.paylinks, o.own.operations),
       }),
   })
   if (!refunded.length) return
   await o.own.sessionLock(async () => {
     if (!stillCommitted(o.own)) throw new SessionChangedError()
-    const { paylinks } = session()
+    const { paylinks } = o.own
     for (const txHash of refunded) await markPaylinkMigrated(txHash, paylinks)
   })
 }
@@ -93,7 +93,7 @@ export async function sourceLinkRows(o: {
   tuple: OxideEnvTuple
   /** The current deployment, whose creation dates a legacy row with no token address. */
   current: OxideEnvTuple
-  own: Pick<SessionDeps, "device" | "namespace">
+  own: Session
   /** The rows to pick from; by default every database's. */
   rows?: () => Promise<Transaction[]>
 }): Promise<Transaction[]> {
@@ -102,7 +102,7 @@ export async function sourceLinkRows(o: {
   }
   checkSession()
   const since = Date.parse(o.current.timestamp)
-  const rows = (await (o.rows ?? browserRows)()).filter((row) =>
+  const rows = (await (o.rows ?? (() => browserRows(o.own)))()).filter((row) =>
     isHistoricPaylinkRow(row as PaylinkTransaction, o.tuple, since),
   )
   checkSession()
@@ -124,8 +124,8 @@ export async function sourceLinkRows(o: {
  * This account's rows here and in every other rollup's database. A database that can't be read
  * fails the read, so a hint is never silently missing.
  */
-async function browserRows(): Promise<Transaction[]> {
+async function browserRows(session: Session): Promise<Transaction[]> {
   const others = await webStorage.readOtherDatabases(storedTransfers)
-  const own = await linkedActivity(session().transfers, session().paylinks, session().operations)
+  const own = await linkedActivity(session.transfers, session.paylinks, session.operations)
   return [...own, ...(others.flat() as Transaction[])]
 }

@@ -13,6 +13,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { useSession } from "../../session/session"
 import { readRegistrationSchedule } from "./registrationTerms"
+import { reportShortAsk } from "./registrationAsk"
 
 const BACKOFF = { baseMs: 2_000, maxMs: 30_000 }
 
@@ -47,6 +48,7 @@ export function registrationPricing(reads: PricingReads): RegistrationPricing {
     { from: [sweepFee], lazy: true, backoff: BACKOFF },
     async ([fee]) => {
       const read = await reads.schedule()
+      reportShortAsk(read)
       return (read.min === 0n && read.fee === 0n) || read.fee < fee ? null : read
     },
   )

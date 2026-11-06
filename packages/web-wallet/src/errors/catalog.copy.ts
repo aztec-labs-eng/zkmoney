@@ -149,5 +149,8 @@ export default {
     "The original refund is not complete. Check it before requesting a new address.",
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
+  // Proposed copy for the two operation refusals, pending review.
+  "operation.running": "This transaction is already in progress.",
+  "operation.sent": "This transaction was already sent.",
   "unknown": "Something went wrong. Try again.",
 } as const satisfies Partial<Record<ErrorCode, string>>

@@ -4,6 +4,7 @@ import { signMessage } from "wagmi/actions"
 import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { getConfig } from "../../config/env"
+import { iosSettings } from "../../platform/bbWasmPath"
 import { NotPastUserError } from "./pastUserProof"
 import type { PastUserProofReply, PastUserProofRequest } from "./pastUserProof.worker"
 
@@ -44,13 +45,23 @@ export async function provePastUser(req: {
   signature: Hex
   owner: Hex
 }): Promise<{ proof: Hex; publicInputs: string[] }> {
-  const reply = await inWorker({ kind: "prove", ...req, leavesUrl: pastUserLeavesUrl() })
+  const reply = await inWorker({
+    kind: "prove",
+    ...req,
+    leavesUrl: pastUserLeavesUrl(),
+    ios: iosSettings(),
+  })
   if (!("proof" in reply)) throw new WalletError("unknown", "The proving worker gave no proof.")
   return reply
 }
 
 /** Whether `address` is on the past-user list. The address stays in this browser. */
 export async function lookupPastUser(address: Hex): Promise<boolean> {
-  const reply = await inWorker({ kind: "lookup", address, leavesUrl: pastUserLeavesUrl() })
+  const reply = await inWorker({
+    kind: "lookup",
+    address,
+    leavesUrl: pastUserLeavesUrl(),
+    ios: iosSettings(),
+  })
   return "eligible" in reply && reply.eligible
 }
