@@ -48,7 +48,10 @@ function wakePages(): void {
         .evaluate(() =>
           (globalThis as { __obsidionWakePolls?: () => void }).__obsidionWakePolls?.(),
         )
-        .catch(() => {})
+        // A page that closed meanwhile has nothing left to wake.
+        .catch((err: unknown) => {
+          if (!page.isClosed()) console.warn(`[world] could not wake ${page.url()}:`, err)
+        })
 }
 
 /** The world's account-service database, for a spec that seeds it directly (onboarding/earned-tag). */
@@ -61,10 +64,7 @@ async function routeToWorld(context: BrowserContext): Promise<void> {
   routed.add(context)
   contexts.add(context)
   context.on("close", () => contexts.delete(context))
-  // The light node checks no proofs, so the PXE takes the kernels' outputs from its simulator
-  // instead of executing the kernel circuits (the patched PXE's flag, which a page has no env for).
   await context.addInitScript((foreignMs) => {
-    ;(globalThis as { __PXE_SIMULATED_KERNELS?: boolean }).__PXE_SIMULATED_KERNELS = true
     // The patched kv-store's OPFS rows skip hashing their value, which costs seconds for a contract artifact.
     ;(globalThis as { __KV_SKIP_VALUE_HASH?: boolean }).__KV_SKIP_VALUE_HASH = true
     // The world answers in milliseconds, so no poll waits a live network's interval for it.
@@ -85,7 +85,9 @@ export const test = SNAPSHOT
   ? base.extend<{ world: E2EWorld }, { routedBrowser: Browser; warmWorld: void; wallet: string }>({
       // The built wallet at an origin of its own, for every context in this worker.
       wallet: [
-        async ({}, use) => {
+        // Playwright reads a fixture's needs from its first parameter's pattern, which may not be empty.
+        async ({ playwright }, use) => {
+          void playwright
           const { origin, close } = await serveDist()
           walletOrigin = origin
           await use(origin)
@@ -99,7 +101,8 @@ export const test = SNAPSHOT
       // migrated database template): seconds of CPU, which all workers spend at once. Spent here, before any test,
       // it never overlaps a test's page boot, and every test's world is a warm one.
       warmWorld: [
-        async ({}, use) => {
+        async ({ wallet }, use) => {
+          void wallet
           const startE2EWorld = await loadWorld()
           await (await startE2EWorld(SNAPSHOT)).stop()
           await use()
@@ -120,7 +123,8 @@ export const test = SNAPSHOT
         { scope: "worker", auto: true },
       ],
       world: [
-        async ({}, use) => {
+        async ({ warmWorld }, use) => {
+          void warmWorld
           const startE2EWorld = await loadWorld()
           const world = await startE2EWorld(SNAPSHOT)
           current = world
@@ -163,7 +167,9 @@ export const test = SNAPSHOT
                 `[waiting polls] ${page.url()} (${frames.length}):\n  ${frames.join("\n  ")}`,
               )
             })
-            .catch(() => {})
+            .catch((err: unknown) =>
+              console.warn(`[waiting polls] could not read ${page.url()}:`, err),
+            )
       },
     })
   : base

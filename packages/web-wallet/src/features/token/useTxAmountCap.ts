@@ -1,34 +1,36 @@
+import { readyValue, type Resource } from "@obsidion/front-core"
 import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { tableRowByToken } from "@obsidion/core/oxide"
-import { getConfig } from "../../config/env"
-import { getDeploymentTable, l1PublicClient } from "../../config/oxideTuple"
-import { currentTxAmountCap, txAmountCap } from "./oxideToken"
+import { useSession } from "../../session/session"
 
 /**
  * A deployment's `TX_AMOUNT_CAP()`: `deployment`'s when given, else the active one's. Undefined until it is read; a
  * failed read, or a deployment that resolves to none, stays undefined. Pass a stable `deployment`.
  */
 export function useTxAmountCap(
-  deployment?: () => Promise<Pick<OxideEnvTuple, "portal"> | undefined>,
+  deployment?: Resource<Pick<OxideEnvTuple, "portal"> | null>,
 ): bigint | undefined {
+  const { chain } = useSession().page
   const [cap, setCap] = useState<bigint>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let live = true
     const read = deployment
-      ? deployment().then((tuple) =>
-          tuple ? txAmountCap(l1PublicClient(getConfig()), tuple.portal as Address) : undefined,
+      ? readyValue(deployment).then((tuple) =>
+          tuple ? readyValue(chain.txAmountCap(tuple.portal as Address)) : undefined,
         )
-      : currentTxAmountCap()
-    read.then(
-      (value) => live && setCap(value),
-      () => {},
+      : readyValue(chain.currentTxAmountCap)
+    void bestEffort(
+      "unknown",
+      read.then((value) => live && setCap(value)),
     )
     return () => {
       live = false
     }
-  }, [deployment])
+  }, [deployment, chain])
   return cap
 }
 
@@ -37,20 +39,24 @@ export function useTxAmountCap(
  * for a token the table has no row for.
  */
 export function useRowTxAmountCap(rowToken: string | undefined): bigint | undefined {
+  const { chain } = useSession().page
   const [cap, setCap] = useState<{ token: string; cap?: bigint }>()
   const token = rowToken?.toLowerCase()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!token) return
     let live = true
-    Promise.resolve()
-      .then(() => getDeploymentTable(getConfig()))
-      .then(
-        (table) => live && setCap({ token, cap: tableRowByToken(table, token)?.txAmountCap }),
-        () => {},
-      )
+    void bestEffort(
+      "unknown",
+      Promise.resolve()
+        .then(() => readyValue(chain.deploymentTable))
+        .then(
+          (table) => live && setCap({ token, cap: tableRowByToken(table, token)?.txAmountCap }),
+        ),
+    )
     return () => {
       live = false
     }
-  }, [token])
+  }, [token, chain])
   return cap?.token === token ? cap?.cap : undefined
 }

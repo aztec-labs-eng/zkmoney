@@ -71,8 +71,10 @@ type PassArgs = Parameters<typeof settlePass> extends [SavingsMoves, ...infer Re
   : never
 
 /** The pass running on each store, and the one queued behind it with the latest caller's inputs. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
 const running = new WeakMap<SavingsMoves, Promise<void>>()
 type QueuedPass = { args: PassArgs; promise: Promise<void> }
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
 const queued = new WeakMap<SavingsMoves, QueuedPass>()
 
 /**

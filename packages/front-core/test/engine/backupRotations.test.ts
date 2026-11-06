@@ -33,13 +33,19 @@ const stored = (over: Partial<BackupRotationStored> = {}): BackupRotationStored 
   owner: addr(1),
   intent: {
     rollupVersion: "6",
-    precondition: { target: addr(2), data: "0x1234", resultHash: word(3) },
-    postcondition: { target: addr(2), data: "0x1234", resultHash: word(4) },
     recipientCommitment: word(5),
     owner: addr(1),
     nonce: "7",
-    callData: "0xabcd",
     accountGasLimits: word(8),
+    record: {
+      l2Address: word(0x2b),
+      rollupVersion: "6",
+      publicKey: { x: "11", y: "12" },
+      resolverOperator: addr(13),
+    },
+    namePortalRecipient: word(0x2b),
+    key: { qx: word(21), qy: word(22) },
+    metadata: "0x0134",
   },
   sharedSecretSalt: word(9),
   nonce: "7",
@@ -106,6 +112,11 @@ const record = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord 
 const NS = "obsidion.acct."
 const LEGACY = `${NS}obsidion_backup_rotation`
 const blob = (key: string, value: unknown) => JSON.stringify({ [key]: value })
+const intentWithout = (field: keyof BackupRotationStored["intent"]) => {
+  const intent: Partial<BackupRotationStored["intent"]> = { ...stored().intent }
+  delete intent[field]
+  return intent as BackupRotationStored["intent"]
+}
 
 /** The account's rotations over `entries`: a reopen over the same entries is a reload. */
 function rotationsOver(entries = new Map<string, string>()) {
@@ -142,7 +153,43 @@ function damaged(): unknown[] {
     { ...signed, rotation: stored({ add: { ...stored().add, envelope: undefined } }) },
     { ...signed, rotation: stored({ sipa: "0x20" }) },
     { ...signed, rotation: stored({ nonce: "seven" }) },
-    { ...signed, rotation: stored({ intent: { ...stored().intent, callData: "0xabc" } }) },
+    { ...signed, rotation: stored({ intent: { ...stored().intent, metadata: "0xabc" } }) },
+    { ...signed, rotation: stored({ intent: intentWithout("record") }) },
+    { ...signed, rotation: stored({ intent: intentWithout("key") }) },
+    { ...signed, rotation: stored({ intent: intentWithout("metadata") }) },
+    { ...signed, rotation: stored({ intent: intentWithout("namePortalRecipient") }) },
+    {
+      ...signed,
+      rotation: stored({
+        intent: { ...stored().intent, key: { ...stored().intent.key, qx: "0x21" } },
+      }),
+    },
+    {
+      ...signed,
+      rotation: stored({
+        intent: {
+          ...stored().intent,
+          record: { ...stored().intent.record, publicKey: { x: "eleven", y: "12" } },
+        },
+      }),
+    },
+    // An intent persisted in the earlier call-data shape is refused.
+    {
+      ...signed,
+      rotation: {
+        ...stored(),
+        intent: {
+          rollupVersion: "6",
+          precondition: { target: addr(2), data: "0x1234", resultHash: word(3) },
+          postcondition: { target: addr(2), data: "0x1234", resultHash: word(4) },
+          recipientCommitment: word(5),
+          owner: addr(1),
+          nonce: "7",
+          callData: "0xabcd",
+          accountGasLimits: word(8),
+        },
+      },
+    },
     { ...saved, plan: { ...saved.plan, fundingAmount: "oops" } },
     { ...saved, plan: { ...saved.plan, deposited: "oops" } },
     { ...saved, publish: { count: 1, history: [{ txHash: word(1) }] } },

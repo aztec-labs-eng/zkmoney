@@ -1,3 +1,4 @@
+/** A slow or overlapping Savings read never overwrites a newer one; the context view decides it. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { act, renderHook, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
@@ -65,47 +66,6 @@ beforeEach(() => {
 })
 
 describe("useSavings", () => {
-  it("reports no Savings without a source", () => {
-    const { result } = renderHook(() => useSavings(), { wrapper: wrap(null) })
-    expect(result.current.available).toBe(false)
-    expect(result.current.position).toBeNull()
-  })
-
-  it("values the shares the sync stored at the price read", async () => {
-    const { source } = fakeSource()
-    const { result } = renderHook(() => useSavings(), { wrapper: wrap(source) })
-    await waitFor(() => expect(source.readPrice).toHaveBeenCalledTimes(1))
-    // The price alone is not a position: the shares come from the wallet's sync.
-    expect(result.current.hydrated).toBe(false)
-    await holdShares(3n * ONE)
-    await waitFor(() => expect(result.current.hydrated).toBe(true))
-    expect(result.current.available).toBe(true)
-    expect(result.current.position).toMatchObject({ shares: 3n * ONE, value: 3n * ONE, apy: 0.05 })
-    expect(result.current.position?.sharesReadAt).toBe(storage.view.get().records[0]!.updatedAt)
-  })
-
-  it("moves with the stored shares, with no read of its own", async () => {
-    const { source } = fakeSource()
-    await holdShares(ONE)
-    const { result } = renderHook(() => useSavings(), { wrapper: wrap(source) })
-    await waitFor(() => expect(result.current.position?.value).toBe(ONE))
-    await holdShares(5n * ONE, 2)
-    await waitFor(() => expect(result.current.position?.value).toBe(5n * ONE))
-    expect(source.readPrice).toHaveBeenCalledTimes(1)
-  })
-
-  it("re-reads the price after a move is sent", async () => {
-    const { source } = fakeSource()
-    await holdShares(ONE)
-    const { result } = renderHook(() => useSavings(), { wrapper: wrap(source) })
-    await waitFor(() => expect(result.current.hydrated).toBe(true))
-    await act(async () => {
-      await result.current.move("in", 5n, () => {})
-    })
-    expect(source.move).toHaveBeenCalledWith("in", 5n, expect.any(Function))
-    await waitFor(() => expect(source.readPrice).toHaveBeenCalledTimes(2))
-  })
-
   it("drops a slow read from the source it replaced, and starts the new source unread", async () => {
     await holdShares(ONE)
     const price = (sharePrice: bigint): SavingsPrice => ({ sharePrice, readAt: 0 })

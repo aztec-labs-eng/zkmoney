@@ -1,3 +1,4 @@
+import { createPace } from "@obsidion/core/cadence"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
 import { openDatabase } from "../../../src/engine/database"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -99,6 +100,7 @@ function harness(
     db: openDatabase(memoryBackend()),
     milestones: { after: async () => true, reached: () => false },
     visible: memoryStore(true).readonly,
+    pace: createPace(),
   })
   const wake = () => runtime.wake(scan)
   const detach = coordinator.attach({ wake, live: () => true })

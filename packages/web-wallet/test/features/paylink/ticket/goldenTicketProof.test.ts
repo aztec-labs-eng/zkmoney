@@ -54,7 +54,7 @@ describe("proveGoldenTicketInBrowser", () => {
       ],
       oom,
     )
-    await expect(proveGoldenTicketInBrowser({})).rejects.toBe(oom)
+    await expect(proveGoldenTicketInBrowser({}, async () => {})).rejects.toBe(oom)
     expect(sent()).toEqual({
       status: "failed",
       wasm_ms: 90,

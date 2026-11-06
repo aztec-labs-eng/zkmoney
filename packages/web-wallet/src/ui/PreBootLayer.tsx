@@ -5,7 +5,7 @@ import { isDemoMode } from "../dev/demoFlag"
 import { hasConnectStash } from "../features/contacts/connectReceive"
 import { InvitationChrome } from "../features/onboarding/InvitationChrome"
 import { readDrawnOffer } from "../features/registration/signupStash"
-import { CreateWalletStep } from "../features/onboarding/steps/CreateWalletStep/CreateWalletStep"
+import { CreateWalletLanding } from "../features/onboarding/steps/CreateWalletStep/CreateWalletStep"
 import { useLandingRate } from "../features/onboarding/steps/LandingFeatureCards"
 import { stashClaimLink } from "../features/paylink/claimStash"
 import { withExpiry } from "../features/paylink/claimWindow"
@@ -13,6 +13,8 @@ import {
   prefetchGoldenTicketOffer,
   usePrefetchedGoldenTicketOffer,
 } from "../features/paylink/goldenTicketOffer"
+import type { WebWalletConfig } from "../config/env"
+import type { PageTicketOffer } from "../features/paylink/ticketOffer"
 import { seededLink } from "../features/paylink/linkStatus"
 import { PaylinkVisitorPending } from "../features/paylink/PaylinkVisitorScreen"
 import type { PaymentLink } from "../features/paylink/types"
@@ -22,12 +24,16 @@ import { ShellRoot } from "./AppShell/AppShell"
 import { IdleBell } from "./NotificationsBell/NotificationsBell"
 import type { PreBoot } from "../session/preBoot"
 import { useStore } from "@obsidion/front-core"
-import { useFirstScreenShown } from "./PxeBoot"
+import type { LandingRate } from "../features/savings/savingsGateway"
+import { useFirstScreenShown, type BootPage } from "./PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; link: PaymentLink }
+type PreBootProps = { preBoot: PreBoot; page: BootPage; landingRate: LandingRate }
+type LayerProps = PreBootProps & { ticketOffer: PageTicketOffer }
+type VisitorProps = { link: PaymentLink; page: BootPage; ticketOffer: PageTicketOffer }
 
 /** The page the wallet opens on for a visitor with nothing stored, where one can stand in for it. */
-function preBootPage(): PreBootPage | undefined {
+function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
   try {
     // A dev build's `?mock=` onboarding preview opens its own modals.
     const preview = import.meta.env.DEV && new URLSearchParams(location.search).has("mock")
@@ -42,7 +48,7 @@ function preBootPage(): PreBootPage | undefined {
     }
     const fragment = hash.replace(/^#/, "")
     if (pathname === "/link" && fragment) {
-      return { kind: "link", link: withExpiry(seededLink(fragment), undefined) }
+      return { kind: "link", link: withExpiry(seededLink(config, fragment), undefined) }
     }
   } catch {
     // A link that does not decode waits for its error card.
@@ -57,8 +63,8 @@ function preBootPage(): PreBootPage | undefined {
  * the visitor sees it seconds sooner and nothing changes when the app takes over. A tap that needs
  * the wallet waits for it (`session/preBoot`).
  */
-export function PreBootLayer({ preBoot }: { preBoot: PreBoot }) {
-  const [page] = useState(preBootPage)
+export function PreBootLayer({ preBoot, page: bootPage, landingRate, ticketOffer }: LayerProps) {
+  const [page] = useState(() => preBootPage(bootPage.config))
   const fresh = useOriginWasFresh()
   const shown = useFirstScreenShown()
   const { left } = useStore(preBoot.taps)
@@ -70,25 +76,26 @@ export function PreBootLayer({ preBoot }: { preBoot: PreBoot }) {
       navigator={preBoot.navigator}
     >
       {page.kind === "landing" ? (
-        <PreBootLanding preBoot={preBoot} />
+        <PreBootLanding preBoot={preBoot} page={bootPage} landingRate={landingRate} />
       ) : (
-        <PreBootVisitor link={page.link} />
+        <PreBootVisitor link={page.link} page={bootPage} ticketOffer={ticketOffer} />
       )}
     </Router>,
     host,
   )
 }
 
-function PreBootLanding({ preBoot }: { preBoot: PreBoot }) {
+function PreBootLanding({ preBoot, page, landingRate }: PreBootProps) {
   const busy = useStore(preBoot.taps).create
   const navigate = useNavigate()
   // A landing that waits for its live rate leaves the boot screen up until then.
-  if (!useLandingRate().ready) return null
+  if (!useLandingRate(landingRate).ready) return null
   return (
     <ShellRoot>
-      <InvitationChrome bare landing>
-        <CreateWalletStep
+      <InvitationChrome bare landing page={page}>
+        <CreateWalletLanding
           busy={busy}
+          landingRate={landingRate}
           onCreate={() => preBoot.setCreate(true)}
           onLogIn={() => navigate("/enter", { replace: true })}
           onCancel={() => preBoot.setCreate(false)}
@@ -98,13 +105,15 @@ function PreBootLanding({ preBoot }: { preBoot: PreBoot }) {
   )
 }
 
-function PreBootVisitor({ link }: { link: PaymentLink }) {
+function PreBootVisitor({ link, page, ticketOffer }: VisitorProps) {
   const navigate = useNavigate()
   // The offer needs no wallet: read now, the page has it when it mounts.
-  useEffect(prefetchGoldenTicketOffer, [])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  useEffect(() => prefetchGoldenTicketOffer(ticketOffer), [ticketOffer])
   // Saved as the page does, so a sign-in started here still claims the link.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => stashClaimLink(tabStash, link.fragment), [link.fragment])
-  const offer = usePrefetchedGoldenTicketOffer()
+  const offer = usePrefetchedGoldenTicketOffer(ticketOffer)
   return (
     <ShellRoot>
       <PaylinkVisitorPending
@@ -112,6 +121,7 @@ function PreBootVisitor({ link }: { link: PaymentLink }) {
         offer={offer}
         bell={<IdleBell />}
         onLogIn={() => navigate("/enter?choose=1")}
+        page={page}
       />
     </ShellRoot>
   )

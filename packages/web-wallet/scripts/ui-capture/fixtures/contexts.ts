@@ -32,7 +32,13 @@ const tokenService = {
   fetchTokenInformation: async () => TOKEN_INFO,
   metadata: TOKEN_INFO,
 }
-const ready: Record<string, unknown> = { wallet, account, token: tokenService, teeSigner: opaque }
+const ready: Record<string, unknown> = {
+  wallet,
+  account,
+  token: tokenService,
+  teeSigner: opaque,
+  contractService: opaque,
+}
 // Only explicitly listed UI consumers receive these readiness values. WalletGate, provider setup,
 // sync loops, and transaction implementations continue to read the real session resources.
 export const useResource: typeof actual.useResource = (resource) => {
@@ -40,10 +46,4 @@ export const useResource: typeof actual.useResource = (resource) => {
   return fixtureState() && resource && resource.name in ready
     ? (ready[resource.name] as typeof value)
     : value
-}
-export function useContractServiceContext() {
-  const context = actual.useContractServiceContext()
-  return fixtureState()
-    ? ({ ...context, contractService: opaque } as unknown as typeof context)
-    : context
 }

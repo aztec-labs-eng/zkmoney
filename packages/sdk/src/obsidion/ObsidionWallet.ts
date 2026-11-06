@@ -6,7 +6,7 @@ import {
   type FeeOptions,
 } from "@aztec-labs/wallet-sdk/base-wallet"
 import {
-  ContractService,
+  type ContractService,
   DEFAULT_CONTRACTS,
   getSimulatedAlphaAccountArtifact,
   type ContractName,
@@ -108,6 +108,7 @@ import {
 } from "@aztec-labs/aztec.js/contracts"
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec-labs/aztec.js/wallet"
+import { createPace, type Pace } from "@obsidion/core/cadence"
 import { waitForTx } from "../utils/waitForTx.js"
 import { displayDebugLogs } from "@aztec-labs/pxe/client/lazy"
 import { inspect } from "util"
@@ -144,7 +145,14 @@ export interface ObsidionWalletOptions {
    * taken.
    */
   chainInfo?: WalletChainInfo
+  /** The page's: every receipt wait reads on it. Plain timers when absent. */
+  pace?: Pick<Pace, "wait">
+  /** Builds the wallet's contract service on its first read. */
+  contractService?: ContractServiceFactory
 }
+
+/** A wallet's contract service, over the wallet's node and PXE. */
+export type ContractServiceFactory = (node: AztecNode, pxe: PXE) => ContractService
 
 /** `networkId` is the pinned rollup address; absent, `create` reads the node's. */
 export type CreateWalletOptions = ObsidionWalletOptions & { networkId?: string }
@@ -222,6 +230,11 @@ export class ObsidionWallet extends BaseWallet {
   public readonly pendingTxStore: IPendingTxStore
 
   private readonly pinnedChainInfo: WalletChainInfo | undefined
+  private readonly contractServiceFactory: ContractServiceFactory | undefined
+  private builtContractService: ContractService | undefined
+
+  /** What every receipt wait reads on. */
+  public readonly pace: Pick<Pace, "wait">
 
   /** The rollup's L1 address: the network the wallet's records belong to. */
   constructor(
@@ -233,6 +246,14 @@ export class ObsidionWallet extends BaseWallet {
     super(pxe, node)
     this.pendingTxStore = opts?.pendingTxStore ?? new InMemoryPendingTxStore()
     this.pinnedChainInfo = opts?.chainInfo
+    this.pace = opts?.pace ?? createPace()
+    this.contractServiceFactory = opts?.contractService
+  }
+
+  /** Where account builds and contract services read artifacts and addresses. */
+  get contractService(): ContractService {
+    if (!this.contractServiceFactory) throw new Error("This wallet has no contract service")
+    return (this.builtContractService ??= this.contractServiceFactory(this.node, this.pxe))
   }
 
   /** The pin as `Fr`s, else the base class's node snapshot; feeds every tx context and authwit. */
@@ -302,7 +323,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   protected async getAccountArtifact(): Promise<ContractArtifact> {
-    return ContractService.getInstance().getArtifactForContract(this.getAccountContractName())
+    return this.contractService.getArtifactForContract(this.getAccountContractName())
   }
 
   protected getAccountContractName(): ContractName {
@@ -314,6 +335,7 @@ export class ObsidionWallet extends BaseWallet {
       artifact: await this.getAccountArtifact(),
       contractName: this.getAccountContractName(),
       pxe: this.pxe,
+      contractService: this.contractService,
     }
   }
 
@@ -1145,10 +1167,12 @@ export class ObsidionWallet extends BaseWallet {
       }
 
       const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
-      const receipt = await waitForTx(this.aztecNode, txHash, {
-        ...this.defaultWaitOpts,
-        ...waitOpts,
-      })
+      const receipt = await waitForTx(
+        this.aztecNode,
+        txHash,
+        { ...this.defaultWaitOpts, ...waitOpts },
+        this.pace,
+      )
       provingProgress.emitStageComplete(ProvingStage.Mining, opId)
 
       if (receipt.isMined() && receipt.debugLogs?.length) {

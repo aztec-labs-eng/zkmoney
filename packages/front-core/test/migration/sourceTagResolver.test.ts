@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
 import { sourceTagResolver } from "../../src/core/migration/sourceTagResolver"
+import { deploymentScans } from "../../src/oxide/resolverOperatorRecords"
 
 const tuple = {
   portal: `0x${"01".repeat(20)}`,
@@ -22,7 +23,7 @@ describe("sourceTagResolver", () => {
         throw new Error("RPC unavailable")
       },
     } as unknown as PublicClient
-    const resolve = sourceTagResolver(client, tuple, 200n)!
+    const resolve = sourceTagResolver(deploymentScans(), client, tuple, 200n)!
 
     expect(await resolve("alice")).toBeNull()
     const afterFirst = reads

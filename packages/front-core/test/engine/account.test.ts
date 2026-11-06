@@ -7,7 +7,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { accountResource, createAccountRecord } from "../../src/engine/account"
+import { accountResource, createAccountRecord, type AccountRecord } from "../../src/engine/account"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { fixed, valueOf } from "../../src/engine/resource"
@@ -161,21 +161,28 @@ describe("createAccountRecord", () => {
     },
   )
 
-  it("lets a sign-in replace an unreadable blob, which this record and the next open read", async () => {
+  const SAVED = {
+    type: "saved",
+    completeAddress: "0xv5",
+    signer: LEGACY.signKeyConfig.webauthnData,
+  } as const
+  const saved = { completeAddress: "0xv5", signKeyConfig: LEGACY.signKeyConfig }
+  const entered = (record: AccountRecord) =>
+    record.apply({ type: "entered" }).then((r) => r !== undefined)
+
+  it("stays failed after a sign-in replaces an unreadable blob, which the next open reads", async () => {
     const blob = "not json"
     const backend = memoryBackend(new Map([["obsidion_accounts", blob]]))
-    const saved = { completeAddress: "0xv5", signKeyConfig: LEGACY.signKeyConfig } as AccountState
     const record = createAccountRecord({ db: openDatabase(backend) })
-    const seen: unknown[] = []
-    record.view.subscribe(() => seen.push(record.view.get().value))
     await expect(record.get()).rejects.toThrow()
-    await record.save(saved)
-    expect(await record.get()).toEqual(saved)
+    await expect(entered(record)).rejects.toThrow()
+    expect(await record.apply(SAVED)).toEqual(saved)
     await new Promise((r) => setTimeout(r))
-    expect(record.view.get()).toMatchObject({ value: saved, loaded: true, failed: false })
-    expect(seen.at(-1)).toEqual(saved)
-    expect(await record.firstEntry()).toBe(true)
-    expect(await createAccountRecord({ db: openDatabase(backend) }).get()).toMatchObject(saved)
+    await expect(record.get()).rejects.toThrow()
+    expect(record.view.get()).toMatchObject({ value: undefined, failed: true })
+    const next = createAccountRecord({ db: openDatabase(backend) })
+    expect(await next.get()).toEqual(saved)
+    expect(await entered(next)).toBe(true)
     expect(backend.entries.get("obsidion_accounts")).toBe(blob)
   })
 
@@ -185,21 +192,34 @@ describe("createAccountRecord", () => {
       ["acct/account/current", "{}"],
     ])
     const record = createAccountRecord({ db: openDatabase(memoryBackend(entries)) })
-    await expect(record.save({ completeAddress: "0xv5" } as AccountState)).rejects.toThrow()
+    await expect(record.apply(SAVED)).rejects.toThrow()
     expect(entries.get("acct/account/current")).toBe("{}")
   })
 
   it("keeps the entry mark when a recovery saves the account again", async () => {
     const record = open({ obsidion_accounts: JSON.stringify(LEGACY) })
-    expect(await record.firstEntry()).toBe(true)
-    await record.save({ completeAddress: "0xv5", signKeyConfig: LEGACY.signKeyConfig })
+    expect(await entered(record)).toBe(true)
+    await record.apply(SAVED)
     expect((await record.get())?.enteredAt).toEqual(expect.any(Number))
-    expect(await record.firstEntry()).toBe(false)
+    expect(await entered(record)).toBe(false)
   })
 
   it("marks the first of two overlapping entries only", async () => {
     const record = open({ obsidion_accounts: JSON.stringify(LEGACY) })
-    expect(await Promise.all([record.firstEntry(), record.firstEntry()])).toEqual([true, false])
-    expect(await record.firstEntry()).toBe(false)
+    expect(await Promise.all([entered(record), entered(record)])).toEqual([true, false])
+    expect(await entered(record)).toBe(false)
+  })
+
+  it("reads the same account after a reload, and a repeated write changes no byte", async () => {
+    const backend = memoryBackend()
+    const first = createAccountRecord({ db: openDatabase(backend) })
+    await first.apply(SAVED)
+    await entered(first)
+    const before = new Map(backend.entries)
+    const reloaded = createAccountRecord({ db: openDatabase(backend) })
+    expect(await reloaded.get()).toEqual(await first.get())
+    await reloaded.apply(SAVED)
+    expect(await entered(reloaded)).toBe(false)
+    expect(backend.entries).toEqual(before)
   })
 })

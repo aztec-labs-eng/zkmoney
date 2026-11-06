@@ -270,7 +270,7 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
         !(
           i.kind === "bridge.withdrawal" && withdrawalIntent(i.record, paid(i.record)) === "backup"
         ) &&
-        !(i.kind === "bridge.sipaDeposit" && i.record.intent === "user-op") &&
+        !(i.kind === "bridge.sipaDeposit" && i.record.intent === "add-passkey") &&
         // Funds there never reach the balance on their own; Activity keeps their history.
         !(
           i.kind === "bridge.sipaDeposit" && isDepositToPrevious(i.record, sources.previousAccount)

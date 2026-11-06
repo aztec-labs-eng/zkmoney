@@ -1,11 +1,15 @@
+import { semiDeviceBound } from "@obsidion/passkey-web"
 import { createExternalState } from "../../lib/externalState"
 import type { BackupRecord } from "../../platform/auth/WebPasskeyIdentityMap"
 
 /**
- * Whether a record's passkey lives on one device. A record written before the flag was kept counts
- * when the creation driver judged it a security key; any other waits for its next prompt here.
+ * Whether a record's passkey lives on one device. A Proton Pass passkey counts
+ * (`semiDeviceBound`); only a record this browser's creation wrote carries the provider id. A
+ * record written before the flag was kept counts when the creation driver judged it a security
+ * key; any other waits for its next prompt here.
  */
 function deviceBound(record: BackupRecord): boolean {
+  if (semiDeviceBound(record.prfAaguid)) return true
   if (record.backupEligible !== undefined) return !record.backupEligible
   return record.securityKey === true
 }
@@ -34,10 +38,12 @@ export function backupReminderApplies(facts: BackupReminderFacts): boolean {
 }
 
 /** "Not now" hides the reminder until the page loads again, the next session. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1710
 export const backupReminderDismissed = createExternalState(false)
 
 /**
  * Set when the Passkeys sheet reads more than one key on the account. Held for the page, which
  * serves one account; the next sign-in here writes the chain's key set to the record.
  */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1710
 export const backupSeenOnChain = createExternalState(false)

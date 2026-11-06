@@ -89,6 +89,7 @@ async function compose(storage: ReturnType<typeof memory>, who: ReturnType<typeo
     network: "sandbox" as never,
     secretKey: {} as never,
     client: {} as never,
+    scans: { operatorRecords: async () => [] },
     storage,
     lock: (fn) => fn(),
     key: "run",

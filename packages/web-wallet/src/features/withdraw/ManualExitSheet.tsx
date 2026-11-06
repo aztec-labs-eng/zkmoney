@@ -1,3 +1,4 @@
+import type { Pace } from "@obsidion/core/cadence"
 import { Modal } from "../../ui/Modal"
 /**
  * The confirm sheet for sending funds out from the user's own L1 wallet, such as a withdrawal no
@@ -7,12 +8,12 @@ import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
 import { lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { HashRow, l1TxUrl } from "../../ui/detailRows"
+import { HashRow, l1Links } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { isWalletRejection, useL1Wallet } from "../../session/l1Wallet"
+import { useSession } from "../../session/session"
 import type { L1ExitStage } from "../sipa/l1ExitChannels"
 import {
   useWalletPrompt,
@@ -37,6 +38,8 @@ export interface ManualExitRunOptions {
   onStage: (stage: L1ExitStage) => void
   /** A run of several transactions: the next one is a new wallet request. */
   nextRequest: () => void
+  /** The page's: the L1 receipt wait polls at its interval. */
+  pace: Pick<Pace, "foreignMs">
 }
 
 export function ManualExitSheet({
@@ -78,7 +81,9 @@ export function ManualExitSheet({
   done: ReactNode
   onClose: () => void
 }) {
-  const config = getConfig()
+  const { page } = useSession()
+  const { config, pace } = page
+  const { l1TxUrl } = l1Links(config)
   const { copied, copy } = useCopy()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -121,6 +126,7 @@ export function ManualExitSheet({
         from: (l1.account as Hex | null) ?? undefined,
         onHelperOpened: setSubmitUrl,
         onStage,
+        pace,
         nextRequest: () => {
           request = prompt.begin()
           setStage(undefined)

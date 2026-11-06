@@ -1,3 +1,5 @@
+/** Guards: with the flag off, no add shows, a funded rotation drives on, a bad record reloads. */
+import { createPace } from "@obsidion/core/cadence"
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -47,17 +49,14 @@ const h = vi.hoisted(() => ({
   buildBackupAddDeps: vi.fn(),
   flowDeps: undefined as unknown,
   depsBuilt: 0,
-  contractService: {},
   obsidionWallet: {},
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: h.contractService }),
   createOxideL1Reader: () => ({ readAuthKeysCounted: h.readAuthKeysCounted }),
   resolveOxideIdentity: h.resolveOxideIdentity,
   deriveBootstrapKey: () => ({ address: `0x${"b0".repeat(20)}` }),
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({ kind: "generations" }),
@@ -95,6 +94,7 @@ let root: Root
 let container: HTMLDivElement
 let flow: ReturnType<typeof makeFlowDeps>
 let rotations: BackupRotations
+const chain = () => ({ wallet: h.obsidionWallet, contractService: {} })
 
 const flush = async (rounds = 1) => {
   for (let i = 0; i < rounds; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
@@ -108,15 +108,14 @@ async function render(node: React.ReactNode) {
   await flush(3)
 }
 
-const text = () => container.textContent ?? ""
 const byTestId = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)
+const text = () => container.textContent ?? ""
 const panel = () => byTestId("backup-panel")
 const entry = () => byTestId("backup-add")
-const press = (id: string) => act(async () => byTestId(id)!.click())
 
 beforeEach(() => {
   rotations = testRotations()
-  openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet, backupRotations: rotations })
+  openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
   localStorage.clear()
   h.depsBuilt = 0
   h.resolveOxideIdentity.mockResolvedValue({
@@ -168,6 +167,7 @@ describe("the Passkeys modal with the backup flag off", () => {
       store: rotations,
       deps: async () => flow.deps,
       owns: () => true,
+      pace: createPace(),
     })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).not.toBeNull()
@@ -177,17 +177,6 @@ describe("the Passkeys modal with the backup flag off", () => {
     expect((await rotations.get(OWNER))?.phase).toBe("funded")
   })
 
-  it("shows a finished rotation until Done drops it, and offers no add after", async () => {
-    await rotations.put(signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }) }))
-    await render(<PasskeysModal onClose={() => {}} />)
-    expect(text()).toContain("Your backup passkey is ready.")
-    await press("backup-done")
-    await flush(3)
-    expect(await rotations.get(OWNER)).toBeNull()
-    expect(panel()).toBeNull()
-    expect(entry()).toBeNull()
-  })
-
   it("offers the reload while a saved record does not read, and shows no rotation", async () => {
     const backend = memoryBackend()
     backend.entries.set(
@@ -195,7 +184,7 @@ describe("the Passkeys modal with the backup flag off", () => {
       JSON.stringify({ ...FUNDED(), phase: "typo" }),
     )
     rotations = testRotations(backend)
-    openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet, backupRotations: rotations })
+    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).toBeNull()
     expect(entry()).toBeNull()

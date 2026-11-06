@@ -5,11 +5,11 @@ import {
   canSelfFinalizeWithdrawal,
   withdrawalAmounts,
   type WithdrawalRecord,
+  memoryStore,
   useStore,
   useResource,
 } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
 import { fireEvent, fireOnboardingEvent, reportLanding } from "../../lib/analytics"
 import { markTicketChannel } from "../../lib/trafficSource"
 import { shortL1Addr, usdFigure } from "../../ui/format"
@@ -24,6 +24,7 @@ import { SwapExitModal } from "../withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "@obsidion/front-core"
 import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
+import type { BootPage } from "../../ui/PxeBoot"
 import {
   clearTicketSignup,
   peekTicketSignup,
@@ -32,7 +33,8 @@ import {
   stashTicketSignup,
 } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
-import { useGoldenTicketOffer, type GoldenTicketOffer } from "./goldenTicketOffer"
+import { useGoldenTicketOffer } from "./goldenTicketOffer"
+import type { GoldenTicketOffer } from "./ticketOffer"
 import { ticketKnownSpent } from "./ticketSpent"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
@@ -52,6 +54,10 @@ import { CLOSED_LINK_COPY } from "./claimWindow"
 import { senderLine } from "./senderLine"
 import type { PaymentLink } from "./types"
 import { useSession } from "../../session/session"
+import { useOpened } from "../../ui/useScreenFlow"
+import { wallClock } from "../../lib/clock"
+
+const NO_CLOCK = memoryStore(0).readonly
 
 /** A typed name's own schedule, base units: what a link with no ticket pays for it. */
 const NAME_SCHEDULE = {
@@ -90,12 +96,14 @@ export function PaylinkVisitorScreen({
   const navigate = useNavigate()
   const { state: routeState } = useLocation()
   const session = useSession()
+  const { config } = session.page
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const device = useStore(session.device)
   // A claim is offered only once the window is known to be open; the chain refuses one before.
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
-  const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node)
+  const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node, session.page.seconds)
   // The status reads stopped without the note, so the cash-out waits on a re-read.
   const unreadable =
     statusSettled && link.status === "unclaimed" && (noteMissed || link.claimableFrom == null)
@@ -108,14 +116,11 @@ export function PaylinkVisitorScreen({
   const [cashOut, setCashOut] = useState(false)
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [exit, setExit] = useState<"finalize" | SwapExitReason | null>(null)
-  // The manual exits open on elapsed time, not on a record write, so the page re-reads the clock.
-  const [now, setNow] = useState(Date.now)
+  // The manual exits open on elapsed time, not on a record write, so the page re-reads the clock
+  // once the burn is sent.
+  const [openedAt] = useState(Date.now)
   const burned = !!withdrawal?.l2TxHash
-  useEffect(() => {
-    if (!burned) return
-    const id = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(id)
-  }, [burned])
+  const now = useStore(burned ? wallClock : NO_CLOCK, (t) => (burned ? t : openedAt))
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
@@ -123,10 +128,11 @@ export function PaylinkVisitorScreen({
   // A ticket this browser already saw refused as spent is no ticket.
   const offer = offered && ticketKnownSpent(device, link.fragment) ? null : offered
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     stashClaimLink(tabStash, link.fragment)
   }, [link.fragment])
-  useEffect(() => reportLanding("paylink"), [])
+  useOpened(() => reportLanding("paylink"))
 
   // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
   // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
@@ -135,6 +141,7 @@ export function PaylinkVisitorScreen({
   // the session the page holds then.
   const held = useRef(session)
   held.current = session
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!ticketSignup) return
     return () => {
@@ -183,7 +190,7 @@ export function PaylinkVisitorScreen({
   // Either signup mode is picked only once the voucher read has answered: the link pays for the
   // account, ticket or name price, only through it.
   const voucherUnread = !known
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const decimals = tokenDecimalsForNetwork(config.network)
   // The note's amount as this page read it: it decides whether a new ticket signup may start, and
   // prices the signup's split at once.
   const amount = linkBaseUnits(link.amount, decimals)
@@ -263,6 +270,7 @@ export function PaylinkVisitorScreen({
   const resumable = ticketSignupResumable(session, link.fragment)
   const sentHere = receivesToAccount(routeState)
   const resumed = useRef(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (resumed.current || signup || tracking) return
     if (offer === undefined || voucherUnread) return
@@ -279,6 +287,7 @@ export function PaylinkVisitorScreen({
     }
   })
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!tracking && ticketOffered === true) reportTicketStart()
   })
@@ -296,7 +305,7 @@ export function PaylinkVisitorScreen({
   let page: ReactNode
   if (tracking) {
     page = (
-      <InvitationChrome actions={bell}>
+      <InvitationChrome actions={bell} page={session.page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
           {summary}
           <p className="ww-invite-modal-foot">
@@ -331,7 +340,7 @@ export function PaylinkVisitorScreen({
     // A closed link has nothing to offer: the message is the whole page. A link this browser is
     // cashing out reads as claimed once the burn lands, so that sheet stays up until it resolves.
     page = (
-      <InvitationChrome actions={bell}>
+      <InvitationChrome actions={bell} page={session.page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
           {summary}
         </div>
@@ -352,7 +361,7 @@ export function PaylinkVisitorScreen({
       : "Slower. Public onchain payment."
     const externalPending = !error && (checking || (!unreadable && !countdown && !deps))
     page = (
-      <InvitationChrome actions={bell}>
+      <InvitationChrome actions={bell} page={session.page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
           {summary}
           <VisitorChoices
@@ -432,7 +441,7 @@ export function PaylinkVisitorScreen({
     )
   } else {
     page = (
-      <InvitationChrome actions={bell}>
+      <InvitationChrome actions={bell} page={session.page}>
         <PaylinkOnboardingScreen embedded inviteHeader={summary} />
       </InvitationChrome>
     )
@@ -449,6 +458,7 @@ export function PaylinkVisitorScreen({
           record={withdrawal}
           reason={exit}
           linkFragment={link.fragment}
+          pace={session.page.pace}
           onClose={() => setExit(null)}
         />
       )}
@@ -476,15 +486,17 @@ export function PaylinkVisitorPending({
   offer,
   bell,
   onLogIn,
+  page,
 }: {
   link: PaymentLink
   /** The network's ticket offer, once read. */
   offer: GoldenTicketOffer | null | undefined
   bell: ReactNode
   onLogIn: () => void
+  page: BootPage
 }) {
   return (
-    <InvitationChrome actions={bell}>
+    <InvitationChrome actions={bell} page={page}>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
         <VisitorSummary link={link} statusSettled={false} noVoucher={false} />
         {link.status === "unclaimed" && (

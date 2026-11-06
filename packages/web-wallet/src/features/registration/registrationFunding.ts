@@ -12,7 +12,7 @@ import {
   type SipaFundingToken,
 } from "@obsidion/front-core"
 import { readFundingTransfers, type SipaFundingTransfer } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../../config/env"
+import type { PageFacts } from "../../session/pageChain"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { useSession } from "../../session/session"
 import { sipaFundingTokens } from "../sipa/loadDepositFacts"
@@ -106,12 +106,12 @@ export function fundingTransfers(read: FundingRead, deposits: Pick<SipaDeposits,
 
 /** Reads the address's funding from every accepted token's Transfer logs. */
 export const chainFunding =
-  (config: () => WebWalletConfig): FundingRead =>
+  (page: () => PageFacts): FundingRead =>
   async (token, sipa) => {
-    const c = config()
+    const c = page().config
     const client = l1PublicClient(c)
     const tokens = await sipaFundingTokens(
-      c,
+      page(),
       { address: token, symbol: WALLET_TOKEN_SYMBOL, decimals: tokenDecimalsForNetwork(c.network) },
       "registration",
     )
@@ -131,6 +131,7 @@ export const chainFunding =
 export function useFundingTransfer(record: PendingRegistrationRecord | null) {
   const { fundingTransfers } = useSession()
   const read = record ? fundingTransfers.of(record) : null
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => read?.demand(), [read])
   return useResource(read)
 }

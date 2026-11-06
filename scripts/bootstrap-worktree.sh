@@ -148,7 +148,8 @@ compile_contracts() {
   TARGETS=(build:contracts "${TARGETS[@]}")
 }
 
-NOIR_STORE=$CACHE_ROOT/noir
+# CI points NOIR_STORE at its .noir-store, so deploys and CI share compiled packages.
+NOIR_STORE=${NOIR_STORE:-$CACHE_ROOT/noir}
 noir_cache() { env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY AZTEC_VERSION="$AZTEC_VERSION" \
   node .github/scripts/noir-cache.mjs "$@" --store "$NOIR_STORE"; }
 # The source key a complete artifact set was built from, stamped by build_contracts.sh, this script, or the CI job that

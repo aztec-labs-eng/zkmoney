@@ -29,6 +29,9 @@ import {
   type PasskeyAssertRequest,
   type PasskeyCeremony,
   type PasskeyRequestScope,
+  PROTON_PASS,
+  PROTON_PASS_AAGUID,
+  type SignUpChoice,
   type UserAgentInfo,
   parseUserAgent,
 } from "@obsidion/passkey-web"
@@ -36,7 +39,10 @@ import { backupReminderApplies } from "../../../src/features/backupPasskey/backu
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
-import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
+import {
+  type BackupRecord,
+  WebPasskeyIdentityMap,
+} from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { storageIdFromSecret, cachedMsk } from "../../../src/platform/storage/activeStorage"
 import {
   FakePasskeyCeremony,
@@ -648,6 +654,158 @@ describe("a Windows Hello account from Chrome on Windows 11", () => {
       ...ROW,
       managers: ["gpm", "1password"],
     })
+  })
+})
+
+describe("a Proton Pass account from Chrome on a Mac", () => {
+  const ROW: LaptopCreation = {
+    local: true,
+    os: "macos",
+    row: "macChrome",
+    managers: ["apple", "gpm", "1password", "proton"],
+    withdrawn: [],
+  }
+  const ANDROID_CHROME_UA =
+    "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36"
+  const on = (userAgent: string) => async () => parseUserAgent({ userAgent })
+  /** This computer's own synced answer, as Proton Pass's extension gives it. */
+  const PROTON: ServiceOptions = {
+    posture: "laptop",
+    route: "local",
+    aaguid: PROTON_PASS_AAGUID,
+    trustsAttachmentLabel: true,
+    userAgent: on(MAC_CHROME_UA),
+  }
+  const signUp = async (choice: SignUpChoice = "proton") => {
+    const made = makeService(PROTON)
+    made.service.useLaptopCreation(ROW, choice)
+    const created = await made.service.createPasskey("@alice", undefined, { route: "this-device" })
+    await made.service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      prfSlot: created.prfSlot,
+      prfAaguid: created.prfAaguid,
+      isMskRoot: true,
+      transports: created.transports,
+    })
+    return { ...made, created }
+  }
+  const browser = (
+    ceremony: PasskeyCeremony,
+    userAgent: string,
+    storage: Database = openDatabase(memoryBackend()),
+  ) =>
+    new WebAlphaAuthService({
+      ...pageOver(storage),
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+      userAgent: on(userAgent),
+    })
+  const reminded = (record: BackupRecord | undefined) =>
+    backupReminderApplies({
+      enabled: true,
+      record,
+      noAddSaved: true,
+      backupOnChain: false,
+      dismissed: false,
+    })
+  /** The record a sign-in writes, as the app does: no provider id of its own. */
+  const signedIn = (recovered: { credentialId: string; pubkey: string }) =>
+    ({
+      credentialId: recovered.credentialId,
+      l2Address: "0xacct",
+      pubkey: recovered.pubkey,
+      prfSlot: "second",
+      isMskRoot: true,
+      passkeySet: [recovered.pubkey],
+      authenticatorType: "platform",
+    }) as const
+
+  it("sends the pick to the kept wrapper, steered to this device, and records a synced passkey Home still reminds", async () => {
+    const { ceremony, storage, created } = await signUp()
+    expect(ceremony.creates[0]).toMatchObject({ extensionAllowed: true, hints: ["client-device"] })
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    expect(entry).toMatchObject({ prfAaguid: PROTON_PASS_AAGUID, backupEligible: true })
+    expect(reminded(entry)).toBe(true)
+  })
+
+  it("signs back in with the same secret, and the record it rewrites keeps the provider id", async () => {
+    const { service, storage, created } = await signUp()
+    service.clear()
+    const recovered = await service.recoverPasskey({ credentialId: created.credentialId })
+    expect(recovered.candidates.second?.toString()).toBe(created.secretKey.toString())
+    const adopted = await service.adoptAccountPasskey(accountOf(rootKey(created)))
+    expect(adopted.candidates.second?.toString()).toBe(created.secretKey.toString())
+    await service.recordRecoveryMetadata(signedIn(recovered))
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    expect(entry).toMatchObject({ prfAaguid: PROTON_PASS_AAGUID, backupEligible: true })
+    expect(reminded(entry)).toBe(true)
+  })
+
+  it("opens on a fresh browser, whose record carries no provider id and so no reminder", async () => {
+    const { ceremony, created } = await signUp()
+    const storage = openDatabase(memoryBackend())
+    const fresh = browser(ceremony, MAC_CHROME_UA, storage)
+    const recovered = await fresh.recoverPasskey({})
+    expect(recovered.candidates.second?.toString()).toBe(created.secretKey.toString())
+    await fresh.recordRecoveryMetadata(signedIn(recovered))
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    expect(entry).toMatchObject({ backupEligible: true })
+    expect(entry?.prfAaguid).toBeUndefined()
+    expect(reminded(entry)).toBe(false)
+  })
+
+  it("refuses its answer to any other pick, which sends no kept wrapper", async () => {
+    for (const choice of ["computer", "1password"] as const) {
+      const { service, ceremony } = makeService({ ...PROTON, prfAtCreate: false })
+      service.useLaptopCreation(ROW, choice)
+      await expect(
+        service.createPasskey("@alice", undefined, { route: "this-device" }),
+      ).rejects.toMatchObject({ name: "UnsupportedProviderError", providerName: PROTON_PASS })
+      expect(ceremony.creates[0]!.extensionAllowed).toBeUndefined()
+      expect(ceremony.assertRequests).toHaveLength(0)
+    }
+  })
+
+  it("is offered only where the build withdraws nothing", async () => {
+    const service = (withdrawnManagers?: readonly LocalManager[]) =>
+      new WebAlphaAuthService({
+        ...pageOver(openDatabase(memoryBackend())),
+        rpId: "localhost",
+        posture: () => "laptop",
+        laptopCreation: async () => ROW,
+        ...(withdrawnManagers ? { withdrawnManagers } : {}),
+      })
+    expect(await service().probeLaptopCreation()).toEqual(ROW)
+    expect(await service(["windows_hello", "proton"]).probeLaptopCreation()).toEqual({
+      ...ROW,
+      managers: ["apple", "gpm", "1password"],
+    })
+  })
+
+  it("on an Android phone, binds where the build offers it and is refused where it withdraws it", async () => {
+    const phone = (withdrawnManagers?: readonly LocalManager[]) => {
+      const ceremony = new FakePasskeyCeremony({ route: "local", aaguid: PROTON_PASS_AAGUID })
+      const service = new WebAlphaAuthService({
+        ...pageOver(openDatabase(memoryBackend())),
+        rpId: "localhost",
+        ceremony,
+        posture: () => "phone",
+        userAgent: on(ANDROID_CHROME_UA),
+        ...(withdrawnManagers ? { withdrawnManagers } : {}),
+      })
+      return { ceremony, service }
+    }
+    const offered = phone()
+    expect((await offered.service.createPasskey("@alice")).prfAaguid).toBe(PROTON_PASS_AAGUID)
+    const withdrawn = phone(["windows_hello", "proton"])
+    await expect(withdrawn.service.createPasskey("@alice")).rejects.toMatchObject({
+      name: "UnsupportedProviderError",
+      providerName: PROTON_PASS,
+    })
+    expect(withdrawn.ceremony.assertRequests).toHaveLength(0)
   })
 })
 

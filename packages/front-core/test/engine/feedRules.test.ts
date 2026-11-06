@@ -129,7 +129,7 @@ describe("depositDetailOffer", () => {
     } as const
     const at = { processing: cleared, now: NOW }
     for (const record of [stuck, fresh]) {
-      const rotation = { ...record, recoveryAddress: "", origin, intent: "user-op" as const }
+      const rotation = { ...record, recoveryAddress: "", origin, intent: "add-passkey" as const }
       expect(depositDetailOffer({ ...rotation, intent: undefined }, at)).not.toBeNull()
       expect(depositExitOffer(rotation, at)).toBeNull()
       expect(depositDetailOffer(rotation, at)).toBeNull()
@@ -155,6 +155,15 @@ describe("recoveryReasonFor", () => {
       expect(recoveryReasonFor(at({ phase, startTime: NOW - STUCK_SWEEP_MS + 1 }), NOW)).toBeNull()
     },
   )
+
+  it("runs the clock from the last ask to publish again, however the payment is dated", () => {
+    // A payment found late is dated hours back; on a chain ahead of this clock, it is ahead.
+    for (const startTime of [NOW - 2 * 60 * 60_000, NOW + 60 * 60_000]) {
+      const asked = at({ startTime, republishAskedAt: NOW })
+      expect(recoveryReasonFor(asked, NOW + STUCK_SWEEP_MS - 1)).toBeNull()
+      expect(recoveryReasonFor(asked, NOW + STUCK_SWEEP_MS)).toBe("stuck")
+    }
+  })
 
   it("offers nothing without the note's message secret", () => {
     // Half the recovery key derives from it.
@@ -209,7 +218,7 @@ describe("fundingRecovery", () => {
     } as BackupRotationRecord)
   const recovery = { txHash: `0x${"06".repeat(32)}` as Hex }
   const plan = { deposited: "1800" } as BackupRotationRecord["plan"]
-  const held = { ...stuck, intent: "user-op", phase: "recoverable" } as SipaDeposit
+  const held = { ...stuck, intent: "add-passkey", phase: "recoverable" } as SipaDeposit
   const of = (rotations: readonly BackupRotationRecord[] | "unread", deposit = held) =>
     fundingRecovery(funding, rotations, deposit)
 
@@ -289,7 +298,7 @@ describe("backupAdded", () => {
       fundings: [{ attemptId: "a1", localId: funding.localId, outcome: "mined" }],
       ...over,
     } as BackupRotationRecord)
-  const unswept = { ...stuck, intent: "user-op", phase: "funded" } as SipaDeposit
+  const unswept = { ...stuck, intent: "add-passkey", phase: "funded" } as SipaDeposit
   const swept = { ...unswept, phase: "claimed", sweepTxHash: "0x01" } as SipaDeposit
 
   it("reads added once the attempt passed the account change", () => {
@@ -370,7 +379,7 @@ describe("backupAddCost", () => {
   const sweep = { inboxIndex: "1", sweepTxHash: "0x01", netAmount: cents(60n), fee: cents(50n) }
   const credit = {
     ...stuck,
-    intent: "user-op",
+    intent: "add-passkey",
     phase: "claimed",
     netAmount: cents(60n),
     fee: cents(50n),
@@ -447,14 +456,16 @@ describe("backupFundingQuote", () => {
 
 describe("withdrawalIntent", () => {
   it("reads a burn that names no intent as a backup passkey's funding by the address it paid", () => {
-    expect(withdrawalIntent({}, { intent: "user-op" })).toBe("backup")
+    expect(withdrawalIntent({}, { intent: "add-passkey" })).toBe("backup")
     expect(withdrawalIntent({}, { intent: "registration" })).toBeUndefined()
     expect(withdrawalIntent({}, undefined)).toBeUndefined()
   })
 
   it("keeps the intent a record names", () => {
     expect(withdrawalIntent({ intent: "backup" }, undefined)).toBe("backup")
-    expect(withdrawalIntent({ intent: "registration" }, { intent: "user-op" })).toBe("registration")
+    expect(withdrawalIntent({ intent: "registration" }, { intent: "add-passkey" })).toBe(
+      "registration",
+    )
   })
 })
 

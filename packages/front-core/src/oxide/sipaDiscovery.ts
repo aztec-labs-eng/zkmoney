@@ -14,8 +14,7 @@ import {
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
-import { deploymentScanRange } from "./deploymentScanRange"
-import { readResolverOperatorRecords } from "./resolverOperatorRecords"
+import type { DeploymentScans } from "./resolverOperatorRecords"
 
 /** The narrow PXE surface the setup drives. */
 export interface SipaDiscoveryPxe {
@@ -49,6 +48,7 @@ export interface SipaDiscoverySetup {
 export async function setupSipaDiscovery(deps: {
   pxe: SipaDiscoveryPxe
   node: SipaDiscoveryNode
+  scans: DeploymentScans
   publicClient: PublicClient
   tuple: OxideEnvTuple
   network: Network
@@ -89,12 +89,12 @@ export async function setupSipaDiscovery(deps: {
     ? await fetchHistoricalSipaResolverOperators(
         publicClient,
         accountMetadataRegistry as Address,
-        await deploymentScanRange(publicClient, tuple, deps.scanHead),
+        await deps.scans.range(publicClient, tuple, deps.scanHead),
         manifest,
       )
     : [
         selectManifestResolverOperator(
-          await readResolverOperatorRecords(
+          await deps.scans.operatorRecords(
             publicClient,
             accountMetadataRegistry as Address,
             tuple,

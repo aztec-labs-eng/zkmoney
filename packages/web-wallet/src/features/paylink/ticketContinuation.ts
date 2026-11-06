@@ -17,7 +17,6 @@ import {
   signedSchedule,
 } from "../registration/registrationTerms"
 import { readRegistrationStage } from "../registration/openRegistration"
-import { getConfig } from "../../config/env"
 import type { Session } from "../../session/session"
 import { loadedRegistrations } from "../registration/webRegistration"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
@@ -217,14 +216,14 @@ export function ticketSignupSpent(
  * that signup rather than starting one: the offer's threshold now does not gate it.
  */
 export function ticketSignupResumable(
-  session: Pick<Session, "registrations" | "device">,
+  session: Pick<Session, "registrations" | "device" | "page">,
   fragment: string,
 ): boolean {
   if (ticketSignupCommitted(session, fragment)) return true
   const paylinkId = identityOf(fragment)
   if (!paylinkId) return false
   try {
-    const attempt = loadTicketSignupAttempt(session, getConfig().rpId, paylinkId)
+    const attempt = loadTicketSignupAttempt(session, session.page.config.rpId, paylinkId)
     return attempt !== null && !isTicketSignupCreating(attempt)
   } catch {
     return false
