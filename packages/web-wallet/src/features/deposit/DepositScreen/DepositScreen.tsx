@@ -200,6 +200,7 @@ function DepositScreenBody({
   const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
   const { sipaAddresses } = session
   const { config } = session.page

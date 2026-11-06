@@ -123,7 +123,9 @@ function AddressRow({ row }: { row: Row }) {
 
 /** Deployment contracts the wallet points at: profile L2 set, oxide manifest tuple, Aztec protocol. */
 export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(useSession().contractService)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const node = obsidionWallet?.node
   const [groups, setGroups] = useState<Group[]>()

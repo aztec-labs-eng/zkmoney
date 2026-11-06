@@ -540,6 +540,7 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
   const { auth, database, device, identity, backupRotations } = session
   // eslint-disable-next-line local/held-service -- ZKM-1852

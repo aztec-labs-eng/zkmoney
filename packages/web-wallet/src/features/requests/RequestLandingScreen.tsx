@@ -151,6 +151,7 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
   const navigate = useNavigate()
   const location = useLocation()
   // A browser with no account has no contract service; the bundled class still finds the link.
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const classes = useResource(useSession().contractService) ?? bundledLinkLocator
   const resolve = useMemo(
     () => () => resolveShortRequest(node, classes, seed),

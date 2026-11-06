@@ -118,6 +118,7 @@ export function useReceiveCode(enabled: boolean) {
   const rollupAddress = obsidionWallet?.networkId
   const tokenService = useResource(useSession().token)
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
   const { requests, sipaDeposits, sipaAddresses, receiveCodes } = session
   /** The code this visit resolved, as committed; a saved code shows only once it is resolved. */

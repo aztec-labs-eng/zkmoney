@@ -20,6 +20,7 @@ function seedOf(fragment: string): Uint8Array | undefined {
 
 function shortPaylinkUrl(seed: Uint8Array): string {
   const short = encodeLinkFragment(LinkKind.Paylink, seed)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const host = apex(getConfig().network)
   return host ? `${host}/p#${short}` : `${location.origin}/link#${short}`
 }

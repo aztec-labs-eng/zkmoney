@@ -45,6 +45,7 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
   const navigate = useNavigate()
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(useSession().contractService)
   const node = obsidionWallet?.node
   const resolve = useMemo(() => {
@@ -96,6 +97,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const rollupAddress = obsidionWallet?.networkId
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(useSession().contractService)
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {

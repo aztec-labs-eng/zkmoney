@@ -93,6 +93,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const session = useSession()
   const balances = session.balances
   const { identity } = session
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
   const balance = useStore(balances.view)
   const main = balance.main

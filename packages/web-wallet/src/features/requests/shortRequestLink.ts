@@ -165,6 +165,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const obsidionAccount = useResource(session.account)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806

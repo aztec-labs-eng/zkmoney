@@ -36,6 +36,7 @@ export function useSponsoredAllowance(active = true): {
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const obsidionAccount = useResource(session.account)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
   const key = scopeKey(obsidionAccount?.getAddress().toString())
 

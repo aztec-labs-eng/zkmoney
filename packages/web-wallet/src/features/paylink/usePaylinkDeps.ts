@@ -20,6 +20,7 @@ export function usePaylinkKit(): PaylinkKit | undefined {
   const rollupAddress = obsidionWallet?.networkId
   const tokenService = useResource(session.token)
   const teeSigner = useResource(session.teeSigner)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
   const ready = !!(obsidionWallet && tokenService && teeSigner && contractService && rollupAddress)
   // A rebuilt resource gives new deps, so whatever read them reads again.
@@ -49,6 +50,7 @@ export function useLinkExitDeps(): PaylinkExitDeps | undefined {
   const obsidionWallet = useResource(session.wallet)
   const rollupAddress = obsidionWallet?.networkId
   const teeSigner = useResource(session.teeSigner)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
   const ready = !!(obsidionWallet && teeSigner && contractService)
   return useMemo(
@@ -83,6 +85,7 @@ export function useLinkVoucher(
   // Checking funding requires neither an account nor the signer used for the eventual burn.
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const wallet = useResource(session.wallet)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
   const [uses, setUses] = useState<number>()
   const [error, setError] = useState<string>()
