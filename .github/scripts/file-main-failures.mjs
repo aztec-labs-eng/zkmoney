@@ -2,7 +2,7 @@
 /**
  * Files each test that failed on main in Linear, assigned to the commit's author, and pings them in
  * #obsidion-ci (docs/conventions/test-all.md#flaky-tests). ci3.yml runs one main run at a time, so
- * two filers never race. It never fails the job.
+ * two filers never race. It fails the job when it cannot file or ping, so a broken filer shows.
  */
 
 import { execFileSync } from "node:child_process"
@@ -130,7 +130,8 @@ async function fileFailures(env) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await fileFailures(process.env).catch((error) =>
-    console.error(`file-main-failures: could not file the failures: ${error.stderr ?? error}`),
-  )
+  await fileFailures(process.env).catch((error) => {
+    console.error(`file-main-failures: could not file the failures: ${error.stderr ?? error}`)
+    process.exitCode = 1
+  })
 }
