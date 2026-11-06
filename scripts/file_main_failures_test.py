@@ -50,6 +50,13 @@ class FileMainFailuresTest(SlackCase):
         self.assertEqual([len(i["comments"]) for i in linear.issues], [1, 1])
         self.assertEqual((linear.opened(), self.posts), ([], []))
 
+    def test_a_filer_that_lost_a_race_keeps_the_older_issue(self):
+        linear = FakeLinear(raced=[{"description": ci_linear.marker(SDK), "labels": ["flaky-test"]}])
+        f.main(MAIN, github(), linear)
+        [raced] = [i for i in linear.issues if not i.get("title")]
+        self.assertEqual(len(raced["comments"]), 1)
+        self.assertEqual([i["title"] for i in linear.opened()], [f"Test failed on main: {CORE}"])
+
     def test_files_nothing_when_no_test_failed(self):
         linear = FakeLinear()
         f.main(MAIN, github(statuses=[]), linear)

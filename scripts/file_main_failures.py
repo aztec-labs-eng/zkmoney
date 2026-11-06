@@ -52,8 +52,11 @@ def file_failures(env, gh, query):
         body = (f"This test failed on main.\n\n```\n{cmd}\n```\n\n{occurrence}\n\n"
                 "The issue is assigned to the commit's author. Rerun it from the repository root with the "
                 "command above. Each later flake or failure on main adds a comment.")
-        issue = ci_linear.create(cmd, f"Test failed on main: {cmd[-200:]}", body, LABELS, query)
+        issue, fresh = ci_linear.open_issue(cmd, f"Test failed on main: {cmd[-200:]}", body, LABELS, query)
         print(f"{issue['identifier']}: {cmd}")
+        if not fresh:
+            ci_linear.comment(issue, f"Failed on main.\n\n{occurrence}", query)
+            continue
         if user:
             try:
                 ci_linear.assign(issue, user, query)

@@ -62,6 +62,15 @@ class FileFlakesTest(SlackCase):
         f.main(ENV, github(), linear)
         self.assertEqual(len(linear.opened()), 2)
 
+    def test_a_filer_that_lost_a_race_keeps_the_older_issue_and_pings_no_one(self):
+        # Another filer opens the SDK test's issue between this one's lookup and its create.
+        linear = FakeLinear(raced=[{"description": ci_linear.marker(SDK), "labels": ["test-failure"]}])
+        f.main(ENV, github(), linear)
+        [raced] = [i for i in linear.issues if not i.get("title")]
+        self.assertEqual(len(raced["comments"]), 1)
+        self.assertEqual([i["title"] for i in linear.opened()], [f"Flaky test: {CORE}"])
+        self.assertEqual(len(self.posts), 1)
+
     def test_retries_the_deflake_while_an_issue_still_waits_for_one(self):
         linear = FakeLinear(issues=[{"description": ci_linear.marker(SDK), "labels": ["flaky-test", "deflake-wanted"]},
                                     {"description": ci_linear.marker(CORE), "labels": ["flaky-test"]}])

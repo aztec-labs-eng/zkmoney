@@ -83,10 +83,6 @@ jobs:
     if: failure() && github.event_name != 'pull_request' && github.ref_name == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # One filer at a time, shared with file-flakes.yml, so two can't both open a command's issue.
-    concurrency:
-      group: ci-test-issues
-      cancel-in-progress: false
     permissions:
       contents: read
       statuses: read

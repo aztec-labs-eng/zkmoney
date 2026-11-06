@@ -50,10 +50,10 @@ def linear(env):
 
 
 def find(cmd, query):
-    """The command's open issue, or None."""
-    data = query("query($f: IssueFilter) { issues(filter: $f, first: 1) { nodes { id identifier url } } }",
+    """The command's open issue, the oldest if two filers raced, or None."""
+    data = query("query($f: IssueFilter) { issues(filter: $f, first: 10) { nodes { id identifier url createdAt } } }",
                  {"f": {**OPEN, "description": {"contains": marker(cmd)}}})
-    return next(iter(data["issues"]["nodes"]), None)
+    return min(data["issues"]["nodes"], key=lambda issue: issue["createdAt"], default=None)
 
 
 def deflake_pending(query):
@@ -63,15 +63,24 @@ def deflake_pending(query):
     return bool(data["issues"]["nodes"])
 
 
-def create(cmd, title, body, labels, query):
-    """Opens the command's issue with whichever of the labels the team has."""
+def open_issue(cmd, title, body, labels, query):
+    """Opens the command's issue with whichever of the labels the team has, and whether it is new.
+
+    Filers run unserialized, so two can open one command's issue at once. Each then keeps the oldest
+    and archives its own, and the caller treats the run as a repeat.
+    """
     data = query("query($f: IssueLabelFilter) { issueLabels(filter: $f) { nodes { id } } }",
                  {"f": {"team": {"id": {"eq": TEAM_ID}}, "name": {"in": list(labels)}}})
     issue = {"teamId": TEAM_ID, "title": title, "description": f"{body}\n\n`{marker(cmd)}`",
              "labelIds": [label["id"] for label in data["issueLabels"]["nodes"]]}
     data = query("mutation($i: IssueCreateInput!) { issueCreate(input: $i) { issue { id identifier url } } }",
                  {"i": issue})
-    return data["issueCreate"]["issue"]
+    issue = data["issueCreate"]["issue"]
+    oldest = find(cmd, query)
+    if oldest and oldest["id"] != issue["id"]:
+        query("mutation($id: String!) { issueArchive(id: $id) { success } }", {"id": issue["id"]})
+        return oldest, False
+    return issue, True
 
 
 def comment(issue, body, query):

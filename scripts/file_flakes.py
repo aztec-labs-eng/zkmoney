@@ -33,8 +33,11 @@ def file_flakes(env, gh, query):
         body = (f"This test failed on main and passed when ci3 retried it.\n\n```\n{cmd}\n```\n\n{occurrence}\n\n"
                 "Rerun it from the repository root with the command above. Each later flake or failure on main "
                 "adds a comment.")
-        issue = ci_linear.create(cmd, f"Flaky test: {cmd[-200:]}", body, LABELS, query)
+        issue, fresh = ci_linear.open_issue(cmd, f"Flaky test: {cmd[-200:]}", body, LABELS, query)
         print(f"{issue['identifier']}: {cmd}")
+        if not fresh:
+            ci_linear.comment(issue, f"Flaked on main.\n\n{occurrence}", query)
+            continue
         created += 1
         report_owner(issue, cmd, flake, repo, sha, env, gh, query)
     if created or ci_linear.deflake_pending(query):
