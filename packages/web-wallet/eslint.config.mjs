@@ -395,7 +395,6 @@ export default migrated({
     "test/features/deposit/walletPromptNote.test.tsx",
     "test/session/walletPrompt.test.tsx",
     "test/features/accountTasks.test.ts",
-    "test/config/isolation.test.ts",
     "test/config/l1Transport.test.ts",
     "test/lib/jitter.test.ts",
     "test/ui/configNotice.test.tsx",
