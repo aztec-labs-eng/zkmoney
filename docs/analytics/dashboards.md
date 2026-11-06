@@ -504,6 +504,8 @@ Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value
 
 Panels: the funnel by `source`, prompt answers by `action`, median and p90 duration, median time to each stage, failures by `step`, `kind` and `code`, and restarts.
 
+The dashboard description links the production chain numbers: the daily digest in #labsbox-zkmoney-daily-digest and a Grafana view of the v5 escrow and migration totals.
+
 ### 10. Marketing site
 
 The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifier-free pings with `platform = marketing-web`: no id, cookie or stored value, no consent prompt, and only closed values, the same terms as the paylink-web landing beacon. The apex `zk.money` and `www.zk.money` report to production; every other host, previews and localhost included, reports to staging. They carry no geography. The page keeps working when a ping fails or JavaScript is off; with JavaScript off it sends nothing.
