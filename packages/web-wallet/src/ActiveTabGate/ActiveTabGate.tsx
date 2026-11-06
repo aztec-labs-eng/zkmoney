@@ -19,13 +19,8 @@ import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompa
 import { bindSavedConsent } from "../lib/bootConsent"
 import { warmBarretenberg } from "../platform/bbWasm"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
-import {
-  accountsOfSession,
-  activeNamespace,
-  sessionLoaded,
-  switchSession,
-} from "../session/session"
-import { pageSessionDeps, type Page, type PageBoot } from "../app/sessionDeps"
+import { accountsOfSession, activeNamespace, sessionLoaded } from "../session/session"
+import type { Page, PageBoot } from "../app/sessionDeps"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
@@ -162,7 +157,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       )
       await page.auth.findRetiredSession()
       bindWalletAuth(page.auth, startPageWallet(opened.node, opened.pxeBoot), accountsOfSession)
-      const session = switchSession(activeNamespace(page.device), pageSessionDeps(page))
+      const session = page.switchTo(activeNamespace(page.device))
       // The tag's pending state derives from these stores, and the first render reads them. A
       // failed open is the store's `failed` view.
       await sessionLoaded(session)

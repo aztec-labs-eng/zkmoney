@@ -72,7 +72,7 @@ const recordedRowKey = (route: SipaRecordRoute, token: string | undefined) =>
  * settlement row while no token is recorded. One read per row serves every surface for the session; a failed read is
  * dropped.
  */
-function sipaPortalTerms(
+export function sipaPortalTerms(
   route: SipaRecordRoute,
   token: string | undefined,
 ): Promise<SipaPortalTerms> {

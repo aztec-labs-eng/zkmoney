@@ -1,5 +1,5 @@
 // The signup flow over a real session: its passkey attempts, its lifecycle and its exits.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { fixed } from "@obsidion/front-core"
 
 import {
@@ -15,7 +15,6 @@ import type { GateResult } from "../../../src/features/identity/ceremonyGate"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"
-import { __resetPreBootTapsForTests, setPreBootCreate } from "../../../src/ui/preBootTaps"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testCore } from "../../support/page"
 import {
@@ -24,6 +23,9 @@ import {
   type HeldRequest,
 } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
+import { peekTicketSignup, stashTicketSignup } from "../../../src/features/paylink/claimStash"
+import { tabStash } from "../../../src/platform/storage/tabStash"
+import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import type { PaylinkKit } from "../../../src/features/paylink/usePaylinkDeps"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { openTestSession } from "../../support/session"
@@ -46,7 +48,6 @@ let ended: AbortController
 
 beforeEach(async () => {
   await seedBootConfig()
-  __resetPreBootTapsForTests()
   sessionStorage.clear()
   events = []
 })
@@ -60,11 +61,16 @@ afterEach(() => {
 async function open(
   drawTag = vi.fn(async () => ({ tag: "drawn", grantToken: "g" })),
   draftTag?: string,
+  over: Partial<SignupInputs> = {},
 ) {
   const session = openTestSession({
     wallet: { networkId: "0xnet" },
     contractService: {},
-    auth: { useLaptopCreation: vi.fn(), recoverFromCache: async () => undefined },
+    auth: {
+      useLaptopCreation: vi.fn(),
+      recoverFromCache: async () => undefined,
+      recordsStale: () => false,
+    },
   })
   await session.registrations.ready
   const telemetry = createPasskeyTelemetry({ send: (props) => void events.push(props) })
@@ -78,6 +84,7 @@ async function open(
     drawTag,
     getClaimStatus: vi.fn(async (): Promise<"reserved" | "claimed"> => "reserved"),
     createAccount: vi.fn(),
+    reuse: vi.fn(),
     viewLink: vi.fn(async () => ({ flavor: "direct" })),
     claimLink: vi.fn(async () => {}),
     ticketActivation: vi.fn(() => ({ state: "ready", stash: { fragment: "frag" } })),
@@ -94,6 +101,7 @@ async function open(
     ticketSignup: false,
     pathname: "/claim",
     params: new URLSearchParams(),
+    ...over,
   }
   const flow = openSignupFlow({ session, io: io as never }, () => inputs)
   /** A rerender: a new inputs object, as the screen makes each render. */
@@ -203,7 +211,7 @@ describe("the signup's passkey attempts", () => {
 
 describe("the signup's lifecycle", () => {
   it("takes the tap before boot once, in the start a replay keeps, and reports its landing once", async () => {
-    setPreBootCreate(true)
+    openTestSession().page.preBoot.setCreate(true)
     const { flow, io } = await open()
     // The first start is StrictMode's: aborted before its microtask runs.
     ended.abort()
@@ -376,6 +384,98 @@ describe("the pending step's exits", () => {
     expect(io.claimLink).toHaveBeenCalledTimes(1)
   })
 
+  it("commits the speed a ticket signup's create tap goes ahead on, and none before it", async () => {
+    // The tag step warms the claim's prover and deployment: no service answers here.
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }))
+    onTestFinished(() => void vi.unstubAllGlobals())
+    stashTicketSignup(tabStash, { fragment: "frag", schedule: { fee: "1", minDeposit: "2" } })
+    const decided = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
+    const { flow, rerender } = await open(undefined, undefined, {
+      ticketSignup: true,
+      ticketSpeed: { decision: decided, settle: () => decided },
+    })
+    expect(peekTicketSignup(tabStash)?.proverTip).toBeUndefined()
+    flow.leaveTerms(false)
+    expect(peekTicketSignup(tabStash)).toMatchObject({
+      proverTip: "40",
+      speed: "faster",
+      withdrawalFee: "7",
+    })
+
+    // A tap ahead of the quote settles on Standard.
+    const standard = { tip: 0n, speed: "standard" as const, withdrawalFee: 7n, picks: 0 }
+    const settle = vi.fn(() => standard)
+    rerender({ ticketSpeed: { decision: undefined, settle } })
+    flow.leaveTerms(false)
+    expect(settle).toHaveBeenCalledOnce()
+    expect(peekTicketSignup(tabStash)).toMatchObject({ proverTip: "0", speed: "standard" })
+  })
+
+  it("saves the shown speed to the terms before the tapped claim burns", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    const record = pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } })
+    await seedRegistration(record)
+    const { flow, io, rerender, session } = await open()
+    Object.defineProperty(session, "account", {
+      value: fixed("account", { getAddress: () => "0xa" }),
+    })
+    const decision = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
+    rerender({
+      paylinkKit: { kit: true } as unknown as PaylinkKit,
+      ticketSpeed: { decision, settle: () => decision },
+    })
+    let burned: unknown
+    io.claimLink.mockImplementationOnce(async () => {
+      burned = loadRegistrationTerms(session.registrations, record.account, record.tag)
+    })
+    await flow.settlePendingPaylink()
+    expect(burned).toMatchObject({ proverTip: "40", speed: "faster", withdrawalFee: "7" })
+  })
+
+  it("burns the speed the claim tap saw, not a quote that refreshed while the passkey ran", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    const record = pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } })
+    await seedRegistration(record)
+    const { flow, io, rerender, session } = await open()
+    const seen = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
+    const later = { tip: 90n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
+    // No account in the session: the claim tap recovers the keys with a passkey first.
+    const kit = { kit: true } as unknown as PaylinkKit
+    rerender({ paylinkKit: kit, ticketSpeed: { decision: seen, settle: () => seen } })
+    const account = { getAddress: () => ({ toString: () => record.l2Address }) }
+    io.reuse.mockImplementationOnce(async () => {
+      rerender({ paylinkKit: kit, ticketSpeed: { decision: later, settle: () => later } })
+      return { account }
+    })
+    let burned: unknown
+    io.claimLink.mockImplementationOnce(async () => {
+      burned = loadRegistrationTerms(session.registrations, record.account, record.tag)
+    })
+    await flow.settlePendingPaylink()
+    expect(io.reuse).toHaveBeenCalledOnce()
+    expect(burned).toMatchObject({ proverTip: "40" })
+  })
+
+  it("claims nothing when the tapped speed cannot be saved", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    await seedRegistration(pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } }))
+    const { flow, io, rerender, session } = await open()
+    Object.defineProperty(session, "account", {
+      value: fixed("account", { getAddress: () => "0xa" }),
+    })
+    const decision = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
+    rerender({
+      paylinkKit: { kit: true } as unknown as PaylinkKit,
+      ticketSpeed: { decision, settle: () => decision },
+    })
+    testWalletDbs().onApply = () => {
+      throw new Error("disk full")
+    }
+    await flow.settlePendingPaylink()
+    testWalletDbs().onApply = undefined
+    expect(io.claimLink).not.toHaveBeenCalled()
+  })
+
   it("steers a failed record back to the invitation", async () => {
     const record = await account()
     const { flow, navigate } = await open()
@@ -384,6 +484,19 @@ describe("the pending step's exits", () => {
     expect(flow.state.get()).toMatchObject({ step: "invite", inviteNote: { kind: "failed" } })
     expect(navigate).toHaveBeenCalledWith("/claim", { replace: true })
   })
+
+  it.each([true, false])(
+    "past the pending step, expects the earned fee as the tag's saved terms say (%s)",
+    async (earnedExpected) => {
+      const record = pendingRecord({ terms: { deadline: 9_999_999_999, earnedExpected } })
+      await seedRegistration(record)
+      const { flow } = await open()
+      await seedRegistration({ ...record, phase: "failed_terminal" })
+      await flush()
+      expect(flow.state.get().step).toBe("invite")
+      expect(flow.expectedEarned()).toBe(earnedExpected)
+    },
+  )
 
   it("reports a signup's completion once, before a save that fails, and enters on the retry", async () => {
     await account()

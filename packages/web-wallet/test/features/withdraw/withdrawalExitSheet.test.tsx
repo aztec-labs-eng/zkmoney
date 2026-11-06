@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import type { Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
+import { useWalletPrompt } from "../../../src/session/walletPrompt"
+import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
@@ -101,6 +102,7 @@ beforeEach(() => {
     teeSigner: {},
   })
 })
+afterEach(closeSession)
 
 describe("ManualExitSheet", () => {
   type Run = React.ComponentProps<typeof ManualExitSheet>["run"]
@@ -151,7 +153,6 @@ describe("ManualExitSheet", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-    clearWalletPrompt()
     vi.clearAllMocks()
   })
 
@@ -278,10 +279,7 @@ describe("WithdrawalExitModal", () => {
     }
 
     beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }))
-    afterEach(() => {
-      vi.useRealTimers()
-      clearWalletPrompt()
-    })
+    afterEach(() => vi.useRealTimers())
 
     it("offers a way back after 30 seconds, and a late rejection reports nothing", async () => {
       const held = atPrompt()

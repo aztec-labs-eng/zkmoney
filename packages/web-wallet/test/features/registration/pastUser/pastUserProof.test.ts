@@ -49,12 +49,9 @@ describe("past-user proof", () => {
     const signature = await pastUser.signMessage({ message: ELIGIBILITY_SIGN_MESSAGE })
     const inputs = await pastUserInputs({ signature, owner: OWNER, leaves })
     const laps: [string, number][] = []
-    const { proof, publicInputs } = await proveNoirCircuit(
-      circuit,
-      inputs,
-      "past-user",
-      (lap, ms) => laps.push([lap, ms]),
-    )
+    const { proof, publicInputs } = await proveNoirCircuit(circuit, inputs, "past-user", {
+      onLap: (lap, ms) => laps.push([lap, ms]),
+    })
     expect(laps.map(([lap]) => lap)).toEqual(["wasm", "witness", "backend", "proof"])
     const times = laps.map(([, ms]) => ms)
     expect(times).toEqual([...times].sort((a, b) => a - b))

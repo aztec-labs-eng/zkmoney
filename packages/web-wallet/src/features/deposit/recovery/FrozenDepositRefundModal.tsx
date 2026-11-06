@@ -32,7 +32,8 @@ export function FrozenDepositRefundModal({
   const config = getConfig()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const { savingsMoves, operations } = useSession()
+  const session = useSession()
+  const { savingsMoves } = session
   const [typed, setTyped] = useState("")
   const [paid, setPaid] = useState<{ amount: bigint; to: Address }>()
   const typedValid = isAddress(typed.trim())
@@ -99,7 +100,7 @@ export function FrozenDepositRefundModal({
       }
       run={({ wagmi, from, onHelperOpened, onStage, nextRequest }) =>
         runOperation(
-          operations,
+          session,
           { operationId: crypto.randomUUID(), flow: "withdraw", summary: copy.operationSummary },
           async () => {
             const to = target as Address

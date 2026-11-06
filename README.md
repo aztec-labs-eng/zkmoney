@@ -43,15 +43,16 @@ pnpm build-contracts       # Compile all Noir contracts + codegen
 pnpm build-contracts -c alpha_account  # Compile specific contract
 ```
 
-### Test SDK
+### Test
 
 ```shell
-cd packages/sdk
-pnpm test                                                   # Sandbox-free unit tests
-pnpm test:sandbox test/alpha_account/alpha_account.sandbox.test.ts
+scripts/test-all.sh                                          # build, then every test at once
+scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts   # one test, on its own light node
 ```
 
-The `test:sandbox` commands require a running sandbox on `localhost:8080`.
+No test needs a sandbox: each runs in its own process against an in-process light node, L1 sim or
+E2E world. CI runs the same commands through CI3. The approach and its goals, which every change to
+the build or the tests keeps to, are in [Running every test at once](docs/conventions/test-all.md#goals).
 
 ## Alpha Account Contract
 

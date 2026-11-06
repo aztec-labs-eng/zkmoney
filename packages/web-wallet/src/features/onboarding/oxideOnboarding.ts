@@ -46,7 +46,7 @@ import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import {
-  claimTerms,
+  receivedClaimTerms,
   wireTermsFundLink,
   wireTermsFundTicket,
 } from "../registration/registrationTerms"
@@ -408,7 +408,7 @@ export const isRegistrationStage = (stage: SignupStage): stage is OxideRegistrat
  * tab never reaches this signup.
  */
 export async function redeemLinkedGoldenTicket(
-  device: TicketDevice,
+  session: TicketDevice & Pick<Session, "page">,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   wallet: ObsidionWallet | undefined,
@@ -422,7 +422,8 @@ export async function redeemLinkedGoldenTicket(
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
-    device,
+    device: session,
+    prepared: session.page.preparedTicket,
     covers: async (amount, advertised) =>
       linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
     onProving,
@@ -456,7 +457,7 @@ export function checkpointRegistrationTerms(
 ): RegistrationTerms {
   const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
-    ...claimTerms(claim),
+    ...receivedClaimTerms(claim),
     ...(opts.earnedExpected ? { earnedExpected: true } : {}),
     ...(ticket
       ? {
@@ -527,6 +528,7 @@ export type ClaimSession = Pick<
   | "signup"
   | "database"
   | "device"
+  | "page"
 >
 
 /** `claimWith` over this browser's account service, chain reads and ticket. */
@@ -784,6 +786,8 @@ export async function enterWithPasskey(
     phone?: boolean
     hints?: SignInHints
     strictTag?: boolean
+    /** The name an earlier document's sign-in carried through its reload; tried after the passkey's. */
+    named?: string
     signal?: AbortSignal
     cacheOnly?: boolean
     restoreCache?: boolean
@@ -940,9 +944,10 @@ export async function enterWithPasskey(
     ensDomain,
   }
   // Naming the claim: the caller-supplied handle (from the claim link), the tag this credential
-  // claimed on this browser, or the name the passkey itself carries, each verified against the
-  // on-chain nameHash — none that matches confirms manually.
-  const carried = strict ? undefined : recovered.userHandle
+  // claimed on this browser, or the name the passkey itself carries (from the cached key, which has
+  // none, the name the reload carried), each verified against the on-chain nameHash — none that
+  // matches confirms manually.
+  const carried = strict ? undefined : recovered.userHandle ?? options.named
   const matched =
     (handle && tagMatches(claim, handle)) ||
     (remembered && tagMatches(claim, remembered)) ||

@@ -10,7 +10,7 @@ never be given out. It gives you two keys, one for your funds and one for your p
 [Your two keys](/docs/passkeys#two-keys).
 
 zk.money works with a passkey saved in iCloud Keychain, Google Password Manager or 1Password, in
-Windows Hello in Chrome on Windows 11, or kept on a YubiKey 5, Trezor or Ledger security key.
+Windows Hello on Windows 11, or kept on a YubiKey 5, Trezor or Ledger security key.
 [Passkeys](/docs/passkeys) explains how to reach yours on each device and what to do when it does
 not work.
 

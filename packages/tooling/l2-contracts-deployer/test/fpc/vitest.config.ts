@@ -13,11 +13,7 @@ export default defineConfig({
     teardownTimeout: 300000,
         // Run tests sequentially
         pool: "forks",
-        poolOptions: {
-          forks: {
-            singleFork: true,
-          },
-        },
+        maxWorkers: 1,
         fileParallelism: false,
         server: {
           deps: {

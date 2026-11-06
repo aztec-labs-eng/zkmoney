@@ -122,6 +122,7 @@ vi.mock("../../../src/session/session", async () => {
   const session = {
     identity: entered.store,
     operations,
+    page: { proving: core.createProvingGate() },
     notifications: bell,
     milestones,
     get wallet() {

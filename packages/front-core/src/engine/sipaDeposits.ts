@@ -132,10 +132,11 @@ export interface SipaDeposit {
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
   /**
-   * Set when the SIPA is not a plain deposit — the intent its address commits to. `user-op` is a
-   * backup passkey rotation's funding, paid to the SIPA that runs the account's user operation.
+   * Set when the SIPA is not a plain deposit — the intent its address commits to. `add-passkey`
+   * is a backup passkey rotation's funding, paid to the SIPA that runs the account's user
+   * operation.
    */
-  intent?: "registration" | "user-op"
+  intent?: "registration" | "add-passkey"
   /**
    * Set when no SIPA exists: an upgrade's migration executor deposited straight into the portal under
    * `recipientCommitment`. The record's key is then {@link directDepositKey}, not an L1 address.
@@ -340,7 +341,7 @@ export function directDepositSettled(record: SipaDeposit | null | undefined): bo
  * funding. The wallet reports it as the account's own move.
  */
 export function isAccountMoveSipa(record: Pick<SipaDeposit, "intent">): boolean {
-  return record.intent === "user-op"
+  return record.intent === "add-passkey"
 }
 
 const PREFIX = "acct/sipaDeposits"
@@ -348,6 +349,9 @@ const PREFIX = "acct/sipaDeposits"
 /** Where a pass keeps the block it read `recipient`'s SIPAs through at `portal`. */
 export const sipaCursorKey = (portal: string, recipient: string) =>
   `acct/sipaCursor/${portal.toLowerCase()}/${recipient.toLowerCase()}`
+
+/** The earlier SIPA sets the recipient's cursors were read with. */
+export const sipaSetsKey = (recipient: string) => `acct/sipaSets/${recipient.toLowerCase()}`
 
 /**
  * The deposits a database no deposit store is open on holds, such as a retired rollup's: this store's

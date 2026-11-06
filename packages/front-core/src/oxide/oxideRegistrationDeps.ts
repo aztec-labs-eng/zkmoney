@@ -16,7 +16,6 @@ import {
   OxideAccountFactoryAbi,
   getAccountNonce,
   getAuthKeys,
-  getUserOpHash,
   getUserRecord,
   hasUserRecord,
   predictAccountAddress,
@@ -491,8 +490,6 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
       (await hasUserRecord(client, accountMetadataRegistry, account))
         ? await getUserRecord(client, accountMetadataRegistry, account)
         : null,
-    getUserOpHash: (entryPoint, op) =>
-      getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
     // A registry from before the controller split names none and holds the limits itself.
     readR1InstallGas: async (registry) => {
       const controller =

@@ -1,3 +1,4 @@
+import { pollEvery } from "@obsidion/core/cadence"
 import { useEffect, type ReactNode } from "react"
 import {
   SavingsProvider,
@@ -51,11 +52,10 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!source) return
     const pass = () =>
-      void source.settle().catch((err) => console.warn("[savings] settle pass failed:", err))
-    pass()
+      source.settle().catch((err) => console.warn("[savings] settle pass failed:", err))
+    void pass()
     if (!pending) return
-    const timer = setInterval(pass, SAVINGS_SETTLE_INTERVAL_MS)
-    return () => clearInterval(timer)
+    return pollEvery(SAVINGS_SETTLE_INTERVAL_MS, pass)
   }, [source, pending, unadopted])
   return (
     <SavingsProvider source={source} balances={balances.records}>

@@ -36,14 +36,14 @@ const SWAP_TUPLE = {
   l2Broadcaster: `0x${"1b".repeat(32)}`,
 }
 
-const link = () => ({
+// Each fragment is its own link.
+const link = (fragment = "0xsecret") => ({
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
-  secret: { toString: () => "0xsecret", toBuffer: () => new Uint8Array(32) },
+  secret: { toString: () => fragment, toBuffer: () => new Uint8Array(32) },
   classId: { toString: () => "0x1234" },
   chainId: 31337,
   rollupVersion: 1,
 })
-const linkParams = link()
 /** A create's link as the sdk prepares it. */
 const prepared = {
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
@@ -124,7 +124,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     claimSponsoredPaylink = sends.claimSponsoredPaylink
     refundSponsoredPaylink = sends.refundSponsoredPaylink
   },
-  decodePaylinkInline: () => linkParams,
+  decodePaylinkInline: (fragment: string) => link(fragment),
   readPaylinkEscrowNote: async () => ({
     amount: escrowAmount,
     tokenAddress: { toString: () => SWAP_TUPLE.l2Token },
@@ -198,7 +198,7 @@ describe("claimLinkToL1's saved recipient", () => {
       expect(saved).toHaveBeenCalledWith(contacts, expect.objectContaining({ address: RECIPIENT })),
     )
     vi.mocked(saved).mockClear()
-    await claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn())
+    await claimLinkToL1(deps(), "frag-visitor", RECIPIENT, screener, vi.fn())
     expect(saved).not.toHaveBeenCalled()
   })
 })

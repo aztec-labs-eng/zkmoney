@@ -1,3 +1,4 @@
+import { configurePolling, waitingPolls, wakePolls } from "@obsidion/core/cadence"
 import React from "react"
 import { createRoot } from "react-dom/client"
 import { missingBrowserFeatures } from "./browserSupport"
@@ -8,6 +9,26 @@ import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
 import { RESET_PATH, ResetScreen } from "./ui/ResetScreen"
 import { UnsupportedBrowser } from "./ui/UnsupportedBrowser"
 import { FREEZES, isFrozen, reloadAtFreeze, showFreezePage } from "./upgradeFreeze"
+
+// An environment that owns the chain the wallet reads (a local test world) may cap every poll's
+// wait, or have every poll wait for its signal alone, and wakes them when its state changes; a live
+// network sets none of it.
+const pollEnvironment = globalThis as {
+  __OBSIDION_POLL_MAX_MS?: number
+  __OBSIDION_POLLS_SIGNALLED?: boolean
+  __OBSIDION_FOREIGN_POLL_MS?: number
+  __OBSIDION_POLLS_TRACE?: boolean
+  __obsidionWakePolls?: () => void
+  __obsidionWaitingPolls?: () => string[]
+}
+configurePolling({
+  maxMs: pollEnvironment.__OBSIDION_POLL_MAX_MS,
+  signalled: pollEnvironment.__OBSIDION_POLLS_SIGNALLED,
+  foreignMaxMs: pollEnvironment.__OBSIDION_FOREIGN_POLL_MS,
+  trace: pollEnvironment.__OBSIDION_POLLS_TRACE,
+})
+pollEnvironment.__obsidionWakePolls = wakePolls
+pollEnvironment.__obsidionWaitingPolls = waitingPolls
 
 // A separate chunk, so `/reset` still loads when the wallet's own modules fail.
 const WalletBoot = React.lazy(() => import("./walletBoot"))
