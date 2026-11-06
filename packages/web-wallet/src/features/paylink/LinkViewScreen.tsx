@@ -57,6 +57,7 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
   const refused = useShortLinkLookup(
     resolve,
     (fragment) => navigate(`/link#${fragment}`, { replace: true }),
+    // eslint-disable-next-line local/message-in-state -- ZKM-1895
     (e) => (e instanceof Error && e.message === LINK_CLASS_REFUSAL ? e.message : undefined),
   )
 
@@ -171,6 +172,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
       (e: unknown) => {
         showReportableError(e, "paylink:status", {
           message: `Could not check the link's status: ${
+            // eslint-disable-next-line local/message-in-state -- ZKM-1806
             e instanceof Error ? e.message : String(e)
           }`,
         })

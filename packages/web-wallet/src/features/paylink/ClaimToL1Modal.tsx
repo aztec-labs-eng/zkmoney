@@ -211,6 +211,7 @@ export function ClaimToL1Modal({
       )
       if (isActive()) setZkProof(proof)
     } catch (e) {
+      // eslint-disable-next-line local/message-in-state -- ZKM-1895
       if (isActive()) setEmailError(e instanceof Error ? e.message : "Email verification failed")
     } finally {
       if (isActive()) {
@@ -304,6 +305,7 @@ export function ClaimToL1Modal({
         if (live) setEmailCaller({ payee: emailPayee, caller: hashed })
       })
       .catch((e) => {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1806
         if (live) setEmailError(e instanceof Error ? e.message : "Email verification failed")
       })
     return () => {
@@ -345,6 +347,7 @@ export function ClaimToL1Modal({
       })
       .catch((e) => {
         if (planningAttempt.current === owned)
+          // eslint-disable-next-line local/message-in-state -- ZKM-1806
           setEmailError(e instanceof Error ? e.message : "Swap unavailable")
       })
   }, [

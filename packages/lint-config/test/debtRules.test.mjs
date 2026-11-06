@@ -295,3 +295,55 @@ test("platform storage and the listed dev code may touch browser storage", async
   assert.equal(await at("src/dev/configDraft.ts"), 0)
   assert.equal(await at("src/features/foo.ts"), 1)
 })
+
+const TIMER = "No timer or poll in a view or hook: run it as a runtime task, or read the clock store."
+test("a view or a file that defines a hook starts no timer or pace poll", async () => {
+  for (const [file, code] of [
+    ["src/View.tsx", "export const View = () => { setTimeout(() => {}, 1); return null }\n"],
+    ["src/View.tsx", "export const View = () => { window.setInterval(() => {}, 1); return null }\n"],
+    ["src/useTick.ts", "export const useTick = (pace: any) => pace.every(1, () => {})\n"],
+    ["src/ticks.ts", "export function useTick(s: any) {\n  return s.pace.after(1, () => {})\n}\n"],
+    ["scripts/fixture.tsx", "export const F = (p: any) => { p.pace.wait(1); return null }\n"],
+  ])
+    assert.equal(count(await lintAt(file, code), TIMER), 1, `${file}: ${code}`)
+})
+
+test("engine code, a test and another object's every are no view timer", async () => {
+  for (const [file, code] of [
+    ["src/ticks.ts", "export const tick = (pace: any) => pace.every(1, () => {})\n"],
+    ["src/ticks.ts", "export const later = () => setTimeout(() => {}, 1)\n"],
+    ["src/View.tsx", "export const View = (xs: any) => { xs.every(Boolean); return null }\n"],
+    ["test/view.test.tsx", "setTimeout(() => {}, 1)\n"],
+    ["src/View.test.tsx", "setTimeout(() => {}, 1)\n"],
+  ])
+    assert.equal(count(await lintAt(file, code), TIMER), 0, `${file}: ${code}`)
+})
+
+const MESSAGE = "Keep err.message out of a view: keep the error's code and render its copy."
+test("a view reads no error's message into state or onto the screen", async () => {
+  for (const code of [
+    "export const f = (set: any) => { try { set(1) } catch (x) { set((x as any).message) } }\n",
+    "export const f = (p: Promise<void>, set: any) => p.catch((failure) => set(failure.message))\n",
+    "export const f = (p: Promise<void>, set: any) => p.then(() => {}, (r) => set(r.message))\n",
+    "export const f = (c: unknown, set: any) => set((c as Error).message)\n",
+    "class PublishError extends Error {}\nexport const f = (set: any) => set(new PublishError().message)\n",
+    "export const f = (x: unknown) => <p>{x instanceof Error ? x.message : null}</p>\n",
+    "export const V = (error: Error) => <p>{error.message}</p>\n",
+    "export const V = (props: any) => <p title={props.error.message} />\n",
+  ])
+    assert.equal(count(await lintAt("src/View.tsx", code), MESSAGE), 1, code)
+  const hook = "export const useError = (err: Error, set: any) => set(err.message)\n"
+  assert.equal(count(await lintAt("src/useError.ts", hook), MESSAGE), 1, hook)
+})
+
+test("copy fields, a returned message, a write, a check and engine code are no error message in a view", async () => {
+  for (const [file, code] of [
+    ["src/View.tsx", "export const V = (notice: any) => <p>{notice.message}</p>\n"],
+    ["src/View.tsx", "export function f(e: Error) {\n  return e.message\n}\n"],
+    ["src/View.tsx", "export const f = (e: Error) => {\n  e.message = 'x'\n}\n"],
+    ["src/View.tsx", "export const f = (e: Error) => e.message.includes('x')\n"],
+    ["src/failure.ts", "export const f = (e: Error, set: any) => set(e.message)\n"],
+    ["test/view.test.tsx", "export const f = (e: Error, set: any) => set(e.message)\n"],
+  ])
+    assert.equal(count(await lintAt(file, code), MESSAGE), 0, `${file}: ${code}`)
+})

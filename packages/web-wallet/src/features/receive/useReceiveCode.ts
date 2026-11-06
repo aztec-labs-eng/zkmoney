@@ -242,6 +242,7 @@ export function useReceiveCode(enabled: boolean) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!failed || code) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(() => load(openCode), POLL_MS)
     return () => clearTimeout(timer)
   }, [failed, code, load])
@@ -260,6 +261,7 @@ export function useReceiveCode(enabled: boolean) {
           .then(setCode)
           .catch((err) => {
             console.warn("[receive] next code not minted, retrying:", err)
+            // eslint-disable-next-line local/timer-in-view -- ZKM-1806
             retry.current = setTimeout(replace, POLL_MS)
           })
       replace()
@@ -284,7 +286,8 @@ export function useReceiveCode(enabled: boolean) {
     const replaceStale = () => {
       if (!code.address || codeIsStale(code, Date.now(), deps?.requester)) refresh()
     }
-    return session.page.pace.every(POLL_MS, replaceStale) // slice-check-ignore: ZKM-1707
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1707
+    return session.page.pace.every(POLL_MS, replaceStale)
   }, [code, payment, demo, refresh, deps?.requester, session.page.pace])
 
   // Private: a receive carrying the code's request id pays it.

@@ -26,6 +26,7 @@ export async function addContact(
     await contacts.addEntry({ name, address, email, verified, tag })
     return { success: true }
   } catch (e) {
+    // eslint-disable-next-line local/message-in-state -- ZKM-1895
     return { success: false, errors: e instanceof Error ? e.message : String(e) }
   }
 }
@@ -87,6 +88,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
       return
     }
     if (lastResolveRequested.current === query) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(() => {
       lastResolveRequested.current = query
       void inline.resolveTag(query)
