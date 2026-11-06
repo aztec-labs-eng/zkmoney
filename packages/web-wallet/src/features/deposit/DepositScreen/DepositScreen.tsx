@@ -223,7 +223,7 @@ function DepositScreenBody({
   const generating = !!running
   const shown = target ? target.address : deposit
   const busy = useUserFlowActive()
-  const l1 = useL1Wallet({ expectedChainId: l1ChainId, rpcUrl: l1RpcUrl })
+  const l1 = useL1Wallet({ expectedChainId: l1ChainId })
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account

@@ -4,12 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createPublicClient, TimeoutError, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { l1Transport, type WebWalletConfig } from "../../src/config/env"
-import { depositGroup, type IsolationGroup } from "../../src/config/isolation"
+import { depositGroup, SHARED, type IsolationGroup } from "../../src/config/isolation"
+
+const ORIGIN = "https://wallet.test"
 
 /** The Desktop build, with the launcher's Tor setting on. */
 function torOn() {
   vi.stubEnv("VITE_DESKTOP_BUILD", "true")
-  vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit", capabilities: ["tor"] })
+  vi.stubGlobal("location", { origin: ORIGIN })
+  vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", {
+    l1SubmitPath: "/l1-submit",
+    capabilities: ["l1-proxy", "tor"],
+  })
 }
 
 const RPC = "http://l1.test/rpc"
@@ -23,7 +29,7 @@ interface RpcBody {
   params: unknown[]
 }
 
-let posts: { url: string; body: RpcBody[] }[]
+let posts: { url: string; upstream: string | null; redirect?: RequestRedirect; body: RpcBody[] }[]
 
 beforeEach(() => {
   posts = []
@@ -32,7 +38,8 @@ beforeEach(() => {
     vi.fn(async (url: string, init: RequestInit) => {
       const parsed = JSON.parse(init.body as string) as RpcBody | RpcBody[]
       const body = Array.isArray(parsed) ? parsed : [parsed]
-      posts.push({ url: String(url), body })
+      const upstream = new Headers(init.headers).get("X-Obsidion-L1-Upstream")
+      posts.push({ url: String(url), upstream, redirect: init.redirect, body })
       const answers = body.map(({ id }) => ({ jsonrpc: "2.0", id, result: "0x1" }))
       return new Response(JSON.stringify(Array.isArray(parsed) ? answers : answers[0]), {
         headers: { "Content-Type": "application/json" },
@@ -71,7 +78,7 @@ describe("l1Transport", () => {
     await sameTick()
 
     expect(posts).toHaveLength(3)
-    expect(posts.every((p) => p.url === RPC)).toBe(true)
+    expect(posts.every((p) => p.upstream === RPC)).toBe(true)
     expect(posts.map((p) => [...named(p.body)]).sort()).toEqual([[A], [B], [C]])
     expect(posts.find((p) => named(p.body).has(A))!.body).toHaveLength(2)
   })
@@ -131,7 +138,7 @@ describe("l1Transport", () => {
         const settled = expect(read).rejects.toSatisfy(
           (e) => e instanceof TimeoutError && !e.message.toLowerCase().includes(A.slice(2)),
         )
-        await vi.advanceTimersByTimeAsync(14_999)
+        await vi.advanceTimersByTimeAsync(29_999)
         await vi.advanceTimersByTimeAsync(1)
         await settled
       } finally {
@@ -164,5 +171,38 @@ describe("l1Transport", () => {
       "eth_getBalance",
       "eth_getBalance",
     ])
+  })
+})
+
+describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
+  function underLauncher(capabilities: string[]) {
+    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+    vi.stubGlobal("location", { origin: ORIGIN })
+    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", {
+      l1SubmitPath: "/desktop/l1-submit",
+      capabilities,
+    })
+  }
+
+  it("sends each group, and each client made without one, to its own path, with the RPC in a header", async () => {
+    underLauncher(["recheck", "l1-proxy", "tor"])
+    await sameTick()
+
+    expect(posts).toHaveLength(3)
+    const paths = posts.map((p) => p.url.slice(`${ORIGIN}/svc/l1/`.length))
+    expect(paths).toContain(`deposit:${A}`)
+    expect(paths.filter((p) => /^once:[0-9a-f]{16}$/.test(p))).toHaveLength(2)
+    expect(new Set(paths).size).toBe(3)
+    expect(posts.every((p) => p.upstream === RPC && p.redirect === "error")).toBe(true)
+    expect(posts.find((p) => p.url.endsWith(A))!.body).toHaveLength(2)
+  })
+
+  it("names the baked RPC `default`", async () => {
+    underLauncher(["l1-proxy", "tor"])
+    vi.stubEnv("VITE_L1_RPC_URL", `${RPC}/baked`)
+    const transport = l1Transport({ l1RpcUrl: `${RPC}/baked` } as WebWalletConfig, SHARED)
+    await transport({ chain: foundry, retryCount: 0 }).request({ method: "eth_chainId" })
+
+    expect(posts.map((p) => [p.url, p.upstream])).toEqual([[`${ORIGIN}/svc/l1/shared`, "default"]])
   })
 })

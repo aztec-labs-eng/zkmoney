@@ -11,7 +11,7 @@
     "start": "electron .",
     "test": "node --test \"scripts/*.test.js\" && node scripts/smoke-test.js",
     "test:chrome": "node scripts/relaunch-check.js",
-    "check": "node --check src/main.js && node --check src/config.js && node --check src/tls.js && node --check src/server.js && node --check src/proxy.js && node --check src/chrome.js && node --check src/probe.js && node --check src/walletSession.js && node --check scripts/smoke-test.js && node --check scripts/relaunch-check.js && node --check scripts/preflight-package.js && node --check scripts/compose-config.js && node --check scripts/write-build-meta.mjs",
+    "check": "node --check src/main.js && node --check src/config.js && node --check src/tls.js && node --check src/server.js && node --check src/proxy.js && node --check src/chrome.js && node --check src/probe.js && node --check src/walletSession.js && node --check src/torProxy.js && node --check scripts/smoke-test.js && node --check scripts/relaunch-check.js && node --check scripts/preflight-package.js && node --check scripts/compose-config.js && node --check scripts/write-build-meta.mjs",
     "dist:mac": "electron-builder --mac dmg zip",
     "dist:win": "electron-builder --win nsis",
     "dist:linux": "electron-builder --linux AppImage",
@@ -19,7 +19,8 @@
     "build": "pnpm run check"
   },
   "dependencies": {
-    "selfsigned": "^2.4.1"
+    "selfsigned": "^2.4.1",
+    "socks": "2.8.10"
   },
   "devDependencies": {
     "electron": "43.8.7",

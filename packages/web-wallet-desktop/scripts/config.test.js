@@ -53,6 +53,32 @@ test("packaged metadata is checked outside the app archive", () => {
   }
 })
 
+test("Tor is off unless the environment turns it on", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-config-"))
+  const previous = [process.env.OBSIDION_TOR_ENABLED, process.env.OBSIDION_TOR_PROXY]
+  try {
+    fs.mkdirSync(path.join(root, "config"))
+    fs.writeFileSync(path.join(root, "config/default.json"), JSON.stringify(defaults))
+    delete process.env.OBSIDION_TOR_ENABLED
+    delete process.env.OBSIDION_TOR_PROXY
+    assert.equal(loadConfig(root).tor.enabled, false)
+    assert.equal(loadConfig(root).tor.proxy.address, "127.0.0.1:9150")
+    process.env.OBSIDION_TOR_ENABLED = "1"
+    process.env.OBSIDION_TOR_PROXY = "localhost:9050"
+    assert.equal(loadConfig(root).tor.enabled, true)
+    assert.equal(loadConfig(root).tor.proxy.address, "127.0.0.1:9050")
+  } finally {
+    for (const [name, value] of [
+      ["OBSIDION_TOR_ENABLED", previous[0]],
+      ["OBSIDION_TOR_PROXY", previous[1]],
+    ]) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("OBSIDION_ENCLAVE_TARGET retargets only a build that proxies the enclave", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-enclave-"))
   const previous = process.env.OBSIDION_ENCLAVE_TARGET

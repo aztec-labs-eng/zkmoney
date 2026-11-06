@@ -100,6 +100,11 @@ export function getDesktopL1Bridge(): DesktopL1Bridge | null {
   }
 }
 
+/** The launcher forwards L1 RPC from `/svc/l1/<group>`, one connection (and Tor circuit) per group. */
+export function desktopL1ProxyActive(): boolean {
+  return getDesktopL1Bridge()?.capabilities.includes("l1-proxy") ?? false
+}
+
 /** The launcher's Tor setting is on: L1 RPC leaves the machine through Tor alone. */
 export function desktopTorEnabled(): boolean {
   return getDesktopL1Bridge()?.capabilities.includes("tor") ?? false

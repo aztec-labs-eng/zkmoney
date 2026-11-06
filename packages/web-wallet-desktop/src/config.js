@@ -2,6 +2,7 @@
 
 const fs = require("node:fs")
 const path = require("node:path")
+const { DEFAULT_TOR_PROXY, parseProxyAddress } = require("./torProxy")
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"))
@@ -277,6 +278,11 @@ function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-
   }
   config.spaFallback = config.spaFallback !== false
   config.proxies = validateProxies(config.proxies)
+  // Tor is off unless OBSIDION_TOR_ENABLED turns it on. OBSIDION_TOR_PROXY sets the proxy address.
+  config.tor = Object.freeze({
+    enabled: parseFlag("OBSIDION_TOR_ENABLED", process.env.OBSIDION_TOR_ENABLED) === true,
+    proxy: parseProxyAddress(process.env.OBSIDION_TOR_PROXY?.trim() || DEFAULT_TOR_PROXY),
+  })
 
   if (config.contentSecurityPolicy !== null && config.contentSecurityPolicy !== undefined) {
     if (

@@ -104,7 +104,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const { config } = session.page
   const navigate = useNavigate()
   const sources = useWithdrawableSources()
-  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId })
   const bridgeMode = isDesktopL1SubmitActive()
   const sharePrice = useSavingsPosition().position?.sharePrice
   // The sources the screen opened with: a scan after the withdrawal must not reset them.

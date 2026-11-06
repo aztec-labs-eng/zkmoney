@@ -27,12 +27,16 @@ const {
   listenOnLoopback,
 } = require("./server")
 const { probeConfigProfile } = require("./probe")
+const { L1_SERVICE, createServiceProxy } = require("./proxy")
 const { loadOrCreateCertificate } = require("./tls")
+const { checkProxy, createTorStatus, watchProxy } = require("./torProxy")
 const { createWalletSession } = require("./walletSession")
 
 let localServer = null
 let l1SubmitServer = null
+let serviceProxy = null
 let walletSession = null
+let torProxy = null
 let quitting = false
 // Module-scope so the tray isn't garbage-collected (a GC'd Tray vanishes from the bar).
 let tray = null
@@ -65,6 +69,7 @@ async function stopEverything() {
   quitting = true
 
   walletSession?.stop()
+  torProxy?.stop()
 
   if (tray) {
     tray.destroy()
@@ -78,6 +83,8 @@ async function stopEverything() {
   if (l1SubmitServer) {
     await new Promise((resolve) => l1SubmitServer.close(resolve))
   }
+
+  serviceProxy?.destroy()
 }
 
 function readJsonResource(filePath) {
@@ -96,6 +103,21 @@ function readBuildMeta() {
 
 function readBuildTarget() {
   return readJsonResource(path.join(packagedResource("web"), "build-target.json"))
+}
+
+// True when the user picks Retry.
+async function askToRetryTorProxy(address) {
+  if (quitting) return false
+  const { response } = await dialog.showMessageBox({
+    type: "error",
+    title: "Tor proxy not reachable",
+    message: `Your Tor proxy at ${address} isn't reachable.`,
+    detail: "Start Tor Browser (or Tor) and retry.",
+    buttons: ["Retry", "Quit"],
+    defaultId: 0,
+    cancelId: 1,
+  })
+  return response === 0 && !quitting
 }
 
 async function start() {
@@ -152,6 +174,27 @@ async function start() {
     tlsDirectory,
   })
 
+  // With Tor on, the wallet opens only once the Tor proxy answers. There is no fallback to a
+  // direct connection.
+  if (config.tor.enabled) {
+    while (!(await checkProxy(config.tor.proxy))) {
+      if (!(await askToRetryTorProxy(config.tor.proxy.address))) {
+        await stopEverything()
+        app.quit()
+        return
+      }
+    }
+    torProxy = watchProxy(config.tor.proxy)
+  }
+
+  // Tor's state, sent to the page with the bridge. With Tor on, the L1 proxy forwards requests
+  // only while Tor is connected.
+  const torStatus = createTorStatus({
+    enabled: config.tor.enabled,
+    reachable: () => Boolean(torProxy?.reachable()),
+  })
+  const torSocksPort = config.tor.enabled ? config.tor.proxy.port : null
+
   const settingsToken = crypto.randomBytes(16).toString("hex")
   let localPort = null
   // { state, detail, overridden, bakedExpired } from the startup profile probe; null when no URL
@@ -192,6 +235,14 @@ async function start() {
   })
   const l1SubmitPort = await listenOnLoopback(l1SubmitServer)
 
+  serviceProxy = createServiceProxy({
+    // The wallet's `default` L1 upstream: the RPC URL the bundle was built with.
+    services: { l1: { ...L1_SERVICE, defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null } },
+    socksPort: torSocksPort,
+    password: crypto.randomBytes(16).toString("hex"),
+    torUp: torStatus.up,
+  })
+
   localServer = createLocalHttpsServer({
     hostname: config.hostname,
     webRoot: servedRoot,
@@ -202,11 +253,14 @@ async function start() {
     proxies: config.proxies,
     injectEndpoints: () => injectedEndpoints(endpointState.endpoints),
     // `recheck`: this launcher asks the wallet page to approve each send (see l1SubmitBridge.js).
+    // `l1-proxy`: L1 RPC goes through /svc/l1/<group>. `tor`: the Tor setting is on.
     injectBridge: () => ({
       l1SubmitPath: L1_SUBMIT_PATH,
       settingsPath: SETTINGS_PATH,
-      capabilities: ["recheck"],
+      capabilities: ["recheck", "l1-proxy", ...(config.tor.enabled ? ["tor"] : [])],
+      tor: { state: torStatus.state() },
     }),
+    serviceProxy,
     l1Submit: {
       create: (body) => l1Bridge.create(body),
       get: (id) => l1Bridge.get(id),

@@ -376,6 +376,8 @@ function createLocalHttpsServer({
   settings = null,
   // { create, get, resolveCheck, openSubmitPage } — enables the /desktop/l1-submit routes.
   l1Submit = null,
+  // createServiceProxy's handler — enables /svc/<service>/<group> for its services.
+  serviceProxy = null,
   // Launcher-shipped static files (the favicon): urlPath -> { filePath, contentType }. A same-path
   // file in the web root wins.
   launcherAssets = {},
@@ -429,6 +431,13 @@ function createLocalHttpsServer({
     }
 
     if (l1Submit && handleL1SubmitRoute(request, response, requestUrl.pathname, l1Submit)) {
+      return
+    }
+
+    if (serviceProxy?.owns(requestUrl.pathname)) {
+      if (!refuseCrossSite(request, response)) {
+        serviceProxy(request, response, requestUrl.pathname)
+      }
       return
     }
 

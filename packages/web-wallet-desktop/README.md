@@ -90,13 +90,36 @@ real hostname gets the MAP rule so the production origin resolves to the local s
 disappears behind `:443`, so `localPort: 0` = any free port is fine); on testnet the enclave proxy
 target is the oxide TEE ELB — the same literal as web-wallet's `vercel.json` rewrite.
 
-Runtime env overrides: `OBSIDION_LOCAL_START_PATH`, `OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET` (the sandbox `/svc/enclave` proxy target), `OBSIDION_CONFIG_PROFILE_URL`, `OBSIDION_BOOT_FROM_BAKED_PROFILE=1`, `CHROME_PATH`. Set the page hostname with `DESKTOP_PAGE_HOSTNAME` at build time; startup rejects a hostname that differs from the bundle metadata.
+Runtime env overrides: `OBSIDION_LOCAL_START_PATH`, `OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET` (the sandbox `/svc/enclave` proxy target), `OBSIDION_CONFIG_PROFILE_URL`, `OBSIDION_BOOT_FROM_BAKED_PROFILE=1`, `OBSIDION_TOR_ENABLED=1`, `OBSIDION_TOR_PROXY` (see [Tor](#tor)), `CHROME_PATH`. Set the page hostname with `DESKTOP_PAGE_HOSTNAME` at build time; startup rejects a hostname that differs from the bundle metadata.
 
 Branding: `build/icon.png` (the wallet logo, from front-core's `obsidionLogos`) is the
 electron-builder app-icon source — auto-converted to icns/ico/png per platform at package time.
 `assets/favicon.svg` (same logo) is served by the local server at `/favicon.ico` + `/favicon.svg`
 for both the wallet window and the settings page — the wallet bundle ships no favicon of its own; if
 it ever does, the web-root file wins.
+
+## Tor
+
+The app does not ship Tor. It uses a SOCKS5 proxy the user runs on this computer: Tor Browser (`127.0.0.1:9150`, the default), a system Tor (`127.0.0.1:9050`), or another SOCKS5 proxy. `OBSIDION_TOR_ENABLED=1` turns Tor on and `OBSIDION_TOR_PROXY` sets the address; Tor is off by default.
+
+With Tor on, `src/torProxy.js` checks the proxy before any local listener starts: it must answer a SOCKS5 greeting and accept username and password login. If it does not, a dialog offers to retry or quit; there is no fallback to a direct connection. While the app runs, the launcher checks the proxy every 5 s. The launcher never starts, stops or restarts the proxy. Only L1 RPC uses the proxy; Chrome gets no proxy flags, and Aztec node traffic goes direct.
+
+### The `/svc/<service>` proxy
+
+`createServiceProxy` (`src/proxy.js`) serves `POST /svc/<service>/<group>` for each service it is given. Each service has its own rules for which upstream it may reach.
+
+- **Groups.** With Tor on, the wallet sends each L1 RPC request to its isolation group: `shared`, `account`, `deposit:<address>`, `withdrawal:<id>`, or `once:<random id>` for a client made without a group. With Tor off, it sends L1 RPC direct, as the hosted wallet does.
+- **Upstream.** The RPC URL goes in the `X-Obsidion-L1-Upstream` header. It must be an https URL, plain http on loopback (the sandbox), or `default`, which means the bundle's `VITE_L1_RPC_URL` (`bakedL1RpcUrl` in the build metadata).
+- **Connections.** Each (service, group) pair gets its own keep-alive agent, so two groups never share a connection. The proxy keeps at most 256 agents and evicts the least recently used idle one. An agent closes after 10 minutes, or after 2 minutes idle. Each agent also numbers JSON-RPC ids on its own, so the upstream cannot link groups by the page's ids.
+- **Tor.** With Tor on, each agent connects to the SOCKS port with `<service>/<group>` as its username and `<launch password>#<agent number>` as its password, so Tor gives each agent its own circuit. Requests get 503 while Tor is not connected.
+- **Retries.** Some upstreams block some Tor exits. An answer of 403 or 429, or a failure before any answer, closes the group's agent and resends the request on a new circuit, at most twice. The page gets the last answer.
+- **Direct connections.** Only plain http on loopback is dialed directly, so an https local RPC works only with Tor off.
+- **Limits.** Requests and answers are capped at 5 MB, and each exchange at 60 s (then 504).
+- **Headers.** Only `content-type`, `accept` and `origin` go upstream, plus `accept-encoding: identity`. Only `content-type` comes back, plus `Cache-Control: no-store`. An encoded answer answers 502, since the proxy must read it to restore the page's ids.
+- **Redirects.** An upstream redirect answers 502, and the wallet fetches with `redirect: "error"`.
+- **Logs.** Group names and upstream URLs are never logged.
+
+The bridge lists `l1-proxy` in `capabilities`, plus `tor` when the setting is on, and carries `tor.state`.
 
 ## Outage resilience (endpoints and configuration)
 

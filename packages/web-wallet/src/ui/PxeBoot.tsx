@@ -27,7 +27,7 @@ import {
   useMemo,
   useSyncExternalStore,
 } from "react"
-import type { WebWalletConfig } from "../config/env"
+import { l1Fetch, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 import { openedSession, type Session } from "../session/session"
@@ -194,7 +194,7 @@ export async function verifiedIdentity(
 /** Default RPCs are checked at build and publish; custom RPCs must pass at boot. */
 export async function assertCustomL1RpcSimulates(config: WebWalletConfig): Promise<void> {
   if (config.endpoints.l1Rpc.isDefault || !networkHasSwapStack(config.network)) return
-  await assertL1RpcSimulates(config.l1RpcUrl)
+  await assertL1RpcSimulates(config.l1RpcUrl, l1Fetch())
 }
 
 /** The default L1 RPC carries its provider key in the path; a URL the user typed is theirs to see. */
