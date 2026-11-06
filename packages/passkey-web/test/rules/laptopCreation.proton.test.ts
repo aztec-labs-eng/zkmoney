@@ -53,7 +53,10 @@ describe("laptopCreationFor", () => {
   describe("withdrawal", () => {
     it("keeps the Chrome tip on a row left with one extension alone", () => {
       expect(
-        laptopCreationFor(windows(edge), withdrawing({ windowsEdgeBrave: ["1password"] })),
+        laptopCreationFor(
+          windows(edge, "10.0.0"),
+          withdrawing({ windowsEdgeBrave: ["1password"] }),
+        ),
       ).toEqual({
         local: true,
         os: "windows",
