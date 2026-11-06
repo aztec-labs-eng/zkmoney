@@ -4,17 +4,17 @@ title: The node-group patch to @aztec-labs/pxe
 
 # The node-group patch to @aztec-labs/pxe
 
-`patches/@aztec-labs__pxe@6.0.0.patch` carries, besides its self-send fix, hunks marked `zkmoney patch` that send each tagging secret's log queries through its own Aztec node group, so a node behind per-group Tor circuits never sees two counterparties' tags together (design "Tor Circuit Isolation for Obsidion Desktop", R12). It is an exception to the rule against locally patching `@aztec/*` logic.
+`patches/@aztec-labs__pxe@6.0.0.patch` carries, besides its self-send fix, hunks marked `zkmoney patch` that send each tagging secret's log queries through its own Aztec node group. With one Tor circuit per group, the node never sees two counterparties' tags together. It is an exception to the rule against locally patching `@aztec/*` logic.
 
 ## Why
 
 `createGroupedNode` (`packages/sdk/src/node/createNode.ts`) routes node calls by method and arguments, but a siloed tag does not name its secret, and recipient sync merges every pending secret's tags into one query. Only the PXE knows which tags belong to which secret, and it has no seam to pass that on. The hunks:
 
 - `nodeForSecret` returns `aztecNode.forGroup("tags:<id>")`, where `<id>` is the last 40 hex digits of `sha256ToField([secret, app])`, or `aztecNode` when it has no `forGroup`.
-- Recipient sync (`fetchLogsForSecrets`) queries once per secret through `nodeForSecret` when the node has `forGroup`, and keeps the merged query otherwise, so the hosted wallet and Desktop with Tor off are unchanged (R11). Sender sync (`loadAndStoreNewTaggingIndexes`) queries through `nodeForSecret`.
+- Recipient sync (`fetchLogsForSecrets`) queries once per secret through `nodeForSecret` when the node has `forGroup`, and keeps the merged query otherwise, so the hosted wallet and Desktop with Tor off are unchanged. Sender sync (`loadAndStoreNewTaggingIndexes`) queries through `nodeForSecret`.
 - `withCache` forwards `forGroup` over the same cache.
 
-Accepted limit: the log queries a contract asks for (`#fetchPrivateLogs` and `#fetchPublicLogs` in `logs/log_service`) name no tagging secret, so they stay on the per-tag `tags:bucket-<n>` groups. Tags in one bucket can be linked to each other.
+Accepted limit: the log queries a contract asks for (`#fetchPrivateLogs` and `#fetchPublicLogs` in `logs/log_service`) name no tagging secret, so they use the `tags:bucket-<n>` groups, chosen by a hash of each tag. Tags in the same bucket can be linked to each other.
 
 ## Drift test
 
@@ -22,7 +22,7 @@ pnpm refuses to install a patch that no longer applies. `packages/sdk/test/node/
 
 ## Owner and removal
 
-Owner: the sdk owners (`/packages/sdk/` in `.github/CODEOWNERS`). No upstream issue is filed yet; the draft is below. When a release that the vendored Oxide pin also takes gives the PXE such a seam, use it and delete the `zkmoney patch` hunks and this file.
+Owner: the sdk owners (`/packages/sdk/` in `.github/CODEOWNERS`). No upstream issue is filed yet; the draft is below. Once an Aztec release that the vendored Oxide also uses adds such a seam to the PXE, switch to it and delete the `zkmoney patch` hunks and this file.
 
 ### Draft upstream issue
 

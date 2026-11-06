@@ -296,8 +296,8 @@ async function start() {
   const l1SubmitPort = await listenOnLoopback(l1SubmitServer)
 
   serviceProxy = createServiceProxy({
-    // The wallet's `default` L1 upstream: the RPC URL the bundle was built with. The page always
-    // names its node.
+    // The wallet's `default` L1 upstream: the RPC URL the bundle was built with. The node service
+    // has no `default`; the page always sends the node URL.
     services: {
       l1: { ...L1_SERVICE, defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null },
       node: NODE_SERVICE,

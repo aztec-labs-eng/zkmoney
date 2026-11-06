@@ -72,7 +72,7 @@ function withNodeMemo(node: AztecNode): AztecNode {
  * A node behind an API gateway rejects unauthenticated JSON-RPC with 403; the key rides every
  * request as {@link AZTEC_API_KEY_HEADER}, injected by wrapping the client's fetch. Passing no
  * key produces a plain unauthenticated client, which is what an open node (sandbox) wants.
- * `headers` ride every request too, such as a launcher's upstream header.
+ * `headers` are sent with every request too, such as the launcher's upstream header.
  */
 export function createNode(
   url: string,
@@ -94,8 +94,8 @@ export function createNode(
 /** A node whose log queries can be bound to one isolation group. */
 export interface GroupedAztecNode extends AztecNode {
   /**
-   * This node, with every tag query sent as `group`. The PXE binds one per tagging secret and uses
-   * the handle for log queries alone; its other calls route as on this node.
+   * This node, with every tag query sent in `group`. The patched PXE makes one per tagging secret
+   * and uses it only for log queries; its other calls are routed as on this node.
    */
   forGroup(group: string): GroupedAztecNode
 }
@@ -103,12 +103,13 @@ export interface GroupedAztecNode extends AztecNode {
 export interface GroupedNodeOptions {
   /** A client whose requests travel as `group` alone, so its batches never mix groups. */
   clientFor: (group: string) => AztecNode
-  /** Leaf and block buckets. */
+  /** How many buckets leaf, block and tag lookups are spread over. */
   bucketCount?: number
   /**
-   * A group's first request after it has been idle this long starts at a random free slot within
-   * it, never within {@link MIN_GROUP_GAP_MS} of another group's start. Requests that follow while
-   * the group is busy, or within this of its last answer, are not delayed.
+   * The window over which groups' first requests are spread. When a group sends after being idle
+   * for `jitterMs`, its request waits for a random free start slot within the next `jitterMs`, at
+   * least {@link MIN_GROUP_GAP_MS} from any other group's start. Requests while the group is busy,
+   * or within `jitterMs` of its last answer, are not delayed again.
    */
   jitterMs?: number
   random?: () => number
@@ -117,7 +118,7 @@ export interface GroupedNodeOptions {
 export const SHARED_NODE_GROUP = "shared"
 export const DEFAULT_LEAF_BUCKETS = 32
 const MAX_GROUP_CLIENTS = 256
-/** The least time between two groups' first requests (R5). */
+/** The least time between two groups' first requests, so the node never sees them as one burst. */
 export const MIN_GROUP_GAP_MS = 200
 
 const TREE_NAMES: Record<MerkleTreeId, string> = {
@@ -154,16 +155,19 @@ type GroupTable = {
     : never
 }
 
-/** Sent at once: the active-tab gate checks just before a send. */
+/**
+ * Sent without a start delay: the active-tab gate checks just before `sendTx`, and a delay would
+ * make that check stale.
+ */
 const UNDELAYED = new Set<string>(["sendTx"])
 
 /**
  * An `AztecNode` that sends each call through the client of the isolation group its method and
- * arguments name (the table below), so a node behind per-group circuits cannot join a user's
- * transactions, counterparties and notes. Leaf buckets have a space per tree, so a note hash and
- * its nullifier never share one. Tag queries go to the group `forGroup` binds, else
- * `tags:bucket-<n>` per tag; unlisted methods go to `shared`. Per-hash, per-leaf and per-tag calls
- * are split and their answers put back in order.
+ * arguments pick (`groupOf` below), so a node behind per-group Tor circuits cannot link a user's
+ * transactions, counterparties and notes. Each tree has its own leaf buckets, so a note hash and
+ * its nullifier never share one. Tag queries use the group `forGroup` set, else a
+ * `tags:bucket-<n>` group picked by a hash of the tag. Methods not in the table use `shared`. Calls
+ * that take many hashes, leaves or tags are split by group, and the answers are put back in order.
  */
 export function createGroupedNode({
   clientFor,
@@ -186,7 +190,7 @@ export function createGroupedNode({
     return client
   }
 
-  // Start slots, in units of the gap, taken by waking groups.
+  // Start slots already taken by groups waking from idle, counted in units of MIN_GROUP_GAP_MS.
   const taken = new Set<number>()
   const slotDelay = () => {
     const now = Date.now()
@@ -253,7 +257,8 @@ export function createGroupedNode({
   const leaf = (tree: MerkleTreeId) => (_block: unknown, value: Named) => leafGroup(tree, value)
   const tx = (txHash: Named) => `tx:${txHash.toString()}`
   const ofTx = (sent: { getTxHash(): Named }) => tx(sent.getTxHash())
-  // A block named by number or hash may be a user's tx's block; a chain tip names no one.
+  // A block asked for by number or hash may be the block of a user's tx, so it gets a bucket. A
+  // tag such as `latest` reveals nothing and goes to `shared`.
   const block = (id: unknown) => {
     if (typeof id === "number") return `block:${id % bucketCount}`
     if (typeof id !== "object" || id === null || "tag" in id) return SHARED_NODE_GROUP
@@ -261,8 +266,9 @@ export function createGroupedNode({
     const named = "hash" in id ? id.hash : "archive" in id ? id.archive : id
     return `block:${bucketOf(String(named), bucketCount)}`
   }
-  // Grouped by contract, not by user, so one contract's reads never join another's. A protocol
-  // contract names no one, but its slots can name a user's contract (the instance registry's).
+  // One group per contract, so reads of different contracts are never linked. A protocol contract
+  // reveals nothing about the user, but its storage slots can name a user's contract (the instance
+  // registry's), so `getPublicStorageAt` puts those in leaf buckets.
   const contract = (address: AztecAddress) =>
     isProtocolContract(address) ? SHARED_NODE_GROUP : `contract:${address.toString()}`
   const tagValue = (entry: TagEntry) => ("tag" in entry ? entry.tag : entry).toString()

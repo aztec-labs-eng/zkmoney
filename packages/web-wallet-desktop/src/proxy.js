@@ -121,9 +121,10 @@ const L1_SERVICE = {
   requestHeaders: REQUEST_HEADERS,
 }
 
-// Node groups nest one level deeper: `leaf:<tree>:<bucket>`, and ride in a header, since a node
-// client's errors carry its URL and a group can name a tx or a tag. The node's API key rides as
-// `x-api-key`. A tx with its proof, or logs with their effects, can outgrow L1's cap and deadline.
+// Node groups can have one more level (`leaf:<tree>:<bucket>`) and are sent in a header, since a
+// node client's errors include its URL and a group can name a tx or a tag. The node's API key is
+// sent as `x-api-key`. A tx with its proof, or logs with their effects, can exceed L1's size cap
+// and deadline.
 const NODE_SERVICE = {
   upstreamHeader: "x-obsidion-node-upstream",
   groupHeader: "x-obsidion-node-group",
@@ -392,7 +393,8 @@ function createServiceProxy({
     return entry
   }
 
-  // A `groupHeader` service owns its whole subtree but takes only its bare path.
+  // A service with a `groupHeader` claims every path under `/svc/<service>`, but serves only
+  // `/svc/<service>` itself.
   const route = (pathname) => {
     if (!pathname.startsWith(SERVICE_PREFIX)) return null
     const rest = pathname.slice(SERVICE_PREFIX.length)
