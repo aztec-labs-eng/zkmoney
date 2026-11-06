@@ -53,7 +53,6 @@ import { buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
 import {
   DepositFromWalletModal,
   type CarriedAmount,
-  type SentDeposit,
 } from "../DepositFromWalletModal/DepositFromWalletModal"
 import { DepositSentSheet } from "../DepositSentSheet"
 import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
@@ -75,7 +74,6 @@ import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { InfoButton } from "../../limits/InfoButton"
 import { formatPublicLimit, usdFigureGrouped } from "../../limits/publicLimit"
 import { sourceFromTarget } from "../../limits/capacitySources"
-import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import { targetEligibility, useTargetCapacity } from "../targetCapacity"
 import { fundingCapacityView } from "../fundingCapacity"
 import {
@@ -118,6 +116,7 @@ import {
 import { CheckAgainPill } from "../../../ui/WaitingBlock"
 import { AddressesPublishingError } from "../addressesPublishing"
 import { openDepositHandOutFlow } from "../depositHandOutFlow"
+import { openDepositScreenFlow } from "../depositScreenFlow"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
 import { depositValuation } from "../depositValuation"
 import { useDepositArrivalMinutes } from "../depositArrival"
@@ -130,6 +129,7 @@ import styles from "./DepositScreen.module.css"
 import {
   DepositMockList,
   endDepositMock,
+  type DepositMock,
   mockBridgeIn,
   mockDeposit,
   mockFunded,
@@ -168,6 +168,26 @@ const DEPOSIT_INFO_POINTS: OneTimeAddressPoint[] = [
     body: depositCopy.info.rotatesBody,
   },
 ]
+
+/** The coin the screen opens on: Main's settlement token when offered. */
+const defaultCoin = (tokens: DepositTokens) =>
+  tokens.offered.find((t) => t.address === tokens.settlement.address) ?? tokens.offered[0]!
+
+/** Dev `/deposit?mock=<view>`: the coin, sent deposit and address the mocked view opens on. */
+function mockOpening(mock: DepositMock, tokens: DepositTokens, l1ChainId: number) {
+  const onL1 = mock.origin.chainId === l1ChainId
+  const token =
+    (onL1 && tokens.offered.find((c) => c.symbol === mock.origin.symbol)) || defaultCoin(tokens)
+  const seed = mock.seed ?? {}
+  const sentFrom = mockSent(token)
+  const creating = seed.address === "creating" || seed.address === "capped"
+  return {
+    seed,
+    token,
+    sentFrom,
+    address: creating ? undefined : { address: sentFrom.address, name: `${mock.handle}.zk.money` },
+  }
+}
 
 /** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
 function friendlyError(e: unknown): string {
@@ -269,17 +289,25 @@ function DepositScreenBody({
   const { l1Chain, l1ChainId, l1RpcUrl, oxideProfile } = config
   const manifestUrl = oxideProfile.manifestUrl
   const chainName = l1Chain.name
+  // Dev `/deposit?mock=<view>`: the screen opens on the mocked view. Production drops it.
+  const [opening] = useState(() =>
+    import.meta.env.DEV && mock?.seed ? mockOpening(mock, tokens, l1ChainId) : undefined,
+  )
+  const seed = opening?.seed
+  const seedWaits = seed?.address === "waiting" || seed?.address === "read-error"
 
   const target = useRegistrationDepositTarget(registration, handle, registrationAsk)
   // Read by callbacks the funding poll holds, so a new ask does not restart the poll.
   const targetRef = useRef(target)
   targetRef.current = target
   const addresses = (obsidionWallet && contractService && !claiming && sipaAddresses) || undefined
-  const [sheetOpen, setSheetOpen] = useState(false)
+  const [sheetOpen, setSheetOpen] = useState(!!seed?.address)
   const account = identity?.address
-  const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (live) =>
-    openDepositHandOutFlow(live, session.sipaDeposits.view, friendlyError),
-  )
+  const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (live) => {
+    const flow = openDepositHandOutFlow(live, session.sipaDeposits.view, friendlyError)
+    if (opening?.address) flow.show(opening.address)
+    return flow
+  })
   const handedOut = useStore(handOut.state)
   const { address: deposit, failed: resolveFailed } = handedOut
   // Dev `/deposit?mock=` holds the address it seeds as creating or capped.
@@ -297,41 +325,44 @@ function DepositScreenBody({
   const canFund = bridgeMode || !!l1.account
   const [infoOpen, setInfoOpen] = useState(true)
   // Copying hands the address over; the sheet then waits for the funds.
-  const [step, setStep] = useState<"address" | "awaiting">("address")
+  const [step, setStep] = useState<"address" | "awaiting">(seedWaits ? "awaiting" : "address")
   // The balance seen at the shown address; set once, no new address appears after it.
-  const [funded, setFunded] = useState<bigint>()
+  const [funded, setFunded] = useState(() => opening && mockFunded(mock, opening.token))
   const [balance, setBalance] = useState(0n)
-  const [lastReadAt, setLastReadAt] = useState<number>()
-  const [readError, setReadError] = useState(false)
+  const [lastReadAt, setLastReadAt] = useState(() =>
+    seed?.address === "waiting" ? Date.now() - 8_000 : undefined,
+  )
+  const [readError, setReadError] = useState(seed?.address === "read-error")
   const [refreshing, setRefreshing] = useState(false)
-  const [fundOpen, setFundOpen] = useState(false)
-  const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
-  // A funding or "Connect wallet" click made while disconnected, waiting on the wallet the picker is
-  // asking for; "pick" opens the deposit modal on it.
-  const [onConnect, setOnConnect] = useState<{
-    kind: WalletKind | "pick"
-    saved?: SavedL1Wallet
-  }>()
+  const [fundOpen, setFundOpen] = useState(!!seed?.fund)
+  const [aboutLimits, setAboutLimits] = useState(seed?.aboutLimits)
   const bridge = profileBridge(config)
   const realBridgeIn = useMemo(() => bridgeInProvider(config), [config])
   const bridgeIn = import.meta.env.DEV && mock ? mockBridgeIn(session.page) : realBridgeIn
   const realSaved = useSavedL1WalletList(Infinity)
   const savedWallets = import.meta.env.DEV && mock ? mock.saved : realSaved.wallets
-  const [bridging, setBridging] = useState<{ saved?: SavedL1Wallet }>()
-  const [switching, setSwitching] = useState<{ kind: WalletKind; saved: SavedL1Wallet }>()
+  const [bridging, setBridging] = useState<{ saved?: SavedL1Wallet } | undefined>(
+    seed?.bridge && { saved: seed.entry?.saved },
+  )
   // The landing's deposit modal, what it was opened for, and the saved wallet it was opened from.
-  const [entry, setEntry] = useState<{ intent?: DepositIntent; saved?: SavedL1Wallet }>()
+  const [entry, setEntry] = useState<{ intent?: DepositIntent; saved?: SavedL1Wallet } | undefined>(
+    seed?.entry,
+  )
   // A desktop send may have been approved without a known hash: that address may still be funded, so
   // new funding waits until funds reach it or the user starts again.
   const holds = session.unresolvedSends
   const saved = unresolvedSendState(useStore(holds.view))
   // A send reported unresolved holds this page even when its saved hold is gone.
-  const [heldHere, setHeldHere] = useState<UnresolvedSend>()
+  const [heldHere, setHeldHere] = useState<UnresolvedSend | undefined>(() =>
+    opening?.seed.held
+      ? { id: "send", address: opening.sentFrom.address, at: Date.now() }
+      : undefined,
+  )
   const unresolved = saved.status === "held" ? saved.send : heldHere
   const [holdError, setHoldError] = useState(false)
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
-  const [sent, setSent] = useState<SentDeposit>()
+  const [sent, setSent] = useState(seed?.sent ? opening?.sentFrom : undefined)
   const { records } = useStore(session.sipaDeposits.view)
   // Funds reached the address the unresolved send was going to: its deposit shows, and closing it
   // ends the hold.
@@ -363,16 +394,12 @@ function DepositScreenBody({
     [holds],
   )
   // `startDeposit` in router state opens the deposit flow at its first step.
-  const startDeposit = !!(useLocation().state as { startDeposit?: boolean } | null)?.startDeposit
-  useEffect(() => {
-    if (!startDeposit || onClose) return
-    setEntry({})
-    navigate(".", { replace: true, state: null })
-  }, [startDeposit, onClose, navigate])
+  const location = useLocation()
+  const startDeposit = !!(location.state as { startDeposit?: boolean } | null)?.startDeposit
   const coins = tokens.offered
   // The default pick, when Main offers it: a pinned product row is never offered.
   const [token, setToken] = useState<DepositTokenOption>(
-    () => coins.find((t) => t.address === tokens.settlement.address) ?? coins[0]!,
+    () => opening?.token ?? defaultCoin(tokens),
   )
   const settlement = settlementOf(tokens, token)
   // Over Home the flow opens at once; on the page a card opens it. A registration skips the privacy step.
@@ -396,6 +423,7 @@ function DepositScreenBody({
   const reloadFacts = () => setFactsAttempt((n) => n + 1)
 
   useOpened(() => fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined))
+  useOpened(() => showMockError(session.page, mock))
   const reportedOwed = useRef(false)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
@@ -454,24 +482,47 @@ function DepositScreenBody({
   }, [offering, fee, shown, generating, handOut, claiming, target])
 
   // `l1.connect` only opens the wallet picker; the account lands renders later, so the click that
-  // asked to fund would otherwise stop at "Wallet connected" and need a second one. A picker that
-  // closes without a wallet takes the click with it, so a wallet connecting on its own later does
-  // not find it waiting. A successful pick cannot close the picker ahead of its account: wagmi
-  // stores the connection before RainbowKit reacts to it.
+  // asked to fund would otherwise stop at "Wallet connected" and need a second one. A successful
+  // pick cannot close the picker ahead of its account: wagmi stores the connection before
+  // RainbowKit reacts to it.
+  const steps = useScreenFlow(
+    {
+      canFund,
+      account: l1.account,
+      accounts: l1.accounts,
+      pickerOpen: l1.pickerOpen,
+      startKey: startDeposit && !onClose ? location.key : undefined,
+      openEntry: () => {
+        setEntry({})
+        navigate(".", { replace: true, state: null })
+      },
+      resume: (kind: WalletKind | "pick", saved?: SavedL1Wallet) =>
+        kind === "pick" ? setEntry({ intent: "wallet" }) : beginWallet(kind, saved),
+    },
+    (live) =>
+      openDepositScreenFlow(
+        live,
+        seed?.switching && seed.entry?.saved
+          ? { kind: "bridge", saved: seed.entry.saved }
+          : undefined,
+      ),
+  )
+  steps.observe()
+  const switching = useStore(steps.state).account
   /** Fund or bridge in from the connected wallet; a saved one must be the account it has selected. */
   const beginWallet = useCallback(
     (kind: WalletKind, saved?: SavedL1Wallet) => {
       if (kind === "fund" && bridgeMode) return beginFunding()
       if (!l1.account) {
-        setOnConnect({ kind, saved })
+        steps.awaitConnect({ kind, saved })
         return void l1.connect()
       }
       // The wallet is asked for a saved account it has not granted; this carries on once it does.
-      if (saved && !pickAccount(l1, saved.address)) return setSwitching({ kind, saved })
+      if (saved && !pickAccount(l1, saved.address)) return steps.awaitAccount({ kind, saved })
       if (kind === "fund") beginFunding()
       else setBridging({ saved })
     },
-    [l1, bridgeMode, beginFunding],
+    [l1, bridgeMode, beginFunding, steps],
   )
   const beginBridge = useCallback(
     (saved?: SavedL1Wallet) => beginWallet("bridge", saved),
@@ -483,31 +534,9 @@ function DepositScreenBody({
       setEntry({ intent: "wallet" })
       return beginFunding()
     }
-    setOnConnect({ kind: "pick" })
+    steps.awaitConnect({ kind: "pick" })
     l1.connectAnother()
   }
-  useEffect(() => {
-    if (!onConnect) return
-    const { kind, saved } = onConnect
-    if (kind === "fund" ? canFund : !!l1.account) {
-      setOnConnect(undefined)
-      if (kind === "pick") setEntry({ intent: "wallet" })
-      else beginWallet(kind, saved)
-    } else if (!l1.pickerOpen) {
-      setOnConnect(undefined)
-    }
-  }, [onConnect, canFund, l1.account, l1.pickerOpen, beginWallet])
-  // Switching to the saved account in the wallet carries on where the switch was asked for. A
-  // connect picker closed without a wallet drops the switch.
-  useEffect(() => {
-    if (!switching) return
-    if (permittedAccount(l1.accounts, switching.saved.address)) {
-      setSwitching(undefined)
-      beginWallet(switching.kind, switching.saved)
-    } else if (!l1.account && !l1.pickerOpen) {
-      setSwitching(undefined)
-    }
-  }, [switching, l1.accounts, l1.account, l1.pickerOpen, beginWallet])
 
   // A target's sweep takes its own fee, not the plain deposit fee. Priced in the settlement token,
   // which a stablecoin matches one to one.
@@ -789,7 +818,7 @@ function DepositScreenBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 runs on sheet or address changes
   }, [sheetOpen, shown, generating])
 
-  const sheetCoin = useRef<string>(undefined)
+  const sheetCoin = useRef(seed?.address ? opening?.token.symbol : undefined)
   const waitTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => () => clearTimeout(waitTimer.current), [])
@@ -882,37 +911,7 @@ function DepositScreenBody({
           symbol: settlementOf(tokens, coin).symbol,
         }
   // The amount follows the user between the Ethereum and bridge-in sheets.
-  const [carried] = useState(() => memoryStore<CarriedAmount | undefined>(undefined))
-  // Dev `/deposit?mock=<view>`: opens the mocked view. Production drops it.
-  useEffect(() => {
-    const seed = import.meta.env.DEV ? mock?.seed : undefined
-    if (!mock || !seed) return
-    const onL1 = mock.origin.chainId === l1ChainId
-    const picked = (onL1 && coins.find((c) => c.symbol === mock.origin.symbol)) || token
-    const sentFrom = mockSent(picked)
-    setToken(picked)
-    if (seed.entry) setEntry(seed.entry)
-    if (seed.amount) carried.set(seed.amount)
-    if (seed.held) setHeldHere({ id: "send", address: sentFrom.address, at: Date.now() })
-    const creating = seed.address === "creating" || seed.address === "capped"
-    if (!creating) handOut.show({ address: sentFrom.address, name: `${mock.handle}.zk.money` })
-    if (seed.address) {
-      sheetCoin.current = picked.symbol
-      setSheetOpen(true)
-      setStep(seed.address === "waiting" || seed.address === "read-error" ? "awaiting" : "address")
-      setReadError(seed.address === "read-error")
-      if (seed.address === "waiting") setLastReadAt(Date.now() - 8_000)
-      setFunded(mockFunded(mock, picked))
-    }
-    if (seed.fund) setFundOpen(true)
-    if (seed.sent) setSent(sentFrom)
-    if (seed.bridge) setBridging({ saved: seed.entry?.saved })
-    if (seed.switching && seed.entry?.saved)
-      setSwitching({ kind: "bridge", saved: seed.entry.saved })
-    if (seed.aboutLimits) setAboutLimits(seed.aboutLimits)
-    showMockError(session.page, mock)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, from the mock's seed
-  }, [])
+  const [carried] = useState(() => memoryStore<CarriedAmount | undefined>(seed?.amount))
   const bridgeNeeded = (coin: DepositTokenOption, amount: bigint) =>
     depositFee == null ? undefined : amount + parseUnits(depositFee, coin.decimals)
   // A mocked bridge-in never sends.
@@ -943,7 +942,7 @@ function DepositScreenBody({
         disabled={!offering || fee == null || (claiming && !target) || (owed && !tagConfirmed)}
         onClick={() => {
           if (!canFund) {
-            setOnConnect({ kind: "fund" })
+            steps.awaitConnect({ kind: "fund" })
             return void l1.connect()
           }
           beginFunding()
@@ -1069,7 +1068,7 @@ function DepositScreenBody({
           : () => {
               setSheetOpen(false)
               if (!canFund) {
-                setOnConnect({ kind: "fund" })
+                steps.awaitConnect({ kind: "fund" })
                 return void l1.connect()
               }
               beginFunding()
@@ -1235,19 +1234,19 @@ function DepositScreenBody({
   const switchSheet = (flow?: InFlow) =>
     switching &&
     l1.account &&
-    // Granted, the effect above carries on; showing it for that render remounts the sheet under it.
+    // Granted, the held step carries on; showing it for that render remounts the sheet under it.
     !permittedAccount(l1.accounts, switching.saved.address) && (
       <SwitchAccountModal
         walletName={l1.walletName ?? switching.saved.name ?? sendCopy.walletFallback}
         saved={switching.saved.address}
         connected={l1.account}
         onUseConnected={() => {
-          setSwitching(undefined)
+          steps.dropAccount()
           if (switching.kind === "fund") beginFunding()
           else setBridging({})
         }}
         onBack={flow?.onBack}
-        onClose={flow?.onClose ?? (() => setSwitching(undefined))}
+        onClose={flow?.onClose ?? (() => steps.dropAccount())}
       />
     )
   const flowModals = (
@@ -1346,7 +1345,7 @@ function DepositScreenBody({
     setSheetOpen(false)
     setFundOpen(false)
     setBridging(undefined)
-    setSwitching(undefined)
+    steps.dropAccount()
     setSent(undefined)
     setEntry(undefined)
     carried.set(undefined)
@@ -1380,7 +1379,7 @@ function DepositScreenBody({
         ),
       }
     // Over the fund or bridge sheet it was asked from.
-    const switchTo = switchSheet(inFlow(() => setSwitching(undefined)))
+    const switchTo = switchSheet(inFlow(() => steps.dropAccount()))
     if (switchTo) return { key: "switch", node: switchTo }
     const fund = fundSheet({
       ...inFlow(() => setFundOpen(false)),
@@ -1567,7 +1566,7 @@ function DepositScreenBody({
                         const inWallet = !!l1.account && savedInWallet(saved.entry, l1.walletName)
                         if (inWallet) void l1.switchAccount(saved.address)
                         else l1.connectAnother()
-                        setSwitching({ kind: fundOpen ? "fund" : "bridge", saved })
+                        steps.awaitAccount({ kind: fundOpen ? "fund" : "bridge", saved })
                       }}
                       onPicked={done}
                     />
