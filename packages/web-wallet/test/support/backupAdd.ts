@@ -33,7 +33,7 @@ export const SIPA = addr(20)
 export const TWO_KEY = word(0x2b)
 const DAI = 10n ** 18n
 
-/** An add entry that nothing holds: one key, registered, 10 DAI against a 2 DAI funding. */
+/** An add entry that nothing holds. */
 export const ENTRY_READY: EntryConditions = {
   sessionIsRoot: true,
   verified: true,

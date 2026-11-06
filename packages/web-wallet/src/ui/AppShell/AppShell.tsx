@@ -7,7 +7,7 @@ import { useActionGuard, type WalletAction } from "../../features/actionGate"
 import { useTagUnpicked } from "../../features/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
 import { enteredIdentity } from "../../session/account"
-import { LogoutPrompt } from "../../features/identity/LogoutPrompt/LogoutPrompt"
+import { LogoutPrompt, type LogoutKind } from "../../features/identity/LogoutPrompt/LogoutPrompt"
 import {
   isLogoutBlockedByRegistration,
   isTagPresentationPending,
@@ -165,7 +165,7 @@ export function SidebarLayout({
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
-  const [logoutPrompt, setLogoutPrompt] = useState<null | "confirm" | "blocked">(null)
+  const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()

@@ -56,13 +56,14 @@ const unmet = (condition: EntryCondition, action?: EntryAction): EntryBlock => (
   ...(action && { action }),
 })
 
+const check = (ok: boolean, condition: EntryCondition, action?: EntryAction) =>
+  ok ? met(condition.id) : unmet(condition, action)
+
 /**
  * Every condition, in the order the first unmet one is named. A Savings move's burn is a withdrawal
  * too, so the withdrawal counts only without one.
  */
 export function entryBlocks(c: EntryConditions): EntryBlock[] {
-  const check = (ok: boolean, condition: EntryCondition, action?: EntryAction) =>
-    ok ? met(condition.id) : unmet(condition, action)
   const hold = c.linkHold
   const enough = c.balance >= c.fundingAmount
   return [

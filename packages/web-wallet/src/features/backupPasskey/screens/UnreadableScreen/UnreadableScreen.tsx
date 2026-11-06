@@ -19,13 +19,14 @@ const RETRY_IDS: Record<BackupRead, string> = {
 export function UnreadableScreen({ screen, actions }: BackupScreenProps<"unreadable">) {
   if (!backupPasskeySettingsEnabled) return <BackupStandIn screen={screen} actions={actions} />
   const { read } = screen
+  const device = read === "records"
   return (
     <SheetShell
       hero="error"
       title={copy.title[read]}
-      lead={read === "records" ? copy.lead.device : copy.lead.online}
+      lead={device ? copy.lead.device : copy.lead.online}
       primary={{
-        label: copy.tryAgain,
+        label: device ? copy.reload : copy.tryAgain,
         onClick: () => actions.retryRead(read),
         testId: RETRY_IDS[read],
       }}

@@ -474,7 +474,7 @@ export function ActivityDetailHost({
     if (exit) return exitModal(exit)
     if (sheet && "passkeys" in sheet) {
       const from = sheet.passkeys
-      return <PasskeysSheet onClose={() => open(from)} />
+      return <PasskeysSheet onClose={() => open(from)} onLeave={close} />
     }
     if (!detail) return null
     switch (detail.kind) {

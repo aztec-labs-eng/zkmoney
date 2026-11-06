@@ -4,15 +4,13 @@ import {
   entryBlocks,
   entryLine,
   type EntryConditions,
-  type OpenEntryBlock,
 } from "../../../src/features/backupPasskey/backupPasskeyEntry"
 import { ENTRY_READY } from "../../support/backupAdd"
 
 const DAI = 10n ** 18n
 
 const blocks = (over: Partial<EntryConditions>) => entryBlocks({ ...ENTRY_READY, ...over })
-const open = (over: Partial<EntryConditions>) =>
-  blocks(over).filter((block): block is OpenEntryBlock => !block.done)
+const open = (over: Partial<EntryConditions>) => blocks(over).filter((block) => !block.done)
 
 describe("the add entry's conditions", () => {
   it("lists every condition, all done when nothing holds the add", () => {

@@ -313,7 +313,8 @@ const landing = (record: BackupRotationRecord) => record.fundings.some(fundingLa
 const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
 
 /** What the user calls a passkey: their name for it, else its manager. */
-export const keyName = (key: BackupKey): string | undefined => key.name || key.provider
+export const keyName = (key?: Pick<BackupKey, "name" | "provider">): string | undefined =>
+  key?.name || key?.provider
 
 /**
  * Whether a new add can show: the flag is on, the account has one key or is not registered yet,
@@ -410,7 +411,7 @@ function addState(
     // An account with no subscription yet can start: the publish, its first batch, subscribes.
     usesLeft: allowanceCovers(allowance.state, FIXED_USES + facts.links + facts.moves),
   })
-  const block = blocks.find((b): b is OpenEntryBlock => !b.done)
+  const block = blocks.find((b) => !b.done)
   if (block) {
     const screen =
       block.id === "firstPasskey"
@@ -439,7 +440,7 @@ type Context = Pick<Tracked, "busy" | "checking" | "canCancel">
 type Answer = { wait?: FlowWait; approving: boolean; declined: boolean }
 
 function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput): BackupScreen {
-  // Without a wallet neither the flow nor the key read can run; the key read's sheet offers a retry.
+  // Without a wallet neither the flow nor the key read runs; the key read's sheet has the retry.
   if (input.deps === "none")
     return input.keys === "unreadable"
       ? { id: "unreadable", read: "keys" }
@@ -505,8 +506,7 @@ function recordScreen(
 ): RotationScreen {
   const recovery = recoveryState(record)
   if (recovery) return recoveryScreen(record, recovery, input)
-  const signer = rowsOf(input.keys).find((key) => key.signsHere)
-  const approver = signer && keyName(signer)
+  const approver = keyName(rowsOf(input.keys).find((key) => key.signsHere))
   const at = (phase: TrackedPhase): Tracked => ({
     progress: progressAt(record, phase),
     ...(approver && { approver }),

@@ -14,32 +14,25 @@ import copy from "./FirstPasskeyScreen.copy"
 export function FirstPasskeyScreen({ screen, actions }: BackupScreenProps<"firstPasskey">) {
   if (!backupPasskeySettingsEnabled) return <BackupStandIn screen={screen} actions={actions} />
   const { keys } = screen
-  const signing = keys.find((key) => key.signsHere)
-  const needed =
+  const signingName = keyName(keys.find((key) => key.signsHere))
+  const neededName = keyName(
     keys.find((key) => key.role === "sign-up" && !key.signsHere) ??
-    keys.find((key) => !key.signsHere)
-  const signingName = signing && keyName(signing)
-  const neededName = needed && keyName(needed)
-  const close = {
-    label: copy.close,
-    onClick: () => (screen.under ? actions.dismiss() : actions.start()),
-  }
+      keys.find((key) => !key.signsHere),
+  )
   return (
     <SheetShell
       hero="warning"
       title={copy.title}
       lead={copy.lead}
-      // A host with nowhere to send the user leaves Close as the one way on.
-      {...(actions.act
-        ? {
-            primary: {
-              label: copy.signOut,
-              onClick: () => actions.act?.("signOut"),
-              testId: "backup-first-passkey-sign-out",
-            },
-            secondary: close,
-          }
-        : { primary: { ...close, style: "plain" as const } })}
+      primary={{
+        label: copy.signOut,
+        onClick: () => actions.act?.("signOut"),
+        testId: "backup-first-passkey-sign-out",
+      }}
+      secondary={{
+        label: copy.close,
+        onClick: () => (screen.under ? actions.dismiss() : actions.start()),
+      }}
     >
       <SheetCard>
         <ChecklistRow

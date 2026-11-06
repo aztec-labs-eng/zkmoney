@@ -73,10 +73,11 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   },
 }))
 
-import { memoryBackend, type BackupRotations } from "@obsidion/front-core"
+import { memoryBackend, RootPasskeyRequiredError, type BackupRotations } from "@obsidion/front-core"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import {
   OWNER,
+  createdRecord,
   makeFlowDeps,
   receipt,
   sent,
@@ -175,6 +176,16 @@ describe("the Passkeys modal with the backup flag off", () => {
     expect(h.depsBuilt).toBe(1)
     expect(flow.deps.node.getTxReceipt).toHaveBeenCalledWith(word(0x101))
     expect((await rotations.get(OWNER))?.phase).toBe("funded")
+  })
+
+  it("keeps today's panel when only the first passkey can approve", async () => {
+    await rotations.put(createdRecord())
+    vi.mocked(flow.deps.prepare).mockRejectedValueOnce(new RootPasskeyRequiredError())
+    await render(<PasskeysModal onClose={() => {}} />)
+    await act(async () => byTestId("backup-approve")!.click())
+    await flush(3)
+    expect(panel()).not.toBeNull()
+    expect(byTestId("backup-first-passkey-sign-out")).toBeNull()
   })
 
   it("offers the reload while a saved record does not read, and shows no rotation", async () => {
