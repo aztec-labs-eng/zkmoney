@@ -1,4 +1,5 @@
 /** Guards: it refreshes while open and on focus, the newest read wins, a failed read keeps it. */
+import { createPace } from "@obsidion/core/cadence"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -21,9 +22,10 @@ const holds = (raw: bigint): L1TokenBalance => ({
   decimals: 0,
 })
 
+const pace = createPace()
 let balance: L1TokenBalance | undefined
 function Probe() {
-  balance = useL1TokenBalance({ account: "0x1", wrongChain: false })
+  balance = useL1TokenBalance({ account: "0x1", wrongChain: false, pace })
   return null
 }
 

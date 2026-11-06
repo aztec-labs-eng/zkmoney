@@ -247,10 +247,12 @@ export class ServiceBase extends EventEmitter {
       async (init) => {
         try {
           if (!options?.silent) this.emitMining()
-          const receipt = await waitForTx(this.wallet.node, TxHash.fromString(init.txHash), {
-            ...this.wallet.defaultWaitOpts,
-            timeout: TESTNET_TIMEOUT,
-          })
+          const receipt = await waitForTx(
+            this.wallet.node,
+            TxHash.fromString(init.txHash),
+            { ...this.wallet.defaultWaitOpts, timeout: TESTNET_TIMEOUT },
+            this.wallet.pace,
+          )
           if (!options?.silent) {
             provingProgress.emitStageComplete(ProvingStage.Mining, options?.operationId)
             this.emitSuccess(init.txHash)

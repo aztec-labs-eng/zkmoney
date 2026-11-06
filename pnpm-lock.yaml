@@ -1193,9 +1193,15 @@ importers:
         specifier: ^1.6.0
         version: 1.8.0
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       typescript:
         specifier: 5.7.3
         version: 5.7.3
@@ -1354,6 +1360,9 @@ importers:
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
       light-my-request:
         specifier: 6.6.0
         version: 6.6.0

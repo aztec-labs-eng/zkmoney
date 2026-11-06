@@ -244,6 +244,7 @@ export function DepositExitModal({
       destination: bridgeMode ? (destination as Address) : undefined,
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,
+      pace: session.pace,
       // Confirming means the wallet answered; the slot frees before the receipt lands.
       onStage: (next: L1ExitStage) => {
         setStage(next)

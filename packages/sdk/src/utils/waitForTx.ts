@@ -1,4 +1,4 @@
-import { pollWait } from "@obsidion/core/cadence"
+import type { Pace } from "@obsidion/core/cadence"
 import { DefaultWaitOpts, type WaitOpts } from "@aztec-labs/aztec.js/contracts"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { TimeoutError } from "@aztec-labs/foundation/error"
@@ -8,14 +8,16 @@ const reached = (receipt: TxReceipt, status: TxStatus) =>
   SortedTxStatuses.indexOf(receipt.status) >= SortedTxStatuses.indexOf(status)
 
 /**
- * aztec.js's `waitForTx`, its receipt reads paced as every other poll (`@obsidion/core/cadence`) so an environment
- * that owns the chain can wake them; the options, the grace for DROPPED receipts and the errors are aztec.js's.
- * `interval`, `timeout` and `initialDelay` are in seconds.
+ * aztec.js's `waitForTx`, its receipt reads waiting on `pace` so an environment that owns the chain
+ * can wake them; the options, the grace for DROPPED receipts and the errors are aztec.js's.
+ * `interval`, `timeout` and `initialDelay` are in seconds. Why it is a copy, and the test that
+ * holds it to aztec.js: docs/conventions/dependency-patches.md.
  */
 export async function waitForTx(
   node: AztecNode,
   txHash: TxHash,
-  opts?: WaitOpts,
+  opts: WaitOpts | undefined,
+  pace: Pick<Pace, "wait">,
 ): Promise<TxReceipt> {
   const ignoreDroppedFor =
     opts?.ignoreDroppedReceiptsFor ?? DefaultWaitOpts.ignoreDroppedReceiptsFor
@@ -23,7 +25,7 @@ export async function waitForTx(
   const timeout = opts?.timeout ?? DefaultWaitOpts.timeout
   const intervalMs = (opts?.interval ?? DefaultWaitOpts.interval ?? 1) * 1000
   const deadline = timeout ? Date.now() + timeout * 1000 : undefined
-  if (opts?.initialDelay) await pollWait(Math.min(opts.initialDelay, timeout || Infinity) * 1000)
+  if (opts?.initialDelay) await pace.wait(Math.min(opts.initialDelay, timeout ?? Infinity) * 1000)
   const startTime = Date.now()
   let receipt: TxReceipt
   for (;;) {
@@ -31,7 +33,7 @@ export async function waitForTx(
     if (receipt.isDropped()) {
       if (!ignoreDroppedFor || (Date.now() - startTime) / 1000 > ignoreDroppedFor) break
     } else if (!receipt.isPending() && reached(receipt, waitForStatus)) break
-    await pollWait(intervalMs)
+    await pace.wait(intervalMs)
     if (deadline !== undefined && Date.now() > deadline)
       throw new TimeoutError("Timeout awaiting isMined")
   }

@@ -3,7 +3,6 @@
  * the session's record, registers it, runs the check and the move Settings → Account history asks
  * for, and publishes one state for that sheet.
  */
-import { pollWait } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -18,7 +17,6 @@ import {
   valueOf,
   type PreviousMoveDeps,
   type PreviousMoveResult,
-  type SavedPreviousAccount,
 } from "@obsidion/front-core"
 import {
   ContractService,
@@ -386,7 +384,7 @@ export class PreviousAccountWatcher {
     if (!previous.signs) throw new WalletError("invariant", "a backup session cannot move it")
     const account = await this.registered(previous)
     for (const token of await tokensOf(previous)) {
-      const deps = await moveDeps(life.parts.saved, previous, account, token, cap, signal)
+      const deps = await moveDeps(life.parts, previous, account, token, cap, signal)
       const result = await movePreviousBalance(deps, signal)
       if (result.kind !== "done") return result
     }
@@ -450,7 +448,7 @@ async function savingsValue(
  * source, and be the account the L1 user record names.
  */
 async function moveDeps(
-  saved: SavedPreviousAccount,
+  { saved, session: { pace } }: Pick<PreviousAccountParts, "saved" | "session">,
   previous: Previous,
   account: ObsidionAccount,
   token: HeldToken,
@@ -505,7 +503,7 @@ async function moveDeps(
       named ??= namedOnL1(wallet, keys.secretKey, destination.toString())
       return named
     },
-    sleep: (ms) => pollWait(ms, signal),
+    sleep: (ms) => pace.wait(ms, signal),
     now: Date.now,
   }
 }
@@ -524,7 +522,6 @@ async function namedOnL1(
   )
   return outcome.kind === "verified"
 }
-
 
 let watcher: PreviousAccountWatcher | undefined
 

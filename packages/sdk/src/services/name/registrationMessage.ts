@@ -5,7 +5,7 @@ import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { TimeoutError } from "@aztec-labs/foundation/error"
-import { pollWait } from "@obsidion/core/cadence"
+import type { Pace } from "@obsidion/core/cadence"
 import { InboxContract } from "@aztec-labs/ethereum/contracts"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { sha256ToField } from "@aztec-labs/foundation/crypto/sha256"
@@ -207,18 +207,20 @@ export async function registrationMessageStatus(
 }
 
 /**
- * Block until the rollup imports the message (a few L1 blocks after the registry sends it), reading
- * as every poll does (`@obsidion/core/cadence`). Throws aztec.js's TimeoutError past `timeoutSeconds`.
+ * Block until the rollup imports the message (a few L1 blocks after the registry sends it), its
+ * reads waiting on `pace`. aztec.js's `waitForL1ToL2MessageReady` at the latest tip, with its
+ * TimeoutError past `timeoutSeconds`: docs/conventions/dependency-patches.md.
  */
 export async function waitForRegistrationMessage(
   node: RegistrationMessageNode,
   messageHash: Fr,
   opts: { timeoutSeconds: number },
+  pace: Pick<Pace, "wait">,
 ): Promise<boolean> {
   const deadline = Date.now() + opts.timeoutSeconds * 1000
   for (;;) {
     if (await isL1ToL2MessageReady(node as unknown as AztecNode, messageHash)) return true
-    await pollWait(1_000)
+    await pace.wait(1_000)
     if (opts.timeoutSeconds && Date.now() > deadline)
       throw new TimeoutError(`Timeout awaiting L1 to L2 message ${messageHash.toString()} ready`)
   }

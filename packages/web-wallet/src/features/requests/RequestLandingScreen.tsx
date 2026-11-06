@@ -13,7 +13,6 @@
  * No XMTP signal is sent (no account) — the requester's wallet joins the claimed deposit to the
  * minted row by address instead.
  */
-import { foreignPollMs } from "@obsidion/core/cadence"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
 import { createPublicClient, formatUnits, type PublicClient } from "viem"
@@ -395,7 +394,6 @@ function AccountlessRequest({
         try {
           const config = getConfig()
           const publicClient = createPublicClient({
-            pollingInterval: foreignPollMs(4_000),
             chain: config.l1Chain,
             transport: l1Transport(config),
           }) as PublicClient

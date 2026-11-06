@@ -135,7 +135,7 @@ pnpm build:sdk                                  # From a clean checkout: build t
 cd packages/sdk && pnpm test                   # SDK sandbox-free unit tests
 cd packages/sdk && pnpm test:sandbox <path> # Selected SDK integration tests (needs a sandbox)
 cd packages/front-core && pnpm test            # Front-core tests (Vitest)
-cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a local anvil (needs Foundry)
+cd packages/front-core && pnpm test:l1         # L1 recovery tests, each on an in-process L1 sim
 cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres
 pnpm build:backend                              # Aggregate build/typecheck across all backend services
 cd packages/web-wallet && pnpm typecheck        # Incremental; about 10s after the first run
@@ -234,7 +234,7 @@ Listed bottom-up; each layer may import from any layer below it, never from a la
 numbering is a strict ordering — `core` is the deepest, `web-wallet` is the shallowest, and the
 dependency arrows only point downward.
 
-**1. `@obsidion/core`** — The dependency-free leaf. Shared types and constants live under `./types` and `./constants`; narrowly scoped platform-neutral domain foundations live under explicit subpaths such as `./oxide`; there is no root export. `./errors` is the shared `WalletError`, error codes and helpers. It has zero workspace or runtime dependencies and pulls `@aztec/*` only through type-only `devDependencies`. This is the lever that lets backend code share manifest validation/acquisition and other foundations without building contract artifacts or taking the frontend graph. Do not turn it into a generic helper bucket: code belongs here only when it is cross-layer, platform-neutral, dependency-free, and cohesive with a named core subpath.
+**1. `@obsidion/core`** — The dependency-free leaf. Shared types and constants live under `./types` and `./constants`; narrowly scoped platform-neutral domain foundations live under explicit subpaths such as `./oxide`; there is no root export. `./errors` is the shared `WalletError`, error codes and helpers. `./cadence` is `Pace`, the per-page object every poll on outside state waits on; it holds no module state. It has zero workspace or runtime dependencies and pulls `@aztec/*` only through type-only `devDependencies`. This is the lever that lets backend code share manifest validation/acquisition and other foundations without building contract artifacts or taking the frontend graph. Do not turn it into a generic helper bucket: code belongs here only when it is cross-layer, platform-neutral, dependency-free, and cohesive with a named core subpath.
 
 **2. `@obsidion/contracts`** — Noir contract artifacts, contract codegen output, and the TS service
 layer that loads compiled artifacts into PXE. If it touches a `.nr` file, a generated artifact, or
@@ -255,7 +255,7 @@ Depends on sdk for on-chain types and a few utility entry points; never originat
 call of its own. It is becoming framework-free: `src/engine/` holds the primitives (`memoryStore`,
 `derived`, `batch`, the catch-up flag, the ticking `clock`, the async `Database` over a platform's
 `DatabaseBackend` with `persistentStore` and its indexed queries on it, error codes, and the task
-runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
+runtime `startRuntime`, whose backoff the `Database` keeps and whose cadence waits on the page's `Pace`), the domain stores built on them (`balances`,
 the account's last balance reads, written by the sync coordinator and fenced by anchor in
 `balanceTransition`, read by the views as bigint through `useSession().balances`; `transfers`, every transfer the
 chain shows that this device did not start; `requests`, which

@@ -44,7 +44,8 @@ function run(
       console.log(
         `[e2e-world] ${label}: exit ${code} in ${Math.round(performance.now() - started)}ms`,
       )
-      code === 0 ? done() : fail(new Error(`${label} exited ${code}`))
+      if (code === 0) done()
+      else fail(new Error(`${label} exited ${code}`))
     })
   })
 }

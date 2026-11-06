@@ -490,6 +490,7 @@ export function ManualSweepAction({
         wagmi: l1.wagmi,
         keys,
         ...opts,
+        pace: session.pace,
         screen: (a) => screener.screen(a),
         onStage,
         onNotice: setNotice,

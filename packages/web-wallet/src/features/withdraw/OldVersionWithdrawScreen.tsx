@@ -3,6 +3,7 @@
  * Ethereum sends them privately to any address. Withdraw with my own wallet sends each refund from
  * the user's Ethereum wallet, which pays the gas. Funds on this version stay.
  */
+import type { Pace } from "@obsidion/core/cadence"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { isAddress, type Address, type Hex } from "viem"
@@ -97,7 +98,8 @@ async function refundGasUsd(reads: readonly SourceRead[]) {
   return (await estimateFrozenSelfRefundCost(l1PublicClient(config), subsidy as Address, kinds)).usd
 }
 
-export function OldVersionWithdrawScreen() {
+/** `pace`: the page's, which the zk.money route's settle wait reads on. */
+export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "foreignMs"> }) {
   const config = getConfig()
   const navigate = useNavigate()
   const sources = useWithdrawableSources()
@@ -117,7 +119,7 @@ export function OldVersionWithdrawScreen() {
   const [view, setView] = useState<"choose" | "destination" | "zk-review" | "review">("choose")
   const session = useSession()
   const { savingsMoves } = session
-  const [zk] = useState(() => zkMoneyExit(savingsMoves))
+  const [zk] = useState(() => zkMoneyExit(savingsMoves, pace))
   const [route, setRoute] = useState<"zk-money" | "wallet">("zk-money")
   const [typed, setTyped] = useState("")
   const [checked, setChecked] = useState(false)
@@ -254,8 +256,14 @@ export function OldVersionWithdrawScreen() {
                 publicClient: l1PublicClient(config),
                 display: { title: "Withdraw from zk.money", lines: [["To", to]] },
                 onStage: setStage,
+                pace,
               })
-            : await injectedWalletChannel(config, { wagmi: l1.wagmi, from: to, onStage: setStage })
+            : await injectedWalletChannel(config, {
+                wagmi: l1.wagmi,
+                from: to,
+                onStage: setStage,
+                pace,
+              })
           // Main first, then Savings, which pays out its own token.
           const order = [
             ...opened.current.filter((s) => !s.savings),
