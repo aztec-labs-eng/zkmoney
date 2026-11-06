@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
@@ -17,13 +18,13 @@ const ROOT_RECORD: RecoveryMetadata = {
 }
 
 function harness(stored: RecoveryMetadata | undefined = ROOT_RECORD) {
-  const session = { held: true, committed: true }
+  const session = { held: true }
   const calls: string[] = []
   const written: (RecoveryMetadata & { userHandle?: string })[] = []
   const provider = { id: "two-key" } as unknown as AlphaAuthProvider
   const account = {
     getAddress: () => ({ toString: () => TWO_KEY }),
-    getCompleteAddress: () => ({ toString: () => `${TWO_KEY}:complete` }),
+    getCompleteAddress: () => ({ toString: () => TWO_KEY }),
   } as unknown as ObsidionAccount
   const deps: RerootDeps = {
     derive: vi.fn(async (set: readonly string[]) => (set.length === 2 ? TWO_KEY : OWNER)),
@@ -41,7 +42,9 @@ function harness(stored: RecoveryMetadata | undefined = ROOT_RECORD) {
     }),
     commit: vi.fn(async () => {
       calls.push("commit")
-      return () => session.committed
+    }),
+    moveIdentity: vi.fn(async () => {
+      calls.push("identity")
     }),
     switchAccount: vi.fn(() => {
       calls.push("switch")
@@ -62,8 +65,7 @@ describe("rerootToPasskeySet", () => {
     const result = await rerootToPasskeySet(h.deps, record, h.checkpoint)
 
     expect(result).toEqual({ switched: true, rebound: true })
-    // The signer changes only once the records name its address.
-    expect(h.calls).toEqual(["account", "persist", "commit", "switch", "checkpoint"])
+    expect(h.calls).toEqual(["account", "persist", "commit", "identity", "switch", "checkpoint"])
     expect(h.checkpoints).toEqual([{ switched: true }])
     const set = [ROOT, record.backup.pubkeyHex]
     expect(h.written[0]).toEqual({
@@ -85,7 +87,8 @@ describe("rerootToPasskeySet", () => {
     expect(h.deps.providerFor).toHaveBeenCalledWith(set)
     expect(h.deps.commit).toHaveBeenCalledWith(h.provider)
     expect(h.deps.account).toHaveBeenCalledWith(h.provider)
-    expect(h.deps.persist).toHaveBeenCalledWith(h.account, h.written)
+    expect(h.deps.persist).toHaveBeenCalledWith(h.account, expect.anything(), expect.any(Function))
+    expect(h.deps.moveIdentity).toHaveBeenCalledWith(h.account)
     expect(h.deps.switchAccount).toHaveBeenCalledWith(h.account)
   })
 
@@ -97,7 +100,6 @@ describe("rerootToPasskeySet", () => {
       rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint),
     ).rejects.toBe(unloaded)
     expect(h.deps.persist).not.toHaveBeenCalled()
-    expect(h.written).toEqual([])
   })
 
   it("refuses a two-key address that is not the signed one, writing nothing", async () => {
@@ -136,12 +138,13 @@ describe("rerootToPasskeySet", () => {
     expect(h.checkpoints).toEqual([])
   })
 
-  it("shows nothing once the session ended under the commit", async () => {
+  it("leaves the identity and shows nothing once the session ended under the commit", async () => {
     const h = harness()
-    h.session.committed = false
+    vi.mocked(h.deps.commit).mockRejectedValueOnce(new WalletError("aborted"))
     await expect(
       rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint),
     ).rejects.toMatchObject({ code: "aborted" })
+    expect(h.deps.moveIdentity).not.toHaveBeenCalled()
     expect(h.deps.switchAccount).not.toHaveBeenCalled()
     expect(h.checkpoints).toEqual([])
   })
@@ -154,6 +157,10 @@ describe("rerootToPasskeySet", () => {
       { ...record, backup: { ...record.backup, securityKey: true, transports: ["usb"] } },
       h.checkpoint,
     )
-    expect(h.written[1]).toMatchObject({ authenticatorType: "security-key", transports: ["usb"] })
+    expect(h.written[1]).toMatchObject({
+      authenticatorType: "security-key",
+      securityKey: true,
+      transports: ["usb"],
+    })
   })
 })

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { deriveBootstrapKey, type Write } from "@obsidion/front-core"
+import { deriveBootstrapKey } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import {
   encodeUserHandle,
@@ -11,7 +11,7 @@ import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
 import type { Address } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { seedDeviceKeys, testCore } from "../../support/page"
+import { seedDeviceKeys } from "../../support/page"
 import { fakeReads } from "../../support/fakeReads"
 import { openTestSession } from "../../support/session"
 import { savedIdentity, setIdentity } from "../../support/identity"
@@ -694,10 +694,10 @@ describe("the re-root", () => {
     openTestSession({ contractService: {} })
     Object.assign(h.auth, {
       accountRecord: async () => undefined,
-      recordRecoveryMetadataWith: (_records: unknown, alongside: (w: Write) => Promise<void>) =>
-        testCore().database.write(alongside),
+      stageRecoveryMetadata: async () => {},
+      recordLearned: async () => {},
+      holdsSession: () => () => true,
       commitSecret: async () => 1,
-      sessionGeneration: () => 1,
       sessionHeld: () => true,
     })
     const twoKey = { toString: () => PLAN.address }

@@ -1296,22 +1296,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * `recordRecoveryMetadata` for several records, in one write on the page database with what
-   * `alongside` stages in it, so a reload reads all of it or none. The caller checks its session
-   * first, so there is no `stillOwns`.
+   * `recordRecoveryMetadata` for several records, staged in `w`, a write on the page database. The
+   * caller records what this page learned of each once the write lands (`recordLearned`).
    */
-  async recordRecoveryMetadataWith(
-    metas: readonly StoredRecoveryMetadata[],
-    alongside: (w: Write) => Promise<void>,
-  ): Promise<void> {
-    await this.database.write(async (w) => {
-      await this.identityMap.upsertIn(
-        w,
-        metas.map((meta) => this.withCreation(meta)),
-      )
-      await alongside(w)
-    })
-    for (const meta of metas) await this.recordLearned(meta.credentialId)
+  async stageRecoveryMetadata(w: Write, metas: readonly StoredRecoveryMetadata[]): Promise<void> {
+    await this.identityMap.upsertIn(
+      w,
+      metas.map((meta) => this.withCreation(meta)),
+    )
   }
 
   /** `meta` with what this page's creation of the passkey knew. */
@@ -1328,7 +1320,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** Where the passkey answered and the transports its assertions implied, as this page saw them. */
-  private async recordLearned(credentialId: string, stillOwns?: () => boolean): Promise<void> {
+  async recordLearned(credentialId: string, stillOwns?: () => boolean): Promise<void> {
     const where = this.answerSeen(credentialId)
     if (where) {
       await this.identityMap
@@ -1391,9 +1383,14 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return this.epoch === generation && this.sessionWritesInFlight === 0
   }
 
-  /** The current session's generation, for work that must not write into a session after it. */
-  sessionGeneration(): number {
-    return this.epoch
+  /**
+   * The session as it is now, signed in as `credentialId`: the check fails once it is replaced,
+   * signed out or being replaced. A generation alone would miss a sign-out that landed before this
+   * call, since the sign-out leaves a generation of its own.
+   */
+  holdsSession(credentialId: string): () => boolean {
+    const epoch = this.epoch
+    return () => !this.sessionMoved(epoch, credentialId)
   }
 
   /** The address this browser's record names for the session's credential; none without a passkey session. */

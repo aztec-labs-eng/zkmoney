@@ -4,20 +4,13 @@
  * in one write once the two-key account is built. A sign-out during it saves nothing.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { createAccountRecord, readIdentity } from "@obsidion/front-core"
+import { createAccountRecord } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { afterEach, describe, expect, it } from "vitest"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import {
-  rerootSession,
-  saveRerootedAccount,
-} from "../../../src/features/backupPasskey/backupPasskeyRuntime"
-import {
-  rerootToPasskeySet,
-  type RerootDeps,
-} from "../../../src/features/backupPasskey/rerootToPasskeySet"
+import { rerootDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
+import { rerootToPasskeySet } from "../../../src/features/backupPasskey/rerootToPasskeySet"
 import { signOut } from "../../../src/features/identity/signOut"
-import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import type {
   StoredAccountSnapshot,
   WebAlphaAuthService,
@@ -32,6 +25,7 @@ import {
 } from "../../../src/session/session"
 import { TWO_KEY, signedRecord, word } from "../../support/backupAdd"
 import { testWalletDbs } from "../../support/fakeWalletDb"
+import { savedIdentity } from "../../support/identity"
 import { testAuth, testCore, testPage } from "../../support/page"
 
 const dbs = testWalletDbs()
@@ -44,19 +38,17 @@ const msk = Fr.random()
 const derive = async (_msk: Fr, passkeys: readonly string[]) =>
   passkeys.length === 2 ? TWO_KEY : ONE_KEY
 
-/** The committed account's namespace on this page's database. */
-const namespaceDb = () => testCore().database.scoped(activeNamespace(testCore().device).prefix)
-
 async function storedAccount(): Promise<StoredAccountSnapshot | null> {
-  const account = await createAccountRecord({ db: namespaceDb() }).get()
+  const db = testCore().database.scoped(activeNamespace(testCore().device).prefix)
+  const account = await createAccountRecord({ db }).get()
   const signer = account?.signKeyConfig.webauthnData
   if (!account || !signer) return null
-  return { kind: "webauthn", ...signer, address: account.completeAddress.replace(/:complete$/, "") }
+  return { kind: "webauthn", ...signer, address: account.completeAddress }
 }
 
 const twoKeyAccount = {
   getAddress: () => ({ toString: () => TWO_KEY }),
-  getCompleteAddress: () => ({ toString: () => `${TWO_KEY}:complete` }),
+  getCompleteAddress: () => ({ toString: () => TWO_KEY }),
 } as unknown as ObsidionAccount
 
 const service = () => {
@@ -85,7 +77,7 @@ async function signedIn() {
   const session = switchSession(activeNamespace(page.device), pageSessionDeps(page))
   await session.accountRecord!.apply({
     type: "saved",
-    completeAddress: `${ONE_KEY}:complete`,
+    completeAddress: ONE_KEY,
     signer: { credentialId: CRED, pubkey: ROOT },
   })
   await saveIdentity(page, { handle: "alice", address: ONE_KEY, claimedAt: 1 })
@@ -101,32 +93,33 @@ function gate() {
   return { reached, release, pass: () => (reach(), released) }
 }
 
-/** The re-root's dependencies as the runtime wires them, with the build and the commit held. */
-function rerootDeps(auth: WebAlphaAuthService, session: Session) {
+/** The runtime's re-root over this session, with the account build and the commit held. */
+function reroot(session: Session) {
   const build = gate()
   const commit = gate()
-  const signedIn = () => session.device.get().credentialId === CRED
-  const deps: RerootDeps = {
-    derive: (set) => derive(msk, set),
-    root: { credentialId: CRED, pubkeyHex: ROOT },
-    rootRecord: () => auth.accountRecord(ONE_KEY),
-    session: () => rerootSession(auth, signedIn),
-    providerFor: (set) => auth.providerFor({ credentialId: CRED, pubkeyHex: ROOT, passkeys: set }),
-    account: async () => {
+  const wallet = {
+    deriveAccountAddress: async (secret: Fr, set: readonly string[]) => ({
+      toString: () => (secret === msk && set.length === 2 ? TWO_KEY : ONE_KEY),
+    }),
+    createObsidionAccount: async () => {
       await build.pass()
       return twoKeyAccount
     },
-    persist: (account, records) =>
-      saveRerootedAccount(session, account, records, { credentialId: CRED, pubkey: ROOT }),
-    commit: async (authProvider) => {
-      await commit.pass()
-      const generation = await auth.commitSecret({ secretKey: msk, authProvider }, signedIn)
-      if (generation === false) throw new SessionChangedError()
-      return () => auth.sessionHeld(generation)
-    },
-    switchAccount: () => {},
   }
-  return { deps, build, commit }
+  const deps = rerootDeps({
+    session,
+    wallet: wallet as never,
+    keys: { secretKey: msk, account: { getAddress: () => ({ toString: () => ONE_KEY }) } } as never,
+    root: { credentialId: CRED, pubkeyHex: ROOT },
+    switchAccount: () => {},
+  })
+  const commitSigner = deps.commit
+  deps.commit = async (provider) => {
+    await commit.pass()
+    return commitSigner(provider)
+  }
+  const run = () => rerootToPasskeySet(deps, signedRecord({ phase: "swept" }), async () => {})
+  return { deps, build, commit, run }
 }
 
 /** What a reloaded page restores from what is saved: the session's address, if it kept one. */
@@ -139,7 +132,7 @@ async function reload(): Promise<string | undefined> {
   return address
 }
 
-const identityAddress = async () => (await readIdentity(namespaceDb()))?.address
+const identityAddress = async () => (await savedIdentity())?.address
 
 /** The keys of every write saved from now on. */
 function savedKeys(): string[] {
@@ -154,17 +147,17 @@ afterEach(closeSession)
 
 describe("a reload during a backup re-root", () => {
   it("keeps the one-key session while the two-key account builds, and the two-key one once saved", async () => {
-    const { auth, session } = await signedIn()
-    const { deps, build, commit } = rerootDeps(auth, session)
-    const rerooted = rerootToPasskeySet(deps, signedRecord({ phase: "swept" }), async () => {})
+    const { session } = await signedIn()
+    const { build, commit, run } = reroot(session)
+    const rerooted = run()
 
     await build.reached
     expect(await reload()).toBe(ONE_KEY)
-    expect(await identityAddress()).toBe(ONE_KEY)
 
     build.release()
     await commit.reached
     expect(await reload()).toBe(TWO_KEY)
+    expect(await identityAddress()).toBe(ONE_KEY)
 
     commit.release()
     await rerooted
@@ -174,7 +167,7 @@ describe("a reload during a backup re-root", () => {
   })
 
   it("saves both records and the account in one write, so one that never lands keeps the one-key session", async () => {
-    const { auth, session } = await signedIn()
+    const { session } = await signedIn()
     const failed: string[][] = []
     const unloaded = new Error("page unloaded")
     dbs.onApply = (_version, ops) => {
@@ -182,12 +175,10 @@ describe("a reload during a backup re-root", () => {
       failed.push(ops.map(([key]) => key))
       throw unloaded
     }
-    const { deps, build } = rerootDeps(auth, session)
+    const { build, run } = reroot(session)
     build.release()
 
-    await expect(
-      rerootToPasskeySet(deps, signedRecord({ phase: "swept" }), async () => {}),
-    ).rejects.toBe(unloaded)
+    await expect(run()).rejects.toBe(unloaded)
     expect(failed).toHaveLength(1)
     expect(failed[0]).toContain(DEVICE_KEYS.passkeyMap)
 
@@ -199,34 +190,43 @@ describe("a reload during a backup re-root", () => {
 describe("a sign-out during a backup re-root", () => {
   const signOutOf = (auth: WebAlphaAuthService) => signOut(testPage(auth), { localOnly: true })
 
-  it("saves nothing when it lands while the two-key address derives", async () => {
+  /** What a re-root saves when a sign-out lands at `when`; the build and the commit run through. */
+  async function savedAroundSignOut(when: "before" | "derive" | "save") {
     const { auth, session } = await signedIn()
-    const { deps, build, commit } = rerootDeps(auth, session)
+    const { deps, build, commit, run } = reroot(session)
     build.release()
     commit.release()
-    deps.derive = async (set) => {
-      await signOutOf(auth)
-      return derive(msk, set)
+    let signingOut: Promise<void> | undefined
+    if (when === "before") await signOutOf(auth)
+    if (when === "derive") {
+      const derive = deps.derive
+      deps.derive = async (set) => {
+        await signOutOf(auth)
+        return derive(set)
+      }
+    }
+    if (when === "save") {
+      const persist = deps.persist
+      deps.persist = (account, records, held) => {
+        signingOut = signOutOf(auth)
+        return persist(account, records, held)
+      }
     }
     const saved = savedKeys()
-
-    await expect(
-      rerootToPasskeySet(deps, signedRecord({ phase: "swept" }), async () => {}),
-    ).rejects.toMatchObject({ code: "aborted" })
-    expect(saved.filter(rerootWrite)).toEqual([])
-  })
+    await expect(run()).rejects.toMatchObject({ code: "aborted" })
+    await signingOut
+    return saved.filter(rerootWrite)
+  }
 
   it("saves nothing when it landed before the re-root began", async () => {
-    const { auth, session } = await signedIn()
-    const { deps, build, commit } = rerootDeps(auth, session)
-    build.release()
-    commit.release()
-    await signOutOf(auth)
-    const saved = savedKeys()
+    expect(await savedAroundSignOut("before")).toEqual([])
+  })
 
-    await expect(
-      rerootToPasskeySet(deps, signedRecord({ phase: "swept" }), async () => {}),
-    ).rejects.toMatchObject({ code: "aborted" })
-    expect(saved.filter(rerootWrite)).toEqual([])
+  it("saves nothing when it lands while the two-key address derives", async () => {
+    expect(await savedAroundSignOut("derive")).toEqual([])
+  })
+
+  it("saves nothing when it lands while the save waits to write", async () => {
+    expect(await savedAroundSignOut("save")).toEqual([])
   })
 })

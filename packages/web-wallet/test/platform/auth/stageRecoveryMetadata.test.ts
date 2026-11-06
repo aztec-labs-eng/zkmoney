@@ -1,12 +1,11 @@
-/** Several records saved in one write keep what this page's creation of each passkey knew. */
+/** Several records staged in one write keep what this page's creation of each passkey knew. */
 import { bytesToBase64Url } from "@obsidion/passkey-web"
 import { describe, expect, it } from "vitest"
-import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
-import { pageOver, testPage } from "../../support/page"
+import { testAuth, testCore } from "../../support/page"
 
-describe("recordRecoveryMetadataWith", () => {
+describe("stageRecoveryMetadata", () => {
   it("records each passkey with its creation's handle and security-key mark, and only its own", async () => {
     // A YubiKey, answered over USB from a laptop.
     const ceremony = new FakePasskeyCeremony({
@@ -15,25 +14,18 @@ describe("recordRecoveryMetadataWith", () => {
       transports: ["usb"],
       backupEligible: false,
     })
-    const database = testPage().database
-    const service = new WebAlphaAuthService({
-      ...pageOver(database),
-      rpId: "localhost",
-      ceremony,
-      posture: () => "laptop",
-    })
+    const service = testAuth({ ceremony, posture: () => "laptop" })
     const created = await service.createPasskey("alice")
     const meta = { l2Address: "0xabc", isMskRoot: true }
 
-    await service.recordRecoveryMetadataWith(
-      [
+    await testCore().database.write((w) =>
+      service.stageRecoveryMetadata(w, [
         { ...meta, credentialId: created.credentialId, pubkey: created.pubkey },
         { ...meta, credentialId: "elsewhere", pubkey: "cd".repeat(64) },
-      ],
-      async () => {},
+      ]),
     )
 
-    const map = new WebPasskeyIdentityMap(database, "localhost")
+    const map = new WebPasskeyIdentityMap(testCore().database, "localhost")
     const handle = bytesToBase64Url(ceremony.creds.get(created.credentialId)!.handle)
     expect(await map.get(created.credentialId)).toMatchObject({
       userHandle: handle,

@@ -64,17 +64,12 @@ function editMap(
   edit: (map: StoredMap) => boolean | void,
   stillOwns?: () => boolean,
 ): Promise<void> {
-  return db.write((w) => stageMap(w, edit, stillOwns))
+  return db.write((w) => stageMap(w, (map) => (stillOwns && !stillOwns() ? false : edit(map))))
 }
 
 /** {@link editMap} staged in a write the caller opened. */
-async function stageMap(
-  w: Write,
-  edit: (map: StoredMap) => boolean | void,
-  stillOwns?: () => boolean,
-): Promise<void> {
+async function stageMap(w: Write, edit: (map: StoredMap) => boolean | void): Promise<void> {
   const map = writable(await w.get(MAP_KEY))
-  if (stillOwns && !stillOwns()) return
   if (edit(map) === false) return
   w.put(MAP_KEY, JSON.stringify(map))
 }
@@ -385,8 +380,6 @@ export class WebPasskeyIdentityMap {
    * the caller's other writes, so a reload reads all of them or none.
    */
   async upsertIn(w: Write, metas: readonly StoredRecoveryMetadata[]): Promise<void> {
-    if (w.prefix !== this.db.prefix)
-      throw new WalletError("invariant", "the identity map's write is on another database")
     metas.forEach(refuseForeignSet)
     await stageMap(w, (map) => {
       for (const meta of metas) this.merge(map, meta)

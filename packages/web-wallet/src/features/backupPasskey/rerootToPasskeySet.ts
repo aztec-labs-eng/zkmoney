@@ -1,11 +1,8 @@
-import {
-  WalletError,
-  type BackupRotationRecord,
-  type RerootCheckpoints,
-} from "@obsidion/front-core"
+import type { BackupRotationRecord, RerootCheckpoints } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
 
-type RerootRecord = RecoveryMetadata & { userHandle?: string }
+type RerootRecord = RecoveryMetadata & { userHandle?: string; securityKey?: true }
 
 export interface RerootDeps {
   /** The address the account contract derives for `set`. */
@@ -20,16 +17,25 @@ export interface RerootDeps {
   providerFor(set: readonly string[]): AlphaAuthProvider
   account(provider: AlphaAuthProvider): Promise<ObsidionAccount>
   /**
-   * Saves `records` and `account` as the browser's account in one transaction, then moves the
-   * identity to its address. A reload's cached-key check needs the session's record and the saved
-   * account to name the same address.
+   * Saves `records` and `account` as the browser's account in one write, which throws and saves
+   * nothing unless `held()` inside it. A reload's cached-key check needs the session's record and
+   * the saved account to name the same address.
    */
-  persist(account: ObsidionAccount, records: readonly RerootRecord[]): Promise<void>
+  persist(
+    account: ObsidionAccount,
+    records: readonly RerootRecord[],
+    held: () => boolean,
+  ): Promise<void>
   /**
    * Installs `provider` as the session's signer; the stored session keeps its key and credential.
-   * Throws when the session ended under it; returns whether that session is still held.
+   * Throws when the session ended under it.
    */
-  commit(provider: AlphaAuthProvider): Promise<() => boolean>
+  commit(provider: AlphaAuthProvider): Promise<void>
+  /**
+   * Points the identity at `account`'s address. The action gate opens once it moves, so it waits
+   * until the session signs as `account`.
+   */
+  moveIdentity(account: ObsidionAccount): Promise<void>
   /** Hands the page the account it now runs on. */
   switchAccount(account: ObsidionAccount): void
 }
@@ -39,10 +45,11 @@ const hex0x = (hex: string) => (hex.startsWith("0x") ? hex : `0x${hex}`)
 
 /**
  * Makes this browser the two-key wallet once the key is installed: the identity map names the set
- * under both passkeys, the saved account and the identity move to the two-key address, the session
- * signs over the set, and the page switches. Nothing is saved until the account is built, so a
- * reload during the build finds the one-key wallet. Every step is written again on a resume; none
- * is undone. The deposit gateway rebuilds its account from the new signer on its next pass.
+ * under both passkeys and the saved account moves to the two-key address in one write, the session
+ * signs over the set, the identity follows, and the page switches. Nothing is saved until the
+ * account is built, so a reload during the build finds the one-key wallet. Every step is written
+ * again on a resume; none is undone. The deposit gateway rebuilds its account from the new signer
+ * on its next pass.
  */
 export async function rerootToPasskeySet(
   deps: RerootDeps,
@@ -79,6 +86,7 @@ export async function rerootToPasskeySet(
       prfSlot: backup.prfSlot,
       ...(backup.prfAaguid ? { prfAaguid: backup.prfAaguid } : {}),
       authenticatorType: backup.securityKey ? "security-key" : "platform",
+      ...(backup.securityKey ? { securityKey: true } : {}),
       ...(backup.transports ? { transports: backup.transports } : {}),
       userHandle: backup.userHandle,
     },
@@ -88,11 +96,11 @@ export async function rerootToPasskeySet(
   const account = await deps.account(provider)
   // A sign-out that landed meanwhile owns the session: nothing more is saved or shown for it.
   if (!held()) throw new WalletError("aborted", "the session changed")
-  await deps.persist(account, records)
+  await deps.persist(account, records, held)
   // The signer changes only once the records name its address: the previous-account watcher
-  // searches again on a new signer, and not after.
-  const committed = await deps.commit(provider)
-  if (!committed()) throw new WalletError("aborted", "the session changed")
+  // searches again on a new signer, so a search before the save would find nothing for good.
+  await deps.commit(provider)
+  await deps.moveIdentity(account)
   deps.switchAccount(account)
   await checkpoint({ switched: true })
   return { switched: true, rebound: true }

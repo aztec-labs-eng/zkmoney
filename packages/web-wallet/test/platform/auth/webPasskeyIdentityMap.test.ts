@@ -394,14 +394,6 @@ describe("several records staged in a caller's write", () => {
     expect(await map.get("a")).toBeUndefined()
     expect(await deviceDb.get("beside")).toBeUndefined()
   })
-
-  it("refuse a write on another database", async () => {
-    const map = new WebPasskeyIdentityMap(deviceDb, RP)
-    await expect(
-      deviceDb.scoped("elsewhere/").write((w) => map.upsertIn(w, [entry("a")])),
-    ).rejects.toMatchObject({ code: "invariant" })
-    expect(await map.get("a")).toBeUndefined()
-  })
 })
 
 describe("WebPasskeyIdentityMap answered", () => {
