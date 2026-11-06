@@ -70,8 +70,8 @@ jobs:
           CI3_INSTANCE_PROFILE_NAME: ${{ vars.CI3_INSTANCE_PROFILE_NAME }}
           CI3_SECURITY_GROUP_ID: ${{ vars.CI3_SECURITY_GROUP_ID }}
           AWS_OIDC_ROLE_ARN: ${{ vars.AWS_OIDC_ROLE_ARN }}
-          CI_OTEL_TOKEN: ${{ secrets.CI_OTEL_TOKEN }}
-          CI_OTEL_PROJECT: ${{ vars.CI_OTEL_PROJECT || 'zkmoney' }}
+          CI3_EVENT_TOKEN: ${{ secrets.CI_OTEL_TOKEN }}
+          CI3_EVENT_PROJECT: ${{ vars.CI_OTEL_PROJECT || 'zkmoney' }}
         # CI_MODE is set by the Determine CI Mode step.
         run: ./.github/ci3.sh $CI_MODE
 
