@@ -213,8 +213,8 @@ export const PHONE_STEPS_COPY = {
     /** Heads the collapsed note and models lines. */
     detailsLabel: "About security keys",
     note:
-      "Your security key keeps the only copy of your passkey. A second key can't be added as a " +
-      "backup, and there is no account recovery: lose the key, lose the wallet.",
+      "Your security key keeps the only copy of your passkey, and there is no account recovery. " +
+      "Add a backup passkey in Settings once you're in; until then, lose the key, lose the wallet.",
     /** The key families the wallet admits; not every model of each is measured. */
     models: "YubiKey 5 series, Trezor and Ledger keys are supported today",
     /** Back to the phone variant; offered only where a phone route exists. */
@@ -393,7 +393,7 @@ export const SIGN_UP_SHEET_COPY = {
       label: "About Windows Hello",
       note:
         "Windows Hello keeps your passkey on this computer only. Resetting Windows or moving to " +
-        "a new computer deletes it, and your wallet with it.",
+        "a new computer deletes it, so add a backup passkey in Settings once you're in.",
     },
   },
   phone: {
