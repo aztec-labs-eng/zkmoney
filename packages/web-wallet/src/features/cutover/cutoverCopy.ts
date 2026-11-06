@@ -32,6 +32,7 @@ export const moveFundsCopy = {
   title: "Move your funds",
   body: "Use your passkey to transfer funds to the new zk.money. About 5 min.",
   moving: "Moving",
+  invest: "Invest",
   next: "What happens next?",
   nextEyebrow: "WHAT HAPPENS NEXT",
   /** The steps for the passkey confirmations still to give. */
@@ -117,6 +118,7 @@ export const upgradeDoneCopy = {
   updated: "Your account is up to date.",
   unlocked: "NOW UNLOCKED",
   newFeatures: "New features",
+  invest: "Invest",
   button: "Go to wallet",
 }
 

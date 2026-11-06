@@ -10,9 +10,7 @@ const h = vi.hoisted(() => ({
   sweptDeposits: vi.fn(),
   savingsDeposits: vi.fn(async () => [] as unknown[]),
   updateBalance: vi.fn(),
-  readSavingsPrice: vi.fn(),
-  readSavingsVault: vi.fn(),
-  savingsValue: vi.fn(),
+  oldVersionValue: vi.fn(),
   escrows: vi.fn(),
   linkRows: vi.fn(async () => ["row"]),
   routeFor: vi.fn<(...args: unknown[]) => unknown>(),
@@ -25,9 +23,7 @@ vi.mock("@obsidion/front-core", () => ({
   pubkeyToR1KeyArg: () => "r1",
   UpgradeActivity: { get: () => ({}) },
   BalanceStorage: { get: () => ({ updateBalance: h.updateBalance }) },
-  readSavingsPrice: h.readSavingsPrice,
-  readSavingsVault: h.readSavingsVault,
-  savingsValue: h.savingsValue,
+  oldVersionValue: h.oldVersionValue,
   WalletSyncCoordinator: {},
 }))
 vi.mock("@obsidion/sdk", () => ({
@@ -77,6 +73,7 @@ vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
 }))
 vi.mock("../../../src/features/migration/oldVersionBalance", () => ({
   oldVersionScope: () => "old-scope",
+  oldVersionDestinationOf: (tuple: { portal: string }) => ({ kind: "yield", portal: tuple.portal }),
 }))
 
 const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await import(
@@ -194,24 +191,15 @@ describe("createWebMetadataMigration — retired holdings", () => {
     h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
   })
 
-  it("keeps the pinned deployment's holdings in DAI units", async () => {
-    await sourceFor()
-    await h.session.mock.calls[0]![0].holdings(10n, 9n)
-    expect(h.updateBalance).toHaveBeenCalledWith(expect.any(String), "0xsource-token", 10n, 9n, {
-      strict: true,
-    })
-    expect(h.readSavingsPrice).not.toHaveBeenCalled()
-  })
-
-  it("records a savings destination's holdings at its share price", async () => {
-    h.readSavingsVault.mockResolvedValue("0xvault")
-    h.readSavingsPrice.mockResolvedValue({ sharePrice: 120n })
-    h.savingsValue.mockReturnValue(12n)
+  it("records the holdings at their destination's value", async () => {
+    h.oldVersionValue.mockResolvedValue(12n)
     await sourceFor({ portal: "0xsavings" } as never)
     await h.session.mock.calls[0]![0].holdings(10n, 9n)
-    expect(h.readSavingsVault).toHaveBeenCalledWith(expect.anything(), "0xsavings")
-    expect(h.readSavingsPrice).toHaveBeenCalledWith(expect.anything(), "0xvault")
-    expect(h.savingsValue).toHaveBeenCalledWith(10n, 120n)
+    expect(h.oldVersionValue).toHaveBeenCalledWith(
+      expect.anything(),
+      { kind: "yield", portal: "0xsavings" },
+      10n,
+    )
     expect(h.updateBalance).toHaveBeenCalledWith(expect.any(String), "0xsource-token", 12n, 9n, {
       strict: true,
     })

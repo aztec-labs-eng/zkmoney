@@ -2,10 +2,8 @@ import {
   accountRecordStale,
   BalanceStorage,
   createMetadataMigrationSession,
+  oldVersionValue,
   pubkeyToR1KeyArg,
-  readSavingsPrice,
-  readSavingsVault,
-  savingsValue,
   UpgradeActivity,
   WalletSyncCoordinator,
   type SipaDeposits,
@@ -39,9 +37,10 @@ import { stillCommitted } from "../../session/stillCommitted"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
+import { sourceMoveDeposits } from "./sourceMoveDeposits"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"
-import { oldVersionScope } from "./oldVersionBalance"
+import { oldVersionDestinationOf, oldVersionScope } from "./oldVersionBalance"
 import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
 import { SourceBusyError } from "./migrationErrors"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
@@ -130,14 +129,13 @@ export async function createWebMetadataMigration(params: {
       scanHead: await client.getBlockNumber({ cacheTime: 0 }),
       handle: params.handle,
     }
-    const [sipas, savings] = await Promise.all([
+    const sourceTuples = [params.historic, ...(await getRetiredRollupSources(config))]
+    const [sipas, savings, moves] = await Promise.all([
       sourceSweptDeposits(scan),
-      sourceSavingsDeposits({
-        ...scan,
-        sourceTuples: [params.historic, ...(await getRetiredRollupSources(config))],
-      }),
+      sourceSavingsDeposits({ ...scan, sourceTuples }),
+      sourceMoveDeposits({ ...scan, sourceTuples }),
     ])
-    const all = [...sipas.descriptors, ...savings, ...(params.extraDeposits ?? [])]
+    const all = [...sipas.descriptors, ...savings, ...moves, ...(params.extraDeposits ?? [])]
     return [...new Map(all.map((d) => [d.messageKey, d])).values()]
   }
   /**
@@ -197,18 +195,7 @@ export async function createWebMetadataMigration(params: {
     confirmBalance: () => WalletSyncCoordinator.confirmBalance(),
     holdings: async (amount, anchor) => {
       checkSession()
-      const value =
-        params.current.portal.toLowerCase() === config.oxideProfile.portal.toLowerCase()
-          ? amount
-          : savingsValue(
-              amount,
-              (
-                await readSavingsPrice(
-                  client,
-                  await readSavingsVault(client, params.current.portal as Address),
-                )
-              ).sharePrice,
-            )
+      const value = await oldVersionValue(client, oldVersionDestinationOf(params.current), amount)
       checkSession()
       await BalanceStorage.get(webStorage).updateBalance(
         oldVersionScope(params.historic.portal, params.account.getAddress().toString()),

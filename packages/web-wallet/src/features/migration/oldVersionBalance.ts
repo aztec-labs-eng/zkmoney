@@ -1,17 +1,22 @@
 /**
- * The DAI value the account holds on retired versions, kept in `BalanceStorage` beside the live balance
+ * The USD value the account holds on retired versions, kept in `BalanceStorage` beside the live balance
  * and never in its scope. Home counts it until an upgrade starts; what is left once the account is
  * upgraded is abandoned, unless a later check offers to move it. Everything is keyed by the deployment
  * the profile pins, so a repoint never mixes another deployment's old versions in.
  */
 import { useMemo, useSyncExternalStore } from "react"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   balanceScope,
   BalanceStorage,
+  selectOldVersionTotals,
   useCachedRecords,
   useStore,
   type BalanceRecord,
+  type OldVersionDestination,
+  type OldVersionKind,
 } from "@obsidion/front-core"
+import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { createExternalState } from "../../lib/externalState"
@@ -41,21 +46,47 @@ const readKey = (account: string) =>
   `webwallet.oldHoldingsRead/${pinned()}/${account.toLowerCase()}`
 const changes = createExternalState(0)
 const released = createExternalState(false)
-const savingsSources = createExternalState<ReadonlySet<string> | undefined>(undefined)
-const savingsSourcesKey = () => `webwallet.oldSavingsSources/${pinned()}`
+const destinationKinds = createExternalState<ReadonlyMap<string, OldVersionKind> | undefined>(
+  undefined,
+)
+const destinationKindsKey = () => `webwallet.oldSavingsSources/${pinned()}`
 
-/** The scan identifies which old portals move into Savings. */
+/** Where the upgrade lands what the retired deployment holds on `tuple`'s portal. */
+export function oldVersionDestinationOf(
+  tuple: Pick<OxideEnvTuple, "portal" | "underlying">,
+): OldVersionDestination {
+  if (tuple.portal.toLowerCase() === pinned()) return { kind: "main" }
+  const listing = getConfig().holdings.find(
+    (h) => h.portal.toLowerCase() === tuple.portal.toLowerCase(),
+  )
+  if (listing?.kind !== "spot") return { kind: "yield", portal: tuple.portal as Address }
+  return {
+    kind: "spot",
+    token: tuple.underlying as Address,
+    ...(listing.price ? { price: listing.price } : {}),
+  }
+}
+
+/** A saved list of sources, from a build that kept only Savings's, reads as Savings sources. */
+function savedKinds(saved: string): ReadonlyMap<string, OldVersionKind> {
+  const parsed = JSON.parse(saved) as string[] | Record<string, OldVersionKind>
+  return new Map(
+    Array.isArray(parsed) ? parsed.map((source) => [source, "yield"]) : Object.entries(parsed),
+  )
+}
+
+/** The scan names where each old portal lands. */
 export function setOldVersionDestinations(
   current: string,
-  destinations: ReadonlyMap<string, { tuple: { portal: string } }>,
+  destinations: ReadonlyMap<string, { tuple: Pick<OxideEnvTuple, "portal" | "underlying"> }>,
 ): void {
-  const sources = new Set(
-    [...destinations].flatMap(([source, { tuple }]) =>
-      tuple.portal.toLowerCase() === current.toLowerCase() ? [] : [source.toLowerCase()],
-    ),
-  )
-  walletStorage.setItem(savingsSourcesKey(), JSON.stringify([...sources]))
-  savingsSources.set(sources)
+  const kinds = new Map<string, OldVersionKind>()
+  for (const [source, { tuple }] of destinations) {
+    if (tuple.portal.toLowerCase() === current.toLowerCase()) continue
+    kinds.set(source.toLowerCase(), oldVersionDestinationOf(tuple).kind)
+  }
+  walletStorage.setItem(destinationKindsKey(), JSON.stringify(Object.fromEntries(kinds)))
+  destinationKinds.set(kinds)
 }
 
 /** Whether a check has read every old version once for `account`. */
@@ -105,49 +136,50 @@ export function useOldVersionHoldings(): {
   total: bigint
   main: bigint
   savings: bigint
+  invest: bigint
   recordedMain: bigint
   recordedSavings: bigint
+  recordedInvest: bigint
   pending: boolean
 } {
   const { records } = useCachedRecords(useMemo(() => BalanceStorage.get(webStorage), []))
   const changed = useSyncExternalStore(changes.subscribe, changes.get)
   const free = useSyncExternalStore(released.subscribe, released.get)
-  const scanned = useSyncExternalStore(savingsSources.subscribe, savingsSources.get)
-  const saved = walletStorage.getItem(savingsSourcesKey())
-  const sources = useMemo(
-    () => scanned ?? (saved === null ? undefined : new Set<string>(JSON.parse(saved))),
+  const scanned = useSyncExternalStore(destinationKinds.subscribe, destinationKinds.get)
+  const saved = walletStorage.getItem(destinationKindsKey())
+  const kinds = useMemo(
+    () => scanned ?? (saved === null ? undefined : savedKinds(saved)),
     [scanned, saved],
   )
   const account = useStore(useSession().identity, (s) => s.value?.address)
   const lock = useUpgradeLock(account).state
   return useMemo(() => {
-    const held = account ? oldVersionRecords(records, account) : []
-    let recordedMain = 0n
-    let recordedSavings = 0n
-    for (const r of held) {
-      const source = r.scope.slice(prefix().length, r.scope.lastIndexOf(":"))
-      if (sources?.has(source)) recordedSavings += BigInt(r.balance)
-      else recordedMain += BigInt(r.balance)
-    }
-    const recordedTotal = recordedMain + recordedSavings
+    const held = (account ? oldVersionRecords(records, account) : []).map((r) => ({
+      source: r.scope.slice(prefix().length, r.scope.lastIndexOf(":")),
+      value: BigInt(r.balance),
+    }))
+    const recorded = selectOldVersionTotals(held, kinds ?? new Map())
     // A held lock's figure already counts them.
     const counted =
       lock === "pending" ||
       (lock === "released" && !!account && upgradeMovedFunds(account) === true)
+    const shown = (value: bigint) => (counted ? value : 0n)
     return {
-      total: counted ? recordedTotal : 0n,
-      main: counted ? recordedMain : 0n,
-      savings: counted ? recordedSavings : 0n,
-      recordedMain,
-      recordedSavings,
+      total: shown(recorded.main + recorded.savings + recorded.invest),
+      main: shown(recorded.main),
+      savings: shown(recorded.savings),
+      invest: shown(recorded.invest),
+      recordedMain: recorded.main,
+      recordedSavings: recorded.savings,
+      recordedInvest: recorded.invest,
       pending:
         lock === "pending" &&
         !!account &&
         !isDemoMode() &&
         !free &&
-        (!oldHoldingsRead(account) || sources === undefined),
+        (!oldHoldingsRead(account) || kinds === undefined),
     }
     // `changed` re-reads the marks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, account, free, changed, lock, sources])
+  }, [records, account, free, changed, lock, kinds])
 }

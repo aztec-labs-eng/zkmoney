@@ -34,19 +34,20 @@ import type { UpgradeRing } from "../cutover/upgradeProgress"
 /** Where a run step stands. */
 export type StepState = "done" | "active" | "todo" | "failed"
 
-/** Spendable and Savings, in base units; undefined while not read. */
+/** Spendable, Savings and Invest, in base units; undefined while not read. */
 export interface UpgradeBalance {
   main?: bigint
   savings?: bigint
+  invest?: bigint
 }
 
 const usd = (amount: bigint | undefined) =>
   amount === undefined ? undefined : usdAtomicFloor(amount)
 
 /** Undefined while not read, for a card that shows them loading. */
-function amounts({ main, savings }: UpgradeBalance) {
+function amounts({ main, savings, invest }: UpgradeBalance) {
   return {
-    total: usd(main === undefined ? undefined : main + (savings ?? 0n)),
+    total: usd(main === undefined ? undefined : main + (savings ?? 0n) + (invest ?? 0n)),
     spendable: usd(main),
     savings: usd(main === undefined ? undefined : savings ?? 0n),
   }
@@ -54,7 +55,7 @@ function amounts({ main, savings }: UpgradeBalance) {
 
 function figures(balance: UpgradeBalance) {
   const { total = "…", spendable = "…", savings = "…" } = amounts(balance)
-  return { total, spendable, savings }
+  return { total, spendable, savings, invest: usd(balance.invest || undefined) }
 }
 
 /** What the run moves, over its steps; nothing when it moves no funds. */
@@ -328,6 +329,7 @@ export function UpgradeDone(props: {
           rows={[
             { label: "Spendable", value: shown.spendable },
             { label: "Savings", value: shown.savings },
+            ...(shown.invest ? [{ label: upgradeDoneCopy.invest, value: shown.invest }] : []),
           ]}
         />
       )}

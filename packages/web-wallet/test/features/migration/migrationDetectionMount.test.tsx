@@ -150,6 +150,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     readSavingsVault: async () => "0x" + "0e".repeat(20),
     // One sUSDS is worth 1.2 DAI.
     readSavingsPrice: async () => ({ sharePrice: 12n * 10n ** 17n }),
+    oldVersionValue: async (_: unknown, to: { kind: string }, amount: bigint) =>
+      to.kind === "main" ? amount : (amount * 12n) / 10n,
   }
 })
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the sheet's content.
@@ -198,7 +200,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   l1PublicClient: () => ({}),
 }))
 vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ oxideProfile: { portal: "0x" + "AA".repeat(20) } }),
+  getConfig: () => ({ oxideProfile: { portal: "0x" + "AA".repeat(20) }, holdings: [] }),
   fetchLiveProfilePortal: h.live,
 }))
 vi.mock("../../../src/features/migration/probeAccountResiduals", () => ({

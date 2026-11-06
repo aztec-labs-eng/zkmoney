@@ -20,6 +20,8 @@ export interface MoveFigures {
   total: string
   spendable: string
   savings: string
+  /** Absent when no Invest holding moves. */
+  invest?: string
 }
 
 /** 2 · Sign: what the upgrade moves, and the passkey that starts it. */
@@ -50,6 +52,7 @@ export function MoveFundsSheet({
           rows={[
             { label: "Spendable", value: figures.spendable },
             { label: "Savings", value: figures.savings },
+            ...(figures.invest ? [{ label: moveFundsCopy.invest, value: figures.invest }] : []),
           ]}
         />
       )}

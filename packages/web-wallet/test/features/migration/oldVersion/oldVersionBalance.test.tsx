@@ -32,7 +32,10 @@ beforeEach(async () => {
 
 const wad = 10n ** 18n
 
-it.each([[false, false]])(
+it.each([
+  [false, false],
+  [false, true],
+])(
   "keeps each old account's value recorded (already current: %s, new scan: %s)",
   async (current, scan) => {
     if (current) walletStorage.setItem("webwallet.version/0xabc", PINNED)
@@ -40,8 +43,8 @@ it.each([[false, false]])(
       setOldVersionDestinations(
         PINNED,
         new Map([
-          ["0xoldmain", { tuple: { portal: PINNED } }],
-          ["0xoldsavings", { tuple: { portal: "0xsavings" } }],
+          ["0xoldmain", { tuple: { portal: PINNED, underlying: "0xdai" } }],
+          ["0xoldsavings", { tuple: { portal: "0xsavings", underlying: "0xshares" } }],
         ]),
       )
     else
@@ -65,6 +68,7 @@ it.each([[false, false]])(
       expect(shown.recordedSavings).toBe(40n * wad)
       expect(shown.main).toBe(current ? 0n : 59n * wad)
       expect(shown.savings).toBe(current ? 0n : 40n * wad)
+      expect(shown.invest).toBe(0n)
       expect(shown.total).toBe(shown.main + shown.savings)
       expect(shown.pending).toBe(false)
     } finally {

@@ -14,7 +14,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 export type UpgradeLock =
   | { state: "pending" }
-  | { state: "held"; main?: bigint; savings?: bigint }
+  | { state: "held"; main?: bigint; savings?: bigint; invest?: bigint }
   | { state: "released" }
 
 const lockKey = (account: string) => `webwallet.upgradeLock/${account.toLowerCase()}`
@@ -38,13 +38,14 @@ export function upgradeLock(account: string): UpgradeLock {
   if (pending) return pending.lock
   const raw = walletStorage.getItem(lockKey(account))
   const lock = raw
-    ? (JSON.parse(raw) as { portal: string; main?: string; savings?: string })
+    ? (JSON.parse(raw) as { portal: string; main?: string; savings?: string; invest?: string })
     : undefined
   if (lock?.portal === pinned())
     return {
       state: "held",
       main: lock.main === undefined ? undefined : BigInt(lock.main),
       ...(lock.savings === undefined ? {} : { savings: BigInt(lock.savings) }),
+      ...(lock.invest === undefined ? {} : { invest: BigInt(lock.invest) }),
     }
   if (walletStorage.getItem(versionKey(account)) === pinned()) return { state: "released" }
   return { state: "pending" }
@@ -55,6 +56,7 @@ export function acquireUpgradeLock(
   account: string,
   main?: bigint,
   savings?: bigint,
+  invest?: bigint,
 ): Promise<void> {
   const id = account.toLowerCase()
   const pending = acquiring.get(id)
@@ -63,7 +65,12 @@ export function acquireUpgradeLock(
   const saved = walletStorage
     .commitItem(
       lockKey(account),
-      JSON.stringify({ portal: pinned(), main: main?.toString(), savings: savings?.toString() }),
+      JSON.stringify({
+        portal: pinned(),
+        main: main?.toString(),
+        savings: savings?.toString(),
+        invest: invest?.toString(),
+      }),
     )
     .finally(() => {
       acquiring.delete(id)

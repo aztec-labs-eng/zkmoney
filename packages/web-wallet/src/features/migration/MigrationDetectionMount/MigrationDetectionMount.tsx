@@ -30,10 +30,10 @@ import {
   useContractServiceContext,
   useStore,
   retryableStop,
-  readSavingsPrice,
-  readSavingsVault,
+  oldVersionValue,
   runMetadataMigration,
   savingsValue,
+  SHARE,
   paylinkRefundEligibility,
   useResource,
   WalletSyncCoordinator,
@@ -147,6 +147,7 @@ import {
   markOldHoldingsRead,
   markUpgradeMovesFunds,
   oldHoldingsRead,
+  oldVersionDestinationOf,
   oldVersionScope,
   releaseOldHoldingsWait,
   setOldVersionDestinations,
@@ -680,15 +681,15 @@ export function MigrationDetectionMount() {
       const next = new Map<string, MigrationSourceQuote>()
       const prices = new Map<string, bigint>()
       let failed = false
-      // A product destination holds sUSDS: its share price values its sources in dollars.
+      // A holding destination values its sources in dollars at what `SHARE` of its token is worth.
       for (const r of funded) {
         const destination = destinationOf(r.tuple)!
         const portal = destination.portal.toLowerCase()
         if (destination === current || prices.has(portal)) continue
         try {
           const client = l1PublicClient(getConfig())
-          const vault = await readSavingsVault(client, destination.portal as `0x${string}`)
-          prices.set(portal, (await readSavingsPrice(client, vault)).sharePrice)
+          const at = oldVersionDestinationOf(destination)
+          prices.set(portal, await oldVersionValue(client, at, SHARE))
         } catch (error) {
           failed = true
           console.warn(`[migration] share price read failed for ${destination.portal}:`, error)
@@ -795,7 +796,7 @@ export function MigrationDetectionMount() {
   const quoted = checked?.residuals === residuals ? checked : undefined
   const quoteOf = (r: HistoricResidualSummary) =>
     metadataFlow ? quoted?.quotes.get(r.tuple.portal.toLowerCase()) : undefined
-  // A source's amount in DAI: an sUSDS source's at its destination's share price.
+  // A source's amount in dollars: a holding source's at its destination's price.
   const valueOf = (r: HistoricResidualSummary, amount: bigint) => {
     const destination = destinationOf(r.tuple)
     const price = destination ? quoted?.prices.get(destination.portal.toLowerCase()) : undefined
@@ -1156,11 +1157,17 @@ export function MigrationDetectionMount() {
       ? metadataRecord.summary
       : quotedSummary
   // Each account holds what will land, less its fees, dust and deposits waiting on the old network.
-  const lost = { main: 0n, savings: 0n }
+  const lost = { main: 0n, savings: 0n, invest: 0n }
   for (const r of residuals) {
     const q = quoteOf(r)
     if (q) {
-      const account = destinationOf(r.tuple) === current ? "main" : "savings"
+      const to = destinationOf(r.tuple)
+      const account =
+        to === current
+          ? "main"
+          : to && oldVersionDestinationOf(to).kind === "spot"
+          ? "invest"
+          : "savings"
       lost[account] += valueOf(r, (q.fees ?? 0n) + q.stranded + q.waiting)
     }
   }
@@ -1174,11 +1181,18 @@ export function MigrationDetectionMount() {
       ? savings.position.value + oldHoldings.recordedSavings - lost.savings
       : undefined
   const heldSavings = savingsLanding !== undefined && savingsLanding < 0n ? 0n : savingsLanding
+  const investLanding =
+    oldHoldings.recordedInvest > 0n && !oldHoldings.pending
+      ? oldHoldings.recordedInvest - lost.invest
+      : undefined
+  const heldInvest = investLanding !== undefined && investLanding < 0n ? 0n : investLanding
   // A fresh start takes the lock at that figure, so it waits until the figure is known.
   const figurePending =
     metadataFlow &&
     !(resumeSource && metadataRecord) &&
-    (heldMain === undefined || (oldHoldings.recordedSavings > 0n && heldSavings === undefined))
+    (heldMain === undefined ||
+      (oldHoldings.recordedSavings > 0n && heldSavings === undefined) ||
+      (oldHoldings.recordedInvest > 0n && heldInvest === undefined))
 
   // What this run won't move: "Also there", and the notification. Residuals with nothing to do (a
   // deposit in transit, a paylink still in its claim window) are a notification, not a boot modal:
@@ -1535,7 +1549,7 @@ export function MigrationDetectionMount() {
     left.current = false
     try {
       const address = obsidionAccount.getAddress().toString()
-      await acquireUpgradeLock(address, heldMain, heldSavings)
+      await acquireUpgradeLock(address, heldMain, heldSavings, heldInvest)
       const lead = registers ? undefined : await registrationLead(run.signal)
       if (lead) setUpdatesAccount(true)
       if (upgradeSources.length > 1 || registers || lead) {
@@ -1767,6 +1781,7 @@ export function MigrationDetectionMount() {
   const balance = {
     main: held?.main ?? heldMain,
     savings: held?.savings ?? heldSavings ?? savings.position?.value,
+    invest: held?.invest ?? heldInvest,
   }
   // Before the quotes, the probe's figure: fees aside, and without deposits still waiting, as `lost`
   // leaves them out. A deposit or Savings source it cannot value leaves it loading.
