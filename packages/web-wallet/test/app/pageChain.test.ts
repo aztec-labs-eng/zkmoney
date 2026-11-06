@@ -3,7 +3,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import { readyValue, type Resource } from "@obsidion/front-core"
-import { createPageChain, DEPLOYMENT_TABLE_TTL_MS } from "../../src/app/pageChain"
+import {
+  createPageChain,
+  DEPLOYMENT_TABLE_TTL_MS,
+  RESOLVER_OPERATOR_REUSE_MS,
+} from "../../src/app/pageChain"
 import { ASSET_TUPLE_TIMEOUT_MS } from "../../src/config/oxideTuple"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
 import { startPageWallet, walletDemanded } from "../../src/platform/wallet"
@@ -45,6 +49,31 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+/** The L1 node: it holds every request until `release`, then reverts calls and reports no logs. */
+function heldL1() {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const node = { requests: 0, release }
+  const answer = ({ id, method }: { id: number; method: string }) => ({
+    jsonrpc: "2.0",
+    id,
+    ...(method === "eth_call"
+      ? { error: { code: 3, message: "execution reverted", data: "0x" } }
+      : { result: method === "eth_blockNumber" ? "0x10" : [] }),
+  })
+  fetchMock.mockImplementation(async (url, init) => {
+    if (!String(url).startsWith(config.l1RpcUrl)) return served()
+    node.requests++
+    await held
+    const body = JSON.parse((init as RequestInit).body as string)
+    return Response.json(Array.isArray(body) ? body.map(answer) : answer(body))
+  })
+  return node
+}
+
+const outcome = (settled: PromiseSettledResult<unknown>) =>
+  settled.status === "fulfilled" ? settled.value : settled.reason
+
 describe("createPageChain", () => {
   it("reads the tuple, the deployment and the fee bridge off one manifest fetch", async () => {
     const reads = createPageChain(config)
@@ -74,6 +103,30 @@ describe("createPageChain", () => {
     vi.setSystemTime(Date.now() + DEPLOYMENT_TABLE_TTL_MS + 1)
     expect(await readyValue(reads.deploymentTable())).not.toBe(fresh)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, number, (reads: PageChain) => Resource<unknown>]>([
+    ["deploymentTable", DEPLOYMENT_TABLE_TTL_MS, (reads) => reads.deploymentTable()],
+    ["oxideEnv", RESOLVER_OPERATOR_REUSE_MS, (reads) => reads.oxideEnv],
+  ])("shares a %s read that outlasts its reuse window", async (_, keepMs, read) => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const node = heldL1()
+    const tuple = {
+      ...DEMO_OXIDE_TUPLE,
+      accountMetadataRegistry: address("ae"),
+      deployedAtBlock: "1",
+    }
+    const reads = createPageChain(config, undefined, { tuple, deployment: DEMO_OXIDE_DEPLOYMENT })
+    const first = readyValue(read(reads))
+    await vi.waitFor(() => expect(node.requests).toBe(1))
+    vi.setSystemTime(Date.now() + keepMs + 1)
+    const second = readyValue(read(reads))
+    // A second read would reach the node by now.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(node.requests).toBe(1)
+    node.release()
+    const [a, b] = await Promise.allSettled([first, second])
+    expect(outcome(b)).toBe(outcome(a))
   })
 
   it("revalidates every manifest fetch after an invalidation, keeps no failed read, and keeps the tuple", async () => {
