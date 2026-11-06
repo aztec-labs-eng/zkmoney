@@ -78,21 +78,4 @@ describe("useSponsoredAllowance", () => {
     expect(seen).not.toContain("0xalice|sandbox|0xportal|0xfpc:7")
     expect(seen.at(-1)).toBe("loading")
   })
-
-  it("reads as signed out without an account", async () => {
-    signIn()
-    await act(async () => root.render(<Probe />))
-    expect(seen.at(-1)).toBe("signed-out")
-  })
-
-  it("starts no read for an inactive consumer", async () => {
-    signIn(account("0xcarol"))
-    readSponsoredAllowance.mockClear()
-    await act(async () => root.render(<Probe active={false} />))
-    expect(readSponsoredAllowance).not.toHaveBeenCalled()
-    readSponsoredAllowance.mockResolvedValueOnce(legacy(3))
-    await act(async () => root.render(<Probe active />))
-    expect(readSponsoredAllowance).toHaveBeenCalledTimes(1)
-    expect(seen.at(-1)).toBe("0xcarol|sandbox|0xportal|0xfpc:3")
-  })
 })

@@ -55,7 +55,7 @@ export function useRemind(tokenAddress?: string) {
   return { remind, stateOf }
 }
 
-function without(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
+export function without(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
   if (!set.has(id)) return set
   const next = new Set(set)
   next.delete(id)

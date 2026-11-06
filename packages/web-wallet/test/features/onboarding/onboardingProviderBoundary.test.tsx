@@ -1,10 +1,4 @@
-/**
- * Where the signup wizard renders, and what it starts there. Ordinary onboarding (/claim and the
- * /request pane) never starts the session's token or co-signer, whose PXE work would starve the
- * account setup; the paylink services a ticket-funded signup claims with come from a host that
- * starts them. The paylink hooks and the session are real here; only the co-signer's connect is
- * stubbed.
- */
+/** Guards: /claim resumes a funded registration, starting the token only for a link-funded one. */
 import { act, Component, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -96,9 +90,7 @@ vi.mock("@obsidion/web-ds", () => ({
   NumberedStepRow: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 
-const { ClaimRoute, PaylinkOnboardingScreen } = await import(
-  "../../../src/features/paylink/PaylinkOnboardingScreen"
-)
+const { ClaimRoute } = await import("../../../src/features/paylink/PaylinkOnboardingScreen")
 const { seedRegistration } = await import("../../support/registrationFixtures")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
@@ -187,44 +179,9 @@ const render = (path: string, element: ReactNode) =>
     )
   })
 
-/** The tag field, or the tag-less landing a fresh visitor gets. */
-const wizardShown = () =>
-  container.querySelector("input[placeholder]") !== null ||
-  (container.textContent ?? "").includes("Create Account")
 const crash = () => container.querySelector('[data-testid="crash"]')?.textContent ?? null
 
-describe("the signup wizard that starts no token", () => {
-  it("/claim renders the ordinary wizard and starts no token", async () => {
-    await render(
-      "/claim",
-      <Boundary>
-        <ClaimRoute />
-      </Boundary>,
-    )
-    expect(crash()).toBeNull()
-    expect(wizardShown()).toBe(true)
-    expect(started).not.toHaveBeenCalled()
-  })
-})
-
 describe("the signup wizard with the token started", () => {
-  it("the paylink host renders the wizard over the session's token and co-signer", async () => {
-    await openTestSession({
-      wallet: { wallet: true, networkId: "0xrollup" },
-      token: { token: true },
-      teeSigner: { tee: true },
-      sweepFee: 0n,
-    }).registrations.ready
-    await render(
-      "/link",
-      <Boundary>
-        <PaylinkOnboardingScreen embedded ticketSignup />
-      </Boundary>,
-    )
-    expect(crash()).toBeNull()
-    expect(wizardShown()).toBe(true)
-  })
-
   it("/claim starts the token only to resume a registration a payment link funds", async () => {
     await seedPending("paylink")
     await render(

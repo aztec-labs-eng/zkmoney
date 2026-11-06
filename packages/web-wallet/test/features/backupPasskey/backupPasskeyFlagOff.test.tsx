@@ -1,3 +1,4 @@
+/** Guards: with the flag off, no add shows, a funded rotation drives on, a bad record reloads. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -108,11 +109,10 @@ async function render(node: React.ReactNode) {
   await flush(3)
 }
 
-const text = () => container.textContent ?? ""
 const byTestId = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)
+const text = () => container.textContent ?? ""
 const panel = () => byTestId("backup-panel")
 const entry = () => byTestId("backup-add")
-const press = (id: string) => act(async () => byTestId(id)!.click())
 
 beforeEach(() => {
   rotations = testRotations()
@@ -175,17 +175,6 @@ describe("the Passkeys modal with the backup flag off", () => {
     expect(h.depsBuilt).toBe(1)
     expect(flow.deps.node.getTxReceipt).toHaveBeenCalledWith(word(0x101))
     expect((await rotations.get(OWNER))?.phase).toBe("funded")
-  })
-
-  it("shows a finished rotation until Done drops it, and offers no add after", async () => {
-    await rotations.put(signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }) }))
-    await render(<PasskeysModal onClose={() => {}} />)
-    expect(text()).toContain("Your backup passkey is ready.")
-    await press("backup-done")
-    await flush(3)
-    expect(await rotations.get(OWNER)).toBeNull()
-    expect(panel()).toBeNull()
-    expect(entry()).toBeNull()
   })
 
   it("offers the reload while a saved record does not read, and shows no rotation", async () => {

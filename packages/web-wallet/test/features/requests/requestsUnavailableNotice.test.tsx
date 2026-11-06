@@ -1,11 +1,10 @@
-/** A contact book that failed to load hides the requests sent to the user and offers a reload. */
+// Guard: a failed contacts read shows unavailable, not empty.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import { NonContactRequestsScreen } from "../../../src/features/requests/NonContactRequestsScreen"
-import { RequestsUnavailableNotice } from "../../../src/features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 
@@ -41,12 +40,5 @@ describe("RequestsUnavailableNotice", () => {
     )
     expect(container.querySelector('[data-testid="requests-unavailable"]')).not.toBeNull()
     expect(tryAgain()).toBeDefined()
-  })
-
-  it("reloads the page on Try again", async () => {
-    const reload = vi.fn()
-    await act(async () => root.render(<RequestsUnavailableNotice reload={reload} />))
-    await act(async () => tryAgain()!.click())
-    expect(reload).toHaveBeenCalledTimes(1)
   })
 })

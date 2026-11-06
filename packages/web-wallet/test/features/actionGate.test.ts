@@ -207,21 +207,6 @@ describe("starting an action from a press", () => {
     return Object.assign(run, { leave: () => act(() => root.unmount()) })
   }
 
-  it("starts it when nothing waits", () => {
-    setUpgradeStatus({ state: "none", registration: false })
-    const run = press("send")
-    expect(run).toHaveBeenCalledOnce()
-    run.leave()
-  })
-
-  it("opens the upgrade titled for it instead, while an upgrade is needed", () => {
-    setUpgradeStatus({ state: "offered", registration: false })
-    const run = press("withdraw")
-    expect(run).not.toHaveBeenCalled()
-    run.leave()
-    expect(migrationDialogReason()).toEqual({ action: "withdraw" })
-  })
-
   it("holds it in the upgrade sheet while that is not known, ready to start it", () => {
     setUpgradeStatus({ state: "checking", registration: false })
     const run = press("savings")

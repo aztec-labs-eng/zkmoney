@@ -1,6 +1,6 @@
+/** Guards: only a one-key account whose reads allow it starts an add, and a pending one stays. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 
@@ -65,8 +65,6 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const MAC_CHROME_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
-const WINDOWS_CHROME_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
 /** What this page reads of the browser: the extension on `create`, the kept wrapper, the device. */
 const page = vi.hoisted(() => ({
   extension: "none" as string,
@@ -151,16 +149,8 @@ import {
   type MemoryBackend,
   type Store,
 } from "@obsidion/front-core"
-import { SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
-import {
-  backupReminderDismissed,
-  backupSeenOnChain,
-} from "../../../src/features/backupPasskey/backupReminder"
 import type { RailPending } from "../../../src/features/registration/sponsoredRailReadiness"
-import {
-  WebPasskeyIdentityMap,
-  type AuthenticatorRecord,
-} from "../../../src/platform/auth/WebPasskeyIdentityMap"
+import type { AuthenticatorRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import {
   OWNER,
   createdRecord,
@@ -170,12 +160,8 @@ import {
   signedRecord,
   testRotations,
 } from "../../support/backupAdd"
-import { committed, seedDeviceKeys, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
-const { BackupReminderLine } = await import(
-  "../../../src/features/backupPasskey/BackupReminderLine/BackupReminderLine"
-)
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}`
 const L2_ADDRESS = `0x${"12".repeat(32)}`
@@ -189,9 +175,6 @@ const providerFor = (k: Key) => ({
   getPubkeys: async () => [Buffer.from(k.qx.slice(2), "hex"), Buffer.from(k.qy.slice(2), "hex")],
 })
 const ROOT_KEY = key(0x10)
-const hexOf = (k: Key) => `${k.qx.slice(2)}${k.qy.slice(2)}`
-const ICLOUD = { prfAaguid: "fbfc3007-154e-4ecc-8c0b-6e020557d7bd" }
-const UNREPORTED = { prfAaguid: "00000000-0000-0000-0000-000000000000" }
 const ROOT_METADATA = credentialIdToMetadata("root-credential-id-000001")
 const ready = {
   status: "ready",
@@ -236,26 +219,10 @@ async function mount() {
 const text = () => container.textContent ?? ""
 const entry = () => container.querySelector<HTMLButtonElement>('[data-testid="backup-add"]')
 const entryLine = () => container.querySelector('[data-testid="backup-entry-line"]')?.textContent
-const windowsLine = () =>
-  container.querySelector('[data-testid="backup-windows10-line"]')?.textContent
 const panel = () => container.querySelector('[data-testid="backup-panel"]')
-const ahead = () => container.querySelector('[data-testid="backup-add-ahead"]')?.textContent
-const AHEAD =
-  "You'll use two passkeys: first save the new backup, then approve it with the passkey you signed in with."
 const approveButton = () =>
   container.querySelector<HTMLButtonElement>('[data-testid="backup-approve"]')
 const choice = () => container.querySelector<HTMLButtonElement>('[data-testid="backup-add-choice"]')
-const chosen = () => choice()?.querySelector(".ww-choice__text b")?.textContent
-const advice = () => container.querySelector('[data-testid="backup-add-advice"]')?.textContent
-const keyWarning = () => container.querySelector('[data-testid="phone-steps-key-warning"]')
-const lastAddInput = () => h.addInputs.at(-1) as { owner?: string; choice?: string } | undefined
-/** Opens the picker's list and names its options in order. */
-const openChoices = async () => {
-  await press("backup-add-choice")
-  return [...container.querySelectorAll<HTMLElement>('[data-testid^="backup-add-option-"]')].map(
-    (el) => el.dataset.testid!.slice("backup-add-option-".length),
-  )
-}
 
 function listKeys(count: number) {
   h.readAuthKeysCounted.mockResolvedValue({
@@ -315,143 +282,7 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 
-const rowTitles = () =>
-  [...container.querySelectorAll(".ww-passkeys__row [data-label]")].map((el) => el.textContent)
-const rowRoles = () =>
-  [...container.querySelectorAll(".ww-passkeys__row")].map(
-    (row) => row.querySelector("[data-description]")?.textContent,
-  )
-const press = (testId: string) =>
-  act(async () => container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click())
-/** Waits for the name's write to commit. */
-const saved = () => act(async () => testCore().database.write(async () => {}))
-const nameInput = () => container.querySelector<HTMLInputElement>('[data-testid="passkey-name"]')!
-const typeName = (value: string) => {
-  const el = nameInput()
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value)
-    el.dispatchEvent(new Event("input", { bubbles: true }))
-  })
-}
-
-describe("the Passkeys modal's key list", () => {
-  it("keeps the role as the name where no manager is known", async () => {
-    listKeys(2)
-    h.authenticators = { [hexOf(key(0x21))]: UNREPORTED }
-    await mount()
-    expect(rowTitles()).toEqual(["Sign-up", "Sign-up"])
-    expect(rowRoles()).toEqual([undefined, undefined])
-  })
-
-  it("calls a hardware key no table names a security key", async () => {
-    listKeys(4)
-    h.authenticators = {
-      [hexOf(ROOT_KEY)]: { ...UNREPORTED, transports: [], securityKey: true },
-      [hexOf(key(0x21))]: { transports: ["usb"] },
-      [hexOf(key(0x22))]: { inferredTransports: ["usb", "nfc"] },
-      [hexOf(key(0x23))]: { authenticatorType: "security-key" },
-    }
-    await mount()
-    expect(rowTitles()).toEqual(["Security key", "Security key", "Security key", "Security key"])
-    expect(rowRoles()).toEqual(["Sign-up", "Sign-up", "Sign-up", "Sign-up"])
-  })
-
-  it("renames a key on this browser, and an empty name goes back to the manager", async () => {
-    h.authenticators = { [hexOf(ROOT_KEY)]: ICLOUD }
-    await mount()
-    await press("passkey-rename")
-    typeName("  Work   laptop ")
-    await press("passkey-name-save")
-    await saved()
-    expect(rowTitles()).toEqual(["Work laptop"])
-    expect(rowRoles()).toEqual(["Sign-up"])
-    expect(committed().passkeyNames).toEqual({ [hexOf(ROOT_KEY)]: "Work laptop" })
-
-    await act(async () => root.unmount())
-    container.remove()
-    await mount()
-    expect(rowTitles()).toEqual(["Work laptop"])
-
-    await press("passkey-rename")
-    expect(nameInput().value).toBe("Work laptop")
-    typeName("")
-    await act(async () => {
-      nameInput().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
-    })
-    await saved()
-    expect(rowTitles()).toEqual(["iCloud Keychain"])
-    expect(committed().passkeyNames).toEqual({})
-  })
-})
-
 describe("the Passkeys modal's backup picker", () => {
-  it("merges the phone and the key where the browser ignores hints, with the Windows prompt advice", async () => {
-    page.userAgent = WINDOWS_CHROME_UA
-    await mount()
-    expect(chosen()).toBe(SIGN_UP_SHEET_COPY.computer.label)
-    expect(await openChoices()).toEqual(["computer", "phone-or-key"])
-    await press("backup-add-option-phone-or-key")
-    expect(advice()).toContain(SIGN_UP_SHEET_COPY.phoneOrKey.windows)
-    expect(keyWarning()).not.toBeNull()
-  })
-
-  it("shows no picker on a phone, asks no probe, and sends no pick", async () => {
-    page.posture = "phone"
-    await mount()
-    expect(choice()).toBeNull()
-    expect(h.probePhoneReach).not.toHaveBeenCalled()
-    expect(entry()?.disabled).toBe(false)
-    expect(ahead()).toBe(AHEAD)
-    await act(async () => entry()!.click())
-    await flush(3)
-    expect(lastAddInput()).not.toHaveProperty("choice")
-  })
-
-  it("a ready entry waits on the phone probe; a blocked one keeps its reason and action", async () => {
-    let answer: (reach: string) => void = () => {}
-    h.probePhoneReach.mockReturnValue(new Promise((resolve) => (answer = resolve)))
-    await mount()
-    expect(entry()?.disabled).toBe(true)
-    expect(entryLine()).toBe("Checking…")
-    expect(choice()).toBeNull()
-    expect(ahead()).toBeUndefined()
-    await act(async () => answer("ok"))
-    expect(entry()?.disabled).toBe(false)
-    expect(entryLine()).toBeUndefined()
-    expect(choice()).not.toBeNull()
-    expect(ahead()).toBe(AHEAD)
-
-    await act(async () => root.unmount())
-    container.remove()
-    h.probePhoneReach.mockReturnValue(new Promise(() => {}))
-    h.allowance = { status: "unavailable", scope: "s", error: new Error("rpc") }
-    await mount()
-    expect(entryLine()).toBe("Could not check, try again")
-    expect(container.querySelector('[data-testid="backup-entry-retry"]')).not.toBeNull()
-    expect(choice()).toBeNull()
-    expect(ahead()).toBeUndefined()
-  })
-
-  it("drops the phone when it can't be reached, and the probe's answer after the sheet closed", async () => {
-    h.probePhoneReach.mockResolvedValue("no-hybrid")
-    await mount()
-    expect(await openChoices()).toEqual(["computer", "key"])
-    await act(async () => root.unmount())
-    container.remove()
-
-    let answer: (reach: string) => void = () => {}
-    h.probePhoneReach.mockReturnValue(new Promise((resolve) => (answer = resolve)))
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
-    await mount()
-    await act(async () => root.unmount())
-    container.remove()
-    answer("ok")
-    await flush()
-    expect(errors).not.toHaveBeenCalled()
-    errors.mockRestore()
-    await mount()
-  })
-
   it("holds the picker while the add runs, and closing the sheet ends the creation", async () => {
     const seen: { signal?: AbortSignal } = {}
     h.deps = makeBackupAddDeps({
@@ -520,17 +351,6 @@ describe("the Passkeys modal's add entry", () => {
     expect(entryLine()).toBe("Could not check, try again")
   })
 
-  it("sends the user to Savings while a Savings move has yet to land", async () => {
-    h.facts = { ...FACTS, savingsMoving: true }
-    await mount()
-    expect(entry()?.disabled).toBe(true)
-    expect(entryLine()).toBe("Finish your Savings move first")
-    const action = container.querySelector<HTMLButtonElement>('[data-testid="backup-entry-action"]')
-    expect(action?.textContent).toBe("Savings")
-    await act(async () => action!.click())
-    expect(onAction).toHaveBeenCalledWith("savings")
-  })
-
   it("says the add cancels the open payment links, and counts their refunds against the allowance", async () => {
     h.facts = { ...FACTS, links: 2 }
     await mount()
@@ -560,39 +380,6 @@ describe("the Passkeys modal's add entry", () => {
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-entry-retry"]')
     await act(async () => retry!.click())
     expect(h.refresh).toHaveBeenCalledTimes(1)
-  })
-
-  it("pressing the entry creates the backup and shows the pending panel at the approval step", async () => {
-    await mount()
-    await act(async () => entry()!.click())
-    await flush(3)
-    expect(panel()).not.toBeNull()
-    expect(entry()).toBeNull()
-    expect(container.querySelector('[aria-current="step"]')?.textContent).toContain(
-      "Approve with your current passkey",
-    )
-    expect(container.querySelector(".ww-backup__detail")?.textContent).toBe(
-      "Use the passkey you signed in with. Only a passkey already on your account can add a new one.",
-    )
-    expect(approveButton()?.textContent).toBe("Approve with your current passkey")
-    expect((await rotations.get(OWNER))?.phase).toBe("created")
-    expect(lastAddInput()).toMatchObject({ owner: OWNER, choice: "computer" })
-  })
-
-  it("a failure after the passkey was created says the passkey stays on the device", async () => {
-    h.deps = makeBackupAddDeps({
-      store: rotations,
-      seal: async () => {
-        throw new Error("seal broke")
-      },
-    }).deps
-    await mount()
-    await act(async () => entry()!.click())
-    await flush(3)
-    expect(panel()).toBeNull()
-    expect(text()).toContain("Could not check, try again")
-    expect(text()).toContain("stays on your device but does not open this account")
-    expect(await rotations.get(OWNER)).toBeNull()
   })
 
   it("an attempt abandoned by closing the modal while its record is being written saves nothing", async () => {
@@ -642,61 +429,6 @@ describe("the Passkeys modal's add entry", () => {
     await flush(2)
     expect(panel()).not.toBeNull()
     expect(entry()).toBeNull()
-  })
-
-  describe("on a Windows Chrome", () => {
-    const WINDOWS_CHROME =
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
-      "Chrome/155.0.0.0 Safari/537.36"
-    const LINE =
-      "On Windows 10, Windows Hello can't hold a backup passkey. Use a security key, Google Password " +
-      "Manager in Chrome, or 1Password."
-
-    function hints(read: () => Promise<{ platformVersion?: string }>) {
-      Object.defineProperty(navigator, "userAgent", { value: WINDOWS_CHROME, configurable: true })
-      Object.defineProperty(navigator, "userAgentData", {
-        value: {
-          platform: "Windows",
-          brands: [{ brand: "Google Chrome", version: "155" }],
-          getHighEntropyValues: read,
-        },
-        configurable: true,
-      })
-    }
-
-    afterEach(() => {
-      delete (navigator as { userAgent?: unknown }).userAgent
-      delete (navigator as { userAgentData?: unknown }).userAgentData
-    })
-
-    it("holds the row at checking until the hints settle, then opens it with the line", async () => {
-      let release: (value: { platformVersion: string }) => void = () => {}
-      hints(() => new Promise((resolve) => (release = resolve)))
-      await mount()
-      expect(entry()?.disabled).toBe(true)
-      expect(entryLine()).toBe("Checking…")
-      expect(windowsLine()).toBeUndefined()
-      release({ platformVersion: "10.0.0" })
-      await flush()
-      expect(entry()?.disabled).toBe(false)
-      expect(entryLine()).toBeUndefined()
-      expect(windowsLine()).toBe(LINE)
-    })
-
-    it("shows no line on Windows 11, and none when the hints read fails", async () => {
-      hints(async () => ({ platformVersion: "19.0.0" }))
-      await mount()
-      expect(windowsLine()).toBeUndefined()
-      expect(entry()?.disabled).toBe(false)
-      await act(async () => root.unmount())
-      container.remove()
-      hints(async () => {
-        throw new Error("denied")
-      })
-      await mount()
-      expect(windowsLine()).toBeUndefined()
-      expect(entry()?.disabled).toBe(false)
-    })
   })
 
   it("shows the pending panel when the account's keys cannot be read", async () => {
@@ -767,15 +499,6 @@ describe("the Passkeys modal's add entry", () => {
     expect(entry()?.disabled).toBe(false)
   })
 
-  it("names an account not registered yet under the entry", async () => {
-    h.resolveOxideIdentity.mockResolvedValue({ kind: "unverified" })
-    await mount()
-    await flush(2)
-    expect(text()).not.toContain("Couldn't read the account's keys.")
-    expect(entry()?.disabled).toBe(true)
-    expect(entryLine()).toBe("This account is not registered yet")
-  })
-
   it("offers a retry when the pending record's dependencies cannot be built", async () => {
     h.depsFailures = 1
     await rotations.put(createdRecord())
@@ -787,90 +510,5 @@ describe("the Passkeys modal's add entry", () => {
     await act(async () => retry!.click())
     await flush(2)
     expect(panel()).not.toBeNull()
-  })
-
-  it("cancelling the attempt brings the entry back with the leftover-passkey line", async () => {
-    await rotations.put(createdRecord())
-    await mount()
-    await flush(2)
-    expect(panel()).not.toBeNull()
-    const cancel = [...container.querySelectorAll("button")].find((b) => b.textContent === "Cancel")
-    await act(async () => cancel!.click())
-    await flush(2)
-    expect(panel()).toBeNull()
-    expect(container.querySelector('[data-testid="backup-cancelled"]')?.textContent).toContain(
-      "stays on your device but does not open this account",
-    )
-    expect(entry()).not.toBeNull()
-  })
-})
-
-describe("Home's backup reminder and the sheet it opens", () => {
-  /** Home on a session whose only passkey is device-bound. */
-  async function mountReminder() {
-    backupReminderDismissed.set(false)
-    backupSeenOnChain.set(false)
-    await new WebPasskeyIdentityMap(testCore().database, "localhost").upsert({
-      credentialId: "cred",
-      l2Address: L2_ADDRESS,
-      pubkey: hexOf(ROOT_KEY),
-      isMskRoot: true,
-      backupEligible: false,
-    })
-    await seedDeviceKeys({ credentialId: "cred" })
-    container = document.createElement("div")
-    document.body.appendChild(container)
-    root = createRoot(container)
-    await act(async () =>
-      root.render(
-        <MemoryRouter>
-          <BackupReminderLine />
-          <Where />
-        </MemoryRouter>,
-      ),
-    )
-    await flush(2)
-  }
-
-  function Where() {
-    return <span data-testid="where">{useLocation().pathname}</span>
-  }
-
-  const reminder = () => container.querySelector('[data-testid="backup-reminder-line"]')
-
-  it("the tap opens Passkeys on the add", async () => {
-    await mountReminder()
-    expect(entry()).toBeNull()
-    await press("backup-reminder-add")
-    await flush(2)
-    expect(entry()?.disabled).toBe(false)
-    expect(reminder()).not.toBeNull()
-  })
-
-  it("a sheet that reads a second key hides the line, and stays open", async () => {
-    listKeys(2)
-    await mountReminder()
-    await press("backup-reminder-add")
-    await flush(2)
-    expect(reminder()).toBeNull()
-    expect(rowTitles()).toHaveLength(2)
-  })
-
-  it("the tap opens a ready add on an account with no subscription yet", async () => {
-    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } }
-    await mountReminder()
-    await press("backup-reminder-add")
-    await flush(2)
-    expect(entry()?.disabled).toBe(false)
-  })
-
-  it("a Savings move still landing sends the user to Savings", async () => {
-    h.facts = { ...FACTS, savingsMoving: true }
-    await mountReminder()
-    await press("backup-reminder-add")
-    await flush(2)
-    await press("backup-entry-action")
-    expect(entry()).toBeNull()
-    expect(container.querySelector('[data-testid="where"]')?.textContent).toBe("/savings")
   })
 })

@@ -10,9 +10,9 @@ never be given out. It gives you two keys, one for your funds and one for your p
 [Your two keys](/docs/passkeys#two-keys).
 
 zk.money works with a passkey saved in iCloud Keychain, Google Password Manager, 1Password or
-Samsung Pass, in Windows Hello in Chrome on Windows 11, or kept on a YubiKey 5, Trezor or Ledger
-security key. [Passkeys](/docs/passkeys) explains how to reach yours on each device and what to do
-when it does not work.
+Samsung Pass, in Windows Hello on Windows 11, or kept on a YubiKey 5, Trezor or Ledger security key.
+[Passkeys](/docs/passkeys) explains how to reach yours on each device and what to do when it does
+not work.
 
 If you lose every device and credential that can produce your passkey, you lose the wallet. There is
 no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into zk.money.
