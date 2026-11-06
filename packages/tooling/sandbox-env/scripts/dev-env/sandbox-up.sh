@@ -8,7 +8,7 @@
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
 #      one).
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
-#      (compile oxide's test contracts, codegen via the repo's @aztec-labs/builder,
+#      (extract oxide's pinned test contracts, codegen via the repo's @aztec-labs/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.
 #   4. Obsidion sandbox contracts (sandbox-env deploy:contracts with locally compiled artifacts;
 #      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/tooling/sandbox-env/.env) and
