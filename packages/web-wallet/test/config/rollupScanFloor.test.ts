@@ -12,10 +12,11 @@ vi.mock("@obsidion/core/oxide", async (importOriginal) => ({
 import { Network } from "@obsidion/core/constants"
 import type { PublicClient } from "viem"
 import { rollupScanFloor } from "../../src/config/oxideTuple"
+import { createPageChain } from "../../src/app/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
 
-const config = (manifestUrl: string) =>
-  ({
+const reads = (manifestUrl: string) =>
+  createPageChain({
     oxideProfile: { manifestUrl, portal: "0xabc" },
     network: Network.TESTNET,
   } as unknown as WebWalletConfig)
@@ -42,15 +43,15 @@ describe("rollupScanFloor", () => {
       deployment("2", "5000"),
       deployment("1", "15000"),
     ])
-    expect(await rollupScanFloor(config("https://m.example/a.json"), client, "1")).toBe(12_000n)
+    expect(await rollupScanFloor(reads("https://m.example/a.json"), client, "1")).toBe(12_000n)
   })
 
   it("is undefined when the manifest lists no deployment on the rollup, or cannot be read", async () => {
     vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({}) }))
     h.oxideManifestDeployments.mockReturnValue([deployment("2", "5000")])
-    expect(await rollupScanFloor(config("https://m.example/b.json"), client, "1")).toBeUndefined()
+    expect(await rollupScanFloor(reads("https://m.example/b.json"), client, "1")).toBeUndefined()
 
     vi.stubGlobal("fetch", async () => ({ ok: false, status: 503 }))
-    expect(await rollupScanFloor(config("https://m.example/c.json"), client, "1")).toBeUndefined()
+    expect(await rollupScanFloor(reads("https://m.example/c.json"), client, "1")).toBeUndefined()
   })
 })

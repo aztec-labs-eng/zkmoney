@@ -120,7 +120,7 @@ describe("PaylinkDirect: deposit flows", () => {
     )
 
     // Set up receiver PXE
-    const receiverSetup = await setupAdditionalPXE(node)
+    const receiverSetup = await setupAdditionalPXE(wallet)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]!
     receiverWallet = receiverSetup.wallet
     receiverTokenService = await TokenService.create(

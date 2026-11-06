@@ -2,38 +2,30 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
-  broadcastJobs,
-  isUnfundedSipaDeposit,
+  bestEffort,
+  depositsOffered,
+  holdArrival,
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
+  unresolvedSendState,
   useStore,
   type AddressRoute,
-  type SipaDeposit,
-  useContractServiceContext,
+  type UnresolvedSend,
   useResource,
 } from "@obsidion/front-core"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
-import { getConfig } from "../../../config/env"
-import { useUserFlowActive } from "../../provingGate"
-import { showReportableError } from "../../../errors/errorModal"
+import { useUserFlowActive } from "../../operations/operations"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
-import {
-  amountBucket,
-  failureCode,
-  fireEvent,
-  fireOnboardingEvent,
-  lapTimer,
-} from "../../../lib/analytics"
+import { amountBucket, failureCode, fireEvent, fireOnboardingEvent } from "../../../lib/analytics"
 import { useCopy } from "../../../ui/hooks"
 import { shortL1Addr, tokenFigure } from "../../../ui/format"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
 } from "../../registration/webRegistration"
-import { RegistrationPendingError } from "../../registration/registrationRail"
 import { useOwedRegistration } from "../../registration/owedRegistration"
 import type { ChosenNameClaim } from "../../registration/chooseOwnName"
 import { useRegistrationDepositTarget } from "../../registration/registrationDepositTarget"
@@ -48,8 +40,11 @@ import {
   useRegistrationTagConfirmed,
 } from "../../registration/openRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
-import { DepositFromWalletModal, type SentDeposit } from "../DepositFromWalletModal"
-import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal"
+import {
+  DepositFromWalletModal,
+  type SentDeposit,
+} from "../DepositFromWalletModal/DepositFromWalletModal"
+import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
 import {
@@ -75,37 +70,25 @@ import { useL1Wallet } from "../../../session/l1Wallet"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "../OneTimeAddressWarning"
-import {
-  DepositPrivacyDisclaimer,
-  isDepositPrivacyDisclaimerHidden,
-} from "../DepositPrivacyDisclaimer"
+import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer"
 import {
   CoinIcon,
   DepositAddressSheet,
   LimitsRow,
   type DepositSheetPhase,
   type DepositSpottedProblem,
-} from "../DepositAddressSheet"
+} from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../WaitingBlock"
-import type { DepositStage } from "../sipaAddresses"
-import type { ShownAddress } from "../../sipa/depositTarget"
-import { AddressesPublishingError, addressesPublishing } from "../addressesPublishing"
-import {
-  clearUnresolvedSend,
-  holdUnresolvedSend,
-  readUnresolvedSend,
-  UnresolvedSendHeldError,
-  type UnresolvedSendState,
-} from "../unresolvedSend"
+import { AddressesPublishingError } from "../addressesPublishing"
+import { openDepositHandOutFlow } from "../depositHandOutFlow"
+import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { depositValuation } from "../depositValuation"
 import { useDepositArrivalMinutes } from "../depositArrival"
 import { useSession } from "../../../session/session"
+import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt } from "../../../lib/fmt"
 import depositCopy from "./DepositScreen.copy"
 import styles from "./DepositScreen.module.css"
-
-/** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
-const PUBLISHING_LIMIT = 2
 
 /** How long the sheet says "Address copied!" before it waits for the funds. */
 const COPIED_MS = 2_000
@@ -206,6 +189,7 @@ function DepositScreenBody({
   // The registration's funds landed: Home carries its progress, so this screen does not turn into
   // a plain deposit (and its privacy disclaimer) under the user.
   const wasOwed = useRef(owed)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (owed) wasOwed.current = true
     else if (wasOwed.current) {
@@ -214,29 +198,34 @@ function DepositScreenBody({
     }
   }, [owed, navigate, onClose])
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const { sipaAddresses } = session
-  const config = getConfig()
-  const { l1Chain, l1ChainId, l1RpcUrl, network, oxideProfile } = config
+  const { config } = session.page
+  const { l1Chain, l1ChainId, l1RpcUrl, oxideProfile } = config
   const manifestUrl = oxideProfile.manifestUrl
   const chainName = l1ChainId === 1 ? "Ethereum Mainnet" : l1Chain.name
 
-  const [deposit, setDeposit] = useState<ShownAddress>()
   const target = useRegistrationDepositTarget(registration, handle, registrationAsk)
   // Read by callbacks the funding poll holds, so a new ask does not restart the poll.
   const targetRef = useRef(target)
   targetRef.current = target
+  const addresses = (obsidionWallet && contractService && !claiming && sipaAddresses) || undefined
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const account = identity?.address
+  const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (live) =>
+    openDepositHandOutFlow(live, session.sipaDeposits.view, friendlyError),
+  )
+  const { address: deposit, running, capped, failed: resolveFailed } = useStore(handOut.state)
+  const generating = !!running
   const shown = target ? target.address : deposit
-  const [generating, setGenerating] = useState(false)
-  const [resolveFailed, setResolveFailed] = useState(false)
-  const [capped, setCapped] = useState(false)
   const busy = useUserFlowActive()
   const l1 = useL1Wallet({ expectedChainId: l1ChainId, rpcUrl: l1RpcUrl })
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account
-  const [sheetOpen, setSheetOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(true)
   // Copying hands the address over; the sheet then waits for the funds.
   const [step, setStep] = useState<"address" | "awaiting">("address")
@@ -252,54 +241,53 @@ function DepositScreenBody({
   const [fundOnConnect, setFundOnConnect] = useState(false)
   // A desktop send may have been approved without a known hash: that address may still be funded, so
   // new funding waits until funds reach it or the user starts again.
-  const unresolvedScope = identity?.address ?? "unknown"
-  const [hold, setHold] = useState<UnresolvedSendState>(() =>
-    readUnresolvedSend(network, unresolvedScope),
-  )
-  const unresolved = hold.status === "held" ? hold.send : undefined
+  const holds = session.unresolvedSends
+  const saved = unresolvedSendState(useStore(holds.view))
+  // A send reported unresolved holds this page even when its saved hold is gone.
+  const [heldHere, setHeldHere] = useState<UnresolvedSend>()
+  const unresolved = saved.status === "held" ? saved.send : heldHere
   const [holdError, setHoldError] = useState(false)
-  const [discovered, setDiscovered] = useState<SipaDeposit>()
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
   const { records } = useStore(session.sipaDeposits.view)
+  // Funds reached the address the unresolved send was going to: its deposit shows, and closing it
+  // ends the hold.
+  const arrived = holdArrival(unresolved, records)
+  const hold = arrived
+    ? { status: "none" as const }
+    : unresolved
+    ? { status: "held" as const, send: unresolved }
+    : saved
+  // Nothing new is offered while the saved holds are still being read.
+  const offering = depositsOffered(hold)
+  // A close whose clear failed still closes; the saved hold reopens this sheet on the next visit.
+  const [closedArrival, setClosedArrival] = useState<string>()
+  const arrivedShown = arrived && arrived.sipaAddress !== closedArrival ? arrived : undefined
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
   // The user's explicit choice; the hold stays until the saved marker is really gone.
-  const startNewDeposit = useCallback(() => {
-    clearUnresolvedSend(network, unresolvedScope).then(
-      () => {
-        setHoldError(false)
-        setHold({ status: "none" })
-      },
-      () => setHoldError(true),
-    )
-  }, [network, unresolvedScope])
-  // Funds reached the address the unresolved send was going to: show that deposit. A published
-  // address already has an unfunded record from discovery, which proves nothing.
-  useEffect(() => {
-    if (!unresolved) return
-    const record = records.find(
-      (r) =>
-        r.sipaAddress.toLowerCase() === unresolved.address.toLowerCase() &&
-        !isUnfundedSipaDeposit(r),
-    )
-    if (!record) return
-    // The funded record ends the hold; a marker left behind ends the same way on the next mount.
-    clearUnresolvedSend(network, unresolvedScope).catch((err: unknown) =>
-      console.warn("[deposit] could not remove the unresolved send", err),
-    )
-    setHold({ status: "none" })
-    setDiscovered(record)
-  }, [unresolved, records, network, unresolvedScope])
+  const clearHold = useCallback(
+    (only?: { address?: string }) =>
+      holds.apply({ type: "cleared", only }).then(
+        () => {
+          setHoldError(false)
+          setHeldHere(undefined)
+        },
+        () => setHoldError(true),
+      ),
+    [holds],
+  )
   const coins = tokens.offered
   // The default pick, when Main offers it: a pinned product row is never offered.
   const [token, setToken] = useState<DepositTokenOption>(
     () => coins.find((t) => t.address === tokens.settlement.address) ?? coins[0]!,
   )
   const settlement = settlementOf(tokens, token)
-  const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
+  const [disclaimer, setDisclaimer] = useState(
+    () => !session.device.get().hideDepositPrivacyDisclaimer,
+  )
   const [facts, setFacts] = useState<DepositDisplayFacts>()
   const [factsFailed, setFactsFailed] = useState(false)
   const [factsAttempt, setFactsAttempt] = useState(0)
@@ -315,11 +303,13 @@ function DepositScreenBody({
   const quoteLoading = fee == null && !factsFailed
   const reloadFacts = () => setFactsAttempt((n) => n + 1)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 once per opening
   }, [])
   const reportedOwed = useRef(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!owed || reportedOwed.current) return
     reportedOwed.current = true
@@ -328,11 +318,12 @@ function DepositScreenBody({
 
   // The quote is the picked token's row for the screen's intent, read again on Retry and when the row, the intent or
   // the deployment changes.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let stale = false
     setFacts(undefined)
     setFactsFailed(false)
-    void loadDepositDisplayFacts(token, intent)
+    void loadDepositDisplayFacts(session.page, token, intent)
       .then((next) => {
         if (!stale) setFacts(next)
       })
@@ -345,150 +336,40 @@ function DepositScreenBody({
     return () => {
       stale = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the row it settles on keys the quote
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 the row it settles on keys the quote
   }, [factsAttempt, l1RpcUrl, l1ChainId, manifestUrl, token.settlesIn, intent])
 
   // A demo page's fixture address stands in for a derived one.
   const { demoDepositAddress } = session
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!demoDepositAddress || claiming || deposit || !handle) return
-    setDeposit(demoDepositAddress(handle))
-  }, [demoDepositAddress, claiming, deposit, handle])
+    handOut.show(demoDepositAddress(handle))
+  }, [demoDepositAddress, claiming, deposit, handle, handOut])
 
-  // A resolve waiting for the account's keys ends when the screen does.
-  const screen = useRef<AbortController | null>(null)
-  useEffect(() => {
-    const life = (screen.current = new AbortController())
-    return () => life.abort()
-  }, [])
-  // One resolve at a time: a second would derive, and owe a proof for, an address nobody sees. The
-  // open reads the pool only (limit 0); the coin row may derive, after a pool read still in flight.
-  const resolving = useRef<{ limit: number; run: Promise<boolean> } | null>(null)
-  const resolveAddress = useCallback(
-    (limit: number = PUBLISHING_LIMIT): Promise<boolean> => {
-      if (!handle || !obsidionWallet || !contractService || !sipaAddresses || claiming)
-        return Promise.resolve(false)
-      if (resolving.current) {
-        const current = resolving.current
-        if (current.limit >= limit) return current.run
-        return current.run.then((ok) => (ok ? true : resolveAddress(limit)))
-      }
-      // The open's pool read fails quietly and stays out of the derive funnel; the coin row reports.
-      const quiet = limit === 0
-      setGenerating(true)
-      setResolveFailed(false)
-      setCapped(false)
-      const elapsed = lapTimer()
-      const stageLap = lapTimer()
-      let sawResolving = false
-      if (!quiet) fireEvent("address_resolve_started", { fresh: false })
-      const onStage = (next: DepositStage) => {
-        if (next === "resolving") sawResolving = true
-        fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
-      }
-      const signal = screen.current?.signal
-      const run = (async () => {
-        const next = await sipaAddresses.depositAddress(handle, {
-          onStage,
-          publishingLimit: limit,
-          signal,
-        })
-        if (!quiet)
-          fireEvent("address_resolve_succeeded", {
-            duration_ms: elapsed(),
-            cached: !sawResolving,
-            fresh: false,
-          })
-        const { publish, source } = next
-        setDeposit({ address: next.address, name: next.name, source, publishing: !!publish })
-        if (publish) {
-          const publishLap = lapTimer()
-          // The ledger keeps it owed whatever this reports; the status row shows where it stands.
-          void publish().then(
-            () => {
-              if (!quiet) fireEvent("address_published", { duration_ms: publishLap() })
-              setDeposit((d) => (d?.address === next.address ? { ...d, publishing: false } : d))
-            },
-            (e) => {
-              if (e instanceof RegistrationPendingError) {
-                fireEvent("address_publish_deferred", { reason: e.state.pending })
-              } else {
-                fireEvent("address_publish_failed", {
-                  duration_ms: publishLap(),
-                  code: failureCode(e),
-                })
-              }
-            },
-          )
-        }
-        return true
-      })()
-        .catch((e) => {
-          if (signal?.aborted) return false
-          if (e instanceof AddressesPublishingError) {
-            if (!quiet) setCapped(true)
-            return false
-          }
-          if (!quiet) {
-            fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
-            showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
-            setResolveFailed(true)
-          }
-          return false
-        })
-        .finally(() => {
-          resolving.current = null
-          setGenerating(false)
-        })
-      resolving.current = { limit, run }
-      return run
-    },
-    [sipaAddresses, handle, obsidionWallet, contractService, claiming],
-  )
-
-  // The address appears on open: one nobody was shown from the pool, else a fresh derivation. While
+  // The address appears on open when the pool holds one nobody was shown; the coin row derives. While
   // a sent deposit's detail is open, the next address waits for the user to come back to the sheet.
+  const opens =
+    !target && !deposit && !capped && !resolveFailed && !busy && !sent && hold.status === "none"
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (target || claiming || deposit || capped || resolveFailed || busy || sent) return
-    if (hold.status !== "none" || !handle || !obsidionWallet || !contractService) return
-    void resolveAddress(0)
-  }, [
-    target,
-    claiming,
-    deposit,
-    capped,
-    resolveFailed,
-    busy,
-    sent,
-    hold.status,
-    handle,
-    obsidionWallet,
-    contractService,
-    resolveAddress,
-  ])
-
-  // Held by the limit until one of the counted addresses lands or is funded.
-  const stillPublishing = addressesPublishing(broadcastJobs(records))
-  useEffect(() => {
-    if (!capped || stillPublishing >= PUBLISHING_LIMIT) return
-    setCapped(false)
-    // The sheet is waiting on it: derive now.
-    if (sheetOpen) void resolveAddress()
-  }, [capped, stillPublishing, sheetOpen, resolveAddress])
+    if (opens) void handOut.handOut(0)
+  }, [opens, handle, addresses, handOut])
 
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {
-    if (fee == null || (claiming && !target)) return
+    if (!offering || fee == null || (claiming && !target)) return
     // The sheet moves the wallet's money, so it opens only for an address whose broadcast landed.
     if (shown) return void setFundOpen(true)
-    if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
-  }, [fee, shown, generating, resolveAddress, claiming, target])
+    if (!generating) void handOut.handOut().then((ok) => ok && setFundOpen(true))
+  }, [offering, fee, shown, generating, handOut, claiming, target])
 
   // `l1.connect` only opens the wallet picker; the account lands renders later, so the click that
   // asked to fund would otherwise stop at "Wallet connected" and need a second one. A picker that
   // closes without a wallet takes the click with it, so a wallet connecting on its own later does
   // not find it waiting. A successful pick cannot close the picker ahead of its account: wagmi
   // stores the connection before RainbowKit reacts to it.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!fundOnConnect) return
     if (canFund) {
@@ -725,6 +606,7 @@ function DepositScreenBody({
       : null,
   )
   const watchedBalance = settledToToken(watched.balance)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (watched.readAt !== undefined) recordRead(watchedBalance, watched.readAt)
   }, [watched.readAt, watchedBalance, recordRead])
@@ -744,6 +626,7 @@ function DepositScreenBody({
 
   // Once per address per mount, when the sheet shows it.
   const reportedShown = useRef(new Set<string>())
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!sheetOpen || !shown || reportedShown.current.has(shown.address)) return
     reportedShown.current.add(shown.address)
@@ -752,12 +635,14 @@ function DepositScreenBody({
   }, [sheetOpen, shown])
 
   // A sheet with nothing to show and nothing coming closes: the derivation failed or never started.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (sheetOpen && !shown && !generating && !capped) setSheetOpen(false)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on sheet or address changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 runs on sheet or address changes
   }, [sheetOpen, shown, generating])
 
   const waitTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => () => clearTimeout(waitTimer.current), [])
   // Copying is the hand-off: after the copied feedback the sheet waits for the funds. A refused
   // clipboard copies nothing, so the sheet stays put.
@@ -776,6 +661,7 @@ function DepositScreenBody({
   }
   /** A coin row: the sheet for that coin, deriving an address when none is held yet. */
   const openSheet = (next: DepositTokenOption) => {
+    if (!offering) return
     setSheetOpen(true)
     // Spotted funds belong to the coin they were read in.
     if (funded != null) return
@@ -786,12 +672,11 @@ function DepositScreenBody({
       setLastReadAt(undefined)
     }
     setToken(next)
-    if (shown) return
-    void resolveAddress()
+    if (!shown) void handOut.handOut()
   }
   /** The held address was spent or may be: the next sheet derives a fresh one. */
   const dropAddress = () => {
-    setDeposit(undefined)
+    handOut.drop()
     setSheetOpen(false)
     showAddress()
     setBalance(0n)
@@ -851,7 +736,7 @@ function DepositScreenBody({
         className="zkm-btn-reset ww-deposit__link"
         data-testid="deposit-connect-link"
         // An unconfirmed tag has no broadcast queued to sweep what arrives, so nothing may be sent yet.
-        disabled={fee == null || (claiming && !target) || (owed && !tagConfirmed)}
+        disabled={!offering || fee == null || (claiming && !target) || (owed && !tagConfirmed)}
         onClick={() => {
           if (!canFund) {
             setFundOnConnect(true)
@@ -908,7 +793,7 @@ function DepositScreenBody({
       <p className="ww-deposit__note">{fmt(depositCopy.claiming.note, { tag: tagLabel })}</p>
     </>
   )
-  const holdBlock = hold.status !== "none" && (
+  const holdBlock = (hold.status === "held" || hold.status === "unreadable") && (
     <div className="ww-deposit__unresolved" role="status" data-testid="deposit-send-unresolved">
       {unresolved ? (
         <>
@@ -929,11 +814,7 @@ function DepositScreenBody({
         <button
           type="button"
           className="zkm-btn-reset ww-deposit__link"
-          onClick={() =>
-            unresolved
-              ? navigate("/activity")
-              : setHold(readUnresolvedSend(network, unresolvedScope))
-          }
+          onClick={() => (unresolved ? navigate("/activity") : void reloadPage())}
         >
           {unresolved ? depositCopy.hold.viewActivity : depositCopy.hold.checkAgain}
         </button>
@@ -941,7 +822,7 @@ function DepositScreenBody({
           type="button"
           className="zkm-btn-reset ww-deposit__link"
           data-testid="deposit-send-unresolved-restart"
-          onClick={startNewDeposit}
+          onClick={() => void clearHold()}
         >
           {depositCopy.hold.restart}
         </button>
@@ -1016,50 +897,38 @@ function DepositScreenBody({
             setSent(next)
             // The address was spent; the next visit derives a fresh one.
             dropAddress()
-            // A known hash replaces the hold; if the marker cannot be removed, the funded record ends it.
-            clearUnresolvedSend(network, unresolvedScope, { address: next.address }).catch(
-              (err: unknown) => console.warn("[deposit] could not remove the unresolved send", err),
-            )
+            // A known hash replaces the hold; if it cannot be removed, the funded record ends it.
+            void bestEffort("unknown", clearHold({ address: next.address }))
           }}
           onSendFailed={() => setSent(undefined)}
           onFeeChanged={reloadFacts}
-          onApproving={async (submission) => {
-            try {
-              await holdUnresolvedSend(network, unresolvedScope, {
-                address: shown.address,
-                at: Date.now(),
-                submission,
-              })
-            } catch (err) {
-              // A saved hold this screen is not showing: it waits on it too.
-              if (err instanceof UnresolvedSendHeldError) {
-                setHold(readUnresolvedSend(network, unresolvedScope))
-              }
-              throw err
-            }
-          }}
+          onApproving={(submission) =>
+            holds.apply({
+              type: "held",
+              send: { address: shown.address, at: Date.now(), submission },
+            })
+          }
           onNotApproved={(submission) =>
             // Its hold can land after the refusal; nothing was sent, so it goes.
-            clearUnresolvedSend(network, unresolvedScope, { submission }).catch((err: unknown) =>
-              console.warn("[deposit] could not remove the unresolved send", err),
-            )
+            void bestEffort("unknown", holds.apply({ type: "cleared", only: { submission } }))
           }
           onSendUnresolved={() => {
-            // The marker was saved before the approval; this page holds even if it is gone now.
-            const saved = readUnresolvedSend(network, unresolvedScope)
-            setHold(
-              saved.status === "held"
-                ? saved
-                : { status: "held", send: { address: shown.address, at: Date.now() } },
-            )
+            // The hold was saved before the approval; this page holds even if it is gone now.
+            setHeldHere({ id: "send", address: shown.address, at: Date.now() })
             setFundOpen(false)
             // That address may already hold the transfer; it is never offered again.
             dropAddress()
           }}
         />
       )}
-      {discovered && (
-        <DepositDetailModal record={discovered} onClose={() => setDiscovered(undefined)} />
+      {arrivedShown && (
+        <DepositDetailModal
+          record={arrivedShown}
+          onClose={() => {
+            setClosedArrival(arrivedShown.sipaAddress)
+            void clearHold({ address: arrivedShown.sipaAddress })
+          }}
+        />
       )}
 
       {sentRecord && (
@@ -1090,7 +959,7 @@ function DepositScreenBody({
   if (onClose)
     return (
       <>
-        {!sheetOpen && !fundOpen && !sentRecord && !discovered && (
+        {!sheetOpen && !fundOpen && !sentRecord && !arrivedShown && (
           <DepositCoinModal
             title={owed ? depositCopy.titleActivate : depositCopy.title}
             coins={coins}
@@ -1130,7 +999,7 @@ function DepositScreenBody({
               </>
             }
             status={claimingBlock || holdBlock || undefined}
-            canContinue={shownCoin && !(busy && !shown)}
+            canContinue={shownCoin && offering && !(busy && !shown)}
             onContinue={() => openSheet(token)}
             onClose={onClose}
           />
@@ -1186,7 +1055,7 @@ function DepositScreenBody({
                         type="button"
                         className="zkm-btn-reset ww-deposit__coin"
                         data-testid={`deposit-coin-${t.symbol}`}
-                        disabled={busy && !shown}
+                        disabled={!offering || (busy && !shown)}
                         onClick={() => openSheet(t)}
                       >
                         <CoinIcon token={t} />

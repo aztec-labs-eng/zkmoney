@@ -1,3 +1,4 @@
+import { createPace } from "@obsidion/core/cadence"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { openDatabase } from "../../src/engine/database"
 // @vitest-environment node
@@ -53,6 +54,7 @@ describe("oldVersionWithdrawals task", () => {
       db: openDatabase(memoryBackend()),
       milestones: { after: async () => (await opts.stage, true), reached: () => false },
       visible: visible.readonly,
+      pace: createPace(),
     })
     runtimes.push(runtime)
     return { visible, records, checked, runtime }

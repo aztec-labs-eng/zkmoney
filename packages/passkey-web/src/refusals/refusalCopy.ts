@@ -213,8 +213,8 @@ export const PHONE_STEPS_COPY = {
     /** Heads the collapsed note and models lines. */
     detailsLabel: "About security keys",
     note:
-      "Your security key keeps the only copy of your passkey. A second key can't be added as a " +
-      "backup, and there is no account recovery: lose the key, lose the wallet.",
+      "Your security key keeps the only copy of your passkey, and there is no account recovery. " +
+      "Add a backup passkey in Settings once you're in; until then, lose the key, lose the wallet.",
     /** The key families the wallet admits; not every model of each is measured. */
     models: "YubiKey 5 series, Trezor and Ledger keys are supported today",
     /** Back to the phone variant; offered only where a phone route exists. */
@@ -261,8 +261,8 @@ export const PHONE_STEPS_COPY = {
     },
   },
   /**
-   * Where another browser on Windows or Linux keeps phone creation and Chrome would not: a line over
-   * the picker, its lead set in bold.
+   * Where another browser on Windows or Linux can save only in an extension or Windows Hello and
+   * Chrome would save in Google Password Manager: a line over the picker, its lead set in bold.
    */
   chromeTip: {
     lead: "Chrome recommended.",
@@ -275,6 +275,10 @@ export const PHONE_STEPS_COPY = {
  * (`chromeTip` of `gpm`).
  */
 export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google Password Manager."
+
+/** Ends a laptop's refusal of Samsung Pass over QR. */
+export const SAMSUNG_PASS_PHONE_COPY =
+  "To use Samsung Pass, open zk.money on your phone and sign up there."
 
 /**
  * Ends a laptop sign-up's refusal when Bitwarden's extension answered. Its excluded domains match
@@ -289,6 +293,7 @@ export const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
   "gpm": "Google Password Manager",
   "windows_hello": "Windows Hello",
   "1password": "1Password",
+  "proton": "Proton Pass",
 }
 
 /** The "Supported passkeys" tip: its label, heading, the names listed, and what is refused. */
@@ -361,6 +366,17 @@ export const SIGN_UP_SHEET_COPY = {
     label: "1Password",
     description: "Saved by the 1Password extension in this browser",
   },
+  // Proposed: the Proton Pass option and its warning.
+  proton: {
+    label: "Proton Pass",
+    description: "Saved by the Proton Pass extension in this browser",
+    warning: {
+      label: "About Proton Pass",
+      note:
+        "Your passkey works on this computer through Proton Pass's extension, and on an Android " +
+        "phone with Proton Pass. It can't open your wallet on an iPhone.",
+    },
+  },
   /** Over the running button while a script zk.money cannot use answers the page's creation. */
   extensionWarning:
     "Unsupported browser extension detected! If it opens its own pop-up, close it and use the " +
@@ -381,7 +397,7 @@ export const SIGN_UP_SHEET_COPY = {
       label: "About Windows Hello",
       note:
         "Windows Hello keeps your passkey on this computer only. Resetting Windows or moving to " +
-        "a new computer deletes it, and your wallet with it.",
+        "a new computer deletes it, so add a backup passkey in Settings once you're in.",
     },
   },
   phone: {

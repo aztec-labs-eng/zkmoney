@@ -5,9 +5,7 @@ import { Modal } from "../../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
-  ContactStorage,
   exceedsBalance,
-  useContractServiceContext,
   useStore,
   TxInFlightError,
   type Contact,
@@ -32,7 +30,7 @@ import { OperationHandOff } from "../../operations/OperationHandOff"
 import { RecipientNotUpgradedError, runContactPay, type PayStage } from "../contactPay"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
-import { useUserFlowActive } from "../../provingGate"
+import { useUserFlowActive } from "../../operations/operations"
 import { useActionVerdict } from "../../actionGate"
 import { findContactEntry } from "../contactsView"
 import { lookUpUnsavedContact } from "../unsavedContact"
@@ -40,6 +38,7 @@ import { PayAmountForm } from "../PayAmountForm"
 import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"
 import { sendLimitError } from "../../limits/withdrawalLimit"
+import { accountContacts } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import copy from "./ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
@@ -47,15 +46,15 @@ import { fmt } from "../../../lib/fmt"
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
  *  and is popped back to on success instead of pushed again. Link requests add: `source:"link"`
- *  (no local row — the fulfilled signal must not require one), the packet's `requesterAddress`
- *  pin, and the note. amount 0 = any-amount link (starts on the amount phase). */
+ *  (no local row — the fulfilled signal must not require one), the packet's requester pin, and
+ *  the note. amount 0 = any-amount link (starts on the amount phase). */
 interface PayScreenState {
   request?: {
     id: string
     tag?: string
     amount: number
     source?: "link"
-    requesterAddress?: string
+    requesterPin?: string
     note?: string
     /** The pay page's path and hash, so the payer can switch to its Ethereum route. */
     link?: string
@@ -87,12 +86,15 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const { idOrTag } = useParams()
   const routerState = useLocation().state as PayScreenState | null
   const request = routerState?.request
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const obsidionAccount = useResource(useSession().account)
   const tokenService = useResource(useSession().token)
-  const balances = useSession().balances
-  const { identity } = useSession()
-  const { contractService } = useContractServiceContext()
+  const session = useSession()
+  const balances = session.balances
+  const { identity } = session
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const balance = useStore(balances.view)
   const main = balance.main
 
@@ -107,16 +109,19 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const cancelled = useRef(false)
   const left = useRef(false)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (routerState?.contact) return
     let current = true
-    ContactStorage.get()
-      .getEntries()
+    accountContacts(session)
+      .all()
       .then(async (entries) => {
         const found = findContactEntry(entries, idOrTag ?? "")
         const next =
           found ??
-          (request ? null : await lookUpUnsavedContact(idOrTag ?? "", identity.get().value?.handle))
+          (request
+            ? null
+            : await lookUpUnsavedContact(session, idOrTag ?? "", identity.get().value?.handle))
         if (current) setEntry(next)
       })
       .catch((e) => {
@@ -126,18 +131,19 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     return () => {
       current = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the request is fixed for this entry
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 the request is fixed for this entry
   }, [idOrTag])
 
   // Funnel top: a fulfilling send is the payer opening a request; a plain send starts at the
   // contact pick.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (request) {
       fireRequestOpened(requestSource, request.id, request.amount, request.tag)
     } else if (mode === "send") {
       fireEvent("send_contact_selected")
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 mount-only funnel entry
   }, [])
 
   const outcome = useProvingOutcome("send")
@@ -157,11 +163,12 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // A recipient still on a retired rollup can't be paid or asked. Found before the amount is typed,
   // their chat keeps the history and says why.
   const upgraded = useRecipientUpgraded(targetTag)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (upgraded !== false) return
     if (routerState?.from === "detail") navigate(-1)
     else navigate(`/contacts/${idOrTag}`, { replace: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- leaves once, on the answer
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 leaves once, on the answer
   }, [upgraded])
   // Found at send time, from a fresh manifest the chat's cached read may not agree with: the sheet
   // says why itself.
@@ -190,6 +197,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   }
 
   // Brief success beat before the chat takes over; cleanup cancels it if the user leaves first.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (phase !== "sent") return
     const timer = setTimeout(finish, 1500)
@@ -239,12 +247,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         isSend
           ? {
               mode: "send",
-              deps: {
-                wallet: obsidionWallet,
-                account: obsidionAccount,
-                tokenService,
-                contractService,
-              },
+              session,
               tag,
               senderTag,
               amountDisplay: amount,
@@ -254,7 +257,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             }
           : {
               mode: "request",
-              deps: { tokenService, wallet: obsidionWallet },
+              session,
               tag,
               senderTag,
               amountDisplay: amount,

@@ -12,6 +12,7 @@ import { reloadPage } from "../platform/storage/walletStorage"
 import { Modal, PageModal, PageModalPanel } from "../ui/Modal"
 import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
 import { clearProfileDraft, profileDraft, saveProfileDraft } from "./configDraft"
+import { useDomEffect } from "../ui/useDomEffect"
 
 const PROFILE_URL = import.meta.env.VITE_CONFIG_PROFILE_URL as string | undefined
 
@@ -65,7 +66,7 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
     setLoadError(undefined)
   }
 
-  useEffect(() => {
+  useDomEffect(() => {
     if (editing) {
       const scroll = editButton.current?.closest<HTMLElement>(".ww-page-modal__scroll")
       if (scroll) scroll.scrollTop = 0

@@ -6,7 +6,6 @@ import {
   NOMINAL_USD_VALUATION,
   exceedsBalance,
   upsertSavedL1WalletContact,
-  useContractServiceContext,
   useStore,
   withdrawalMaxNet,
   useResource,
@@ -19,7 +18,7 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { chargedAmount } from "../../deposit/DepositFromWalletModal"
+import { chargedAmount } from "../../deposit/DepositFromWalletModal/DepositFromWalletModal"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import {
@@ -33,13 +32,11 @@ import {
 } from "../../../ui/format"
 import { useProvingOutcome } from "../../../ui/hooks"
 import { DepositFact } from "../../../ui/screens/DepositFact"
-import { useUserFlowActive } from "../../provingGate"
-import { useBusyLabel } from "../../operations/operations"
+import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { Warning } from "../../../ui/Warning"
-import { getConfig } from "../../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   ExecutorFeeNote,
@@ -118,11 +115,14 @@ export function WithdrawFreshModal({
   onDone: () => void
 }) {
   const txAmountCap = useTxAmountCap()
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const tokenService = useResource(useSession().token)
-  const balances = useSession().balances
-  const { contractService } = useContractServiceContext()
+  const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
+  const tokenService = useResource(session.token)
+  const { balances, contacts, burnDurations } = session
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const wallet = useStore(balances.view)
   const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
@@ -141,7 +141,7 @@ export function WithdrawFreshModal({
   const left = useRef(false)
 
   const outcome = useProvingOutcome("withdraw")
-  const network = getConfig().network
+  const network = session.page.config.network
 
   const leave = () => {
     left.current = true
@@ -272,15 +272,9 @@ export function WithdrawFreshModal({
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
-      // The confirm CTA gates on `ready`, so the four context values are present here.
+      // The confirm CTA gates on `ready`, so the session's resources are ready here.
       const record = await submitFreshAddressWithdrawal(
-        {
-          wallet: obsidionWallet!,
-          account: obsidionAccount!,
-          tokenService: tokenService!,
-          contractService: contractService!,
-          screener,
-        },
+        { screener, session },
         {
           recipient,
           recipientAlias: walletName,
@@ -302,12 +296,13 @@ export function WithdrawFreshModal({
       // (the prove-phase split rides tx_timing, flow "withdraw").
       const mined = record.phase !== "submitting"
       const durationMs = elapsed()
-      if (mined) void recordBurnDuration(durationMs)
+      if (mined) void recordBurnDuration(burnDurations, durationMs)
       fireEvent("withdraw_submitted", {
         duration_ms: mined ? durationMs : undefined,
         amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
       })
-      void upsertSavedL1WalletContact({ address: recipient, name: walletName })
+      if (contacts)
+        void upsertSavedL1WalletContact(contacts, { address: recipient, name: walletName })
       if (!left.current) onDone()
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {

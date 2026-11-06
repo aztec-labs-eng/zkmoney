@@ -33,13 +33,14 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Hex } from "viem"
-import type { WebWalletConfig } from "../../config/env"
+import type { PageFacts } from "../../session/pageChain"
 import { depositAdmitted, depositShown, expectsEarned } from "./admission"
 import { readRegistrationStage } from "./openRegistration"
 import { askedTotal, signedSchedule, signedWithoutSchedule, termsUnpriced } from "./registrationAsk"
 import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
 import type { RegistrationPricing } from "./registrationPricing"
 import { registrationCandidates, seedRegistrationCandidates } from "./registrationRederive"
+import type { ClaimSponsorDeps } from "./claimSponsorship"
 import { sponsoredRailPending, type RailPending } from "./sponsoredRailReadiness"
 import { hasCustody, runDetectionTick, type WebDetectionDeps } from "./webRegistration"
 
@@ -85,8 +86,8 @@ export function registrationDetection(
 /** Seeding runs once per session; it waits for the identity and the secret it derives under. */
 const SEEDING = { every: "once", backoff: { baseMs: 60_000, maxMs: 3_600_000 } } as const
 
-/** What a seeding task reads: the account's stores and key, and the page's config. */
-type SeedingDeps = RegistrationSeedStores & { config: () => WebWalletConfig }
+/** What a seeding task reads: the account's stores and key, and the page. */
+type SeedingDeps = RegistrationSeedStores & { page: PageFacts }
 
 async function unlocked(own: RegistrationSeedStores, signal: AbortSignal) {
   const identity = own.identity.get().value
@@ -111,7 +112,7 @@ export function registrationRederive(
     async run({ wallet, signal }) {
       const { handle, address, secret } = await unlocked(own, signal)
       const seeded = (candidates ?? registrationCandidates)(
-        own.config(),
+        own.page,
         wallet.networkId,
         secret,
         handle,
@@ -135,7 +136,7 @@ export function registrationHeal(
     after: { firstBalance: true },
     async run({ wallet, signal }) {
       await unlocked(own, signal)
-      const healed = (heal ?? healRegistrationDeposits)(own, own.config(), wallet.networkId)
+      const healed = (heal ?? healRegistrationDeposits)(own, own.page, wallet.networkId)
       await within(healed, "registrationHeal", { signal })
     },
   })
@@ -294,6 +295,7 @@ export function sponsoredRail(
     contractService: Resource<ContractService>
   },
   railPending: Store<RailPending>,
+  session: ClaimSponsorDeps["session"],
   rail?: { read: typeof sponsoredRailPending; imported: typeof waitForRegistrationMessage },
 ): Task {
   return task("sponsoredRail", {
@@ -301,13 +303,18 @@ export function sponsoredRail(
     every: RAIL_RECHECK_MS,
     async run({ wallet, account, contractService, signal }) {
       if (railPending.get() === false) return
-      const read = (rail?.read ?? sponsoredRailPending)({ wallet, account, contractService })
+      const read = (rail?.read ?? sponsoredRailPending)({
+        session,
+        wallet,
+        account,
+        contractService,
+      })
       const waiting = await within(read, "sponsoredRail", { signal })
       railPending.set(waiting)
       if (!waiting || waiting.pending !== "import") return
       const wait = rail?.imported ?? waitForRegistrationMessage
       const timeoutSeconds = RAIL_RECHECK_MS / 1000
-      const imported = wait(wallet.node, waiting.messageHash, { timeoutSeconds })
+      const imported = wait(wallet.node, waiting.messageHash, { timeoutSeconds }, wallet.pace)
       await bestEffort("timeout", within(imported, "registration message", { signal }))
       return { nextMs: 0 }
     },

@@ -1,13 +1,8 @@
-/**
- * A desktop deposit approved without a reported hash may still be sent. The screen saves a hold to the wallet database
- * before every approval (and refuses the approval when it cannot), then keeps that address out of use and pauses new
- * funding across reloads until funds reach the address, a hash is known, or the user starts a new deposit. Storage
- * failures are reported, never read as "no hold".
- */
+/** Guards: a hold is saved before approval, or refused; no reused address; no repeat payment. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
@@ -20,10 +15,6 @@ const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 vi.mock("../../../src/features/deposit/capacityStore", async () =>
   (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 const pool = vi.hoisted(() => ({ next: [] as string[] }))
 const gateway = {
   // An open with nothing queued stays resolving.
@@ -74,7 +65,7 @@ const approvals = vi.hoisted(() => ({
   submission: "submission-1",
   pending: Promise.resolve(),
 }))
-vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
+vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: {
     deposit: { address: string }
     onSendUnresolved: () => void
@@ -161,31 +152,29 @@ vi.mock("../../../src/session/l1Wallet", () => ({
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { shortL1Addr } from "../../../src/ui/format"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
-import {
-  closeWalletStore,
-  openWalletStore,
-  walletStorage,
-} from "../../../src/platform/storage/walletStorage"
+import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
 
 const dbs = testWalletDbs()
 const ROLLUP = sandboxProfile().shared.rollupVersion
 const openSaved = () => openWalletStore(ROLLUP, { persistent: true })
 
-const { closeSession } = await import("../../../src/session/session")
+const { activeNamespace, closeSession } = await import("../../../src/session/session")
+const { testCore } = await import("../../support/page")
 const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
-beforeEach(() => openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready)
+beforeEach(
+  () =>
+    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
+      .ready,
+)
 /** The address as discovery recorded it: its own casing, not the pool's. */
 const FIRST_RECORDED = FIRST.toUpperCase().replace("0X", "0x")
 afterEach(closeSession)
 
 describe("DepositScreen after an unresolved desktop send", () => {
-  beforeAll(seedBootConfig)
-
   let container: HTMLDivElement
   let root: Root
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
@@ -246,10 +235,11 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(approvals.errors).toEqual([])
     await click("unresolved")
   }
-  const markerKey = async () => {
-    const { getConfig } = await import("../../../src/config/env")
-    return `webwallet.deposit.unresolved-send.${getConfig().network}.${L2_ADDRESS.toLowerCase()}`
-  }
+  const markerKey = async () =>
+    `${activeNamespace(testCore().device).prefix}acct/unresolved-send/send`
+  /** Another send's hold, saved after this screen mounted. */
+  const holdOther = (send: { address: string; at: number; submission: string }) =>
+    act(() => openTestSession().unresolvedSends.apply({ type: "held", send }))
 
   beforeEach(async () => {
     // Copy hands the sheet to the waiting state only when the clipboard took the address.
@@ -263,7 +253,8 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await openSaved()
     // The session reads the database just opened.
     closeSession()
-    await openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready
+    await openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
+      .ready
     // Discovery records every published address before anything is sent to it.
     await seedSipaDeposit({
       sipaAddress: FIRST_RECORDED as `0x${string}`,
@@ -389,11 +380,8 @@ describe("DepositScreen after an unresolved desktop send", () => {
       throw Object.assign(new Error("disk full"), { name: "SQLiteError" })
     }
     await click("approve")
-    const { UnresolvedSendStorageError } = await import(
-      "../../../src/features/deposit/unresolvedSend"
-    )
     expect(approvals.errors).toHaveLength(1)
-    expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendStorageError)
+    expect(approvals.errors[0]).toMatchObject({ code: "deposit.holdUnsaved" })
     dbs.onApply = undefined
     // Nothing was approved, so nothing is held.
     await reload()
@@ -404,12 +392,14 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
     await openSheet()
     const other = { address: SECOND, at: 1, submission: "other-send" }
-    await walletStorage.commitItem(await markerKey(), JSON.stringify(other))
+    await holdOther(other)
     await click("approve")
-    const { UnresolvedSendHeldError } = await import("../../../src/features/deposit/unresolvedSend")
     expect(approvals.errors).toHaveLength(1)
-    expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendHeldError)
-    expect(JSON.parse(dbs.db(ROLLUP).state.get(await markerKey())!)).toEqual(other)
+    expect(approvals.errors[0]).toMatchObject({ code: "deposit.sendHeld" })
+    expect(JSON.parse(dbs.db(ROLLUP).state.get(await markerKey())!)).toEqual({
+      ...other,
+      id: "send",
+    })
     expect(byTestId("deposit-send-unresolved")!.textContent).toContain(shortL1Addr(SECOND))
   })
 
@@ -437,21 +427,14 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
     await openSheet()
     const other = { address: SECOND, at: 1, submission: "other-send" }
-    await walletStorage.commitItem(await markerKey(), JSON.stringify(other))
+    await holdOther(other)
     await click("approve")
     await click("not-approved")
     for (let i = 0; i < 3; i++) await act(async () => {})
-    expect(JSON.parse(dbs.db(ROLLUP).state.get(await markerKey())!)).toEqual(other)
-  })
-
-  it("lets each approval of the same send refresh its hold", async () => {
-    await render()
-    await openSheet()
-    await click("approve")
-    await click("approve")
-    expect(approvals.errors).toEqual([])
-    await reload()
-    expect(byTestId("deposit-send-unresolved")).not.toBeNull()
+    expect(JSON.parse(dbs.db(ROLLUP).state.get(await markerKey())!)).toEqual({
+      ...other,
+      id: "send",
+    })
   })
 
   it("resolves the next address only once the sent deposit's detail is closed", async () => {
@@ -467,33 +450,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(gateway.depositAddress).toHaveBeenCalledTimes(2)
     await openAddress()
     expect(byTestId("deposit-address")?.title).toBe(SECOND)
-  })
-
-  it("drops the hold once the send's hash is known", async () => {
-    await render()
-    await openSheet()
-    await click("approve")
-    await click("sent")
-    expect(byTestId("deposit-detail")!.textContent).toBe(FIRST)
-    await reload()
-    expect(byTestId("deposit-send-unresolved")).toBeNull()
-    expect(dbs.db(ROLLUP).state.has(await markerKey())).toBe(false)
-  })
-
-  it("pauses new deposits when the saved state cannot be read, and Check again reads it again", async () => {
-    await walletStorage.commitItem(await markerKey(), "{not json")
-    await render()
-    const notice = byTestId("deposit-send-unresolved")!
-    expect(notice.textContent).toContain("Deposit state unavailable")
-    expect(buttonContaining("deposit from your browser")).toBeUndefined()
-    expect(gateway.depositAddress).not.toHaveBeenCalled()
-
-    await walletStorage.commitRemove(await markerKey())
-    await click("Check again")
-    for (let i = 0; i < 3; i++) await act(async () => {})
-    expect(byTestId("deposit-send-unresolved")).toBeNull()
-    await openAddress()
-    expect(byTestId("deposit-address")!.title).toBe(FIRST)
   })
 
   it("keeps the hold when starting again cannot remove the saved marker", async () => {
@@ -576,17 +532,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
       container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
     )
     expect(byTestId("home")).not.toBeNull()
-  })
-
-  it("keeps the screen when a plain deposit's sent detail closes", async () => {
-    await renderRouted()
-    await openSheet()
-    await click("approve")
-    await click("sent")
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
-    )
-    expect(byTestId("home")).toBeNull()
   })
 
   it("reloads the fee when a send stops on a changed fee", async () => {

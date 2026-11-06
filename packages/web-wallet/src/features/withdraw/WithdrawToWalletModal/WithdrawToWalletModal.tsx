@@ -6,20 +6,18 @@ import {
   NOMINAL_USD_VALUATION,
   exceedsBalance,
   upsertSavedL1WalletContact,
-  useContractServiceContext,
   useStore,
   withdrawalMaxNet,
   useResource,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { chargedAmount } from "../../deposit/DepositFromWalletModal"
+import { chargedAmount } from "../../deposit/DepositFromWalletModal/DepositFromWalletModal"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { amountError, decimalInput, fixedCents, parseAmount, usdFigure } from "../../../ui/format"
 import { useProvingOutcome } from "../../../ui/hooks"
-import { useUserFlowActive } from "../../provingGate"
-import { useBusyLabel } from "../../operations/operations"
+import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import {
@@ -29,7 +27,6 @@ import {
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { Warning } from "../../../ui/Warning"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "../withdrawGateway"
-import { getConfig } from "../../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   settledFloor,
@@ -106,11 +103,14 @@ export function WithdrawToWalletModal({
   onDone: () => void
 }) {
   const txAmountCap = useTxAmountCap()
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const tokenService = useResource(useSession().token)
-  const balances = useSession().balances
-  const { contractService } = useContractServiceContext()
+  const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
+  const tokenService = useResource(session.token)
+  const { balances, contacts, burnDurations } = session
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const wallet = useStore(balances.view)
   const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
@@ -156,7 +156,7 @@ export function WithdrawToWalletModal({
     receiveAsset,
     amountAtomic: burnAtomic,
     recipient,
-    network: getConfig().network,
+    network: session.page.config.network,
     proverTip: speed.pricedTip,
   })
   // A floor learned this render re-prices the burn at once, before anything is committed. The fee
@@ -251,15 +251,9 @@ export function WithdrawToWalletModal({
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
-      // The confirm CTA gates on `ready`, so the four context values are present here.
+      // The confirm CTA gates on `ready`, so the session's resources are ready here.
       const record = await submitSponsoredWithdrawal(
-        {
-          wallet: obsidionWallet!,
-          account: obsidionAccount!,
-          tokenService: tokenService!,
-          contractService: contractService!,
-          screener,
-        },
+        { screener, session },
         recipient,
         formatUnits(burnAtomic, DEFAULT_DECIMALS),
         (s) => {
@@ -279,12 +273,13 @@ export function WithdrawToWalletModal({
       // (the prove-phase split rides tx_timing, flow "withdraw").
       const mined = record.phase !== "submitting"
       const durationMs = elapsed()
-      if (mined) void recordBurnDuration(durationMs)
+      if (mined) void recordBurnDuration(burnDurations, durationMs)
       fireEvent("withdraw_submitted", {
         duration_ms: mined ? durationMs : undefined,
         amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
       })
-      void upsertSavedL1WalletContact({ address: recipient, name: walletName })
+      if (contacts)
+        void upsertSavedL1WalletContact(contacts, { address: recipient, name: walletName })
       if (!left.current) onDone()
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {

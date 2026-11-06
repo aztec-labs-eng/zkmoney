@@ -5,7 +5,14 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WithdrawalSpeedupEstimate, WithdrawalSpeedupNode } from "@obsidion/front-core"
+import {
+  createBurnDurations,
+  fixed,
+  memoryBackend,
+  openDatabase,
+  type WithdrawalSpeedupEstimate,
+  type WithdrawalSpeedupNode,
+} from "@obsidion/front-core"
 import type { ProverTipQuote } from "@obsidion/sdk"
 
 const PROVER_SUBSIDY = `0x${"33".repeat(20)}`
@@ -21,15 +28,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     estimate = estimate
   },
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "mainnet", l1ChainId: 1 }),
-}))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({ proverSubsidy: PROVER_SUBSIDY }),
-  l1PublicClient: () => ({}),
-}))
+vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 
 const { DEFAULT_BURN_LANDING } = await import("../../../src/features/withdraw/burnTiming")
+const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
 const { loadFasterWithdrawal, useFasterWithdrawal } = await import(
   "../../../src/features/withdraw/useFasterWithdrawal"
 )
@@ -62,6 +65,9 @@ const tipQuote = (proverTip: bigint): ProverTipQuote => ({
 const resolves =
   (seconds: number, tip = TIP): Load =>
   async () => ({ estimate: speedup(seconds), quote: tipQuote(tip) })
+
+beforeEach(() => void openTestSession())
+afterEach(closeSession)
 
 describe("useFasterWithdrawal", () => {
   let container: HTMLDivElement
@@ -189,7 +195,15 @@ describe("loadFasterWithdrawal", () => {
     estimate.mockResolvedValue(speedup(1_200))
     sdkQuote.mockResolvedValue(tipQuote(TIP))
 
-    const result = await loadFasterWithdrawal(NODE)
+    const result = await loadFasterWithdrawal(
+      NODE,
+      createBurnDurations({ db: openDatabase(memoryBackend()) }),
+      {
+        config: { network: "mainnet", l1ChainId: 1 },
+        chain: { oxideTuple: fixed("oxideTuple", { proverSubsidy: PROVER_SUBSIDY }) },
+        speedupEstimators: new WeakMap(),
+      } as never,
+    )
 
     expect(estimate).toHaveBeenCalledWith(DEFAULT_BURN_LANDING)
     expect(sdkQuote).toHaveBeenCalledWith(expect.anything(), {

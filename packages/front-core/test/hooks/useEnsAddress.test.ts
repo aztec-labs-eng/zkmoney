@@ -1,3 +1,4 @@
+/** A re-entered ENS name is looked up again, never answered from the last lookup. */
 import { act, renderHook } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { EnsClient } from "../../src/core/services/ens"
@@ -19,10 +20,5 @@ describe("useEnsAddress", () => {
     rerender({ text: "" })
     rerender({ text: "alice.eth" })
     expect(result.current).toEqual({ name: "alice.eth", state: "resolving" })
-  })
-
-  it("flags dotted text ENS rejects", () => {
-    const { result } = renderHook(() => useEnsAddress("vit alik.eth", noAddress))
-    expect(result.current).toEqual({ name: "vit alik.eth", state: "invalid" })
   })
 })

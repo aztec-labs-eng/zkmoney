@@ -11,9 +11,12 @@ export type ErrorCode =
   | "withdrawal.dropped"
   | "withdrawal.inactiveTab"
   | "withdrawal.failed"
+  | "operation.running"
+  | "operation.sent"
   | "sponsorship.paused"
   | "sponsorship.feesTooHigh"
   | "sponsorship.allowanceExhausted"
+  | "sponsorship.unconfirmed"
   | "account.unlockFailed"
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
@@ -29,6 +32,9 @@ export type ErrorCode =
   | "contact.unregistered"
   | "contact.requestMismatch"
   | "contact.cannotReceive"
+  /** Another contact holds the address, tag, email or wallet. */
+  | "contact.duplicate"
+  | "contact.nameTaken"
   | "request.undelivered"
   | "messaging.anotherTab"
   | "messaging.unsupported"
@@ -38,6 +44,8 @@ export type ErrorCode =
   | "deposit.registrationMoved"
   | "migration.noResolverRegistry"
   | "deposit.broadcastDropped"
+  | "deposit.sendHeld"
+  | "deposit.holdUnsaved"
   | "deposit.broadcastFailed"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
@@ -113,6 +121,9 @@ export type ErrorCode =
   | "refund.notRecovered"
   | "refund.incomplete"
   | "refund.receiptUnread"
+  | "paylink.voucherUnread"
+  | "paylink.termsMismatch"
+  | "backupPasskey.changeMismatch"
   | "config.invalid"
   | "timeout"
   | "aborted"
@@ -154,5 +165,15 @@ export async function bestEffort<T>(code: ErrorCode, work: Promise<T>): Promise<
   } catch (e) {
     console.warn(`[${code}]`, e)
     return undefined
+  }
+}
+
+/** `bestEffort` for synchronous work: a throw is logged and `fallback` returned. */
+export function bestEffortSync<T>(fn: () => T, fallback: T): T {
+  try {
+    return fn()
+  } catch (e) {
+    console.warn("[bestEffort]", e)
+    return fallback
   }
 }

@@ -4,8 +4,11 @@
  * the same way again.
  */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
-import { RootPasskeyRequiredError, type BackupRotationRecord } from "@obsidion/front-core"
+import { createRoot } from "react-dom/client"
+import type { Root } from "react-dom/client"
+import { createPace } from "@obsidion/core/cadence"
+import { RootPasskeyRequiredError } from "@obsidion/front-core"
+import type { BackupRotationRecord } from "@obsidion/front-core"
 import { AccountRecordMismatchError, BackupSetConflictError } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { BackupPasskeyPanel } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
@@ -42,6 +45,7 @@ async function mount(record: BackupRotationRecord, made = makeFlowDeps()) {
     deps: async () => made.deps,
     owns: () => true,
     pollMs: 0,
+    pace: createPace(),
   })
   container = document.createElement("div")
   document.body.appendChild(container)

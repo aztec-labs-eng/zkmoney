@@ -38,7 +38,7 @@ export function flowFixturePlugin(walletDir) {
     "features/paylink/LinkViewScreen.tsx",
     "features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal.tsx",
     "features/deposit/DepositScreen/DepositScreen.tsx",
-    "features/deposit/DepositFromWalletModal.tsx",
+    "features/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
   ].map((file) => path.join(walletDir, "src", file)))
   return {
     name: "wallet-ui-flow-fixtures",

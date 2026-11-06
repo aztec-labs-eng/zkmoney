@@ -2,7 +2,7 @@
 // both tokens' burns, then settles once, then reaches `movesReplayed`, as does a failed replay, which
 // the backup add's entry still tells apart.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fixed, startRuntime, valueOf, type ContactStorage } from "@obsidion/front-core"
+import { fixed, startRuntime, valueOf, type Contacts } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { historicImports } from "../../src/features/migration/historicActivityImport"
 import { namespaceOf } from "../../src/session/session"
@@ -43,9 +43,9 @@ describe("savingsMovesReplay", () => {
     const savings = later<{ settle(): Promise<void> } | null>("savings")
     const settle = vi.fn(async () => {})
     const mark = vi.fn()
-    const rescan = vi.fn<
-      (wallet: unknown, account: unknown, tokens: unknown[]) => Promise<unknown[]>
-    >(async () => [])
+    const rescan = vi.fn<(wallet: unknown, owner: string, tokens: unknown[]) => Promise<unknown[]>>(
+      async () => [],
+    )
     const savingsToken = vi.fn(async (): Promise<unknown> => ({ label: "sUSDS" }))
     const needs = {
       wallet: fixed("wallet", WALLET),
@@ -63,7 +63,7 @@ describe("savingsMovesReplay", () => {
     const r = replay(() => new Promise<boolean>((resolve) => (stage = () => resolve(true))))
     let rebuilt!: () => void
     r.rescan.mockImplementation(
-      (_wallet, _account, tokens) =>
+      (_wallet, _owner, tokens) =>
         new Promise((resolve) =>
           (tokens[0] as { label?: string }).label === "sUSDS"
             ? (rebuilt = () => resolve([]))
@@ -81,9 +81,9 @@ describe("savingsMovesReplay", () => {
 
     stage()
     await flush()
-    expect(r.rescan.mock.calls.map(([, account, tokens]) => [account, tokens])).toEqual([
-      [ACCOUNT, [{ tokenService: TOKEN }]],
-      [ACCOUNT, [{ label: "sUSDS" }]],
+    expect(r.rescan.mock.calls.map(([, owner, tokens]) => [owner, tokens])).toEqual([
+      [ADDRESS, [{ tokenService: TOKEN }]],
+      [ADDRESS, [{ label: "sUSDS" }]],
     ])
     // The pass waits for the move out's burn to be rebuilt.
     expect(r.settle).not.toHaveBeenCalled()
@@ -177,7 +177,7 @@ describe("the account's one-shot rescans and imports", () => {
       onceSteps(h, () => token.ready(TOKEN)),
       () => rescan.mock.calls.length,
     )
-    expect(rescan).toHaveBeenLastCalledWith(WALLET, ACCOUNT, [{ tokenService: TOKEN }])
+    expect(rescan).toHaveBeenLastCalledWith(WALLET, ADDRESS, [{ tokenService: TOKEN }])
   })
 
   it("imports the account's retired activity and contacts once per session, once the wallet is ready", async () => {
@@ -185,9 +185,9 @@ describe("the account's one-shot rescans and imports", () => {
     const wallet = later<ObsidionWallet>("wallet")
     const activity = vi.fn(async () => null)
     const contacts = vi.fn<(storageId: string, contacts: unknown) => Promise<number>>(async () => 0)
-    const account = { storageId: "acct", contacts: {} as ContactStorage }
+    const account = { storageId: "acct", contacts: {} as Contacts }
     const own = { ...testCore(), namespace: namespaceOf("acct") }
-    h.tasks.push(...historicImports(wallet.resource, account, own, { activity, contacts }))
+    h.tasks.push(...historicImports(wallet.resource, account, own as never, { activity, contacts }))
     await table(
       onceSteps(h, () => wallet.ready(WALLET)),
       () => activity.mock.calls.length,

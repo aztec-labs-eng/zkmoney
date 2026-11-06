@@ -1,6 +1,7 @@
 // The registration rail's tasks over fakes of their reads: each one's cadence, the milestones it
 // waits for, its backoff, and the work it leaves undone.
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { MockInstance } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   createIdentity,
@@ -23,6 +24,7 @@ import type {
   waitForRegistrationMessage,
 } from "@obsidion/sdk"
 import type { Hex } from "viem"
+import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
 import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
 import { makeRegistrationDepositSeeder } from "../../../src/features/registration/registrationDepositSeed"
 import {
@@ -40,11 +42,11 @@ import {
 } from "../../../src/features/registration/registrationTasks"
 import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
 import { sessionTasks } from "../../../src/app/sessionTasks"
-import { openSession, type SessionCore } from "../../../src/session/session"
+import { openSession, type SessionDeps } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
-import { pendingRecord } from "../../support/registrationFixtures"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { pendingRecord, registrationTerms } from "../../support/registrationFixtures"
+import { PAID } from "../../support/registrationPrices"
 import {
   fakeClock,
   flush,
@@ -55,8 +57,6 @@ import {
   table,
   type Step,
 } from "../../../../front-core/test/engine/taskTable"
-
-beforeAll(seedBootConfig)
 fakeClock()
 const ends: (() => void)[] = []
 afterEach(() => {
@@ -146,37 +146,37 @@ describe("a session's detection", () => {
       every: "once",
       run: async () => void runs++,
     })
-    const features = (core: SessionCore) => {
-      const real = sessionTasks(core, testPage())
+    const features = (core: Parameters<SessionDeps["features"]>[0]) => {
+      const real = sessionTasks(core)
       return { ...real, tasks: [probe], named: { ...real.named, registrationDetection: probe } }
     }
     const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
-    const own = openSession(
+    const session = openSession(
       Object.assign(deps, { database: openDatabase(memoryBackend()), features }),
     )
-    ends.push(own.close)
-    await own.registrations.ready
+    ends.push(session.close)
+    await session.registrations.ready
     await flush()
     expect(runs).toBe(1)
     const { phase, broadcast, retries, startTime, ...record } = pendingRecord()
     void [phase, broadcast, retries, startTime]
-    await own.registrations.start({ type: "started", record })
+    await session.registrations.start({ type: "started", record })
     await flush()
     expect(runs).toBe(2)
-    await own.registrations.apply(record.sipaAddress, { type: "funded" })
+    await session.registrations.apply(record.sipaAddress, { type: "funded" })
     await flush()
     expect(runs).toBe(2)
     // Its address's first funds, as a SIPA pass saves them, and not a later rise.
     const fields = { sipaAddress: record.sipaAddress, networkId: "0xnet", amount: "0" }
-    await own.sipaDeposits.adopt({
+    await session.sipaDeposits.adopt({
       ...fields,
       phase: "resolved",
       startTime: 0,
       intent: "registration",
     } as never)
     const held = (heldBalance: string) =>
-      own.db.write((w) =>
-        own.sipaDeposits.applyAll(
+      session.db.write((w) =>
+        session.sipaDeposits.applyAll(
           [[record.sipaAddress, { type: "observed", fields: { heldBalance } }]],
           w,
         ),
@@ -187,6 +187,41 @@ describe("a session's detection", () => {
     await held("6")
     await flush()
     expect(runs).toBe(3)
+  })
+})
+
+describe("a session's tag confirmation", () => {
+  it("confirms a settled paid tag and wakes the broadcasts its address now owes", async () => {
+    type Core = Parameters<SessionDeps["features"]>[0]
+    let wake: MockInstance<Core["wake"]> | undefined
+    let broadcasts: unknown
+    const features = (core: Core) => {
+      wake = vi.spyOn(core, "wake")
+      const real = sessionTasks(core)
+      broadcasts = real.named.sipaBroadcasts
+      return { ...real, tasks: real.tasks.filter((t) => t.name === "registrationEntry") }
+    }
+    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
+    const session = openSession(
+      Object.assign(deps, { database: openDatabase(memoryBackend()), features }),
+    )
+    ends.push(session.close)
+    await session.registrations.ready
+    const fee = String(PAID.fee)
+    const { phase, broadcast, retries, startTime, ...record } = pendingRecord()
+    void [phase, broadcast, retries, startTime]
+    const terms = registrationTerms({ fee, minDeposit: String(PAID.min) })
+    await session.registrations.start({
+      type: "started",
+      record: { ...record, fee },
+      terms,
+      route: "paid",
+    })
+    expect(wake).not.toHaveBeenCalledWith(broadcasts)
+    await vi.advanceTimersByTimeAsync(20_000)
+    const [stored] = await loadRecords(session.registrations.view)
+    expect(stored?.tagConfirmed).toBe(true)
+    expect(wake).toHaveBeenCalledWith(broadcasts)
   })
 })
 
@@ -428,7 +463,9 @@ describe("sponsoredRail", () => {
       account: account.resource,
       contractService: fixed("contractService", {} as ContractService),
     }
-    h.tasks.push(sponsoredRail(needs, railPending, { read, imported }))
+    h.tasks.push(
+      sponsoredRail(needs, railPending, {} as ClaimSponsorDeps["session"], { read, imported }),
+    )
     const ready = () => account.ready({} as ObsidionAccount)
     return { h, account, railPending, read, imported, ready }
   }

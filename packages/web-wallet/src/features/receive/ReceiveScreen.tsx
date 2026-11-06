@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -23,6 +23,7 @@ import { RequestContactPicker } from "./RequestContactPicker/RequestContactPicke
 import { useCodeForm } from "./useCodeForm"
 import { useReceiveCode } from "./useReceiveCode"
 import { useSession } from "../../session/session"
+import { useDomEffect } from "../../ui/useDomEffect"
 
 /**
  * New request, routed at /receive: the amount and note, then who from. A contact gets it in their
@@ -69,11 +70,11 @@ export function ReceiveScreen() {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
   }
   // A payment closes full screen onto the paid state; the next code shows only after Show code.
-  useEffect(() => {
+  useDomEffect(() => {
     if (payment) exitFull()
   }, [payment])
   // Leaving browser full screen leaves ours too, and Escape closes ours where there is none.
-  useEffect(() => {
+  useDomEffect(() => {
     if (!full) return
     const onChange = () => !document.fullscreenElement && setFull(false)
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFull(false)
@@ -91,9 +92,10 @@ export function ReceiveScreen() {
   const form = useCodeForm(code, setAmount)
   const phone = usePhoneLayout()
   const card = useSaveCard(tag ?? "")
-  const tokenService = useResource(useSession().token)
-  const wallet = useResource(useSession().wallet)
-  const { identity } = useSession()
+  const session = useSession()
+  const tokenService = useResource(session.token)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const wallet = useResource(session.wallet)
   const [who, setWho] = useState<"contact" | "anyone">("anyone")
   const [sending, setSending] = useState<string>()
   const [sendError, setSendError] = useState("")
@@ -103,7 +105,7 @@ export function ReceiveScreen() {
   const amount = parseRequestAmount(form.amount)
 
   const requestContact = async (contact: string) => {
-    const requesterTag = identity.get().value?.handle
+    const requesterTag = session.identity.get().value?.handle
     if (!amount) {
       setShake(true)
       amountInput.current?.focus()
@@ -114,15 +116,12 @@ export function ReceiveScreen() {
     setSendError("")
     setSendHint("")
     try {
-      await requestFromContact(
-        { tokenService, wallet },
-        {
-          tag: contact,
-          requesterTag,
-          amountDisplay: String(amount),
-          note: form.note.trim() || undefined,
-        },
-      )
+      await requestFromContact(session, {
+        tag: contact,
+        requesterTag,
+        amountDisplay: String(amount),
+        note: form.note.trim() || undefined,
+      })
       fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(amount),

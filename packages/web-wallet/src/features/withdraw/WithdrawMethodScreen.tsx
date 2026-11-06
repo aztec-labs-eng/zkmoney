@@ -139,6 +139,7 @@ export function WithdrawMethodScreen() {
   // The branches report their own open; the picker reports once it shows on its own.
   const atPicker = useMatch("/withdraw") !== null
   const pickerReported = useRef(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!atPicker || pickerReported.current) return
     pickerReported.current = true

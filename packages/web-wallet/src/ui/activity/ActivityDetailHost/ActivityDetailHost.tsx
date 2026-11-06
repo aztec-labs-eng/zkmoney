@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import type { Network } from "@obsidion/sdk"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -23,14 +24,12 @@ import {
   savingsMoveExitOffer,
   savingsMoveOfWithdrawal,
   tagPriceOf,
-  useContactsDirectory,
   useSavingsPosition,
   useSavingsSource,
   useStore,
   withdrawalExit,
   worstWithdrawalPhase,
   type CreatorLinkAction,
-  type PaylinkTransaction,
   type Feed,
   type FeedItem,
   type PaymentRequest,
@@ -51,6 +50,7 @@ import {
   useResource,
   WalletError,
 } from "@obsidion/front-core"
+import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
@@ -80,16 +80,18 @@ import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitMo
 import { wallClock } from "../../../lib/clock"
 import { writeClipboard } from "../../hooks"
 import { usdFigure } from "../../format"
+import { PasskeysModal } from "../../PasskeysModal"
 import { DepositDetailModal, TagPurchaseModal } from "../../screens/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../screens/FreshWithdrawalDetailModal"
-import { TxDetailModal } from "../../screens/TxDetailModal"
+import { TxDetailModal } from "../../screens/TxDetailModal/TxDetailModal"
 import { UpgradeBatchDetailModal } from "../../screens/UpgradeBatchDetailModal"
 import { UpgradeRunDetailModal } from "../../screens/UpgradeRunDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
 import {
   linkFragmentOf,
   txNoteFor,
-  txRowView,
+  rowView,
+  type RowItem,
   type ActivityRowView,
 } from "../../screens/activityView"
 import copy from "../ActivityRow.copy"
@@ -97,7 +99,7 @@ import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
 import { useSession } from "../../../session/session"
 
-type TxItem = Extract<FeedItem, { kind: "tx" }>
+const hashOf = (item: RowItem) => (item.kind === "link" ? item.link.txHash : item.tx.txHash)
 
 /**
  * The notification text a detail opened with. `staleOn` marks a failure alert: the row status that
@@ -115,13 +117,14 @@ export function detailNoticeFor(
 
 /** The one detail open. Held by id, so it follows its record as the trackers advance it. */
 export type DetailTarget =
-  | { kind: "tx"; item: TxItem }
+  | { kind: "tx"; item: RowItem }
   /** A record's localId or a fresh withdrawal's group id. */
   | { kind: "withdrawal"; id: string }
   | { kind: "upgradeBatch"; id: string }
   | { kind: "upgradeRun"; id: string }
-  /** `address:token` picks that token's row, an address alone the address's own. */
+  /** `address:index` picks that payment's row, an address alone the address's own. */
   | { kind: "deposit"; address: string }
+  /** The payment that bought the tag, keyed as a deposit is. */
   | { kind: "tag"; address: string }
   | { kind: "savings"; id: string }
   | { kind: "requestLink"; id: string }
@@ -155,6 +158,8 @@ type Exit =
 type Sheet =
   | { detail: DetailTarget; notice?: DetailNotice; backRun?: string }
   | { exit: Exit }
+  /** Where a stopped backup attempt's funding is recovered; closing it reopens the funding's sheet. */
+  | { passkeys: DetailTarget }
   | null
 
 export interface ActivityHost {
@@ -164,7 +169,7 @@ export interface ActivityHost {
   withdrawalExit(record: WithdrawalRecord, exit: WithdrawalExit): void
   /** Process manually: the user sends a refund no relayer sent. */
   oldVersionExit(record: OldVersionWithdrawal, refund: OldVersionRefund): void
-  linkRecovery(item: TxItem): void
+  linkRecovery(item: RowItem): void
   checkAgain(l2TxHash: string): void
   decline(id: string): void
   send(request: PaymentRequest): void
@@ -172,6 +177,8 @@ export interface ActivityHost {
   remindState(id: string, remindedAt?: number): RemindState
   shareLink(url: string, text: string): void
   copyLink(id: string, url: string): void
+  /** The page's network, which names the short-link host. */
+  network: Network
   copiedLinkId: string | null
   registration?: RegistrationDepositEntry
   sharePrice?: bigint
@@ -226,9 +233,12 @@ export function ActivityDetailHost({
   const navigate = useNavigate()
   const guard = useActionGuard()
   const pauseForMove = useBalanceMovingPause()
-  const tokenService = useResource(useSession().token)
-  const obsidionWallet = useResource(useSession().wallet)
-  const { contacts } = useContactsDirectory()
+  const session = useSession()
+  const tokenService = useResource(session.token)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
+  const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
   const savingsSource = useSavingsSource()
@@ -239,7 +249,7 @@ export function ActivityDetailHost({
     savingsToken: savingsSource?.assetAddress,
     sharePrice,
     runToken: (run) =>
-      upgradeRunToken(run, {
+      upgradeRunToken(session.page.config, run, {
         main: depositTokens?.settlement.address,
         savings: savingsSource?.assetAddress,
       }),
@@ -262,13 +272,13 @@ export function ActivityDetailHost({
   const [sheet, setSheet] = useState<Sheet>(null)
   const detail = sheet && "detail" in sheet ? sheet.detail : undefined
   // A row outside the listed rows stays watched by its hash while its sheet is open.
-  const shownHash = detail?.kind === "tx" ? detail.item.tx.txHash : undefined
+  const shownHash = detail?.kind === "tx" ? hashOf(detail.item) : undefined
   const { feed, registrations, handle } = useFeed({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
-    chainNode: paylinkDeps?.wallet.node,
-    account: paylinkDeps?.account.getAddress().toString(),
+    chainNode: paylinkDeps && obsidionWallet?.node,
+    account: paylinkDeps && obsidionAccount?.getAddress().toString(),
     rows,
     txHash: openTxHash ?? shownHash,
   })
@@ -277,13 +287,22 @@ export function ActivityDetailHost({
   const back = backRun ? () => setSheet({ detail: { kind: "upgradeRun", id: backRun } }) : undefined
   const exit = sheet && "exit" in sheet ? sheet.exit : undefined
   const close = useCallback(() => setSheet(null), [])
-  const open = useCallback((target: DetailTarget) => setSheet({ detail: target }), [])
+  const sweep = session.paylinkSweep
+  const open = useCallback(
+    (target: DetailTarget) => {
+      // A sent link's sheet asks the chain whether it was claimed since the last sweep.
+      if (target.kind === "tx" && target.item.kind === "link") sweep.recheck()
+      setSheet({ detail: target })
+    },
+    [sweep],
+  )
   const regs = { records: registrations, handle }
 
   // Desktop has no useful share sheet, so a sent link's row copies; the id keeps the "Copied!"
   // flash on the one row that was clicked.
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => () => clearTimeout(copiedTimer.current), [])
   const copyLink = useCallback(async (id: string, url: string) => {
     if (!(await writeClipboard(url))) return
@@ -311,7 +330,9 @@ export function ActivityDetailHost({
       }),
     )
   const decline = (id: string) =>
-    void declineRequestById(id).catch((err) => console.warn("[activity] decline failed:", err))
+    void declineRequestById(session, id).catch((err) =>
+      console.warn("[activity] decline failed:", err),
+    )
   const savingsEta = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
 
@@ -329,6 +350,7 @@ export function ActivityDetailHost({
     setSheet({ exit: { kind: "deposit", record, ...offer } })
   }
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const notice = routedText ? { text: routedText, staleOn: routedStale } : undefined
     const settle = (target: DetailTarget, withNotice: DetailNotice | undefined = notice) => {
@@ -337,11 +359,11 @@ export function ActivityDetailHost({
     }
     if (openTxHash || openPaylink) {
       const item = feed.items.find(
-        (i): i is TxItem =>
-          i.kind === "tx" &&
+        (i): i is RowItem =>
+          (i.kind === "tx" || i.kind === "link") &&
           (openTxHash
-            ? i.tx.txHash === openTxHash
-            : !!openPaylink && (i.tx as PaylinkTransaction).paylink === openPaylink),
+            ? hashOf(i) === openTxHash
+            : i.kind === "link" && !!openPaylink && i.link.paylink === openPaylink),
       )
       if (item) return settle({ kind: "tx", item })
     }
@@ -376,6 +398,7 @@ export function ActivityDetailHost({
           .map((e) => e.withdrawalLocalId)
           .join(",")}`
       : undefined
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!ledger || !position || !ledgerKey) return
     if (ledger.shares !== position.shares || ledger.excluded.length > 0)
@@ -393,7 +416,7 @@ export function ActivityDetailHost({
             : ""),
       )
     // Keyed on what the line would say, so it prints once per change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806
   }, [ledgerKey])
 
   const host: ActivityHost = {
@@ -405,7 +428,7 @@ export function ActivityDetailHost({
     // Straight to the confirm sheet: the row's own status put the button there. A claim that beat
     // it spends the same nullifier, and that revert has its own copy.
     linkRecovery(item) {
-      const row = txRowView(item)
+      const row = rowView(item)
       const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
       const { creatorAction: action, paylinkRow } = row
       if (!action || !fragment || !paylinkRow) return
@@ -430,6 +453,7 @@ export function ActivityDetailHost({
     remindState: stateOf,
     shareLink,
     copyLink: (id, url) => void copyLink(id, url),
+    network: session.network,
     copiedLinkId,
     registration: registrationDeposit ?? undefined,
     sharePrice,
@@ -448,20 +472,24 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
+    if (sheet && "passkeys" in sheet) {
+      const from = sheet.passkeys
+      return <PasskeysModal onClose={() => open(from)} />
+    }
     if (!detail) return null
     switch (detail.kind) {
       case "tx": {
-        // The sheet follows its row as it settles: its id moves from queue id to tx hash, and a
-        // creator link's URL gains the tx; the link's secret is what stays put.
-        const secret = (i: TxItem) => (i.tx as { payToEmailSecret?: string }).payToEmailSecret
+        // The sheet follows its row as it settles: its id moves from operation id to tx hash, and
+        // a creator link's URL gains the tx; the link's record id is what stays put.
+        const linkId = (i: RowItem) => (i.kind === "link" ? i.link.id : undefined)
         const live =
           feed.items.find(
-            (i): i is TxItem =>
-              i.kind === "tx" &&
+            (i): i is RowItem =>
+              (i.kind === "tx" || i.kind === "link") &&
               (i.id === detail.item.id ||
-                (!!secret(detail.item) && secret(i) === secret(detail.item))),
+                (!!linkId(detail.item) && linkId(i) === linkId(detail.item))),
           ) ?? detail.item
-        const row = txRowView(live)
+        const row = rowView(live)
         return (
           <TxDetailModal
             row={row}
@@ -486,10 +514,26 @@ export function ActivityDetailHost({
         if (!record) return null
         const hash = record.l2TxHash
         const offer = withdrawalExit(record, now)
+        // Only the feed item carries these: they read records the bridge list hides.
+        const item = feed.items.flatMap((i) =>
+          i.kind === "withdrawal" && i.id === record.localId ? [i] : [],
+        )[0]
+        const recovery = item?.recovery
+        const cost = item?.cost
+        const intent = item?.intent
         return (
           <WithdrawalDetailModal
             record={record}
-            amount={withdrawalHeroAmount(record)}
+            intent={intent}
+            amount={withdrawalHeroAmount(record, cost)}
+            cost={cost}
+            added={item?.added}
+            recovery={recovery}
+            onOpenPasskeys={
+              recovery && recovery.state !== "recovered"
+                ? () => setSheet({ passkeys: detail })
+                : undefined
+            }
             notice={detailNoticeFor(notice, record)}
             onClose={close}
             onCheckAgain={
@@ -526,7 +570,7 @@ export function ActivityDetailHost({
         return run ? (
           <UpgradeRunDetailModal
             run={run}
-            title={upgradeRunTitle[upgradeRunAccount(run.run)]}
+            title={upgradeRunTitle[upgradeRunAccount(session.page.config, run.run)]}
             pricing={upgradePricing}
             onViewDeposit={(deposit) =>
               setSheet({
@@ -711,7 +755,7 @@ export function ActivityDetailHost({
             record={sheet.record}
             deployment={
               sheet.savings && obsidionWallet
-                ? () => savingsFinalizeDeployment(sheet.record)
+                ? () => savingsFinalizeDeployment(session, sheet.record)
                 : undefined
             }
             onClose={close}
@@ -725,6 +769,7 @@ export function ActivityDetailHost({
               moves.find((m) => m.withdrawalLocalId === sheet.move.withdrawalLocalId) ?? sheet.move
             }
             reason="stuck"
+            pace={session.page.pace}
             onClose={close}
           />
         )
@@ -737,6 +782,7 @@ export function ActivityDetailHost({
           <SwapExitModal
             record={burns.get(sheet.record.localId) ?? sheet.record}
             reason={sheet.reason}
+            pace={session.page.pace}
             onClose={close}
           />
         )
@@ -747,6 +793,7 @@ export function ActivityDetailHost({
   const incomingGone =
     detail?.kind === "incomingRequest" &&
     !feed.items.some((i) => i.kind === "request" && i.role === "incoming" && i.id === detail.id)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (incomingGone) close()
   }, [incomingGone, close])

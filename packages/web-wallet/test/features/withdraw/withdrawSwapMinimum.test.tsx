@@ -26,29 +26,17 @@ vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
   activeWithdrawalFee: async () => FEE,
   activeWithdrawalExecutor: async () => ({ fee: FEE }),
   withdrawalExecutor: async () => ({ fee: FEE }),
-  withdrawalExecutorAt: async () => ({ fee: FEE }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const sdk = await importOriginal<typeof import("@obsidion/sdk")>()
   const { fakeSwapSimulator } = await import("../../fixtures/fakeSwapSimulator")
   return { ...sdk, SwapOnWithdrawSimulator: fakeSwapSimulator(sdk, control) }
 })
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox" }),
   l1Transport: () => ({}),
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({
-    portal: `0x${"70".repeat(20)}`,
-    token: `0x${"da".repeat(20)}`,
-    swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
-    operationExecutor: `0x${"e0".repeat(20)}`,
-  }),
   l1PublicClient: () => ({}),
 }))
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({
@@ -88,6 +76,12 @@ declare global {
 }
 
 const RECIPIENT = `0x${"dd".repeat(20)}` as const
+const TUPLE = {
+  portal: `0x${"70".repeat(20)}`,
+  token: `0x${"da".repeat(20)}`,
+  swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
+  operationExecutor: `0x${"e0".repeat(20)}`,
+} as never
 
 beforeEach(() => {
   openTestSession({
@@ -95,6 +89,7 @@ beforeEach(() => {
     account: {},
     token: { metadata: { decimals: 18 } },
     balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
+    primed: { tuple: TUPLE },
   })
 })
 

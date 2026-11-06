@@ -3,6 +3,7 @@
  * The pipeline's tasks under the runtime. No config boots here, so every pass fails at its first
  * read, and the backoff each task saves counts the runs it made.
  */
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   createCatchUp,
@@ -14,7 +15,6 @@ import {
   openDatabase,
   startRuntime,
 } from "@obsidion/front-core"
-import { createFundingStamps } from "../../../../src/features/deposit/fundDeposit"
 import { sipaPipeline } from "../../../../src/features/deposit/sipaTasks"
 
 const BACKOFF_MS = 12_000
@@ -53,11 +53,18 @@ function start() {
     visible,
     catchUp,
     custody: custody.readonly,
-    stamps: createFundingStamps(store),
+    contacts: { upsertL1WalletContact: async (input) => input as never },
     refreshBalance: async () => {},
-    republish: async () => false,
+    wakeBroadcasts: () => {},
+    upgrades: { directBatches: async () => [] },
+    page: {} as never,
   })
-  const runtime = startRuntime([pipeline.check, pipeline.scan], { db, milestones, visible })
+  const runtime = startRuntime([pipeline.check, pipeline.scan], {
+    db,
+    milestones,
+    visible,
+    pace: createPace(),
+  })
   stops.push(
     () => runtime.stop(),
     () => milestones.stop(),

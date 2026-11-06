@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import {
   addVirtualAuthenticator,
   assertionCount,
@@ -22,6 +22,23 @@ const SESSION_KEYS = [
   "webwallet.credentialId",
   "webwallet.msk",
 ]
+// Device preferences an older build left at the top level. The boot carries them into device state
+// and keeps the copy for one release.
+const PREF_KEYS = [
+  "webwallet.hide-balances",
+  "webwallet.passkey-names",
+  "webwallet.passkeyEnv",
+  "webwallet.local-refusals",
+  "webwallet.hide-deposit-privacy-disclaimer",
+  "webwallet.hide-paylink-info",
+  "webwallet.ticket-intro-seen",
+  "webwallet.local-passkey-hint-shown",
+]
+const OLDER_PREFS: Record<string, string> = {
+  "webwallet.hide-balances": "true",
+  "webwallet.hide-paylink-info": "true",
+  "webwallet.local-refusals": "1",
+}
 
 // The cached master key: once a session has committed with its passkey, a reload and a later tab
 // open the wallet with no ceremony, and a logout in one tab ends the session in every tab. Logging
@@ -157,6 +174,7 @@ test("an upgraded browser starts fresh and the passkey finds the account", async
     legacy[`rollup.${rollup}.${key}`] = value
     if (/^(webwallet\.|obsidion\.)/.test(key)) legacy[key] = value
   }
+  Object.assign(legacy, OLDER_PREFS)
   await page.addInitScript(
     ({ keys, legacy }) => {
       if (sessionStorage.getItem("zkm-e2e-upgraded")) return
@@ -171,12 +189,22 @@ test("an upgraded browser starts fresh and the passkey finds the account", async
   const entries = await walletEntries(page)
   const signedIn = [...SESSION_KEYS, "obsidion.obsidion_web_passkey_identity_map"]
   expect(signedIn.filter((key) => key in entries)).toEqual([])
+  const prefs = Object.fromEntries(
+    Object.entries(legacy).filter(([key]) => PREF_KEYS.includes(key)),
+  )
   expect(
     await page.evaluate(
       (keys) => keys.filter((key) => localStorage.getItem(key) !== null),
-      Object.keys(legacy),
+      Object.keys(legacy).filter((key) => !(key in prefs)),
     ),
   ).toEqual([])
+  expect(Object.fromEntries(Object.keys(prefs).map((key) => [key, entries[key]]))).toEqual(prefs)
+  expect(
+    await page.evaluate(
+      (keys) => Object.fromEntries(keys.map((key) => [key, localStorage.getItem(key)])),
+      Object.keys(prefs),
+    ),
+  ).toEqual(prefs)
 
   // Leave the wallet origin first so the old document releases its OPFS handles.
   await page.goto("about:blank")

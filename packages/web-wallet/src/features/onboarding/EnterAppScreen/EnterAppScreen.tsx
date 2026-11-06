@@ -2,7 +2,6 @@ import { useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { useStore } from "@obsidion/front-core"
 import { currentDevicePosture, PHONE_STEPS_COPY } from "@obsidion/passkey-web"
-import { getConfig } from "../../../config/env"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
@@ -27,10 +26,11 @@ import {
 import { GateStep } from "../../identity/PhoneSteps"
 import { hasConnectStash } from "../../contacts/connectReceive"
 import { peekClaimStash } from "../../paylink/claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { InvitationChrome } from "../InvitationChrome"
 import { OnboardingSpinnerBody } from "../OnboardingCard"
-import { ConfirmTagModal } from "../steps/ConfirmTagModal"
-import { CreateWalletStep } from "../steps/CreateWalletStep"
+import { ConfirmTagModal } from "../steps/ConfirmTagModal/ConfirmTagModal"
+import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
 import copy from "./EnterAppScreen.copy"
 import styles from "./EnterAppScreen.module.css"
 import { openSignInFlow } from "./signInFlow"
@@ -67,9 +67,8 @@ export function EnterAppScreen() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const nextRoute = useNextRoute()
-  const config = getConfig()
   const opened = useSession()
-  const { device } = opened
+  const { device, page } = opened
   // The screen's own buttons are the tap before the first prompt; only the second prompt holds.
   const {
     gate,
@@ -80,14 +79,14 @@ export function EnterAppScreen() {
   })
   const flow = useScreenFlow(
     { navigate, params, nextRoute, gate: { gate, cancel: cancelGate } },
-    (live) => openSignInFlow({ own: opened, origin: location.origin }, live),
+    (live) => openSignInFlow({ session: opened, origin: location.origin }, live),
   )
   const s = useStore(flow.state)
   const { refusal, confirming, reserved, shown: start, busy } = s
   // A stashed paylink is why most visitors reach this screen. Say so, so the passkey prompt reads
   // as the step between them and the money rather than an unexplained interruption.
-  const claimPending = !!peekClaimStash()
-  const connectPending = hasConnectStash()
+  const claimPending = !!peekClaimStash(tabStash)
+  const connectPending = hasConnectStash(tabStash)
   const [endpointsOpen, setEndpointsOpen] = useState(false)
   const { back, cancel: cancelSignIn, continueSignup, showPasskeys } = flow
 
@@ -122,7 +121,7 @@ export function EnterAppScreen() {
         : undefined
     const retryable = flow.retryable(refusal)
     return (
-      <InvitationChrome landing>
+      <InvitationChrome landing page={page}>
         <div className={styles.sheet}>
           <IosFloorNotice />
           <PasskeyRefusal
@@ -189,7 +188,7 @@ export function EnterAppScreen() {
   const backdrop = (
     <CreateWalletStep
       busy={false}
-      returning={hasOpeningBreadcrumb(device.get().passkeyMap, config.rpId)}
+      returning={hasOpeningBreadcrumb(device.get().passkeyMap, page.config.rpId)}
       onCreate={() => {}}
       onLogIn={() => {}}
       onCancel={() => {}}
@@ -197,7 +196,7 @@ export function EnterAppScreen() {
   )
   if (gateState.kind === "awaiting-action" && !confirming) {
     return (
-      <InvitationChrome landing>
+      <InvitationChrome landing page={page}>
         <div className={styles.sheet}>
           <GateStep state={gateState} onCancel={cancelSignIn} cancelLabel={copy.cancel} />
         </div>
@@ -207,10 +206,11 @@ export function EnterAppScreen() {
   // An app's built-in browser is told before the first prompt, in place of the screen. The
   // remembered-account rows are not the test: a nameless account, or one the screen hides, is
   // still a passkey that worked here.
-  const inAppMode = start && !confirming ? walletInAppUpFront(device.get(), config.rpId) : undefined
+  const inAppMode =
+    start && !confirming ? walletInAppUpFront(device.get(), page.config.rpId) : undefined
   if (inAppMode) {
     return (
-      <InvitationChrome landing>
+      <InvitationChrome landing page={page}>
         <div className={styles.sheet}>
           <InAppBrowserNotice
             mode={inAppMode}
@@ -227,7 +227,7 @@ export function EnterAppScreen() {
     const row = s.row
     const found = s.found
     return (
-      <InvitationChrome bare landing>
+      <InvitationChrome bare landing page={page}>
         {backdrop}
         <>
           <ConfirmTagModal
@@ -263,14 +263,16 @@ export function EnterAppScreen() {
             onClose={cancelSignIn}
           />
           {/* Beside the card, not in it: inside the card's form, Enter in a field would sign in. */}
-          {endpointsOpen && <EndpointsModal onClose={() => setEndpointsOpen(false)} />}
+          {endpointsOpen && (
+            <EndpointsModal config={page.config} onClose={() => setEndpointsOpen(false)} />
+          )}
         </>
       </InvitationChrome>
     )
   }
   if (!confirming) {
     return (
-      <InvitationChrome landing>
+      <InvitationChrome landing page={page}>
         <div className={styles.sheet}>
           <div className="ww-invite-spinner" data-testid="enter-passkey">
             <IosFloorNotice />
@@ -287,7 +289,7 @@ export function EnterAppScreen() {
     )
   }
   return (
-    <InvitationChrome bare landing>
+    <InvitationChrome bare landing page={page}>
       {backdrop}
       <>
         <ConfirmTagModal

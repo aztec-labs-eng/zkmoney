@@ -35,6 +35,8 @@ Stop, and report back without implementing, when any of these applies:
 - A source not yet converted enters the engine through `legacyStore`, a temporary adapter that subscribes before it reads and carries its own loaded flag. It is deleted when its source becomes a persistent store.
 - `openSession(deps)` builds a session's stores once per page, and `switchSession(namespace, handoff?)` makes it the page's current session. One context (`useSession`) hands the stores down. There is no `switched` and no `getX()` getter: switching account reloads the page.
 - **Each record type changes state through one transition function.** Every fence (reorg epoch, terminal states, hash before `sent`) lives only there, and every write path calls it.
+- **A domain record extends its operation and never duplicates it.** The operation holds the lifecycle: the phase, the hash saved before `sendTx`, the failure, the start and end, and running on this page. A domain record (a link) keeps only its domain facts plus `operationId`; `DomainRecord<T>` rejects a lifecycle key at compile time. Every reader joins the two through `withOperation`, and every generic surface (the bell, the leave guard, the hand-off, the boot sweep) reads operations alone.
+- **An own transfer is its operation.** A send, claim or refund this device makes has no transfer row: its operation carries a typed payload (`kind`, `payload`) and the feed derives its row (`operationRows`). The transfer scan files no row for a hash an operation holds, and settles that operation instead. The ReorgMonitor is the one reorg detector: it reopens (`demoted`) an operation whose transaction a reorg removed, and `resolveSent` settles or fails it again. The `transfers` store keeps every transfer the chain shows that this device did not start, in both directions, and the own rows older builds saved.
 - Amounts are `bigint` from end to end. No `Number`, `toFixed` or `parseUnits(float)` on an amount.
 - Domain facts come from record fields, never parsed back out of display strings.
 
@@ -45,13 +47,15 @@ Stop, and report back without implementing, when any of these applies:
 - No synchronous reads, no pending or optimistic copy, no `latest()`, no write counters. Selectors stay pure, and no effect fetches.
 - A failed commit rejects and changes nothing. A failed load or query reports `failed`, never empty. Stores never retry; flows and the runtime's backoff do.
 - A platform implements only `DatabaseBackend` and passes the shared contract suite (`test/engine/backendContract.ts`).
-- No direct `walletStorage`, `localStorage` or `sessionStorage` outside platform storage.
+- No direct `walletStorage`, `localStorage` or `sessionStorage` outside platform storage and storage migrations. `localStorage` keeps four keys, each read or captured before a database opens: `webwallet.endpoints`, `zkm_bid`, `webwallet.attribution` and `webwallet.inbound-invite`. Tab stashes stay in `sessionStorage` through `tabStash`.
+- Storage migrations, the code that reads or moves an older build's stored data, live under a `storageMigrations/` directory: `front-core/src/storageMigrations/`, and web-wallet's `platform/storage/storageMigrations/`. Each file opens with `/** Storage migration: <what it carries>. Remove when <condition>. */`.
 - Keep migrations to a minimum. If the data can be recovered from chain plus the master secret at reasonable cost (about one fresh-device replay, a few seconds of L1/node reads), its store migrates to empty and the scan refills it. Carry data forward only when the chain cannot give it back, and say in the report why a rebuild was not enough.
 - Legacy keys are read once by the migration, through the `Database`, and kept for one release; they are never written again.
 
 **Background work**
 - Only as runtime tasks (`runtime.ts`) that declare the resources they need (`needs`) and the milestones they wait for (`after`), with a cadence, single flight, persisted backoff and an `AbortSignal`.
 - No `*Mount` components, and no `setInterval`/`setTimeout` loops in components or hooks. Use the shared clock store.
+- Every wait on outside state (a poll of the node, L1 or a service) waits on the page's `Pace` (`@obsidion/core/cadence`), from `RuntimeDeps` or the session, never on its own timer. A runtime task's cadence already does. An E2E world wakes the pace when its chain moves, so a poll on its own timer costs a test its full interval. A backoff and the clock are not polls and keep their timers.
 
 **Errors**
 - Throw or return `WalletError(code)`. Records store `failure: { code, detail? }`, and `detail` is never rendered.
@@ -59,7 +63,7 @@ Stop, and report back without implementing, when any of these applies:
 - Never `.catch(() => {})`, and never put `err.message` into UI state.
 
 **Views**
-- Read through `useStore(store, selector)`. Component-local state is limited to form input, focus and sheet open/closed.
+- Read through `useStore(store, selector)`. Component-local state is limited to form input, focus, sheet open/closed and measured layout.
 - Hooks never return JSX.
 - Every user-visible string comes from the colocated `Foo.copy.ts`, a plain object `as const`, and renders through `fmt`, which type-checks its `{placeholders}`.
 - No string literals in JSX or in `title`/`label`/`placeholder`/`aria-label`/`alt`.
@@ -70,7 +74,7 @@ Stop, and report back without implementing, when any of these applies:
 ```
 app/        composition root: entry, routes, gates, boot views, AppShell, sessionTasks.ts
 session/    openSession, resources, runtime wiring, account identity, shared stateful services
-platform/   browser adapters only: storage/, auth/, xmtp/, pxe/, desktop/, generations/, shims/
+platform/   browser adapters only: storage/ (with storage/storageMigrations/), auth/, xmtp/, pxe/, desktop/, generations/, shims/
 features/<x>/   one folder per domain: views, view-model selectors, thin flows, <x>Tasks.ts
 ui/         presentational parts with no session access
 copy/  errors/  telemetry/  dev/
@@ -93,13 +97,20 @@ copy/  errors/  telemetry/  dev/
 | Copy and JSX literals | lint `views` list (JSX text and `title`/`label`/`placeholder`/`aria-label`/`alt` literals) + `slice-check` |
 | No copy in tests | `copyFreeTests` + `slice-check` |
 | No `vi.mock` | lint + `slice-check` |
-| No timers in components or hooks | `slice-check` |
+| No timers in components or hooks, a pace's polls included | `slice-check` (views and any file that defines a hook) |
 | Engine: no React, no event emitters, no floating promises | lint |
 | Hooks rules | lint |
 | Prettier format | lint |
 | Compiler strictness | `@obsidion/lint-config/tsconfig.strict.json`, every package (ZKM-1665) |
 | Layout: ranked feature imports, `session/` imports no feature, `platform/` imports only `platform/`, no new cycles, no production import from `dev/` but `dev/demoFlag.ts`, no engine code in `ui/` or a component folder, a complete folder for each linted component (a CSS module only when it has styles of its own) | `slice-check`, which reads the order above and fails on an entry that `scripts/slice-check-layout-baseline.txt` does not list. A slice that removes a listed entry prunes it with `--write-layout-baseline` and adds none. An entry may name its owning issue after `  # ` |
-| No direct `walletStorage`, `localStorage`, `sessionStorage` or `indexedDB` outside platform storage | lint, on migrated paths; the package's `storageBaseline` lists the files not yet fixed |
+| No direct `localStorage`, `sessionStorage` or `indexedDB` outside `platform/storage/`, `storageMigrations/` and `dev/`, and no `walletStorage` outside `platform/storage/` and `storageMigrations/` | lint, on migrated paths; the package's `storageBaseline` lists the files not yet fixed. `slice-check` reports each legacy store (`scripts/store-map.mjs`'s definition) and each direct use of `localStorage`, `sessionStorage` or `indexedDB` outside those three directories as a `storage` entry, and fails on one `scripts/store-map-baseline.txt` does not list. A slice that removes an entry prunes it with `--write-store-baseline` |
+| A storage migration opens with a block comment that names it ("Storage migration:") and states "Remove when" | `slice-check` |
+| A flow takes the session it runs in: no read of the current session outside React | `slice-check` fails on any `openedSession.get()` in the web wallet's `src/` or `scripts/` |
+| No new module state: a module-level `let` or `var`, a module-level `const` whose initializer holds a `Map`, `Set`, `WeakMap`, `WeakSet`, store (`memoryStore`, `persistentStore`, `createExternalState`) or other class instance outside a function, other than a value builtin such as `TextEncoder`, `URL` or a typed array, a module-level `const` that reads `X.instance`, a static class field that is not `readonly`, a static `instance` or `instances`, or an assignment to a `globalThis` property. A `const` typed `ReadonlySet`, `ReadonlyMap` or `Readonly<…>`, and a `memoryStore(…).readonly` sentinel, are not state | lint debt rule (`no-restricted-syntax`) on all of `src/` in web-wallet, front-core and passkey-web (`migrated({ debt: true })`). Each existing case carries a disable that names its owning issue |
+| No effect fetches or writes a store; component state is form input, focus, open/closed and measured layout. `useDomEffect` is for DOM-only effects; a review rejects a fetch, a store write or a work timer inside it | lint debt rule on all of `src/` in web-wallet, front-core and passkey-web: each use of `useEffect`, `useLayoutEffect` or `useInsertionEffect` through a named, aliased, default or namespace import of `react` (`local/effect-hook`), everywhere but the `useDomEffect`/`useDomLayoutEffect` wrappers in `ui/useDomEffect.ts`, the primitives each package lists as `effectPrimitives` (`useScreenFlow`, `useAfter`, the pre-boot navigate effect) and `dev/`. It finds hooks by their import from `react`, so it relies on the lint ban on re-exports and aliases of React's state and effect hooks |
+| No page singletons: config, the contract service and memoized reads come from `openPage`/`openSession` | lint debt rule on all of `src/` in web-wallet, front-core and passkey-web: each read of a page-wide accessor that `@obsidion/lint-config` lists (`getConfig`, `useContractServiceContext`, the memoized `oxideTuple` and Savings reads and the rest), through a named, aliased or namespace import (`local/page-singleton`), and each `getInstance` on `ContractService` through any import of the class. Each existing read carries a `-- ZKM-1778` disable |
+| A view holds no service handle: the flow it starts reads the wallet or contract service with `readyValue` | lint debt rule on all of `src/` in web-wallet, front-core and passkey-web: each `useResource(x.wallet)` or `useResource(x.contractService)`, and any alias of `useResource`, through any import of the hook (`local/held-service`). Each existing read carries a `-- ZKM-1852` disable, or `-- ZKM-1625` in the fenced migration |
+| Debt disables: each `eslint-disable` names the issue that removes it, and a disable that suppresses nothing fails | lint in web-wallet, front-core and passkey-web (`local/tagged-disable`, `reportUnusedDisableDirectives: "error"`), and `slice-check` `untagged-disable` on added lines. `slice-check` counts the `-- ZKM-<n>` tags per issue and fails when an issue's count rises over the merge base. A slice deletes its issue's disables |
 
 A rule in this preamble without an automated check is a gap. Add the check to `@obsidion/lint-config` or `scripts/slice-check.mjs` in the slice that finds it.
 
@@ -130,7 +141,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - The wallet runs in exactly one tab, because the PXE's OPFS sqlite lock is exclusive and `ActiveTabGate` enforces it. Do not add cross-tab locks, leader election, storage events or reload paths, and you may delete the ones that exist.
 - Never IndexedDB for the PXE. Probe OPFS and fall back to memory. Map Safari's "invalid state" error to busy. Every extra OPFS database is one more lock to manage.
 - Storage is scoped by rollup, and the PXE store also by custom-node digest. The account namespace is `storageIdFromSecret` (derived from the MSK).
-- A write that gates an irreversible step is awaited until it is durable. Examples: the deposit address's "shown" stamp and the pool→slot move commit in one transaction before the address renders; an activity row's pending insert and its tx hash commit before `aztecNode.sendTx`. A sync in-memory write alone is not durable.
+- A write that gates an irreversible step is awaited until it is durable. Examples: the deposit address's "shown" stamp and the pool→slot move commit in one transaction before the address renders; an operation's tx hash and the flow's own record (a link, a burn) commit in one write before `aztecNode.sendTx`. A sync in-memory write alone is not durable.
 - Page exits flush queued writes (`leavePage` / `reloadPage`).
 - A failed read of a store that can be locked is not an empty store. Never overwrite saved records after a failed load.
 - **A cursor or progress marker commits in the same transaction as the records it covers.** Writes that form one fact commit together, in one `db.write`. A persistent store holds committed records only, so a dedupe check (`hasTxHash`, a fire-once event) or a watcher that writes or sends acts on durable state; inside a write, `w.get` reads what that write staged.
@@ -206,7 +217,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
   - test files over 600 lines.
 - When you convert a module, delete its mock-mirroring tests and replace them at the engine layer. Never patch them to pass.
 - The e2e journeys are the safety net. Run the ones the slice touches, and never change their assertions to make them pass.
-- If no sandbox answers, start one with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run for lack of a sandbox.
+- Run each e2e journey in its own in-process E2E world: `packages/web-wallet/scripts/run_test.sh e2e/<spec>`, after `./bootstrap.sh` (or `make wallet-dist`) builds the world snapshot and the wallet (`docs/conventions/test-all.md`). A journey against the shared sandbox needs one: if none answers, start it with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run.
 
 ## Process
 
@@ -223,7 +234,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - A slice removes one shared layer, or finishes removing one, such as `IStorageAdapter`, `walletStorage`'s synchronous copy, module state or the `session()` accessor. It does not convert one domain while that layer stays alive for the others.
 - The slice order is the "Roadmap after ZKM-1631" document in the refactor's Linear project. It replaces the domain-by-domain order in §10 of the rewrite plan.
 - A slice has at most about 8 PRs. Split a larger scope into two slices.
-- Three numbers are measured at the slice's start and end, and each must fall: the legacy store count, the open issues in the refactor's Linear project, and app source without `storageMigrations/`, from `scripts/slice-loc.mjs`. A slice that would raise one needs the owner's sign-off before it starts, and the slice plan records the reason.
+- Three numbers are measured at the slice's start and end, and each must fall: the legacy store count from `scripts/store-map.mjs`, the open issues in the refactor's Linear project (sub-issues included, counted before the slice's PR sub-issues exist and after they close), and app source without `storageMigrations/`, from `scripts/slice-loc.mjs`. A slice that would raise one needs the owner's sign-off before it starts, and the slice plan records the reason.
 - Storage migrations, the code that reads or moves an older build's stored data, live under a `storageMigrations/` directory in their package. Each file there states its removal condition, and `slice-loc` counts the directory apart from app source. The v5→v6 rollup migration is separate: it stays where it is, fenced for the generations slice.
 - A slice opens a new issue only if it closes at least as many existing ones.
 

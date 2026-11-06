@@ -42,9 +42,8 @@ import {
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
 import { SavingsTermsAccept } from "../SavingsTerms"
-import { useBusyLabel } from "../../operations/operations"
+import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import { useUserFlowActive } from "../../provingGate"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
 import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import {
@@ -57,8 +56,6 @@ import { apyPercent } from "../EarningsCalculator"
 import { SavingsQuoteChangedError } from "../quoteChanged"
 import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { getConfig } from "../../../config/env"
-import { getSavingsTuple } from "../savingsGateway"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "./MoveFundsSheet.copy"
@@ -104,8 +101,6 @@ export function sharesFor(
  * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
  * proof and the send carry on under the bell. Cancel is honored only while the burn is still building.
  */
-const savingsDeployment = () => getSavingsTuple(getConfig())
-
 export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
@@ -116,7 +111,7 @@ export function MoveFundsSheet({
   onClose: () => void
 }) {
   const txAmountCap = useTxAmountCap()
-  const savingsCap = useTxAmountCap(savingsDeployment)
+  const savingsCap = useTxAmountCap(useSession().page.chain.savingsTuple)
   const { position, quote, move } = useSavings()
   const wallet = useStore(useSession().balances.view)
   const [direction, setDirection] = useState(initialDirection)
@@ -190,6 +185,7 @@ export function MoveFundsSheet({
   const key =
     burnAtomic === undefined ? "" : `${direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!key || burnAtomic === undefined || burnAtomic <= 0n || overspent) {
       setPriced(null)

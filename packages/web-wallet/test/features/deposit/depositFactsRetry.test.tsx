@@ -1,12 +1,8 @@
-/**
- * The deposit quote is what gates funding: without the fee the wallet would charge the amount
- * alone while the pool still takes its fee. A failed read has to say so and offer another go,
- * rather than leaving every affordance dead.
- */
+/** Guards: funding controls wait on the fee quote; a failed quote shows as failed, not blank. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
@@ -21,10 +17,6 @@ const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 vi.mock("../../../src/features/deposit/capacityStore", async () =>
   (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
@@ -52,7 +44,6 @@ const { default: depositCopy } = await import(
 )
 const { setIdentity } = await import("../../support/identity")
 const { tokenFigure } = await import("../../../src/ui/format")
-import { seedBootConfig } from "../../support/seedBootConfig"
 
 const FACTS = {
   fee: "0.25",
@@ -63,12 +54,14 @@ const FACTS = {
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready)
+beforeEach(
+  () =>
+    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
+      .ready,
+)
 afterEach(closeSession)
 
 describe("DepositScreen — deposit quote", () => {
-  beforeAll(seedBootConfig)
-
   let container: HTMLDivElement
   let root: Root
 
@@ -83,7 +76,7 @@ describe("DepositScreen — deposit quote", () => {
       container.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-TEST']")!.click(),
     )
     await act(async () =>
-      container.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
+      container.querySelector<HTMLButtonElement>('[data-testid="address-limits"] button')!.click(),
     )
   }
 

@@ -2,7 +2,8 @@ import React from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { ActiveTabGate } from "./ActiveTabGate/ActiveTabGate"
 import type { PageBoot } from "./app/sessionDeps"
-import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
+import { GoogleCallbackScreen } from "./features/paylink/googleAuth"
+import { GOOGLE_CALLBACK_PATH } from "./features/paylink/googleRelay"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { BOOT_ERROR_LAYOUT } from "./ui/BootErrorScreen"
 import { PreBootLayer } from "./ui/PreBootLayer"
@@ -15,6 +16,7 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<PageBoot>
   const [attempt, setAttempt] = React.useState(0)
   const bootAttempt = React.useRef<Promise<PageBoot> | undefined>(undefined)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   React.useEffect(() => {
     let live = true
     // StrictMode's repeated effect shares the same configuration attempt.
@@ -65,7 +67,12 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<PageBoot>
   return (
     <>
       <ActiveTabGate boot={boot} />
-      <PreBootLayer />
+      <PreBootLayer
+        preBoot={boot.page.preBoot}
+        page={boot.page}
+        landingRate={boot.page.landingRate}
+        ticketOffer={boot.page.ticketOffer}
+      />
     </>
   )
 }

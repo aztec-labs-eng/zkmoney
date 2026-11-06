@@ -25,13 +25,12 @@ import {
   TopNavIconButton,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
 import {
   AddressRow,
   CopyableValue,
   DetectingRow,
   HashRow,
-  l1TxUrl,
+  useL1Links,
   whenLabel,
 } from "../../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -40,10 +39,10 @@ import type { L1ExitStage } from "../../sipa/l1ExitChannels"
 import {
   useWalletPrompt,
   useWalletPromptStall,
-  WalletPromptNote,
   WalletPromptOpenError,
-  type WalletPromptToken,
-} from "../../deposit/walletPrompt"
+} from "../../../session/walletPrompt"
+import type { WalletPromptToken } from "../../../session/walletPrompt"
+import { WalletPromptNote } from "../../deposit/WalletPromptNote/WalletPromptNote"
 import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
@@ -58,7 +57,7 @@ import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import type { RegistrationTerms } from "@obsidion/front-core"
 import { reservedUntil } from "../../registration/registrationTerms"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
-import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice"
+import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositTokens } from "../../sipa/loadDepositFacts"
@@ -153,6 +152,7 @@ export function RegistrationDepositDetailModal({
   }
   onClose: () => void
 }) {
+  const { l1TxUrl } = useL1Links()
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const depositAdmitted = useDepositAdmission(record)
   const seen = useDepositShown(record)
@@ -323,7 +323,7 @@ function PayAtAddress({
     terms?: DepositTerms
   }
 }) {
-  const { network } = getConfig()
+  const { network } = useSession().page.config
   const decimals = tokenDecimalsForNetwork(network)
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? pay.tokenSymbol
   const overLimit = registrationOverLimit({
@@ -400,15 +400,16 @@ export function ManualSweepAction({
   showReason?: boolean
 }) {
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
-  const own = useSession()
-  const { auth } = own
-  const obsidionWallet = useResource(own.wallet)
+  const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const obsidionWallet = useResource(session.wallet)
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
   // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
   // sweep, whether it is at a prompt or adopting the key this tab already holds. The close has
   // already marked that cancel; any other removal is only an unmount.
   const op = useRef<AbortController | undefined>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(
     () => () => {
       attempt.current?.unmounted()
@@ -472,24 +473,26 @@ export function ManualSweepAction({
       const signal = op.current.signal
       const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
       attempt.current = signIn
-      const keys = await signIn.run((own) =>
+      const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
-          { auth, accounts: signedInAccount },
+          { session, accounts: () => signedInAccount(session) },
           record.l2Address,
           undefined,
           gate,
           signal,
-          own,
+          scope,
         ),
       )
-      if (reloadIfSessionSwitched(own, record.l2Address)) return
+      if (reloadIfSessionSwitched(session, record.l2Address)) return
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.
-      await manualRegistrationSweep(own, record, {
+      await manualRegistrationSweep(session, record, {
+        wagmi: l1.wagmi,
         keys,
         ...opts,
+        pace: session.page.pace,
         screen: (a) => screener.screen(a),
         onStage,
         onNotice: setNotice,

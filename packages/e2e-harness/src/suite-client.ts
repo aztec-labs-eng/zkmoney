@@ -15,7 +15,8 @@ export async function fixtureRequest<T>(operation: string, data: object = {}): P
   if (!base || !process.env.E2E_SUITE_ID)
     throw new Error("Shared E2E coordinator and suite ID are required")
   const url = new URL(base)
-  if (url.hostname !== "127.0.0.1" || url.protocol !== "http:")
+  // Loopback, or an in-process E2E world's own coordinator (sandbox-env/scripts/e2e-world).
+  if (!(url.hostname === "127.0.0.1" || url.hostname.endsWith(".e2e.invalid")) || url.protocol !== "http:")
     throw new Error("E2E coordinator must be on loopback")
   const body = JSON.stringify({ id: randomUUID(), suite: process.env.E2E_SUITE_ID, ...data })
   for (let attempt = 0; ; attempt++) {

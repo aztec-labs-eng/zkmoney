@@ -13,23 +13,25 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { formatUnits, type Address } from "viem"
 import {
   addressShareDecision,
+  bestEffort,
   depositTokenValuation,
   fixedAmountLimits,
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
+  useStore,
   type AddressRoute,
   type RequestInlinePacket,
   type RequiredCredit,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { usdBalance, shortL1Addr, tokenFigure } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
-import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal"
+import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal/DepositFromWalletModal"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/l1Wallet"
+import { useSession } from "../../session/session"
 import {
   settlementToken,
   useDepositTokens,
@@ -90,7 +92,7 @@ export function ExternalWalletPayModal({
   // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
   const rowToken = settlementToken(depositTokens, result.token) ?? result.token
   const txAmountCap = useRowTxAmountCap(rowToken)
-  const config = getConfig()
+  const { config } = useSession().page
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
@@ -106,7 +108,10 @@ export function ExternalWalletPayModal({
   const [sent, setSent] = useState(false)
   const payee = result.sipaAddress as Address
   // A payment from this browser that nothing here can show settled: paying again could pay twice.
-  const [unresolved, setUnresolved] = useState(() => paymentHeld(config.network, payee))
+  const { database, device } = useSession()
+  const held = useStore(device, (state) => paymentHeld(state, config.network, payee))
+  const [unresolvedHere, setUnresolved] = useState(false)
+  const unresolved = held || unresolvedHere
   const [infoOpen, setInfoOpen] = useState(false)
 
   const listed = depositTokens?.offered.find(
@@ -219,6 +224,7 @@ export function ExternalWalletPayModal({
     void l1.connect()
   }
   // As on the deposit screen: the click that opened the picker pays once a wallet connects.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!payOnConnect) return
     if (canFund) {
@@ -229,6 +235,7 @@ export function ExternalWalletPayModal({
     }
   }, [payOnConnect, canFund, l1.pickerOpen, over])
   // A payment that becomes known not to fit is no longer offered: its QR and warning close.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!over) return
     setQr(false)
@@ -281,7 +288,7 @@ export function ExternalWalletPayModal({
               title="Pay again"
               buttonStyle="dark"
               onClick={() => {
-                clearPayment(config.network, payee)
+                void bestEffort("unknown", clearPayment(database, config.network, payee))
                 setUnresolved(false)
               }}
             />
@@ -399,13 +406,8 @@ export function ExternalWalletPayModal({
           payee={packet.requesterTag}
           fixedAmount={fixed ? formatUnits(packet.amountAtomic, decimals) : undefined}
           onClose={() => setFundOpen(false)}
-          onSent={({ txHash }) => {
-            // Kept until the payer chooses to pay again: the transfer may still be pending.
-            try {
-              holdPayment(config.network, payee, txHash)
-            } catch (err) {
-              console.warn("[pay] could not keep the sent payment", err)
-            }
+          // The hold saved before the send stays until the payer chooses to pay again.
+          onSent={() => {
             setFundOpen(false)
             setSent(true)
           }}
@@ -418,8 +420,10 @@ export function ExternalWalletPayModal({
             setUnresolved(true)
             setFundOpen(false)
           }}
-          onApproving={async (submission) => holdPayment(config.network, payee, submission)}
-          onNotApproved={(submission) => clearPayment(config.network, payee, submission)}
+          onApproving={(submission) => holdPayment(database, config.network, payee, submission)}
+          onNotApproved={(submission) =>
+            void bestEffort("unknown", clearPayment(database, config.network, payee, submission))
+          }
           onFeeChanged={onFeeChanged}
           onConfirmed={onPaid}
         />
