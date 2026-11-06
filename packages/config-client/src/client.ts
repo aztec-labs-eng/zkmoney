@@ -224,6 +224,16 @@ export function resolveVersion(
   return { versionId, version }
 }
 
+/** A version's deployments: the oxide pin, each asset's, and each holding bridge, at oxide's cut. */
+function versionPortals(version: ConfigVersion): { portal: string; expectedGitSha?: string }[] {
+  const { expectedGitSha } = version.oxide
+  return [
+    version.oxide,
+    ...(version.assets ?? []),
+    ...(version.holdings ?? []).map(({ portal }) => ({ portal, expectedGitSha })),
+  ]
+}
+
 /**
  * Source nodes for portals explicitly named by other supported versions, including sources on the current rollup.
  */
@@ -231,7 +241,7 @@ export function retiredRollupNodes(profile: ConfigProfile): Map<string, string> 
   const nodes = new Map<string, string>()
   for (const [id, version] of Object.entries(profile.versions)) {
     if (id === profile.current || !isSupportedVersion(version)) continue
-    for (const { portal } of [version.oxide, ...(version.assets ?? [])])
+    for (const { portal } of versionPortals(version))
       nodes.set(portal.toLowerCase(), version.nodeUrl)
   }
   return nodes
@@ -242,7 +252,7 @@ export interface RetiredRollupVersion {
   versionId: string
   nodeUrl: string
   manifestUrl: string
-  /** Its deployments: the oxide pin and each asset's. */
+  /** Its deployments: the oxide pin, each asset's and each holding bridge. */
   pins: { portal: string; expectedGitSha?: string }[]
 }
 
@@ -254,7 +264,7 @@ export function retiredRollupVersion(
 ): RetiredRollupVersion | undefined {
   if (version.nodeUrl === activeNodeUrl) return undefined
   const pins = new Map<string, RetiredRollupVersion["pins"][number]>()
-  for (const { portal, expectedGitSha } of [version.oxide, ...(version.assets ?? [])]) {
+  for (const { portal, expectedGitSha } of versionPortals(version)) {
     if (pins.has(portal.toLowerCase())) continue
     pins.set(portal.toLowerCase(), {
       portal,

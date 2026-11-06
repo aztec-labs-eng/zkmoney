@@ -448,6 +448,30 @@ describe("retiredRollupNodes", () => {
 })
 
 describe("retiredRollupVersions", () => {
+  it("pins each holding bridge a retired version lists, at its oxide cut", () => {
+    const doc = withVersions("0.0.2", "0.0.1")
+    const old = doc.versions["0.0.1"]
+    old.nodeUrl = "https://old.rpc.example"
+    old.holdings = [
+      {
+        kind: "yield",
+        featureId: "fea-vault-svdai",
+        held: "0x" + "12".repeat(20),
+        portal: "0x" + "34".repeat(20),
+        name: "Vault",
+        riskText: "Risk.",
+      },
+    ]
+    const [retired] = retiredRollupVersions(parseConfigProfile(doc))
+    expect(retired?.pins.at(-1)).toEqual({
+      portal: "0x" + "34".repeat(20),
+      ...(old.oxide.expectedGitSha ? { expectedGitSha: old.oxide.expectedGitSha } : {}),
+    })
+    expect(retiredRollupNodes(parseConfigProfile(doc)).get("0x" + "34".repeat(20))).toBe(
+      "https://old.rpc.example",
+    )
+  })
+
   it("lists each version on another node with its manifest and every deployment it pins", () => {
     const doc = withVersions("0.0.3", "0.0.2", "0.0.1")
     const old = doc.versions["0.0.2"]
