@@ -91,7 +91,7 @@ test("a CI3 run's build instances count as self-hosted time", () => {
     instances.map((i) => [i.instance_type, i.lifecycle, i.evicted, i.instance_s]),
     [
       ["r6a.16xlarge", "spot", true, 195],
-      ["m7a.16xlarge", "on-demand", false, 285],
+      ["m7a.16xlarge", "ondemand", false, 285],
     ],
   )
   const rec = runRecord(run, [], { ...opts, previousConclusion: null, instances })

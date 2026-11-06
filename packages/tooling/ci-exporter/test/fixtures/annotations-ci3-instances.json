@@ -7,7 +7,7 @@
   {
     "annotation_level": "notice",
     "title": "ci3 instance",
-    "message": "{\"id\":\"i-0f1e2d3c4b5a69788\",\"type\":\"m7a.16xlarge\",\"lifecycle\":\"on-demand\",\"requested_at\":\"2026-11-06T00:58:40Z\",\"ended_at\":\"2026-11-06T01:03:25Z\",\"evicted\":false}"
+    "message": "{\"id\":\"i-0f1e2d3c4b5a69788\",\"type\":\"m7a.16xlarge\",\"lifecycle\":\"ondemand\",\"requested_at\":\"2026-11-06T00:58:40Z\",\"ended_at\":\"2026-11-06T01:03:25Z\",\"evicted\":false}"
   },
   {
     "annotation_level": "warning",
