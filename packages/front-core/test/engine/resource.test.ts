@@ -1,6 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
-import { fixed, resource, valueOf, type Resource } from "../../src/engine/resource"
+import {
+  fixed,
+  keyedResource,
+  readyValue,
+  resource,
+  valueOf,
+  type Resource,
+} from "../../src/engine/resource"
 import { fakeClock, flush, later } from "./taskTable"
 
 function deferred<T>() {
@@ -156,5 +163,68 @@ describe("resource", () => {
 
   it("is ready from the start when fixed", () => {
     expect(valueOf(fixed("wallet", 5))).toBe(5)
+  })
+
+  it("waits for a lazy resource's value, and lets go once the signal aborts", async () => {
+    const a = later<number>("a")
+    const r = resource("r", { from: [a.resource], lazy: true, backoff: "manual" }, async ([n]) => n)
+    const ready = readyValue(r)
+    const aborts = new AbortController()
+    const abandoned = readyValue(r, aborts.signal)
+    aborts.abort()
+    await expect(abandoned).rejects.toMatchObject({ code: "aborted" })
+    a.ready(3)
+    await expect(ready).resolves.toBe(3)
+  })
+
+  it("builds a failed onDemand resource again on its next demand, never on its own", async () => {
+    let fail = true
+    const r = resource("r", { from: [], lazy: true, retry: "onDemand" }, async () => {
+      if (fail) throw new Error("down")
+      return 1
+    })
+    await expect(readyValue(r)).rejects.toThrow("down")
+    fail = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(status(r)).toBe("failed")
+    await expect(readyValue(r)).resolves.toBe(1)
+  })
+
+  it("builds a value older than `keep` again on its next demand", async () => {
+    let n = 0
+    const r = resource(
+      "r",
+      { from: [], lazy: true, retry: "onDemand", keep: 1_000 },
+      async () => ++n,
+    )
+    expect(await readyValue(r)).toBe(1)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(await readyValue(r)).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(valueOf(r)).toBe(1)
+    expect(await readyValue(r)).toBe(2)
+  })
+
+  it("shares a build that outlasts `keep` with every demand while it runs", async () => {
+    const slow = deferred<string>()
+    const builds: string[] = []
+    const r = resource("r", { from: [], lazy: true, retry: "onDemand", keep: 1_000 }, () => {
+      builds.push("build")
+      return slow.promise
+    })
+    const first = readyValue(r)
+    await vi.advanceTimersByTimeAsync(5_000)
+    const second = readyValue(r)
+    slow.resolve("read")
+    expect(await Promise.all([first, second])).toEqual(["read", "read"])
+    expect(builds).toEqual(["build"])
+  })
+
+  it("keeps one keyed resource per key, an address in any case by default", async () => {
+    const reads = keyedResource("balance", async (address: string) => address.length)
+    const read = reads("0xAbC")
+    expect(reads("0xabc")).toBe(read)
+    expect(reads("0xdef")).not.toBe(read)
+    expect(await readyValue(read)).toBe(5)
   })
 })

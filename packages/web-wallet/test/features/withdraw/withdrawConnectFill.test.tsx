@@ -7,9 +7,17 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
-import { L1_PLACEHOLDER_NAME, type Contact } from "@obsidion/front-core"
+import { L1_PLACEHOLDER_NAME, type Contact, type Contacts } from "@obsidion/front-core"
+import etherfiCopy from "../../../src/features/withdraw/etherfiCheck.copy"
+import freshCopy from "../../../src/features/withdraw/WithdrawFreshScreen.copy"
 
-type SheetProps = { recipient: string; walletName?: string; onClose(): void; onDone(): void }
+type SheetProps = {
+  recipient: string
+  walletName?: string
+  confirmRecipient?: () => boolean
+  onClose(): void
+  onDone(): void
+}
 
 const h = vi.hoisted(() => ({
   l1: { account: null as string | null, walletName: null as string | null, disconnect: vi.fn() },
@@ -20,14 +28,13 @@ const h = vi.hoisted(() => ({
   hook: vi.fn(),
   sheet: vi.fn(),
   ens: {} as { name?: string; state?: string; address?: string },
+  etherfi: "rejected",
 }))
 
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "" }) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => h.l1 }))
+vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => h.l1 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  ContactStorage: { get: () => ({ getEntries: async () => h.entries }) },
   useEnsAddress: (text: string) => (text === h.ens.name ? h.ens : {}),
 }))
 vi.mock("../../../src/features/withdraw/useWithdrawals", () => ({
@@ -42,6 +49,15 @@ vi.mock("../../../src/features/withdraw/freshAddressCheck", async (importOrigina
     h.hook(address, waitMs), address ? h.verdict : { kind: "idle" }
   ),
 }))
+async function etherfiCheckMock(
+  importOriginal: () => Promise<typeof import("../../../src/features/withdraw/etherfiCheck")>,
+) {
+  return {
+    ...(await importOriginal()),
+    useEtherfiAddressVerdict: (address: unknown) => ({ kind: address ? h.etherfi : "idle" }),
+  }
+}
+vi.mock("../../../src/features/withdraw/etherfiCheck", etherfiCheckMock) // slice-check-ignore: unmigrated screen
 vi.mock("../../../src/features/withdraw/WithdrawFreshScreen", () => ({
   VerdictCard: ({ kind }: { kind: string }) => <output data-verdict={kind} />,
 }))
@@ -66,11 +82,19 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
 }))
 
 const { WithdrawScreen } = await import("../../../src/features/withdraw/WithdrawScreen")
+const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
+const { testContacts } = await import("../../support/contacts")
 
 let go: ReturnType<typeof useNavigate>
 const Probe = () => {
   go = useNavigate()
-  return <output data-location>{useLocation().pathname}</output>
+  const { pathname, state } = useLocation()
+  return (
+    <output data-location data-state={JSON.stringify(state ?? null)}>
+      {pathname}
+    </output>
+  )
 }
 
 const [ACCOUNT, TYPED, FUNDER, OLDEST] = ["11", "22", "33", "44"].map((byte) =>
@@ -112,8 +136,16 @@ describe("WithdrawScreen", () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
       input.dispatchEvent(new Event("input", { bubbles: true }))
     })
-  const render = (state?: { recipient: string; alias?: string }) =>
-    act(async () => {
+  let contacts: Contacts | undefined
+  /** The session's book holds `h.entries` as the test first renders. */
+  const render = async (state?: { recipient: string; alias?: string }) => {
+    if (!contacts) {
+      contacts = testContacts()
+      await contacts.addEntries(h.entries as Contact[])
+      await contacts.all()
+      openTestSession({ contacts })
+    }
+    return act(async () => {
       root.render(
         <MemoryRouter
           initialEntries={["/withdraw", { pathname: "/withdraw/existing", state }]}
@@ -124,14 +156,17 @@ describe("WithdrawScreen", () => {
         </MemoryRouter>,
       )
     })
+  }
 
   beforeEach(() => {
+    contacts = undefined
     Object.assign(h, {
       entries: [],
       verdict: { kind: "fresh" },
       cleared: true,
       freshOffered: true,
       ens: {},
+      etherfi: "rejected",
     })
     Object.assign(h.l1, { account: null, walletName: null })
     vi.clearAllMocks()
@@ -143,6 +178,7 @@ describe("WithdrawScreen", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    closeSession()
   })
 
   it("takes a wallet that connects as the destination, fixed once its row is pressed", async () => {
@@ -304,6 +340,74 @@ describe("WithdrawScreen", () => {
     })
     await act(async () => sheet().onDone())
     expect(location()).toBe("/")
+  })
+
+  it.each(["confirmed", "account"])(
+    "sends a pasted address ether.fi knows (%s) to the ether.fi route, address carried over",
+    async (kind) => {
+      Object.assign(h, { verdict: { kind: "fresh" }, etherfi: "checking" })
+      await render()
+      await type(field(), TYPED)
+      await click(row())
+      expect(left()).toBe(false)
+      h.etherfi = kind
+      await render()
+      expect(location()).toBe("/withdraw/etherfi")
+      const probe = container.querySelector<HTMLElement>("[data-location]")!
+      expect(JSON.parse(probe.dataset.state!)).toEqual({ recipient: TYPED })
+      expect(h.sheet).not.toHaveBeenCalled()
+    },
+  )
+
+  it("leaves the outputs open for an address ether.fi does not know, with a last check", async () => {
+    Object.assign(h, { verdict: { kind: "fresh" }, etherfi: "rejected" })
+    await render()
+    await type(field(), TYPED)
+    await click(row())
+    expect(sheet()).toMatchObject({
+      recipient: TYPED,
+      receiveAssets: undefined,
+      recipientWarning: undefined,
+    })
+    expect(sheet().confirmRecipient!()).toBe(true)
+  })
+
+  it.each([
+    ["checking", true],
+    ["rejected", false],
+  ] as const)("ether.fi %s: the field shows a status %s", async (etherfi, shown) => {
+    Object.assign(h, { verdict: { kind: "fresh" }, etherfi })
+    await render()
+    await type(field(), TYPED)
+    expect(container.textContent?.includes(freshCopy.checking)).toBe(shown)
+  })
+
+  it("warns in the amount sheet when ether.fi could not be asked", async () => {
+    Object.assign(h, { verdict: { kind: "fresh" }, etherfi: "unknown" })
+    await render()
+    await type(field(), TYPED)
+    await click(row())
+    expect(sheet()).toMatchObject({ recipient: TYPED, recipientWarning: etherfiCopy.unknown })
+  })
+
+  it("narrows the saved ether.fi address in place, without asking ether.fi", async () => {
+    const cash: Contact = {
+      name: "ether.fi Cash",
+      address: TYPED,
+      addressKind: "ethereum-l1",
+      l1Wallet: { provider: "etherfi", provenance: "saved-recipient", lastUsedAt: 1 },
+    }
+    Object.assign(h, { entries: [cash], verdict: { kind: "fresh" }, etherfi: "confirmed" })
+    await render()
+    await click(rows()[0])
+    expect(location()).toBe("/withdraw/existing")
+    await click(button("Continue without privacy"))
+    expect(sheet()).toMatchObject({
+      recipient: TYPED,
+      receiveAsset: "USDC",
+      receiveAssets: ["USDC", "USDT"],
+      confirmRecipient: undefined,
+    })
   })
 
   it("the fresh route is one entry past the method step", async () => {

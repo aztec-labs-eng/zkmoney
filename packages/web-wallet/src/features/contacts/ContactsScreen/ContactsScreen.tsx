@@ -2,11 +2,11 @@ import { useMemo } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   recentContacts,
-  useContactsDirectory,
   useStore,
   type ContactActivitySources,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
+import { useContactDirectory } from "../../../session/contacts"
 import {
   ContactRow,
   GradientText,
@@ -24,7 +24,7 @@ import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { REQUESTS_PATH } from "../../requests/nonContactView"
 import { TagSearchBar } from "../TagSearchBar"
 import { useNotUpgradedTags } from "../useNotUpgradedTags"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import emptyArt from "../../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
@@ -84,7 +84,7 @@ function ContactGroup({
  *  sends the cursor there. */
 export function ContactsScreen() {
   const navigate = useNavigate()
-  const { contacts } = useContactsDirectory()
+  const { contacts } = useContactDirectory()
   const phone = usePhoneLayout()
   const { openScanner, scannerAvailable } = useShellActions()
   const back = useBack(REQUESTS_PATH)

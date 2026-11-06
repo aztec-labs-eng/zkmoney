@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type ConsoleMessage, type Page } from "@playwright/test"
+import { expect, test, type ConsoleMessage, type Page } from "../support/test"
 import {
   addVirtualAuthenticator,
   afterApprovingAgain,

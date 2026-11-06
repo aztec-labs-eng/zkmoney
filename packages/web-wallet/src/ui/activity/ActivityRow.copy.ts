@@ -9,7 +9,9 @@ export default {
     unknown: "Unknown",
     unknownSender: "Unknown sender",
     tag: "@{tag}",
-    backupPasskey: "Backup passkey",
+    backupPasskeyAdded: "Backup passkey added",
+    // Proposed: a backup passkey funding's title until its add runs.
+    backupPasskeyFunding: "Backup passkey funding",
   },
   badge: {
     leftOldVersion: "Left old version",
@@ -22,7 +24,6 @@ export default {
     oneTransfer: "1 transfer",
     transfers: "{count} transfers",
     arrivedOf: "{arrived} of {total} arrived",
-    funding: "Funding",
     oldVersion: "Old version",
   },
   status: {
@@ -68,5 +69,6 @@ export default {
     transaction: "Open transaction details",
     tagPurchase: "Open tag purchase details",
     oldVersionWithdrawal: "Open the withdrawal on Ethereum",
+    registration: "Open registration deposit details",
   },
 } as const

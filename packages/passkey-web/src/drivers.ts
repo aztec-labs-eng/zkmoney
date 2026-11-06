@@ -35,15 +35,17 @@ import {
   markPasskeyWritten,
 } from "./refusals/passkeyErrors.js"
 import {
+  type CreationRoute,
   localManagerFor,
   localProviderVerdict,
+  protonPassAdmitted,
   providerAllowed,
   providerNameFor,
   providerSlugFor,
   refusalKindFor,
 } from "./rules/passkeyProviders.js"
 import { creationProvenanceFor } from "./rules/provenance.js"
-import { bitwardenLineFor } from "./refusals/refusalCopy.js"
+import { SAMSUNG_PASS_PHONE_COPY, bitwardenLineFor } from "./refusals/refusalCopy.js"
 import {
   LAPTOP_CREATION_HINTS,
   LAPTOP_LOCAL_HINTS,
@@ -103,6 +105,16 @@ export type PasskeyCreationOptions = {
     appleWithdrawn?: boolean
     appleKeyAtCreation?: boolean
   }
+  /**
+   * The creation may call the `create` wrapper the page-start lock kept aside; the Proton Pass pick
+   * sets it, and only that pick admits a Proton Pass answer on a laptop.
+   */
+  extensionAllowed?: true
+  /**
+   * Managers this build does not offer. A laptop's row arrives already filtered; a phone has no
+   * row, so the driver refuses them here.
+   */
+  withdrawnManagers?: readonly LocalManager[]
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** The challenge the chained assertion signs; asked for only when creation left a gap. */
@@ -128,6 +140,8 @@ export type PasskeyCreation = {
   prfOutput: Uint8Array
   /** A hardware key answered, so this wallet's only copy of the key lives on it. */
   securityKey: boolean
+  /** The flag the backup gate passed; false means no other device can ever read the passkey. */
+  backupEligible: boolean
 }
 
 /**
@@ -153,6 +167,14 @@ function bitwardenAdvice(posture: DevicePosture, bitwarden: boolean): string | u
   if (posture !== "laptop" || !bitwarden || !extensionAnswersPasskeys("create")) return undefined
   const host = globalThis.location?.hostname
   return host ? bitwardenLineFor(host) : undefined
+}
+
+/** Samsung Pass works only on its own phone, so a laptop's QR refusal points there. */
+function samsungPassAdvice(route: CreationRoute, aaguid: string | undefined): string | undefined {
+  if (providerSlugFor(aaguid) !== "samsung_pass") return undefined
+  return route.posture === "laptop" && route.attachment === "cross-platform"
+    ? SAMSUNG_PASS_PHONE_COPY
+    : undefined
 }
 
 /** On a related origin Bitwarden refuses before it creates anything; that refusal keeps the line. */
@@ -198,6 +220,7 @@ export async function runPasskeyCreation(
         laptopHints: options.laptopHints,
       }),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(options.extensionAllowed ? { extensionAllowed: true } : {}),
       ...ending,
       ...salts,
     })
@@ -225,22 +248,59 @@ export async function runPasskeyCreation(
       localManagers,
       advice,
     )
-    if (!providerAllowed(created.aaguid, securityKey, options.extraProviders)) {
+    // Two managers pass beside the allowlist: Windows Hello only where the row names it, never on a
+    // phone's route, and Proton Pass where its own rule says.
+    const manager = localManagerFor(created.aaguid)
+    const windowsHello =
+      !securityKey &&
+      localManagers?.includes("windows_hello") === true &&
+      manager === "windows_hello"
+    const proton =
+      !securityKey &&
+      manager === "proton" &&
+      protonPassAdmitted({
+        posture,
+        osFamily: options.userAgent?.osFamily,
+        localManagers,
+        extensionAllowed: options.extensionAllowed,
+        withdrawn: options.withdrawnManagers,
+      })
+    const route = {
+      posture,
+      attachment: created.authenticatorAttachment,
+      userAgent: options.userAgent,
+    }
+    if (
+      !windowsHello &&
+      !proton &&
+      !providerAllowed(created.aaguid, securityKey, options.extraProviders, route)
+    ) {
       throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
         providerName: providerNameFor(created.aaguid),
         keyOfferable: true,
         localManagers,
-        advice,
+        advice: advice ?? samsungPassAdvice(route, created.aaguid),
+        userAgent: options.userAgent,
       })
     }
     // A laptop's own passkey must come from a manager the row admits, by a name it reported: the
     // provider gate lets a missing id through, and nothing else defends this binding.
     if (localManagers && !securityKey) {
       const verdict = localProviderVerdict(created.aaguid, localManagers, options.extraProviders)
-      if (verdict === "apple" || verdict === "unnamed") {
-        throw new LaptopPasskeyRefusedError(verdict, localManagers, {
+      if (verdict === "apple") {
+        throw new LaptopPasskeyRefusedError("apple", localManagers, {
           appleWithdrawn: options.localCreation?.appleWithdrawn,
         })
+      }
+      if (verdict === "unnamed") {
+        // On a row admitting Windows Hello, a Hello without TPM backing is the one admitted
+        // manager measured to withhold its id, so the retry names the row's other managers.
+        throw localManagers.includes("windows_hello")
+          ? new LaptopPasskeyRefusedError(
+              "windows-hello",
+              localManagers.filter((m) => m !== "windows_hello"),
+            )
+          : new LaptopPasskeyRefusedError("unnamed", localManagers)
       }
       if (verdict === "unsupported") {
         throw new UnsupportedProviderError("manager", {
@@ -264,7 +324,7 @@ export async function runPasskeyCreation(
       // row says so: a phone may have made the passkey, and the copy just synced here could answer
       // with this Mac's wrong key.
       const labelUntrusted = !options.attachmentLabelTrusted || options.misreportsCrossDevice
-      const apple = localManagerFor(created.aaguid) === "apple"
+      const apple = manager === "apple"
       const appleNeedsKey = apple && options.localCreation?.appleKeyAtCreation === true
       if (localManagers && !securityKey && (labelUntrusted || appleNeedsKey)) {
         if (!apple) throw new IncompleteCreationError("unverified")
@@ -317,7 +377,14 @@ export async function runPasskeyCreation(
       chained,
       slot,
       securityKey,
-      prfOutput: readPrfOrRefuseKey(evidence, slot, securityKey, localManagers, created.aaguid),
+      prfOutput: readPrfOrRefuseKey(evidence, slot, {
+        securityKey,
+        windowsHello,
+        localManagers,
+        createdAaguid: created.aaguid,
+      }),
+      // Read after the gate above, so false is a device-bound passkey the gate exempted.
+      backupEligible: evidence.backupEligible === true,
     }
   } catch (err) {
     forgetCredential(rpId, reported.credentialId)
@@ -330,28 +397,37 @@ export async function runPasskeyCreation(
  * unreadable backup flag and a value in the wrong slot keep their own refusals. A key gets its own
  * refusal; on this computer's route Apple Passwords gets the Apple refusal, whose retry offers the
  * row's other managers; any other platform passkey keeps `NoPrfError`, naming the laptop manager
- * the creation reported.
+ * the creation reported, and Windows Hello's and Proton Pass's name the row's others.
  */
 function readPrfOrRefuseKey(
   evidence: Evidence,
   slot: PrfSlot,
-  securityKey: boolean,
-  localManagers: readonly LocalManager[] | undefined,
-  createdAaguid: string | undefined,
+  answer: {
+    securityKey: boolean
+    /** Admitted by the row: device-bound by design, so exempt from the backup gate like a key. */
+    windowsHello: boolean
+    localManagers: readonly LocalManager[] | undefined
+    createdAaguid: string | undefined
+  },
 ): Uint8Array {
+  const { securityKey, windowsHello, localManagers } = answer
   try {
-    return prfOutputFor(evidence, slot, securityKey, localManagers)
+    return prfOutputFor(evidence, slot, securityKey || windowsHello, localManagers)
   } catch (err) {
     if (!(err instanceof NoPrfError)) throw err
     if (securityKey) throw new SecurityKeyNoPrfError()
-    const manager = localManagerFor(createdAaguid)
+    const manager = localManagerFor(answer.createdAaguid)
     if (localManagers && manager === "apple") {
       throw new LaptopPasskeyRefusedError(
         "apple",
         localManagers.filter((m) => m !== "apple"),
       )
     }
-    throw new NoPrfError({ localManagers, manager })
+    const others =
+      windowsHello || manager === "proton"
+        ? localManagers?.filter((m) => m !== manager)
+        : localManagers
+    throw new NoPrfError({ localManagers: others, manager })
   }
 }
 

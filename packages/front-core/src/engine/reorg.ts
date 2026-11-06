@@ -4,7 +4,7 @@ import type { ReorgNodeLike } from "../core/services/chain/receiptTypes"
 import {
   ReorgMonitor,
   type ConfirmationListener,
-  type ReorgSipaStore,
+  type ReorgOperationStore,
   type ReorgTransactionStore,
   type ReorgWithdrawalStore,
 } from "../core/services/coordination/ReorgMonitor"
@@ -13,9 +13,9 @@ import { task, within, type Task } from "./runtime"
 
 export interface ReorgDeps {
   wallet: Resource<Pick<ObsidionWallet, "node" | "pxe" | "networkId">>
-  activity: ReorgTransactionStore
+  transfers: ReorgTransactionStore
   withdrawals: ReorgWithdrawalStore
-  sipaDeposits: ReorgSipaStore
+  operations: ReorgOperationStore
   /** The withdrawal tracker: it re-reads each burn's receipt and `$isWithdrawalSpent`. */
   tracker: Task
   onOutcome: ConfirmationListener
@@ -41,16 +41,16 @@ const receipts = (node: ObsidionWallet["node"]): ReorgNodeLike => ({
  */
 export function reorg({
   wallet,
-  activity,
+  transfers,
   withdrawals,
-  sipaDeposits,
+  operations,
   tracker,
   onOutcome,
 }: ReorgDeps): Task {
   const monitor = new ReorgMonitor({
-    transactionStorage: activity,
+    transactionStorage: transfers,
     withdrawalStorage: withdrawals,
-    sipaDepositStore: sipaDeposits,
+    operationStorage: operations,
     onOutcome,
   })
   return task("reorg", {

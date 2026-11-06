@@ -81,6 +81,13 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "backup_passkey_sign_in",
   // A saved backup rotation the wallet cannot read: its phase and latest funding outcome only.
   "backup_rotation_unreadable",
+  // The v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts).
+  "migration_prompted",
+  "migration_started",
+  "migration_stage",
+  "migration_step_failed",
+  "migration_resumed",
+  "migration_completed",
 ])
 
 /**
@@ -120,6 +127,11 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   ...WALLET_USAGE_EVENTS,
   // paylink-web's identifier-free landing beacon.
   "paylink_landing_view",
+  // marketing-web's identifier-free page pings.
+  "marketing_landing_view",
+  "marketing_cta_clicked",
+  "marketing_film_opened",
+  "marketing_section_viewed",
   // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
   "campaign_landing_view",
   "campaign_name_checked",
@@ -261,6 +273,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "withdrawal:self-finalize",
     "withdrawal:swap-execute",
     "withdrawal:swap-recover",
+    // migration_prompted: the upgrade offer shown, accepted, swapped for Withdraw, or closed.
+    "shown",
+    "upgrade",
+    "withdraw",
+    "closed",
   ),
   // deposit_address_shown: where the shown address came from. `pooled` is sent by older builds.
   address_source: enumOf("pool", "filling", "derived"),
@@ -268,9 +285,33 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // The campaign reservation attempt lifecycle: the page load's first attempt or a later one.
   attempt: enumOf("1", "2+"),
   attempts: INT,
+  // migration_started: the batch approvals the upgrade asks for.
+  batches: INT,
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
+  // marketing_cta_clicked: the link's place on the page and where it leads (marketing-web data-cta).
+  cta: enumOf(
+    "nav_wallet",
+    "hero_wallet",
+    "tag_card_wallet",
+    "closing_wallet",
+    "closing_docs",
+    "footer_wallet",
+    "footer_desktop",
+    "faq_desktop",
+    "faq_limits",
+    "passkeys_docs",
+    "how_docs",
+    "how_trust",
+    "footer_get_started",
+    "footer_docs",
+    "footer_privacy",
+    "footer_trust",
+    "footer_privacy_policy",
+    "footer_terms",
+    "github",
+  ),
   // campaign_phone_help_answer: the one-tap answer to "What happened?".
   close_answer: enumOf("no_phone", "no_bluetooth", "windows_hello", "phone_failed", "other"),
   code: enumOf(
@@ -338,6 +379,20 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unreachable",
     "corrupt",
     "other",
+    // migration_step_failed (migrationFunnel.ts MigrationStopCode, MIGRATION_ERROR_CODES).
+    "wrong_account",
+    "reverted",
+    "recipient",
+    "stale_plan",
+    "check_failed",
+    "tx.interrupted",
+    "tx.failed",
+    "sponsorship.paused",
+    "sponsorship.feesTooHigh",
+    "sponsorship.allowanceExhausted",
+    "wallet.notReady",
+    "timeout",
+    "invariant",
   ),
   choice: enumOf("account", "ethereum"),
   // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `update_link`
@@ -382,6 +437,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "migration-arrival",
   ),
   fresh: BOOL,
+  // migration_resumed: time since the stopped upgrade's last activity in this browser.
+  gap_ms: INT,
   fulfills_request: BOOL,
   // Connected-wallet send vs an external transfer detected by the funding poll.
   funding: enumOf("wallet", "external"),
@@ -396,7 +453,24 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // registration_deposit_shown: which registration schedule the ask was quoted on;
   // campaign_wallet_handoff: which route the hand-off carries; the withdraw exit modals: which
   // flow the record belongs to.
-  kind: enumOf("standard", "earned_tag", "withdraw", "savings", "paylink"),
+  kind: enumOf(
+    "standard",
+    "earned_tag",
+    "withdraw",
+    "savings",
+    "paylink",
+    // migration_step_failed (migrationFunnel.ts MigrationFailKind).
+    "user",
+    "plan",
+    "chain",
+    "fee",
+    "network",
+    "check",
+    "error",
+  ),
+  // migration_prompted / migration_started: old versions whose funds the upgrade moves; 0 is
+  // an account update alone.
+  legs: INT,
   // profile_rollup_skew: the portal's rollup version.
   l1_version: INT,
   l1_wait_ms: INT,
@@ -491,6 +565,21 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   registration: BOOL,
   // campaign_wallet_handoff: the campaign screen the user left from.
   screen: enumOf("tag_reserved", "granted", "verified", "tag_claimed", "landing", "name_sheet"),
+  // marketing_section_viewed: the page section seen (marketing-web data-section).
+  section: enumOf(
+    "demo",
+    "tags",
+    "paylinks",
+    "savings",
+    "private",
+    "passkeys",
+    "how",
+    "faq",
+    "closing",
+    "footer",
+  ),
+  // migration_completed: page loads that saw the upgrade between its start and its end.
+  sessions: INT,
   // campaign_phone_help_*: how long the passkey request was open before it closed.
   sheet_open: enumOf("under_10s", "10s_plus"),
   // campaign_phone_help_*: the route chosen in the app before the sheet closed.
@@ -499,9 +588,31 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Time from a withdrawal's start, before its proof, to its L1 leg becoming finalizable
   // (withdrawFunnel).
   since_confirm_ms: INT,
+  // migration_stage: time from the upgrade's start to its first entry into the stage.
+  since_start_ms: INT,
   // request events (contact|link|pay_page) + the campaign acquisition-channel taxonomy (ULT-775;
-  // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
-  source: enumOf("contact", "link", "pay_page", "direct", "email", "x-post", "x-ads", "invite"),
+  // launch-campaign-web lib/traffic-source/constants.ts is the minting rule) + marketing-web's
+  // landing source, in the wallet's TrafficSource values.
+  // migration_prompted / migration_started / migration_step_failed: the old deployments' labels,
+  // joined with "+" (migrationFunnel.ts migrationSource).
+  source: enumOf(
+    "contact",
+    "link",
+    "pay_page",
+    "direct",
+    "email",
+    "x-post",
+    "x-ads",
+    "invite",
+    "search",
+    "telegram",
+    "discord",
+    "reddit",
+    "other",
+    "v6",
+    "v6-sky",
+    "v6+v6-sky",
+  ),
   // admission_checked: which surface ran the verify.
   surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
@@ -529,9 +640,29 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "link_opened",
     "claimed",
     "refunded",
+    // migration_stage / migration_resumed (migrationFunnel.ts MigrationStage); `check` is a stop
+    // before any run.
+    "preparing",
+    "awaiting_messages",
+    "subscribing",
+    "recovering",
+    "arriving",
+    "waiting",
+    "check",
   ),
   // tx_timing outcomes + campaign_name_checked verdicts.
   status: enumOf("ok", "incomplete", "failed", "available", "taken", "blocked"),
+  // migration_step_failed: the stage the upgrade stopped in (migrationFunnel.ts MigrationStage).
+  step: enumOf(
+    "check",
+    "preparing",
+    "broadcasting",
+    "awaiting_messages",
+    "subscribing",
+    "recovering",
+    "arriving",
+    "waiting",
+  ),
   sync_ms: INT,
   // paylink_visitor_chose: whether the network offered to pay the visitor's registration.
   ticket: BOOL,
@@ -598,6 +729,7 @@ const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
   "web-signup",
   "paylink-web",
+  "marketing-web",
   "campaign-web",
   "ios",
   "android",
@@ -885,7 +1017,7 @@ const ENTRY = enumOf("direct", "link", "invite", "ticket")
  * `invite` as a source is an older build's.
  */
 const ATTRIBUTION = {
-  channel: enumOf("paylink", "ticket", "request_link", "pay_page", "invite", "none"),
+  channel: enumOf("paylink", "ticket", "request_link", "pay_page", "invite", "site", "none"),
   source: enumOf(
     "email",
     "x-post",
@@ -1133,6 +1265,8 @@ export function createEventsRouter(
 
   // ponytail: single-event POST; add an array body if volume ever matters.
   router.post("/", globalLimiter, eventsLimiter, async (req, res) => {
+    // PostHog orders events by this; unset, it stamps each buffered batch's arrival.
+    const receivedAt = (now?.() ?? new Date()).toISOString()
     let row: StoredEvent
     let capture: PosthogEvent | undefined
     if (req.body?.event === PASSKEY_CEREMONY_EVENT) {
@@ -1188,7 +1322,8 @@ export function createEventsRouter(
       await insertEvent(pool, row)
       // Dual-write AFTER the authoritative insert; capture() never throws, so the response and
       // the row can't be affected by a PostHog outage. Allowlisted events only, sanitized props.
-      if (posthog && capture && FORWARDED_EVENTS.has(row.event)) posthog.capture(capture)
+      if (posthog && capture && FORWARDED_EVENTS.has(row.event))
+        posthog.capture({ ...capture, timestamp: receivedAt })
       res.status(204).end()
     } catch (err) {
       console.error("[events] insert failed:", err)

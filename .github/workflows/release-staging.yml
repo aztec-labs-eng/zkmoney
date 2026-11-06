@@ -1,9 +1,9 @@
-# Cuts a staging release-candidate tag (rc-X.Y.Z) on the tip of next via a
+# Cuts a staging release-candidate tag (rc-X.Y.Z) on the tip of main via a
 # GitHub App token, so the push bypasses the tag ruleset while humans stay
 # blocked. `environment: staging` gates the dispatch.
 #
 # The tag is a marker, not a trigger: nothing fires off it. Deploy the tier by
-# dispatching CD — Backend APIs on next.
+# dispatching Deploy zkMoney on main.
 
 name: Release Staging
 
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version, no prefix (e.g. 1.2.0) — creates rc-<version> on the tip of next"
+        description: "Version, no prefix (e.g. 1.2.0) — creates rc-<version> on the tip of main"
         required: true
         type: string
 
@@ -39,10 +39,10 @@ jobs:
           app-id: ${{ secrets.DEPLOYER_APP_ID }}
           private-key: ${{ secrets.DEPLOYER_APP_PRIVATE_KEY }}
 
-      - name: Checkout next
+      - name: Checkout main
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          ref: next
+          ref: main
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Create and push tag

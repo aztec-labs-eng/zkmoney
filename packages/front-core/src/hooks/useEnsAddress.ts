@@ -24,6 +24,7 @@ export function useEnsAddress(text: string, getClient: GetEnsClient): EnsLookup 
     setLookedUp(name)
     setResult(undefined)
   }
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!name) return
     let live = true

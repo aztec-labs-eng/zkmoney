@@ -6,7 +6,8 @@ _target_selection="${1:?target required}"
 }
 _target_key="${_target_selection//\//-}"
 _target_key="${_target_key/#playground-/plyg-}"
-TARGET_FILE="${_target_root}/.deploy-state/targets/${_target_key}.json"
+# DEPLOY_TARGETS_DIR keeps a test's resolved targets in its own directory, away from the checkout's.
+TARGET_FILE="${DEPLOY_TARGETS_DIR:-${_target_root}/.deploy-state/targets}/${_target_key}.json"
 node "${_target_root}/packages/tooling/deployctl/src/cli.ts" resolve "${_target_selection}" "${TARGET_FILE}" || return 1
 TARGET="$(jq -r .target "${TARGET_FILE}")"
 TARGET_ENVIRONMENT="$(jq -r .environment "${TARGET_FILE}")"
@@ -21,6 +22,5 @@ if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export V5_ARCHIVE_NODE_URL="$(jq -r '.v5ArchiveNodeUrl // empty' "${TARGET_FILE}")"
   export MANIFEST_AZTEC_VERSION="$(jq -r .generation "${TARGET_FILE}")"
   export OXIDE_PORTAL="$(jq -r '.oxide.portal // empty' "${TARGET_FILE}")"
-  export PAYLINK_DOMAIN="$(jq -r .paylinkDomain "${TARGET_FILE}")"
 fi
 unset _target_root _target_selection _target_key

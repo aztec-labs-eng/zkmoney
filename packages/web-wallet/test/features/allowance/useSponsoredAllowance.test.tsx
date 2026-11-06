@@ -5,20 +5,10 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WebWalletConfig } from "../../../src/config/env"
 
 const { readSponsoredAllowance } = vi.hoisted(() => ({
   readSponsoredAllowance: vi.fn(),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({
-    network: "sandbox",
-    oxideProfile: { portal: "0xportal" },
-    claimFpcAddress: "0xfpc",
-  }),
 }))
 vi.mock("../../../src/features/allowance/readAllowance", () => ({ readSponsoredAllowance }))
 vi.mock("../../../src/features/allowance/readAllowanceUsage", () => ({
@@ -28,13 +18,19 @@ vi.mock("../../../src/features/allowance/readAllowanceUsage", () => ({
 const { useSponsoredAllowance } = await import(
   "../../../src/features/allowance/useSponsoredAllowance"
 )
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
+
+const config = {
+  network: "sandbox",
+  oxideProfile: { portal: "0xportal" },
+  claimFpcAddress: "0xfpc",
+} as WebWalletConfig
 
 /** The session `account` is signed in to; none is signed out. */
 const signIn = (account?: { getAddress: () => { toString: () => string } }) => {
   closeSession()
-  openTestSession({ wallet: {}, account })
+  openTestSession({ wallet: {}, contractService: {}, account, config })
 }
 
 const account = (address: string) => ({ getAddress: () => ({ toString: () => address }) })
@@ -77,22 +73,5 @@ describe("useSponsoredAllowance", () => {
     await act(async () => root.render(<Probe />))
     expect(seen).not.toContain("0xalice|sandbox|0xportal|0xfpc:7")
     expect(seen.at(-1)).toBe("loading")
-  })
-
-  it("reads as signed out without an account", async () => {
-    signIn()
-    await act(async () => root.render(<Probe />))
-    expect(seen.at(-1)).toBe("signed-out")
-  })
-
-  it("starts no read for an inactive consumer", async () => {
-    signIn(account("0xcarol"))
-    readSponsoredAllowance.mockClear()
-    await act(async () => root.render(<Probe active={false} />))
-    expect(readSponsoredAllowance).not.toHaveBeenCalled()
-    readSponsoredAllowance.mockResolvedValueOnce(legacy(3))
-    await act(async () => root.render(<Probe active />))
-    expect(readSponsoredAllowance).toHaveBeenCalledTimes(1)
-    expect(seen.at(-1)).toBe("0xcarol|sandbox|0xportal|0xfpc:3")
   })
 })

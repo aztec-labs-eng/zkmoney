@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { memoryStore } from "@obsidion/front-core"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
   type DevicePosture,
@@ -11,8 +12,8 @@ import {
   mayStartLaptopCeremony,
   routeForChoice,
 } from "@obsidion/passkey-web"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { signUpSheetOptions } from "./signUpSheetOptions"
+import { useSession, type Session } from "../../session/session"
 
 /**
  * The moment before a passkey ceremony. Every flow that can end in one awaits the gate its screen
@@ -86,7 +87,7 @@ export type GateOptions = {
   reopened?: SheetReopen
 }
 
-const sameList = (a: readonly string[], b: readonly string[]) =>
+export const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i])
 
 export type CeremonyGate = (options?: GateOptions) => Promise<GateResult>
@@ -110,17 +111,17 @@ export const PHONE_CREATION: LaptopCreation = { local: false, chromeTip: false }
 /** One gate() call; `reject` points at whatever the call is currently waiting on. */
 type Attempt = { reject: (err: Error) => void }
 
-async function probeReach(): Promise<PhoneReach> {
+async function probeReach(auth: Session["auth"]): Promise<PhoneReach> {
   try {
-    return (await getAuthService().probePhoneReach()) ?? "unknown"
+    return await auth.probePhoneReach()
   } catch {
     return "unknown"
   }
 }
 
-async function probeCreation(): Promise<LaptopCreation> {
+async function probeCreation(auth: Session["auth"]): Promise<LaptopCreation> {
   try {
-    return (await getAuthService().probeLaptopCreation?.()) ?? PHONE_CREATION
+    return await auth.probeLaptopCreation()
   } catch {
     return PHONE_CREATION
   }
@@ -129,9 +130,19 @@ async function probeCreation(): Promise<LaptopCreation> {
 type Probed = { reach: PhoneReach; creation: LaptopCreation }
 
 /** Both probes for one attempt, so a creation sheet never opens on half an answer. */
-async function probe(): Promise<Probed> {
-  const [reach, creation] = await Promise.all([probeReach(), probeCreation()])
+async function probe(auth: Session["auth"]): Promise<Probed> {
+  const [reach, creation] = await Promise.all([probeReach(auth), probeCreation(auth)])
   return { reach, creation }
+}
+
+/** A creation sheet's own probes, per showing (useScreenFlow): `answers` is unset until both land. */
+export function openCreationProbe(auth: Session["auth"]) {
+  const answers = memoryStore<Probed | undefined>(undefined)
+  return {
+    answers: answers.readonly,
+    start: (signal: AbortSignal) =>
+      void probe(auth).then((probed) => signal.aborted || answers.set(probed)),
+  }
 }
 
 /**
@@ -150,6 +161,7 @@ export function useCeremonyGate(
   /** The sheet goes — the screen is moving on — but an attempt past its prompt runs on. */
   dismiss: () => void
 } {
+  const { auth, device } = useSession()
   const [state, setState] = useState<GateState>(IDLE)
   const pending = useRef<Attempt | undefined>(undefined)
   const attempt = useRef<AbortController | undefined>(undefined)
@@ -166,6 +178,7 @@ export function useCeremonyGate(
     attempt.current?.abort()
   }, [dismiss])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -198,7 +211,7 @@ export function useCeremonyGate(
       let openOn = params.openOn
       if (params.probeFirst) {
         setState({ kind: "probing" })
-        probed = await Promise.race([probe(), cancelled])
+        probed = await Promise.race([probe(auth), cancelled])
         if (pending.current !== waiter) throw new GateCancelledError()
         if (params.purpose === "create" && !mayStartLaptopCeremony(probed.reach)) {
           pending.current = undefined
@@ -207,7 +220,8 @@ export function useCeremonyGate(
         }
         if (params.unheld && !openOn) {
           const { choice, supported } = params.unheld
-          const fresh = signUpSheetOptions({ ...probed, preferred: choice })
+          const refusals = device.get().localRefusals
+          const fresh = signUpSheetOptions({ ...probed, preferred: choice, refusals })
           const now = fresh.options.find((o) => o.id === choice)
           if (now && sameList(now.supported, supported)) {
             pending.current = undefined
@@ -217,7 +231,7 @@ export function useCeremonyGate(
           }
           // The pick no longer means what the user saw: the sheet again, never another device in
           // silence. The same option behind other managers is a new pick, so the sheet opens fresh.
-          openOn = now ? signUpSheetOptions(probed).selected : fresh.selected
+          openOn = now ? signUpSheetOptions({ ...probed, refusals }).selected : fresh.selected
         }
       }
       const choice = await new Promise<SignUpChoice | undefined>((resolve, reject) => {
@@ -241,7 +255,7 @@ export function useCeremonyGate(
       if (!mounted.current) throw new GateCancelledError()
       return { ...probed, choice }
     },
-    [],
+    [auth, device],
   )
 
   const gate = useCallback<CeremonyGate>(

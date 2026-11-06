@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto"
 import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { oxideManifestEntries } from "@obsidion/core/oxide"
 import {
@@ -20,6 +20,7 @@ import {
   raceErrorModal,
   readAccountRecords,
   readWalletKey,
+  walletEntries,
   writeWalletKey,
 } from "../support/browser"
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
@@ -121,7 +122,7 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
       .poll(
         async () => {
           await mineCreate()
-          const rows = await readAccountRecords<{ kind?: string; status: string }>(page, "activity")
+          const rows = await readAccountRecords<{ kind?: string; status: string }>(page, "transfers")
           return rows.find((row) => row.kind === "paylink-create")?.status
         },
         { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },
@@ -197,7 +198,8 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     // alone.
     const storageId = await readWalletKey(page, "webwallet.storageId")
     if (storageId) {
-      await writeWalletKey(page, `obsidion.${storageId}.@obsidion/sipa-deposits/records`, null)
+      const deposits = await walletEntries(page, `obsidion.${storageId}.acct/sipaDeposits`)
+      for (const key of Object.keys(deposits)) await writeWalletKey(page, key, null)
     }
     const manifestB = await rollPortal(page, "a-to-b")
     const portalB = oxideManifestEntries(manifestB).at(-1)!.portal as string

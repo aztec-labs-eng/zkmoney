@@ -10,7 +10,7 @@ export default defineConfig({
     environment: "node",
     globals: true,
     pool: "forks",
-    poolOptions: { forks: { singleFork: true } },
+    maxWorkers: 1,
     // A single leg can span a checkpoint wait, the node's ~2min reorg-detection lag
     // (REORG_DETECT_MS), and a re-confirm wait.
     testTimeout: 900_000,

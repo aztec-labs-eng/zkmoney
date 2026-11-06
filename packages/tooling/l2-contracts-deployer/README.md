@@ -53,6 +53,7 @@ The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec-labs/
 | `--l1ChainId`      | L1 chain ID                                                          | per network                                        |
 | `--adminSecretKey` | Admin account secret key (hex)                                       | from env                                           |
 | `--dryRun`         | Print the resolved deploy params and exit (deploys/persists nothing) | false                                              |
+| `--plan`           | Resolve every address and write the envelope (funds/sends nothing)   | false                                              |
 | `-h, --help`       | Show help message                                                    | -                                                  |
 
 ## Contracts

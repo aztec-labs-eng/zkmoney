@@ -8,11 +8,11 @@
  * withdrawal store and the L1 contacts answer what this wallet has already done with the address.
  */
 import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import type { Address, PublicClient } from "viem"
-import { ContactStorage, type Contact, type WithdrawalRecord } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
+import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { session } from "../../platform/session"
+import { useSession, type Session } from "../../session/session"
 
 export type FreshAddressVerdict =
   | { kind: "idle" } // no parseable address
@@ -27,7 +27,7 @@ export type FreshAddressVerdict =
 export interface FreshAddressCheckDeps {
   client: Pick<PublicClient, "getTransactionCount" | "getBalance" | "getCode">
   withdrawals: () => Promise<readonly WithdrawalRecord[]>
-  contacts: () => Promise<Contact[]>
+  contacts: () => Promise<readonly Contact[]>
 }
 
 const DEBOUNCE_MS = 300
@@ -89,7 +89,7 @@ const isLiveL1Contact = (contact: Contact): boolean => {
 export function localVerdict(
   target: string,
   withdrawals: readonly WithdrawalRecord[],
-  contacts: Contact[],
+  contacts: readonly Contact[],
 ): { kind: "linked-deposit" | "withdrew-before" } | null {
   const provenance = contacts
     .filter((c) => c.address.toLowerCase() === target && isLiveL1Contact(c))
@@ -124,21 +124,21 @@ export async function checkFreshAddress(
     return { kind: "contract" }
   const local = localVerdict(target, settled(withdrawals, []), settled(contacts, []))
   if (local) return local
-  const activity =
+  const transfers =
     (nonce.status === "fulfilled" && nonce.value > 0) ||
     (balance.status === "fulfilled" && balance.value > 0n)
-  if (activity) return { kind: "history" }
+  if (transfers) return { kind: "history" }
   const answered = [nonce, balance, code, withdrawals, contacts].every(
     (r) => r.status === "fulfilled",
   )
   return { kind: answered ? "fresh" : "unknown" }
 }
 
-function liveDeps(): FreshAddressCheckDeps {
+function liveDeps(open: Pick<Session, "withdrawals" | "contacts" | "page">): FreshAddressCheckDeps {
   return {
-    client: l1PublicClient(getConfig()),
-    withdrawals: () => session().withdrawals.all(),
-    contacts: () => ContactStorage.get().getEntries(),
+    client: l1PublicClient(open.page.config),
+    withdrawals: () => open.withdrawals.all(),
+    contacts: async () => (open.contacts ? open.contacts.all() : []),
   }
 }
 
@@ -152,31 +152,37 @@ export function useFreshAddressVerdict(
   address: Address | null,
   waitMs?: number,
 ): FreshAddressVerdict {
-  const [verdict, setVerdict] = useState<FreshAddressVerdict>({ kind: "idle" })
+  const session = useSession()
+  const [result, setResult] = useState<{ address: Address; verdict: FreshAddressVerdict }>()
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!address) {
-      setVerdict({ kind: "idle" })
-      return
-    }
+    if (!address) return
     let active = true
-    setVerdict({ kind: "checking" })
     const timer = setTimeout(() => {
-      checkFreshAddress(address, liveDeps())
-        .catch((): FreshAddressVerdict => ({ kind: "unknown" }))
-        .then((result) => {
-          if (active) setVerdict(result)
+      bestEffort("unknown", checkFreshAddress(address, liveDeps(session)))
+        .then((verdict): FreshAddressVerdict => verdict ?? { kind: "unknown" })
+        .then((verdict) => {
+          if (active) setResult({ address, verdict })
         })
     }, DEBOUNCE_MS)
     const cap =
       waitMs &&
-      setTimeout(() => setVerdict((v) => (v.kind === "checking" ? { kind: "unknown" } : v)), waitMs)
+      setTimeout(
+        () =>
+          setResult((r) =>
+            r?.address === address ? r : { address, verdict: { kind: "unknown" } },
+          ),
+        waitMs,
+      )
     return () => {
       active = false
       clearTimeout(timer)
       clearTimeout(cap)
     }
-  }, [address, waitMs])
+  }, [address, waitMs, session])
 
-  return verdict
+  // Keyed by address, so the render that brings a new address never carries the last one's verdict.
+  if (!address) return { kind: "idle" }
+  return result?.address === address ? result.verdict : { kind: "checking" }
 }

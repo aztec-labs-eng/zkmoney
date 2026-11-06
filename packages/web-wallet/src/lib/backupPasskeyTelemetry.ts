@@ -1,4 +1,5 @@
 import type { UnreadableRotationRow } from "@obsidion/front-core"
+import { bestEffortSync } from "@obsidion/core/errors"
 import {
   BackupPasskeyRefusedError,
   type BackupPasskeyFacts,
@@ -42,13 +43,12 @@ function backupPasskeyCeremony(saved: (evidence: PasskeyAnswerEvidence) => void)
 export function backupPasskeyOutcomeFor(
   error: unknown,
 ): Exclude<BackupPasskeyOutcome, "succeeded"> {
-  try {
+  // An error whose fields throw when read is still a failure.
+  return bestEffortSync<Exclude<BackupPasskeyOutcome, "succeeded">>(() => {
     if (isPasskeyCancelled(error)) return "cancelled"
     if (isPasskeyPolicyError(error)) return "refused"
-  } catch {
-    // An error whose fields throw when read is still a failure.
-  }
-  return "failed"
+    return "failed"
+  }, "failed")
 }
 
 /** The id rides only for an `other` provider whose id is itself unlisted, lowercased. */
@@ -62,18 +62,19 @@ function reportBackupPasskeyAdd(
   facts: BackupPasskeyFacts | undefined,
   error?: unknown,
 ): void {
-  try {
-    fireEvent("backup_passkey_add", {
-      outcome,
-      provider: facts?.provider ?? "unknown",
-      device_bound: facts?.deviceBound,
-      prf_at_create: facts?.prfAtCreate,
-      reason: error instanceof BackupPasskeyRefusedError ? error.kind : undefined,
-      aaguid: otherAaguid(facts),
-    })
-  } catch {
-    // Telemetry never fails the add.
-  }
+  // Telemetry never fails the add.
+  bestEffortSync(
+    () =>
+      fireEvent("backup_passkey_add", {
+        outcome,
+        provider: facts?.provider ?? "unknown",
+        device_bound: facts?.deviceBound,
+        prf_at_create: facts?.prfAtCreate,
+        reason: error instanceof BackupPasskeyRefusedError ? error.kind : undefined,
+        aaguid: otherAaguid(facts),
+      }),
+    undefined,
+  )
 }
 
 /**
@@ -92,11 +93,8 @@ export async function trackBackupPasskeyAdd<T>(
   })
   const observe: CeremonyObserver = (event) => {
     if (event.phase !== "created") return
-    try {
-      facts = backupCreationFacts(event.result)
-    } catch {
-      // The add reports with what the browser said, if anything.
-    }
+    // Unreadable facts leave the add with what the browser said, if anything.
+    facts = bestEffortSync(() => backupCreationFacts(event.result), facts)
   }
   let result: T
   try {
@@ -115,23 +113,24 @@ export function reportBackupPasskeySignIn(
   outcome: BackupPasskeyOutcome,
   facts: BackupPasskeyFacts = { provider: "unknown" },
 ): void {
-  try {
-    fireEvent("backup_passkey_sign_in", {
-      outcome,
-      provider: facts.provider,
-      device_bound: facts.deviceBound,
-      aaguid: otherAaguid(facts),
-    })
-  } catch {
-    // Telemetry never fails a sign-in.
-  }
+  // Telemetry never fails a sign-in.
+  bestEffortSync(
+    () =>
+      fireEvent("backup_passkey_sign_in", {
+        outcome,
+        provider: facts.provider,
+        device_bound: facts.deviceBound,
+        aaguid: otherAaguid(facts),
+      }),
+    undefined,
+  )
 }
 
 /** One call per saved rotation the store cannot read, per page load. */
 export function reportBackupRotationUnreadable(row: UnreadableRotationRow): void {
-  try {
-    fireEvent("backup_rotation_unreadable", { phase: row.phase, outcome: row.outcome })
-  } catch {
-    // Telemetry never fails a read.
-  }
+  // Telemetry never fails a read.
+  bestEffortSync(
+    () => fireEvent("backup_rotation_unreadable", { phase: row.phase, outcome: row.outcome }),
+    undefined,
+  )
 }

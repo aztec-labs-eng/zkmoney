@@ -5,8 +5,8 @@
 # placeholder until oxide ships their ERC-4337 stack there — this gate is what makes that a clean
 # early refusal.
 #
-# Read-only: one manifest fetch, no credentials. Shared by deploy-gates.sh (CI prepare) and
-# contracts-deploy.sh --preflight (deployctl), so both fail at the same point.
+# Read-only: one manifest fetch, no credentials. Shared by deployctl's gates and
+# contracts-deploy.sh --preflight.
 
 set -euo pipefail
 

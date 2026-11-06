@@ -84,10 +84,12 @@ import {
   MintableTokenAbi,
   MintableTokenBytecode,
   RegistrationControllerAbi,
+  ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
-  USER_OP_SWEEP_FEE,
   SipaIntent,
+  blessSIPAImplementation,
+  deployAddPasskeySIPA,
   deployForwardingTable,
   deployFrozenDepositsRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -583,7 +585,7 @@ const SANDBOX_SUBSIDY_MIN_CREDITED = 10n ** 17n
 const SANDBOX_SUBSIDY_GAS_PRICE_FLOOR = 10n ** 10n
 
 /**
- * Makes the subsidy read as live to the wallet: a relayer profit, a cap at or above its own quote for a user-op
+ * Makes the subsidy read as live to the wallet: a relayer profit, a cap at or above its own quote for an add-passkey
  * sweep with a clone deploy by a relayer new to the token, a credit minimum, and a token balance.
  */
 async function configureSandboxDepositSubsidy(
@@ -594,7 +596,7 @@ async function configureSandboxDepositSubsidy(
   const subsidy = { address: args.depositSubsidy.toString() as Address, abi: DepositSubsidyAbi } as const
   const feed = { address: args.priceFeed.toString() as Address, abi: MockV3AggregatorAbi } as const
   const [sweepGas, deployGas, freshGas, round, feedDecimals, tokenDecimals, gasPrice] = await Promise.all([
-    publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_USER_OP_CEILING" }),
+    publicClient.readContract({ ...subsidy, functionName: "$sweepGasCeilings", args: [SipaIntent.AddPasskey] }),
     publicClient.readContract({ ...subsidy, functionName: "SWEEP_GAS_DEPLOY_ALLOWANCE" }),
     publicClient.readContract({ ...subsidy, functionName: "FRESH_BALANCE_GAS" }),
     publicClient.readContract({ ...feed, functionName: "latestRoundData" }),
@@ -616,7 +618,7 @@ async function configureSandboxDepositSubsidy(
     await client.writeContract({
       ...subsidy,
       functionName: "setDepositConfig",
-      args: [USER_OP_SWEEP_FEE, max, SANDBOX_SUBSIDY_MIN_CREDITED],
+      args: [ADD_PASSKEY_SWEEP_FEE, max, SANDBOX_SUBSIDY_MIN_CREDITED],
     }),
   )
   await waitFor(
@@ -933,7 +935,7 @@ export async function ensureSponsoredFpcPublished(params: {
 }
 
 /**
- * Deploy the band-invariant L1 contracts (the alternative to adopting them from a v4 manifest).
+ * Deploy the band-invariant L1 contracts (the alternative to adopting them from a source manifest).
  * Builds its own clients from the same relayer key the caller uses, so the deployer/owner match
  * and the viem client types are the proven inferred ones.
  */
@@ -1162,9 +1164,12 @@ export async function deployLocalOxideSandbox(params: {
   aztecNodeUrl: string
   /** The enclave image this deployment's TeeRegistry admits. */
   pcr0: Buffer
-  /** Adopt these shared L1 contracts (from a v4 band manifest) instead of deploying them. */
+  /** Adopt these shared L1 contracts (the source band's) instead of deploying them. */
   adoptShared?: SharedAddresses
-  /** With `adoptShared`: keep only its accounts and token, and deploy a new name-core (another Oxide generation). */
+  /**
+   * With `adoptShared`: keep only its accounts and token, and deploy a new name-core (another Oxide generation).
+   * Required when the adopted SIPA factory predates the add-passkey intent: blessing that intent on it reverts.
+   */
   newNameCore?: boolean
   /** Deploy Sky savings as the deployment's second bridge. */
   sky: boolean
@@ -1232,9 +1237,9 @@ export async function deployLocalOxideSandbox(params: {
     )
   }
 
-  // Shared L1 contracts: adopt the v4 band's set (both bands then share one token/registry/
-  // factory set — the migration reclaim needs the exited token to be the v5 portal's underlying),
-  // or deploy fresh when running a standalone band.
+  // Shared L1 contracts: adopt the source band's set (both bands then share one token/registry/
+  // factory set — the migration reclaim needs the exited token to be the destination portal's
+  // underlying), or deploy fresh when running a standalone band.
   let shared =
     params.adoptShared ??
     (await deploySharedContracts({
@@ -1385,9 +1390,9 @@ export async function deployLocalOxideSandbox(params: {
               sweepTip: registrationSweepFee(),
             },
             {
-              intent: SipaIntent.UserOp,
+              intent: SipaIntent.AddPasskey,
               beneficiaryFee: 0n,
-              sweepTip: USER_OP_SWEEP_FEE,
+              sweepTip: ADD_PASSKEY_SWEEP_FEE,
             },
           ],
         },
@@ -1408,15 +1413,24 @@ export async function deployLocalOxideSandbox(params: {
           : []),
       ],
     })
-    const {
-      depositSIPAImplementation,
-      registrationSIPAImplementation,
-      userOpSIPAImplementation,
-    } = await deploySIPAImplementations(walletClient, publicClient, {
-      sipaFactory: shared.sipaFactory as Address,
-      forwardingTable,
+    const { depositSIPAImplementation, registrationSIPAImplementation } =
+      await deploySIPAImplementations(walletClient, publicClient, {
+        sipaFactory: shared.sipaFactory as Address,
+        forwardingTable,
+        nameRegistry: shared.registry as Address,
+      })
+    if (!shared.namePortal) throw new Error("The add-passkey SIPA needs a NamePortal; none in the shared set")
+    const addPasskeySIPAImplementation = await deployAddPasskeySIPA(walletClient, publicClient, {
+      accountFactory: shared.accountFactory as Address,
       nameRegistry: shared.registry as Address,
+      namePortal: shared.namePortal as Address,
     })
+    await blessSIPAImplementation(
+      walletClient,
+      publicClient,
+      shared.sipaFactory as Address,
+      addPasskeySIPAImplementation,
+    )
     // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
     // manifest entry at boot.
     const operationExecutor = await deployOperationExecutor(extendedClient)
@@ -1438,7 +1452,7 @@ export async function deployLocalOxideSandbox(params: {
       priceFeed,
     })
     console.log(
-      `User-op SIPA implementation ${userOpSIPAImplementation}; DAI deposit subsidy configured and funded`,
+      `Add-passkey SIPA implementation ${addPasskeySIPAImplementation}; DAI deposit subsidy configured and funded`,
     )
     // The deployed bridges' fee by default, paid to the stand-in FPC funder.
     // OXIDE_SANDBOX_WITHDRAWAL_FEE=0 deploys a fee-free executor.
@@ -1633,9 +1647,9 @@ for the DAI bridge from those supplied addresses.`)
   const aztecNodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
   const chainId = env("OXIDE_SANDBOX_CHAIN_ID", DEFAULT_CHAIN_ID)
   const manifestPath = resolve(String(values.manifestPath))
-  // Partial adoption: point the v5 band at the v4 band's manifest to reuse its shared L1
-  // contracts (token/registry/factories) and deploy only the per-generation set. Both bands then
-  // share one token, so the migration's exited v4 token IS the v5 portal's underlying.
+  // Partial adoption: point the destination band at the source band's manifest to reuse its shared
+  // L1 contracts (token/registry/factories) and deploy only the per-generation set. Both bands then
+  // share one token, so the migration's exited source token IS the destination portal's underlying.
   const adoptSharedFrom = env("OXIDE_SANDBOX_ADOPT_SHARED_FROM")
   const adoptShared = adoptSharedFrom
     ? extractSharedAddresses(await loadManifestJson(adoptSharedFrom))

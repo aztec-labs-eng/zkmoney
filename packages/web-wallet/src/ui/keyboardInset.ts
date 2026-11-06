@@ -5,7 +5,8 @@
  * root and lifts itself above the keyboard; where the page resizes instead, the inset is zero and
  * nothing changes.
  */
-import { useEffect, type RefObject } from "react"
+import type { RefObject } from "react"
+import { useDomEffect } from "./useDomEffect"
 
 export const KEYBOARD_INSET_PROPERTY = "--ww-keyboard-inset"
 export const VISIBLE_HEIGHT_PROPERTY = "--ww-visible-height"
@@ -44,7 +45,7 @@ export function useKeyboardInset(
   active = true,
   bottomOf: (element: HTMLElement) => number = (element) => element.getBoundingClientRect().bottom,
 ): void {
-  useEffect(() => {
+  useDomEffect(() => {
     const viewport = window.visualViewport
     const element = root.current
     if (!active || !viewport || !element) return

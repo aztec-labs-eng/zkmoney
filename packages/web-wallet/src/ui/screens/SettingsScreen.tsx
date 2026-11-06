@@ -13,27 +13,30 @@ import {
   StatusBadge,
   type IconName,
 } from "@obsidion/web-ds"
-import { useConfigValue } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
-import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { useStore } from "@obsidion/front-core"
+import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
+import { backupPasskeySettingsEnabled } from "../../config/features"
+import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
-import { PasskeysModal } from "../PasskeysModal"
-import { useBackupRotation } from "../../features/backupPasskey/backupRotationStore"
-import { openMigrationDialog } from "../../features/migration/migrationDialog"
+import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
+import { useBackupRotation } from "../../features/backupPasskey/backupRotations"
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
-import { StrandedRecoveryModal } from "../../features/deposit/StrandedRecoveryModal"
+import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
 import { NON_CONTACT_REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useNonContactRequests } from "../../features/requests/useNonContactRequests"
 import { RESET_PATH } from "../ResetScreen"
-import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
-import { useRegistrationTagChangeable } from "../../features/onboarding/openRegistration"
-import { ChooseNameSheet } from "../../features/onboarding/ChooseNameSheet"
+import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
+import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
+import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
+import { selectHistoryRow } from "../../features/backupPasskey/accountHistory"
+import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
+import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -69,10 +72,11 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
 /** Settings card: identity, feedback banner, general/others/socials groups, version. */
 export function SettingsScreen() {
   const navigate = useNavigate()
-  const config = getConfig()
-  const identity = loadWalletIdentity()
-  const [hideBal, setHideBal] = useHideBalances()
-  const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
+  const { database, device, identity: entered, page } = useSession()
+  const { config } = page
+  const hideBal = useStore(device, (s) => s.hideBalances)
+  const identity = useStore(entered).value
+  const consent = useStore(device, (s) => s.analyticsConsent)
   const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<
     | "feedback"
@@ -85,14 +89,16 @@ export function SettingsScreen() {
     | "config"
     | "name"
     | "passkeys"
+    | "history"
   >()
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()
+  const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     // Uses change with every sponsored batch, so each visit reads again.
     allowance.refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit
   }, [])
 
   return (
@@ -141,12 +147,22 @@ export function SettingsScreen() {
           <SettingsRow
             icon="eye-off"
             label="Hide balance"
-            trailing={<GradientToggle isOn={hideBal} onChange={setHideBal} />}
+            trailing={
+              <GradientToggle
+                isOn={hideBal}
+                onChange={(on) => savePrefs(database, { hideBalances: String(on) })}
+              />
+            }
           />
           <SettingsRow
             icon="database"
             label="Share anonymous usage data"
-            trailing={<GradientToggle isOn={consent} onChange={(on) => void setConsent(on)} />}
+            trailing={
+              <GradientToggle
+                isOn={consent}
+                onChange={(on) => void saveSetting(database, "analyticsConsent", on)}
+              />
+            }
           />
           <SettingsRow
             icon="at"
@@ -181,6 +197,24 @@ export function SettingsScreen() {
               </>
             }
           />
+          {/* Only adding a backup passkey makes an entry. */}
+          {(backupPasskeySettingsEnabled || historyRow !== "none") && (
+            <SettingsRow
+              icon="history-clock"
+              label={historyCopy.title}
+              onClick={() => setModal("history")}
+              trailing={
+                <>
+                  {historyRow === "found" ? (
+                    <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
+                  ) : (
+                    <Trailing>{historyCopy.row[historyRow]}</Trailing>
+                  )}
+                  <RowChevron />
+                </>
+              }
+            />
+          )}
           <SettingsRow
             icon="link"
             label="Network"
@@ -299,21 +333,8 @@ export function SettingsScreen() {
       {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
-      {modal === "passkeys" && (
-        <PasskeysModal
-          onClose={() => setModal(undefined)}
-          onAction={(action) => {
-            if (action === "sponsorship") setModal("allowance")
-            else if (action === "activity") {
-              setModal(undefined)
-              navigate("/activity")
-            } else {
-              setModal(undefined)
-              openMigrationDialog()
-            }
-          }}
-        />
-      )}
+      {modal === "passkeys" && <PasskeysSheet onClose={() => setModal(undefined)} />}
+      {modal === "history" && <AccountHistorySheet onClose={() => setModal(undefined)} />}
       {modal === "allowance" && (
         <WalletAboutLimitsSheet
           topic="sponsorship"
@@ -324,13 +345,19 @@ export function SettingsScreen() {
       {modal === "limits" && (
         <WalletAboutLimitsSheet capacity={false} onClose={() => setModal(undefined)} />
       )}
-      {modal === "endpoints" && <EndpointsModal onClose={() => setModal(undefined)} />}
+      {modal === "endpoints" && (
+        <EndpointsModal config={config} onClose={() => setModal(undefined)} />
+      )}
       {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />
       )}
       {modal === "recover" && <StrandedRecoveryModal onClose={() => setModal(undefined)} />}
       {modal === "name" && identity?.handle && (
-        <ChooseNameSheet tag={identity.handle} onClose={() => setModal(undefined)} />
+        <ChooseNameSheet
+          tag={identity.handle}
+          claim={claimChosenName}
+          onClose={() => setModal(undefined)}
+        />
       )}
     </div>
   )

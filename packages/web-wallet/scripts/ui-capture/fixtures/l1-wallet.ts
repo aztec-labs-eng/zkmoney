@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react"
-import * as actual from "../../../src/features/deposit/l1Wallet"
+import * as actual from "../../../src/session/l1Wallet"
 import { DEMO_L1_ACCOUNT } from "../../../src/dev/fakeL1Rpc"
 import { fixtureState, pause } from "./control"
-export * from "../../../src/features/deposit/l1Wallet"
+export * from "../../../src/session/l1Wallet"
 let connected = false
 // The stand-in picker: up from the connect click until the fake wallet lands.
 let picking = false
@@ -24,5 +24,6 @@ export const useL1Wallet: typeof actual.useL1Wallet = (opts) => {
     connect: async () => { picking = true; notify(); await pause(300); setConnected(true) },
     disconnect: () => setConnected(false),
     switchNetwork: async () => {}, selectAccount: () => {}, switchAccount: async () => {},
+    wagmi: real.wagmi,
   }
 }

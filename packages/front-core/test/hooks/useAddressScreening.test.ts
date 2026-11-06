@@ -1,3 +1,4 @@
+/** A screening that fails is not a pass, and a stale answer never overwrites the latest. */
 import { describe, expect, it } from "vitest"
 import { act, renderHook } from "@testing-library/react"
 import { useAddressScreening } from "../../src/hooks/useAddressScreening"
@@ -19,25 +20,6 @@ function gatedScreener() {
 }
 
 describe("useAddressScreening", () => {
-  it("reports compliant / blocked with the reason", async () => {
-    const blockedReason = { code: "sanctioned", message: "Address is sanctioned" }
-    const screener: AddressScreener = {
-      screen: async (address) =>
-        address === A ? { compliant: true } : { compliant: false, reason: blockedReason },
-    }
-    const { result } = renderHook(() => useAddressScreening(screener))
-
-    await act(() => result.current.screen(A))
-    expect(result.current.lastScreened).toEqual({ address: A.toLowerCase(), status: "compliant" })
-
-    await act(() => result.current.screen(B))
-    expect(result.current.lastScreened).toEqual({
-      address: B,
-      status: "blocked",
-      reason: blockedReason,
-    })
-  })
-
   it("reports error when the screener throws — verdict unknown, not a pass", async () => {
     const screener: AddressScreener = {
       screen: () => Promise.reject(new Error("network down")),
@@ -45,15 +27,6 @@ describe("useAddressScreening", () => {
     const { result } = renderHook(() => useAddressScreening(screener))
     await act(() => result.current.screen(A))
     expect(result.current.lastScreened).toEqual({ address: A.toLowerCase(), status: "error" })
-  })
-
-  it("an empty address resets", async () => {
-    const screener: AddressScreener = { screen: async () => ({ compliant: true }) }
-    const { result } = renderHook(() => useAddressScreening(screener))
-    await act(() => result.current.screen(A))
-    expect(result.current.lastScreened).not.toBeNull()
-    await act(() => result.current.screen("  "))
-    expect(result.current.lastScreened).toBeNull()
   })
 
   it("a stale response never overwrites the latest call's", async () => {

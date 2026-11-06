@@ -1,23 +1,23 @@
 /**
- * The detail sheet's view of a deposit this wallet just broadcast, before the SIPA sync loop has a
- * record of it. It carries the figures the user was charged and upgrades field by field as
- * discovery, the sweep and the claim land in the store. Discovery of a pooled address writes a
- * placeholder record, stamped from the manifest token before anything was sent there, so the merge
- * keeps the charged figures over a placeholder's and takes every other field the store holds.
+ * The detail sheet's view of a deposit this wallet just broadcast, before the SIPA sync loop fills
+ * its record. It carries the figures the user was charged and upgrades field by field as
+ * discovery, the sweep and the claim land in the store. Until discovery the address's record is a
+ * placeholder, stamped from the manifest token before anything was sent there, so the merge keeps
+ * the charged figures over a placeholder's and takes every other field the store holds.
  */
-import type { SIPADepositRecord } from "@obsidion/front-core"
-import type { SentDeposit } from "./DepositFromWalletModal"
-import type { DepositDisplayFacts } from "./loadDepositFacts"
+import type { SipaDeposit } from "@obsidion/front-core"
+import type { SentDeposit } from "./DepositFromWalletModal/DepositFromWalletModal"
+import type { DepositDisplayFacts } from "../sipa/loadDepositFacts"
 
 /**
- * Display-only stand-in for the record event discovery has not created yet. It carries the quoted
+ * Display-only stand-in for the deposit discovery has not recorded yet. It carries the quoted
  * fee in its row token's base units, the units a record's amounts are in, so it reproduces the charge.
  */
 export function pendingDepositRecord(
   sent: SentDeposit,
   l1ChainId: number,
   facts: DepositDisplayFacts,
-): SIPADepositRecord {
+): SipaDeposit {
   return {
     sipaAddress: sent.address,
     phase: "funding",
@@ -49,23 +49,23 @@ const PLACEHOLDER_PHASES = ["resolved", "broadcast"]
 /** Fields the store actually knows. A placeholder carries a zero amount in a phase that precedes
  *  any transfer. A zero amount in any other phase is settled, a recovered deposit among them, and
  *  keeps its own fields. */
-function knownFields(stored: SIPADepositRecord): Partial<SIPADepositRecord> {
+function knownFields(stored: SipaDeposit): Partial<SipaDeposit> {
   const placeholder = PLACEHOLDER_PHASES.includes(stored.phase) && Number(stored.amount) === 0
   const entries = Object.entries(stored).filter(([key, value]) => {
     if (value === undefined || value === null || value === "") return false
     return !(placeholder && PLACEHOLDER_FIELDS.includes(key))
   })
-  return Object.fromEntries(entries) as Partial<SIPADepositRecord>
+  return Object.fromEntries(entries) as Partial<SipaDeposit>
 }
 
 /** The charged figures under whatever the store has learned since. Undefined while the quote is
  *  still loading and the store holds nothing for the address. */
 export function sentDepositRecord(
   sent: SentDeposit,
-  stored: SIPADepositRecord | undefined,
+  stored: SipaDeposit | undefined,
   l1ChainId: number,
   facts?: DepositDisplayFacts,
-): SIPADepositRecord | undefined {
+): SipaDeposit | undefined {
   if (!facts) return stored
   const pending = pendingDepositRecord(sent, l1ChainId, facts)
   return stored ? { ...pending, ...knownFields(stored) } : pending

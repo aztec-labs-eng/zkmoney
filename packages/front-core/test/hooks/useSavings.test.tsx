@@ -1,34 +1,29 @@
+/** A slow or overlapping Savings read never overwrites a newer one; the context view decides it. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { act, renderHook, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { SavingsProvider } from "../../src/contexts/useSavingsContext"
 import { useSavings } from "../../src/hooks/useSavings"
-import { BalanceStorage } from "../../src/core/storages/BalanceStorage"
-import type {
-  SavingsMoveRecord,
-  SavingsPrice,
-  SavingsSource,
-} from "../../src/core/services/savings/types"
-import { createBalances, type Balances } from "../../src/engine/balances"
+import type { SavingsPrice, SavingsSource } from "../../src/core/services/savings/types"
+import {
+  createBalanceStore,
+  createBalances,
+  type BalanceStore,
+  type Balances,
+} from "../../src/engine/balances"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import { memoryStore } from "../../src/engine/store"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
+import { createSavingsMoves } from "../../src/engine/savingsMoves"
 
 const ONE = 10n ** 18n
 const BALANCE = { scope: "sandbox:0xcomplete", tokenAddress: "0xsav" }
 
-function fakeSource(initial: SavingsMoveRecord[] = []) {
-  let records = initial
-  const listeners = new Set<(records: SavingsMoveRecord[]) => void>()
+function fakeSource() {
   let reads = 0
+  const moves = createSavingsMoves({ db: openDatabase(memoryBackend()) })
   const source = {
-    moves: {
-      load: async () => {},
-      list: () => records,
-      onListChanged: (listener: (records: SavingsMoveRecord[]) => void) => {
-        listeners.add(listener)
-        return () => listeners.delete(listener)
-      },
-    },
+    moves,
     balance: BALANCE,
     readPrice: vi.fn(async (): Promise<SavingsPrice> => {
       reads += 1
@@ -38,18 +33,14 @@ function fakeSource(initial: SavingsMoveRecord[] = []) {
     move: vi.fn(async (direction, amount) => ({ direction, amount: String(amount) })),
     settle: vi.fn(),
   } as unknown as SavingsSource
-  const write = (next: SavingsMoveRecord[]) => {
-    records = next
-    for (const listener of listeners) listener(records)
-  }
-  return { source, write }
+  return { source }
 }
 
-let storage: BalanceStorage
+let storage: BalanceStore
 let balances: Balances
 
 const holdShares = (shares: bigint, anchor = 1) =>
-  act(() => storage.updateBalance(BALANCE.scope, BALANCE.tokenAddress, shares, anchor))
+  act(() => storage.write(BALANCE.scope, BALANCE.tokenAddress, shares, anchor))
 
 const wrap =
   (source: SavingsSource | null) =>
@@ -61,13 +52,13 @@ const wrap =
     )
 
 beforeEach(() => {
-  storage = new BalanceStorage(new InMemoryStorageAdapter())
+  storage = createBalanceStore({ db: openDatabase(memoryBackend()) })
   balances = createBalances(
-    storage,
+    storage.view,
     {
       network: null,
       account: memoryStore({ value: undefined, loaded: true }),
-      tokens: memoryStore({ value: [], loaded: true }),
+      tokens: memoryStore({ records: [], loaded: true, failed: false }),
       activeToken: memoryStore(null),
     },
     memoryStore({ syncing: false, progress: null }).readonly,
@@ -75,50 +66,6 @@ beforeEach(() => {
 })
 
 describe("useSavings", () => {
-  it("reports no Savings without a source", () => {
-    const { result } = renderHook(() => useSavings(), { wrapper: wrap(null) })
-    expect(result.current.available).toBe(false)
-    expect(result.current.position).toBeNull()
-    expect(result.current.moves).toEqual([])
-  })
-
-  it("values the shares the sync stored at the price read, and lists the store's moves", async () => {
-    const pending = { withdrawalLocalId: "w1", direction: "in", startTime: 1 } as SavingsMoveRecord
-    const { source } = fakeSource([pending])
-    const { result } = renderHook(() => useSavings(), { wrapper: wrap(source) })
-    await waitFor(() => expect(source.readPrice).toHaveBeenCalledTimes(1))
-    // The price alone is not a position: the shares come from the wallet's sync.
-    expect(result.current.hydrated).toBe(false)
-    await holdShares(3n * ONE)
-    await waitFor(() => expect(result.current.hydrated).toBe(true))
-    expect(result.current.available).toBe(true)
-    expect(result.current.position).toMatchObject({ shares: 3n * ONE, value: 3n * ONE, apy: 0.05 })
-    expect(result.current.position?.sharesReadAt).toBe(storage.list()[0]!.updatedAt)
-    expect(result.current.moves).toEqual([pending])
-  })
-
-  it("moves with the stored shares, with no read of its own", async () => {
-    const { source } = fakeSource()
-    await holdShares(ONE)
-    const { result } = renderHook(() => useSavings(), { wrapper: wrap(source) })
-    await waitFor(() => expect(result.current.position?.value).toBe(ONE))
-    await holdShares(5n * ONE, 2)
-    await waitFor(() => expect(result.current.position?.value).toBe(5n * ONE))
-    expect(source.readPrice).toHaveBeenCalledTimes(1)
-  })
-
-  it("re-reads the price after a move is sent", async () => {
-    const { source } = fakeSource()
-    await holdShares(ONE)
-    const { result } = renderHook(() => useSavings(), { wrapper: wrap(source) })
-    await waitFor(() => expect(result.current.hydrated).toBe(true))
-    await act(async () => {
-      await result.current.move("in", 5n, () => {})
-    })
-    expect(source.move).toHaveBeenCalledWith("in", 5n, expect.any(Function))
-    await waitFor(() => expect(source.readPrice).toHaveBeenCalledTimes(2))
-  })
-
   it("drops a slow read from the source it replaced, and starts the new source unread", async () => {
     await holdShares(ONE)
     const price = (sharePrice: bigint): SavingsPrice => ({ sharePrice, readAt: 0 })

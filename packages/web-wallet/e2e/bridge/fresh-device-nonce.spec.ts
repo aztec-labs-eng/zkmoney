@@ -1,6 +1,6 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test } from "@playwright/test"
-import { mineBlocks } from "../support/chain"
+import { expect, test } from "../support/test"
+import { mineBlocks, pacedMiner } from "../support/chain"
 import {
   addVirtualAuthenticator,
   afterOnePrompt,
@@ -8,7 +8,6 @@ import {
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   wipeBrowserData,
-  walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import {
@@ -45,20 +44,22 @@ interface Derivation {
   published: boolean
 }
 
-/** Every derivation this origin holds: the handed-out slot entry plus the pre-broadcast pool. */
+/** Every address this origin derived for itself, published once its broadcast landed. */
 async function derivations(page: import("@playwright/test").Page): Promise<Derivation[]> {
-  return Object.values(await walletEntries(page, "webwallet.sipa.address.")).flatMap((raw) => {
-    const parsed = JSON.parse(raw) as Derivation | Derivation[] | null
-    return Array.isArray(parsed) ? parsed : parsed ? [parsed] : []
-  })
+  return (await depositRecords(page)).flatMap((r) =>
+    r.slot
+      ? [{ address: r.sipaAddress, ...r.slot, published: r.broadcast?.state === "landed" }]
+      : [],
+  )
 }
 
-/** The per-account slot counter, `{ day, next }`, or null on a device that never derived. */
+/** The next slot of the latest day this device derived on, or null on a device that never did. */
 async function slotCounter(page: import("@playwright/test").Page) {
-  const [raw] = Object.entries(await walletEntries(page, "webwallet.sipa."))
-    .filter(([k]) => k.endsWith(".slot"))
-    .map(([, v]) => v)
-  return raw ? (JSON.parse(raw) as { day: number; next: number }) : null
+  const derived = await derivations(page)
+  if (derived.length === 0) return null
+  const day = Math.max(...derived.map((d) => d.day))
+  const next = Math.max(...derived.filter((d) => d.day === day).map((d) => slotOf(d.nonce))) + 1
+  return { day, next }
 }
 
 test("a fresh device skips every deposit slot this account already broadcast today", async ({
@@ -70,7 +71,7 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page, "device A")
   page.on("console", (m) => {
-    if (m.text().includes("[sipaGateway] slot floor")) console.log(`[floor] ${m.text()}`)
+    if (m.text().includes("[sipaAddresses] slot floor")) console.log(`[floor] ${m.text()}`)
   })
   await onboard(page, handle, FLOW_TIMEOUT)
 
@@ -91,6 +92,20 @@ test("a fresh device skips every deposit slot this account already broadcast tod
     await waitForDepositPool(page, SIPA_POOL_TARGET)
     await collectA()
   }
+  // Wait for every slot A derived to land: the wipe ends a broadcast still in flight, and B would
+  // take its slot. A failed attempt backs off, so this waits as long as a pool fill does.
+  const mine = pacedMiner()
+  await expect
+    .poll(
+      async () => {
+        await collectA()
+        if ([...seenA.values()].every((d) => d.published)) return true
+        await mine()
+        return false
+      },
+      { timeout: 300_000, intervals: [1_000] },
+    )
+    .toBe(true)
   const derivedA = [...seenA.values()]
   const counterA = await slotCounter(page)
   expect(counterA).not.toBeNull()
@@ -158,8 +173,7 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   )
   test.skip(counterB!.day !== counterA!.day, "the chain day changed between devices A and B")
 
-  // The floor is what A BROADCAST, not what it derived: a slot whose publish never landed has no
-  // note on chain and is free for any device to take.
+  // The floor is what A BROADCAST: every slot A derived has landed by now, so B takes none of them.
   const publishedA = new Set(derivedA.filter((d) => d.published).map((d) => slotOf(d.nonce)))
   const addressesA = new Set(derivedA.map((d) => d.address.toLowerCase()))
   expect(publishedA.size).toBeGreaterThanOrEqual(SLOTS_A)

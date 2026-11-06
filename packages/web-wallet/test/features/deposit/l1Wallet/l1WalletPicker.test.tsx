@@ -1,8 +1,4 @@
-/**
- * The deposit screen holds a funding click only while the wallet picker is up, so the adapter has
- * to say when it is: `pickerOpen` mirrors RainbowKit's connect-modal state, and `connect` raises
- * that modal while nothing is connected.
- */
+/** Guard: `pickerOpen` holds a funding click only while the wallet picker is up. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -24,15 +20,15 @@ vi.mock("@rainbow-me/rainbowkit", () => ({
 vi.mock("wagmi", () => ({
   useAccount: () => ({ isConnecting: false, isReconnecting: false }),
   useSwitchChain: () => ({ switchChainAsync: vi.fn(), isPending: false }),
+  useConfig: () => ({}),
 }))
 vi.mock("wagmi/actions", () => ({
   getAccount: () => ({}),
   switchChain: vi.fn(),
   disconnect: vi.fn(),
 }))
-vi.mock("../../../../src/features/deposit/wagmi", () => ({ wagmiConfig: () => ({}) }))
 
-const { useL1Wallet } = await import("../../../../src/features/deposit/l1Wallet")
+const { useL1Wallet } = await import("../../../../src/session/l1Wallet")
 
 let latest: ReturnType<typeof useL1Wallet> | undefined
 function Probe() {

@@ -3,7 +3,7 @@ import pg from "pg"
 import { readFileSync } from "node:fs"
 import type { AddressInfo } from "node:net"
 import { createApp } from "../../app.js"
-import { createReportDatabase, psql, readerUrl, testDatabaseUrl } from "./provisioner.js"
+import { createReportDatabase, readerUrl, sql, testDatabaseUrl } from "./provisioner.js"
 
 export const reportEnvironments = ["staging", "production"] as const
 export type ReportEnvironment = (typeof reportEnvironments)[number]
@@ -109,8 +109,8 @@ export async function reportButtonServer() {
         password: `local-${environment}-reader-${instance}`,
       }
       cleanup.push(async () => {
-        psql("postgres", "postgres", `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`)
-        psql("postgres", "postgres", `DROP ROLE IF EXISTS "${reader.role}"`)
+        await sql("postgres", `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`)
+        await sql("postgres", `DROP ROLE IF EXISTS "${reader.role}"`)
       })
       await createReportDatabase(database, { environment, ...reader })
       databases[environment] = database

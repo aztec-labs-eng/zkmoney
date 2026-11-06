@@ -103,7 +103,7 @@ Three tiers, each in its own AWS account. They share one Terraform shape; only t
 | L1 chain | Sepolia | Sepolia | Ethereum mainnet |
 | Wallet | `wallet.dev.zk.money` | `wallet.staging.zk.money` | `wallet.zk.money` |
 | Config profile id | `dev-v5` | `staging-v5` | `prod-v5` |
-| Deploys | Dispatch from a branch | Dispatch from an allowed ref | Release tag `v<semver>` (optional `-bootstrap` suffix), or code-only dispatch from `next` |
+| Deploys | Dispatch from a branch | Dispatch from an allowed ref | Release tag `v<semver>` (optional `-bootstrap` suffix), or code-only dispatch from `main` |
 | Sizing | 1 task per service, 1 NAT, small DB | Same as dev | 2+ tasks, 2 NATs, Multi-AZ DB |
 | Alarms notify | No | No | Slack |
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { amountError, decimalInput } from "../../ui/format"
-import type { CodeForm, ReceiveCode } from "./receiveCode"
+import type { ReceiveCode } from "@obsidion/front-core"
+import type { CodeForm } from "./receiveCode"
 import { parseRequestAmount } from "./receiveView"
 
 /** Typing settles for this long before the code is minted again. */
@@ -29,6 +30,7 @@ export function useCodeForm(
   const applied = useRef(keyOf(0, ""))
 
   // A code from elsewhere (a fresh visit, the next one after a payment) resets the form.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!code) return
     const key = keyOf(code.amount, code.note ?? "")
@@ -39,6 +41,7 @@ export function useCodeForm(
   }, [code])
 
   const parsed = amount.trim() ? parseRequestAmount(amount) : 0
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!code || parsed === null) return
     const key = keyOf(parsed, note)

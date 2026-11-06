@@ -2,7 +2,7 @@ import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import {
   createPublicClient,
   erc20Abi,

@@ -79,6 +79,7 @@ esac
     slicePath,
     manifestUrl: `file://${manifestPath}`,
     bin,
+    targetsDir: join(dir, "targets"),
   }
   if (profile) writeFileSync(profilePath, JSON.stringify(profile(h)))
   return h
@@ -92,6 +93,7 @@ function run(h, { portal, manifestUrl = h.manifestUrl } = {}) {
       ...process.env,
       PATH: `${h.bin}:${process.env.PATH}`,
       READ_SSM_FACTS_BIN: join(h.bin, "read-ssm-facts.sh"),
+      DEPLOY_TARGETS_DIR: h.targetsDir,
       MANIFEST_AZTEC_VERSION: "v5",
       MANIFEST_SLICE_PATH: h.slicePath,
       OXIDE_PORTAL: portal ?? "",

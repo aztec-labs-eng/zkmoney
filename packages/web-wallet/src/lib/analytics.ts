@@ -1,6 +1,8 @@
 import { sha256 } from "@noble/hashes/sha2"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { isDemoMode } from "../dev/demoFlag"
 import { deviceStorage } from "../platform/storage/rollupStorage"
+import { removeOlderAnalyticsIds } from "../platform/storage/storageMigrations/analyticsIds"
 import { firstInTab, landingAttribution } from "./trafficSource"
 
 /** Every event the web wallet emits, grouped by funnel. */
@@ -97,6 +99,13 @@ export type AnalyticsEvent =
   // One per saved backup rotation the wallet cannot read, per page load: its phase and latest
   // funding outcome, never the row (lib/backupPasskeyTelemetry.ts).
   | "backup_rotation_unreadable"
+  // ── v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts) ──
+  | "migration_prompted"
+  | "migration_started"
+  | "migration_stage"
+  | "migration_step_failed"
+  | "migration_resumed"
+  | "migration_completed"
 
 /**
  * The onboarding stream (docs/analytics/signup-funnel-events.md): sent on the signup platform
@@ -145,13 +154,6 @@ export type OnboardingEvent =
   | "registration_deposit_funded"
   | "registration_deposit_swept"
   | "registration_lapsed"
-  // A registered user changing tag (features/onboarding/tagChangeFunnel.ts).
-  | "tag_change_opened"
-  | "tag_change_route_chosen"
-  | "tag_change_confirmed"
-  | "tag_change_funded"
-  | "tag_change_registered"
-  | "tag_change_abandoned"
   // The in-app browser card (features/identity/inAppCardTelemetry.ts): its first display per page
   // load per moment, and each control tapped.
   | "onboarding_in_app_shown"
@@ -175,6 +177,7 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
  * identifier (see `fireSignupEvent`), and a report the user submits by hand, which is its own
  * consent.
  */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let consentGranted: () => boolean = () => false
 
 export function bindAnalyticsConsent(getter: () => boolean) {
@@ -195,8 +198,6 @@ export const ANALYTICS_CONSENT_COPY =
   "Share anonymous data on how you use the wallet — like timings and paylink activity shown in amount ranges (e.g., “under $50”) linked to an anonymized ID. Exact amounts, addresses, or tags are never shared. Signup and login steps are always counted, with no ID. You can update this anytime in settings."
 
 const BASE_ID_KEY = "zkm_bid"
-/** Storage keys of the pre-base independent random ids; unread now, deleted when the base is minted. */
-const LEGACY_ID_KEYS = ["zkm_sid", "zkm_rid"]
 
 const baseIdMemory: { id?: string } = {}
 
@@ -218,7 +219,7 @@ function baseId(): string {
     if (!id) {
       id = baseIdMemory.id ?? crypto.randomUUID()
       deviceStorage.setItem(BASE_ID_KEY, id)
-      for (const key of LEGACY_ID_KEYS) deviceStorage.removeItem(key)
+      removeOlderAnalyticsIds()
     }
     return (baseIdMemory.id = id)
   } catch {
@@ -247,6 +248,7 @@ function deriveId(domain: string, base: string): string {
   )}-${hex.slice(20)}`
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let derived: { base: string; sid: string; rid: string } | undefined
 
 function derivedIds(): { sid: string; rid: string } {
@@ -568,6 +570,12 @@ const WALLET_FAILURE_CODES: Record<string, FailureCode> = {
   PasskeyEnvelopeError: "backup_envelope_failed",
 }
 
+/** The coded failures the funnel names, by their `WalletError` codes. */
+const ERROR_CODE_FAILURES: Partial<Record<ErrorCode, FailureCode>> = {
+  "account.locked": "wallet_locked",
+  "onboarding.tagMismatch": "tag_mismatch",
+}
+
 /** The passkey policy's refusals, by their stable error names. */
 const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   PhoneRequiredError: "passkey_wrong_device",
@@ -589,11 +597,9 @@ const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
 
 const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/is already taken/, "tag_taken"],
-  [/is not the tag this passkey claimed/, "tag_mismatch"],
   [/sign-in was cancelled/, "signin_cancelled"],
   [/sign-in timed out/, "signin_timeout"],
   [/popup was blocked/, "popup_blocked"],
-  [/wallet is locked/, "wallet_locked"],
   [/wallet not ready/, "wallet_not_ready"],
   [/returned no key material/, "passkey_no_key_material"],
   [/state lost|without claim artifacts/, "state_lost"],
@@ -603,7 +609,6 @@ const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/no r1 key was installed/, "key_not_installed"],
   [/not found on-chain|not registered in PXE/, "contract_missing"],
   [/UserNotFound|User not found/, "user_not_registered"],
-  [/no account for this session/, "wallet_locked"],
   [/reservation (has )?(expired|lapsed)/i, "reservation_lapsed"],
   [/below the (registration )?minimum|minimum deposit/i, "deposit_below_minimum"],
   [/admission (check |verify )?(unreachable|failed)/i, "admission_unreachable"],
@@ -616,6 +621,8 @@ export function failureCode(error: unknown): FailureCode {
   if (error instanceof Error && WALLET_FAILURE_CODES[error.name]) {
     return WALLET_FAILURE_CODES[error.name]!
   }
+  const coded = error instanceof WalletError ? ERROR_CODE_FAILURES[error.code] : undefined
+  if (coded) return coded
   const message = error instanceof Error ? error.message : String(error)
   for (const [pattern, code] of FAILURE_PATTERNS) if (pattern.test(message)) return code
   return "unknown"
