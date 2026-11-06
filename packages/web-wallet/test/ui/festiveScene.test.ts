@@ -19,13 +19,11 @@ describe("isChristmasSeason", () => {
 })
 
 describe("snowman", () => {
-  it("keeps his nose until the last warning, then the next poke knocks it off", () => {
-    const warned = run(pokes(NOSE_POKES - 1))
-    expect(warned.nose).toBe("on")
-    expect(warned.line).toBe("loose")
-    const knocked = snowman(warned, "poke")
-    expect(knocked.nose).toBe("falling")
-    expect(knocked.line).toBe("lost")
+  it("wobbles at each poke and loses his nose on the last one", () => {
+    const loose = run(pokes(NOSE_POKES - 1))
+    expect(loose).toMatchObject({ pokes: NOSE_POKES - 1, nose: "on", reaction: "wobble" })
+    const knocked = snowman(loose, "poke")
+    expect(knocked).toMatchObject({ pokes: NOSE_POKES - 1, nose: "falling", beat: loose.beat + 1 })
     expect(snowman(knocked, "settled").nose).toBe("off")
   })
 
@@ -37,23 +35,17 @@ describe("snowman", () => {
     expect(snowman(returning, "poke")).toBe(returning)
   })
 
-  it("shivers and asks for his nose by turns while it is in the snow", () => {
+  it("shivers at each poke while his nose is in the snow", () => {
     const off = run([...pokes(NOSE_POKES), "settled"])
-    expect(off.reaction).toBe("wobble")
-    const asked = run(pokes(3), off)
-    expect(asked.reaction).toBe("shiver")
-    expect([1, 2, 3].map((n) => run(pokes(n), off).line)).toEqual(["missing", "sniff", "missing"])
+    const shivering = run(pokes(2), off)
+    expect(shivering).toMatchObject({ nose: "off", reaction: "shiver", beat: off.beat + 2 })
   })
 
-  it("thanks you once the nose is back, and needs the full count to lose it again", () => {
+  it("wobbles once the nose is back, and needs the full count to lose it again", () => {
     const off = run([...pokes(NOSE_POKES), "settled", "poke"])
     const back = run(["fix", "settled"], off)
-    expect(back).toMatchObject({ nose: "on", line: "thanks", reaction: "wobble" })
+    expect(back).toMatchObject({ pokes: 0, nose: "on", reaction: "wobble" })
     expect(run(pokes(NOSE_POKES - 1), back).nose).toBe("on")
     expect(run(pokes(NOSE_POKES), back).nose).toBe("falling")
-  })
-
-  it("lets the bubble go", () => {
-    expect(snowman(run(pokes(1)), "hush").line).toBeUndefined()
   })
 })
