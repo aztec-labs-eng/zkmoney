@@ -20,6 +20,7 @@ import type { Hex } from "viem"
 import { useLocation } from "react-router-dom"
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -29,12 +30,12 @@ import {
 import type { WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
-import { openedSession } from "../session/session"
+import { openedSession, type Session } from "../session/session"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { createExternalState } from "../lib/externalState"
 import { reloadPage } from "../platform/storage/walletStorage"
-import { NodeUnreachableError, pageWallet, walletDemanded } from "../platform/wallet"
+import { NodeUnreachableError } from "../platform/wallet"
 
 /** `idle`: the boot waits for a screen that needs it (`bootWaitsForDemand`). */
 type BootStatus = "idle" | "booting" | "ready" | "error"
@@ -69,18 +70,18 @@ interface PxeBootState {
 const PxeBootContext = createContext<PxeBootTarget | undefined>(undefined)
 
 const retryBoot = () => void reloadPage()
-// eslint-disable-next-line local/page-singleton -- ZKM-1778
-const demandBoot = () => pageWallet().demand()
+
+export type BootPage = Pick<Session["page"], "config" | "wallet" | "walletDemanded">
 
 /**
  * The page wallet's boot, as the screens show it. Demo mode boots none and reads as ready. Outside
  * the provider, before the active tab opens a store (the pre-boot layer), it reads as booting.
  */
-export function usePxeBoot(config: WebWalletConfig): PxeBootState {
+export function usePxeBoot({ config, wallet, walletDemanded }: BootPage): PxeBootState {
   const target = useContext(PxeBootContext)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const state = useStore(pageWallet())
+  const state = useStore(wallet)
   const demanded = useStore(walletDemanded)
+  const demandBoot = useCallback(() => wallet.demand(), [wallet])
   const identity = useStore(useOpenIdentity())
   const bootError = useMemo(
     () => (state.status === "failed" ? describeBootError(state.error, config) : undefined),
@@ -293,7 +294,7 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
 export function reportBootFailure(
   e: unknown,
   config: WebWalletConfig,
-  { bootStartedAt, attempts }: { bootStartedAt: number | undefined; attempts: number },
+  { bootStartedAt, attempts }: { bootStartedAt?: number; attempts: number },
 ): void {
   const { kind, title } = describeBootError(e, config)
   fireEvent("pxe_boot_failed", {
@@ -346,15 +347,14 @@ export function bootWaitsForDemand(identity: IdentityView, pathname = location.p
 /** Reports a failed boot of the page wallet; `pxeBoot` is the store the active tab opened. */
 export function PxeBootProvider({
   pxeBoot,
-  config,
+  page: { config, wallet },
   children,
 }: {
   pxeBoot: PxeBootTarget
-  config: WebWalletConfig
+  page: BootPage
   children: ReactNode
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const state = useStore(pageWallet())
+  const state = useStore(wallet)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (state.status === "failed" && pxeBoot.kind === "pxe")
@@ -364,14 +364,14 @@ export function PxeBootProvider({
 }
 
 /** Inside the router: demands the boot on any route where it does not wait. */
-export function BootDemand() {
+export function BootDemand({ wallet }: Pick<BootPage, "wallet">) {
   const { pathname } = useLocation()
   const identity = useOpenIdentity()
   // On a route change only: an identity saved on a pay page waits for the screen that needs it.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!bootWaitsForDemand(identity.get(), pathname)) demandBoot()
-  }, [identity, pathname])
+    if (!bootWaitsForDemand(identity.get(), pathname)) wallet.demand()
+  }, [identity, pathname, wallet])
   return null
 }
 

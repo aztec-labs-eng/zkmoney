@@ -142,16 +142,16 @@ export const liveSavingsApy = (page: PageFacts): Resource<LiveApy> =>
  * Undefined where the pinned deployment has no Savings.
  */
 export const savingsRescanToken =
-  ({ chain }: PageFacts) =>
+  (page: Pick<Session["page"], "chain" | "tokenServices">) =>
   async (
     wallet: ObsidionWallet,
     account: ObsidionAccount,
   ): Promise<(RescanToken & { tokenService: TokenService }) | undefined> => {
-    const tuple = await readyValue(chain.savingsTuple)
+    const tuple = await readyValue(page.chain.savingsTuple)
     if (!tuple) return undefined
     const [tokenService, skyExecutors] = await Promise.all([
-      l2TokenService(wallet, account, tuple.l2Token),
-      knownSkyExecutors(chain),
+      l2TokenService(page, wallet, account, tuple.l2Token),
+      knownSkyExecutors(page.chain),
     ])
     return {
       tokenService,
@@ -303,7 +303,7 @@ export function createSavingsSource(
   const factory = async () => (await readyValue(sky)).factory
   const savingsToken = resource("savingsToken", ON_DEMAND, async (): Promise<TokenService> => {
     const { savings } = await readyValue(deployments)
-    return l2TokenService(deps.wallet, deps.account, savings.l2Token)
+    return l2TokenService(deps.session.page, deps.wallet, deps.account, savings.l2Token)
   })
   // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then, and
   // a failed connect is tried again on the next move out.

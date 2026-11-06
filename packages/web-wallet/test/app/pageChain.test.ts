@@ -10,7 +10,7 @@ import {
 } from "../../src/app/pageChain"
 import { ASSET_TUPLE_TIMEOUT_MS } from "../../src/config/oxideTuple"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
-import { startPageWallet, walletDemanded } from "../../src/platform/wallet"
+import { createPageWallet } from "../../src/platform/wallet"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { PageChain } from "../../src/session/pageChain"
 
@@ -178,7 +178,8 @@ describe("createPageChain", () => {
 
   it("demands no wallet, whatever read a page demands", async () => {
     vi.useFakeTimers()
-    startPageWallet({} as never, {} as never, () => Promise.reject(new Error("booted")))
+    const { openWallet, walletDemanded } = createPageWallet({} as never)
+    openWallet({} as never, {} as never, () => Promise.reject(new Error("booted")))
     const reads = createPageChain(config)
     const every = {
       oxideTuple: reads.oxideTuple,
@@ -213,7 +214,7 @@ describe("createPageChain", () => {
     } satisfies Record<
       Exclude<
         keyof PageChain,
-        "invalidateDeployment" | "broadcasterArtifact" | "ensClient" | "ensName"
+        "invalidateDeployment" | "broadcasterArtifact" | "ensClient" | "ensName" | "scans"
       >,
       Resource<unknown>
     >

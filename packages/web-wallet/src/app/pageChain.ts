@@ -12,6 +12,7 @@ import { readDeploymentTable, readSipaPortalTerms } from "@obsidion/sdk"
 import {
   resource,
   ensNames,
+  deploymentScans,
   fetchSignupResolverRecord,
   fixed,
   fleetSignerConnector,
@@ -77,6 +78,7 @@ export function createPageChain(
 ): PageChain {
   const { network } = config
   const client = () => l1PublicClient(config)
+  const scans = deploymentScans()
   // After an invalidation each fetch revalidates with the host, so a host `max-age` cannot delay
   // a feature.
   let revalidate = false
@@ -233,7 +235,7 @@ export function createPageChain(
     oxideEnv: resource("oxideEnv", { ...ON_DEMAND, keep: RESOLVER_OPERATOR_REUSE_MS }, async () => {
       const pinned = await readyValue(tuple)
       const publicClient = client()
-      const record = await fetchSignupResolverRecord(publicClient, pinned, network)
+      const record = await fetchSignupResolverRecord(scans, publicClient, pinned, network)
       return oxideEnvOf(config, pinned, publicClient, record)
     }),
     tokenImmutables: keyedResource("tokenImmutables", (portal: Address) =>
@@ -314,6 +316,7 @@ export function createPageChain(
       return createPublicClient({ chain, transport: l1Transport(config) })
     },
     ensName: ensNames(() => reads.ensClient()),
+    scans,
   }
   return reads
 }

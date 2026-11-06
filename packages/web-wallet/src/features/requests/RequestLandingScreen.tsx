@@ -254,7 +254,8 @@ function SignedInRequest({
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
-  const { config, chain } = useSession().page
+  const { page } = useSession()
+  const { config, chain } = page
   const [problem, setProblem] = useState<PayProblem | null>(null)
   const [error, setError] = useState<string>()
 
@@ -312,7 +313,7 @@ function SignedInRequest({
   // The boot screen stays up through the hand-off to the send screen.
   if (!problem && !error) return <BootSplash />
   return (
-    <InvitationChrome config={config}>
+    <InvitationChrome page={page}>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         <PaySummary packet={packet} />
         <p className="ww-paylink-summary__caption">
@@ -369,7 +370,8 @@ function AccountlessRequest({
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
-  const { config, chain } = useSession().page
+  const { page } = useSession()
+  const { config, chain } = page
   const here = `${pathname}${hash}`
   const back = useBack("/")
   const { copied, share } = useLinkSharing(
@@ -380,7 +382,7 @@ function AccountlessRequest({
   // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
   const [receiving, setReceiving] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
-  const { demandBoot } = usePxeBoot(config)
+  const { demandBoot } = usePxeBoot(page)
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
   // Keep one resolution per packet/attempt, including development effect replay.
@@ -421,6 +423,7 @@ function AccountlessRequest({
               resolveAccountlessRequest(packet, {
                 tuple,
                 publicClient,
+                scans: chain.scans,
                 resolveRequester: payee ? () => payee : (tag) => resolveTagForCommit(page, tag),
                 chainId: config.l1ChainId,
                 acceptedTokens: accepted.options.map((t) => t.address),
@@ -486,7 +489,7 @@ function AccountlessRequest({
 
   if (signup) {
     return (
-      <InvitationChrome config={config}>
+      <InvitationChrome page={page}>
         <Outlet />
       </InvitationChrome>
     )
@@ -494,7 +497,7 @@ function AccountlessRequest({
 
   if (receiving) {
     return (
-      <InvitationChrome config={config}>
+      <InvitationChrome page={page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
           <span className="ww-invite-modal-badge">
             <Icon name="arrow-down" size={32} color="#fff" />
@@ -543,7 +546,7 @@ function AccountlessRequest({
   }
 
   return (
-    <InvitationChrome config={config}>
+    <InvitationChrome page={page}>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         {own && (
           <span className="ww-invite__back">

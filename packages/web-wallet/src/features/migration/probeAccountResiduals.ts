@@ -10,7 +10,6 @@ import type { Address } from "viem"
 import {
   type After,
   type CheckSpent,
-  deploymentScanRange,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   linkedActivity,
   PendingPaylinkMigrationService,
@@ -248,6 +247,7 @@ export async function probeAccountResiduals(
       const allDescriptors = async () => [
         ...(await depositDescriptors()),
         ...(await sourceSavingsDeposits({
+          page: session.page,
           chain,
           tuple,
           sourceTuples: listed,
@@ -292,7 +292,7 @@ export async function probeAccountResiduals(
       )
     },
     sipaDiscovery: {
-      scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
+      scanRange: (tuple) => pageChain.scans.range(publicClient, tuple, scanHead),
       sources: async (tuple) =>
         sourceSipaSources({
           page: session.page,

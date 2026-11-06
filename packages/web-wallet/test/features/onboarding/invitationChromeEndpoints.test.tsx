@@ -53,7 +53,7 @@ const mount = (holders: boolean[] = []) =>
         {holders.map((active, i) => (
           <Holder key={i} active={active} />
         ))}
-        <InvitationChrome config={config()}>content</InvitationChrome>
+        <InvitationChrome page={{ config: config() } as never}>content</InvitationChrome>
       </>,
     ),
   )

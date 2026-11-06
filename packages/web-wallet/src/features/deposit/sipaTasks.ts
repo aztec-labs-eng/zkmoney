@@ -12,7 +12,6 @@ import {
   claimSipaDeposits,
   createTurn,
   createResolverWindow,
-  deploymentScanRange,
   derived,
   ensureDirectMigrationDepositRecords,
   loadRecords,
@@ -52,6 +51,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
+import type { Session } from "../../session/session"
 import { fireEvent } from "../../lib/analytics"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
@@ -135,7 +135,7 @@ export interface SipaPipelineDeps {
   wakeBroadcasts(): void
   /** The upgrade runs, whose direct deposits each get a record. */
   upgrades: Pick<UpgradeActivity, "directBatches">
-  page: PageFacts
+  page: Pick<Session["page"], "config" | "chain" | "tokenServices">
 }
 
 /** A pass's inputs read once per run. */
@@ -213,7 +213,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         upsertDepositL1WalletContact(deps.contacts, funder),
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
-        (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
+        (await deps.page.chain.scans.range(publicClient, inputs.tuple, head)).fromBlock,
       txAmountCap: (row: SipaRow) =>
         readyValue(deps.page.chain.txAmountCap(row.portal, publicClient)),
     }
@@ -296,7 +296,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             ...claimDeps(wallet, keys.recipient, inputs, (l2Token) =>
               l2Token.toLowerCase() === pinnedL2Token
                 ? Promise.resolve(token)
-                : l2TokenService(wallet, account, l2Token),
+                : l2TokenService(deps.page, wallet, account, l2Token),
             ),
             refreshBalance: deps.refreshBalance,
             onProgress: (done, total) => deps.milestones.progress("deposits", done, total),

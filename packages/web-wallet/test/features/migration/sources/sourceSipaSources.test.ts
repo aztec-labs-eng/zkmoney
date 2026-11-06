@@ -16,11 +16,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   fetchHistoricalSipaResolverOperators: async () => [],
   fetchHistoricalResolverKeys: h.keys,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  deploymentScanRange: async () => ({ fromBlock: 1n, toBlock: 42n }),
-}))
-
 const { sourceSipaSources } = await import("../../../../src/features/migration/sourceSipaSources")
 
 beforeEach(() => {
@@ -42,7 +37,10 @@ const scan = (announced: unknown[]) => {
   return {
     sipaSources,
     params: {
-      page: { config: { network: "sandbox" } } as never,
+      page: {
+        config: { network: "sandbox" },
+        chain: { scans: { range: async () => ({ fromBlock: 1n, toBlock: 42n }) } },
+      } as never,
       chain: { kind: "generation", session: { address: ACCOUNT, sipaSources } } as never,
       tuple: TUPLE as never,
       publicClient: {} as never,

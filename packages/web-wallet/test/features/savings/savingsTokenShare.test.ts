@@ -24,7 +24,6 @@ const DEPLOYMENTS = [
 ]
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { savingsRescanToken } from "../../../src/features/savings/savingsGateway"
-import type { PageFacts } from "../../../src/session/pageChain"
 
 const rescanToken = savingsRescanToken({
   chain: fakeReads({
@@ -35,7 +34,8 @@ const rescanToken = savingsRescanToken({
     manifestDeployments: async () =>
       h.manifestDown ? Promise.reject(new Error("manifest down")) : DEPLOYMENTS,
   }),
-} as unknown as PageFacts)
+  tokenServices: new WeakMap(),
+})
 
 const account = (address: string) =>
   ({ getAddress: () => ({ toString: () => address }) } as unknown as ObsidionAccount)

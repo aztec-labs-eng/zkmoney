@@ -1,5 +1,6 @@
 /** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
+  contractServiceFactory,
   contractServiceResource,
   createOxideTeeSignerSource,
   createProvingGate,
@@ -15,6 +16,7 @@ import {
   memoryStore,
   type ReadonlyStore,
   type Store,
+  type PortalCapacityRegistry,
   type Resource,
   type TeeSignerSource,
   valueOf,
@@ -72,7 +74,14 @@ import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
-import { pageWallet } from "../platform/wallet"
+import { createPageWallet, type PageWallet } from "../platform/wallet"
+import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
+import { capacityRegistry } from "../features/deposit/capacityRegistry"
+import type { TokenServices } from "../features/token/l2TokenService"
+import { chainClocks, type ChainClock } from "../features/paylink/chainClock"
+import type { SpeedupEstimators } from "../features/withdraw/useFasterWithdrawal"
+import type { SavingsMoveTimingLoad } from "../features/savings/savingsMoveTiming"
+import type { FpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
 import { createPageChain, type PrimedReads } from "./pageChain"
@@ -105,7 +114,7 @@ async function seedTokenRow(network: Network, token: TokenService, rows: Persist
 }
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
-export interface Page extends PageSessions {
+export interface Page extends PageSessions, PageWallet {
   /** The resolved config ContractService was built from. */
   config: WebWalletConfig
   chain: PageChain
@@ -130,7 +139,15 @@ export interface Page extends PageSessions {
   verifyTag: (tag: string) => ReturnType<typeof verifyTag>
   teeSignerSource: TeeSignerSource
   wagmi: Config
-  contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
+  contractService: Resource<ContractService>
+  capacity: PortalCapacityRegistry
+  activeTab: ActiveTabHold
+  tokenServices: TokenServices
+  /** The chain seconds the page's views gate on, one clock per node. */
+  chainClock: ChainClock
+  speedupEstimators: SpeedupEstimators
+  savingsMoveTiming: SavingsMoveTimingLoad
+  fpcRefuel: FpcRefuel
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
@@ -189,13 +206,24 @@ export function openPage(
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
       connect: (fleet, portal) => readyValue(chain.connectFleetSigner(fleet, portal)),
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      oxideClient: () => valueOf(page.contractService(pageWallet()))?.getOxideClient(),
+      oxideClient: () => valueOf(contractService)?.getOxideClient(),
     }))
-  // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
-  const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
+  const wallet = createPageWallet(
+    contractServiceFactory({
+      network: config.network,
+      storage: new BrowserContractServiceStorage(config.network),
+      options: contractServiceOptions,
+    }),
+  )
+  const contractService = contractServiceResource({
+    wallet: wallet.wallet,
+    options: contractServiceOptions,
+    // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
+    registerSponsorFpc: false,
+  })
   const wagmi = wagmiConfig(config)
   const noirWasm = pageNoirWasm()
+  const pace = pagePace()
   const page: Page = {
     config,
     chain,
@@ -203,7 +231,7 @@ export function openPage(
     ...core,
     auth,
     visible: documentVisible,
-    pace: pagePace(),
+    pace,
     leaving: memoryStore(false),
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
     activeSince: memoryStore(performance.timeOrigin),
@@ -231,21 +259,15 @@ export function openPage(
       refresh: () => oxideSigner().refresh?.(),
     },
     wagmi,
-    contractService(wallet) {
-      let service = contractServices.get(wallet)
-      if (!service) {
-        service = contractServiceResource({
-          wallet,
-          network: config.network,
-          storage: new BrowserContractServiceStorage(config.network),
-          options: contractServiceOptions,
-          // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
-          registerSponsorFpc: false,
-        })
-        contractServices.set(wallet, service)
-      }
-      return service
-    },
+    ...wallet,
+    contractService,
+    capacity: capacityRegistry(config, wallet.wallet),
+    activeTab: { attempts: 0 },
+    tokenServices: new WeakMap(),
+    chainClock: chainClocks(pace),
+    speedupEstimators: new WeakMap(),
+    savingsMoveTiming: {},
+    fpcRefuel: {},
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,
   }
@@ -256,8 +278,6 @@ export function openPage(
 export const pageSessionDeps =
   (page: Page): PageSessionDeps =>
   (namespace, handoff) => {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const wallet = pageWallet()
     return {
       namespace,
       database: page.database,
@@ -265,8 +285,8 @@ export const pageSessionDeps =
       device: page.device,
       sessionLock: page.sessionLock,
       leaving: page.leaving,
-      wallet,
-      contractService: page.contractService(wallet),
+      wallet: page.wallet,
+      contractService: page.contractService,
       visible: page.visible,
       pace: page.pace,
       catchUp: syncCatchUp,

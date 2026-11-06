@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react"
-import type { Network } from "@obsidion/core/constants"
 import {
   readyValue,
   WithdrawalSpeedupEstimator,
@@ -12,8 +11,7 @@ import type { Address, PublicClient } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { SWAP_QUOTE_REFRESH_MS } from "./withdrawQuote"
 import { burnLanding } from "./burnTiming"
-import { useSession } from "../../session/session"
-import type { PageFacts } from "../../session/pageChain"
+import { useSession, type Session } from "../../session/session"
 
 /** A tip that saves less than this for certain is not worth paying. */
 export const FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS = 60
@@ -53,37 +51,33 @@ export function fasterWithdrawalOffer({
     : undefined
 }
 
-// Keeps the proof-latency calibration across quotes.
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let estimatorCache:
-  | { network: Network; node: WithdrawalSpeedupNode; estimator: WithdrawalSpeedupEstimator }
-  | undefined
+/** The page's estimators, which keep the proof-latency calibration across quotes. */
+export type SpeedupEstimators = WeakMap<WithdrawalSpeedupNode, WithdrawalSpeedupEstimator>
 
 /** One estimator per node, so the proof-latency calibration is shared across flows. */
 export function speedupEstimator(
-  network: Network,
+  { speedupEstimators }: Pick<Session["page"], "speedupEstimators">,
   node: WithdrawalSpeedupNode,
   publicClient: PublicClient,
 ): WithdrawalSpeedupEstimator {
-  if (estimatorCache?.network !== network || estimatorCache.node !== node) {
-    estimatorCache = {
-      network,
-      node,
-      estimator: new WithdrawalSpeedupEstimator({ node, publicClient }),
-    }
+  let estimator = speedupEstimators.get(node)
+  if (!estimator) {
+    estimator = new WithdrawalSpeedupEstimator({ node, publicClient })
+    speedupEstimators.set(node, estimator)
   }
-  return estimatorCache.estimator
+  return estimator
 }
 
 /** The offer's reads: this device's burn timing, the burn's checkpoint and the tip for it. */
 export const loadFasterWithdrawal = async (
   node: WithdrawalSpeedupNode,
   durations: BurnDurations,
-  { config, chain }: PageFacts,
+  page: Pick<Session["page"], "config" | "chain" | "speedupEstimators">,
 ): ReturnType<LoadFasterWithdrawal> => {
+  const { config, chain } = page
   const tuple = await readyValue(chain.oxideTuple)
   const publicClient = l1PublicClient(config)
-  const estimate = await speedupEstimator(config.network, node, publicClient).estimate(
+  const estimate = await speedupEstimator(page, node, publicClient).estimate(
     await burnLanding(durations),
   )
   const quote = await quoteWithdrawalProverTip(publicClient, {

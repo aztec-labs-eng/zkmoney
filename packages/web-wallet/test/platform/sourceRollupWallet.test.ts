@@ -30,7 +30,8 @@ const { SessionChangedError } = await import("../../src/platform/auth/sessionErr
 const session = () => ({ secretKey: {}, authProvider: {} })
 const accountOn = (authProvider: unknown) => ({ getAuthProvider: () => authProvider } as never)
 const auth = { sessionKeys: h.sessionKeys }
-const open = (node: string, account: never) => openSourceRollupWallet(config, node, account, auth)
+const open = (node: string, account: never) =>
+  openSourceRollupWallet(config, node, { account } as never, auth)
 
 let nodes = 0
 function setup(keys: ReturnType<typeof session>) {

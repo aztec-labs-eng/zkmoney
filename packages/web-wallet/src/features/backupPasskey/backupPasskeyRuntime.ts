@@ -55,7 +55,6 @@ import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import type { PageChain } from "../../session/pageChain"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
@@ -127,13 +126,14 @@ export function sweepFunding(live: FundingAmount, saved: string | undefined): bi
 
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
 export async function sponsoredTokenService(
-  chain: PageChain,
+  page: Pick<Session["page"], "chain" | "tokenServices">,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   token: string,
 ) {
+  const { chain } = page
   const [service, signer] = await Promise.all([
-    l2TokenService(wallet, account, token),
+    l2TokenService(page, wallet, account, token),
     readyValue(chain.teeSignerOfToken(token)),
   ])
   service.setTeeSigner(signer)
@@ -388,7 +388,7 @@ export async function buildBackupFlowDeps(input: {
   const linkDeps = async (): Promise<SponsoredPaylinkDeps> => {
     const account = await oneKeyAccount((await signedChange()).source)
     const [tokenService, teeSigner] = await Promise.all([
-      l2TokenService(wallet, account, l2Token),
+      l2TokenService(session.page, wallet, account, l2Token),
       readyValue(chain.teeSignerOfToken(l2Token)),
     ])
     tokenService.setTeeSigner(teeSigner)
@@ -620,7 +620,7 @@ export async function buildBackupFlowDeps(input: {
       const sipa = record.rotation?.sipa
       if (!plan || !sipa) throw new Error("nothing signed to fund")
       const amount = BigInt(plan.fundingAmount)
-      const tokenService = await sponsoredTokenService(chain, wallet, keys.account, l2Token)
+      const tokenService = await sponsoredTokenService(session.page, wallet, keys.account, l2Token)
       const [token, sponsor, deployment, withdrawalFee] = await Promise.all([
         tokenService.fetchTokenInformation(),
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
@@ -734,7 +734,7 @@ export async function buildBackupFlowDeps(input: {
           const { source, destination } = await signedChange()
           const acting = await oneKeyAccount(source)
           const [tokenService, sponsor] = await Promise.all([
-            sponsoredTokenService(chain, wallet, acting, token),
+            sponsoredTokenService(session.page, wallet, acting, token),
             claimSponsorContext({ ...sponsorDeps, account: acting }, RAIL_REGISTERED),
           ])
           await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {

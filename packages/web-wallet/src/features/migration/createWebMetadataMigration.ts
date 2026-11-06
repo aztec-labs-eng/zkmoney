@@ -190,6 +190,7 @@ export async function createWebMetadataMigration(params: {
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
     network: config.network,
     client,
+    scans: pageChain.scans,
     secretKey: keys.secretKey,
     key,
     activity: UpgradeActivity.get(webStorage),

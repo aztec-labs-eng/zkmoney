@@ -6,7 +6,7 @@ import { useSession } from "../../session/session"
 export function NotFoundScreen() {
   const navigate = useNavigate()
   return (
-    <InvitationChrome pill={false} config={useSession().page.config}>
+    <InvitationChrome pill={false} page={useSession().page}>
       <div className="ww-invite__content" data-testid="not-found">
         <span className="ww-invite__pill">ERROR 404</span>
         <h1 className="ww-invite__title" style={{ marginTop: 20 }}>

@@ -25,12 +25,12 @@ import { IdleBell } from "./NotificationsBell/NotificationsBell"
 import type { PreBoot } from "../session/preBoot"
 import { useStore } from "@obsidion/front-core"
 import type { LandingRate } from "../features/savings/savingsGateway"
-import { useFirstScreenShown } from "./PxeBoot"
+import { useFirstScreenShown, type BootPage } from "./PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; link: PaymentLink }
-type PreBootProps = { preBoot: PreBoot; config: WebWalletConfig; landingRate: LandingRate }
+type PreBootProps = { preBoot: PreBoot; page: BootPage; landingRate: LandingRate }
 type LayerProps = PreBootProps & { ticketOffer: PageTicketOffer }
-type VisitorProps = { link: PaymentLink; config: WebWalletConfig; ticketOffer: PageTicketOffer }
+type VisitorProps = { link: PaymentLink; page: BootPage; ticketOffer: PageTicketOffer }
 
 /** The page the wallet opens on for a visitor with nothing stored, where one can stand in for it. */
 function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
@@ -63,8 +63,8 @@ function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
  * the visitor sees it seconds sooner and nothing changes when the app takes over. A tap that needs
  * the wallet waits for it (`session/preBoot`).
  */
-export function PreBootLayer({ preBoot, config, landingRate, ticketOffer }: LayerProps) {
-  const [page] = useState(() => preBootPage(config))
+export function PreBootLayer({ preBoot, page: bootPage, landingRate, ticketOffer }: LayerProps) {
+  const [page] = useState(() => preBootPage(bootPage.config))
   const fresh = useOriginWasFresh()
   const shown = useFirstScreenShown()
   const { left } = useStore(preBoot.taps)
@@ -76,23 +76,23 @@ export function PreBootLayer({ preBoot, config, landingRate, ticketOffer }: Laye
       navigator={preBoot.navigator}
     >
       {page.kind === "landing" ? (
-        <PreBootLanding preBoot={preBoot} config={config} landingRate={landingRate} />
+        <PreBootLanding preBoot={preBoot} page={bootPage} landingRate={landingRate} />
       ) : (
-        <PreBootVisitor link={page.link} config={config} ticketOffer={ticketOffer} />
+        <PreBootVisitor link={page.link} page={bootPage} ticketOffer={ticketOffer} />
       )}
     </Router>,
     host,
   )
 }
 
-function PreBootLanding({ preBoot, config, landingRate }: PreBootProps) {
+function PreBootLanding({ preBoot, page, landingRate }: PreBootProps) {
   const busy = useStore(preBoot.taps).create
   const navigate = useNavigate()
   // A landing that waits for its live rate leaves the boot screen up until then.
   if (!useLandingRate(landingRate).ready) return null
   return (
     <ShellRoot>
-      <InvitationChrome bare landing config={config}>
+      <InvitationChrome bare landing page={page}>
         <CreateWalletLanding
           busy={busy}
           landingRate={landingRate}
@@ -105,7 +105,7 @@ function PreBootLanding({ preBoot, config, landingRate }: PreBootProps) {
   )
 }
 
-function PreBootVisitor({ link, config, ticketOffer }: VisitorProps) {
+function PreBootVisitor({ link, page, ticketOffer }: VisitorProps) {
   const navigate = useNavigate()
   // The offer needs no wallet: read now, the page has it when it mounts.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
@@ -121,7 +121,7 @@ function PreBootVisitor({ link, config, ticketOffer }: VisitorProps) {
         offer={offer}
         bell={<IdleBell />}
         onLogIn={() => navigate("/enter?choose=1")}
-        config={config}
+        page={page}
       />
     </ShellRoot>
   )

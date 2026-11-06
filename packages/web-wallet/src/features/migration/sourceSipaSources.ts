@@ -7,7 +7,6 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple, SourceSipaScan as SourceSipaScanParams } from "@obsidion/core/types"
 import {
   composeWireNameHash,
-  deploymentScanRange,
   deriveBootstrapKey,
   deriveRefundableSipaSources,
   deriveStealthKey,
@@ -66,7 +65,7 @@ export async function sourceSipaScanParams(
     await fetchHistoricalSipaResolverOperators(
       publicClient,
       tuple.accountMetadataRegistry as Address,
-      await deploymentScanRange(publicClient, tuple, o.scanHead),
+      await o.page.chain.scans.range(publicClient, tuple, o.scanHead),
       {
         forwardingTable: tuple.forwardingTable ?? tuple.portal,
         resolverGatewayUrl: tuple.resolverGatewayUrl,
@@ -84,14 +83,14 @@ export async function sourceSipaScanParams(
 
 /** Every resolver operator and key the registry published on `tuple`'s deployment. */
 export async function sourceResolverKeys(
-  o: Pick<SourceSipaScan, "publicClient" | "tuple" | "scanHead">,
+  o: Pick<SourceSipaScan, "page" | "publicClient" | "tuple" | "scanHead">,
 ) {
   const { tuple, publicClient } = o
   if (!tuple.accountMetadataRegistry) throw new WalletError("migration.noResolverRegistry")
   return fetchHistoricalResolverKeys(
     publicClient,
     tuple.accountMetadataRegistry as Address,
-    await deploymentScanRange(publicClient, tuple, o.scanHead),
+    await o.page.chain.scans.range(publicClient, tuple, o.scanHead),
   )
 }
 
@@ -159,6 +158,7 @@ async function pxeSipaEvents(o: SourceSipaScan & { chain: Extract<SourceChain, {
     artifactFor: (address) => o.page.chain.broadcasterArtifact(chain.wallet, address),
     pxe: chain.wallet.pxe as never,
     node: chain.wallet.node as never,
+    scans: o.page.chain.scans,
     publicClient,
     tuple,
     network: o.page.config.network,
@@ -191,10 +191,10 @@ export async function sourceSweptDeposits(o: SourceSipaSearch) {
 
 /** `sources`' swept deposits into the deployment's portal. */
 export async function sweptDepositsOf(
-  o: Pick<SourceSipaScan, "publicClient" | "tuple" | "scanHead">,
+  o: Pick<SourceSipaScan, "page" | "publicClient" | "tuple" | "scanHead">,
   sources: readonly RefundableSipaSource[],
 ) {
-  const range = await deploymentScanRange(o.publicClient, o.tuple, o.scanHead)
+  const range = await o.page.chain.scans.range(o.publicClient, o.tuple, o.scanHead)
   return scanSweptDeposits(
     {
       publicClient: o.publicClient,

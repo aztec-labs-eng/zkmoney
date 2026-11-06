@@ -297,8 +297,9 @@ beforeEach(() => {
   }
   h.l2TokenService
     .mockReset()
-    .mockImplementation(async (_wallet: unknown, _account: unknown, token: string) =>
-      token === SAVINGS_L2 ? h.savingsService : h.tokenService,
+    .mockImplementation(
+      async (_page: unknown, _wallet: unknown, _account: unknown, token: string) =>
+        token === SAVINGS_L2 ? h.savingsService : h.tokenService,
     )
   h.sponsor.mockReset().mockResolvedValue({ fpcAddress: "fpc", fpcArtifact: { artifact: true } })
   h.identity.mockReset().mockResolvedValue({ kind: "verified", identity: {} })
@@ -469,7 +470,11 @@ describe("the check", () => {
     const [recipient, tokenServiceFor] = h.pipeline.passFor.mock.calls[0]!
     expect(recipient).toBe(PREVIOUS)
     await tokenServiceFor("0xl2")
-    expect(h.l2TokenService).toHaveBeenLastCalledWith(pxe.wallet, pxe.previousAccount, "0xl2")
+    expect(h.l2TokenService.mock.lastCall?.slice(1)).toEqual([
+      pxe.wallet,
+      pxe.previousAccount,
+      "0xl2",
+    ])
     expect(watcher.state.get()).toMatchObject({
       address: PREVIOUS_KEY,
       holdings: [main(2n * ONE)],

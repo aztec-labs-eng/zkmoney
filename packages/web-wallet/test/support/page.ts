@@ -34,6 +34,9 @@ import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/st
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
+import { createPageWallet } from "../../src/platform/wallet"
+import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
+import { chainClocks } from "../../src/features/paylink/chainClock"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -98,6 +101,8 @@ export function testPage(
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
+  const wallet = createPageWallet({} as never)
+  const pace = createPace()
   const page: Page = {
     ...testCore(),
     config,
@@ -105,7 +110,7 @@ export function testPage(
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible: memoryStore(true).readonly,
-    pace: createPace(),
+    pace,
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
@@ -128,12 +133,19 @@ export function testPage(
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
     wagmi: testWagmi,
-    contractService: () =>
-      resource(
-        "contractService",
-        { from: [], lazy: true, backoff: "manual" },
-        () => new Promise<never>(() => {}),
-      ),
+    ...wallet,
+    contractService: resource(
+      "contractService",
+      { from: [], lazy: true, backoff: "manual" },
+      () => new Promise<never>(() => {}),
+    ),
+    capacity: capacityRegistry(config, wallet.wallet),
+    activeTab: { attempts: 0 },
+    tokenServices: new WeakMap(),
+    chainClock: chainClocks(pace),
+    speedupEstimators: new WeakMap(),
+    savingsMoveTiming: {},
+    fpcRefuel: {},
   }
   return page
 }

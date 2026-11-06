@@ -213,7 +213,6 @@ async function openPage() {
   await saved.flush()
   await (await import("../../support/page")).reloadDevice()
   const { activateTab } = await import("../../../src/platform/storage/activeTab")
-  const { startPageWallet } = await import("../../../src/platform/wallet")
   const { namespaceOf, switchSession } = await import("../../../src/session/session")
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   const { sessionPage } = await import("../../support/session")
@@ -221,13 +220,6 @@ async function openPage() {
   const { contractServiceResource } = await import("@obsidion/front-core")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
-  const wallet = startPageWallet(
-    {} as never,
-    target,
-    async () => ({ wallet: true, node: {} } as never),
-  )
-  wallet.demand()
-  await vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
   const auth = {
     probePhoneReach: async () => h.reach,
     recoverFromCache: h.recoverFromCache,
@@ -237,8 +229,11 @@ async function openPage() {
   // The suite's stand-in contract service (the front-core mock above), as the page would build it.
   const page = sessionPage(auth, {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
-    contractService: () => contractServiceResource({} as never),
+    contractService: contractServiceResource({} as never),
   })
+  page.openWallet({} as never, target, async () => ({ wallet: true, node: {} } as never))
+  page.wallet.demand()
+  await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
   assignReads(page.chain, { oxideTuple: h.getOxideTuple })
   const deps = pageSessionDeps(page)
   switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
