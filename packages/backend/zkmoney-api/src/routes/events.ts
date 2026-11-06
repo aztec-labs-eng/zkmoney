@@ -1192,6 +1192,8 @@ export function createEventsRouter(
 
   // ponytail: single-event POST; add an array body if volume ever matters.
   router.post("/", globalLimiter, eventsLimiter, async (req, res) => {
+    // PostHog orders events by this; unset, it stamps each buffered batch's arrival.
+    const receivedAt = (now?.() ?? new Date()).toISOString()
     let row: StoredEvent
     let capture: PosthogEvent | undefined
     if (req.body?.event === PASSKEY_CEREMONY_EVENT) {
@@ -1247,7 +1249,8 @@ export function createEventsRouter(
       await insertEvent(pool, row)
       // Dual-write AFTER the authoritative insert; capture() never throws, so the response and
       // the row can't be affected by a PostHog outage. Allowlisted events only, sanitized props.
-      if (posthog && capture && FORWARDED_EVENTS.has(row.event)) posthog.capture(capture)
+      if (posthog && capture && FORWARDED_EVENTS.has(row.event))
+        posthog.capture({ ...capture, timestamp: receivedAt })
       res.status(204).end()
     } catch (err) {
       console.error("[events] insert failed:", err)
