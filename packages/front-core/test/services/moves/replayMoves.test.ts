@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { MoveBurn } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { selectMoveState } from "../../../src/engine/moveState"
 import { startRuntime } from "../../../src/engine/runtime"
 import { memoryStore } from "../../../src/engine/store"
 import { planHoldingMove, runMove } from "../../../src/core/services/moves/moveFlows"
@@ -30,6 +31,7 @@ const BURNED_AT = REPLAY_CLOCK_MARGIN_MS + 5_000
 
 const burn = (byte: string, over: Partial<MoveBurn> = {}): MoveBurn => ({
   txHash: `0x${byte.repeat(32)}`,
+  withdrawalId: `0x${byte.repeat(32)}` as Hex,
   timestampMs: BURNED_AT,
   executor: EXECUTOR,
   amount: 60n,
@@ -48,6 +50,7 @@ const burn = (byte: string, over: Partial<MoveBurn> = {}): MoveBurn => ({
 function pastMoves(h: Harness) {
   h.account.burns.set(DAI_PORTAL, [burn("01")])
   h.account.burns.set(VAULT_PORTAL, [burn("02", { amount: 20n, destination: DAI_PORTAL })])
+  h.l1.released = true
   h.l1.deposits = { in: deposited(55n), out: { ...deposited(19n), inboxIndex: 4n } }
 }
 
@@ -64,6 +67,7 @@ describe("replayMoves", () => {
       phase: "depositSeen",
       route: { steps: ["erc4626Deposit", "portalDeposit"], payloadBytes: 800 },
       scanFrom: 5n,
+      withdrawalId: `0x${"01".repeat(32)}`,
       startTime: BURNED_AT,
       replayedFrom: `0x${"01".repeat(32)}`,
       deposit: { inboxIndex: 3n, amount: 55n },
@@ -121,14 +125,37 @@ describe("replayMoves", () => {
 
   it("keeps a move whose deposit is not made yet released, until a settle pass finds it", async () => {
     const h = harness()
+    h.l1.released = true
     h.account.burns.set(DAI_PORTAL, [burn("08")])
 
     await replayMoves(h.deps)
     const id = `replayed-0x${"08".repeat(32)}`
-    expect((await h.deps.moves.get(id))?.phase).toBe("released")
+    expect(await h.deps.moves.get(id)).toMatchObject({ phase: "released", scannedTo: 7n })
 
-    h.l1.deposit = deposited(55n)
+    h.l1.head = 9n
+    h.l1.deposit = { ...deposited(55n), blockNumber: 9n }
     await settleMoves(h.deps)
+    expect((await h.deps.moves.get(id))?.phase).toBe("claimed")
+  })
+
+  it("keeps a move the relayer has not released burned, until a settle pass reads its release", async () => {
+    const h = harness()
+    h.l1.limits = { ...h.l1.limits, maxDeposit: 0n }
+    h.account.burns.set(DAI_PORTAL, [burn("0b")])
+
+    await replayMoves(h.deps)
+    const id = `replayed-0x${"0b".repeat(32)}`
+    const burned = (await h.deps.moves.get(id))!
+    expect(burned).toMatchObject({ phase: "burned", withdrawalId: `0x${"0b".repeat(32)}` })
+    expect(selectMoveState(burned, undefined, BURNED_AT).kind).toBe("pending")
+
+    await settleMoves(h.deps)
+    const observed = (await h.deps.moves.get(id))!
+    expect(observed).toMatchObject({ phase: "burned", observed: { maxDeposit: 0n } })
+    expect(selectMoveState(observed, undefined, BURNED_AT)).toMatchObject({ kind: "delayed" })
+
+    h.l1.released = true
+    h.l1.deposit = deposited(55n)
     await settleMoves(h.deps)
     expect((await h.deps.moves.get(id))?.phase).toBe("claimed")
   })

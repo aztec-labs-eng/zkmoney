@@ -5,6 +5,7 @@ import type { After, Milestones } from "../../../engine/milestones"
 import type { MovesDeps } from "./moveFlows"
 import { readyHolding } from "../holdings/listHoldings"
 import { replayMoves } from "./replayMoves"
+import { MOVE_SCAN_SPAN } from "./types"
 
 export type SettleDeps = Pick<
   MovesDeps,
@@ -13,45 +14,65 @@ export type SettleDeps = Pick<
 
 export const MOVES_SETTLE_EVERY_MS = 10_000
 
-/** Carries one move through every phase the chain allows. */
-async function settleMove(deps: SettleDeps, move: MoveRecord): Promise<void> {
+/** Carries one move through every phase the chain allows; `head` bounds its deposit search. */
+async function settleMove(deps: SettleDeps, move: MoveRecord, head: bigint): Promise<void> {
   const { routes, account, moves } = deps
   let record = move
   const apply = async (event: MoveEvent) => {
     record = (await moves.apply(move.id, event)) ?? record
   }
   const holding = readyHolding(deps.listed, move.featureId)
+  const { direction } = move
   let releasing = false
   if (record.phase === "burning" || record.phase === "burned") {
-    const withdrawal = await deps.withdrawals.get(move.id)
-    // The burn sequence drops a seed it never sent. A burn a reorg dropped can still revive.
-    if (!withdrawal || (withdrawal.phase === "failed" && !withdrawal.droppedBurn)) {
-      const failure = withdrawal?.failure ?? { code: "withdrawal.interrupted" as const }
-      await apply({ type: "failed", failure })
-      return
+    if (record.replayedFrom !== undefined && record.withdrawalId !== undefined) {
+      // Burned on another device: no withdrawal record; the source portal says if it released.
+      const route = await routes.read(holding, deps.adapters)
+      if (!(await routes.released(route, direction, record.withdrawalId))) {
+        await apply({ type: "observed", limits: await routes.limits(route) })
+        return
+      }
+      await apply({ type: "released" })
+    } else {
+      const withdrawal = await deps.withdrawals.get(move.id)
+      // The burn sequence drops a seed it never sent. A burn a reorg dropped can still revive.
+      if (!withdrawal || (withdrawal.phase === "failed" && !withdrawal.droppedBurn)) {
+        const failure = withdrawal?.failure ?? { code: "withdrawal.interrupted" as const }
+        await apply({ type: "failed", failure })
+        return
+      }
+      if (withdrawal.phase === "failed") return
+      if (withdrawal.blockNumber !== undefined) await apply({ type: "burned" })
+      if (withdrawal.phase === "done") {
+        await apply({ type: "released", txHash: withdrawal.l1TxHash })
+      }
+      releasing = withdrawal.phase === "finalizing_l1"
     }
-    if (withdrawal.phase === "failed") return
-    if (withdrawal.blockNumber !== undefined) await apply({ type: "burned" })
-    if (withdrawal.phase === "done") await apply({ type: "released", txHash: withdrawal.l1TxHash })
-    releasing = withdrawal.phase === "finalizing_l1"
   }
   if (releasing || record.phase === "released") {
     const route = await routes.read(holding, deps.adapters)
-    const deposit = await routes.findDeposit(route, {
-      direction: move.direction,
-      recipientCommitment: move.recipientCommitment,
-      fromBlock: move.scanFrom,
-    })
+    const from = (record.scannedTo ?? record.scanFrom - 1n) + 1n
+    const to = head < from + MOVE_SCAN_SPAN - 1n ? head : from + MOVE_SCAN_SPAN - 1n
+    const deposit =
+      from <= to
+        ? await routes.findDeposit(route, {
+            direction,
+            recipientCommitment: move.recipientCommitment,
+            fromBlock: from,
+            toBlock: to,
+          })
+        : undefined
     if (deposit) {
       const { inboxIndex, amount, messageKey } = deposit
       const seen = { inboxIndex, amount, messageKey }
       await apply({ type: "depositSeen", txHash: deposit.txHash, deposit: seen })
-    } else if (releasing) {
-      await apply({ type: "observed", limits: await routes.limits(route) })
+    } else {
+      if (from <= to) await apply({ type: "scanned", to })
+      if (releasing) await apply({ type: "observed", limits: await routes.limits(route) })
     }
   }
   if (record.phase === "depositSeen" && record.deposit) {
-    await account.claim({ in: holding.held, out: holding.base }[move.direction], {
+    await account.claim({ in: holding.held, out: holding.base }[direction], {
       ...record.deposit,
       secret: account.salts(move.nonce).recipient,
     })
@@ -65,11 +86,14 @@ async function settleMove(deps: SettleDeps, move: MoveRecord): Promise<void> {
  */
 export async function settleMoves(deps: SettleDeps, signal?: AbortSignal): Promise<void> {
   await Promise.all([deps.moves.ready, deps.withdrawals.ready])
+  const open = await deps.moves.open()
+  if (open.length === 0) return
+  const head = await deps.routes.head()
   let failure: { error: unknown } | undefined
-  for (const move of await deps.moves.open()) {
+  for (const move of open) {
     if (signal?.aborted) return
     try {
-      await settleMove(deps, move)
+      await settleMove(deps, move, head)
     } catch (error) {
       failure ??= { error }
     }

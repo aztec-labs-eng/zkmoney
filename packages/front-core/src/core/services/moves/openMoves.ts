@@ -8,6 +8,7 @@ import { task } from "../../../engine/runtime"
 import type { Task } from "../../../engine/runtime"
 import { memoryStore } from "../../../engine/store"
 import type { ReadonlyStore, Store } from "../../../engine/store"
+import { makeLimiter } from "../../../utils/makeLimiter"
 import { listHoldings, readyHolding } from "../holdings/listHoldings"
 import { readHoldingFigure } from "../holdings/holdingFigures"
 import type { HoldingFigures, HoldingYields } from "../holdings/holdingFigures"
@@ -34,17 +35,9 @@ export interface MovesService extends Moves, MovesPasses {
 }
 
 export const HOLDINGS_FIGURES_EVERY_MS = 60_000
+/** Holdings whose figures one pass reads at once: a few RPC calls each, never one burst. */
+const FIGURES_AT_ONCE = 3
 const BACKOFF = { baseMs: 5_000, maxMs: 60 * 60_000 }
-
-/** The client for `MultiStepExecutor.recover` is not in oxide. */
-async function recoverMove(deps: MovesDeps, featureId: string, id: string): Promise<never> {
-  readyHolding(deps.listed, featureId)
-  const move = await deps.moves.get(id)
-  if (move?.featureId !== featureId) {
-    throw new WalletError("move.unknown", `${featureId} ${id}`)
-  }
-  throw new WalletError("move.recoveryUnavailable", id)
-}
 
 /** The account's holdings, as the profile lists them, then the unlisted ones as exit-only. */
 export function openMoves(open: OpenMovesDeps): MovesService {
@@ -58,11 +51,17 @@ export function openMoves(open: OpenMovesDeps): MovesService {
   const figures = kept ?? memoryStore<HoldingFigures>({})
   const readFigures = async (signal?: AbortSignal) => {
     const ready = listed.flatMap((l) => (l.holding ? [l.holding] : []))
+    if (ready.length === 0) return
+    const head = await routes.head()
+    const limit = makeLimiter(FIGURES_AT_ONCE)
     const read = await Promise.allSettled(
-      ready.map(async (holding) => {
-        const at = await routes.read(holding, adapters)
-        return [holding.featureId, await readHoldingFigure(routes, yields, holding, at, now())]
-      }),
+      ready.map((holding) =>
+        limit(async () => {
+          const at = await routes.read(holding, adapters)
+          const figure = await readHoldingFigure(routes, yields, holding, at, now(), head)
+          return [holding.featureId, figure] as const
+        }),
+      ),
     )
     if (signal?.aborted) return
     const fresh = read.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []))
@@ -100,7 +99,6 @@ export function openMoves(open: OpenMovesDeps): MovesService {
     },
     withdraw: async (featureId, amount) =>
       runMove(deps, await planHoldingMove(deps, featureId, "out", amount)),
-    recover: (featureId, id) => recoverMove(deps, featureId, id),
     quoteSend: (featureId, order) => quoteHoldingSend(deps, featureId, order),
     send: (featureId, order) => runHoldingSend(deps, featureId, order),
     records: deps.moves.list,

@@ -27,8 +27,6 @@ export default {
   illiquid: "The vault can't pay out right now. The move finishes once it can.",
   /** Proposed: the vault takes no more deposits for now. */
   vaultFull: "The vault isn't taking deposits right now. The move finishes once it does.",
-  /** Proposed. */
-  recover: "Recover funds",
-  /** Proposed: recovery is wired but oxide has no client for it yet. */
+  /** Proposed: the relayer gave the route up; recovery through the executor is ZKM-1897. */
   recoveryUnavailable: "Recovery isn't available yet. Your funds are safe in the move's executor.",
 } as const

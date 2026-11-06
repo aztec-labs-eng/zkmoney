@@ -12,8 +12,6 @@
  *                                            pays it to L1, swapped into --as's token; wrapped ETH
  *                                            reaches --to-l1 as ETH
  *   moves [--holding <name>]                 settles what it can, then lists the moves
- *   recover --from <name> --id <id> [--to-l1 <address>]
- *                                            takes a move back while its route reverts
  * A holding's name is its `holdings.json` tag.
  */
 import { runCli } from "./commands.js"

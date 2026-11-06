@@ -33,11 +33,12 @@ export interface HoldingFigure {
 
 export type HoldingFigures = Readonly<Record<string, HoldingFigure>>
 
-/** A yield holding's yearly rate, from the source its profile entry names. */
+/** A yield holding's yearly rate, from the source its profile entry names; `head` saves a read. */
 export type HoldingYields = (
   source: YieldSource,
   vault: Address,
   shareUnit: bigint,
+  head?: bigint,
 ) => Promise<number | undefined>
 
 const BLOCKS_PER_WEEK = 50_400n
@@ -49,9 +50,9 @@ export function holdingYields(
   l1: Pick<PublicClient, "readContract" | "getBlockNumber">,
   opts: { l1ChainId?: number } = {},
 ): HoldingYields {
-  return async (source, vault, shareUnit) => {
+  return async (source, vault, shareUnit, at) => {
     if (source.kind === "sky-ssr") return readSavingsApy(l1, vault, opts)
-    const head = await l1.getBlockNumber()
+    const head = at ?? (await l1.getBlockNumber())
     if (head <= BLOCKS_PER_WEEK) return undefined
     const priceAt = (blockNumber?: bigint) =>
       l1.readContract({
@@ -75,6 +76,7 @@ export async function readHoldingFigure(
   holding: ReadyHolding,
   route: HoldingRoute,
   now: number,
+  head?: bigint,
 ): Promise<HoldingFigure> {
   const { held } = route.deployment
   const [share, asset] = await Promise.all([routes.token(held.token), routes.token(held.asset)])
@@ -85,7 +87,7 @@ export async function readHoldingFigure(
     routes.usdPerAsset(holding),
     routes.wrapsNative(holding),
     source && yields
-      ? bestEffort("holding.yieldUnread", yields(source, held.token, unit))
+      ? bestEffort("holding.yieldUnread", yields(source, held.token, unit, head))
       : undefined,
   ])
   return {

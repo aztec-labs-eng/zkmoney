@@ -64,6 +64,10 @@ export interface MoveRecord {
   recipientCommitment: Hex
   /** The L1 block the deposit is searched from. */
   scanFrom: bigint
+  /** The last L1 block searched for the deposit without finding it. */
+  scannedTo?: bigint
+  /** The burn's withdrawal on L1, on a move replayed from chain: its release is read by it. */
+  withdrawalId?: Hex
   phase: MovePhase
   startTime: number
   endTime?: number
@@ -76,8 +80,8 @@ export interface MoveRecord {
   replayedFrom?: string
 }
 
-/** The phases a replay finds a move in: its deposit made, or not yet. */
-export type ReplayedPhase = Extract<MovePhase, "released" | "depositSeen">
+/** The phases a replay finds a move in: not released yet, released, or its deposit made. */
+export type ReplayedPhase = Extract<MovePhase, "burned" | "released" | "depositSeen">
 
 export type MoveEvent =
   | {
@@ -100,6 +104,8 @@ export type MoveEvent =
     }
   | { type: "claimed" }
   | { type: "observed"; limits: MoveLimits }
+  /** The deposit search reached `to` without finding it. */
+  | { type: "scanned"; to: bigint }
   | { type: "failed"; failure: Failure }
   /** A record from a retired rollup's database, carried into this rollup's store. */
   | { type: "migrated"; record: MoveRecord }
@@ -169,6 +175,10 @@ export function moveTransition(
           maxRedeem: event.limits.maxRedeem,
         },
       }
+    case "scanned":
+      if (record.phase === "depositSeen") return undefined
+      if (record.scannedTo !== undefined && event.to <= record.scannedTo) return undefined
+      return { ...record, scannedTo: event.to }
     case "failed":
       if (!BEFORE_RELEASE.has(record.phase)) return undefined
       return { ...record, phase: "failed", failure: event.failure, endTime: now }

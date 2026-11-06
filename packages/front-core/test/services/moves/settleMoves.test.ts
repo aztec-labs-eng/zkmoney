@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { selectMoveState } from "../../../src/engine/moveState"
 import type { MoveRecord } from "../../../src/engine/moveTransition"
 import type { WithdrawalPatch } from "../../../src/engine/withdrawalTransition"
 import { planHoldingMove, runMove } from "../../../src/core/services/moves/moveFlows"
 import { settleMoves } from "../../../src/core/services/moves/settleMoves"
+import { MOVE_SCAN_SPAN } from "../../../src/core/services/moves/types"
 import { holdingCatalog } from "../../../src/engine/holdings"
 import { DAI_PORTAL, deposited, harness, RELEASE_TX, VAULT_PORTAL } from "./fixtures"
 import { ETH_VAULT_PORTAL, ETH_YIELD_DEPLOYMENT, ETH_YIELD_LISTING } from "./fixtures"
@@ -116,6 +117,27 @@ describe("settleMoves", () => {
     })
     expect(h.account.balances.get(DAI_PORTAL)).toBe(598n)
     expect(h.account.balances.get(VAULT_PORTAL)).toBe(0n)
+  })
+
+  it("searches one span per pass, from where the last pass stopped", async () => {
+    const h = harness()
+    const { id } = await move(h, "out", 40n)
+    await track(h, id, { phase: "done", l1TxHash: RELEASE_TX })
+    h.l1.head = 7n + 2n * MOVE_SCAN_SPAN
+    h.l1.deposit = { ...deposited(98n), blockNumber: 7n + MOVE_SCAN_SPAN + 1n }
+    const searches = vi.spyOn(h.deps.routes, "findDeposit")
+
+    await settleMoves(h.deps)
+    expect(await h.deps.moves.get(id)).toMatchObject({
+      phase: "released",
+      scannedTo: 7n + MOVE_SCAN_SPAN - 1n,
+    })
+    await settleMoves(h.deps)
+    expect((await h.deps.moves.get(id))?.phase).toBe("claimed")
+    expect(searches.mock.calls.map(([, args]) => [args.fromBlock, args.toBlock])).toEqual([
+      [7n, 7n + MOVE_SCAN_SPAN - 1n],
+      [7n + MOVE_SCAN_SPAN, 7n + 2n * MOVE_SCAN_SPAN - 1n],
+    ])
   })
 
   it("claims a yield holding's move out into its spot base", async () => {

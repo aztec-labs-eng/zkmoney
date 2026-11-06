@@ -77,6 +77,7 @@ export function moveRoutesContract(subject: () => Promise<MoveRoutesSubject>): v
         fromBlock,
       }),
     ).toBe(undefined)
+    expect(await routes.released(route, "in", `0x${"5a".repeat(32)}`)).toBe(false)
     const limits = await routes.limits(route)
     expect(limits.maxDeposit).toBeGreaterThanOrEqual(0n)
     expect(limits.maxRedeem).toBeGreaterThanOrEqual(0n)

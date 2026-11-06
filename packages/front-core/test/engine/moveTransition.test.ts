@@ -50,6 +50,7 @@ const EVENTS: Record<Exclude<MoveEvent["type"], "built" | "migrated">, MoveEvent
   depositSeen: { type: "depositSeen", txHash: TX, deposit: DEPOSIT },
   claimed: { type: "claimed" },
   observed: { type: "observed", limits: { maxDeposit: 1n, maxRedeem: 1n } },
+  scanned: { type: "scanned", to: 9n },
   failed: { type: "failed", failure: { code: "withdrawal.dropped" } },
 }
 
@@ -100,6 +101,15 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     failed: null,
     migrated: null,
   },
+  scanned: {
+    burning: "burning",
+    burned: "burned",
+    released: "released",
+    depositSeen: null,
+    claimed: null,
+    failed: null,
+    migrated: null,
+  },
   failed: {
     burning: "failed",
     burned: "failed",
@@ -128,6 +138,14 @@ describe("moveTransition", () => {
     })
     expect(moveTransition(record("burning"), { type: "built", record: built }, NOW)).toBe(undefined)
     expect(moveTransition(undefined, EVENTS.burned, NOW)).toBe(undefined)
+  })
+
+  it("moves the search cursor forward only", () => {
+    const scanned = moveTransition(record("released"), EVENTS.scanned, NOW)
+    expect(scanned?.scannedTo).toBe(9n)
+    expect(moveTransition(scanned, { type: "scanned", to: 9n }, NOW)).toBe(undefined)
+    expect(moveTransition(scanned, { type: "scanned", to: 8n }, NOW)).toBe(undefined)
+    expect(moveTransition(scanned, { type: "scanned", to: 10n }, NOW)?.scannedTo).toBe(10n)
   })
 
   it("keeps the quote's figures and the limits, not what else the reads returned", () => {

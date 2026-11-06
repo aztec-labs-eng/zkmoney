@@ -32,10 +32,10 @@ cycle features/migration -> features/operations
 cycle features/migration -> features/paylink
 cycle features/migration -> features/savings
 cycle features/migration -> features/withdraw
-cycle features/moves -> features/allowance
-cycle features/moves -> features/limits
-cycle features/moves -> features/operations
-cycle features/moves -> features/withdraw
+cycle features/moves -> features/allowance  # ZKM-1881
+cycle features/moves -> features/limits  # ZKM-1881
+cycle features/moves -> features/operations  # ZKM-1881
+cycle features/moves -> features/withdraw  # ZKM-1881
 cycle features/onboarding -> features/broadcasts
 cycle features/onboarding -> features/contacts
 cycle features/onboarding -> features/deposit
@@ -68,7 +68,7 @@ cycle features/requests -> features/migration
 cycle features/requests -> features/onboarding
 cycle features/requests -> features/operations
 cycle features/requests -> features/receive
-cycle features/savings -> features/moves
+cycle features/savings -> features/moves  # ZKM-1881
 cycle features/withdraw -> features/allowance
 cycle features/withdraw -> features/cutover
 cycle features/withdraw -> features/deposit

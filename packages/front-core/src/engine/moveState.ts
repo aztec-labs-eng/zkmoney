@@ -31,10 +31,13 @@ const PENDING: MoveState = { kind: "pending" }
 
 /**
  * `withdrawal` is the burn's record, once the withdrawals store loaded it. A replayed move has
- * none: its burn was made on another device.
+ * none: its burn was made on another device, and its release is read on L1 from its start time.
  */
 export function selectMoveState(
-  move: Pick<MoveRecord, "phase" | "direction" | "quote" | "observed" | "failure">,
+  move: Pick<
+    MoveRecord,
+    "phase" | "direction" | "amount" | "quote" | "observed" | "failure" | "startTime"
+  >,
   withdrawal:
     | Pick<WithdrawalRecord, "phase" | "l2TxHash" | "minedAt" | "startTime" | "failure">
     | undefined,
@@ -45,15 +48,30 @@ export function selectMoveState(
   if (move.phase === "failed") return { kind: "failed", failure: move.failure }
   // Released: the destination deposit's claim follows.
   if (move.phase !== "burning" && move.phase !== "burned") return PENDING
-  if (!withdrawal) return move.phase === "burning" ? { kind: "proving" } : PENDING
+  if (!withdrawal) {
+    if (move.phase === "burning") return { kind: "proving" }
+    return waiting(move, move.startTime, now)
+  }
   if (withdrawal.phase === "failed") return { kind: "failed", failure: withdrawal.failure }
   if (withdrawal.phase === "submitting") {
     return withdrawal.l2TxHash ? { kind: "submitting" } : { kind: "proving" }
   }
   if (withdrawal.phase !== "finalizing_l1") return PENDING
-  const dropped = now - (withdrawal.minedAt ?? withdrawal.startTime) >= RELAYER_MAX_PENDING_AGE_MS
+  return waiting(move, withdrawal.minedAt ?? withdrawal.startTime, now)
+}
+
+/**
+ * A move whose release waits on L1 since `since`: what it waits on, if anything is known. A
+ * replayed move keeps no quote; its burn amount bounds what its route asks of the terms.
+ */
+function waiting(
+  move: Pick<MoveRecord, "direction" | "amount" | "quote" | "observed">,
+  since: number,
+  now: number,
+): MoveState {
+  const dropped = now - since >= RELAYER_MAX_PENDING_AGE_MS
   const limits = move.observed
-  const routed = move.quote?.routed
+  const routed = move.quote?.routed ?? move.amount
   const reason: MoveDelay | undefined =
     limits && routed !== undefined && move.direction === "out" && limits.maxRedeem < routed
       ? "illiquidVault"

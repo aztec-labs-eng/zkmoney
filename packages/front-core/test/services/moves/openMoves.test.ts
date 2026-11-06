@@ -97,19 +97,6 @@ describe("openMoves", () => {
     expect(record).toMatchObject({ recipient: order.recipient, amount: "10", tokenSymbol: "DAI" })
     expect(h.deps.moves.list.get().records).toEqual([])
   })
-
-  it("refuses to recover a move it does not hold, and names what recovery needs", async () => {
-    const h = harness()
-    const service = open(h)
-    const { id } = await service.add("fea-vault-mock", 100n)
-    const to = "0x00000000000000000000000000000000000000ab"
-    await expect(service.recover("fea-vault-mock", "nope", to)).rejects.toMatchObject({
-      code: "move.unknown",
-    })
-    await expect(service.recover("fea-vault-mock", id, to)).rejects.toMatchObject({
-      code: "move.recoveryUnavailable",
-    })
-  })
 })
 
 describe("waitForMoveState", () => {

@@ -26,6 +26,7 @@ describe("findMoveDeposit", () => {
       direction,
       recipientCommitment: COMMITMENT,
       fromBlock: 10n,
+      toBlock: 20n,
     })
 
     expect(deposit).toEqual({
@@ -41,6 +42,7 @@ describe("findMoveDeposit", () => {
         eventName: "Deposit",
         args: { recipientCommitment: COMMITMENT },
         fromBlock: 10n,
+        toBlock: 20n,
       }),
     )
   })

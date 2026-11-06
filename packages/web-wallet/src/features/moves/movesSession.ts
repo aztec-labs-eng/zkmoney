@@ -12,13 +12,7 @@ import {
   openMoves,
   sdkMoveRoutes,
 } from "@obsidion/front-core/moves"
-import type {
-  Database,
-  MoveRecord,
-  MoveStore,
-  MovesAccount,
-  MovesService,
-} from "@obsidion/front-core/moves"
+import type { Database, MoveStore, MovesAccount, MovesService } from "@obsidion/front-core/moves"
 import { resource } from "@obsidion/front-core"
 import type { Resource, Store, Withdrawals } from "@obsidion/front-core"
 import {
@@ -34,6 +28,7 @@ import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { runOperation } from "../operations/operations"
+import { trackBackgroundProve } from "../provingGate"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { l2TokenService } from "../token/l2TokenService"
@@ -132,14 +127,16 @@ function browserAccount(
       })
     },
     async claim(bridge, deposit) {
-      await (
-        await tokenOf(bridge.l2Token)
-      ).ensureSweptDeposit({
-        inboxIndex: deposit.inboxIndex,
-        amount: deposit.amount,
-        recipient: account.getAddress(),
-        sharedSecretSalt: deposit.secret,
-      })
+      // A claim proves; the gate queues it behind the user's own flows.
+      const token = await tokenOf(bridge.l2Token)
+      await trackBackgroundProve(() =>
+        token.ensureSweptDeposit({
+          inboxIndex: deposit.inboxIndex,
+          amount: deposit.amount,
+          recipient: account.getAddress(),
+          sharedSecretSalt: deposit.secret,
+        }),
+      )
       await refreshBalance()
     },
     async moveBurns(bridge) {
@@ -159,15 +156,6 @@ async function ethUsdFeed(executor: Address): Promise<Address> {
     abi: PlainWithdrawalSubsidyAbi,
     functionName: "PRICE_FEED",
   })
-}
-
-/** Asks the move's executor to pay what it holds to the account's own recovery address. */
-export async function recoverMove(
-  service: Pick<MovesService, "recover">,
-  move: Pick<MoveRecord, "featureId" | "id">,
-): Promise<void> {
-  const { account } = await ownSwapRecoverer(await getOxideTuple(getConfig()))
-  await service.recover(move.featureId, move.id, account)
 }
 
 /** Moves of the session's account, in its database, whatever the deployment serves. */

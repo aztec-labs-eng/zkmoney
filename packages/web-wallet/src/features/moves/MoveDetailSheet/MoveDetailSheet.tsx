@@ -1,12 +1,10 @@
-import { useState } from "react"
-import { WalletError, useResource, useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { selectMoveState } from "@obsidion/front-core/moves"
 import type { MoveRecord } from "@obsidion/front-core/moves"
-import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientText, Icon } from "@obsidion/web-ds"
 import type { StatusBadgeStyle } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
-import { showReportableError } from "../../../errors/errorModal"
 import { l2TxUrl } from "../../../lib/explorer"
 import { fmt } from "../../../lib/fmt"
 import { wallClock } from "../../../lib/clock"
@@ -20,7 +18,6 @@ import { DepositStatusValue } from "../../../ui/screens/DepositStatusValue"
 import { TabLine } from "../../operations/TabLine"
 import { productOf } from "../moveProduct"
 import { moveHolding, needsRecovery, moveUsd } from "../moveView"
-import { recoverMove } from "../movesSession"
 import copy from "./MoveDetailSheet.copy"
 import styles from "./MoveDetailSheet.module.css"
 
@@ -31,13 +28,10 @@ import styles from "./MoveDetailSheet.module.css"
 export function MoveDetailSheet({
   move,
   burn,
-  onRecover,
   onClose,
 }: {
   move: MoveRecord
   burn?: WithdrawalRecord
-  /** Resolves false where recovery is not available. */
-  onRecover: () => Promise<boolean>
   onClose: () => void
 }) {
   const config = getConfig()
@@ -46,7 +40,6 @@ export function MoveDetailSheet({
   const values = { yield: useStore(session.yieldValues), spot: useStore(session.spotValues) }
   const holding = moveHolding(values, move)
   const product = productOf(session.moveProducts, holding?.kind)
-  const [unavailable, setUnavailable] = useState(false)
   const state = selectMoveState(move, burn, now)
   const into = move.direction === "in"
   const from = into ? copy.main : product.copy.account
@@ -136,19 +129,8 @@ export function MoveDetailSheet({
         )}
       </div>
       {delay && <p className={`ww-sheet__note ${styles.check}`}>{delay}</p>}
-      {unavailable && <p className="ww-sheet__note">{copy.recoveryUnavailable}</p>}
+      {needsRecovery(state) && <p className="ww-sheet__note">{copy.recoveryUnavailable}</p>}
       <TabLine operationId={burn?.operationId} />
-      {needsRecovery(state) && !unavailable && (
-        <PrimaryGradientButton
-          title={copy.recover}
-          onClick={() =>
-            void onRecover().then(
-              (ok) => setUnavailable(!ok),
-              (err: unknown) => showReportableError(err, `${product.flow}:recover`),
-            )
-          }
-        />
-      )}
     </Modal>
   )
 }
@@ -158,17 +140,6 @@ export function MoveDetail({ id, onClose }: { id: string; onClose: () => void })
   const session = useSession()
   const move = useStore(session.moveStore.list, (l) => l.records.find((m) => m.id === id))
   const burn = useStore(session.withdrawals.list, (l) => l.records.find((r) => r.localId === id))
-  const service = useResource(session.movesService)
   if (!move) return null
-  const recover = async () => {
-    if (!service) return false
-    try {
-      await recoverMove(service, move)
-      return true
-    } catch (err) {
-      if (err instanceof WalletError && err.code === "move.recoveryUnavailable") return false
-      throw err
-    }
-  }
-  return <MoveDetailSheet move={move} burn={burn} onRecover={recover} onClose={onClose} />
+  return <MoveDetailSheet move={move} burn={burn} onClose={onClose} />
 }

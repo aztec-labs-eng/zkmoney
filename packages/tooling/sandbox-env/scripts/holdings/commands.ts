@@ -527,16 +527,6 @@ async function moves(product: Product): Promise<void> {
   })
 }
 
-async function recover(product: Product): Promise<void> {
-  refuseAddressTo()
-  const name = requiredTag("from")
-  const id = required(values.id, "--id")
-  await withMoves(async (opened) => {
-    const to = (values["to-l1"] ?? recoveryAddress(readStoredAccount(alias))) as Address
-    await opened.moves.recover(productFeature(opened, product, name).id, id, to)
-  })
-}
-
 async function addBridge(): Promise<void> {
   const name = requiredTag("holding")
   const row = holdingRows(readSandboxHoldings(), await sandboxHoldings()).find(
@@ -564,7 +554,6 @@ const moveCommands = (product: Product): Commands => ({
   add: () => startMove(product, "in"),
   withdraw: () => startMove(product, "out"),
   moves: () => moves(product),
-  recover: () => recover(product),
 })
 
 const COMMANDS: Record<Product, Commands> = {

@@ -2,6 +2,7 @@ import {
   buildMove,
   buildSend,
   findMoveDeposit,
+  isWithdrawalSpent,
   quoteMove,
   quoteSend,
   readHoldingRoute,
@@ -38,27 +39,36 @@ export function sdkMoveRoutes(l1: MovesL1, eth: EthUsdSource): MoveRoutes {
       ? (await readTokenPrice(l1, { kind: "feed", feed: price.feed as Hex, decimals: 18 }))
           .usdPerToken
       : 10n ** 18n
-  // A route binds only facts fixed by the deployment, so each holding's is read once per service.
+  // A route, a token's symbol and decimals, and whether a holding wraps the native token are facts
+  // fixed by the deployment: each is read once per service, and read again only after a failed read.
   const bound = new Map<string, Promise<HoldingRoute>>()
+  const tokens = new Map<string, Promise<{ symbol: string; decimals: number }>>()
+  const native = new Map<string, Promise<boolean>>()
+  const once = <T>(cache: Map<string, Promise<T>>, key: string, read: () => Promise<T>) => {
+    let value = cache.get(key)
+    if (!value) {
+      value = read()
+      cache.set(key, value)
+      value.catch(() => cache.delete(key))
+    }
+    return value
+  }
   return {
-    read(holding, adapters) {
-      let route = bound.get(holding.featureId)
-      if (!route) {
-        route = (async () => {
-          const chainId = BigInt(await l1.getChainId())
-          const args = { chainId, executor: holding.executor, holding: asFeature(holding) }
-          return readHoldingRoute(l1, adapters, args)
-        })()
-        bound.set(holding.featureId, route)
-        route.catch(() => bound.delete(holding.featureId))
-      }
-      return route
-    },
+    read: (holding, adapters) =>
+      once(bound, holding.featureId, async () => {
+        const chainId = BigInt(await l1.getChainId())
+        const args = { chainId, executor: holding.executor, holding: asFeature(holding) }
+        return readHoldingRoute(l1, adapters, args)
+      }),
     quote: (route, direction, amount, options) =>
       quoteMove(l1, route, { direction, amount, eth, ...options }),
     build: (route, args) => buildMove(route, args),
-    wrapsNative: async (holding) =>
-      holding.kind === "spot" && wrapsNative(l1, holding.executor, holding.held.underlying as Hex),
+    wrapsNative: (holding) =>
+      once(native, holding.featureId, async () =>
+        holding.kind === "spot"
+          ? wrapsNative(l1, holding.executor, holding.held.underlying as Hex)
+          : false,
+      ),
     quoteSend: (route, holding, send, amount) =>
       quoteSend(l1, route, holding.executor, {
         source: asSpot(holding),
@@ -80,16 +90,23 @@ export function sdkMoveRoutes(l1: MovesL1, eth: EthUsdSource): MoveRoutes {
         args,
       ),
     findDeposit: (route, args) => findMoveDeposit(l1, route.deployment, args),
+    released: (route, direction, withdrawalId) =>
+      isWithdrawalSpent(
+        l1 as PublicClient,
+        { in: route.deployment.base, out: route.deployment.held }[direction].portal,
+        withdrawalId,
+      ),
     limits: (route) => readTermsLimits(route),
     assetsOf: (route, amount) => route.terms.reader.convertToAssets(amount),
     usdPerAsset: (holding) =>
       usdPer(holding.kind === "spot" ? holding.display?.price : holding.baseHolding?.price),
-    token: async (address) => {
-      const read = <F extends "symbol" | "decimals">(functionName: F) =>
-        l1.readContract({ address, abi: erc20Abi, functionName })
-      const [symbol, decimals] = await Promise.all([read("symbol"), read("decimals")])
-      return { symbol, decimals }
-    },
+    token: (address) =>
+      once(tokens, address.toLowerCase(), async () => {
+        const read = <F extends "symbol" | "decimals">(functionName: F) =>
+          l1.readContract({ address, abi: erc20Abi, functionName })
+        const [symbol, decimals] = await Promise.all([read("symbol"), read("decimals")])
+        return { symbol, decimals }
+      }),
     commitment: async (secret, recipient) =>
       (await computeRecipientCommitment(secret, recipient)).toString() as Hex,
     head: () => l1.getBlockNumber(),

@@ -42,6 +42,9 @@ export interface QuoteOptions {
   tipsOnTop?: boolean
 }
 
+/** The L1 blocks one deposit search covers: one bounded `getLogs` per move per pass. */
+export const MOVE_SCAN_SPAN = 100_000n
+
 /** The L1 side of a move: the sdk's route module by default. */
 export interface MoveRoutes {
   /** Throws `holding.unsupported` when `adapters` lack the holding's conversion or terms. */
@@ -68,6 +71,8 @@ export interface MoveRoutes {
     route: HoldingRoute,
     args: Parameters<typeof findMoveDeposit>[2],
   ): Promise<MoveDeposit | undefined>
+  /** Whether the source portal spent the burn's withdrawal: its release ran the route. */
+  released(route: HoldingRoute, direction: MoveDirection, withdrawalId: Hex): Promise<boolean>
   limits(route: HoldingRoute): Promise<TermsLimits>
   /** What `amount` of the held token redeems for now. */
   assetsOf(route: HoldingRoute, amount: bigint): Promise<bigint>
@@ -159,7 +164,6 @@ export interface Moves {
   add(holding: string, amount: bigint): Promise<MoveRecord>
   /** Moves `amount` of the holding's token back to its base; resolves once the burn is on L2. */
   withdraw(holding: string, amount: bigint): Promise<MoveRecord>
-  recover(holding: string, id: string, to: Address): Promise<MoveRecord>
   /** What {@link send} tips, in the holding's token, and pays. */
   quoteSend(holding: string, order: SendOrder): Promise<SendQuote>
   /**

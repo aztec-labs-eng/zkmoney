@@ -12,6 +12,7 @@ import {
   UniswapV3AdapterAbi,
 } from "@oxide/l1-contracts/artifacts.js"
 import { decodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
+import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
 import type { RecoveredWithdrawal } from "@oxide/oxide-client/withdrawal_recovery.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
@@ -35,6 +36,8 @@ export interface MoveBurn {
   txHash: string
   /** When the burn's L2 block was made. */
   timestampMs: number
+  /** The burn's withdrawal on L1, whose release the portal records as spent. */
+  withdrawalId: Hex
   /** The `MultiStepExecutor` the burn pays. */
   executor: Address
   amount: bigint
@@ -53,7 +56,7 @@ export interface MoveBurn {
  */
 export function readMoveBurn(
   recovered: Pick<RecoveredWithdrawal, "finalizationData" | "memo">,
-): Omit<MoveBurn, "txHash" | "timestampMs"> | undefined {
+): Omit<MoveBurn, "txHash" | "timestampMs" | "withdrawalId"> | undefined {
   const nonce = decodeWithdrawalMemo(recovered.memo).vaultMove?.nonce
   if (!nonce) return undefined
   const { userPayload, executor, amount } = recovered.finalizationData
@@ -110,6 +113,10 @@ export async function recoverMoveBurns(args: {
       ...move,
       txHash: withdrawal.txHash.toString(),
       timestampMs: Number(timestamp) * 1000,
+      withdrawalId: computeWithdrawalId(
+        withdrawal.txHash,
+        withdrawal.messageHash,
+      ).toString() as Hex,
     })
   }
   return burns

@@ -187,6 +187,8 @@ export function fakeL1() {
     /** A deposit per direction, in place of `deposit`. */
     deposits: {} as Partial<Record<MoveDirection, MoveDeposit>>,
     head: 7n,
+    /** Whether the relayer released every burn's withdrawal; none until a test says so. */
+    released: false,
   }
 }
 
@@ -234,7 +236,13 @@ export function fakeRoutes(l1: ReturnType<typeof fakeL1>): MoveRoutes {
         },
         calls: [{ target: EXECUTOR, call: "unwrapWeth" }],
       } as never),
-    findDeposit: async (_route, args) => l1.deposits[args.direction] ?? l1.deposit,
+    findDeposit: async (_route, args) => {
+      const deposit = l1.deposits[args.direction] ?? l1.deposit
+      if (!deposit || deposit.blockNumber < args.fromBlock) return undefined
+      if (args.toBlock !== undefined && deposit.blockNumber > args.toBlock) return undefined
+      return deposit
+    },
+    released: async () => l1.released,
     limits: async () => l1.limits,
     usdPerAsset: async () => 10n ** 18n,
     assetsOf: async (_route, shares) => shares * 2n,
@@ -253,7 +261,7 @@ export const deposited = (amount = 98n): MoveDeposit => ({
   inboxIndex: 3n,
   messageKey: `0x${"4d".repeat(32)}` as Hex,
   txHash: RELEASE_TX,
-  blockNumber: 9n,
+  blockNumber: 7n,
 })
 
 /** An account whose bridges hold balances and whose claims credit them. */

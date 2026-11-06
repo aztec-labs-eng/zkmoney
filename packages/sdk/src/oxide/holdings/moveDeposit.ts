@@ -17,11 +17,11 @@ export interface MoveDeposit {
   blockNumber: bigint
 }
 
-/** The deposit the move's route made, once its release has run. */
+/** The deposit the move's route made, once its release has run, in `fromBlock..toBlock`. */
 export async function findMoveDeposit(
   client: Pick<PublicClient, "getContractEvents">,
   deployment: HoldingDeployment,
-  args: { direction: MoveDirection; recipientCommitment: Hex; fromBlock: bigint },
+  args: { direction: MoveDirection; recipientCommitment: Hex; fromBlock: bigint; toBlock?: bigint },
 ): Promise<MoveDeposit | undefined> {
   const [log] = await client.getContractEvents({
     address: moveEnds(deployment, args.direction).destination.portal,
@@ -29,6 +29,7 @@ export async function findMoveDeposit(
     eventName: "Deposit",
     args: { recipientCommitment: args.recipientCommitment },
     fromBlock: args.fromBlock,
+    ...(args.toBlock === undefined ? {} : { toBlock: args.toBlock }),
   })
   if (!log) return undefined
   const { amount, index, key } = log.args

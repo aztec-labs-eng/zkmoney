@@ -138,10 +138,6 @@ export type ErrorCode =
   | "move.routeReverts"
   /** The pool pays less than the price feed's bound, so the route would revert. */
   | "move.feedBound"
-  /** The holding has no move with this id. */
-  | "move.unknown"
-  /** A move's pending burn needs `MultiStepExecutor.recover`, which oxide has no client for. */
-  | "move.recoveryUnavailable"
   /** A move's route takes more recovery data than a sponsored withdrawal is budgeted for. */
   | "move.routeTooLong"
   | "timeout"
