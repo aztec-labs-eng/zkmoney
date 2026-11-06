@@ -1,14 +1,31 @@
-import { useState } from "react"
 import { formatUnits } from "viem"
-import { useStore, type BridgeInRecord } from "@obsidion/front-core"
-import { GradientText, Icon } from "@obsidion/web-ds"
-import { shortL1Addr, tokenFigure } from "../../../ui/format"
+import {
+  selectSipaDeposit,
+  sipaSweepsReceived,
+  useStore,
+  type BridgeInRecord,
+} from "@obsidion/front-core"
+import { tokenFigure } from "../../../ui/format"
 import { coinFigure } from "../../../ui/coinDecimals"
-import { fmt } from "../../../lib/fmt"
+import { Link } from "react-router-dom"
+import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { WaitingBlock } from "../../../ui/WaitingBlock"
+import { ChainIcon } from "../../../ui/ChainIcon"
+import daiIcon from "../../../assets/deposit/dai.svg"
+import { OriginTokenIcon } from "../DepositAddressSheet/DepositAddressSheet"
+import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import sendCopy from "../sendFromWallet.copy"
 import copy from "./BridgeInStatus.copy"
+import {
+  RING_TOKEN_SIZE,
+  RingStage,
+  ringStageSheet,
+  type RingPhase,
+  type RingStageBlock,
+} from "../../../ui/flow/RingStage/RingStage"
+
+/** The status sheet's spacing, for the card that shows it. */
+export const bridgeInStatusSheet = ringStageSheet
 
 /** A bridge-in's figures: the origin token's, and the L1 coin it lands as. */
 export interface BridgeInUnits {
@@ -24,178 +41,139 @@ export const bridgeInUnits = (record: BridgeInRecord, fallback: BridgeInUnits): 
   outSymbol: record.outputSymbol ?? fallback.outSymbol,
 })
 
-/** Who reads a sent bridge-in's status: when they last did, and a read on demand. */
-export interface BridgeInWatch {
-  lastReadAt?: number
-  checking: boolean
-  check: () => void
-}
-
 /**
- * A sent bridge-in as its watcher last read it: bridging, filled, back on the origin chain, or
- * never sent. The session's tracker watches unless `watch` says otherwise.
+ * A sent bridge-in: bridging, arriving once filled on L1, arrived once its deposit address's sweeps
+ * are claimed, or failed. The session's tracker, or the caller for a payment, follows the record.
  */
 export function BridgeInStatus({
   record,
   units,
-  walletName,
+  coins,
   chainName,
   l1ChainName,
   arriving,
   payee,
-  watch,
+  fillMinutes,
+  depositMinutes,
+  landed: seededLanded,
   onTryAgain,
   onClose,
 }: {
   record: BridgeInRecord
   units: BridgeInUnits
-  walletName: string
+  /** The offered coins, for the origin and landing icons. */
+  coins: readonly DepositTokenOption[]
   chainName: string
   l1ChainName: string
   /** What reaches the private balance, where the deposit fee is known. */
   arriving?: string
   /** The tag a request payment goes to; the copy then names them, not the private balance. */
   payee?: string
-  watch?: BridgeInWatch
+  /** The quote's fill time; unknown, the time is left out. */
+  fillMinutes?: number
+  /** Minutes the Ethereum deposit takes after the fill. */
+  depositMinutes?: number
+  /** The seeded claim state, in place of the deposit store's: dev mocks only. */
+  landed?: boolean
   onTryAgain: () => void
   onClose: () => void
 }) {
-  const session = useSession()
-  const trackedAt = useStore(session.bridgeIns.checkedAt, (reads) =>
-    reads.get(record.originTxHash.toLowerCase()),
+  const claimed = useStore(useSession().sipaDeposits.view, (set) =>
+    sipaSweepsReceived(selectSipaDeposit(set, record.recipient)),
   )
-  const [waking, setWaking] = useState(false)
-  const { lastReadAt, checking, check } = watch ?? {
-    lastReadAt: trackedAt,
-    checking: waking,
-    check: () => {
-      setWaking(true)
-      void session.wake(session.tasks.bridgeInTracker).finally(() => setWaking(false))
+  const landed = seededLanded ?? claimed
+  const phase: RingPhase =
+    record.status === "pending"
+      ? "bridging"
+      : record.status === "filled"
+      ? landed
+        ? "arrived"
+        : "arriving"
+      : "failed"
+  const amount = coinFigure(
+    formatUnits(BigInt(record.inputAmount), units.inDecimals),
+    record.symbol,
+  )
+  const landing =
+    arriving ??
+    tokenFigure(formatUnits(BigInt(record.outputAmount), units.outDecimals), units.outSymbol)
+
+  const failedLine = fmt(
+    record.status === "failed"
+      ? copy.failed.notSent
+      : record.status === "refunded"
+      ? copy.failed.refunded
+      : copy.failed.expired,
+    { amount, chain: chainName },
+  )
+  const blocks: RingStageBlock[] = [
+    {
+      key: "bridging",
+      title: payee
+        ? fmt(copy.paying.title, { payee })
+        : fmt(copy.bridging.title, { coin: record.symbol }),
+      line: payee
+        ? fmt(copy.paying.line, { amount, chain: chainName, payee })
+        : fmt(copy.bridging.line, { amount, chain: chainName }),
+      subline: fillMinutes === undefined ? undefined : fmt(copy.about, { minutes: fillMinutes }),
+      note: fmt(copy.bridging.note, { coin: record.symbol, network: l1ChainName }),
+      noteTone: "warning",
     },
-  }
-  const inFigure = (atomic: bigint) =>
-    coinFigure(formatUnits(atomic, units.inDecimals), record.symbol)
-  const outFigure = (atomic: bigint) =>
-    tokenFigure(formatUnits(atomic, units.outDecimals), units.outSymbol)
-  const notSent = record.status === "failed"
-  const route = fmt(copy.waiting.route, { from: chainName, to: l1ChainName })
+    {
+      key: "arriving",
+      chip: {
+        text:
+          depositMinutes === undefined
+            ? copy.arriving.chip
+            : fmt(copy.chipAbout, { chip: copy.arriving.chip, minutes: depositMinutes }),
+        tone: "live",
+      },
+      title: payee ? fmt(copy.paying.status, { payee }) : copy.arriving.title,
+      line: fmt(copy.arriving.line, { amount, network: l1ChainName, landing }),
+      note: payee ? fmt(copy.paying.note, { payee }) : copy.arriving.note,
+      button: { label: sendCopy.arrived.close, onClick: onClose },
+    },
+    {
+      key: "arrived",
+      chip: { text: copy.arrived.chip, tone: "done" },
+      title: fmt(sendCopy.arrived.landedLine, { amount: landing }),
+      line: copy.arrived.line,
+      // Linked only while shown; a hidden block only reserves space.
+      note: fmtNodes(copy.arrived.note, {
+        activity:
+          phase === "arrived" ? (
+            <Link to="/activity" onClick={onClose}>
+              {copy.arrived.activity}
+            </Link>
+          ) : (
+            copy.arrived.activity
+          ),
+      }),
+      button: { label: copy.arrived.done, onClick: onClose },
+    },
+    {
+      key: "failed",
+      title: sendCopy.failed.title,
+      line: failedLine,
+      button: { label: sendCopy.failed.retry, onClick: onTryAgain },
+    },
+  ]
+
   return (
-    <>
-      <div className="ww-deposit-sheet__head">
-        {record.status === "filled" ? (
-          <Icon name="check" size={44} color="var(--accent-green)" strokeWidth={2.5} />
-        ) : (
-          record.status !== "pending" && (
-            <Icon name="x" size={44} color="var(--accent-pink)" strokeWidth={2.5} />
-          )
-        )}
-        <GradientText size={24} weight={700}>
-          {record.status === "pending"
-            ? payee
-              ? fmt(copy.paying.title, { payee })
-              : fmt(sendCopy.waiting.title, { coin: record.symbol })
-            : record.status === "filled"
-            ? fmt(copy.arrived.bridgedTitle, { amount: outFigure(BigInt(record.outputAmount)) })
-            : notSent
-            ? copy.failed.notSentTitle
-            : sendCopy.failed.title}
-        </GradientText>
-        {record.status === "pending" && (
-          <p className="ww-deposit-sheet__sub--sm">
-            {fmt(sendCopy.from, { wallet: walletName, address: shortL1Addr(record.depositor) })}
-          </p>
-        )}
-        {!notSent && (
-          <p>
-            {record.status === "pending"
-              ? payee
-                ? fmt(copy.paying.body, { route, payee })
-                : fmt(copy.waiting.bridgeBody, { route })
-              : record.status === "filled"
-              ? payee
-                ? fmt(copy.paying.arrivedBody, { network: l1ChainName, payee })
-                : fmt(sendCopy.arrived.body, { network: l1ChainName })
-              : fmt(record.status === "refunded" ? copy.failed.refunded : copy.failed.expired, {
-                  amount: inFigure(BigInt(record.inputAmount)),
-                  network: chainName,
-                })}
-          </p>
-        )}
-      </div>
-      {record.status === "pending" ? (
-        <WaitingBlock
-          title={copy.waiting.bridging}
-          line={fmt(copy.waiting.bridgeLeft, {
-            amount: inFigure(BigInt(record.inputAmount)),
-            place: chainName,
-            network: l1ChainName,
-          })}
-          lastReadAt={lastReadAt}
-          card
-          checking={checking}
-          onCheck={check}
+    <RingStage
+      active={phase}
+      ring={phase}
+      front={<OriginTokenIcon symbol={record.symbol} coins={coins} size={RING_TOKEN_SIZE} />}
+      back={<ChainIcon chainId={record.originChainId} name={chainName} size={RING_TOKEN_SIZE} />}
+      landing={
+        <img
+          src={coins.find((c) => c.symbol === units.outSymbol)?.icon ?? daiIcon}
+          alt=""
+          width={RING_TOKEN_SIZE}
+          height={RING_TOKEN_SIZE}
         />
-      ) : record.status === "filled" ? (
-        <>
-          <div className="ww-deposit-sheet__status ww-deposit-sheet__status--spotted">
-            <span className="ww-deposit-sheet__dot ww-deposit-sheet__dot--pulse" />
-            <span className="ww-deposit-sheet__status-text">
-              <b>{payee ? fmt(copy.paying.status, { payee }) : sendCopy.arrived.status}</b>
-              <span>
-                {[
-                  fmt(sendCopy.arrived.sent, { amount: outFigure(BigInt(record.outputAmount)) }),
-                  arriving &&
-                    fmt(sendCopy.arrived.arriving, {
-                      amount: fmt(sendCopy.arrived.approx, { amount: arriving }),
-                    }),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </span>
-          </div>
-          <div className="ww-deposit-sheet__foot">
-            <p className="ww-deposit-sheet__note">
-              {payee ? fmt(copy.paying.note, { payee }) : sendCopy.arrived.note}
-            </p>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
-              onClick={onClose}
-            >
-              {sendCopy.arrived.close}
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="ww-deposit-sheet__status ww-deposit-sheet__status--held">
-            <span className="ww-deposit-sheet__dot" />
-            <span className="ww-deposit-sheet__status-text">
-              <b>{sendCopy.failed.happened}</b>
-              <span>
-                {notSent
-                  ? fmt(copy.failed.notSent, { amount: inFigure(BigInt(record.inputAmount)) })
-                  : copy.failed.timedOut}
-              </span>
-            </span>
-          </div>
-          <div className="ww-deposit-sheet__foot">
-            <p className="ww-deposit-sheet__note">
-              {fmt(payee ? copy.paying.retryNote : copy.failed.retryNote, {
-                network: l1ChainName,
-              })}
-            </p>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
-              onClick={onTryAgain}
-            >
-              {sendCopy.failed.retry}
-            </button>
-          </div>
-        </>
-      )}
-    </>
+      }
+      blocks={blocks}
+    />
   )
 }

@@ -90,6 +90,13 @@ export interface DepositSeed {
     step: "amount" | "progress" | "status"
     sending?: boolean
     record?: BridgeInRecord
+    /** The status view's ETA: the quote's fill and the Ethereum deposit, in minutes. */
+    fillMinutes?: number
+    depositMinutes?: number
+    /** The seeded claim state: the deposit the bridge paid is in the private balance. */
+    landed?: boolean
+    /** Plays the record from pending to filled to landed on a timer. */
+    journey?: boolean
     /** The origin wallet's balance, and its decimals. */
     balance: bigint
     decimals: number
@@ -118,8 +125,17 @@ interface MockDef {
   saved?: boolean
   /** The default origin: `bridge` is the first bridge chain, else the L1. */
   bridge?: boolean
+  /** The origin coin unless `&coin=` names one; USDC otherwise. */
+  coin?: string
   seed?: Omit<DepositSeed, "bridge"> & {
-    bridge?: { step: "amount" | "progress" | "status"; sending?: boolean; status?: BridgeStatus }
+    bridge?: {
+      step: "amount" | "progress" | "status"
+      sending?: boolean
+      status?: BridgeStatus
+      eta?: boolean
+      landed?: boolean
+      journey?: boolean
+    }
   }
 }
 export type BridgeStatus = BridgeInRecord["status"]
@@ -147,12 +163,26 @@ const address = (phase: AddressPhase): MockDef["seed"] => ({
 })
 const bridge = (
   step: "amount" | "progress" | "status",
-  extra: { sending?: boolean; status?: BridgeStatus; error?: string } = {},
+  extra: {
+    sending?: boolean
+    status?: BridgeStatus
+    error?: string
+    eta?: boolean
+    landed?: boolean
+    journey?: boolean
+  } = {},
 ): MockDef["seed"] => ({
   entry: { intent: "wallet" },
   flow: PICK,
   amount: FROM_500,
-  bridge: { step, sending: extra.sending, status: extra.status },
+  bridge: {
+    step,
+    sending: extra.sending,
+    status: extra.status,
+    eta: extra.eta,
+    landed: extra.landed,
+    journey: extra.journey,
+  },
   ...(extra.error && { error: { context: "deposit:bridge-in", message: extra.error } }),
 })
 
@@ -337,17 +367,32 @@ const MOCKS: Record<string, MockDef> = {
   },
   "bridging": {
     group: "Bridge in",
-    about: "Bridging · step 1 of 2",
+    about: "Bridging: the coin flips with its chain",
     connected: true,
     bridge: true,
-    seed: bridge("status", { status: "pending" }),
+    seed: bridge("status", { status: "pending", eta: true }),
   },
   "bridged": {
     group: "Bridge in",
-    about: "Filled on Ethereum, arriving",
+    about: "Filled on Ethereum, arriving in the private funds",
     connected: true,
     bridge: true,
-    seed: bridge("status", { status: "filled" }),
+    seed: bridge("status", { status: "filled", eta: true }),
+  },
+  "bridge-arrived": {
+    group: "Bridge in",
+    about: "In the private funds",
+    connected: true,
+    bridge: true,
+    seed: bridge("status", { status: "filled", landed: true }),
+  },
+  "bridge-journey": {
+    group: "Bridge in",
+    about: "Plays bridging → arriving → arrived",
+    coin: "DAI",
+    connected: true,
+    bridge: true,
+    seed: bridge("status", { status: "pending", eta: true, journey: true }),
   },
   "bridge-refunded": {
     group: "Bridge in",
@@ -362,6 +407,13 @@ const MOCKS: Record<string, MockDef> = {
     connected: true,
     bridge: true,
     seed: bridge("status", { status: "expired" }),
+  },
+  "bridge-not-sent": {
+    group: "Bridge in",
+    about: "The bridge call never went through",
+    connected: true,
+    bridge: true,
+    seed: bridge("status", { status: "failed" }),
   },
   "switch-account": {
     group: "Bridge in",
@@ -446,7 +498,7 @@ function parse(search: string): DepositMock | undefined {
   const def = name ? MOCKS[name] : undefined
   if (!name || !def) return undefined
   const chainId = chainFor(q.get("network"), !!def.bridge)
-  const symbol = q.get("coin")?.toUpperCase() ?? "USDC"
+  const symbol = q.get("coin")?.toUpperCase() ?? def.coin ?? "USDC"
   const { bridge: step, ...rest } = def.seed ?? {}
   const seed: DepositSeed | undefined = def.seed && {
     ...rest,
@@ -455,6 +507,9 @@ function parse(search: string): DepositMock | undefined {
         step: step.step,
         sending: step.sending,
         record: step.status && mockBridgeRecord(chainId, symbol, step.status),
+        ...(step.eta && { fillMinutes: 7, depositMinutes: 2 }),
+        landed: step.landed,
+        journey: step.journey,
         balance: parseUnits("1240", decimalsOf(symbol)),
         decimals: decimalsOf(symbol),
       },

@@ -111,6 +111,8 @@ export interface WithdrawSeed {
   signing?: boolean
   sent?: MockSent
   record?: WithdrawalRecord
+  /** Seeded states played in turn, `at` ms after the view opens. */
+  journey?: { at: number; signing?: boolean; record?: WithdrawalRecord }[]
 }
 
 export interface WithdrawMock {
@@ -365,11 +367,8 @@ function sentRecord({ plan }: MockSent, phase: WithdrawalPhase): WithdrawalRecor
 }
 
 const status =
-  (
-    kind: Kind,
-    at: { stage?: WithdrawStage; signing?: boolean; phase?: WithdrawalPhase },
-  ): MockDef["seed"] =>
-  (routes) => {
+  (kind: Kind, at: { stage?: WithdrawStage; signing?: boolean; phase?: WithdrawalPhase }) =>
+  (routes: BridgeOutChain[]): WithdrawSeed => {
     const sent = sentPlan(kind, routes)
     return {
       entry: {},
@@ -388,6 +387,31 @@ const status =
         : { sent }),
     }
   }
+
+/** 12.42 DAI to Rainbow on Ethereum with $5 of gas: confirm, prove, release, done. */
+const journey: MockDef["seed"] = (routes) => {
+  const direct = sentPlan("direct", routes)
+  const sent: MockSent = {
+    ...direct,
+    plan: {
+      ...direct.plan,
+      amountDisplay: "12.42",
+      gasDisplay: "5",
+      burnDisplay: "17.92",
+      receivedDisplay: "12.42",
+      etaMinutes: 18,
+    },
+  }
+  return {
+    ...status("direct", { stage: "proving", signing: true })(routes),
+    sent,
+    journey: [
+      { at: 3_500, signing: false },
+      { at: 8_000, signing: false, record: sentRecord(sent, "finalizing_l1") },
+      { at: 12_000, signing: false, record: sentRecord(sent, "done") },
+    ],
+  }
+}
 
 const MOCKS: Record<string, MockDef> = {
   "landing": { group: "Landing", about: "Banners and New address, no saved wallets" },
@@ -581,47 +605,52 @@ const MOCKS: Record<string, MockDef> = {
   },
   "status-building": {
     group: "Status",
-    about: "Building the proof: the passkey line already shows",
+    about: "Building the proof: the keep-open banner",
     seed: status("swap", { stage: "building" }),
   },
   "status-passkey": {
     group: "Status",
-    about: "The passkey prompt is up: confirm with your passkey, no close note",
+    about: "The passkey prompt is up: the Confirm with your passkey chip",
     seed: status("swap", { stage: "proving", signing: true }),
   },
   "status-proving": {
     group: "Status",
-    about: "Proving",
+    about: "Proving: the keep-open banner",
     seed: status("swap", { stage: "proving" }),
   },
   "status-submitting": {
     group: "Status",
-    about: "Sending the proof",
+    about: "Sending the proof: the keep-open banner",
     seed: status("swap", { stage: "submitting" }),
   },
   "status-l2-mined": {
     group: "Status",
-    about: "Mined on L2: step 2 of 2, releasing to Ethereum",
+    about: "Mined on L2: releasing to Ethereum",
     seed: status("swap", { phase: "l2_mined" }),
   },
   "status-awaiting-proven": {
     group: "Status",
-    about: "Waiting for the proof: step 2 of 2, releasing to Ethereum",
+    about: "Waiting for the proof: releasing to Ethereum",
     seed: status("swap", { phase: "awaiting_proven" }),
   },
   "status-finalizing": {
     group: "Status",
-    about: "Releasing to Ethereum: step 2 of 2",
+    about: "Releasing to Ethereum",
     seed: status("swap", { phase: "finalizing_l1" }),
   },
   "status-swapping": {
     group: "Status",
-    about: "Swapping to USDC: step 2 of 2",
+    about: "Swapping to USDC: releasing to Ethereum",
     seed: status("swap", { phase: "swapping" }),
+  },
+  "withdraw-journey": {
+    group: "Status",
+    about: "Plays withdrawing (passkey, then proof) → releasing → done",
+    seed: journey,
   },
   "status-bridging": {
     group: "Status",
-    about: "Bridging: step 2 of 2, on its way to Base",
+    about: "Bridging: releasing to Base",
     seed: status("bridge", { phase: "bridging" }),
   },
   "done": {

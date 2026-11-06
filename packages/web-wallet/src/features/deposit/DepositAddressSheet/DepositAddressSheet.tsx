@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import type { CSSProperties } from "react"
 import { ChainIcon } from "../../../ui/ChainIcon"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
@@ -42,7 +43,7 @@ export function CoinIcon({
   return (
     <span
       className={badge ? `${styles.coin} ww-badged` : styles.coin}
-      style={{ width: size, height: size }}
+      style={{ "width": size, "height": size, "--coin-size": `${size}px` } as CSSProperties}
     >
       <img src={token.icon} alt="" width={size} height={size} />
       {badge &&

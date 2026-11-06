@@ -4536,19 +4536,19 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-icon-stack--sm.ww-icon-stack--front > :not(:first-child) {
   margin-right: -5.5px;
 }
-/* A corner badge's 2px cutout in the icon under it. The badge is a later sibling, `--badge-size`
-   wide, its edges `--badge-offset` past the icon's right and bottom. */
+/* A corner badge's `--badge-gap` cutout in the icon under it. The badge is a later sibling,
+   `--badge-size` wide, its edges `--badge-offset` past the icon's right and bottom. */
 .ww-badged > :first-child {
   --badge-center: calc(100% + var(--badge-offset) - var(--badge-size) / 2);
   -webkit-mask: radial-gradient(
     circle at var(--badge-center) var(--badge-center),
-    transparent calc(var(--badge-size) / 2 + 2px),
-    #000 calc(var(--badge-size) / 2 + 2.5px)
+    transparent calc(var(--badge-size) / 2 + var(--badge-gap, 2px)),
+    #000 calc(var(--badge-size) / 2 + var(--badge-gap, 2px) + 0.5px)
   );
   mask: radial-gradient(
     circle at var(--badge-center) var(--badge-center),
-    transparent calc(var(--badge-size) / 2 + 2px),
-    #000 calc(var(--badge-size) / 2 + 2.5px)
+    transparent calc(var(--badge-size) / 2 + var(--badge-gap, 2px)),
+    #000 calc(var(--badge-size) / 2 + var(--badge-gap, 2px) + 0.5px)
   );
 }
 .ww-chain-icon {

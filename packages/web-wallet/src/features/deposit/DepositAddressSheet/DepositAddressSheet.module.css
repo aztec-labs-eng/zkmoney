@@ -6,11 +6,15 @@
   margin-bottom: 8px;
 }
 .coin {
-  --badge-size: 16px;
-  --badge-offset: 2px;
   position: relative;
   display: inline-flex;
   flex: none;
+}
+/* Only a badged coin sets these: an unbadged one inherits its host's badge. */
+.coin:global(.ww-badged) {
+  --badge-size: 16px;
+  --badge-offset: 2px;
+  --badge-gap: calc(var(--coin-size) * 0.045);
 }
 .coin > img {
   border-radius: 50%;

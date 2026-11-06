@@ -13,6 +13,7 @@ import {
   WITHDRAWAL_TERMINAL_PHASES,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { fmt } from "../../lib/fmt"
 import { unswappableCopy } from "./unswappableCopy"
 import { withdrawalFailureText } from "./withdrawalFailure"
 
@@ -23,7 +24,7 @@ const SUBMITTING =
   "Waiting for the Aztec transaction to be mined. The amount is still in your balance until then."
 
 const RELEASING =
-  "The amount has been deducted from your balance. This withdrawal is being released to Ethereum, which can take up to 40 minutes. Once Ethereum accepts it, a relayer sends the funds to the recipient."
+  "The amount has been deducted from your balance. This withdrawal is being released to {chain}, which can take up to 40 minutes. Once {chain} accepts it, a relayer sends the funds to the recipient."
 
 const AWAITING_RELAYER =
   "The amount has been deducted from your balance and Ethereum has accepted this withdrawal. Waiting for a relayer to send the transaction that pays the recipient."
@@ -51,7 +52,11 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
       return record.l2TxHash ? SUBMITTING : PROVING
     case "l2_mined":
     case "awaiting_proven":
-      return withSwapLeg(RELEASING, record)
+      // A bridge-out names its destination; every other withdrawal lands on Ethereum.
+      return withSwapLeg(
+        fmt(RELEASING, { chain: record.bridgeOut?.chainName ?? "Ethereum" }),
+        record,
+      )
     case "finalizing_l1":
       if (record.finalizeTxHash) return withSwapLeg(AWAITING_OWN_FINALIZATION, record)
       return withSwapLeg(

@@ -4,6 +4,7 @@
 .coinIcon {
   --badge-size: 12px;
   --badge-offset: 1px;
+  --badge-gap: 1.5px;
   position: relative;
   display: flex;
   flex: none;

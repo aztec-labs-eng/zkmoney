@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react"
+import { Link } from "react-router-dom"
 import type { ReactNode } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { Address } from "viem"
@@ -16,7 +17,6 @@ import {
 import type { BridgeOutQuote, BridgeOutToken } from "@obsidion/sdk"
 import {
   Card,
-  ArcSpinner,
   GradientText,
   Icon,
   NumberedStepRow,
@@ -37,7 +37,7 @@ import {
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { ensClient } from "../../../lib/ens"
-import { fmt } from "../../../lib/fmt"
+import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { beginSigning, endSigning } from "../../../platform/auth/signingAbort"
@@ -51,6 +51,15 @@ import { settleStep, useFlowSteps } from "../../../ui/flow/useFlowSteps"
 import { amountError, floorTo, shortL1Addr, tokenAmount, usdFigure } from "../../../ui/format"
 import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
+import { ChainIcon } from "../../../ui/ChainIcon"
+import {
+  RING_TOKEN_SIZE,
+  RingStage,
+  ringStageSheet,
+  type RingPhase,
+  type RingStageBlock,
+} from "../../../ui/flow/RingStage/RingStage"
+import daiIcon from "../../../assets/deposit/dai.svg"
 import { ModalSteps } from "../../../ui/Modal"
 import { Hops, MoveReview } from "../../../ui/MoveReview"
 import { useProvingOutcome } from "../../../ui/hooks"
@@ -67,7 +76,6 @@ import sendCopy from "../../deposit/sendFromWallet.copy"
 import { WalletPill } from "../../../ui/flow/WalletPill/WalletPill"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"
-import { WaitingBlock } from "../../../ui/WaitingBlock"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
@@ -183,7 +191,12 @@ export interface WithdrawPlan {
   proverTip: bigint
   route: WithdrawRoute
   fresh: boolean
+  /** Minutes until it lands, as the review estimated: the release, plus the bridge's on a bridge-out. */
+  etaMinutes?: number
 }
+
+/** A bridge fill's units: Across pays the stablecoins at 6 decimals. */
+const BRIDGE_OUT_DECIMALS = 6
 
 /** A token amount floored to its coin's display decimals, grouped. */
 const shownAmount = (display: string, symbol: string) => {
@@ -265,27 +278,22 @@ interface Sent {
   localId?: string
 }
 
-/** A status head: the icon over the title and its line. */
-function StatusHead({
-  icon,
-  title,
-  subtitle,
-}: {
-  icon: ReactNode
-  title: string
-  subtitle: string
-}) {
-  return (
-    <div className="ww-deposit-sheet__head ww-status-head">
-      {icon}
-      <div className="ww-status-head__text">
-        <GradientText size={24} weight={700}>
-          {title}
-        </GradientText>
-        <p>{subtitle}</p>
-      </div>
-    </div>
-  )
+/** The status step's phases: the burn (passkey, then proof), the release, then the outcome. */
+type WithdrawView = "burning" | "releasing" | "done" | "failed"
+
+const RING_PHASE: Record<WithdrawView, RingPhase> = {
+  burning: "bridging",
+  releasing: "arriving",
+  done: "arrived",
+  failed: "failed",
+}
+
+type Beat = OperationHandOffHandle["beat"]
+
+/** Hands the hand-off's beat up to the flow, which draws the status itself. */
+function BeatReport({ beat, onBeat }: { beat: Beat; onBeat: (beat: Beat) => void }) {
+  useEffect(() => onBeat(beat), [beat, onBeat])
+  return null
 }
 
 /**
@@ -327,7 +335,7 @@ export function WithdrawFlow({
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
-  const { records, checkAgain } = useWithdrawals()
+  const { records } = useWithdrawals()
   const outcome = useProvingOutcome("withdraw")
 
   const opensAtAmount = !!entry.atAmount && !!entry.recipient
@@ -378,10 +386,23 @@ export function WithdrawFlow({
   // A seeded status view's prompt, in place of a live burn's hand-off.
   const [seededSigning, setSeededSigning] = useState(seed && !!seed.signing)
   const handOff = useRef<OperationHandOffHandle>(null)
+  const [beat, setBeat] = useState<Beat>("preparing")
   const ceremony = useRef<AbortController | undefined>(undefined)
-  const seededRecord = seed?.record
-  const [checking, setChecking] = useState(false)
-  const [checkedAt, setCheckedAt] = useState<number>()
+  const [seededRecord, setSeededRecord] = useState(seed?.record)
+  // A journey mock plays its seeded states in turn.
+  const journey = seed?.journey
+  useEffect(() => {
+    if (!journey) return
+    const timers = journey.map(({ at, signing, record }) =>
+      setTimeout(() => {
+        setSeededSigning(signing)
+        if (!record) return
+        setSeededRecord(record)
+        setSent((s) => s && { ...s, localId: record.localId })
+      }, at),
+    )
+    return () => timers.forEach(clearTimeout)
+  }, [journey])
   const cancelled = useRef(false)
   const left = useRef(false)
 
@@ -877,6 +898,10 @@ export function WithdrawFlow({
       receivedDisplay: received,
       speed: fastSpeed ? ("faster" as const) : ("standard" as const),
       proverTip,
+      etaMinutes:
+        eta === undefined
+          ? undefined
+          : Math.max(1, Math.round(eta / 60)) + (onL1 ? 0 : route?.chain.etaMinutes ?? 0),
     }
     if (onL1 && committed)
       return {
@@ -915,8 +940,8 @@ export function WithdrawFlow({
     ceremony.current = signingWindow
     left.current = false
     setSent({ plan: next, chain: network.name })
+    setBeat("preparing")
     setStage("building")
-    setCheckedAt(undefined)
     go("status")
     outcome.start("building")
     fireEvent("withdraw_confirmed")
@@ -1764,180 +1789,127 @@ export function WithdrawFlow({
         (seededRecord?.localId === sent.localId ? seededRecord : undefined)
       : undefined
     const phase = record?.phase
-
-    if (phase === "done") {
-      // What left the wallet, gas share included, and what reached the recipient.
-      const amountFigure = shownAmount(p.burnDisplay, "DAI")
-      const received = shownAmount(p.receivedDisplay, p.coin)
-      const gasFigure = Number(p.gasDisplay) > 0 ? usdFigure(p.gasDisplay) : undefined
-      return card(
-        copy.status.label,
-        <>
-          <StatusHead
-            icon={<Icon name="check" size={44} color="var(--accent-green)" strokeWidth={2.5} />}
-            title={fmt(sendCopy.arrived.sentTitle, {
-              amount: fmt(copy.done.coin, { received, coin: p.coin }),
-            })}
-            subtitle={
-              gasFigure
-                ? fmt(copy.done.bodyGas, { name: to, chain, gas: gasFigure })
-                : fmt(copy.done.body, { name: to, chain })
-            }
-          />
-          <div className="ww-deposit-sheet__status ww-deposit-sheet__status--spotted">
-            <Icon name="check-circle" size={20} color="var(--accent-green)" />
-            <span className="ww-deposit-sheet__status-text">
-              <b>{fmt(copy.done.arrived, { chain })}</b>
-              <span>
-                {gasFigure
-                  ? fmt(copy.done.lineGas, {
-                      amount: amountFigure,
-                      received,
-                      coin: p.coin,
-                      gas: gasFigure,
-                    })
-                  : fmt(copy.done.line, { amount: amountFigure, received, coin: p.coin })}
-              </span>
-            </span>
-          </div>
-          <div className="ww-deposit-sheet__foot">
-            <p className="ww-deposit-sheet__note">{copy.done.note}</p>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
-              onClick={onClose}
-            >
-              {sendCopy.arrived.close}
-            </button>
-          </div>
-        </>,
-        false,
-      )
+    const signed = seededSigning === undefined ? beat === "proving" : !seededSigning
+    // From the burn's start until the prompt is answered: the build is brief and the prompt follows.
+    const prompted = (stage === "building" || stage === "proving") && !signed
+    const view: WithdrawView =
+      phase === "done"
+        ? "done"
+        : phase === "failed" || phase === "recoverable"
+        ? "failed"
+        : prompted || !record?.l2TxHash || phase === "submitting"
+        ? "burning"
+        : "releasing"
+    const failed = phase === "failed"
+    const sentDai = fmt(copy.review.send, { amount: shownAmount(p.amountDisplay, "DAI") })
+    const line = fmt(copy.status.line, { amount: sentDai, name: to })
+    const landed = (display: string) =>
+      fmt(copy.done.coin, { received: shownAmount(display, p.coin), coin: p.coin })
+    // Exact on a plain withdrawal or a filled bridge; else the quote's estimate.
+    const filled = record?.bridgeOut?.filledAmount
+    const quoted = landed(p.receivedDisplay)
+    const exact =
+      p.route.kind === "direct"
+        ? quoted
+        : filled !== undefined
+        ? landed(formatUnits(BigInt(filled), BRIDGE_OUT_DECIMALS))
+        : undefined
+    const estimate =
+      p.route.kind === "direct" ? quoted : fmt(sendCopy.arrived.approx, { amount: quoted })
+    const gasFigure = Number(p.gasDisplay) > 0 ? usdFigure(p.gasDisplay) : undefined
+    const retry = () => {
+      setSent(undefined)
+      setHistory((h) => h.slice(0, h.indexOf("amount") + 1))
     }
-
-    if (phase === "failed" || phase === "recoverable") {
-      const failed = phase === "failed"
-      return card(
-        copy.status.label,
-        <>
-          <StatusHead
-            icon={<Icon name="x" size={44} color="var(--accent-pink)" strokeWidth={2.5} />}
-            title={
-              failed
-                ? copy.failed.withdrawTitle
-                : bridge
-                ? sendCopy.failed.title
-                : copy.failed.swapTitle
-            }
-            subtitle={
-              failed
-                ? copy.failed.failed
-                : bridge
-                ? fmt(copy.failed.bridge, { chain })
-                : copy.failed.swap
-            }
-          />
-          <div className="ww-deposit-sheet__status ww-deposit-sheet__status--held">
-            <span className="ww-deposit-sheet__dot" />
-            <span className="ww-deposit-sheet__status-text">
-              <b>{sendCopy.failed.happened}</b>
-              <span>
-                {failed
-                  ? copy.failed.failedLine
-                  : bridge
-                  ? copy.failed.bridgeLine
-                  : copy.failed.swapLine}
-              </span>
-            </span>
-          </div>
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
-            onClick={() => {
-              setSent(undefined)
-              setHistory((h) => h.slice(0, h.indexOf("amount") + 1))
-            }}
-          >
-            {sendCopy.failed.retry}
-          </button>
-        </>,
-        false,
-      )
-    }
-
-    const body = (signed: boolean) => {
-      let title: string = copy.status.withdrawing
-      // From the burn's start until the prompt is answered: the build is brief and the prompt follows.
-      const prompted = (stage === "building" || stage === "proving") && !signed
-      let line: string = prompted
-        ? copy.status.stage.signing
-        : !record
-        ? copy.status.stage[stage ?? "submitting"]
-        : !record.l2TxHash
-        ? copy.status.stage.submitting
-        : phase === "submitting"
-        ? copy.status.awaitingAztec
-        : copy.status.proofSent
-      const releasing =
-        phase === "l2_mined" || phase === "awaiting_proven" || phase === "finalizing_l1"
-      if (phase === "bridging") {
-        title = copy.status.bridging
-        line = fmt(copy.status.onItsWay, { chain })
-      } else if (releasing && !bridge) {
-        title = copy.status.releasing
-        line = ""
-      } else if (phase === "swapping" && !bridge) {
-        title = copy.status.swapping
-        line = ""
-      }
-      const readAt = Math.max(checkedAt ?? 0, record?.phaseEnteredAt ?? 0) || undefined
-      const check = () => {
-        setChecking(true)
-        void checkAgain(record?.l2TxHash ?? "").finally(() => {
-          setChecking(false)
-          setCheckedAt(Date.now())
-        })
-      }
-      return (
-        <>
-          <StatusHead
-            icon={<ArcSpinner size={44} />}
-            title={fmt(copy.status.title, { chain })}
-            subtitle={
-              bridge
-                ? fmt(copy.status.bridgeBody, { chain, name: to })
-                : fmt(copy.status.body, { name: to })
-            }
-          />
-          <WaitingBlock
-            card
-            title={title}
-            line={line}
-            lastReadAt={record ? readAt : undefined}
-            checking={checking}
-            onCheck={record ? check : undefined}
-          />
-          {prompted && <LocalPasskeyHint />}
-          {!prompted && (signed || record) && (
-            <p className="ww-deposit-sheet__note">{copy.status.note}</p>
-          )}
-        </>
-      )
-    }
+    const blocks: RingStageBlock[] = [
+      {
+        // The passkey's note turns to the keep-open banner in place.
+        key: "burning",
+        title: fmt(copy.status.title, { chain }),
+        line,
+        note: prompted ? copy.status.passkey : copy.status.keepOpen,
+        noteTone: prompted ? "wait" : "warning",
+      },
+      {
+        key: "releasing",
+        chip: {
+          text:
+            p.etaMinutes === undefined
+              ? copy.status.chip
+              : fmt(copy.status.chipAbout, { chip: copy.status.chip, minutes: p.etaMinutes }),
+          tone: "live",
+        },
+        title: fmt(copy.status.releasing, { chain }),
+        line: gasFigure
+          ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
+          : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
+        note: copy.status.note,
+        button: { label: sendCopy.arrived.close, onClick: close },
+      },
+      {
+        key: "done",
+        title: fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
+        line: gasFigure
+          ? fmt(copy.done.bodyGas, { amount: exact ?? estimate, name: to, chain, gas: gasFigure })
+          : fmt(copy.done.body, { amount: exact ?? estimate, name: to, chain }),
+        // Linked only while shown; a hidden block only reserves space.
+        note: fmtNodes(copy.done.note, {
+          activity:
+            view === "done" ? (
+              <Link to="/activity" onClick={onClose}>
+                {copy.done.activity}
+              </Link>
+            ) : (
+              copy.done.activity
+            ),
+        }),
+        button: { label: copy.done.done, onClick: onClose },
+      },
+      {
+        key: "failed",
+        title: failed
+          ? copy.failed.withdrawTitle
+          : bridge
+          ? sendCopy.failed.title
+          : copy.failed.swapTitle,
+        line: failed
+          ? copy.failed.failed
+          : bridge
+          ? fmt(copy.failed.bridge, { chain })
+          : copy.failed.swap,
+        note: failed
+          ? copy.failed.failedLine
+          : bridge
+          ? copy.failed.bridgeLine
+          : copy.failed.swapLine,
+        button: { label: sendCopy.failed.retry, onClick: retry },
+      },
+    ]
     return card(
       copy.status.label,
-      stage && seededSigning === undefined ? (
-        // Stays on the status view through the proof; the bell takes over only on close.
-        <OperationHandOff
-          ref={handOff}
-          onLeave={() => {}}
-          until="prepared"
-          renderWorking={(beat) => body(beat === "proving")}
+      <>
+        {stage && seededSigning === undefined && (
+          // Stays on the status view through the proof; the bell takes over only on close.
+          <OperationHandOff
+            ref={handOff}
+            onLeave={() => {}}
+            until="prepared"
+            renderWorking={(next) => <BeatReport beat={next} onBeat={setBeat} />}
+          />
+        )}
+        <RingStage
+          active={view}
+          ring={RING_PHASE[view]}
+          // The flip lands on the network, the landing icon.
+          front={<ChainIcon chainId={p.chainId} name={chain} size={RING_TOKEN_SIZE} />}
+          back={<img src={daiIcon} alt="" width={RING_TOKEN_SIZE} height={RING_TOKEN_SIZE} />}
+          landing={<ChainIcon chainId={p.chainId} name={chain} size={RING_TOKEN_SIZE} />}
+          blocks={blocks}
         />
-      ) : (
-        body(!seededSigning)
-      ),
+        {prompted && <LocalPasskeyHint />}
+      </>,
       false,
+      ringStageSheet,
     )
   }
 

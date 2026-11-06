@@ -4,8 +4,11 @@ import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { getConfig } from "../../../config/env"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
-import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
-import { BridgeInStatus, bridgeInUnits } from "../BridgeInStatus/BridgeInStatus"
+import {
+  BridgeInStatus,
+  bridgeInStatusSheet,
+  bridgeInUnits,
+} from "../BridgeInStatus/BridgeInStatus"
 import { bridgeLanding, profileBridge } from "../bridgeChains"
 import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import copy from "../sendFromWallet.copy"
@@ -22,17 +25,16 @@ export function BridgeInDetailModal({
   const record = useStore(useSession().bridgeIns.list, ({ records }) =>
     records.find((r) => bridgeInSentAs(r, originTxHash)),
   )
-  const landing = bridgeLanding(useDepositTokens()?.offered ?? [])
-  const wallets = useSavedL1Wallets(Infinity)
+  const coins = useDepositTokens()?.offered ?? []
+  const landing = bridgeLanding(coins)
   if (!record) return null
   const { l1Chain } = getConfig()
   const chain = profileBridge()?.chains.find((c) => c.chainId === record.originChainId)
-  const wallet = wallets.find((w) => w.address.toLowerCase() === record.depositor.toLowerCase())
   return (
     <Modal
       variant="bare"
       label={copy.bridgeTitle}
-      className="ww-deposit-warning ww-deposit-sheet ww-bridge-sheet"
+      className={`ww-deposit-warning ww-deposit-sheet ww-bridge-sheet ${bridgeInStatusSheet}`}
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">
@@ -45,7 +47,7 @@ export function BridgeInDetailModal({
           outDecimals: landing?.decimals ?? 18,
           outSymbol: landing?.symbol ?? "",
         })}
-        walletName={wallet?.name ?? copy.walletFallback}
+        coins={coins}
         chainName={chain?.name ?? ""}
         l1ChainName={l1Chain.name}
         onTryAgain={() => {

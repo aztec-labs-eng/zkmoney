@@ -38,6 +38,7 @@ import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
 import rowCopy from "../activity/ActivityRow.copy"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
 import copy from "./WithdrawalDetailModal.copy"
+import { fmt } from "../../lib/fmt"
 import { tokenAmount, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import { Modal } from "../Modal"
@@ -62,7 +63,7 @@ const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
 export function withdrawalStatus(
   record: Pick<
     WithdrawalRecord,
-    "phase" | "l2TxHash" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash"
+    "phase" | "l2TxHash" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash" | "bridgeOut"
   >,
 ): {
   label: string
@@ -77,6 +78,10 @@ export function withdrawalStatus(
   }
   if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
     return { ...status, label: "Waiting for your finalization" }
+  }
+  // The shared table names Ethereum; a bridge-out is released toward its destination.
+  if (record.bridgeOut && WITHDRAWAL_PHASE_COPY[record.phase] === WITHDRAWAL_PHASE_COPY.l2_mined) {
+    return { ...status, label: fmt(copy.releasingTo, { chain: record.bridgeOut.chainName }) }
   }
   if (record.phase === "swapping" && record.swapExecuteTxHash) {
     return { ...status, label: "Waiting for your swap" }

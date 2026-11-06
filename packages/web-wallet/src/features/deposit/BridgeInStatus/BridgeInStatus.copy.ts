@@ -1,28 +1,35 @@
 export default {
-  waiting: {
-    bridgeBody: "Approved in your wallet. From {route} → your private balance.",
-    route: "{from} → {to}",
-    bridging: "Bridging · step 1 of 2",
-    bridgeLeft: "{amount} left {place} · on its way to {network}",
+  bridging: {
+    title: "Bridging your {coin}",
+    line: "{amount} from {chain} to your private funds.",
+    note: "Keep this open until your {coin} reaches {network}.",
+  },
+  arriving: {
+    title: "Arriving in your private funds",
+    chip: "Arriving",
+    line: "Your {amount} reached {network} as ≈ {landing}.",
+    note: "You can close this. We'll notify you when it arrives.",
   },
   arrived: {
-    bridgedTitle: "{amount} bridged",
+    chip: "In your private funds",
+    line: "It's in your private funds and ready to use.",
+    note: "You can find it in {activity}.",
+    activity: "Activity",
+    done: "Done",
   },
+  about: "About {minutes} min.",
+  chipAbout: "{chip} · about {minutes} min",
   paying: {
     title: "Paying @{payee}",
-    body: "Approved in your wallet. From {route} → @{payee}.",
-    arrivedBody: "Your funds reached {network} and are on their way to @{payee}.",
+    line: "{amount} from {chain} to @{payee}.",
     status: "On its way to @{payee}",
     note: "You can close this screen. The payment will reach @{payee} shortly.",
-    retryNote: "Try again, or pay from a wallet on {network}.",
   },
   failed: {
     expired:
-      "The bridge didn't deliver your {amount} in time. It's being returned to your wallet on {network}.",
-    timedOut: "The bridge timed out · no fee charged",
-    refunded: "Your {amount} is back in your wallet on {network}.",
-    retryNote: "Try again, or deposit on {network} with a one-time address.",
-    notSentTitle: "Bridge didn't go through",
-    notSent: "The transaction didn't go through · your {amount} stayed in your wallet",
+      "The bridge didn't deliver your {amount} in time. It's being returned to your wallet on {chain}.",
+    refunded:
+      "The bridge didn't deliver your {amount} in time. It's back in your wallet on {chain}.",
+    notSent: "The transaction didn't go through. Your {amount} stayed in your wallet.",
   },
 } as const

@@ -37,7 +37,7 @@ import { AmountStep } from "../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../ui/flow/AmountStep/AmountStep.copy"
 import { DepositReview } from "./DepositReview/DepositReview"
 import reviewCopy from "./DepositReview/DepositReview.copy"
-import { BridgeInStatus, bridgeInUnits, type BridgeInWatch } from "./BridgeInStatus/BridgeInStatus"
+import { BridgeInStatus, bridgeInStatusSheet, bridgeInUnits } from "./BridgeInStatus/BridgeInStatus"
 import {
   bridgeChainFor,
   bridgeCharged,
@@ -284,6 +284,21 @@ export function BridgeInModal({
     paying ? undefined : records.find((r) => bridgeInSentAs(r, sent?.originTxHash)),
   )
   const record = tracked ?? sent
+  // A journey mock plays its seeded record through each phase.
+  const [seededLanded, setSeededLanded] = useState(seed?.landed)
+  const journey = seed?.journey
+  useEffect(() => {
+    if (!journey) return
+    const filled = setTimeout(
+      () => setSent((r) => r && { ...r, status: "filled", endTime: Date.now() }),
+      4_000,
+    )
+    const landed = setTimeout(() => setSeededLanded(true), 10_000)
+    return () => {
+      clearTimeout(filled)
+      clearTimeout(landed)
+    }
+  }, [journey])
 
   // The quote's input and fee are in the origin token's units; what lands is in the landing's.
   const inDecimals = originDecimals ?? originCoin?.decimals ?? 6
@@ -587,10 +602,6 @@ export function BridgeInModal({
 
   // A payment's status is read here while the sheet is open; nothing is saved on this device.
   const originReads = useMemo(() => originChainReader(() => bridge.chains), [bridge])
-  const [checks, setChecks] = useState(0)
-  const [paymentRead, setPaymentRead] = useState<{ at?: number; checking: boolean }>({
-    checking: false,
-  })
   useEffect(() => {
     if (!paying || !sent || !isBridgeInPending(sent)) return
     let stale = false
@@ -598,15 +609,10 @@ export function BridgeInModal({
       readBridgeIn(sent, { provider, origin: originReads }).then(
         ({ record, status }) => {
           if (stale) return
-          const at = Date.now()
-          setPaymentRead({ at, checking: false })
-          const next = bridgeInReported(record, status, at) ?? record
+          const next = bridgeInReported(record, status, Date.now()) ?? record
           if (next !== sent) setSent(next)
         },
-        (e: unknown) => {
-          console.warn("[bridge-in] payment status read failed", e)
-          if (!stale) setPaymentRead((read) => ({ ...read, checking: false }))
-        },
+        (e: unknown) => console.warn("[bridge-in] payment status read failed", e),
       )
     void read()
     const timer = setInterval(() => void read(), 10_000)
@@ -614,17 +620,7 @@ export function BridgeInModal({
       stale = true
       clearInterval(timer)
     }
-  }, [paying, sent, provider, originReads, checks])
-  const paymentWatch: BridgeInWatch | undefined = paying
-    ? {
-        lastReadAt: paymentRead.at,
-        checking: paymentRead.checking,
-        check: () => {
-          setPaymentRead((read) => ({ ...read, checking: true }))
-          setChecks((n) => n + 1)
-        },
-      }
-    : undefined
+  }, [paying, sent, provider, originReads])
 
   const inFigure = (atomic: bigint) => coinFigure(formatUnits(atomic, inDecimals), symbol ?? "")
   // A dollar coin reads in dollars; ETH or BTC reads in its own units.
@@ -836,12 +832,14 @@ export function BridgeInModal({
         outDecimals,
         outSymbol: landing?.symbol ?? "",
       })}
-      walletName={walletName}
+      coins={coins}
       chainName={recordChain?.name ?? chainName}
       l1ChainName={l1ChainName}
       arriving={landedText(BigInt(record.outputAmount))}
       payee={toLabel}
-      watch={paymentWatch}
+      fillMinutes={quote ? Math.max(1, Math.ceil(quote.fillSeconds / 60)) : seed?.fillMinutes}
+      depositMinutes={seed?.depositMinutes ?? depositMinutes}
+      landed={seededLanded}
       onTryAgain={onRetry}
       onClose={onClose}
     />
@@ -851,7 +849,9 @@ export function BridgeInModal({
     <Modal
       variant="bare"
       label={title}
-      className="ww-deposit-warning ww-deposit-sheet ww-bridge-sheet"
+      className={`ww-deposit-warning ww-deposit-sheet ww-bridge-sheet${
+        step === "status" ? ` ${bridgeInStatusSheet}` : ""
+      }`}
       step={step}
       stepDepth={STEP_DEPTH[step]}
       onClose={onClose}

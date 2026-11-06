@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type Context,
   type ReactNode,
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
@@ -192,7 +193,10 @@ export interface ActivityHost {
   savingsEta(move: SavingsMoveRecord, burn?: WithdrawalRecord): SavingsMoveEta | undefined
 }
 
-const HostContext = createContext<ActivityHost | null>(null)
+// Kept across hot updates: a re-run module's new context would leave mounted rows outside its host.
+const hot = import.meta.hot?.data as { hostContext?: Context<ActivityHost | null> } | undefined
+const HostContext = hot?.hostContext ?? createContext<ActivityHost | null>(null)
+if (hot) hot.hostContext = HostContext
 
 export function useActivityHost(): ActivityHost {
   const host = useContext(HostContext)
