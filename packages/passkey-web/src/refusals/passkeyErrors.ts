@@ -128,7 +128,7 @@ export class DeviceBoundPasskeyError extends PasskeyPolicyError {
 /**
  * A laptop's own passkey the local route cannot keep: saved in Apple Passwords where it gives no
  * key or is not admitted (`apple`), by a manager that withheld its id (`unnamed`), by one that
- * withheld it on the row admitting Windows Hello, the only admitted manager measured to do so
+ * withheld it on a row admitting Windows Hello, the only admitted manager measured to do so
  * (`windows-hello`), or not by a manager on this computer at all (`not-local`, an extension
  * relabelling its in-page answer). Each names the managers the row admits and the phone.
  */
@@ -165,7 +165,7 @@ function laptopRefusalLead(kind: LaptopRefusalKind, appleWithdrawn: boolean): st
     return "zk.money couldn't tell which passkey manager saved this one, so it can't use it."
   }
   if (kind === "windows-hello") {
-    // Proposed: an id-less answer on the row admitting Windows Hello.
+    // Proposed: an id-less answer on a row admitting Windows Hello.
     return (
       "This PC saved a passkey without the details zk.money needs, most likely in " +
       `${WINDOWS_HELLO}, so zk.money can't use it.`
@@ -524,6 +524,7 @@ export function isPasskeyCancelled(err: unknown): boolean {
  * Errors thrown after the browser returned a credential: whatever the prompt saved is still there.
  * A side table rather than a property, since the browser's and an extension's errors are not ours.
  */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const written = new WeakSet<object>()
 
 export function markPasskeyWritten<T>(err: T): T {

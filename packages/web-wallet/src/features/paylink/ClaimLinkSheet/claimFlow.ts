@@ -5,6 +5,7 @@ import {
   readyValue,
   TxInFlightError,
   valueOf,
+  WalletError,
   type RegistrationTerms,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
@@ -252,7 +253,9 @@ export function openClaimFlow(
   const statusDeps = (): ViewLinkDeps | undefined => {
     const wallet = valueOf(session.wallet)
     const contractService = valueOf(session.contractService)
-    return wallet && contractService ? { wallet, contractService, account: account() } : undefined
+    return wallet && contractService
+      ? { session, wallet, contractService, account: account() }
+      : undefined
   }
   let watched: ViewLinkDeps | undefined
   const watch = () => {
@@ -346,7 +349,7 @@ export function openClaimFlow(
         "unknown",
         readyValue(session.wallet, signal).then((wallet) => {
           if (signal.aborted) return
-          const stop = io.chainSeconds(wallet.node, (seconds) => {
+          const stop = io.chainSeconds(session.page.chainClock(wallet.node), (seconds) => {
             ticked = seconds
             react()
           })
@@ -355,7 +358,7 @@ export function openClaimFlow(
       )
       let link: PaymentLink
       try {
-        link = seededLink(fragment)
+        link = seededLink(session.page.config, fragment)
       } catch {
         // A fragment that doesn't decode has nothing to prompt for.
         clearClaimStash(tabStash, fragment)
@@ -365,7 +368,7 @@ export function openClaimFlow(
       // Already claiming: the notification row owns it, unless the review was asked for.
       if (running() && !live().requested) return live().onDone()
       shown = true
-      set({ link, seedOnly: readBefore(fragment) })
+      set({ link, seedOnly: readBefore(session.page.config, fragment) })
       const detect = setTimeout(
         () => live().detecting && set({ detectExpired: true }),
         DETECT_BUDGET_MS,
@@ -446,9 +449,9 @@ export function openClaimFlow(
     claimToL1(choice: ClaimToL1Choice, onStage: (stage: WithdrawStage) => void) {
       const { link } = state.get()
       if (!link || running()) return Promise.resolve()
-      if (!claimable(link)) return Promise.reject(new Error(copy.notClaimable))
+      if (!claimable(link)) return Promise.reject(new WalletError("invariant", copy.notClaimable))
       const deps = live().claimDeps
-      if (!deps) return Promise.reject(new Error(copy.loading))
+      if (!deps) return Promise.reject(new WalletError("invariant", copy.loading))
       // Running like an ordinary claim, so a remount mid-burn shows nothing instead of Accept. The
       // withdrawal record's own row reports the burn; the stash clears only once it mined.
       begin()

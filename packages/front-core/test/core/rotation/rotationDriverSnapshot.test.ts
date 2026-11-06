@@ -1,5 +1,6 @@
 // @vitest-environment node
 /** What the driver shows its subscribers, over the real flow with a dependency build that fails. */
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { BackupRotationRecord } from "../../../src/engine/backupRotations"
 import type { RecordSet } from "../../../src/engine/persistentStore"
@@ -21,7 +22,13 @@ function start(record: BackupRotationRecord) {
   const deps = vi.fn(async () => {
     throw new Error("no deps")
   })
-  driver.start({ store: { view: view.readonly }, deps, owns: () => true, pollMs: 1e9 })
+  driver.start({
+    store: { view: view.readonly },
+    deps,
+    owns: () => true,
+    pollMs: 1e9,
+    pace: createPace(),
+  })
   return { view, deps }
 }
 

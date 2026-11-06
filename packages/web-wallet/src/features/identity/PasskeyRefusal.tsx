@@ -64,6 +64,7 @@ const MAC_VERSION_WAIT_MS = 1_000
 /** The update line, worded by the macOS version Client Hints report; a late answer still counts. */
 function MacUpdateLine() {
   const [advice, setAdvice] = useState<MacUpdateAdvice>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let live = true
     let answered = false

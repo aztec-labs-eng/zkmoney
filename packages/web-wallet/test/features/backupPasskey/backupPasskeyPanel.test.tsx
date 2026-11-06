@@ -1,4 +1,5 @@
 /** Guards: the backup panel offers only safe actions, publishes once, and stops once closed. */
+import { createPace } from "@obsidion/core/cadence"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -174,12 +175,13 @@ function drive(made: Made, pollMs: number) {
     deps: async () => made.deps,
     owns: () => true,
     pollMs,
+    pace: createPace(),
   })
 }
 
 async function render(made: Made, strict: boolean, pollMs = 0, approver?: string) {
-  // The deposit address's broadcast row reads the session's deposit records.
-  openTestSession()
+  // The deposit address's broadcast row reads the session's deposit records, its links the L1.
+  openTestSession({ config: { l1ChainId: 31337 } as never })
   drive(made, pollMs)
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -422,6 +424,7 @@ describe("BackupPasskeyPanel", () => {
       deps: () => new Promise((resolve) => (built = resolve)),
       owns: () => true,
       pollMs: NO_POLL,
+      pace: createPace(),
     })
     container = document.createElement("div")
     document.body.appendChild(container)

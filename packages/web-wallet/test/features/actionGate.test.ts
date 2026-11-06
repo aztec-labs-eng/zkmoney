@@ -11,9 +11,6 @@ vi.mock("../../src/features/registration/openRegistration", async (importOrigina
 vi.mock("../../src/features/registration/sponsoredRailReadiness", () => ({
   useSponsoredRailPending: () => false,
 }))
-vi.mock("../../src/config/env", () => ({
-  getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
-}))
 
 const { actionVerdict, useActionGuard } = await import("../../src/features/actionGate")
 const { migrationDialogReason, setUpgradeStatus } = await import(
@@ -48,6 +45,7 @@ const ACTIONS: Action[] = [
 ]
 
 const { openTestSession } = await import("../support/session")
+const { defaultConfig } = await import("../support/page")
 const { closeSession } = await import("../../src/session/session")
 beforeEach(async () => {
   openTestSession()
@@ -192,7 +190,7 @@ describe("starting an action from a press", () => {
   // The wallet's mount reads the account's upgrade runs once a page; until then every press waits.
   beforeAll(async () => {
     const { checkUpgradeLock } = await import("../../src/features/migration/upgradeLock")
-    await checkUpgradeLock("0xabc")
+    await checkUpgradeLock(defaultConfig, "0xabc")
   })
   function press(action: Action) {
     let guard!: ReturnType<typeof useActionGuard>

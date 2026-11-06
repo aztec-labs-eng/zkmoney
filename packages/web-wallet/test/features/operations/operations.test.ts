@@ -98,14 +98,15 @@ describe("runOperation", () => {
   })
 
   it("drops the record when nothing was sent", async () => {
+    const cancel = new Error("Cancelled")
     const cancelled = runOperation(
       testSession(),
       { operationId: "op-c", flow: "send", summary: "$1" },
       async () => {
-        throw new Error("Cancelled")
+        throw cancel
       },
     )
-    await expect(cancelled).rejects.toThrow("Cancelled")
+    await expect(cancelled).rejects.toBe(cancel)
     expect(operationRecord("op-c")).toBeUndefined()
   })
 

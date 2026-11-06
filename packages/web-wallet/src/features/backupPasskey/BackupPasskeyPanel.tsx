@@ -22,7 +22,7 @@ import { BackupPasskeyRefusedError, passkeyWritten } from "@obsidion/passkey-web
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
 import { errorMessage } from "../../errors/catalog"
-import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
+import { useL1Links, whenLabel } from "../../ui/detailRows"
 import { shortAddr, tokenFigure, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
@@ -295,6 +295,7 @@ function RecoveryCard({
   onRecover: () => void
   onDone: () => void
 }) {
+  const { l1TxUrl, l1AddressUrl } = useL1Links()
   // A funding that landed after the backup was added: the backup stands, only that funding is held.
   const extra = record.suspended === "done"
   const line =
@@ -432,6 +433,7 @@ export function BackupPasskeyPanel({
   const drive = useRotationDrive(record.owner)
   // Closing the panel withdraws its taps: a send that has not asked for the passkey yet stops.
   const open = useRef<AbortController>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const controller = new AbortController()
     open.current = controller

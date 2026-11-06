@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import {
   updateSavedL1WalletContact,
   upsertSavedL1WalletContact,
@@ -7,7 +8,6 @@ import {
   type RecordSet,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { getConfig } from "../../config/env"
 import { contactBook } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import { networkHasSwapStack, SWAP_ROUTE_SHOWCASE } from "./freshAddressAvailability"
@@ -40,17 +40,16 @@ export async function saveEtherfiAddress(
   previous?: Address,
 ): Promise<void> {
   if (previous && previous.toLowerCase() !== address.toLowerCase()) {
-    try {
-      await updateSavedL1WalletContact(contacts, {
+    const rewritten = await bestEffort(
+      "unknown",
+      updateSavedL1WalletContact(contacts, {
         originalAddress: previous,
         provider: ETHERFI_PROVIDER,
         address,
         name: ETHERFI_CONTACT_NAME,
-      })
-      return
-    } catch {
-      // fall through to a fresh save
-    }
+      }).then(() => true),
+    )
+    if (rewritten) return
   }
   await upsertSavedL1WalletContact(contacts, {
     address,
@@ -65,7 +64,7 @@ export async function saveEtherfiAddress(
  * `undefined` until the manifest answers; one that cannot be read fails closed.
  */
 export function useEtherfiAvailable(): boolean | undefined {
-  const swapStack = networkHasSwapStack(getConfig().network)
+  const swapStack = networkHasSwapStack(useSession().page.config.network)
   const tuple = useOxideTuple(!SWAP_ROUTE_SHOWCASE && swapStack)
   if (SWAP_ROUTE_SHOWCASE) return true
   if (!swapStack) return false

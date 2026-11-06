@@ -24,7 +24,6 @@ import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
 import rowCopy from "../../../ui/activity/ActivityRow.copy"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
-import { getConfig } from "../../../config/env"
 import { usePolledChainSeconds } from "../../paylink/chainTime"
 import { claimWaitSeconds, useClaimCountdown } from "../../paylink/claimWindow"
 import { peekClaimStash } from "../../paylink/claimStash"
@@ -138,12 +137,12 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
  */
 export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode }) {
   const navigate = useNavigate()
-  const config = getConfig()
+  const session = useSession()
+  const { config } = session.page
   const escalated = useRegistrationEscalated()
   const nowMs = useStore(wallClock)
   const open = useOpenRegistration()
   const record = open?.record ?? null
-  const session = useSession()
   const deposits = useStore(session.sipaDeposits.view)
   const observer = session.sipaProcessingObserver
   useStore(observer?.states ?? NO_STATES)
@@ -161,10 +160,11 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const publishStalled = useRegistrationPublishStalled(record)
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
   const stashed = peekClaimStash(tabStash)
-  const stashedLink = stashed === null ? null : linkOf(stashed)
+  const stashedLink = stashed === null ? null : linkOf(config, stashed)
   const claims = useStore(session.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
   const operations = useStore(session.operations.view, (view) => view.records)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const node = useResource(session.wallet)?.node
   const chainNow = usePolledChainSeconds(stashedLink === null ? undefined : node)
   const opensAt = stashedLink?.claimableFrom ?? undefined
@@ -200,7 +200,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         ? ticketClaimView(
             ticketClaimGate({
               activation: ticket.state,
-              link: linkOf(ticket.stash.fragment),
+              link: linkOf(config, ticket.stash.fragment),
               chainNow,
               open: claimOpen,
             }),

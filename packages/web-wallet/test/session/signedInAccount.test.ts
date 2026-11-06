@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { testPage, testCore } from "../support/page"
 import { sessionPage } from "../support/session"
 import { createAccountRecord, createOperations } from "@obsidion/front-core"
-import { AUTH_TYPE, type ObsidionAccount } from "@obsidion/sdk"
+import type { ObsidionAccount } from "@obsidion/sdk"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import {
   activeNamespace,
@@ -21,11 +21,9 @@ import { runOperation } from "../../src/features/operations/operations"
 const deviceDb = testPage().database
 
 const account = (address: string) => ({
+  type: "saved" as const,
   completeAddress: address,
-  signKeyConfig: {
-    type: AUTH_TYPE.WEB_AUTHN,
-    webauthnData: { credentialId: address, pubkey: "p" },
-  },
+  signer: { credentialId: address, pubkey: "p" },
 })
 
 afterEach(closeSession)
@@ -34,10 +32,10 @@ describe("signedInAccount", () => {
   it("saves a sign-in that committed another account to that account, not the open one", async () => {
     await writeDeviceKeys(deviceDb, { storageId: "account-a" })
     const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
-    await open.accountRecord!.save(account("0xa"))
+    await open.accountRecord!.apply(account("0xa"))
     // B commits; the page serves A until it switches.
     await writeDeviceKeys(deviceDb, { storageId: "account-b" })
-    await signedInAccount(open).save(account("0xb"))
+    await signedInAccount(open).apply(account("0xb"))
 
     expect(await open.accountRecord!.get()).toMatchObject({ completeAddress: "0xa" })
     const b = createAccountRecord({ db: deviceDb.scoped(namespaceOf("account-b").prefix) })
@@ -87,7 +85,7 @@ describe("handOffAccount", () => {
     const session = handOffAccount(visitor, {} as ObsidionAccount)
 
     expect(session.namespace.id).toBe("account-a")
-    await signedInAccount(session).save(account("0xa"))
+    await signedInAccount(session).apply(account("0xa"))
     await runOperation(session, { operationId: "op-1", flow: "send", summary: "$1" }, () =>
       Promise.resolve(),
     )
@@ -95,5 +93,22 @@ describe("handOffAccount", () => {
     expect(await session.accountRecord!.get()).toMatchObject({ completeAddress: "0xa" })
     const visitorOps = createOperations({ db: deviceDb.scoped(namespaceOf(null).prefix) })
     expect(await visitorOps.get("op-1")).toBeUndefined()
+  })
+
+  it.each([
+    ["keeps the open session over a record that loaded", undefined, false],
+    ["opens a new session over a record that failed to open, which reads the save", "x", true],
+  ])("%s", async (_, blob, replaced) => {
+    await writeDeviceKeys(deviceDb, { storageId: "account-a" })
+    const db = deviceDb.scoped(namespaceOf("account-a").prefix)
+    if (blob) await db.write(async (w) => w.put("obsidion_accounts", blob))
+    const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(sessionPage()))
+    await Promise.allSettled([open.accountRecord!.get()])
+    await open.accountRecord!.apply(account("0xa"))
+    const session = handOffAccount(open, {} as ObsidionAccount)
+
+    expect(session !== open).toBe(replaced)
+    expect(openedSession.get()).toBe(session)
+    expect(await session.accountRecord!.get()).toMatchObject({ completeAddress: "0xa" })
   })
 })

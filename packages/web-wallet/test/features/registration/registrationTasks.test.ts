@@ -1,6 +1,6 @@
 // The registration rail's tasks over fakes of their reads: each one's cadence, the milestones it
 // waits for, its backoff, and the work it leaves undone.
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { MockInstance } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
@@ -47,7 +47,6 @@ import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
 import { pendingRecord, registrationTerms } from "../../support/registrationFixtures"
 import { PAID } from "../../support/registrationPrices"
-import { seedBootConfig } from "../../support/seedBootConfig"
 import {
   fakeClock,
   flush,
@@ -58,8 +57,6 @@ import {
   table,
   type Step,
 } from "../../../../front-core/test/engine/taskTable"
-
-beforeAll(seedBootConfig)
 fakeClock()
 const ends: (() => void)[] = []
 afterEach(() => {

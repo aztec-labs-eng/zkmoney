@@ -20,7 +20,6 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../../../config/env"
 import { shortL1Addr } from "../../../../ui/format"
 import { Blockie, L1AddressText } from "../../../../ui/L1AddressText"
 import { useCopy } from "../../../../ui/hooks"
@@ -168,6 +167,7 @@ export function DepositAddressRow({
   const [warning, setWarning] = useState(false)
   const held = overLimit ?? hold
   // An address that becomes known not to fit is no longer offered: an open warning closes.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (held) setWarning(false)
   }, [held])
@@ -265,7 +265,7 @@ function ConnectedWalletPay(target: PayTarget) {
   const feeToken = registrationTokens?.settlement ?? {
     address: token,
     symbol: "",
-    decimals: tokenDecimalsForNetwork(getConfig().network),
+    decimals: tokenDecimalsForNetwork(session.page.config.network),
     icon: ethIcon,
     settlesIn: token,
     swapped: false,

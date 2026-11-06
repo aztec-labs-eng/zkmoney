@@ -1,10 +1,11 @@
 // @vitest-environment node
 /** A request's short link goes out as one sponsored announce, which the bell lists. */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import { TxInFlightError } from "@obsidion/front-core"
 import {
   bundledLinkLocator,
@@ -17,8 +18,6 @@ import {
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkKey,
 } from "@obsidion/sdk"
-import { getConfig } from "../../../src/config/env"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import type { OperationHandle } from "../../../src/features/operations/operations"
 import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
@@ -31,7 +30,6 @@ import { closeSession, type Session } from "../../../src/session/session"
 import { requestAmountLabel } from "../../../src/ui/format"
 import { operationEntry, operationRecord } from "../../support/operations"
 import { openTestSession } from "../../support/session"
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
 
 const FPC = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
@@ -113,10 +111,8 @@ const handle = (operationId = "op-1"): OperationHandle => ({
   leaveToChain: vi.fn(),
 })
 
-beforeAll(async () => {
-  await seedBootConfig()
-  primeOxideTuple(getConfig(), { rollupVersion: "1", ensDomain: "zk.money" } as never)
-})
+/** The pinned tuple the request link's ENS name comes from. */
+const primed = { tuple: { rollupVersion: "1", ensDomain: "zk.money" } as never }
 afterEach(closeSession)
 
 describe("codePayload", () => {
@@ -142,7 +138,7 @@ describe("codePayload", () => {
 
 describe("announceCode", () => {
   beforeEach(() => {
-    session = openTestSession({ auth })
+    session = openTestSession({ auth, primed })
   })
 
   it("sends the announce on the rail's sponsor leg when the account holds a subscription", async () => {
@@ -215,7 +211,7 @@ describe("announceCode", () => {
 
 describe("publishCode", () => {
   beforeEach(() => {
-    session = openTestSession({ auth })
+    session = openTestSession({ auth, primed })
     session.subscriptionChecks.set(subscriptionKey, Promise.resolve(false))
   })
 
@@ -297,7 +293,7 @@ describe("publishCode", () => {
       await session.operations.apply(id, { type: "failed", error: "reverted", at: Date.now() })
       await done
       expect(settled).not.toHaveBeenCalled()
-      expect(failed).toHaveBeenCalledWith(new Error("reverted"))
+      expect(failed).toHaveBeenCalledWith(new WalletError("tx.failed", "reverted"))
     })
   })
 })

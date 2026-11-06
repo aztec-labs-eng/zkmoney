@@ -43,9 +43,9 @@ describe("savingsMovesReplay", () => {
     const savings = later<{ settle(): Promise<void> } | null>("savings")
     const settle = vi.fn(async () => {})
     const mark = vi.fn()
-    const rescan = vi.fn<
-      (wallet: unknown, account: unknown, tokens: unknown[]) => Promise<unknown[]>
-    >(async () => [])
+    const rescan = vi.fn<(wallet: unknown, owner: string, tokens: unknown[]) => Promise<unknown[]>>(
+      async () => [],
+    )
     const savingsToken = vi.fn(async (): Promise<unknown> => ({ label: "sUSDS" }))
     const needs = {
       wallet: fixed("wallet", WALLET),
@@ -63,7 +63,7 @@ describe("savingsMovesReplay", () => {
     const r = replay(() => new Promise<boolean>((resolve) => (stage = () => resolve(true))))
     let rebuilt!: () => void
     r.rescan.mockImplementation(
-      (_wallet, _account, tokens) =>
+      (_wallet, _owner, tokens) =>
         new Promise((resolve) =>
           (tokens[0] as { label?: string }).label === "sUSDS"
             ? (rebuilt = () => resolve([]))
@@ -81,9 +81,9 @@ describe("savingsMovesReplay", () => {
 
     stage()
     await flush()
-    expect(r.rescan.mock.calls.map(([, account, tokens]) => [account, tokens])).toEqual([
-      [ACCOUNT, [{ tokenService: TOKEN }]],
-      [ACCOUNT, [{ label: "sUSDS" }]],
+    expect(r.rescan.mock.calls.map(([, owner, tokens]) => [owner, tokens])).toEqual([
+      [ADDRESS, [{ tokenService: TOKEN }]],
+      [ADDRESS, [{ label: "sUSDS" }]],
     ])
     // The pass waits for the move out's burn to be rebuilt.
     expect(r.settle).not.toHaveBeenCalled()
@@ -177,7 +177,7 @@ describe("the account's one-shot rescans and imports", () => {
       onceSteps(h, () => token.ready(TOKEN)),
       () => rescan.mock.calls.length,
     )
-    expect(rescan).toHaveBeenLastCalledWith(WALLET, ACCOUNT, [{ tokenService: TOKEN }])
+    expect(rescan).toHaveBeenLastCalledWith(WALLET, ADDRESS, [{ tokenService: TOKEN }])
   })
 
   it("imports the account's retired activity and contacts once per session, once the wallet is ready", async () => {

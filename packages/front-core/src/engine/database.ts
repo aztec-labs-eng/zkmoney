@@ -120,10 +120,7 @@ export function openDatabase(backend: DatabaseBackend): Database {
       }
     }
     const done = queue.then(run, run)
-    queue = done.then(
-      () => undefined,
-      () => undefined,
-    )
+    queue = Promise.allSettled([done])
     return done
   }
 

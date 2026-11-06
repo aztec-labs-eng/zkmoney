@@ -28,6 +28,7 @@ import {
 } from "./ObsidionWallet.js"
 import { proveTxWithProgress } from "./proving-progress-helpers.js"
 import { type AztecNode } from "@aztec-labs/aztec.js/node"
+import type { Pace } from "@obsidion/core/cadence"
 import { waitForTx } from "../utils/waitForTx.js"
 import {
   NO_WAIT,
@@ -51,7 +52,7 @@ import type { CompleteFeeOptionsConfig, FeeOptions } from "@aztec-labs/wallet-sd
 import { inspect } from "util"
 import { SimulationError } from "@aztec-labs/stdlib/errors"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { ContractService, DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
 
 type SchnorrTestAccountType = "schnorr" | "schnorr_initializerless"
 
@@ -86,7 +87,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
   }
 
   protected override async getAccountArtifact(): Promise<ContractArtifact> {
-    return ContractService.getInstance().getArtifactForContract(this.getAccountContractName())
+    return this.contractService.getArtifactForContract(this.getAccountContractName())
   }
 
   protected override getAccountContractName(): ContractName {
@@ -314,6 +315,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
     )
     return new ProvenTx(
       this.aztecNode,
+      this.pace,
       await txProvingResult.toTx(),
       txProvingResult.getOffchainEffects(),
       txProvingResult.stats,
@@ -358,6 +360,7 @@ export type ProvenTxSendReturn<T extends NoWait | WaitOpts | undefined> = T exte
 export class ProvenTx extends Tx {
   constructor(
     private node: AztecNode,
+    private pace: Pick<Pace, "wait">,
     tx: Tx,
     public offchainEffects: OffchainEffect[],
     public stats?: ProvingStats,
@@ -386,7 +389,7 @@ export class ProvenTx extends Tx {
     }
 
     const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
-    return await waitForTx(this.node, txHash, waitOpts)
+    return await waitForTx(this.node, txHash, waitOpts, this.pace)
   }
 
   private contextualizeError(err: Error, ...context: string[]): Error {

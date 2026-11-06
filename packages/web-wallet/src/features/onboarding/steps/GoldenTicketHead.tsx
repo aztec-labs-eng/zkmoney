@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react"
+import { useEffect, useRef, useState, type ComponentProps } from "react"
 import { createPortal } from "react-dom"
 import { floorToCents } from "../../../ui/format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
 import { senderLine } from "../../paylink/senderLine"
+import { useDomLayoutEffect } from "../../../ui/useDomEffect"
 
 /** `25.00`: a ticket amount floored to cents, so it never shows more than the link pays. */
 export function ticketAmountFigure(amount: bigint, decimals: number): string {
@@ -127,6 +128,7 @@ export function GoldenTicketIntro({
     if (matches("(prefers-reduced-motion: reduce)")) gone()
     else setState((now) => (now === "shown" ? "leaving" : now))
   }
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (state === "gone") return
     if (state === "leaving") {
@@ -136,9 +138,9 @@ export function GoldenTicketIntro({
     }
     const timer = setTimeout(open, INTRO_MS)
     return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per state
   }, [state])
   // Past the art breakpoint the intro is hidden and nothing it waits for happens: hand back now.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (typeof matchMedia !== "function") return
     const wide = matchMedia("(min-width: 960px)")
@@ -147,14 +149,13 @@ export function GoldenTicketIntro({
     }
     wide.addEventListener("change", widened)
     return () => wide.removeEventListener("change", widened)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `gone` guards itself
   }, [])
   // Inside the sheet, a fixed intro takes the sheet's box until its slide-in ends, then jumps to the
   // screen's: it renders in the dialog itself, which never moves, so it covers the screen from its
   // first frame. Outside a dialog it stays where it is.
   const anchor = useRef<HTMLSpanElement>(null)
   const [host, setHost] = useState<HTMLElement | null>()
-  useLayoutEffect(() => setHost(anchor.current?.closest("dialog") ?? null), [])
+  useDomLayoutEffect(() => setHost(anchor.current?.closest("dialog") ?? null), [])
   if (state === "gone") return null
   if (host === undefined) return <span ref={anchor} hidden />
   const intro = (

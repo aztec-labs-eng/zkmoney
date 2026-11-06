@@ -268,17 +268,30 @@ jobs:
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         if: inputs.backend
 
-      # Bootstrap keys its own entries by source, so a near miss restores most of them.
-      - name: Build cache key
-        id: build-cache
-        run: |
-          echo "key=$(node .github/scripts/noir-cache.mjs store-key)-$(git rev-parse HEAD:vendor/oxide)" >> "$GITHUB_OUTPUT"
+      # CI's Noir package store: same path and keys as ci-packages.yml, so either side's compile is a hit.
+      - name: Noir store key
+        id: noir-store
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .noir-store
+          key: ${{ steps.noir-store.outputs.key }}
+          restore-keys: noir-store-v2-
+
+      # Bootstrap's other caches (Oxide forge output) key their own entries by more than the pin, so
+      # a run-unique key saves every run's new entries; an exact hit would skip the save.
+      - name: Oxide pin
+        id: oxide
+        run: echo "sha=$(git rev-parse HEAD:vendor/oxide)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/obsidion-build-cache
-          key: obsidion-build-v1-${{ steps.build-cache.outputs.key }}
-          restore-keys: obsidion-build-v1-
+          key: obsidion-build-v2-${{ steps.oxide.outputs.sha }}-${{ github.run_id }}
+          restore-keys: |
+            obsidion-build-v2-${{ steps.oxide.outputs.sha }}-
+            obsidion-build-v2-
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -294,6 +307,7 @@ jobs:
       - name: Deploy
         env:
           OBSIDION_BUILD_CACHE: ${{ runner.temp }}/obsidion-build-cache
+          NOIR_STORE: ${{ github.workspace }}/.noir-store
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
           GH_TOKEN: ${{ github.token }}
           DEPLOY_INFRA: ${{ inputs.infra }}

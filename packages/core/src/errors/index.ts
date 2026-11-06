@@ -16,6 +16,7 @@ export type ErrorCode =
   | "sponsorship.paused"
   | "sponsorship.feesTooHigh"
   | "sponsorship.allowanceExhausted"
+  | "sponsorship.unconfirmed"
   | "account.unlockFailed"
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
@@ -164,5 +165,15 @@ export async function bestEffort<T>(code: ErrorCode, work: Promise<T>): Promise<
   } catch (e) {
     console.warn(`[${code}]`, e)
     return undefined
+  }
+}
+
+/** `bestEffort` for synchronous work: a throw is logged and `fallback` returned. */
+export function bestEffortSync<T>(fn: () => T, fallback: T): T {
+  try {
+    return fn()
+  } catch (e) {
+    console.warn("[bestEffort]", e)
+    return fallback
   }
 }

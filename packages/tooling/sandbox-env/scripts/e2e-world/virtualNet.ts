@@ -14,7 +14,10 @@ type Listener = (req: IncomingMessage, res: ServerResponse) => void
 export function nodeHandler(listener: Listener): HttpHandler {
   return async (request) => {
     const url = new URL(request.url)
-    const payload = request.method === "GET" || request.method === "HEAD" ? undefined : Buffer.from(await request.arrayBuffer())
+    const payload =
+      request.method === "GET" || request.method === "HEAD"
+        ? undefined
+        : Buffer.from(await request.arrayBuffer())
     const reply = await inject(listener as never, {
       method: request.method as never,
       url: `${url.pathname}${url.search}`,
@@ -39,28 +42,37 @@ export function installVirtualListen(): void {
   installed = true
   const listen = http.Server.prototype.listen
   http.Server.prototype.listen = function (this: http.Server, ...args: unknown[]) {
-    const options = typeof args[0] === "object" && args[0] !== null ? (args[0] as { host?: string }) : undefined
-    const host = options?.host ?? (typeof args[1] === "string" ? args[1] : undefined)
-    if (!host || !VIRTUAL_HOST.test(host)) return listen.apply(this, args as never)
-    const callback = args.find((arg) => typeof arg === "function") as (() => void) | undefined
-    const server = this
-    const unroute = routeOrigin(
-      `http://${host}`,
-      nodeHandler((req, res) => server.emit("request", req, res)),
-    )
-    server.address = () => ({ address: host, family: "IPv4", port: 80 })
-    server.close = function (this: http.Server, done?: (err?: Error) => void) {
-      unroute()
-      queueMicrotask(() => {
-        server.emit("close")
-        done?.()
-      })
-      return server
-    } as never
+    return listenOn(this, listen, args)
+  } as never
+}
+
+/** `listen` for `server`: in-process on a placeholder host, else the real `listen`. */
+function listenOn(
+  server: http.Server,
+  listen: typeof http.Server.prototype.listen,
+  args: unknown[],
+): http.Server {
+  const options =
+    typeof args[0] === "object" && args[0] !== null ? (args[0] as { host?: string }) : undefined
+  const host = options?.host ?? (typeof args[1] === "string" ? args[1] : undefined)
+  if (!host || !VIRTUAL_HOST.test(host)) return listen.apply(server, args as never)
+  const callback = args.find((arg) => typeof arg === "function") as (() => void) | undefined
+  const unroute = routeOrigin(
+    `http://${host}`,
+    nodeHandler((req, res) => server.emit("request", req, res)),
+  )
+  server.address = () => ({ address: host, family: "IPv4", port: 80 })
+  server.close = function (this: http.Server, done?: (err?: Error) => void) {
+    unroute()
     queueMicrotask(() => {
-      server.emit("listening")
-      callback?.()
+      server.emit("close")
+      done?.()
     })
     return server
   } as never
+  queueMicrotask(() => {
+    server.emit("listening")
+    callback?.()
+  })
+  return server
 }

@@ -505,10 +505,8 @@ describe("provisioner exit status", () => {
     [
       "psql alone receives SIGINT",
       () => {
-        execFileSync("docker", [
-          "exec",
-          process.env.ZKMONEY_API_TEST_DB_CONTAINER!,
-          "sh",
+        // The provisioner's psql is this process's grandchild, in the isolated container's own process namespace.
+        execFileSync("sh", [
           "-c",
           'kill -INT $(pgrep -f "psql --no-psqlrc --set [O]N_ERROR_STOP=1")',
         ])

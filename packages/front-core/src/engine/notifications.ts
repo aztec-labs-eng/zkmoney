@@ -142,7 +142,6 @@ export function notificationTransition(
       if (state?.dismissedAt === undefined) {
         return event ? { ...record, event: change.event } : arrived(id, change.event, state)
       }
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { dismissedAt, ...shown } = state
       return event ? { id, state: shown, event: change.event } : arrived(id, change.event, shown)
     }

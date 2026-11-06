@@ -46,6 +46,7 @@ import {
   PROTON_PASS_AAGUID,
   WINDOWS_HELLO,
   localManagersClause,
+  providerNameFor,
 } from "../src/rules/passkeyProviders.js"
 import { passkeyRouteFor } from "../src/telemetry/passkeyTelemetry.js"
 import { hmac } from "@noble/hashes/hmac"
@@ -56,6 +57,7 @@ import {
   contextualiseLocal,
   fakePrf,
 } from "./support/fakePasskeyCeremony.js"
+import { WINDOWS_FIREFOX_UA, edge, windows } from "./support/laptopRows.js"
 
 /** Outside the measured set, and unknown to the name table, so a refusal cannot name it. */
 const UNMEASURED = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
@@ -372,7 +374,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     })
   })
 
-  describe("Firefox's Windows and Linux rows: 1Password alone, behind a trusted label", () => {
+  describe("Firefox's Windows and Linux rows: 1Password, behind a trusted label", () => {
     /** The driver's options as the wallet builds them from the row, once a gate admits it. */
     const firefox = (userAgent: string, fake: FakeCeremonyOptions) => {
       const ua = parseUserAgent({ userAgent })
@@ -413,9 +415,11 @@ describe("runPasskeyCreation on the laptop's own route", () => {
           expect(passkeyRouteFor("create", result.created)).toBe("same_device")
         })
 
-        it("refuses another provider's id", async () => {
+        it("refuses another provider's id, and Windows Hello's off Windows", async () => {
           const windowsHello = "08987058-cadc-4b81-b6e1-30de50dcbe96"
-          for (const aaguid of [GPM_AAGUID, BITWARDEN, windowsHello]) {
+          const others =
+            os === "Windows" ? [GPM_AAGUID, BITWARDEN] : [GPM_AAGUID, BITWARDEN, windowsHello]
+          for (const aaguid of others) {
             await expect(firefox(userAgent, { aaguid }).run).rejects.toThrow(
               named("UnsupportedProviderError"),
             )
@@ -446,16 +450,16 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(withdrawn.run).rejects.toThrow(
       expect.objectContaining({
         name: "UnsupportedProviderError",
-        providerName: "Google Password Manager",
-        message: expect.stringContaining("Apple Passwords, or use your phone instead"),
+        providerName: providerNameFor(GPM_AAGUID),
+        message: expect.stringContaining(localManagersClause(["apple"])),
       }),
     )
     const hello = local({ aaguid: "08987058-cadc-4b81-b6e1-30de50dcbe96" })
     await expect(hello.run).rejects.toThrow(
       expect.objectContaining({
         name: "UnsupportedProviderError",
-        providerName: "Windows Hello",
-        message: expect.stringContaining("or use your phone instead"),
+        providerName: WINDOWS_HELLO,
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
     // A security key's id on this device's own answer is the contradiction the phone route
@@ -465,7 +469,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       expect.objectContaining({
         name: "UnsupportedProviderError",
         kind: "security-key",
-        message: expect.stringContaining("Google Password Manager (sign in to Chrome first)"),
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
   })
@@ -475,14 +479,14 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(bound.run).rejects.toThrow(
       expect.objectContaining({
         name: "DeviceBoundPasskeyError",
-        message: expect.stringContaining("or use your phone instead"),
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
     const single = local({ manager: "gpm", aaguid: GPM_AAGUID, secondSlot: false })
     await expect(single.run).rejects.toThrow(
       expect.objectContaining({
         name: "SingleSaltProviderError",
-        message: expect.stringContaining("or use your phone instead"),
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
     const none = local({
@@ -494,7 +498,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(none.run).rejects.toThrow(
       expect.objectContaining({
         name: "NoPrfError",
-        message: expect.stringContaining("or use your phone instead"),
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
   })
@@ -530,7 +534,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(unreported.run).rejects.toThrow(
       expect.objectContaining({
         name: "PhoneRequiredError",
-        message: expect.stringContaining("or use your phone instead"),
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
   })
@@ -680,6 +684,61 @@ describe("Windows Hello on Chrome on Windows 11's row", () => {
     expect(bytesToHex(result.prfOutput)).toBe(
       bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
     )
+  })
+})
+
+describe("Windows Hello on the other Windows browsers' rows, as shipped", () => {
+  const HELLO = "08987058-cadc-4b81-b6e1-30de50dcbe96"
+  /** The driver's options as the wallet builds them from the browser's own row and label trust. */
+  const on = (ua: UserAgentInfo, fake: FakeCeremonyOptions = {}) => {
+    const creation = laptopCreationFor(ua)
+    if (!creation.local) throw new Error("no local row")
+    return create(
+      "laptop",
+      { route: "local", aaguid: HELLO, backupEligible: false, ...fake },
+      {
+        userAgent: ua,
+        localCreation: { managers: creation.managers },
+        attachmentLabelTrusted: trustsAttachmentLabel(ua),
+      },
+    )
+  }
+  const rows = [
+    ["Edge on Windows 11", windows(edge), ["1password", "proton"]],
+    ["Firefox on Windows", parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }), []],
+  ] as const
+
+  describe.each(rows)("%s", (_, ua, others) => {
+    it("binds its device-bound passkey past the backup gate, from the creation or the follow-up", async () => {
+      for (const prfAtCreate of [true, false]) {
+        const { ceremony, run } = on(ua, { prfAtCreate })
+        const result = await run
+        expect(result).toMatchObject({ slot: "second", securityKey: false, backupEligible: false })
+        expect(bytesToHex(result.prfOutput)).toBe(
+          bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
+        )
+        expect(ceremony.assertRequests).toHaveLength(prfAtCreate ? 0 : 1)
+      }
+    })
+
+    it("refuses an answer with no key, and an id-less one in Windows Hello's name", async () => {
+      await expect(on(ua, { prfAtCreate: false, prfAtAssert: false }).run).rejects.toMatchObject({
+        name: "NoPrfError",
+        manager: "windows_hello",
+      })
+      await expect(on(ua, { aaguid: ZERO_AAGUID }).run).rejects.toMatchObject({
+        name: "LaptopPasskeyRefusedError",
+        kind: "windows-hello",
+        managers: others,
+      })
+    })
+  })
+
+  it("is refused on Edge's Windows 10 row", async () => {
+    await expect(on(windows(edge, "10.0.0")).run).rejects.toMatchObject({
+      name: "UnsupportedProviderError",
+      providerName: WINDOWS_HELLO,
+    })
   })
 })
 
@@ -1146,7 +1205,7 @@ describe("runPasskeyCreation", () => {
     await expect(run).rejects.toMatchObject({
       name: "UnsupportedProviderError",
       kind: "manager",
-      providerName: "Bitwarden",
+      providerName: providerNameFor(BITWARDEN),
     })
     expect(ceremony.assertRequests).toHaveLength(0)
   })
@@ -1531,7 +1590,10 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
       const err = await refusal(
         create("laptop", { route: "local", aaguid: BITWARDEN }, { ...trusted, laptopHints }).run,
       )
-      expect(err).toMatchObject({ name: "PhoneRequiredError", providerName: "Bitwarden" })
+      expect(err).toMatchObject({
+        name: "PhoneRequiredError",
+        providerName: providerNameFor(BITWARDEN),
+      })
       expect(err.message).toContain(line)
     }
   })

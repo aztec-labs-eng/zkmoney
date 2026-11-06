@@ -209,9 +209,12 @@ describe("short links (e2e)", () => {
         PAYLINK_TERMS_REFUSAL,
       )
 
-      const holder = await ObsidionWalletTest.create(sandbox.node, {
-        dataDirectory: `pxe-short-${Date.now()}`,
-      })
+      const holder = await ObsidionWalletTest.create(
+        sandbox.node,
+        { dataDirectory: `pxe-short-${Date.now()}` },
+        undefined,
+        { contractService: () => sandbox.contractService },
+      )
       const deps = {
         wallet: holder,
         contractService: sandbox.contractService,

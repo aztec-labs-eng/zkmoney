@@ -3,6 +3,7 @@
  * desktop hand-off, and again each time the desktop helper is about to send. A failed check requests nothing. With the
  * connected-deposit check, capacity that cannot be established does not stop a USDC or USDT transfer.
  */
+import { createPace } from "@obsidion/core/cadence"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
 import { createPortalCapacityStore, type PortalCapacityStore } from "@obsidion/front-core"
@@ -21,7 +22,8 @@ import {
   runFundingPreflight,
 } from "../../../src/features/deposit/fundingPreflight"
 import type { L1TokenBalance } from "../../../src/features/deposit/l1DepositTokenBalance"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { sandboxConfig } from "../../support/seedBootConfig"
+const pace = createPace()
 
 const TOKEN = `0x${"ee".repeat(20)}` as Address
 const SIPA = `0x${"ab".repeat(20)}` as Address
@@ -38,6 +40,8 @@ const DECIMALS: Record<Address, number> = { [TOKEN]: 18, [USDC]: 6, [USDT]: 6 }
 
 const stamp = vi.fn(async () => undefined)
 const deps: FundDepositDeps = {
+  pace,
+  config: undefined as never,
   deposits: { apply: stamp },
   wakeBroadcasts: () => {},
   tuple: async () => ({ token: TOKEN, portal: `0x${"70".repeat(20)}` } as OxideEnvTuple),
@@ -71,7 +75,7 @@ const deps: FundDepositDeps = {
 const deposit = (params: Record<string, unknown>) =>
   fundDeposit(params as unknown as FundDepositParams, deps)
 
-beforeAll(seedBootConfig)
+beforeAll(async () => void (deps.config = await sandboxConfig()))
 
 beforeEach(() => {
   order.length = 0

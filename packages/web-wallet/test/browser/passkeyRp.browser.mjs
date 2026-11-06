@@ -39,8 +39,12 @@ const root = new URL("../../../", import.meta.url)
 const entry = join(temp, "page.js")
 writeFileSync(
   entry,
-  `export { BrowserPasskeyCeremony } from ${JSON.stringify(new URL("passkey-web/dist/ceremony/passkeyCeremony.js", root).pathname)}
-export { selectWebPasskeyRpId } from ${JSON.stringify(new URL("passkey-web/dist/rules/relyingParty.js", root).pathname)}`,
+  `export { BrowserPasskeyCeremony } from ${JSON.stringify(
+    new URL("passkey-web/dist/ceremony/passkeyCeremony.js", root).pathname,
+  )}
+export { selectWebPasskeyRpId } from ${JSON.stringify(
+    new URL("passkey-web/dist/rules/relyingParty.js", root).pathname,
+  )}`,
 )
 const [bundle] = await build({
   configFile: false,
@@ -167,7 +171,9 @@ try {
   checkSignature(production, walletProof, "auth.zk.money", "https://wallet.zk.money")
   checkSignature(production, await sign("production"), "auth.zk.money", "https://wallet.zk.money")
   assert.ok(relatedOriginRequests > 0, "Chromium must fetch the related-origins document")
-  console.log("PASS production campaign creation, wallet signing and discoverable recovery over related origins")
+  console.log(
+    "PASS production campaign creation, wallet signing and discoverable recovery over related origins",
+  )
 
   await visit("https://launch.staging.zk.money")
   const staging = await create("staging")
@@ -180,9 +186,14 @@ try {
     checkSignature(staging, await sign("preview", staging.credentialId), "staging.zk.money", origin)
   }
   const credentials = await cdp.send("WebAuthn.getCredentials", { authenticatorId })
-  assert.deepEqual(credentials.credentials.map((c) => c.rpId).sort(), ["auth.zk.money", "staging.zk.money"])
+  assert.deepEqual(credentials.credentials.map((c) => c.rpId).sort(), [
+    "auth.zk.money",
+    "staging.zk.money",
+  ])
   const crossRp = await page.evaluate(async (credentialId) => {
-    const id = Uint8Array.from(atob(credentialId.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0))
+    const id = Uint8Array.from(atob(credentialId.replaceAll("-", "+").replaceAll("_", "/")), (c) =>
+      c.charCodeAt(0),
+    )
     try {
       await navigator.credentials.get({
         signal: AbortSignal.timeout(500),
@@ -198,7 +209,9 @@ try {
     }
   }, production.credentialId)
   assert.ok(["NotAllowedError", "AbortError", "TimeoutError"].includes(crossRp), crossRp)
-  console.log("PASS staging/paired previews share credentials; production credentials remain separate")
+  console.log(
+    "PASS staging/paired previews share credentials; production credentials remain separate",
+  )
 
   await visit("https://unapproved.zk.money")
   const denied = await page.evaluate(async () => {
@@ -214,7 +227,12 @@ try {
 
   await visit(`https://localhost:${port}`)
   const local = await create("local")
-  checkSignature(local, await sign("local", local.credentialId), "localhost", `https://localhost:${port}`)
+  checkSignature(
+    local,
+    await sign("local", local.credentialId),
+    "localhost",
+    `https://localhost:${port}`,
+  )
   console.log("PASS local browser/desktop origin uses localhost")
 } finally {
   await browser?.close()

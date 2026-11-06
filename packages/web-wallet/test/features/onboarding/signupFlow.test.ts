@@ -27,7 +27,6 @@ import { peekTicketSignup, stashTicketSignup } from "../../../src/features/payli
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import type { PaylinkKit } from "../../../src/features/paylink/usePaylinkDeps"
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { openTestSession } from "../../support/session"
 import { setIdentity } from "../../support/identity"
 
@@ -47,7 +46,6 @@ let harness: Awaited<ReturnType<typeof passkeyTelemetryHarness>>
 let ended: AbortController
 
 beforeEach(async () => {
-  await seedBootConfig()
   sessionStorage.clear()
   events = []
 })

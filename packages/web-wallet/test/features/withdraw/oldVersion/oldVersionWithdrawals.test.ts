@@ -26,7 +26,6 @@ vi.mock("@obsidion/front-core", async () => ({
   noteRefundedSavingsMoves: m.noted,
   SWAP_STUCK_THRESHOLD_MS: 5 * 60 * 1000,
 }))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({
     getBlockNumber: async () => 25_000n,
@@ -76,7 +75,7 @@ beforeEach(() => {
 describe("following a withdrawal of old-version funds", () => {
   it("stays pending until the portal ran every refund", async () => {
     m.ran.set("0xaaa", "a")
-    expect(await settleOldVersionWithdrawal(MOVES, "w1")).toMatchObject({
+    expect(await settleOldVersionWithdrawal({} as never, MOVES, "w1")).toMatchObject({
       phase: "sending",
       refunds: [{ l1TxHash: "0xaaa" }, { ids: ["b", "c"] }],
     })
@@ -84,7 +83,7 @@ describe("following a withdrawal of old-version funds", () => {
     expect(m.noted).toHaveBeenCalledWith(MOVES, [{ leafIndex: "7", amount: "1" }], TO, "0xaaa")
 
     m.ran.set("0xbbb", "c")
-    expect(await settleOldVersionWithdrawal(MOVES, "w1")).toMatchObject({
+    expect(await settleOldVersionWithdrawal({} as never, MOVES, "w1")).toMatchObject({
       phase: "done",
       refunds: [{ l1TxHash: "0xaaa" }, { l1TxHash: "0xbbb" }],
     })
@@ -92,7 +91,7 @@ describe("following a withdrawal of old-version funds", () => {
 
   it("ends a withdrawal whose broadcasts L2 dropped as failed, freeing its funds", async () => {
     const dropped = async () => "dropped" as const
-    expect(await settleOldVersionWithdrawal(MOVES, "w1", dropped)).toMatchObject({
+    expect(await settleOldVersionWithdrawal({} as never, MOVES, "w1", dropped)).toMatchObject({
       phase: "failed",
       refunds: [{ dropped: true }, { dropped: true }],
     })
@@ -102,7 +101,7 @@ describe("following a withdrawal of old-version funds", () => {
     m.ran.set("0xaaa", "a")
     m.ran.set("0xbbb", "b")
     m.records.set("w1", { ...record, allSent: false })
-    const settling = settleOldVersionWithdrawal(MOVES, "w1")
+    const settling = settleOldVersionWithdrawal({} as never, MOVES, "w1")
     // The run sends a third refund while the check reads L1.
     const third = { portal: "0xold", ids: ["d"], usd: "1", l2TxHash: "0x03" }
     m.records.set("w1", { ...record, allSent: false, refunds: [...record.refunds, third] })
@@ -173,7 +172,7 @@ describe("processing an old-version withdrawal manually", () => {
   it("saves a refund that ran on L1 while the Savings moves cannot be read", async () => {
     m.noted.mockRejectedValue(new Error("moves unreadable"))
     m.ran.set("0xaaa", "a")
-    expect(await settleOldVersionWithdrawal(MOVES, "w1")).toMatchObject({
+    expect(await settleOldVersionWithdrawal({} as never, MOVES, "w1")).toMatchObject({
       refunds: [{ l1TxHash: "0xaaa" }, { ids: ["b", "c"] }],
     })
     expect(await noteSelfRefunded(MOVES, "w1", record.refunds[1] as never, "0xself")).toMatchObject(
@@ -191,7 +190,7 @@ describe("processing an old-version withdrawal manually", () => {
       await noteSelfRefunded(MOVES, "w1", record.refunds[1] as never, "0xself")
       return "dropped" as const
     }
-    const settled = await settleOldVersionWithdrawal(MOVES, "w1", dropped)
+    const settled = await settleOldVersionWithdrawal({} as never, MOVES, "w1", dropped)
     expect(settled).toMatchObject({ phase: "done", refunds: [{}, { l1TxHash: "0xself" }] })
     expect(settled!.refunds[1]!.dropped).toBeFalsy()
   })

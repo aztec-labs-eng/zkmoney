@@ -17,7 +17,6 @@ import {
 } from "../../../src/features/migration/historicActivityImport"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
 import { WEB_STORAGE_PREFIX, webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { testWalletDbs } from "../../support/fakeWalletDb"
@@ -56,7 +55,6 @@ const row = (txHash: string): Transaction =>
 // The setup's store is in memory, which has no other databases; a persistent one does.
 beforeEach(async () => {
   await closeWalletStore()
-  setActiveRollup(ROLLUP)
   await openWalletStore(ROLLUP, { persistent: true })
 })
 

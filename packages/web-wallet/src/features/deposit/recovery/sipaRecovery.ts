@@ -27,6 +27,7 @@ import {
   isStuckSweep,
   deriveBootstrapKey,
   createOxideL1Reader,
+  readyValue,
   signAccountDigest,
   runSipaRecovery,
   STUCK_SWEEP_MS,
@@ -48,13 +49,8 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
-import { getConfig, type WebWalletConfig } from "../../../config/env"
-import {
-  getOxideTuple,
-  l1PublicClient,
-  oxideEnvFor,
-  requireTupleField,
-} from "../../../config/oxideTuple"
+import type { PageFacts } from "../../../session/pageChain"
+import { l1PublicClient, requireTupleField } from "../../../config/oxideTuple"
 import {
   healRegistrationDeposits,
   type RegistrationSeedStores,
@@ -230,10 +226,10 @@ export async function recoverDeposit(
   record: SipaDeposit,
   opts: RecoverDepositOptions,
 ): Promise<Hex> {
-  const config = getConfig()
+  const { config, chain } = opts.session.page
   if (record.l1ChainId !== config.l1ChainId) throw new WalletError("recovery.wrongChain")
   const publicClient = l1PublicClient(config)
-  const tuple = await getOxideTuple(config)
+  const tuple = await readyValue(chain.oxideTuple)
   const token = requireTupleField(tuple, "token") as Address
 
   let channel: L1ExitChannel
@@ -264,9 +260,11 @@ export async function recoverDeposit(
       },
       onHelperOpened: opts.onHelperOpened,
       onStage: opts.onStage,
+      pace: opts.session.pace,
     })
   } else {
     channel = await injectedWalletChannel(config, {
+      pace: opts.session.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -295,7 +293,7 @@ export async function recoverDeposit(
   return await recoverSipaDeposit(record, {
     channel,
     chainId: config.l1ChainId,
-    tokens: await recoveryProbeTokens(config, token),
+    tokens: await recoveryProbeTokens(opts.session.page, token),
     readBalance: (sipa, token) =>
       publicClient.readContract({
         address: token,
@@ -334,7 +332,7 @@ async function recoveryDeployment(
   // Another generation's factory takes its own args, so only that generation encodes the deploy.
   const major =
     origin?.protocol === "account" && record.networkId
-      ? await retiredRollupMajor(record.networkId)
+      ? await retiredRollupMajor(session.page.config, record.networkId)
       : undefined
   if (origin?.protocol === "account" && major) {
     const deployCall = (await loadSourceGeneration(major)).encodeSipaDeploy(origin) as Hex
@@ -346,7 +344,7 @@ async function recoveryDeployment(
   }
   const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
   if (!record.origin) {
-    const config = getConfig()
+    const { config } = session.page
     const { historic } = await detectHistoricDeployments({
       ...config.oxideProfile,
       network: config.network,
@@ -401,8 +399,7 @@ async function registrationCandidate(
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await session.auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
-  const config = getConfig()
-  const { tuple, env, publicClient } = await oxideEnvFor(config)
+  const { tuple, env, publicClient } = await readyValue(session.page.chain.oxideEnv)
   const derive = createRegistrationSipaDeriver({
     publicClient,
     env,
@@ -456,17 +453,22 @@ export async function readStrandedToken(
   networkId: string,
   previousVersion = false,
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
-  const config = getConfig()
+  const { config } = session.page
   const stored = async () => (await session.sipaDeposits.get(sipa)) ?? null
   // A registration address has a deposit record only once one is seeded: from this device's
   // registration record, else re-derived from the master secret and the wallet's name.
   const ok = () => true
   const failed = () => false
-  const healed = await healRegistrationDeposits(session, config, networkId).then(ok, failed)
+  const healed = await healRegistrationDeposits(session, session.page, networkId).then(ok, failed)
   let record = await stored()
   const rederived =
     record !== null ||
-    (await rederiveRegistrationDeposit(session, config, networkId, sipa).then(ok, failed))
+    (await rederiveRegistrationDeposit(session, session.page, networkId, sipa).then(ok, failed))
+  if (!record) record = await stored()
+  // A locked account cannot search: its addresses read as unchecked, not as no deposit.
+  const ownSlots = session.sipaKeys?.get().status === "ready" ? session.sipaAddresses : null
+  const searched =
+    record !== null || (!!ownSlots && (await ownSlots.recordShown(sipa).then(ok, failed)))
   if (!record) record = await stored()
   if (!record && previousVersion) {
     await findPreviousVersionDeposit(session, sipa).catch((error: unknown) => {
@@ -477,7 +479,7 @@ export async function readStrandedToken(
   }
   if (!record) {
     throw new WalletError(
-      !(healed && rederived)
+      !(healed && rederived && searched)
         ? "recovery.addressesUnchecked"
         : previousVersion
         ? "recovery.noDepositAnyVersion"
@@ -522,7 +524,7 @@ export async function readStrandedToken(
  */
 async function rederiveRegistrationDeposit(
   own: RegistrationSeedStores,
-  config: WebWalletConfig,
+  page: PageFacts,
   networkId: string,
   sipa: Address,
 ) {
@@ -531,7 +533,7 @@ async function rederiveRegistrationDeposit(
   if (!identity?.handle || !secret) return
   const l2Address = identity.address as Hex
   const c = await registrationCandidates(
-    config,
+    page,
     networkId,
     secret,
     identity.handle,

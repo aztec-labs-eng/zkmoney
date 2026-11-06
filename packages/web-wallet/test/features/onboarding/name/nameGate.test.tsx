@@ -16,10 +16,6 @@ vi.mock("../../../../src/features/contacts/ContactDetailScreen/ContactDetailScre
 vi.mock("../../../../src/features/contacts/SendScreen/SendScreen", () => ({
   SendScreen: () => <div>send list</div>,
 }))
-vi.mock("../../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
-}))
 const { ActionGate, ContactRoute } = await import("../../../../src/App")
 const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = await import(
   "../../../../src/features/migration/migrationDialog"
@@ -32,7 +28,7 @@ const { activeNamespace, closeSession, switchSession } = await import(
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { openTestSession } = await import("../../../support/session")
-const { testPage, testCore } = await import("../../../support/page")
+const { testPage, testCore, defaultConfig } = await import("../../../support/page")
 beforeEach(
   () =>
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).registrations
@@ -46,8 +42,8 @@ describe("gates on the wallet's flows", () => {
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
-    await checkUpgradeLock("0xabc")
-    await checkUpgradeLock("0xdef")
+    await checkUpgradeLock(defaultConfig, "0xabc")
+    await checkUpgradeLock(defaultConfig, "0xdef")
     await openTestSession().registrations.ready
     window.history.replaceState({}, "", "/")
     sessionStorage.removeItem("webwallet.demo")
@@ -129,7 +125,7 @@ describe("gates on the wallet's flows", () => {
 
     it("never holds an account current on this version", async () => {
       await setIdentity({ address: "0xdef", handle: "tagb" })
-      markCreatedHere("0xdef")
+      markCreatedHere(defaultConfig, "0xdef")
       setUpgradeStatus({ state: "checking", registration: false })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("send screen")

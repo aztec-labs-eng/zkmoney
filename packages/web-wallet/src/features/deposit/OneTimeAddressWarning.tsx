@@ -65,6 +65,7 @@ export function OneTimeAddressWarning({
 }) {
   // A reading that improves while the dialog is open does not empty it: the last warning stays.
   const [shownWarning, setShownWarning] = useState(capacityWarning)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (capacityWarning) setShownWarning(capacityWarning)
   }, [capacityWarning])
