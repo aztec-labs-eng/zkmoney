@@ -34,7 +34,7 @@ import {
   openWalletStore,
   reloadPage,
 } from "../platform/storage/walletStorage"
-import { startPageWallet } from "../platform/wallet"
+import { createWallet, startPageWallet } from "../platform/wallet"
 import { BootErrorScreen } from "../ui/BootErrorScreen"
 import {
   BootSplash,
@@ -156,7 +156,8 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         stageIdentity(w, activeNamespace(page.device).prefix, null),
       )
       await page.auth.findRetiredSession()
-      bindWalletAuth(page.auth, startPageWallet(opened.node, opened.pxeBoot), accountsOfSession)
+      const wallet = startPageWallet(opened.node, opened.pxeBoot, createWallet(page.pace))
+      bindWalletAuth(page.auth, wallet, accountsOfSession)
       const session = page.switchTo(activeNamespace(page.device))
       // The tag's pending state derives from these stores, and the first render reads them. A
       // failed open is the store's `failed` view.

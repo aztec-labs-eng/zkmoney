@@ -1,4 +1,5 @@
 /** Guards: with the flag off, no add shows, a funded rotation drives on, a bad record reloads. */
+import { createPace } from "@obsidion/core/cadence"
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -168,6 +169,7 @@ describe("the Passkeys modal with the backup flag off", () => {
       store: rotations,
       deps: async () => flow.deps,
       owns: () => true,
+      pace: createPace(),
     })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).not.toBeNull()

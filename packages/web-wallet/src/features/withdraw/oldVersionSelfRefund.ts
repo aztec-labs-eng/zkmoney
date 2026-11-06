@@ -4,6 +4,7 @@
  * recipient changes, as a relayer would name itself: the proof and the enclave's signature leave it
  * open. The channel's `target` takes the tip, as in `selfFinalize`.
  */
+import type { Pace } from "@obsidion/core/cadence"
 import { toHex, type Address, type Hex } from "viem"
 import type { Config } from "wagmi"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -93,6 +94,8 @@ export interface SelfRefundOptions {
   from?: Hex
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  /** The page's: the L1 receipt wait polls at its interval. */
+  pace: Pick<Pace, "foreignMs">
 }
 
 /**
@@ -107,6 +110,7 @@ async function refundChannel(
   const config = getConfig()
   if (!isDesktopL1SubmitActive())
     return await injectedWalletChannel(config, {
+      pace: opts.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -124,6 +128,7 @@ async function refundChannel(
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
+    pace: opts.pace,
   })
 }
 

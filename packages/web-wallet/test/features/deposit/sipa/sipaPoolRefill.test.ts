@@ -1,4 +1,5 @@
 /** The pool task, once boot let it run, refills on a hand-out's wake rather than its cadence. */
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -87,6 +88,7 @@ describe("sipaPool", () => {
       db,
       milestones: { after: async () => true, reached: () => true },
       visible: memoryStore(true).readonly,
+      pace: createPace(),
     })
     stop = () => runtime.stop()
     // Boot's run finds the pool full and fills nothing.

@@ -1,4 +1,4 @@
-import { foreignPollMs } from "@obsidion/core/cadence"
+import type { Pace } from "@obsidion/core/cadence"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 /**
  * Manual sweep for a funded registration deposit: the user submits the relayer's own
@@ -93,6 +93,8 @@ export interface ManualRegistrationSweepOptions {
   screen?: AddressScreener["screen"]
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  /** The page's: the L1 receipt wait polls at its interval. */
+  pace: Pick<Pace, "foreignMs">
   /** Progress the sweep makes before it reaches a channel stage, such as waiting out a name-claim refusal. */
   onNotice?: (message: string) => void
 }
@@ -151,10 +153,7 @@ export async function manualRegistrationSweep(
       channel: () =>
         registrationSweepChannel(
           record,
-          createPublicClient({
-            pollingInterval: foreignPollMs(4_000),
-            transport: l1Transport(config),
-          }),
+          createPublicClient({ transport: l1Transport(config) }),
           opts,
         ),
       registrations: session.registrations,
@@ -387,6 +386,7 @@ async function registrationSweepChannel(
   const config = getConfig()
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {
+      pace: opts.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -409,5 +409,6 @@ async function registrationSweepChannel(
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
+    pace: opts.pace,
   })
 }

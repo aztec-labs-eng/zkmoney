@@ -62,6 +62,7 @@ import {
 import {
   DEFAULT_CONTRACTS,
   PAYLINK_GRACE_PERIOD_SECONDS,
+  PAYLINK_MIN_CLAIM_WINDOW_SECONDS,
   SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
@@ -780,6 +781,10 @@ async function createSponsoredLinkFlow(
     throw new Error(
       `paylink grace period (${graceSeconds}s) must be shorter than the claim window (${windowSeconds}s)`,
     )
+  }
+  // Another device names a rebuilt link's refund by this floor, since a spent link's expiry is gone.
+  if (windowSeconds < PAYLINK_MIN_CLAIM_WINDOW_SECONDS) {
+    throw new WalletError("config.invalid", `claim window ${windowSeconds}s is under a day`)
   }
   const windows = paylinkWindows(chainNow, windowSeconds, graceSeconds)
 

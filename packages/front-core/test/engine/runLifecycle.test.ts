@@ -1,3 +1,4 @@
+import { createPace } from "@obsidion/core/cadence"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { openDatabase } from "../../src/engine/database"
 // @vitest-environment node
@@ -89,6 +90,7 @@ function run(h: Harness, backend: MemoryBackend = memoryBackend()) {
     db: openDatabase(backend),
     milestones: { after: async () => true, reached: () => false },
     visible: h.visible.readonly,
+    pace: createPace(),
   })
   running.push({ runtime, scan: h.scan })
   return runtime

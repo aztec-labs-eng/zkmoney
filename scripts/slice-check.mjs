@@ -31,6 +31,13 @@ const SCOPE = ["packages/web-wallet", "packages/front-core", "packages/passkey-w
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)
 const isView = (f) => !isTest(f) && (f.endsWith(".tsx") || /\/use[A-Z]\w*\.ts$/.test(f))
 const isComponent = (f) => !isTest(f) && f.endsWith(".tsx")
+// A hook can live in a file not named for it; its loops are a view's too.
+const HOOK = /^\s*(export\s+)?(function\s+use[A-Z]|const\s+use[A-Z]\w*\s*=)/m
+const hookFiles = new Map()
+const definesHook = (f) => {
+  if (!hookFiles.has(f)) hookFiles.set(f, f.endsWith(".ts") && HOOK.test(readFileSync(f, "utf8")))
+  return hookFiles.get(f)
+}
 // The module a vi.mock names; a call Prettier wrapped names it on the next line.
 const SPEC = /^\s*["'`]([^"'`]+)["'`]/
 const mockSpec = (text, next) => {
@@ -71,7 +78,12 @@ const RULES = [
       return removedMocks.has(`${f} ${target}`) || tookMockedCode(f, target)
     },
   },
-  { name: "timer-in-view", applies: isView, match: /\b(setInterval|setTimeout)\(/ },
+  // A pace's poll is a timer loop too (`@obsidion/core/cadence`).
+  {
+    name: "timer-in-view",
+    applies: (f) => isView(f) || (!isTest(f) && definesHook(f)),
+    match: /\b(setInterval|setTimeout)\(|\bpace\.(every|after|wait)\(/,
+  },
 ]
 const IGNORE = /\/\/\s*slice-check-ignore\b(:\s*(\S.*))?/
 

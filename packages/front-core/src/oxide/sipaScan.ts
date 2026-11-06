@@ -1858,6 +1858,20 @@ async function scanOne(due: DueScan): Promise<void> {
       sweptFunding(observed.outflows, sweep.txHash, tokens) ??
       (savedToken ? { token: savedToken, gross: saved!.gross } : undefined)
     const swept = tokens.length === 1 ? { token: row.token, gross: found?.gross } : found
+    // Only the device that started a registration stores its fee, so another device reads it off
+    // the first sweep: what it took less what it credited, tag price included. Amounts in two
+    // tokens can't be subtracted, so a registration paid in a swapped token stays unpriced.
+    const before = deps.store.get(sipaAddress) ?? record
+    if (
+      intent === "registration" &&
+      before?.registrationFee === undefined &&
+      !before?.sweeps?.length &&
+      sweep === sweeps[0] &&
+      swept?.gross !== undefined &&
+      swept.gross >= sweep.amount &&
+      swept.token.address.toLowerCase() === row.token.address.toLowerCase()
+    )
+      observe(deps, sipaAddress, { registrationFee: (swept.gross - sweep.amount).toString() })
     // A sweep's fee is its own row's, read for this pass; the record's fee is its latest sweep's. A
     // sweep keeps the fee a pass already saved for it, since the owner may reprice the row before
     // the claim.

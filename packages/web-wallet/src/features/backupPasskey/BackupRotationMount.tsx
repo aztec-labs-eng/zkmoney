@@ -16,7 +16,7 @@ export function BackupRotationMount(): null {
   const obsidionWallet = useResource(useSession().wallet)
   const booted = usePxeBoot().bootStatus === "ready"
   const session = useSession()
-  const { milestones, identity, backupRotations } = session
+  const { milestones, identity, backupRotations, pace } = session
   const ready = useAfter(milestones, AFTER)
   useEffect(() => {
     if (!booted || !ready || !obsidionWallet || !backupRotations) return
@@ -32,6 +32,7 @@ export function BackupRotationMount(): null {
         }),
       owns: (record) => ownsRotation(record, identity.get().value?.address),
       report: warnFailure,
+      pace,
     })
     return () => driver.stop()
   }, [booted, ready, obsidionWallet, identity, backupRotations, session])
