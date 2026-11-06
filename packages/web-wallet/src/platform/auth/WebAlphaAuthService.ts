@@ -59,7 +59,7 @@ import {
   withoutManager,
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import { type BackupSignInFacts, noteBackupSignIn } from "../../features/onboarding/backupSignIn"
+import { type BackupSignInFacts, noteBackupSignIn } from "../../features/identity/backupSignIn"
 import type { BackupCreation, BackupCreationDriver } from "./backupCreation"
 import { openBackupEnvelope } from "./backupEnvelope"
 import {

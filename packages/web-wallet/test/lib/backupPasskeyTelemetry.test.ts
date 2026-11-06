@@ -205,7 +205,7 @@ describe("reportBackupPasskeySignIn", () => {
 describe("noteBackupSignIn", () => {
   it("reports the sign-in's outcome with the passkey's facts and nothing else", async () => {
     await load()
-    const { noteBackupSignIn } = await import("../../src/features/onboarding/backupSignIn")
+    const { noteBackupSignIn } = await import("../../src/features/identity/backupSignIn")
     noteBackupSignIn("succeeded", { backupEligible: false, aaguid: APPLE_ICLOUD_AAGUID })
     noteBackupSignIn("failed", {})
     expect(rows("backup_passkey_sign_in")).toEqual([

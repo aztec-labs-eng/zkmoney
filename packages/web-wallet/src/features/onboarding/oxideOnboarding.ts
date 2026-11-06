@@ -93,7 +93,7 @@ import {
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { backupPasskeyOutcomeFor } from "../../lib/backupPasskeyTelemetry"
-import { type BackupSignInFacts, noteBackupSignIn } from "./backupSignIn"
+import { type BackupSignInFacts, noteBackupSignIn } from "../identity/backupSignIn"
 import { enterTiers, requireResolved } from "./recoveryProbes"
 import { generationAddresses } from "../registration/generationAddresses"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
