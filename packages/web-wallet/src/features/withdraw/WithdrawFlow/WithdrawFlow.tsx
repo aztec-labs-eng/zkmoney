@@ -7,6 +7,7 @@ import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants
 import {
   NOMINAL_USD_VALUATION,
   exceedsBalance,
+  readyValue,
   upsertSavedL1WalletContact,
   useEnsAddress,
   useLookup,
@@ -321,7 +322,8 @@ export function WithdrawFlow({
   const { l1AddressUrl } = l1Links(config)
   const mock = import.meta.env.DEV ? mockWithdraw(session.page) : undefined
   const seed = mock?.seed
-  const obsidionWallet = useResource(session.wallet)
+  const walletReady = useStore(session.wallet, (s) => s.status === "ready")
+  const [speedNode] = useState(() => async () => (await readyValue(session.wallet)).node)
   const obsidionAccount = useResource(session.account)
   const tokenService = useResource(session.token)
   const serviceReady = useStore(session.contractService, (s) => s.status === "ready")
@@ -590,7 +592,7 @@ export function WithdrawFlow({
 
   const speed = useSpeedChoice({
     active: !choosingAddress,
-    node: mock ? mock.speedNode : obsidionWallet?.node,
+    node: mock ? mock.speedNode : walletReady ? speedNode : undefined,
     amount: fundsAtomic,
     initialSpeed: seed?.speed,
     preferFaster: true,
@@ -843,7 +845,7 @@ export function WithdrawFlow({
     !overspent &&
     !ethOnContract &&
     screened.cleared
-  const ready = !!(obsidionWallet && obsidionAccount && tokenService && serviceReady)
+  const ready = !!(walletReady && obsidionAccount && tokenService && serviceReady)
 
   const name = chosen?.name
   const short4 = recipient ? shortL1Addr(recipient) : ""

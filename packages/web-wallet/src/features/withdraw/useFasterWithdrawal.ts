@@ -31,6 +31,9 @@ export interface FasterWithdrawal {
 export const fasterIsWorthIt = (offer: FasterWithdrawal) =>
   offer.worstSpeedupSeconds >= FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS
 
+/** The node the speedup reads, or a reader a flow calls each time it needs it. */
+export type SpeedupNodeSource = WithdrawalSpeedupNode | (() => Promise<WithdrawalSpeedupNode>)
+
 export type LoadFasterWithdrawal = (
   node: WithdrawalSpeedupNode,
 ) => Promise<{ estimate: WithdrawalSpeedupEstimate; quote: ProverTipQuote }>
@@ -113,7 +116,7 @@ export function useFasterWithdrawal({
   answerWithinMs,
 }: {
   active: boolean
-  node?: WithdrawalSpeedupNode
+  node?: SpeedupNodeSource
   load?: LoadFasterWithdrawal
   refreshMs?: number
   /** Stop loading after this long without a first answer; a later answer still lands. */
@@ -146,7 +149,8 @@ export function useFasterWithdrawal({
       }
       inFlight = true
       try {
-        const loaded = await (load ? load(node) : loadFasterWithdrawal(node, burnDurations, page))
+        const at = typeof node === "function" ? await node() : node
+        const loaded = await (load ? load(at) : loadFasterWithdrawal(at, burnDurations, page))
         if (!live) return
         loadedAt = Date.now()
         setOffer(fasterWithdrawalOffer(loaded))
