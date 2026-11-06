@@ -37,6 +37,7 @@ import {
 import {
   localManagerFor,
   localProviderVerdict,
+  protonPassAdmitted,
   providerAllowed,
   providerNameFor,
   providerSlugFor,
@@ -103,6 +104,16 @@ export type PasskeyCreationOptions = {
     appleWithdrawn?: boolean
     appleKeyAtCreation?: boolean
   }
+  /**
+   * The creation may call the `create` wrapper the page-start lock kept aside; the Proton Pass pick
+   * sets it, and only that pick admits a Proton Pass answer on a laptop.
+   */
+  extensionAllowed?: true
+  /**
+   * Managers this build does not offer. A laptop's row arrives already filtered; a phone has no
+   * row, so the driver refuses them here.
+   */
+  withdrawnManagers?: readonly LocalManager[]
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** The challenge the chained assertion signs; asked for only when creation left a gap. */
@@ -200,6 +211,7 @@ export async function runPasskeyCreation(
         laptopHints: options.laptopHints,
       }),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(options.extensionAllowed ? { extensionAllowed: true } : {}),
       ...ending,
       ...salts,
     })
@@ -227,17 +239,34 @@ export async function runPasskeyCreation(
       localManagers,
       advice,
     )
-    // Windows Hello is admitted only where the row names it, never on a phone's route.
+    // Two managers pass beside the allowlist: Windows Hello only where the row names it, never on a
+    // phone's route, and Proton Pass where its own rule says.
+    const manager = localManagerFor(created.aaguid)
     const windowsHello =
       !securityKey &&
       localManagers?.includes("windows_hello") === true &&
-      localManagerFor(created.aaguid) === "windows_hello"
-    if (!windowsHello && !providerAllowed(created.aaguid, securityKey, options.extraProviders)) {
+      manager === "windows_hello"
+    const proton =
+      !securityKey &&
+      manager === "proton" &&
+      protonPassAdmitted({
+        posture,
+        osFamily: options.userAgent?.osFamily,
+        localManagers,
+        extensionAllowed: options.extensionAllowed,
+        withdrawn: options.withdrawnManagers,
+      })
+    if (
+      !windowsHello &&
+      !proton &&
+      !providerAllowed(created.aaguid, securityKey, options.extraProviders)
+    ) {
       throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
         providerName: providerNameFor(created.aaguid),
         keyOfferable: true,
         localManagers,
         advice,
+        userAgent: options.userAgent,
       })
     }
     // A laptop's own passkey must come from a manager the row admits, by a name it reported: the
@@ -281,7 +310,7 @@ export async function runPasskeyCreation(
       // row says so: a phone may have made the passkey, and the copy just synced here could answer
       // with this Mac's wrong key.
       const labelUntrusted = !options.attachmentLabelTrusted || options.misreportsCrossDevice
-      const apple = localManagerFor(created.aaguid) === "apple"
+      const apple = manager === "apple"
       const appleNeedsKey = apple && options.localCreation?.appleKeyAtCreation === true
       if (localManagers && !securityKey && (labelUntrusted || appleNeedsKey)) {
         if (!apple) throw new IncompleteCreationError("unverified")
@@ -354,7 +383,7 @@ export async function runPasskeyCreation(
  * unreadable backup flag and a value in the wrong slot keep their own refusals. A key gets its own
  * refusal; on this computer's route Apple Passwords gets the Apple refusal, whose retry offers the
  * row's other managers; any other platform passkey keeps `NoPrfError`, naming the laptop manager
- * the creation reported, and Windows Hello's names the row's others.
+ * the creation reported, and Windows Hello's and Proton Pass's name the row's others.
  */
 function readPrfOrRefuseKey(
   evidence: Evidence,
@@ -380,7 +409,10 @@ function readPrfOrRefuseKey(
         localManagers.filter((m) => m !== "apple"),
       )
     }
-    const others = windowsHello ? localManagers?.filter((m) => m !== manager) : localManagers
+    const others =
+      windowsHello || manager === "proton"
+        ? localManagers?.filter((m) => m !== manager)
+        : localManagers
     throw new NoPrfError({ localManagers: others, manager })
   }
 }

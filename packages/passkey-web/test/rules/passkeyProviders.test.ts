@@ -11,15 +11,19 @@ import {
   LOCAL_MANAGER_NAMES,
   PASSKEY_MANAGER_AAGUIDS,
   PROTON_PASS,
+  PROTON_PASS_AAGUID,
   WINDOWS_HELLO as WINDOWS_HELLO_NAME,
   localManagerFor,
   localManagersClause,
   localProviderVerdict,
+  protonPassAdmitted,
   providerAllowed,
   providerNameFor,
   providerSlugFor,
   refusalKindFor,
+  semiDeviceBound,
 } from "../../src/rules/passkeyProviders.js"
+import type { OsFamily } from "../../src/browser/userAgentInfo.js"
 
 const BRAVE = "b5397666-4885-aa6b-cebf-e52262a439a2"
 const WINDOWS_HELLO = "08987058-cadc-4b81-b6e1-30de50dcbe96"
@@ -40,6 +44,11 @@ describe("localProviderVerdict", () => {
     expect(localProviderVerdict(APPLE_ICLOUD_AAGUID, ["gpm"])).toBe("apple")
     expect(localProviderVerdict(GPM_AAGUID, ["apple"])).toBe("unsupported")
     expect(localProviderVerdict(WINDOWS_HELLO, ["gpm"])).toBe("unsupported")
+    expect(localProviderVerdict(PROTON_PASS_AAGUID, ["gpm", "1password"])).toBe("unsupported")
+  })
+
+  it("admits Proton Pass on a row that names it", () => {
+    expect(localProviderVerdict(PROTON_PASS_AAGUID, ["gpm", "proton"])).toBe("admitted")
   })
 
   it("admits the browser-test id through the extra list", () => {
@@ -59,8 +68,68 @@ describe("localManagerFor", () => {
     expect(localManagerFor(ONEPASSWORD_AAGUID)).toBe("1password")
     expect(localManagerFor(GPM_AAGUID.toUpperCase())).toBe("gpm")
     expect(localManagerFor(APPLE_ICLOUD_AAGUID)).toBe("apple")
+    expect(localManagerFor(PROTON_PASS_AAGUID)).toBe("proton")
     expect(localManagerFor(undefined)).toBeUndefined()
     expect(localManagerFor(A_KEY)).toBeUndefined()
+  })
+})
+
+describe("protonPassAdmitted", () => {
+  const row = ["gpm", "1password", "proton"] as const
+
+  it("admits the sheet's Proton Pass pick on a laptop row that names it, and nothing else there", () => {
+    expect(
+      protonPassAdmitted({ posture: "laptop", localManagers: row, extensionAllowed: true }),
+    ).toBe(true)
+    expect(protonPassAdmitted({ posture: "laptop", localManagers: row })).toBe(false)
+    expect(
+      protonPassAdmitted({
+        posture: "laptop",
+        localManagers: ["gpm", "1password"],
+        extensionAllowed: true,
+      }),
+    ).toBe(false)
+    for (const osFamily of ["macos", "android", undefined] as const) {
+      expect(protonPassAdmitted({ posture: "laptop", osFamily, extensionAllowed: true })).toBe(
+        false,
+      )
+    }
+  })
+
+  it("admits a phone's own Proton Pass on every known OS but iOS", () => {
+    const admitted: OsFamily[] = ["android", "macos", "windows", "linux", "chromeos"]
+    for (const osFamily of admitted) {
+      expect(protonPassAdmitted({ posture: "phone", osFamily })).toBe(true)
+    }
+    expect(protonPassAdmitted({ posture: "phone", osFamily: "ios" })).toBe(false)
+    expect(protonPassAdmitted({ posture: "phone", osFamily: "unknown" })).toBe(false)
+    expect(protonPassAdmitted({ posture: "phone" })).toBe(false)
+  })
+
+  it("refuses on a build that withdraws Proton Pass, on either posture", () => {
+    const withdrawn = ["windows_hello", "proton"] as const
+    expect(protonPassAdmitted({ posture: "phone", osFamily: "android", withdrawn })).toBe(false)
+    expect(
+      protonPassAdmitted({
+        posture: "laptop",
+        localManagers: row,
+        extensionAllowed: true,
+        withdrawn,
+      }),
+    ).toBe(false)
+    expect(
+      protonPassAdmitted({ posture: "phone", osFamily: "android", withdrawn: ["windows_hello"] }),
+    ).toBe(true)
+  })
+})
+
+describe("semiDeviceBound", () => {
+  it("is true for Proton Pass's id alone", () => {
+    expect(semiDeviceBound(PROTON_PASS_AAGUID)).toBe(true)
+    expect(semiDeviceBound(PROTON_PASS_AAGUID.toUpperCase())).toBe(true)
+    for (const id of [GPM_AAGUID, WINDOWS_HELLO, ONEPASSWORD_AAGUID, ZERO_AAGUID, undefined]) {
+      expect(semiDeviceBound(id)).toBe(false)
+    }
   })
 })
 
@@ -107,6 +176,10 @@ describe("providerAllowed", () => {
     }
   })
 
+  it("leaves Proton Pass to its own rule", () => {
+    expect(providerAllowed(PROTON_PASS_AAGUID, false)).toBe(false)
+  })
+
   it("admits an id the caller lists on top of the measured set", () => {
     const extra = [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID]
     expect(providerAllowed(CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID, false)).toBe(false)
@@ -146,7 +219,7 @@ describe("providerNameFor", () => {
 
   it("gives Windows Hello and Proton Pass the names their refusal copy keys on", () => {
     expect(providerNameFor(WINDOWS_HELLO)).toBe(WINDOWS_HELLO_NAME)
-    expect(providerNameFor("50726f74-6f6e-5061-7373-50726f746f6e")).toBe(PROTON_PASS)
+    expect(providerNameFor(PROTON_PASS_AAGUID)).toBe(PROTON_PASS)
   })
 })
 

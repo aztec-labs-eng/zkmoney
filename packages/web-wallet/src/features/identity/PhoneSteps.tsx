@@ -305,6 +305,9 @@ export function PhoneSteps({
         {option.helloWarning && (
           <KeyWarningLine warning={option.helloWarning} testId="phone-steps-hello-warning" />
         )}
+        {option.protonWarning && (
+          <KeyWarningLine warning={option.protonWarning} testId="phone-steps-proton-warning" />
+        )}
       </div>
       <PrimaryGradientButton
         title={SIGN_UP_SHEET_COPY.continueLabel}
