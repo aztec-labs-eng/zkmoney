@@ -6,10 +6,16 @@ import { foundry } from "viem/chains"
 import { l1Transport, type WebWalletConfig } from "../../src/config/env"
 import { depositGroup, SHARED, type IsolationGroup } from "../../src/config/isolation"
 
+const ORIGIN = "https://wallet.test"
+
 /** The Desktop build, with the launcher's Tor setting on. */
 function torOn() {
   vi.stubEnv("VITE_DESKTOP_BUILD", "true")
-  vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit", capabilities: ["tor"] })
+  vi.stubGlobal("location", { origin: ORIGIN })
+  vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", {
+    l1SubmitPath: "/l1-submit",
+    capabilities: ["l1-proxy", "tor"],
+  })
 }
 
 const RPC = "http://l1.test/rpc"
@@ -72,7 +78,7 @@ describe("l1Transport", () => {
     await sameTick()
 
     expect(posts).toHaveLength(3)
-    expect(posts.every((p) => p.url === RPC)).toBe(true)
+    expect(posts.every((p) => p.upstream === RPC)).toBe(true)
     expect(posts.map((p) => [...named(p.body)]).sort()).toEqual([[A], [B], [C]])
     expect(posts.find((p) => named(p.body).has(A))!.body).toHaveLength(2)
   })
@@ -132,7 +138,7 @@ describe("l1Transport", () => {
         const settled = expect(read).rejects.toSatisfy(
           (e) => e instanceof TimeoutError && !e.message.toLowerCase().includes(A.slice(2)),
         )
-        await vi.advanceTimersByTimeAsync(14_999)
+        await vi.advanceTimersByTimeAsync(29_999)
         await vi.advanceTimersByTimeAsync(1)
         await settled
       } finally {
@@ -169,8 +175,6 @@ describe("l1Transport", () => {
 })
 
 describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
-  const ORIGIN = "https://wallet.test"
-
   function underLauncher(capabilities: string[]) {
     vi.stubEnv("VITE_DESKTOP_BUILD", "true")
     vi.stubGlobal("location", { origin: ORIGIN })
@@ -179,14 +183,6 @@ describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
       capabilities,
     })
   }
-
-  const hang = () =>
-    vi.fn(
-      (_url: string, init: RequestInit) =>
-        new Promise((_resolve, reject) =>
-          init.signal!.addEventListener("abort", () => reject(init.signal!.reason)),
-        ),
-    )
 
   it("sends each group, and each client made without one, to its own path, with the RPC in a header", async () => {
     underLauncher(["recheck", "l1-proxy", "tor"])
@@ -208,23 +204,5 @@ describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
     await transport({ chain: foundry, retryCount: 0 }).request({ method: "eth_chainId" })
 
     expect(posts.map((p) => [p.url, p.upstream])).toEqual([[`${ORIGIN}/svc/l1/shared`, "default"]])
-  })
-
-  it("allows 30 s per request", async () => {
-    underLauncher(["l1-proxy", "tor"])
-    vi.useFakeTimers()
-    try {
-      vi.stubGlobal("fetch", hang())
-      const tor = { l1RpcUrl: `${RPC}/tor` } as WebWalletConfig
-      const transport = l1Transport(tor, SHARED)({ chain: foundry, retryCount: 0 })
-      const read = transport.request({ method: "eth_chainId" })
-      const settled = expect(read).rejects.toBeInstanceOf(TimeoutError)
-      await vi.advanceTimersByTimeAsync(29_999)
-      await expect(Promise.race([read, Promise.resolve("pending")])).resolves.toBe("pending")
-      await vi.advanceTimersByTimeAsync(1)
-      await settled
-    } finally {
-      vi.useRealTimers()
-    }
   })
 })
