@@ -6,12 +6,16 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
+  SkyEscrowAbi,
   SkyEscrowFactoryAbi,
   SkyRoute,
   encodeSkyEscrowDeploy,
   predictSkyEscrowAddressLocally,
   type SkyEscrowArgs,
 } from "@oxide/experiments/sky/sky_savings.js"
+
+/** The escrow's two routes, as the sdk's callers name them. */
+export { SkyRoute }
 import { PlainWithdrawalSubsidyAbi, encodeEscrowRecoverERC20 } from "@oxide/l1-contracts"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
@@ -27,6 +31,7 @@ import {
   multicall3Abi,
   numberToHex,
   type Address,
+  type Hash,
   type Hex,
   type PublicClient,
 } from "viem"
@@ -52,9 +57,6 @@ const SIMULATION_NONCE = keccak256(
   new TextEncoder().encode("obsidion.sky-savings.simulation-nonce"),
 )
 /** Every Sky savings tip is paid in DAI, a move out's after the redeem, so sUSDS's vault rate never prices one. */
-/** The escrow's two routes, as the sdk's callers name them. */
-export { SkyRoute }
-
 export const SKY_TIP_TOKEN: TipTokenPrice = PAR_TIP_TOKEN
 
 /** Gas depends on whether the tip transfer writes a nonzero balance, not on the amount, so 1 wei prices any tip. */
@@ -226,6 +228,44 @@ export async function readSkyFactoryPortals(
     client.readContract({ address: factory, abi: SkyEscrowFactoryAbi, functionName })
   const [daiPortal, sUsdsPortal] = await Promise.all([read("DAI_PORTAL"), read("SUSDS_PORTAL")])
   return { daiPortal, sUsdsPortal }
+}
+
+/** What became of an escrow's DAI: its factory ran it into the destination portal, or it was recovered. */
+export type SkyEscrowOutcome =
+  | { kind: "ran"; txHash: Hash }
+  | { kind: "recovered"; txHash: Hash; to: Address }
+
+/**
+ * The escrow's outcome since `fromBlock`, from the factory's `EscrowExecuted` or the escrow's
+ * `EscrowRecovered`; none while it waits. Code at the escrow proves nothing: a recovery deploys it too.
+ */
+export async function readSkyEscrowOutcome(
+  client: Pick<PublicClient, "getContractEvents">,
+  args: { factory: Address; escrow: Address; fromBlock: bigint },
+): Promise<SkyEscrowOutcome | undefined> {
+  const { factory, escrow, fromBlock } = args
+  const [ran, recovered] = await Promise.all([
+    client.getContractEvents({
+      address: factory,
+      abi: SkyEscrowFactoryAbi,
+      eventName: "EscrowExecuted",
+      args: { escrow },
+      fromBlock,
+      toBlock: "latest",
+    }),
+    client.getContractEvents({
+      address: escrow,
+      abi: SkyEscrowAbi,
+      eventName: "EscrowRecovered",
+      fromBlock,
+      toBlock: "latest",
+    }),
+  ])
+  if (ran[0]) return { kind: "ran", txHash: ran[0].transactionHash }
+  const back = recovered[0]
+  if (back?.args.target)
+    return { kind: "recovered", txHash: back.transactionHash, to: back.args.target }
+  return undefined
 }
 
 export interface SkyEscrowMoveArgs {

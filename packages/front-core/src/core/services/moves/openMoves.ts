@@ -131,7 +131,7 @@ export function openMoves(open: OpenMovesDeps): MovesService {
     quoteSend: (featureId, order) => quoteHoldingSend(deps, featureId, order),
     send: (featureId, order) => runHoldingSend(deps, featureId, order),
     recoverable: (move) => canRecoverMove(deps, move),
-    recover: (featureId, id, to) => recoverMove(deps, featureId, id, to),
+    recover: (featureId, id, to) => passes.exclusive(() => recoverMove(deps, featureId, id, to)),
     records: deps.moves.list,
     withdrawals: deps.withdrawals.list,
     figures: figures.readonly,

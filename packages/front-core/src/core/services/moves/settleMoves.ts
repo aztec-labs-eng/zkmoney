@@ -64,8 +64,13 @@ async function settleMove(deps: SettleDeps, move: MoveRecord, head: bigint): Pro
     }
     if (spent) {
       const route = await routes.read(holding, deps.adapters)
-      if (await routes.ran(route, record)) {
+      const outcome = await routes.outcome(route, record)
+      if (outcome?.kind === "ran") {
         await apply({ type: "released", ...(releaseTx ? { txHash: releaseTx } : {}) })
+      } else if (outcome?.kind === "recovered") {
+        // Recovered from another device, or before this one applied its own recovery.
+        await apply({ type: "recovered", txHash: outcome.txHash, to: outcome.to })
+        return
       } else {
         await apply({ type: "observed", limits: await routes.limits(route) })
         return
@@ -132,19 +137,31 @@ export interface MovesPasses {
   settle(signal?: AbortSignal): Promise<void>
   /** Rebuilds the moves this device has no record of, then settles. */
   replay(signal?: AbortSignal): Promise<void>
+  /** Runs `work` after the passes before it and before the ones after: a recovery is one. */
+  exclusive<T>(work: () => Promise<T>): Promise<T>
 }
 
-/** The passes over `deps`. They run one at a time, so no deposit is claimed twice at once. */
+/**
+ * The passes over `deps`. They run one at a time, so no deposit is claimed twice at once and no
+ * pass settles a move while its recovery is sent.
+ */
 export function movesPasses(deps: SettleDeps): MovesPasses {
-  let passes: Promise<void> = Promise.resolve()
-  const oneAtATime = (pass: () => Promise<void>) => (passes = passes.then(pass, pass))
+  let passes: Promise<unknown> = Promise.resolve()
+  const settled = () => undefined
+  const exclusive = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = passes.then(work, work)
+    // The chain only orders the work; each caller handles its own failure.
+    passes = run.then(settled, settled)
+    return run
+  }
   return {
-    settle: (signal) => oneAtATime(() => settleMoves(deps, signal)),
+    settle: (signal) => exclusive(() => settleMoves(deps, signal)),
     replay: (signal) =>
-      oneAtATime(async () => {
+      exclusive(async () => {
         await replayMoves(deps, signal)
         await settleMoves(deps, signal)
       }),
+    exclusive,
   }
 }
 

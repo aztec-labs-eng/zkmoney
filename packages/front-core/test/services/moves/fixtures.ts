@@ -223,6 +223,8 @@ export function fakeL1() {
     released: false,
     /** Whether every escrow has run; none until a test says so. */
     escrowRan: false,
+    /** Every escrow's recovery, once a test says one went back out. */
+    escrowRecovered: undefined as { txHash: Hash; to: Address } | undefined,
     /** Each recovery call the escrow fake built: the move, where to, and the signer. */
     recoveries: [] as { id: string; to: Address; account: Address }[],
   }
@@ -295,7 +297,7 @@ export function fakeRoutes(l1: ReturnType<typeof fakeL1>): MoveRoutes {
     }),
     buildSend: (_route, _send, _quote, args) =>
       built(args.amount, [{ target: EXECUTOR, call: "unwrapWeth" }]),
-    ran: async () => true,
+    outcome: async () => ({ kind: "ran" as const }),
     owns: (_route, burn) => !burn.escrow && sameAddress(burn.executor, EXECUTOR),
   }
 }
@@ -339,7 +341,11 @@ export function fakeEscrowRoutes(l1: ReturnType<typeof fakeL1>): MoveRoutes {
     buildSend: () => {
       throw noRoute("sends nowhere")
     },
-    ran: async (_route, move) => !!move.escrow && l1.escrowRan,
+    outcome: async (_route, move) => {
+      if (!move.escrow) return undefined
+      if (l1.escrowRan) return { kind: "ran" }
+      return l1.escrowRecovered && { kind: "recovered", ...l1.escrowRecovered }
+    },
     owns: (_route, burn) => !!burn.escrow && sameAddress(burn.escrow.factory, SKY_FACTORY),
     recover: async (_route, move, keys, to) => {
       l1.recoveries.push({ id: move.id, to, account: keys.account })

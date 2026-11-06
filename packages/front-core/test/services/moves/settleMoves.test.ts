@@ -6,7 +6,7 @@ import { planHoldingMove, runMove } from "../../../src/core/services/moves/moveF
 import { settleMoves } from "../../../src/core/services/moves/settleMoves"
 import { MOVE_SCAN_MARGIN, MOVE_SCAN_SPAN } from "../../../src/core/services/moves/scanCursor"
 import { holdingCatalog } from "../../../src/engine/holdings"
-import { DAI_PORTAL, deposited, harness, RELEASE_TX, VAULT_PORTAL } from "./fixtures"
+import { DAI_PORTAL, deposited, harness, RELEASE_TX, VAULT_PORTAL, RECOVERY_TX } from "./fixtures"
 import { ETH_VAULT_PORTAL, ETH_YIELD_DEPLOYMENT, ETH_YIELD_LISTING } from "./fixtures"
 import { WETH_LISTING, WETH_PORTAL } from "./fixtures"
 import { ESCROW, SKY_DEPLOYMENT, SKY_ESCROW_LISTING, SKY_EXECUTOR, SUSDS_PORTAL } from "./fixtures"
@@ -275,6 +275,21 @@ describe("settleMoves", () => {
     })
     expect(h.account.balances.get(DAI_PORTAL)).toBe(528n)
     expect(h.account.claimed.has(3n)).toBe(true)
+  })
+
+  it("settles a spent escrow move another device recovered as recovered", async () => {
+    const h = escrowHarness()
+    const { id } = await move(h, "out", 30n, "fea-sky-sandbox")
+    await track(h, id, { phase: "done", l1TxHash: RELEASE_TX, minedAt: 1_000 })
+    h.l1.deposit = deposited(28n)
+    h.l1.escrowRecovered = { txHash: RECOVERY_TX, to: `0x${"7a".repeat(20)}` }
+    await settleMoves(h.deps)
+    expect((await stateOf(h, id)).move).toMatchObject({
+      phase: "recovered",
+      recoveredTo: `0x${"7a".repeat(20)}`,
+      l1: { recoveryTx: RECOVERY_TX },
+    })
+    expect(h.account.claimed.size).toBe(0)
   })
 
   it("refuses a move in through the escrow", async () => {

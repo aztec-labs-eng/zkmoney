@@ -97,7 +97,7 @@ export interface MoveRecord {
 }
 
 /** The phases a replay finds a move in: not released yet, released, or its deposit made. */
-export type ReplayedPhase = Extract<MovePhase, "burned" | "released" | "depositSeen">
+export type ReplayedPhase = Extract<MovePhase, "burned" | "released" | "depositSeen" | "recovered">
 
 export type MoveEvent =
   | {

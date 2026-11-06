@@ -14,7 +14,7 @@ import type {
   TermsLimits,
   WithdrawalOptions,
 } from "@obsidion/sdk"
-import type { Address, Hex } from "viem"
+import type { Address, Hash, Hex } from "viem"
 import type { MoveDirection, MoveEscrow, MoveRecord } from "../../../engine/moveTransition"
 import type { Loaded } from "../../../engine/recordSource"
 import type { ReadonlyStore } from "../../../engine/store"
@@ -70,6 +70,9 @@ export interface L1Call {
 }
 
 /** What a move's recovery is signed with. */
+/** `ran`: the route delivered into the destination portal. `recovered`: the funds went back to `to`. */
+export type MoveOutcome = { kind: "ran" } | { kind: "recovered"; txHash: Hash; to: Address }
+
 export interface RecoveryKeys {
   /** The move's salts, from its nonce. */
   salts: { recipient: Fr; recovery: Fr }
@@ -107,10 +110,11 @@ export interface MoveRoutes<R extends MoveRoute = MoveRoute> {
   /** Whether the source portal spent the burn's withdrawal: the release paid the target. */
   released(route: R, direction: MoveDirection, withdrawalId: Hex): Promise<boolean>
   /**
-   * Whether the released funds went on into the destination portal: an executor's route runs in
-   * its release; an escrow runs when someone runs it, or never.
+   * What became of the released funds: an executor's route runs in its release; an escrow runs
+   * when someone runs it, is recovered, or waits. Read from chain events, never from code at an
+   * address, which a recovery deploys too.
    */
-  ran(route: R, move: Pick<MoveRecord, "escrow">): Promise<boolean>
+  outcome(route: R, move: Pick<MoveRecord, "escrow" | "scanFrom">): Promise<MoveOutcome | undefined>
   /** Whether `burn` is one of this port's moves of `route`. */
   owns(route: R, burn: MoveBurn): boolean
   /**

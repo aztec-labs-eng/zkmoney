@@ -98,12 +98,23 @@ export async function replayMoves(deps: ReplayDeps, signal?: AbortSignal): Promi
           startTime: burn.timestampMs,
           replayedFrom: burn.txHash,
         }
-        const released =
-          (await routes.released(route, direction, burn.withdrawalId)) &&
-          (await routes.ran(route, record))
-        const event = released
-          ? await releasedEvent(routes, route, record, (head ??= await routes.head()))
-          : { type: "replayed" as const, record: { ...record, phase: "burned" as const } }
+        const outcome = (await routes.released(route, direction, burn.withdrawalId))
+          ? await routes.outcome(route, record)
+          : undefined
+        const event: MoveEvent =
+          outcome?.kind === "ran"
+            ? await releasedEvent(routes, route, record, (head ??= await routes.head()))
+            : outcome?.kind === "recovered"
+            ? {
+                type: "replayed",
+                record: {
+                  ...record,
+                  phase: "recovered",
+                  recoveredTo: outcome.to,
+                  l1: { recoveryTx: outcome.txHash },
+                },
+              }
+            : { type: "replayed", record: { ...record, phase: "burned" } }
         if (await moves.apply(record.id, event)) written++
         known.add(nonce)
       }

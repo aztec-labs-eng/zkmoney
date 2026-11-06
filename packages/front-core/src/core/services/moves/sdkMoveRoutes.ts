@@ -100,7 +100,8 @@ export function sdkMoveRoutes(l1: MovesL1, eth: EthUsdSource): MoveRoutes<SdkMov
         withdrawalId,
       ),
     // The executor runs the route in the release itself.
-    ran: async () => true,
+    // The executor runs the route in its release.
+    outcome: async () => ({ kind: "ran" as const }),
     owns: (route, burn) => !burn.escrow && isAddressEqual(route.deployment.executor, burn.executor),
     limits: (route) => readTermsLimits(route),
     assetsOf: (route, amount) => route.terms.reader.convertToAssets(amount),

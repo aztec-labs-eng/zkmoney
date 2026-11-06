@@ -43,6 +43,7 @@ import {
   buildSkyEscrowRunCall,
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
+  readSkyEscrowOutcome,
   readSkyFactoryPortals,
 } from "../../../src/oxide/escrow/skySavings.js"
 import { readSkyEscrowBurn } from "../../../src/oxide/escrow/skyEscrowBurns.js"
@@ -313,6 +314,54 @@ describe("readSkyFactoryPortals", () => {
       "DAI_PORTAL",
       "SUSDS_PORTAL",
     ])
+  })
+})
+
+describe("readSkyEscrowOutcome", () => {
+  const ESCROW = `0x${"ec".repeat(20)}` as const
+  const TX = `0x${"ce".repeat(32)}` as const
+  const client = (events: { address: string; eventName: string; args: object }[]) => ({
+    getContractEvents: vi.fn(
+      async ({ address, eventName }: { address: string; eventName: string }) =>
+        events
+          .filter((e) => e.address === address && e.eventName === eventName)
+          .map((e) => ({ ...e, transactionHash: TX })),
+    ),
+  })
+  const args = { factory: FACTORY, escrow: ESCROW, fromBlock: 5n }
+
+  it("reads nothing while the escrow waits, asking the factory and the escrow from the block", async () => {
+    const l1 = client([])
+    expect(await readSkyEscrowOutcome(l1, args)).toBeUndefined()
+    expect(l1.getContractEvents.mock.calls.map((c) => c[0])).toEqual([
+      expect.objectContaining({
+        address: FACTORY,
+        eventName: "EscrowExecuted",
+        fromBlock: 5n,
+        args: { escrow: ESCROW },
+      }),
+      expect.objectContaining({ address: ESCROW, eventName: "EscrowRecovered", fromBlock: 5n }),
+    ])
+  })
+
+  it("reads the factory's run, else the escrow's recovery and whom it paid", async () => {
+    const to = `0x${"7a".repeat(20)}` as const
+    const recovered = {
+      address: ESCROW,
+      eventName: "EscrowRecovered",
+      args: { token: DAI, target: to, amount: 1n },
+    }
+    expect(await readSkyEscrowOutcome(client([recovered]), args)).toEqual({
+      kind: "recovered",
+      txHash: TX,
+      to,
+    })
+    const ran = {
+      address: FACTORY,
+      eventName: "EscrowExecuted",
+      args: { escrow: ESCROW, tipRecipient: to },
+    }
+    expect(await readSkyEscrowOutcome(client([ran]), args)).toEqual({ kind: "ran", txHash: TX })
   })
 })
 

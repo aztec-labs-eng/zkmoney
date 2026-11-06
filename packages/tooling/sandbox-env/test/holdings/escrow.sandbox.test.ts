@@ -245,6 +245,7 @@ describe("the Sky escrow rail", () => {
       } finally {
         await funded.close()
       }
+      const to = privateKeyToAccount(generatePrivateKey()).address
       const device = await open(`broken-${Date.now()}`)
       try {
         const stuck = await replayed(device, "in")
@@ -254,7 +255,6 @@ describe("the Sky escrow rail", () => {
           async () => expect(await daiBalance(device, stuck.escrow!.address)).toBeGreaterThan(0n),
           { timeout: MOVE_MS, interval: 5_000 },
         )
-        const to = privateKeyToAccount(generatePrivateKey()).address
         const txHash = await device.moves.recover(featureId, stuck.id, to)
         expect(await daiBalance(device, to)).toBeGreaterThan(0n)
         expect(await daiBalance(device, stuck.escrow!.address)).toBe(0n)
@@ -271,7 +271,26 @@ describe("the Sky escrow rail", () => {
       } finally {
         await device.close()
       }
+
+      // A fresh database reads the recovery off the escrow's event, never a release off its code.
+      const fresh = await open(`recovered-${Date.now()}`)
+      try {
+        await vi.waitFor(
+          () => {
+            const moves = escrowMoves(fresh).filter((m) => m.direction === "in")
+            expect(
+              moves.map((m) => [m.phase, m.recoveredTo, m.replayedFrom !== undefined]),
+            ).toEqual([
+              ["recovered", to, true],
+              ["claimed", undefined, true],
+            ])
+          },
+          { timeout: REPLAY_MS, interval: 5_000 },
+        )
+      } finally {
+        await fresh.close()
+      }
     },
-    2 * MOVE_MS + REPLAY_MS,
+    2 * MOVE_MS + 2 * REPLAY_MS,
   )
 })

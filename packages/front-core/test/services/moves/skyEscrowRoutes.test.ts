@@ -24,23 +24,32 @@ import { ADAPTERS, DAI, DAI_PORTAL, SKY_DEPLOYMENT, SKY_ESCROW_LISTING } from ".
 import { SKY_EXECUTOR, SKY_FACTORY, SUSDS, SUSDS_PORTAL } from "./fixtures"
 import { moveRoutesContract } from "./moveRoutesContract"
 
+/** The DAI bridge's plain executor's subsidy, which no move out prices with. */
 const SUBSIDY = "0x0000000000000000000000000000000000005b51" as Address
+/** The Sky executor's subsidy, whose feed prices the release and the escrow tips. */
+const SKY_SUBSIDY = "0x0000000000000000000000000000000000005b52" as Address
 const FEED = "0x000000000000000000000000000000000000feed" as Address
+const RECOVERY_TX = `0x${"ce".repeat(32)}` as const
 const RECOVERY = `0x${"42".repeat(20)}` as const
 const NONCE = `0x${"3e".repeat(32)}` as Hex
 const COMMITMENT = `0x00${"ab".repeat(31)}` as Hex
 const DAI_BALANCE_SLOT = 2n
 const NOW = 1_700_000_000n
 const GAS_USED = 300_000n
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 /** Shares are worth two DAI each. */
 const RATE = 2n
 
-/** An L1 with the factory, the Sky executor and the vault; the escrows' DAI and code are settable. */
+/**
+ * An L1 with the factory, the Sky executor and the vault; the escrows' DAI, code and events are
+ * settable. Only the Sky subsidy's feed answers, so a tip priced elsewhere throws.
+ */
 function fakeL1() {
   const state = {
     dai: new Map<string, bigint>(),
     code: new Set<string>(),
     spent: false,
+    events: [] as { address: Address; eventName: string; args: Record<string, unknown> }[],
   }
   const client = {
     getChainId: async () => 31337,
@@ -53,7 +62,11 @@ function fakeL1() {
     estimateMaxPriorityFeePerGas: async () => parseGwei("1"),
     getCode: async ({ address }: { address: Address }) =>
       state.code.has(address.toLowerCase()) ? ("0x6080" as Hex) : undefined,
-    getContractEvents: async () => [],
+    getContractEvents: async ({ address, eventName }: { address: Address; eventName: string }) =>
+      state.events
+        .filter((e) => e.address.toLowerCase() === address.toLowerCase())
+        .filter((e) => e.eventName === eventName)
+        .map((e) => ({ ...e, transactionHash: RECOVERY_TX })),
     call: async () => ({ data: undefined }),
     simulateBlocks: async ({ blocks }: { blocks: { calls: { args: unknown[] }[] }[] }) => [
       {
@@ -84,10 +97,12 @@ function fakeL1() {
           case "PORTAL":
             return SUSDS_PORTAL
           case "SUBSIDY":
-            return SUBSIDY
+            return address.toLowerCase() === SKY_EXECUTOR.toLowerCase() ? SKY_SUBSIDY : SUBSIDY
           case "PRICE_FEED":
+            if (!same(address, SKY_SUBSIDY)) throw new Error(`no feed read at ${address}`)
             return FEED
           case "latestRoundData":
+            if (!same(address, FEED)) throw new Error(`no feed at ${address}`)
             return [0n, 3000n * 10n ** ETH_USD_FEED_DECIMALS, 0n, NOW, 0n]
           case "asset":
             return DAI
@@ -140,15 +155,17 @@ describe("skyEscrowRoutes keeps the MoveRoutes contract", () => {
 describe("skyEscrowRoutes", () => {
   const AMOUNT = 10n ** 20n
 
-  it("reads the factory's portals, the Sky executor and the base's subsidy once", async () => {
+  it("reads the factory's portals, the Sky executor and its subsidy once", async () => {
     const { client, state } = fakeL1()
     const routes = skyEscrowRoutes(client)
     const route = await routes.read(holding(), ADAPTERS)
     expect(route).toMatchObject({
+      featureId: "fea-sky-sandbox",
       chainId: 31337,
       factory: SKY_FACTORY,
       executor: getAddress(SKY_EXECUTOR),
-      withdrawalSubsidy: getAddress(SUBSIDY),
+      executorFee: 0n,
+      withdrawalSubsidy: getAddress(SKY_SUBSIDY),
       deployment: {
         base: { portal: DAI_PORTAL, token: DAI },
         held: { portal: SUSDS_PORTAL, token: SUSDS, asset: DAI },
@@ -169,10 +186,15 @@ describe("skyEscrowRoutes", () => {
     })
   })
 
-  it("quotes a move out as the escrow settles it: both DAI tips come off what lands", async () => {
-    const routes = skyEscrowRoutes(fakeL1().client)
+  it("quotes a move out as the escrow settles it: both DAI tips come off what lands, priced by the Sky executor's subsidy", async () => {
+    const { client } = fakeL1()
+    const routes = skyEscrowRoutes(client)
     const route = await routes.read(holding(), ADAPTERS)
     const quote = (await routes.quote(route, "out", AMOUNT)) as SkyEscrowQuote
+    const reads = (client.readContract as unknown as ReturnType<typeof vi.fn>).mock.calls
+    const feedReads = reads.filter(([call]) => call.functionName === "PRICE_FEED")
+    expect(feedReads.length).toBeGreaterThan(0)
+    expect(feedReads.every(([call]) => same(call.address, SKY_SUBSIDY))).toBe(true)
     const { release, escrow } = quote.escrowTips
     expect(release).toBeGreaterThan(0n)
     expect(escrow).toBeGreaterThan(0n)
@@ -240,7 +262,7 @@ describe("skyEscrowRoutes", () => {
     expect(() => routes.build(route, { ...args, direction: "in" }, quote)).toThrow()
   })
 
-  it("owns the burns of its factory, and a move has run once its escrow has code", async () => {
+  it("owns the burns of its factory, and reads a move's outcome from events, not code", async () => {
     const { client, state } = fakeL1()
     const routes = skyEscrowRoutes(client)
     const route = await routes.read(holding(), ADAPTERS)
@@ -259,9 +281,22 @@ describe("skyEscrowRoutes", () => {
     const escrow = { factory: SKY_FACTORY, address: `0x${"ec".repeat(20)}` as const, tip: 1n }
     expect(routes.owns(route, { ...burn, escrow })).toBe(true)
     expect(routes.owns(route, burn)).toBe(false)
-    expect(await routes.ran(route, { escrow })).toBe(false)
+    const move = { escrow, scanFrom: 1n }
+    expect(await routes.outcome(route, { escrow: undefined, scanFrom: 1n })).toBeUndefined()
+    expect(await routes.outcome(route, move)).toBeUndefined()
+    // A recovery deploys the escrow too: code alone says nothing.
     state.code.add(escrow.address)
-    expect(await routes.ran(route, { escrow })).toBe(true)
+    expect(await routes.outcome(route, move)).toBeUndefined()
+    const to = `0x${"7a".repeat(20)}` as const
+    state.events.push({ address: escrow.address, eventName: "EscrowRecovered", args: { to } })
+    state.events[0]!.args = { token: DAI, target: to, amount: 5n }
+    expect(await routes.outcome(route, move)).toEqual({
+      kind: "recovered",
+      txHash: RECOVERY_TX,
+      to,
+    })
+    state.events.push({ address: SKY_FACTORY, eventName: "EscrowExecuted", args: { escrow } })
+    expect(await routes.outcome(route, move)).toMatchObject({ kind: "ran" })
     expect(await routes.limits(route)).toMatchObject({ maxRedeem: expect.any(BigInt) })
     expect(await routes.assetsOf(route, 5n)).toBe(10n)
     expect(await routes.usdPerAsset(holding())).toBe(10n ** 18n)

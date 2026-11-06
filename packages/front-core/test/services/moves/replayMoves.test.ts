@@ -30,6 +30,7 @@ import {
   VAULT_PORTAL,
   WETH_LISTING,
   WETH_PORTAL,
+  RECOVERY_TX,
 } from "./fixtures"
 import type { Harness } from "./fixtures"
 
@@ -218,6 +219,25 @@ describe("replayMoves: the escrow rail", () => {
     h.l1.deposit = deposited(19n)
     await settleMoves(h.deps)
     expect((await h.deps.moves.get(id))?.phase).toBe("claimed")
+  })
+
+  it("writes a recovered escrow move as recovered, never released", async () => {
+    const h = skyHarness()
+    h.account.escrowBurns.set(SUSDS_PORTAL, [escrowBurn("17")])
+    h.l1.released = true
+    h.l1.escrowRecovered = { txHash: RECOVERY_TX, to: `0x${"7a".repeat(20)}` }
+    h.l1.deposit = deposited(19n)
+
+    expect(await replayMoves(h.deps)).toBe(1)
+    const id = `replayed-0x${"17".repeat(32)}`
+    expect(await h.deps.moves.get(id)).toMatchObject({
+      phase: "recovered",
+      recoveredTo: `0x${"7a".repeat(20)}`,
+      l1: { recoveryTx: RECOVERY_TX },
+    })
+    await settleMoves(h.deps)
+    expect((await h.deps.moves.get(id))?.phase).toBe("recovered")
+    expect(h.account.balances.get(DAI_PORTAL)).toBe(500n)
   })
 
   it("passes over another port's burns, and an escrow of another factory", async () => {
