@@ -184,13 +184,9 @@ SEARCH_ROOTS=()
 # The vendored oxide contracts must match oxide's deploy compile flags exactly so the bytecode (and therefore the
 # contract class id) matches the on-chain instances deployed by oxide's pipeline. oxide compiles every contract with
 # `--inliner-aggressiveness 0` (`build_contract` in vendor/oxide/noir-projects/bootstrap.sh, invoked by
-# deploy/build.sh).
+# deploy/build.sh). The flags live in noir-source.mjs, so the pins' source key hashes the flags this compiles with.
 compile_args() {
-  if [[ "$1" == "oxide_token_contract" || "$1" == "broadcaster_contract" ]]; then
-    echo "--silence-warnings --inliner-aggressiveness 0"
-  else
-    echo "--silence-warnings"
-  fi
+  echo --silence-warnings $(node "$REPO_ROOT/packages/contracts/scripts/noir-source.mjs" flags "$1")
 }
 
 # Circuits whose VK is pinned in @obsidion/core/constants — a stale pin ships the proof/VK mismatch class the SSoT
