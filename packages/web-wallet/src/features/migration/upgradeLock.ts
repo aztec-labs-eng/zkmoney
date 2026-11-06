@@ -26,6 +26,7 @@ const pin = (config: WebWalletConfig) => config.oxideProfile.portal.toLowerCase(
 // v2: a read settled before registration commitments were scanned is read again.
 const sourceReadKey = (config: WebWalletConfig, account: string, source: string) =>
   `webwallet.retiredSourceRead.v2/${pin(config)}/${source.toLowerCase()}/${account.toLowerCase()}`
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const changes = createExternalState(0)
 const changed = () => changes.set(changes.get() + 1)
 // Accounts whose saved runs were read this page, so the lock can be trusted.

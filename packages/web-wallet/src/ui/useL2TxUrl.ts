@@ -11,6 +11,7 @@ import { retiredRollupMajor } from "../platform/sourceGeneration"
 export function useL2TxUrl(networkId: string | undefined): ((txHash: string) => string) | null {
   const session = useSession()
   const { network, nodeUrl } = session.page.config
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const active = useResource(session.wallet)?.networkId
   const current = !networkId || networkId.toLowerCase() === active?.toLowerCase()
   const [resolved, setResolved] = useState<{ networkId: string; major?: string }>()

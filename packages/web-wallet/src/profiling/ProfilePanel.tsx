@@ -1118,6 +1118,7 @@ export function ProfilePanel() {
   const [report, setReport] = useState<ProfileReport | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806

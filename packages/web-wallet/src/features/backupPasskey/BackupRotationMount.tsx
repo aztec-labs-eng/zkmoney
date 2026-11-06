@@ -14,6 +14,7 @@ import { getRotationDriver, ownsRotation } from "./rotationDrive"
 const AFTER: After = { firstBalance: true }
 export function BackupRotationMount(): null {
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const booted = usePxeBoot(session.page.config).bootStatus === "ready"
   const { milestones, identity, backupRotations, pace } = session

@@ -91,6 +91,7 @@ export function PaylinkVisitorScreen({
   const { state: routeState } = useLocation()
   const session = useSession()
   const { config } = session.page
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const device = useStore(session.device)
   // A claim is offered only once the window is known to be open; the chain refuses one before.

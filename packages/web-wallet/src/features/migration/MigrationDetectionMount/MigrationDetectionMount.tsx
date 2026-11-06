@@ -1086,6 +1086,7 @@ export function MigrationDetectionMount() {
       markOldHoldingsRead(config, obsidionAccount.getAddress().toString())
     releaseOldHoldingsWait(probed && !scanned)
   }, [config, obsidionAccount, probed, scanned, metadataFlow])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => releaseOldHoldingsWait(false), [])
   // No check has read every old version yet, and the last one left one unread.
   const holdingsMissing =

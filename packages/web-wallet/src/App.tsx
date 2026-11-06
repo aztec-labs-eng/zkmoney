@@ -141,6 +141,7 @@ function createAppServices(
 function useBootReady(): boolean {
   const session = useSession()
   const { bootStatus } = usePxeBoot(session.page.config)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
   return bootStatus === "ready" && (Boolean(contractService) || isDemoMode())
 }

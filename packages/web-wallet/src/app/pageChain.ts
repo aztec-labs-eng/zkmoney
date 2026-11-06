@@ -60,6 +60,7 @@ export function createPageChain(config: WebWalletConfig, resolve?: WebClassArtif
     tokenImmutables: (portal) => tokenImmutables(config, portal),
     tokenImmutablesOf: (token) => oxideTokenImmutablesOf(config, token),
     txAmountCap: (portal) => txAmountCap(l1PublicClient(config), portal),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     currentTxAmountCap: () => currentTxAmountCap(config),
     portalDomain: (portal) => portalDomain(config, portal),
     bridgeOfToken: (token) => bridgeOfToken(config, token),

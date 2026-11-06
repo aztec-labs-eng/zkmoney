@@ -45,6 +45,7 @@ const NO_BALANCES = memoryStore<RecordSet<BalanceEntry>>({
 
 const readKey = (config: WebWalletConfig, account: string) =>
   `webwallet.oldHoldingsRead/${pin(config)}/${account.toLowerCase()}`
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const changes = createExternalState(0)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const released = createExternalState(false)
@@ -159,6 +160,5 @@ export function useOldVersionHoldings(): {
         (!loaded || failed || !oldHoldingsRead(config, account) || sources === undefined),
     }
     // `changed` re-reads the marks.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config, records, loaded, failed, account, free, changed, lock, sources])
 }

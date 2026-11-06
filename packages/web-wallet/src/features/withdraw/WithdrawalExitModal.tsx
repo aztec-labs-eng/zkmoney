@@ -55,6 +55,7 @@ export function WithdrawalExitModal({
   const releasedTo = viaEscrow ? truncateMiddle(release, 12) : recipient
   const session = useSession()
   const { config } = session.page
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const obsidionAccount = useResource(session.account)
   const teeSigner = useResource(session.teeSigner)

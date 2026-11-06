@@ -1,5 +1,3 @@
-import { WalletError } from "@obsidion/core/errors"
-
 /**
  * The `localStorage` side of the wallet: device keys, this browser's rather than a rollup's. They
  * no-op without `localStorage`.

@@ -105,6 +105,7 @@ function PreBootLanding({ preBoot, config, landingRate }: PreBootProps) {
 function PreBootVisitor({ link, config }: { link: PaymentLink; config: WebWalletConfig }) {
   const navigate = useNavigate()
   // The offer needs no wallet: read now, the page has it when it mounts.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => prefetchGoldenTicketOffer(config), [config])
   // Saved as the page does, so a sign-in started here still claims the link.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806

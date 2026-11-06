@@ -52,7 +52,9 @@ async function readTokenImmutables(
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
   const bridge =
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     find(await getManifestBridges(config)) ??
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     find(await getManifestBridges(config, { fresh: true }))
   const published = bridge?.l2TokenImmutables
   return readWithRetry(async () => {
@@ -112,6 +114,7 @@ export function txAmountCap(client: PublicClient, portal: Address): Promise<bigi
 
 /** The cap of the active deployment, for callers holding neither a client nor the tuple. */
 export async function currentTxAmountCap(config: WebWalletConfig): Promise<bigint> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   return txAmountCap(l1PublicClient(config), requireTupleField(tuple, "portal") as Address)
 }
@@ -142,7 +145,9 @@ export async function bridgeOfToken(
   const key = token.toLowerCase()
   const find = (bridges: OxideEnvTuple[]) => bridges.find((t) => t.l2Token.toLowerCase() === key)
   const bridge =
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     find(await getManifestBridges(config)) ??
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     find(await getManifestBridges(config, { fresh: true }))
   if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
   return bridge
