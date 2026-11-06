@@ -17,20 +17,20 @@ so a runtime file a release adds still arrives. Add each new unneeded file there
 
 `vendor/claude-plugins/` is a local plugin marketplace named `obsidion-wallet`, whose
 `.claude-plugin/marketplace.json` lists the plugin by relative path. `.claude/settings.json`
-declares the marketplace under `extraKnownMarketplaces` and turns on `sf@obsidion-wallet`. Claude
-Code loads the plugin in place from the checkout.
+declares the marketplace under `extraKnownMarketplaces`, turns on `sf@obsidion-wallet`, and turns
+off `sf@aztec-labs`, the copy most people install from aztec-labs-eng/skills, so the two never load
+together. Claude Code loads the plugin in place from the checkout.
 
 Claude Code reads a marketplace that a repository declares only in a folder whose trust prompt was
 accepted, which headless and agent sessions such as Conductor's never show. `pnpm sf:sync` covers
 every session: it registers the marketplace in your Claude Code configuration, installs
-`sf@obsidion-wallet` at local scope, and turns off every other enabled `sf` plugin, such as
-`sf@aztec-labs`, in this repository's `.claude/settings.local.json`, so only the pinned copy loads.
-Until a clone runs it, its sessions keep loading whatever `sf` you installed yourself.
+`sf@obsidion-wallet` at local scope, and turns off every other enabled `sf` plugin in this
+repository's `.claude/settings.local.json`, so only the pinned copy loads. Until a clone on this
+machine runs it, sessions that never accepted the trust prompt load no `sf`.
 
 Claude Code keeps one `obsidion-wallet` marketplace per machine. Sessions that never accepted the
 trust prompt load the copy in the clone that last ran `pnpm sf:sync`, and the script says when it
-moves the marketplace from another clone. When that copy loads beside your own `sf`, Claude Code
-runs only one of their session hooks.
+moves the marketplace from another clone.
 
 In a git worktree, Claude Code resolves the marketplace path against the main checkout, so a
 worktree's sessions load the main checkout's copy. To try a pin you changed in a worktree, start
