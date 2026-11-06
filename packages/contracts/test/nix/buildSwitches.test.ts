@@ -269,7 +269,7 @@ describe("build_contracts.sh", () => {
   it("refuses to compile an unpinned package in GitHub Actions", () => {
     const result = build({ GITHUB_ACTIONS: "true" })
     expect(result.status).toBe(1)
-    expect(result.stdout).toContain("these Noir packages are not pinned, and CI compiles none")
+    expect(result.stdout).toContain("::error title=Noir compile in CI::")
     expect(result.calls).toEqual([])
   })
 

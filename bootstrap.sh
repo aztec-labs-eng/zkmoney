@@ -33,10 +33,7 @@ export PATH=$HOME/.aztec/current/bin:$PATH
 # On CI the guard stands in front of the toolchain: CI compiles no Noir (docs/conventions/pinned-contracts.md).
 if [ "${CI:-0}" -eq 1 ]; then
   export NOIR_COMPILE_GUARD_DIR=$root/.test-all/noir-compile-guard
-  mkdir -p "$NOIR_COMPILE_GUARD_DIR"
-  for tool in aztec aztec-nargo nargo; do
-    ln -sfn "$root/.github/scripts/noir-compile-guard.sh" "$NOIR_COMPILE_GUARD_DIR/$tool"
-  done
+  "$root/.github/scripts/install-noir-compile-guard.sh" "$NOIR_COMPILE_GUARD_DIR"
   export PATH=$NOIR_COMPILE_GUARD_DIR:$PATH
 fi
 # On CI, nargo's git dependencies are seeded into the checkout (nargo-seed.mjs); here they stay in ~/.nargo.
