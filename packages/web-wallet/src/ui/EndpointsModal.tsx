@@ -70,7 +70,12 @@ function EndpointsDialog({
       </GradientText>
       <p className="ww-endpoints__intro">Leave a field empty to use the default.</p>
       <div className="ww-feedback__body">
-        <EndpointFields editor={editor} defaults={defaults} disabled={saving} />
+        <EndpointFields
+          editor={editor}
+          defaults={defaults}
+          disabled={saving}
+          desktopTor={config.desktopTor}
+        />
         {losesTransaction && (
           <p className="ww-feedback__error" role="alert" data-testid="endpoints-busy">
             {BUSY}

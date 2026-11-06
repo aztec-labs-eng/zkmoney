@@ -15,7 +15,7 @@ import {
   type EndpointKind,
   type EndpointOverrides,
 } from "../config/endpointOverrides"
-import { desktopL1ProxyActive, desktopTorEnabled } from "../platform/desktopBridge"
+import type { WebWalletConfig } from "../config/env"
 import { EndpointNote, TorEndpointsNote } from "./TorEndpointsNote/TorEndpointsNote"
 import torCopy from "./TorEndpointsNote/TorEndpointsNote.copy"
 
@@ -197,25 +197,27 @@ export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
 
 /**
  * The fields. `defaults` holds the host of each default the wallet dials, for its placeholder; a
- * kind it lacks shows the fixed text instead. In zk.money Desktop the fields also show what Tor
- * covers; a page that shows that note itself passes `torNote={false}`.
+ * kind it lacks shows the fixed text instead. In zk.money Desktop (`desktopTor`) the fields also
+ * show what Tor covers; a page that shows that note itself passes `torNote={false}`.
  */
 export function EndpointFields({
   editor,
   defaults = {},
   disabled = false,
+  desktopTor,
   torNote = true,
 }: {
   editor: EndpointEditor
   defaults?: Partial<Record<EndpointKind, string>>
   disabled?: boolean
+  desktopTor?: WebWalletConfig["desktopTor"]
   torNote?: boolean
 }) {
   const { values, apiKey, keyWithheld, baseline, errors, keyError, edit } = editor
-  const desktop = desktopL1ProxyActive()
+  const desktop = desktopTor !== undefined
   return (
     <>
-      {desktop && torNote && <TorEndpointsNote torOn={desktopTorEnabled()} />}
+      {desktop && torNote && <TorEndpointsNote torOn={desktopTor !== "off"} />}
       {FIELDS.map((field) => {
         const id = `endpoint-${field.kind}`
         const error = errors[field.kind]

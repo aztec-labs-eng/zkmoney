@@ -28,7 +28,6 @@ import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeC
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
-import { desktopTorState } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
@@ -402,7 +401,7 @@ function Home() {
   const requestedClaim = useStore(claims.state, (s) => s.requested)
   const shownClaim = requestedClaim ?? claimFragment
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
-  const torState = desktopTorState()
+  const torState = page.config.desktopTor === "off" ? undefined : page.config.desktopTor
   const { requests: requestItems, feed: feedItems } = selectHome(feed)
 
   const receive: HomeAction = {

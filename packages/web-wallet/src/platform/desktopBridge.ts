@@ -127,6 +127,14 @@ export function desktopTorState(): DesktopTorState | null {
   return parseTorState(raw?.tor?.state) ?? "connected"
 }
 
+/** The launcher's Tor as this page loaded it; undefined off the launcher. */
+export type DesktopTor = DesktopTorState | "off"
+
+export function desktopTor(): DesktopTor | undefined {
+  if (!desktopL1ProxyActive()) return undefined
+  return desktopTorState() ?? "off"
+}
+
 /** Where the desktop launcher's settings page is, or null off the desktop. */
 export function getDesktopSettingsPath(): string | null {
   return getDesktopL1Bridge()?.settingsPath ?? null

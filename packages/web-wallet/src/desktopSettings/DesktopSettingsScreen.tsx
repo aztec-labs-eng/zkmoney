@@ -321,7 +321,12 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         value built into the app.
       </p>
 
-      <EndpointFields editor={editor} disabled={busy || relaunching} torNote={false} />
+      <EndpointFields
+        editor={editor}
+        disabled={busy || relaunching}
+        desktopTor={state.tor?.running ? state.tor.state ?? "connected" : "off"}
+        torNote={false}
+      />
 
       <h2>Contract configuration</h2>
       <p className="ww-dsettings__hint">
