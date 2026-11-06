@@ -1,5 +1,5 @@
 import { Modal } from "../../../ui/Modal"
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
 import { errorMessage } from "../../../errors/catalog"
@@ -58,6 +58,8 @@ import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/p
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { mockDeposit } from "../../../dev/mockDeposit"
+import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
+import { openChainSwitch } from "./chainSwitchFlow"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": "Minting test tokens",
@@ -69,8 +71,6 @@ const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
 
 /** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
 const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"
-/** How long a wallet that said it switched chains has to report the new chain. */
-const SWITCH_WAIT_MS = 60_000
 
 /** Wallet-side amount: what the user wants to land plus the fee, decimal-safe. */
 export function chargedAmount(amount: string, fee: string, decimals: number): string | undefined {
@@ -487,30 +487,20 @@ export function DepositFromWalletModal({
     }
   }
 
-  const start = async () => {
-    if (bridgeMode || !l1.wrongChain) return void run()
-    setPreflightNote(undefined)
-    setPhase("switching")
-    setPhase((await l1.switchNetwork()) ? "switched" : "ready")
-  }
   const network = isSandbox ? "the sandbox network" : config.l1Chain.name
-  // The switch lands on a later render; the send goes on from there, with that render's `run`. A
-  // wallet that said it switched but stays on another chain sends the user back to the review.
-  const latestRun = useRef(run)
-  latestRun.current = run
-  useEffect(() => {
-    if (phase !== "switched") return
-    if (!l1.wrongChain) {
-      setPhase("ready")
-      void latestRun.current()
-      return
-    }
-    const timer = setTimeout(() => {
-      setPhase("ready")
-      setPreflightNote(fmt(copy.progress.switchFailed, { network }))
-    }, SWITCH_WAIT_MS)
-    return () => clearTimeout(timer)
-  }, [phase, l1.wrongChain, network])
+  const chainSwitch = useScreenFlow(
+    {
+      wrongChain: !bridgeMode && l1.wrongChain,
+      switchNetwork: l1.switchNetwork,
+      send: run,
+      show: (step: "switching" | "switched" | "ready") => {
+        if (step === "switching") setPreflightNote(undefined)
+        setPhase(step)
+      },
+      stuck: () => setPreflightNote(fmt(copy.progress.switchFailed, { network })),
+    },
+    (live) => openChainSwitch(page.pace, live),
+  )
 
   // No dismissing mid-transfer: the address is single-use and a second sheet could fund it twice.
   const dismiss = () => {
@@ -711,7 +701,7 @@ export function DepositFromWalletModal({
         title: fmt(copy.send, { coin: token.symbol }),
         loading: busy,
         disabled: !canStart,
-        onClick: () => void start(),
+        onClick: () => void chainSwitch.send(),
       }}
     />
   )
@@ -734,6 +724,7 @@ export function DepositFromWalletModal({
         <CornerButton kind="close" onClick={dismiss} />
       </div>
       {phase === "form" ? formView : reviewView}
+      {phase === "switched" && !l1.wrongChain && <ChainReached onReached={chainSwitch.reached} />}
       {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
       {aboutLimits && (
         <WalletAboutLimitsSheet
@@ -745,4 +736,10 @@ export function DepositFromWalletModal({
       )}
     </Modal>
   )
+}
+
+/** Shown once the wallet reports the expected chain mid-switch: its opening carries on the send. */
+function ChainReached({ onReached }: { onReached: () => void }) {
+  useOpened(onReached)
+  return null
 }
