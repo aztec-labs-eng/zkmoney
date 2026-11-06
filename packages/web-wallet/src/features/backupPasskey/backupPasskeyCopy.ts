@@ -41,10 +41,14 @@ export function stepIndex(record: BackupRotationRecord): number {
   }
 }
 
-/** The install waits on Ethereum finality, so the step says how long and that the tab can go. */
-const finalityWait =
-  "Ethereum has to finalize your funding before the key is installed, which can take up to 40 minutes. " +
-  "You can close this tab and come back later to finish."
+/** A tipped funding is proven early, so it lands sooner. */
+const tipped = (record: BackupRotationRecord) => BigInt(record.plan?.proverTip ?? 0) > 0n
+
+/** The install waits on Ethereum finality, so the step says how long for the chosen speed and that the tab can go. */
+const finalityWait = (record: BackupRotationRecord) =>
+  `Ethereum has to finalize your funding before the key is installed, which ${
+    tipped(record) ? "takes about 20 minutes" : "can take up to 40 minutes"
+  }. You can close this tab and come back later to finish.`
 
 /** The line under the current step. */
 export function stepDetail(record: BackupRotationRecord): string | undefined {
@@ -54,10 +58,10 @@ export function stepDetail(record: BackupRotationRecord): string | undefined {
     case "published":
       return landing(record) ? "Your funding is on its way." : undefined
     case "funded":
-      return `Your funding is on its way. ${finalityWait}`
+      return `Your funding is on its way. ${finalityWait(record)}`
     case "swept":
     case "installed":
-      return finalityWait
+      return finalityWait(record)
     case "rerooted":
     case "moved": {
       const refunds = refundProgress(record)
@@ -180,7 +184,9 @@ export const fundCopy = {
         } and ${moves} to move your balance`
       : `${now} now, then ${moves} to move your balance`,
   takes: "Takes",
-  takesValue: "Up to 40 minutes",
+  // Proposed: the chosen speed's ETA, worded as the speed picker words it.
+  /** The chosen speed's ETA line, or the finality bound when no speed is offered. */
+  takesValue: (eta?: string) => eta ?? "Up to 40 minutes",
   afterSend: "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
   fund: "Fund and continue",
 }

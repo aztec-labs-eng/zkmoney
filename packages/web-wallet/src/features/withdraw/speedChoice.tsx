@@ -102,7 +102,15 @@ export function useSpeedOutcome(
 }
 
 /** The Speed row: checking while the first quote is out, then the choice; nothing without an offer. */
-export function SpeedRow({ choice, outcome }: { choice: SpeedChoice; outcome: SpeedOutcome }) {
+export function SpeedRow({
+  choice,
+  outcome,
+  disabled,
+}: {
+  choice: SpeedChoice
+  outcome: SpeedOutcome
+  disabled?: boolean
+}) {
   if (!choice.offer) return choice.loading ? <WithdrawalSpeedChecking /> : null
   return (
     <WithdrawalSpeedPicker
@@ -111,6 +119,7 @@ export function SpeedRow({ choice, outcome }: { choice: SpeedChoice; outcome: Sp
       faster={choice.offer}
       settled={choice.settled}
       fasterBlocked={outcome.blocked}
+      disabled={disabled}
     />
   )
 }

@@ -624,9 +624,10 @@ describe("funding", () => {
 
   it("keeps the tipped plan when the send throws before the hash, the entry never-sent", async () => {
     const { deps, store } = harness()
-    ;(deps.fund as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("refused"))
+    const refused = new Error("refused")
+    ;(deps.fund as ReturnType<typeof vi.fn>).mockRejectedValueOnce(refused)
     await store.put(signedRecord("published"))
-    await expect(fundRotation(deps, (await store.get(OWNER))!, 400n)).rejects.toThrow("refused")
+    await expect(fundRotation(deps, (await store.get(OWNER))!, 400n)).rejects.toBe(refused)
     const after = (await store.get(OWNER))!
     expect(after.phase).toBe("published")
     expect(after.fundings[0]).toMatchObject({ outcome: "never-sent" })
