@@ -5,6 +5,7 @@ import { createConfig } from "wagmi"
 import {
   createProvingGate,
   createTurn,
+  createClock,
   fixed,
   memoryStore,
   openDatabase,
@@ -111,6 +112,7 @@ export function testPage(
     auth: pageAuth,
     visible: memoryStore(true).readonly,
     pace,
+    seconds: createClock(1000, () => Date.now()),
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
