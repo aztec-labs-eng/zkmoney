@@ -8,9 +8,10 @@ export default {
   lead: {
     online: "Check your connection and try again. Nothing on your account has changed.",
     // Saved on this device: trying again reloads the page.
-    device: "Try again to reload the page. Nothing on your account has changed.",
+    device: "Reload the page to try again. Nothing on your account has changed.",
   },
   cancelled: "Backup cancelled",
   tryAgain: "Try again",
+  reload: "Reload page",
   close: "Close",
 } as const

@@ -5,6 +5,7 @@ import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../../ui/format"
 import { lockedUntil } from "../../../migration/residualNotes"
+import { formatDepositDue } from "../../../registration/depositAmounts"
 import type { EntryBlock, OpenEntryBlock } from "../../backupPasskeyEntry"
 import type { BackupScreenProps } from "../../backupScreen"
 import copy from "./BlockedScreen.copy"
@@ -18,40 +19,34 @@ type Item =
 const shown = (block: EntryBlock): block is Item =>
   block.id === "registered" || (!block.done && block.id !== "firstPasskey" && block.id !== "route")
 
-const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
-/** Rounded up to the cent, so depositing the figure shown is always enough. */
-const usdUp = (atomic: bigint) => usdAtomicFloor(atomic + CENT - 1n)
-
+/** A row's words; `action` labels its link, which shows where the block has somewhere to go. */
 function words(item: Item, hidden: boolean): { label: string; detail: string; action?: string } {
-  if (item.done) return { label: copy.registered.done, detail: copy.registered.doneDetail }
+  if (item.done) return copy.registered.done
+  // The balance and its biggest pieces are the user's own figures; the need is not.
+  const own = (atomic: bigint) => (hidden ? HIDDEN_BALANCE : usdAtomicFloor(atomic))
   switch (item.id) {
     case "registered":
-      return {
-        label: copy.registered.label,
-        detail: item.finishing ? copy.registered.finishing : copy.registered.pending,
-      }
+      return item.finishing ? copy.registered.finishing : copy.registered.pending
     case "link": {
       const { hold } = item
+      const action = copy.link.action
       if (hold.kind === "expiry")
         return {
           label: copy.link.expiry.label,
           detail: fmt(copy.link.expiry.detail, { date: lockedUntil(hold.until) }),
+          action,
         }
-      return { ...copy.link[hold.kind], action: copy.link.action }
+      return { ...copy.link[hold.kind], action }
     }
     case "balance":
       return {
-        label: fmt(copy.balance.label, { need: usdUp(item.need) }),
-        detail: fmt(copy.balance.detail, {
-          have: hidden ? HIDDEN_BALANCE : usdAtomicFloor(item.have),
-        }),
+        // Rounded up, so depositing the figure shown is always enough.
+        label: fmt(copy.balance.label, { need: formatDepositDue(item.need, DEFAULT_DECIMALS) }),
+        detail: fmt(copy.balance.detail, { have: own(item.have) }),
         action: copy.balance.action,
       }
     case "pieces":
-      return {
-        label: copy.pieces.label,
-        detail: fmt(copy.pieces.detail, { send: usdAtomicFloor(item.send) }),
-      }
+      return { label: copy.pieces.label, detail: fmt(copy.pieces.detail, { send: own(item.send) }) }
     default:
       return copy[item.id]
   }
