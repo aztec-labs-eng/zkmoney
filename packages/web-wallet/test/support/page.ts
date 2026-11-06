@@ -101,7 +101,7 @@ export function testPage(
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
-  const wallet = createPageWallet()
+  const wallet = createPageWallet({} as never)
   const pace = createPace()
   const page: Page = {
     ...testCore(),

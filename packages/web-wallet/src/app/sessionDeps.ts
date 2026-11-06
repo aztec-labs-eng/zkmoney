@@ -1,5 +1,6 @@
 /** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
+  contractServiceFactory,
   contractServiceResource,
   createOxideTeeSignerSource,
   createProvingGate,
@@ -207,11 +208,15 @@ export function openPage(
       connect: (fleet, portal) => readyValue(chain.connectFleetSigner(fleet, portal)),
       oxideClient: () => valueOf(contractService)?.getOxideClient(),
     }))
-  const wallet = createPageWallet()
+  const wallet = createPageWallet(
+    contractServiceFactory({
+      network: config.network,
+      storage: new BrowserContractServiceStorage(config.network),
+      options: contractServiceOptions,
+    }),
+  )
   const contractService = contractServiceResource({
     wallet: wallet.wallet,
-    network: config.network,
-    storage: new BrowserContractServiceStorage(config.network),
     options: contractServiceOptions,
     // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
     registerSponsorFpc: false,

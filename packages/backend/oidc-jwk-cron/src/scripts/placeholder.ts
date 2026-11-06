@@ -54,9 +54,7 @@ export async function placeholder(): Promise<Placeholder> {
 
   const storage = new NodeContractServiceStorage(network)
 
-  ContractService.resetInstance()
-
-  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, network, {
+  const contractService = new ContractService(storage, wallet.node, wallet.pxe, network, {
     source: "profile",
     config: boot.snapshot,
   })

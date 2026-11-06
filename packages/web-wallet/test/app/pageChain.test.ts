@@ -178,7 +178,7 @@ describe("createPageChain", () => {
 
   it("demands no wallet, whatever read a page demands", async () => {
     vi.useFakeTimers()
-    const { openWallet, walletDemanded } = createPageWallet()
+    const { openWallet, walletDemanded } = createPageWallet({} as never)
     openWallet({} as never, {} as never, () => Promise.reject(new Error("booted")))
     const reads = createPageChain(config)
     const every = {

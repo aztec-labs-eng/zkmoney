@@ -23,12 +23,13 @@ const opened = new Map<string, Promise<SourceRollupWallet>>()
 export async function openSourceRollupWallet(
   config: WebWalletConfig,
   nodeUrl: string,
-  account: ObsidionAccount,
+  active: SourceRollupWallet,
   auth: SessionKeys,
 ): Promise<SourceRollupWallet> {
+  const { account } = active
   let source = opened.get(nodeUrl)
   if (!source) {
-    source = open(config, nodeUrl, account, auth)
+    source = open(config, nodeUrl, active, auth)
     opened.set(nodeUrl, source)
     source.catch(() => opened.delete(nodeUrl))
   }
@@ -68,7 +69,7 @@ async function signedAs(
 async function open(
   { proverEnabled, sourceRollupApiKey, sourceNodeEndpointDigest }: WebWalletConfig,
   nodeUrl: string,
-  account: ObsidionAccount,
+  { account, wallet: active }: SourceRollupWallet,
   auth: SessionKeys,
 ): Promise<SourceRollupWallet> {
   const { secretKey, authProvider } = await sessionPair(account, auth)
@@ -80,6 +81,7 @@ async function open(
       node,
       { proverEnabled },
       { loggers: { pxe: createLogger("pxe:source") }, proverOrOptions: barretenbergWasm(), store },
+      { contractService: () => active.contractService },
     )
     return {
       wallet,

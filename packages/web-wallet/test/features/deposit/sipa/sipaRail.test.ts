@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The rail keys the scan with the account's own deposit nullifier hiding key. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { afterEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { fixed, readyValue } from "@obsidion/front-core"
 import {
@@ -22,14 +22,16 @@ const TUPLE = {
   accountFactory: "0x00000000000000000000000000000000000000af",
 } as OxideEnvTuple
 
-afterEach(() => ContractService.resetInstance())
-
 describe("sipaKeysResource", () => {
   it("hands the scan the account's nullifier hiding key", async () => {
     // Only registration uses the contract service and the PXE. The test never registers.
-    ContractService.getInstance(undefined, undefined, undefined, defaultConfig.network, {
-      source: "local-ledger",
-    })
+    const contractService = new ContractService(
+      undefined,
+      undefined,
+      undefined,
+      defaultConfig.network,
+      { source: "local-ledger" },
+    )
     const msk = Fr.random()
     const auth = new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer())
     const contractName = DEFAULT_CONTRACTS.obsidionAccountAlpha
@@ -37,6 +39,7 @@ describe("sipaKeysResource", () => {
       artifact: await getHardcodedArtifact(contractName),
       contractName,
       pxe: undefined as never,
+      contractService,
     })
     const account = new ObsidionAccount(await manager.getCompleteAddress(), manager, auth, {
       l1ChainId: 31337,

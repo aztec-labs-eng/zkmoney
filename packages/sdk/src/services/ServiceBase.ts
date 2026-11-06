@@ -1,5 +1,5 @@
 import { EventEmitter } from "eventemitter3"
-import { ContractService, type ContractName } from "@obsidion/contracts"
+import type { ContractName, ContractService } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
@@ -296,7 +296,7 @@ export abstract class ServiceContractBase extends ServiceBase {
     teeSigner?: RegisteredTeeSigner,
   ) {
     super(wallet, teeSigner)
-    this.contractService = contractService ?? ContractService.getInstance()
+    this.contractService = contractService ?? wallet.contractService
     this.contractName = contractName
     this.contractAddress = contractAddress
     this.deployer = deployer

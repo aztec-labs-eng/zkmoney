@@ -52,7 +52,7 @@ describe("sourceChain", () => {
       wallet: "source",
       account: "sourceAccount",
     })
-    expect(h.open).toHaveBeenCalledWith(config, "https://old.rpc.example", account, auth)
+    expect(h.open).toHaveBeenCalledWith(config, "https://old.rpc.example", active, auth)
   })
 
   it("opens another generation's rollup through that generation's session", async () => {

@@ -7,7 +7,7 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import { memoryStore, resource, type ReadonlyStore, type Resource } from "@obsidion/front-core"
-import { ObsidionWallet } from "@obsidion/sdk"
+import { ObsidionWallet, type ContractServiceFactory } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { fireEvent } from "../lib/analytics"
 import { provingDevice } from "../lib/provingDevice"
@@ -23,6 +23,7 @@ export type CreateWallet = (
   node: AztecNode,
   target: PxeTarget,
   bb: ReturnType<typeof barretenbergWasm>,
+  contractService: ContractServiceFactory,
 ) => Promise<ObsidionWallet>
 
 /** The node did not answer a request; the transport error rides as `cause`. */
@@ -75,7 +76,7 @@ function clearDownloadReloads(): void {
 /** The wallet pinned to the identity the active tab checked against L1, its waits on `pace`. */
 export const createWallet =
   (config: WebWalletConfig, pace: Pace): CreateWallet =>
-  (node, { store, identity }, bb) => {
+  (node, { store, identity }, bb, contractService) => {
     const pxeConfig = {
       proverEnabled: config.proverEnabled,
       proveTxPerfLogs: true,
@@ -98,6 +99,7 @@ export const createWallet =
         chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
         networkId: identity.rollupAddress,
         pace,
+        contractService,
       },
     )
   }
@@ -107,9 +109,14 @@ export const createWallet =
  * closed the store under the PXE, so a failure is expected. A failed module download reloads the
  * page, twice at most.
  */
-async function boot(node: AztecNode, target: PxeTarget, create: CreateWallet) {
+async function boot(
+  node: AztecNode,
+  target: PxeTarget,
+  create: CreateWallet,
+  contractService: ContractServiceFactory,
+) {
   try {
-    const wallet = await create(node, target, barretenbergWasm())
+    const wallet = await create(node, target, barretenbergWasm(), contractService)
     fireEvent("pxe_boot_completed", {
       duration_ms: Math.round(performance.now() - target.bootStartedAt),
       attempts: target.attempts,
@@ -136,7 +143,7 @@ export interface PageWallet {
 }
 
 /** A demand before the store opens boots nothing, even once it opens. */
-export function createPageWallet(): PageWallet {
+export function createPageWallet(contractService: ContractServiceFactory): PageWallet {
   const demanded = memoryStore(false)
   let opened: (() => Promise<ObsidionWallet | undefined>) | undefined
   const built = resource("wallet", { from: [], lazy: true, backoff: "manual" }, async () =>
@@ -153,7 +160,7 @@ export function createPageWallet(): PageWallet {
     },
     walletDemanded: demanded.readonly,
     openWallet(node, target, create) {
-      opened ??= () => boot(node, target, create)
+      opened ??= () => boot(node, target, create, contractService)
     },
   }
 }

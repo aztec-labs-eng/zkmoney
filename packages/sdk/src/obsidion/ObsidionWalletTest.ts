@@ -52,7 +52,7 @@ import type { CompleteFeeOptionsConfig, FeeOptions } from "@aztec-labs/wallet-sd
 import { inspect } from "util"
 import { SimulationError } from "@aztec-labs/stdlib/errors"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { ContractService, DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
 
 type SchnorrTestAccountType = "schnorr" | "schnorr_initializerless"
 
@@ -87,7 +87,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
   }
 
   protected override async getAccountArtifact(): Promise<ContractArtifact> {
-    return ContractService.getInstance().getArtifactForContract(this.getAccountContractName())
+    return this.contractService.getArtifactForContract(this.getAccountContractName())
   }
 
   protected override getAccountContractName(): ContractName {

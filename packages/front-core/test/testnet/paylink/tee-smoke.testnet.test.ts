@@ -30,7 +30,7 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { sepolia } from "viem/chains"
 import {
   benchmarkRegistry,
-  ContractService,
+  type ContractService,
   DEFAULT_CONTRACTS,
   nextOperationId,
   PaylinkService,
@@ -76,11 +76,11 @@ const RELAYER_HEADERS: Record<string, string> | undefined = RELAYER_CLIENT_SECRE
 // (Schnorr creator → signing key derives from the secret; no separate key.)
 const skip = skipUnlessTestnet() || process.env.RUN_PAYLINK_TEE_SMOKE !== "1" || !CREATOR_SK
 
-const loadTeeSigner = (l1RpcUrl: string) =>
+const loadTeeSigner = (l1RpcUrl: string, contractService: ContractService) =>
   createOxideTeeSignerSource({
     l1RpcUrl,
     l1Chain: sepolia,
-    oxideClient: () => ContractService.getInstance().getOxideClient(),
+    oxideClient: () => contractService.getOxideClient(),
   }).load()
 
 describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () => {
@@ -116,7 +116,7 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       loadTeeSigner,
     })
 
-    const contractService = (await import("@obsidion/sdk")).ContractService.getInstance()
+    const contractService = claimer.wallet.contractService
     const resolved = await contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     if (!resolved)
       throw new Error("[tee-smoke] oxideToken not resolvable through the oxide overlay")

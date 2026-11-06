@@ -57,7 +57,7 @@ export async function sourceChain(
       kind: "generation",
       session: await openSourceGenerationSession(config, nodeUrl, active.account, auth),
     }
-  return { kind: "pxe", ...(await openSourceRollupWallet(config, nodeUrl, active.account, auth)) }
+  return { kind: "pxe", ...(await openSourceRollupWallet(config, nodeUrl, active, auth)) }
 }
 
 /**
