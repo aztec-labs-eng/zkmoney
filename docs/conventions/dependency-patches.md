@@ -94,9 +94,9 @@ Outside the boundary rule, recorded here so every patch is in one place.
   suites that send from a contract account.
 - **Removal**: drop it if `@ethereumjs/vm` gains an option for exempt senders.
 
-## The E2E world's copies of `@oxide/*` seams
+## The E2E world's copy of an `@oxide/*` seam
 
-Not pnpm patches, but the same boundary rule applies, so they are recorded here too. Oxide took both seams in oxide#1460 and reverted it in oxide#1512: the enclave image is built from all of `oxide-lib-tee` and `tee-enclave`, so any change there moves its PCR0, and a new PCR0 needs a migration.
+Not a pnpm patch, but the same boundary rule applies, so it is recorded here too. Oxide took this seam in oxide#1460 and reverted it in oxide#1512: the enclave image is built from all of `oxide-lib-tee` and `tee-enclave`, so any change there moves its PCR0, and a new PCR0 needs a migration.
 
 ### The mock enclave's seeded, in-process start
 
@@ -105,14 +105,6 @@ Not pnpm patches, but the same boundary rule applies, so they are recorded here 
 - **Test**: `packages/tooling/sandbox-env/test/e2eWorldEnclave.test.ts` holds the copy to the pinned tee-enclave: the same key-material shape, the same keys from a seed on every boot, and a request sealed to its key that tee-enclave's session opens across the worker clone.
 - **Upstream**: none is possible without a PCR0 migration.
 - **Owner and removal**: ZKM-1807. Delete the copy when an enclave release that migrates PCR0 anyway takes the seed and the in-process start.
-
-### The resolver's in-process rate limiter
-
-- **What**: `packages/tooling/sandbox-env/resolver-service/patches/memory-rate-limiter.patch` is oxide#1460's resolver half: with `OXIDE_RESOLVER_REDIS_URL=memory:`, a resolver in `all` mode keeps its request limits in process. `resolver-service/run.sh` applies it to the resolver's runtime copy, never to `vendor/oxide`.
-- **Why**: the world's resolver has no Redis, and at the pinned oxide its `all` mode always builds the Redis limiter.
-- **Test**: the patch fails to apply, and the runtime build stops, when the pinned resolver changes. The web wallet E2E tests resolve names through the patched resolver.
-- **Upstream**: [oxide#1514](https://github.com/aztec-labs-eng/oxide/pull/1514) re-adds the same change without the enclave half. It changes nothing the enclave image is built from.
-- **Owner and removal**: ZKM-1807. Drop the patch when the wallet pins an oxide main that includes it.
 
 ## Copies of `@aztec-labs/aztec.js@6.0.0` code
 
