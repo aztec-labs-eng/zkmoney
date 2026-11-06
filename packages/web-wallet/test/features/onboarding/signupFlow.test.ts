@@ -485,6 +485,19 @@ describe("the pending step's exits", () => {
     expect(navigate).toHaveBeenCalledWith("/claim", { replace: true })
   })
 
+  it.each([true, false])(
+    "past the pending step, expects the earned fee as the tag's saved terms say (%s)",
+    async (earnedExpected) => {
+      const record = pendingRecord({ terms: { deadline: 9_999_999_999, earnedExpected } })
+      await seedRegistration(record)
+      const { flow } = await open()
+      await seedRegistration({ ...record, phase: "failed_terminal" })
+      await flush()
+      expect(flow.state.get().step).toBe("invite")
+      expect(flow.expectedEarned()).toBe(earnedExpected)
+    },
+  )
+
   it("reports a signup's completion once, before a save that fails, and enters on the retry", async () => {
     await account()
     const { flow, io, navigate } = await open()

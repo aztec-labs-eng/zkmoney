@@ -15,7 +15,7 @@ export interface Invite {
   credited: boolean
 }
 
-async function loadInvite(session: Pick<Session, "auth">): Promise<Invite> {
+export async function loadInvite(session: Pick<Session, "auth">): Promise<Invite> {
   const secretKey = await session.auth.getSecretKey()
   if (!secretKey) return { credited: false }
   const client = accountServiceFor(getConfig(), { secretKey })

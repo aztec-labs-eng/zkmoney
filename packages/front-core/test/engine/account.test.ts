@@ -179,6 +179,21 @@ describe("createAccountRecord", () => {
     expect(backend.entries.get("obsidion_accounts")).toBe(blob)
   })
 
+  it("tells a listener nothing once it unsubscribed, the replacement's reopen included", async () => {
+    const backend = memoryBackend(new Map([["obsidion_accounts", "not json"]]))
+    const saved = { completeAddress: "0xv5", signKeyConfig: LEGACY.signKeyConfig } as AccountState
+    const record = createAccountRecord({ db: openDatabase(backend) })
+    const listener = vi.fn()
+    const off = record.view.subscribe(listener)
+    await expect(record.get()).rejects.toThrow()
+    off()
+    listener.mockClear()
+    await record.save(saved)
+    await new Promise((r) => setTimeout(r))
+    expect(record.view.get()).toMatchObject({ value: saved, loaded: true, failed: false })
+    expect(listener).not.toHaveBeenCalled()
+  })
+
   it("never replaces a newer build's account it cannot open", async () => {
     const entries = new Map([
       ["acct/meta/account", "2"],

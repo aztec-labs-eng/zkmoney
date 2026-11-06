@@ -169,7 +169,6 @@ export class XmtpInboxReceiverDriver {
   private currentRun: Promise<void> | null = null
   private state: XmtpCursorMap = { installationId: null, cursors: {} }
   private loading: Promise<boolean> | null = null
-  private historyReplayPending = false
 
   // ── Stream-driven dirty drain ──
   private readonly dirtyIds = new Set<string>()
@@ -272,11 +271,6 @@ export class XmtpInboxReceiverDriver {
   async pollNow(): Promise<void> {
     if (this.currentRun) await this.currentRun.catch(() => {})
     await this.pollOnce()
-  }
-
-  /** Queue a replay after archive import; the next sweep resets cursors under its consumer guard. */
-  requestHistoryReplay(): void {
-    this.historyReplayPending = true
   }
 
   /**
@@ -544,12 +538,6 @@ export class XmtpInboxReceiverDriver {
         installationId: liveInstallationId,
         cursors: {},
       }
-    }
-
-    if (this.historyReplayPending) {
-      this.historyReplayPending = false
-      this.state.cursors = {}
-      this.state.resumeConversationId = undefined
     }
 
     this.debug("cycle start", {

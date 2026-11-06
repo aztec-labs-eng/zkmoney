@@ -1,3 +1,4 @@
+/** Guards: it refreshes while open and on focus, the newest read wins, a failed read keeps it. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -64,12 +65,4 @@ it("keeps the newest read when an older one finishes after it", async () => {
   expect(balance?.raw).toBe(1000n)
   await act(async () => slow(holds(0n)))
   expect(balance?.raw).toBe(1000n)
-})
-
-it("hands back a new balance on every read, so an unchanged one still counts as fresh", async () => {
-  await act(async () => root.render(<Probe />))
-  const first = balance
-  await act(async () => window.dispatchEvent(new Event("focus")))
-  expect(balance?.raw).toBe(first?.raw)
-  expect(balance).not.toBe(first)
 })

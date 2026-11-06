@@ -171,9 +171,7 @@ async function mountReceivePipeline(
     client.close()
     throw new Error("xmtp client construction abandoned")
   }
-  const stopImporter = deviceSyncAvailable
-    ? startHistoryImporter(client, console, () => driver.requestHistoryReplay())
-    : null
+  const stopImporter = deviceSyncAvailable ? startHistoryImporter(client, console) : null
   void driver.startStream()
   const drain = driver
     .pollNow()

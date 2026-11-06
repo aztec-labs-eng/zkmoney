@@ -4,7 +4,7 @@
   // that import it stay out: it imports @oxide/noir-contracts.js output that only the sandbox
   // bring-up generates.
   "compilerOptions": {
-    "lib": ["ESNext", "DOM"],
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "target": "ESNext",
     "module": "ESNext",
     "moduleDetection": "force",
@@ -18,6 +18,7 @@
   "include": [
     "mock-oxide-tee/index.ts",
     "scripts/deployContracts.ts",
+    "scripts/e2e-world/*.ts",
     "scripts/executeSandboxSwapEscrow.ts",
     "scripts/fundSandboxOxideDeposit.ts",
     "scripts/freezeSandboxPortal.ts",

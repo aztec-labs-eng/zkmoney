@@ -1,3 +1,4 @@
+import { pollAfter, pollMark } from "@obsidion/core/cadence"
 import { logger } from "../utils/logger"
 import type { Database } from "./database"
 import { bestEffort, WalletError } from "./errors"
@@ -89,7 +90,8 @@ interface Slot {
   rerun: boolean
   /** The next run is not the cadence's. */
   woken: boolean
-  timer?: ReturnType<typeof setTimeout>
+  /** Cancels the next run's wait: a cadence's poll wait, or a backoff's timer. */
+  cancel?: () => void
   waiters: (() => void)[]
 }
 
@@ -161,13 +163,30 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
   const holds = (slot: Slot) =>
     needValues(slot) !== undefined && (slot.spec.every === "once" || paced(slot) || shown)
 
-  const schedule = (slot: Slot, ms: number | undefined) => {
-    clearTimeout(slot.timer)
-    slot.timer = ms === undefined ? undefined : setTimeout(() => go(slot, false), ms)
+  /**
+   * The next run after `ms`. A cadence is a poll on outside state: it waits as every poll does
+   * (`@obsidion/core/cadence`), so the environment may shorten it or run it on a change. A backoff is not a poll
+   * and keeps its own timer. A cadence given the {@link pollMark} its run began at also runs at once on a wake that
+   * came during the run, which no wait was there to hear.
+   */
+  const schedule = (slot: Slot, ms: number | undefined, cadence = false, since?: number) => {
+    slot.cancel?.()
+    slot.cancel = undefined
+    if (ms === undefined) return
+    if (cadence) {
+      slot.cancel = pollAfter(ms, () => go(slot, false), since)
+      return
+    }
+    const timer = setTimeout(() => go(slot, false), ms)
+    slot.cancel = () => clearTimeout(timer)
   }
 
-  /** The delay before the next run, if any. */
-  const settle = (slot: Slot, failed: boolean, next: number | undefined) => {
+  /** The delay before the next run, if any, and whether it is the cadence's. */
+  const settle = (
+    slot: Slot,
+    failed: boolean,
+    next: number | undefined,
+  ): [number | undefined, boolean] => {
     const { spec, task } = slot
     if (failed && spec.backoff) {
       slot.failures++
@@ -178,7 +197,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
         "unknown",
         deps.db.write(async (w) => w.put(backoffKey(task.name), saved)),
       )
-      return delay
+      return [delay, false]
     }
     if (slot.failures > 0)
       void bestEffort(
@@ -189,10 +208,14 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     slot.retryAt = undefined
     if (spec.every === "once") {
       slot.done = !failed
-      return undefined
+      return [undefined, false]
     }
-    if (shown || typeof spec.whenHidden !== "number") return next ?? spec.every
-    return Math.max(next ?? 0, spec.whenHidden)
+    const delay =
+      shown || typeof spec.whenHidden !== "number"
+        ? next ?? spec.every
+        : Math.max(next ?? 0, spec.whenHidden)
+    // A failed run waits on a timer: what it waits for is not outside state a change would signal.
+    return [delay, !failed]
   }
 
   const execute = async (slot: Slot) => {
@@ -201,6 +224,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     if (!values) return
     slot.values = values
     schedule(slot, undefined)
+    const began = pollMark()
     const run = (slot.run = new AbortController())
     const waiters = slot.waiters.splice(0)
     const release = () => {
@@ -226,12 +250,12 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     slot.run = undefined
     release()
     if (stopped) return
-    const delay = run.signal.aborted ? undefined : settle(slot, failed, next)
+    const [delay, cadence] = run.signal.aborted ? [undefined, false] : settle(slot, failed, next)
     const again = slot.rerun
     slot.rerun = false
     if (!holds(slot)) return
     if (again) return go(slot)
-    schedule(slot, delay)
+    schedule(slot, delay, cadence, began)
   }
 
   const go = (slot: Slot, woken = true) => {

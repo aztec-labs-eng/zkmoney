@@ -10,6 +10,7 @@
  */
 
 import { execFileSync } from "node:child_process"
+import { createServer, type AddressInfo } from "node:net"
 import { readFileSync, readdirSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -20,13 +21,19 @@ const REQUESTED_HOST_PORT = process.env.ACCOUNT_SERVICE_TEST_DB_PORT
 const DB_USER = "postgres"
 const DB_PASS = "postgres"
 const DB_NAME = "account_service_test"
+/**
+ * TEST_DB_HOST_NETWORK=1 runs Postgres on the host's network at loopback: a container on Docker's bridge adds a network
+ * interface, and every browser on the host drops its in-flight requests when one appears or goes (scripts/test-all.sh
+ * runs this beside the E2E tests). Docker then publishes no port, so a free one is picked here.
+ */
+const HOST_NETWORK = process.env.TEST_DB_HOST_NETWORK === "1"
 let databaseUrl: string | undefined
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 export async function setup() {
   try {
-    const hostPort = requestedHostPort()
+    const hostPort = requestedHostPort() ?? (HOST_NETWORK ? await freePort() : undefined)
     execFileSync(
       "docker",
       [
@@ -40,17 +47,19 @@ export async function setup() {
         `POSTGRES_PASSWORD=${DB_PASS}`,
         "-e",
         `POSTGRES_DB=${DB_NAME}`,
-        "-p",
-        `127.0.0.1:${hostPort ?? ""}:5432`,
+        ...(HOST_NETWORK
+          ? ["--network", "host", "-e", `PGPORT=${hostPort}`]
+          : ["-p", `127.0.0.1:${hostPort ?? ""}:5432`]),
         "--tmpfs",
         "/var/lib/postgresql/data",
         "postgres:16-alpine",
+        ...(HOST_NETWORK ? ["postgres", "-c", "listen_addresses=127.0.0.1"] : []),
       ],
       { stdio: "pipe" },
     )
-    const published = execFileSync("docker", ["port", CONTAINER_NAME, "5432/tcp"], {
-      encoding: "utf8",
-    }).trim()
+    const published = HOST_NETWORK
+      ? `127.0.0.1:${hostPort}`
+      : execFileSync("docker", ["port", CONTAINER_NAME, "5432/tcp"], { encoding: "utf8" }).trim()
     const assignedPort = Number(published.match(/:(\d+)$/)?.[1])
     if (!Number.isSafeInteger(assignedPort) || assignedPort <= 0) {
       throw new Error(`could not parse the published Postgres port from "${published}"`)
@@ -82,6 +91,18 @@ function requestedHostPort(): number | undefined {
     )
   }
   return port
+}
+
+/** A loopback port free now, for a Postgres that Docker does not publish. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.once("error", reject)
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as AddressInfo
+      server.close(() => resolve(port))
+    })
+  })
 }
 
 function removeContainer(): void {

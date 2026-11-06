@@ -159,7 +159,6 @@ const deps = (): RegistrationSweepDeps => ({
   } as never,
   reader: {
     readAccountMetadataRegistry: async () => OWNER,
-    getUserOpHash: async () => HASH,
     readR1InstallGas: async () => ({
       verification: 50_000n,
       callBase: 85_000n,

@@ -1,4 +1,4 @@
-/** A token read answers only the intent it was made for: a registration never shows deposit coins. */
+/** Guard: a stale intent's token read never shows after the intent changes. */
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, it } from "vitest"

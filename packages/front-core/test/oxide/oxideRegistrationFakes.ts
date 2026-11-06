@@ -67,7 +67,6 @@ export const R1KEY = { qx: `0x${"a1".repeat(32)}` as Hex, qy: `0x${"a2".repeat(3
 export const CREDENTIAL_ID = "Y3JlZC1pZC0wMDE"
 /** A controller deployed before oxide raised the R1 install limits. */
 export const EARLIER_R1_GAS = { verification: 50_000n, callBase: 85_000n, callPerWord: 30_000n }
-export const USER_OP_HASH = `0x${"77".repeat(32)}` as Hex
 
 export const DERIVATION: RegistrationDerivation = {
   sipaAddress: SIPA,
@@ -144,7 +143,6 @@ const l1Reads = () => ({
   readNameOf: vi.fn(async () => NO_NAME),
   readAccountMetadataRegistry: vi.fn(async () => AMR),
   readUserRecord: vi.fn(async () => ({ ...RECORD.record, l2Address: L2 })),
-  getUserOpHash: vi.fn(async () => USER_OP_HASH),
   readR1InstallGas: vi.fn(async () => EARLIER_R1_GAS),
   getCode: vi.fn(async () => "0x"),
   readAuthKeys: vi.fn(async () => []),
@@ -210,7 +208,6 @@ export function signDeps(signDomain = vi.fn(async (): Promise<unknown> => CLAIM)
     credentialId: CREDENTIAL_ID,
     l1: {
       readAccountMetadataRegistry: vi.fn(async () => AMR),
-      getUserOpHash: vi.fn(async () => USER_OP_HASH),
       readR1InstallGas: vi.fn(async () => EARLIER_R1_GAS),
       getCode: vi.fn(async () => "0x"),
       readAuthKeys: vi.fn(async () => []),

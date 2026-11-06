@@ -2,7 +2,11 @@
 /** A creation sheet's own probes, over the real auth service with its laptop read standing in. */
 import { afterEach, describe, expect, it } from "vitest"
 import type { LaptopCreation } from "@obsidion/passkey-web"
-import { openCreationProbe, PHONE_CREATION } from "../../../src/features/identity/ceremonyGate"
+import {
+  openCreationProbe,
+  PHONE_CREATION,
+  sameList,
+} from "../../../src/features/identity/ceremonyGate"
 import { testAuth } from "../../support/page"
 
 const ROW: LaptopCreation = {
@@ -55,5 +59,13 @@ describe("the creation sheet's probes", () => {
     laptop.resolve(ROW)
     await flush()
     expect(probe.answers.get()).toBeUndefined()
+  })
+})
+
+describe("sameList", () => {
+  it("matches the same managers in the same order only", () => {
+    expect(sameList(["Apple", "1Password"], ["Apple", "1Password"])).toBe(true)
+    expect(sameList(["Apple", "1Password"], ["1Password", "Apple"])).toBe(false)
+    expect(sameList(["Apple"], ["Apple", "1Password"])).toBe(false)
   })
 })
