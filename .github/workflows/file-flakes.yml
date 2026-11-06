@@ -1,5 +1,5 @@
 # Files the flakes of a main CI run in Linear (scripts/file_flakes.py). scripts/process_flake_log.py
-# dispatches it from the build instance, which has no Linear key.
+# dispatches it from the build instance, which has no Linear credentials.
 name: File flakes
 
 on:
@@ -42,7 +42,8 @@ jobs:
       - name: File the flakes
         env:
           GH_TOKEN: ${{ github.token }}
-          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           FLAKES: ${{ inputs.flakes }}
           COMMIT_HASH: ${{ inputs.commit }}

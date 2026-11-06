@@ -6,9 +6,11 @@ knows the tracker, so a test passes a fake in its place.
 """
 import hashlib
 import json
+import urllib.parse
 import urllib.request
 
 API = "https://api.linear.app/graphql"
+TOKEN_URL = "https://api.linear.app/oauth/token"
 TEAM_ID = "d5aa34a6-5eab-4ba1-ab99-c1c2165a1d35"  # ZKM
 WANTED = "deflake-wanted"
 OPEN = {"state": {"type": {"nin": ["completed", "canceled", "duplicate"]}}, "team": {"id": {"eq": TEAM_ID}}}
@@ -18,13 +20,26 @@ def marker(cmd):
     return f"ci-test:{hashlib.sha256(cmd.encode()).hexdigest()[:16]}"
 
 
+def app_token(env):
+    """A token for the LabsBox Linear app, from its client id and secret (client_credentials)."""
+    form = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": env["LINEAR_CLIENT_ID"],
+                                   "client_secret": env["LINEAR_CLIENT_SECRET"], "scope": "read,write"})
+    request = urllib.request.Request(TOKEN_URL, data=form.encode(),
+                                     headers={"Content-Type": "application/x-www-form-urlencoded"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)["access_token"]
+
+
 def linear(env):
-    """A query function for the Linear API key in env."""
+    """A query function that acts as the LabsBox Linear app. It mints its token on the first query."""
+    token = []
 
     def query(text, variables):
+        if not token:
+            token.append(app_token(env))
         request = urllib.request.Request(
             API, data=json.dumps({"query": text, "variables": variables}).encode(),
-            headers={"Authorization": env["LINEAR_API_KEY"], "Content-Type": "application/json"},
+            headers={"Authorization": f"Bearer {token[0]}", "Content-Type": "application/json"},
         )
         with urllib.request.urlopen(request, timeout=20) as response:
             reply = json.load(response)

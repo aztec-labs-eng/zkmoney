@@ -112,15 +112,15 @@ A test command that matches a `.test_patterns.yml` entry with `retry: true` runs
 fails, and passing then makes it a flake, which does not fail the build. A command that matches no
 such entry fails on its first failure.
 
-Each test command that flakes or fails on `main` gets one open Linear issue in ZKM, found by the
-command's key at the end of its description. A later flake or failure of that command adds a
+Each test command that flakes or fails on `main` gets one open Linear issue in ZKM, filed as the
+LabsBox Linear app and found by the command's key at the end of its description. A later flake or failure of that command adds a
 comment to it, whichever came first. Each new issue is assigned to a suspect, who is pinged in
 #obsidion-ci. The suspect for a failure is the commit's author. The suspect for a flake is the last
 author of its test file, else the commit's author. `.github/ci-people.json` maps GitHub logins to
 Slack member ids and Linear users. Add yourself there to be tagged and assigned.
 
 - After each run on `main`, CI3 calls `scripts/process_flake_log.py` with the run's FLAKED lines.
-  The build instance has no Linear key, so the script dispatches `.github/workflows/file-flakes.yml`,
+  The build instance has no Linear credentials, so the script dispatches `.github/workflows/file-flakes.yml`,
   which files the flakes from a GitHub runner (`scripts/file_flakes.py`). A new flake is labeled
   `flaky-test` and `deflake-wanted`, and the workflow then dispatches `flake-deflake.yml`.
 - When a CI3 run on `main` fails, `scripts/file_main_failures.py` reads the `ci/<command>` failure
