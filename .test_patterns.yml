@@ -20,3 +20,9 @@ tests:
     error_regex: 'SAH pool is full'
     retry: true
     channel: *ci_channel
+  # ZKM-1911: vitest crashed (SIGSEGV, code 139) at exit after all 13 tests passed; it passes on a rerun. Remove this
+  # entry once the deflake finds the crash.
+  - regex: 'scripts/run_test\.sh packages/web-wallet test/features/onboarding/signInTelemetry\.test\.ts'
+    error_regex: 'the monitored command dumped core'
+    retry: true
+    channel: *ci_channel
