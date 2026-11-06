@@ -850,35 +850,9 @@ group by method, code order by failures desc`,
 
 const UPGRADE_DIGEST_URL = "https://aztecprotocol.slack.com/archives/C0C9C1PE3KR"
 
-/** Grafana Explore over the L1 observer's metrics. Not a short link: Grafana expires unvisited ones. */
-const UPGRADE_GRAFANA_URL = `https://grafana.aztec-labs.com/explore?schemaVersion=1&panes=${encodeURIComponent(
-  JSON.stringify({
-    a: {
-      datasource: "spartan-metrics-prometheus",
-      queries: [
-        {
-          refId: "A",
-          datasource: { uid: "spartan-metrics-prometheus" },
-          expr: 'max by (oxide_l1_observer_token_symbol) (oxide_l1_observer_portal_escrow_balance{deployment_environment_name="prod"})',
-          legendFormat: "v5 escrow {{oxide_l1_observer_token_symbol}}",
-        },
-        {
-          refId: "B",
-          datasource: { uid: "spartan-metrics-prometheus" },
-          expr: 'sum(max by (oxide_l1_observer_migration_flow) (oxide_l1_observer_migration_count{deployment_environment_name="v6-prod"}))',
-          legendFormat: "migrations, total",
-        },
-        {
-          refId: "C",
-          datasource: { uid: "spartan-metrics-prometheus" },
-          expr: 'sum by (oxide_l1_observer_token_symbol) (max by (oxide_l1_observer_token_symbol, oxide_l1_observer_migration_flow) (oxide_l1_observer_migration_volume{deployment_environment_name="v6-prod"}))',
-          legendFormat: "migrated {{oxide_l1_observer_token_symbol}}",
-        },
-      ],
-      range: { from: "now-14d", to: "now" },
-    },
-  }),
-).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))}`
+/** The dashboard defaults to all environments, where its panels show staging's test token. */
+const UPGRADE_GRAFANA_URL =
+  "https://grafana.aztec-labs.com/d/oxide-observability/oxide-e28094-observability?var-env=prod&from=now-14d&to=now"
 
 export const DASHBOARDS: DashboardSpec[] = [
   {
@@ -3055,7 +3029,7 @@ from (
   },
   {
     name: "Upgrade",
-    description: `The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only. Production chain numbers: [daily digest](${UPGRADE_DIGEST_URL}), [v5 escrow and migration totals in Grafana](${UPGRADE_GRAFANA_URL}).`,
+    description: `The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only. Production chain numbers: [daily digest](${UPGRADE_DIGEST_URL}), [v5 portal in Grafana](${UPGRADE_GRAFANA_URL}).`,
     insights: [
       {
         name: "Upgrade funnel",
