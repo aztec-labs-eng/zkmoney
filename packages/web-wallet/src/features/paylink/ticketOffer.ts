@@ -1,6 +1,12 @@
-import { AccountServiceClient, readyValue, valueOf, WalletError } from "@obsidion/front-core"
+import {
+  AccountServiceClient,
+  ON_DEMAND,
+  readyValue,
+  resource,
+  valueOf,
+  WalletError,
+} from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
-import { pageRead } from "../../lib/once"
 import { isBaseUnits } from "./ticketThreshold"
 
 /** What the claim server offers a paylink signup: the threshold and the reduced schedule it buys. */
@@ -31,7 +37,7 @@ async function fetchGoldenTicketOffer(config: WebWalletConfig): Promise<GoldenTi
  * it, and every later read fetches the offer again.
  */
 export function pageTicketOffer(config: WebWalletConfig) {
-  const early = pageRead("goldenTicketOffer", () => fetchGoldenTicketOffer(config))
+  const early = resource("goldenTicketOffer", ON_DEMAND, () => fetchGoldenTicketOffer(config))
   let taken = false
   return {
     early,

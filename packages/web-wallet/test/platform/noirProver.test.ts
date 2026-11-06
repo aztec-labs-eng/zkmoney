@@ -3,7 +3,6 @@
  * too, and leaves it alive; a warm-up readies it ahead of the proof.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { once } from "../../src/lib/once"
 
 const h = vi.hoisted(() => ({
   initACVM: vi.fn(async () => {}),
@@ -58,10 +57,8 @@ describe("noirProver", () => {
   it("leaves a proof its own wasm init when the page's warm-up failed", async () => {
     const failed = new Error("wasm fetch failed")
     h.initACVM.mockRejectedValueOnce(failed)
-    const { initNoirWasm, proveNoirCircuit, warmNoirProver } = await import(
-      "../../src/platform/noirProver"
-    )
-    const wasm = once(initNoirWasm)
+    const { proveNoirCircuit, warmNoirProver } = await import("../../src/platform/noirProver")
+    const wasm = (await import("../../src/platform/noirWasmStart")).pageNoirWasm()
     await expect(warmNoirProver(wasm)).rejects.toBe(failed)
     await expect(proveNoirCircuit(CIRCUIT, {}, "test", { wasm })).resolves.toMatchObject({
       publicInputs: ["0x1"],

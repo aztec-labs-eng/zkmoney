@@ -74,6 +74,7 @@ export default migrated({
     "src/lib/fmt.ts",
     "src/lib/date.ts",
     "src/platform/auth/WebAlphaAuthService.ts",
+    "src/platform/noirWasmStart.ts",
     "src/platform/auth/discardIncompatiblePasskeyState.ts",
     "src/platform/auth/useAuthenticator.ts",
     "src/platform/storage/deviceKeys.ts",

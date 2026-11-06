@@ -76,8 +76,8 @@ import { pageWallet } from "../platform/wallet"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
 import { createPageChain, type PrimedReads } from "./pageChain"
-import { initNoirWasm, type NoirWasm } from "../platform/noirProver"
-import { once } from "../lib/once"
+import type { NoirWasm } from "../platform/noirProver"
+import { pageNoirWasm } from "../platform/noirWasmStart"
 
 const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
@@ -195,7 +195,7 @@ export function openPage(
   // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
   const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
   const wagmi = wagmiConfig(config)
-  const noirWasm = once(initNoirWasm)
+  const noirWasm = pageNoirWasm()
   const page: Page = {
     config,
     chain,

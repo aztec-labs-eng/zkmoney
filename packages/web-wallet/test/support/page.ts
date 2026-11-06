@@ -33,8 +33,7 @@ import { TEST_CONFIG } from "./seedBootConfig"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
-import { initNoirWasm } from "../../src/platform/noirProver"
-import { once } from "../../src/lib/once"
+import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -98,7 +97,7 @@ export function testPage(
 ): Page {
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
-  const noirWasm = once(() => initNoirWasm())
+  const noirWasm = pageNoirWasm()
   const page: Page = {
     ...testCore(),
     config,
