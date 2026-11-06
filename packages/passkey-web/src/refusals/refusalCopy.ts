@@ -276,6 +276,10 @@ export const PHONE_STEPS_COPY = {
  */
 export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google Password Manager."
 
+/** Ends a laptop's refusal of Samsung Pass over QR. */
+export const SAMSUNG_PASS_PHONE_COPY =
+  "To use Samsung Pass, open zk.money on your phone and sign up there."
+
 /**
  * Ends a laptop sign-up's refusal when Bitwarden's extension answered. Its excluded domains match
  * the exact host, so the line names the page's own.

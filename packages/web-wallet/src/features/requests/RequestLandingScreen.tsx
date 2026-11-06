@@ -60,6 +60,7 @@ import { errorMessage } from "../../errors/catalog"
 import { fmt } from "../../lib/fmt"
 import copy from "./RequestLandingScreen.copy"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { useOpened } from "../../ui/useScreenFlow"
 
 /** The registry's identity refusals: final, so the payer gets no retry. */
 const FINAL_CODES: ReadonlySet<ErrorCode> = new Set(["contact.unregistered"])
@@ -398,11 +399,10 @@ function AccountlessRequest({
 
   // The signed-in path reports its open from the contact send screen; this covers the
   // accountless surface (usually a no-op — a visitor with no account granted no consent).
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
+  useOpened(() => {
     if (!own && !signedIn) reportLanding(standing ? "pay_page" : "request_link")
     if (!own) fireRequestOpened(source, packet.requestId, amount, packet.requesterTag)
-  }, [])
+  })
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
