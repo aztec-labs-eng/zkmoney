@@ -48,10 +48,14 @@ function recordingClients(answerAfterMs = 0) {
 const BLOCK = 5 as unknown as BlockParameter
 const fakeTx = (hash: TxHash) => ({ getTxHash: () => hash } as unknown as Tx)
 
+/** A module of the installed, patched PXE. */
+const load = (path: string) => {
+  const pxeDest = dirname(dirname(createRequire(import.meta.url).resolve("@aztec-labs/pxe/config")))
+  return import(pathToFileURL(join(pxeDest, path)).href)
+}
+
 /** Runs the installed, patched PXE's recipient sync for two secrets over `nodeFor`'s node. */
 async function syncTwoSecrets(nodeFor: (clientFor: (group: string) => AztecNode) => AztecNode) {
-  const pxeDest = dirname(dirname(createRequire(import.meta.url).resolve("@aztec-labs/pxe/config")))
-  const load = (path: string) => import(pathToFileURL(join(pxeDest, path)).href)
   const [sync, cache] = await Promise.all([
     load("tagging/recipient_sync/sync_tagged_private_logs.js"),
     load("node/caching_aztec_node.js"),
@@ -164,6 +168,32 @@ describe("createGroupedNode", () => {
     for (const group of groups) {
       const sent = calls.filter((c) => c.group === group).flatMap((c) => c.tags)
       expect(firstTags.filter((tag) => sent.includes(tag))).toHaveLength(1)
+    }
+  })
+
+  it("sends each secret's sender-sync query through its own group in the patched PXE", async () => {
+    const [sender, cache] = await Promise.all([
+      load("tagging/sender_sync/utils/load_and_store_new_tagging_indexes.js"),
+      load("node/caching_aztec_node.js"),
+    ])
+    const { calls, clientFor } = recordingClients()
+    const node = cache.withCache(createGroupedNode({ clientFor }))
+    const app = AztecAddress.fromNumberUnsafe(7)
+    const secrets = [new AppTaggingSecret(Fr.random(), app), new AppTaggingSecret(Fr.random(), app)]
+    const store = { mergePendingIndexes: () => Promise.resolve() }
+    const anchor = { number: 5, hash: Fr.random() }
+
+    for (const secret of secrets)
+      await sender.loadAndStoreNewTaggingIndexes(secret, 0, 3, node, store, anchor, "c")
+
+    const tagCalls = calls.filter((c) => c.method === "getPrivateLogsByTags")
+    const groups = [...new Set(tagCalls.map((c) => c.group))]
+    expect(groups).toHaveLength(2)
+    expect(groups.every((g) => /^tags:[0-9a-f]{40}$/.test(g))).toBe(true)
+    for (const [i, secret] of secrets.entries()) {
+      const first = String(await SiloedTag.compute({ extendedSecret: secret, index: 0 }))
+      const sent = tagCalls.filter((c) => tagsOf(c.args[0]).map(String).includes(first))
+      expect(sent.map((c) => c.group)).toEqual([groups[i]])
     }
   })
 
