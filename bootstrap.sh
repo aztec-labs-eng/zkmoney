@@ -372,7 +372,6 @@ function test {
 
 ### CLEANUP ON EXIT ####################################################################################################
 function cleanup {
-  local code=$?
   set +e
   if [ -n "${test_engine_pid:-}" ]; then
     kill -SIGTERM -- -$test_engine_pid &>/dev/null
@@ -383,10 +382,6 @@ function cleanup {
     kill -SIGTERM $make_pid &>/dev/null
     wait $make_pid
     make_pid=
-  fi
-  # parallelize runs the flake hook only when every test passed.
-  if [ "$code" -ne 0 ] && [ "${CI:-0}" -eq 1 ] && [ -f "$repo/.logged_test_flakes" ]; then
-    "$repo/scripts/process_flake_log.py" "$repo/.logged_test_flakes" --post-comment
   fi
 }
 trap cleanup EXIT

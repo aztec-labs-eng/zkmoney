@@ -76,6 +76,10 @@ Several agents share one host, and a package's full suite uses every core: the w
 - Write the full run's output to a log file and read the log: `LOG=<scratch dir>/test.log; pnpm test > "$LOG" 2>&1; echo rc=$?`, then `grep -E "FAIL|Test Files|Tests " "$LOG"`. Do not rerun a suite to see other lines of its output.
 - If a failure may predate your change, rerun only the failing files with your change reverted. Do not rerun the full suite for that.
 
+## Workflow rule: give a flaky test a retry entry
+
+A CI test that fails and then passes with no change, or fails for a reason unrelated to the change, is a flake. Do not rerun CI until it passes. Add a `.test_patterns.yml` retry entry for it, with the fields and the Linear link that [flaky tests](./docs/conventions/test-all.md#flaky-tests) lists. When the PR merges, LabsBox starts a session that fixes the flake and removes the entry.
+
 ## Style
 
 **US spelling everywhere** — product copy, documentation, comments and identifiers alike. Write

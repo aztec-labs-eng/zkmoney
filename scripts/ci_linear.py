@@ -1,7 +1,7 @@
 """The issue tracker side of the CI scripts: one open Linear issue in ZKM per test command.
 
-Each issue's description ends with the command's key (marker()), so a flake and a failure of the same
-command find the same issue, labeled or not. Every call takes a query function, so a test passes a fake.
+Each issue's description ends with the command's key (marker()), so each later failure of the command
+finds it. Every call takes a query function, so a test passes a fake.
 """
 import hashlib
 import json
@@ -11,7 +11,6 @@ import urllib.request
 API = "https://api.linear.app/graphql"
 TOKEN_URL = "https://api.linear.app/oauth/token"
 TEAM_ID = "d5aa34a6-5eab-4ba1-ab99-c1c2165a1d35"  # ZKM
-WANTED = "deflake-wanted"
 OPEN = {"state": {"type": {"nin": ["completed", "canceled", "duplicate"]}}, "team": {"id": {"eq": TEAM_ID}}}
 
 
@@ -50,37 +49,21 @@ def linear(env):
 
 
 def find(cmd, query):
-    """The command's open issue, the oldest if two filers raced, or None."""
-    data = query("query($f: IssueFilter) { issues(filter: $f, first: 10) { nodes { id identifier url createdAt } } }",
+    """The command's open issue, or None."""
+    data = query("query($f: IssueFilter) { issues(filter: $f, first: 1) { nodes { id identifier url } } }",
                  {"f": {**OPEN, "description": {"contains": marker(cmd)}}})
-    return min(data["issues"]["nodes"], key=lambda issue: issue["createdAt"], default=None)
-
-
-def deflake_pending(query):
-    """Whether an open issue still waits for a LabsBox deflake session."""
-    data = query("query($f: IssueFilter) { issues(filter: $f, first: 1) { nodes { id } } }",
-                 {"f": {**OPEN, "labels": {"name": {"eq": WANTED}}}})
-    return bool(data["issues"]["nodes"])
+    return next(iter(data["issues"]["nodes"]), None)
 
 
 def open_issue(cmd, title, body, labels, query):
-    """Opens the command's issue with whichever of the labels the team has, and whether it is new.
-
-    Filers run unserialized, so two can open one command's issue at once. Each then keeps the oldest
-    and archives its own, and the caller treats the run as a repeat.
-    """
+    """Opens the command's issue with whichever of the labels the team has."""
     data = query("query($f: IssueLabelFilter) { issueLabels(filter: $f) { nodes { id } } }",
                  {"f": {"team": {"id": {"eq": TEAM_ID}}, "name": {"in": list(labels)}}})
     issue = {"teamId": TEAM_ID, "title": title, "description": f"{body}\n\n`{marker(cmd)}`",
              "labelIds": [label["id"] for label in data["issueLabels"]["nodes"]]}
     data = query("mutation($i: IssueCreateInput!) { issueCreate(input: $i) { issue { id identifier url } } }",
                  {"i": issue})
-    issue = data["issueCreate"]["issue"]
-    oldest = find(cmd, query)
-    if oldest and oldest["id"] != issue["id"]:
-        query("mutation($id: String!) { issueArchive(id: $id) { success } }", {"id": issue["id"]})
-        return oldest, False
-    return issue, True
+    return data["issueCreate"]["issue"]
 
 
 def comment(issue, body, query):

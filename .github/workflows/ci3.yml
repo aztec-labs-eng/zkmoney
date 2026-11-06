@@ -23,7 +23,6 @@ jobs:
       id-token: write # OIDC assume-role with AWS
       contents: read
       statuses: write # per-job commit statuses posted with github.token
-      actions: write # scripts/process_flake_log.py dispatches file-flakes.yml
     steps:
       # No submodules here: ./bootstrap.sh init fetches ci3, and the build instance clones the rest itself.
       - name: Checkout

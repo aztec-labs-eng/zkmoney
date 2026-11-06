@@ -1,4 +1,4 @@
-"""Tests for file_main_failures.py, against a fake GitHub, Linear and Slack. Run: scripts/run_test.sh flake-log"""
+"""Tests for file_main_failures.py, against a fake GitHub, Linear and Slack. Run: scripts/run_test.sh ci-scripts"""
 import os
 import sys
 import unittest
@@ -9,7 +9,6 @@ import ci_owners  # noqa: E402
 import file_main_failures as f  # noqa: E402
 from fake_github import FakeGitHub  # noqa: E402
 from fake_linear import FakeLinear  # noqa: E402
-from file_flakes_test import SlackCase  # noqa: E402
 
 SDK = "scripts/run_test.sh packages/sdk test/a.test.ts"
 CORE = "scripts/run_test.sh packages/core typecheck"
@@ -32,7 +31,18 @@ def github(statuses=STATUSES, **kw):
     return FakeGitHub(statuses=statuses, commit_authors={"abc1234567890": "alice"}, **kw)
 
 
-class FileMainFailuresTest(SlackCase):
+class FileMainFailuresTest(unittest.TestCase):
+    """Records Slack posts instead of sending them. alice is in the people map."""
+
+    def setUp(self):
+        self.posts = []
+        patches = {"post_slack": lambda text, env: self.posts.append(text),
+                   "people": lambda: {"alice": {"slack": "UALICE", "linear": "lin-alice"}}}
+        for name, fake in patches.items():
+            real = getattr(ci_owners, name)
+            setattr(ci_owners, name, fake)
+            self.addCleanup(setattr, ci_owners, name, real)
+
     def test_files_each_test_that_failed_in_this_attempt_for_the_commits_author(self):
         linear = FakeLinear()
         self.assertEqual(f.main(MAIN, github(), linear), 0)
@@ -43,18 +53,11 @@ class FileMainFailuresTest(SlackCase):
         self.assertTrue(self.posts[0].startswith("<@UALICE>"))
         self.assertTrue(all(i["url"] in self.posts[0] for i in issues))
 
-    def test_a_failure_of_a_test_with_an_open_issue_of_either_kind_only_comments_on_it(self):
-        linear = FakeLinear(issues=[{"description": ci_linear.marker(SDK), "labels": ["test-failure"]},
-                                    {"description": ci_linear.marker(CORE), "labels": ["flaky-test", "deflake-wanted"]}])
+    def test_a_failure_of_a_test_with_an_open_issue_only_comments_on_it(self):
+        linear = FakeLinear(issues=[{"description": ci_linear.marker(SDK)},
+                                    {"description": ci_linear.marker(CORE), "state": "completed"}])
         f.main(MAIN, github(), linear)
-        self.assertEqual([len(i["comments"]) for i in linear.issues], [1, 1])
-        self.assertEqual((linear.opened(), self.posts), ([], []))
-
-    def test_a_filer_that_lost_a_race_keeps_the_older_issue(self):
-        linear = FakeLinear(raced=[{"description": ci_linear.marker(SDK), "labels": ["flaky-test"]}])
-        f.main(MAIN, github(), linear)
-        [raced] = [i for i in linear.issues if not i.get("title")]
-        self.assertEqual(len(raced["comments"]), 1)
+        self.assertEqual([len(i["comments"]) for i in linear.issues[:2]], [1, 0])
         self.assertEqual([i["title"] for i in linear.opened()], [f"Test failed on main: {CORE}"])
 
     def test_files_nothing_when_no_test_failed(self):
@@ -70,20 +73,6 @@ class FileMainFailuresTest(SlackCase):
     def test_a_github_or_linear_failure_does_not_fail_the_job(self):
         for gh, linear in ((github(fail=True), FakeLinear()), (github(), FakeLinear(fail=True))):
             self.assertEqual(f.main(MAIN, gh, linear), 0)
-
-
-class TestPathTest(unittest.TestCase):
-    def test_finds_the_test_file_of_each_command_form(self):
-        for cmd, want in (
-            (SDK, "packages/sdk/test/a.test.ts"),
-            ("scripts/run_test.sh packages/web-wallet e2e/bridge/deposit.spec.ts:123", "packages/web-wallet/e2e/bridge/deposit.spec.ts"),
-            ("METADATA_TWO_ROLLUP=1 scripts/run_test.sh packages/front-core test/e2e/metadataSettlement.e2e.ts -t a",
-             "packages/front-core/test/e2e/metadataSettlement.e2e.ts"),
-            (":ISOLATE=1:NET=1:TIMEOUT=1800s scripts/run_test.sh packages/front-core v5-migration", None),
-            (CORE, None),
-            ("scripts/run_test.sh graph-check", None),
-        ):
-            self.assertEqual(ci_owners.test_path(cmd), want, cmd)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,28 @@
+# Labels flaky-test each PR that adds a .test_patterns.yml retry entry, so that LabsBox starts a deflake
+# session when it merges (docs/conventions/test-all.md#flaky-tests). Nothing from the PR is checked out.
+name: Label flaky-test PRs
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    paths: [.test_patterns.yml]
+
+permissions: {}
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Label a PR that adds a retry entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          patch=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+            --jq '.[] | select(.filename == ".test_patterns.yml") | .patch')
+          if grep -qE '^\+.*\bretry: *true' <<<"$patch"; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f 'labels[]=flaky-test'
+          fi

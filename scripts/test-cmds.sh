@@ -110,7 +110,7 @@ for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.pus
 
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
-for (const check of ["graph-check", "tf-check", "stand-ins-only", "flake-log"]) medium.push(`scripts/run_test.sh ${check}`)
+for (const check of ["graph-check", "tf-check", "stand-ins-only", "ci-scripts"]) medium.push(`scripts/run_test.sh ${check}`)
 }
 
 if (want("e2e")) {

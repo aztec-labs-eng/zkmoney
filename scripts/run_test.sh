@@ -6,7 +6,7 @@
 #   scripts/run_test.sh tf-check        the Terraform format and validation check, with the pinned Terraform
 #   scripts/run_test.sh stand-ins-only  that a test is refused anvil, a local network and docker, the Postgres suites
 #                                       alone may run docker, and every package runner holds to it
-#   scripts/run_test.sh flake-log       the tests of the scripts that file flakes and failures on main
+#   scripts/run_test.sh ci-scripts      the tests of the scripts that file failures on main
 # A package with needs of its own (a config per kind of file, a database) has its own scripts/run_test.sh, which this
 # hands the test to. Every test runs under scripts/stand-ins-only.sh.
 set -euo pipefail
@@ -51,7 +51,7 @@ case "$1" in
     done
     echo "stand-ins only: anvil, aztec and docker refused; the Postgres exception passes; every runner holds to it"
     ;;
-  flake-log)
+  ci-scripts)
     exec python3 -I -B -m unittest discover -s scripts -p '*_test.py'
     ;;
   *)
