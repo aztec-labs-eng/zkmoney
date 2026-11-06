@@ -117,6 +117,20 @@ export interface GroupedNodeOptions {
   random?: () => number
 }
 
+/** A node answered a split call with a different number of results than it was asked for. */
+export class NodeAnswerCountError extends Error {
+  readonly expected: number
+  readonly got: number
+
+  constructor(expected: number, got: number) {
+    super(`The node answered ${got} results for ${expected}`)
+    this.name = "NodeAnswerCountError"
+    this.expected = expected
+    this.got = got
+    Object.setPrototypeOf(this, NodeAnswerCountError.prototype)
+  }
+}
+
 export const SHARED_NODE_GROUP = "shared"
 export const DEFAULT_LEAF_BUCKETS = 32
 const MAX_GROUP_CLIENTS = 256
@@ -234,7 +248,7 @@ export function createGroupedNode({
         const subset = indexes.map((i) => values[i]!)
         const results = await send(group, (node) => call(node, subset))
         if (results.length !== indexes.length)
-          throw new Error(`The node answered ${results.length} results for ${indexes.length}`)
+          throw new NodeAnswerCountError(indexes.length, results.length)
         indexes.forEach((index, k) => (answers[index] = results[k]!))
       }),
     )
