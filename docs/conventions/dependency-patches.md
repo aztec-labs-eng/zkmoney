@@ -68,6 +68,18 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Owner and removal**: nventuro, through the upstream issue. Drop it when kv-store stops hashing
   these rows.
 
+### A short SAH pool refills on every open
+
+- **What**: the OPFS store's worker calls `reserveMinimumCapacity(8)` after it installs the pool.
+- **Why**: the pool adds its files one at a time, and only when it has none. A navigation during a
+  store's first open can leave one file. The database takes that file, the journal finds none, and
+  every later open of that store fails with `SQLITE_CANTOPEN`, even after a reload.
+- **Gate**: none; this is a product fix and ships.
+- **Test**: `e2e/onboarding/short-store-pool.spec.ts` fails without it.
+- **Upstream**: fixed in [aztec-node#551](https://github.com/aztec-labs-eng/aztec-node/pull/551),
+  which merged after `v6.0.0`.
+- **Owner and removal**: David Banks. Drop it when the wallet's `@aztec-labs` pin contains #551.
+
 ## `@aztec-labs/sqlite3mc-wasm@6.0.0`
 
 - **What**: the OPFS SAH-pool VFS answers `xCheckReservedLock` with "not locked" instead of always
