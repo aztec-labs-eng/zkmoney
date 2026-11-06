@@ -1,12 +1,12 @@
 use crate::test::utils::{
-    Cast, cast, close_down, closing, pay, proposal, refund, refund_as, run, shares, state,
-    vendor_bill, wallet,
+    Cast, cast, close_down, expire, pay, refund, refund_as, run, shares, state, vendor_bill, wallet,
 };
 
-/// After the vendor bill: 30 left over 60 shares, closed down.
+/// After the vendor bill and the expiry: 30 left over 60 shares, closed down.
 unconstrained fn settled() -> Cast {
     let c = cast();
     run(c.w, c.pot, vendor_bill(c.w));
+    expire(c.w, c.pot);
     close_down(c.w, c.pot);
     c
 }
@@ -32,7 +32,8 @@ unconstrained fn members_get_their_part_after_close_down() {
 unconstrained fn refunds_round_down_and_the_last_takes_the_rest() {
     let c = cast();
     let w = c.w;
-    run(w, c.pot, closing(pay(proposal(w), w.vendor, 10)));
+    run(w, c.pot, pay(w, w.vendor, 10));
+    expire(w, c.pot);
     close_down(w, c.pot);
     refund(w, c.pot, w.alice);
     assert_eq(wallet(w, w.alice), 96);
@@ -82,7 +83,8 @@ unconstrained fn nobody_sends_a_refund_while_open() {
 unconstrained fn spent_pot_refunds_nothing() {
     let c = cast();
     let w = c.w;
-    run(w, c.pot, closing(pay(proposal(w), w.vendor, 60)));
+    run(w, c.pot, pay(w, w.vendor, 60));
+    expire(w, c.pot);
     close_down(w, c.pot);
     refund(w, c.pot, w.alice);
     assert_eq(wallet(w, w.alice), 80);

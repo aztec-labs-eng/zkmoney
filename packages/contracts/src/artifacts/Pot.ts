@@ -21,8 +21,8 @@ amount: (bigint | number)
 proposer: AztecAddressLike
 salt: FieldLike
 valid_until: (bigint | number)
-close: boolean
-payments: { recipient: AztecAddressLike, amount: (bigint | number) }[]
+recipient: AztecAddressLike
+amount: (bigint | number)
       }
     
 
@@ -154,7 +154,7 @@ executed: {
     contribute: ((account: AztecAddressLike, amount: (bigint | number), meta: FieldLike[], transfer_authwit_nonce: FieldLike, contribute_authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** execute(proposal: struct, approvers: array) */
-    execute: ((proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, approvers: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    execute: ((proposal: { salt: FieldLike, valid_until: (bigint | number), recipient: AztecAddressLike, amount: (bigint | number) }, approvers: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** executed(proposal_hash: field) */
     executed: ((proposal_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -190,7 +190,7 @@ executed: {
     open: ((config: { creator: AztecAddressLike, token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), expires_at: (bigint | number), invites_hash: FieldLike }, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** propose(member: struct, proposal: struct, authwit_nonce: field) */
-    propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), recipient: AztecAddressLike, amount: (bigint | number) }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -289,52 +289,33 @@ Proposed: {
             }
         },
         {
-            "name": "close",
+            "name": "recipient",
             "type": {
-                "kind": "boolean"
+                "kind": "struct",
+                "fields": [
+                    {
+                        "name": "inner",
+                        "type": {
+                            "kind": "field"
+                        }
+                    }
+                ],
+                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
             }
         },
         {
-            "name": "payments",
+            "name": "amount",
             "type": {
-                "kind": "array",
-                "length": 2,
-                "type": {
-                    "kind": "struct",
-                    "fields": [
-                        {
-                            "name": "recipient",
-                            "type": {
-                                "kind": "struct",
-                                "fields": [
-                                    {
-                                        "name": "inner",
-                                        "type": {
-                                            "kind": "field"
-                                        }
-                                    }
-                                ],
-                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                            }
-                        },
-                        {
-                            "name": "amount",
-                            "type": {
-                                "kind": "integer",
-                                "sign": "unsigned",
-                                "width": 128
-                            }
-                        }
-                    ],
-                    "path": "pot_lib::proposal::Payment"
-                }
+                "kind": "integer",
+                "sign": "unsigned",
+                "width": 128
             }
         }
     ],
     "path": "Pot::Proposed"
 },
-        eventSelector: EventSelector.fromString("0xa5114c67"),
-        fieldNames: ["proposal_hash","proposer","salt","valid_until","close","payments"],
+        eventSelector: EventSelector.fromString("0x80c81e90"),
+        fieldNames: ["proposal_hash","proposer","salt","valid_until","recipient","amount"],
       },
 Joined: {
         abiType: {

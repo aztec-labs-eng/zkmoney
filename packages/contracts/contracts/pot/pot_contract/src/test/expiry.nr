@@ -1,7 +1,6 @@
 use crate::test::utils::{
     approve, Cast, cast, cast_pot, close_down, contribute, execute, invite_claimed, join, link, MIN,
-    open, pay, POT_SECRET, proposal, propose, refund, refund_as, run, state, vendor_bill, wallet,
-    world,
+    open, pay, POT_SECRET, propose, refund, refund_as, run, state, vendor_bill, wallet, world,
 };
 
 unconstrained fn expired() -> Cast {
@@ -24,17 +23,17 @@ unconstrained fn anyone_refunds_everyone_at_expiry() {
     assert_eq(wallet(w, w.eve), 100);
     assert_eq(wallet(w, c.pot), 0);
     let s = state(w, c.pot);
-    assert(s.closed);
+    assert(s.closed_down);
     assert_eq(s.shares, 0);
     assert_eq(s.balance, 0);
 }
 
-// 30 paid without closing: 30 left over 60 shares.
+// 30 paid: 30 left over 60 shares.
 #[test]
 unconstrained fn expiry_refunds_what_is_left() {
     let c = cast();
     let w = c.w;
-    run(w, c.pot, pay(proposal(w), w.vendor, 30));
+    run(w, c.pot, pay(w, w.vendor, 30));
     w.env.mine_block_at(c.setup.config.expires_at);
     close_down(w, c.pot);
     refund(w, c.pot, w.alice);
@@ -58,7 +57,7 @@ unconstrained fn unrun_proposal_pays_nothing_at_expiry() {
     assert_eq(wallet(w, w.vendor), 0);
 }
 
-#[test(should_fail_with = "pot is open")]
+#[test(should_fail_with = "pot has not expired")]
 unconstrained fn no_close_down_just_before_expiry() {
     let c = cast();
     c.w.env.mine_block_at(c.setup.config.expires_at - 1);
@@ -77,24 +76,13 @@ unconstrained fn anyone_closes_down_an_expired_pot() {
     let w = c.w;
     close_down(w, c.pot);
     refund(w, c.pot, w.bob);
-    assert(state(w, c.pot).closed);
+    assert(state(w, c.pot).closed_down);
     assert(invite_claimed(w, c.pot, link(w.dave)));
     assert(invite_claimed(w, c.pot, link(w.frank)));
     refund(w, c.pot, w.carol);
     assert_eq(wallet(w, w.bob), 100);
     assert_eq(wallet(w, w.carol), 100);
     assert_eq(wallet(w, c.pot), 20);
-}
-
-#[test]
-unconstrained fn pot_closed_by_a_proposal_closes_down_after_expiry() {
-    let c = cast();
-    let w = c.w;
-    run(w, c.pot, vendor_bill(w));
-    w.env.mine_block_at(c.setup.config.expires_at);
-    close_down(w, c.pot);
-    refund(w, c.pot, w.bob);
-    assert_eq(wallet(w, w.bob), 90);
 }
 
 #[test(should_fail_with = "pot has expired")]

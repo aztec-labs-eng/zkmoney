@@ -9,7 +9,7 @@ mod before_quorum;
 mod payments;
 mod refunding;
 mod closing_down;
-mod refund_everyone;
+mod sharing;
 mod expiry;
 mod capacity;
 mod isolation;

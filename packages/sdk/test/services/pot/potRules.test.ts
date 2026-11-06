@@ -4,7 +4,6 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   POT_MAX_MEMBERS,
   POT_MAX_INVITES,
-  POT_MAX_PAYMENTS,
   potApprovalMet,
   potApprovers,
   potConfigArgs,
@@ -21,7 +20,7 @@ import type { PotProposal } from "../../../src/services/pot/potRules.js"
 // The vectors `pot/lib`'s Noir tests pin (config.nr, proposal.nr).
 const INVITES_VECTOR = "0x19cee9273aec75b3f3234e665de5c338b93e353f822d25eb1859a07a5f79f832"
 const LINK_VECTOR = "0x0ce32087dbbe408032f015ec587f6b0b5c858138537c09dc3152ca367a0ce6b0"
-const PROPOSAL_VECTOR = "0x28b328474ae5d1f53324f9dddabec2905f89b7fc6ddecb224920b5ea18ff4a1a"
+const PROPOSAL_VECTOR = "0x0d001e250cd22c85b2b794a42cf03ced9bcfa98dce0864149543c226eaf3adc9"
 
 const address = (n: bigint) => AztecAddress.fromBigIntUnsafe(n)
 
@@ -52,23 +51,22 @@ describe("pot rules", () => {
     })
   })
 
-  it("matches the contract's proposal hash and pads the payments", async () => {
-    // Pay 0xba5 7, close.
+  it("matches the contract's proposal hash", async () => {
+    // Pay 0xba5 7.
     const proposal: PotProposal = {
       salt: new Fr(1n),
       validUntil: 1_800_000_000n,
-      close: true,
-      payments: [{ recipient: address(0xba5n), amount: 7n }],
+      recipient: address(0xba5n),
+      amount: 7n,
     }
     const args = potProposalArgs(proposal)
-    expect(args.payments).toHaveLength(POT_MAX_PAYMENTS)
-    expect(args.payments[1]).toEqual({ recipient: AztecAddress.ZERO, amount: 0n })
+    expect(args).toEqual({
+      salt: proposal.salt,
+      valid_until: 1_800_000_000n,
+      recipient: proposal.recipient,
+      amount: 7n,
+    })
     expect((await potProposalHash(args)).toString()).toBe(PROPOSAL_VECTOR)
-    const tooMany = {
-      ...proposal,
-      payments: Array(POT_MAX_PAYMENTS + 1).fill(proposal.payments[0]),
-    }
-    expect(() => potProposalArgs(tooMany)).toThrow("at most 2 payments")
   })
 
   it("refunds the floor of each part, as `pot/lib`'s shares tests pin", () => {

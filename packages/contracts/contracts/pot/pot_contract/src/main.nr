@@ -5,18 +5,17 @@ mod test;
 /// A private escrow a group of friends pays into. Nothing is set up on chain but `open`. Each
 /// friend claims an invite by joining with at least the minimum contribution, and every unit
 /// contributed is one share. A proposal pays from the pot as a whole once `threshold` members
-/// approve, each in their own transaction. The funds stay in until a proposal closes the pot or it
-/// expires; then anyone can close it down, which finalizes every member's shares, and refund a
-/// member their shares' part of what is left.
+/// approve, each in their own transaction. The funds stay in until the pot expires; then anyone can
+/// close it down, which finalizes every member's shares, and refund a member their shares' part of
+/// what is left.
 ///
 /// A member who joins or contributes accepts the payouts already made. A share costs one unit
 /// whatever the pot has spent, so every share bears the same part of every payout, including
 /// payouts made before it existed.
 ///
 /// A join or contribution touches only the member's own note, sent on the member's own delivery
-/// sequence, so members join in parallel. It does not read the pot's state either, so a pot a
-/// proposal closed still takes joins and contributions until it is closed down. Runs, `close_down`
-/// and refunds share the pot's state and its sequence, so they land one per block per pot.
+/// sequence, so members join in parallel. Runs, `close_down` and refunds share the pot's state and
+/// its sequence, so they land one per block per pot.
 /// `approve` and `propose` touch neither.
 #[aztec]
 pub contract Pot {
@@ -39,9 +38,8 @@ pub contract Pot {
         config::{check_config, compute_invites_hash, compute_link_invitee, PotConfig},
         MAX_INVITES,
         MAX_MEMBERS,
-        MAX_PAYMENTS,
         notes::{RefundNote, ShareNote, StateNote},
-        proposal::{check_proposal, Payment, Proposal},
+        proposal::{check_proposal, Proposal},
         shares::{MAX_MEMBER_SHARES, refund as refund_amount},
     };
 
@@ -76,8 +74,8 @@ pub contract Pot {
         pub proposer: AztecAddress,
         pub salt: Field,
         pub valid_until: u64,
-        pub close: bool,
-        pub payments: [Payment; MAX_PAYMENTS],
+        pub recipient: AztecAddress,
+        pub amount: u128,
     }
 
     #[event]
@@ -169,9 +167,9 @@ pub contract Pot {
         assert(amount >= config.min_contribution, "below the minimum contribution");
 
         self.storage.config.initialize(config).deliver(to_pot(self.address));
-        self.storage.state.initialize(StateNote { closed: false, paid: 0 }, self.address).deliver(
-            to_pot(self.address),
-        );
+        self.storage.state.initialize(StateNote { paid: 0 }, self.address).deliver(to_pot(
+            self.address,
+        ));
 
         self.emit(Invites { invites }).deliver_to(self.address, to_pot(self.address));
 
@@ -268,7 +266,6 @@ pub contract Pot {
             .at(account)
             .replace(
                 |note: ShareNote| {
-                    assert(!note.finalized, "pot is closed down");
                     assert(
                         amount <= MAX_MEMBER_SHARES - note.shares,
                         "shares above the member cap",
@@ -304,7 +301,7 @@ pub contract Pot {
     #[authorize_once("member", "authwit_nonce")]
     #[external("private")]
     fn propose(member: AztecAddress, proposal: Proposal, authwit_nonce: Field) {
-        let _ = check_proposal(proposal, self.address);
+        check_proposal(proposal, self.address);
         assert(anchor_timestamp(self.context) < proposal.valid_until, "proposal has expired");
         let proposal_hash = proposal.hash();
         self.internal.record_approval(member, proposal_hash);
@@ -316,8 +313,8 @@ pub contract Pot {
                     proposer: member,
                     salt: proposal.salt,
                     valid_until: proposal.valid_until,
-                    close: proposal.close,
-                    payments: proposal.payments,
+                    recipient: proposal.recipient,
+                    amount: proposal.amount,
                 },
             )
             .deliver_to(self.address, to_pot_unconstrained(self.address));
@@ -337,10 +334,10 @@ pub contract Pot {
     }
 
     /// Runs a proposal `threshold` members approved, once. Anyone can send it: the approvals fix
-    /// every payment.
+    /// the payment.
     #[external("private")]
     fn execute(proposal: Proposal, approvers: [AztecAddress; MAX_MEMBERS]) {
-        let paid = check_proposal(proposal, self.address);
+        check_proposal(proposal, self.address);
         let config = self.storage.config.get_note();
         before_expiry(self.context, config.expires_at);
         assert(anchor_timestamp(self.context) < proposal.valid_until, "proposal has expired");
@@ -350,32 +347,21 @@ pub contract Pot {
         let approvals = self.call_self.count_approvals(proposal_hash, approvers);
         assert(approvals >= config.threshold as u32, "not enough approvals");
 
-        let close = proposal.close;
+        let amount = proposal.amount;
         self
             .storage
             .state
-            .replace(
-                |state: StateNote| {
-                    assert(!state.closed, "pot is closed");
-                    StateNote { closed: close, paid: state.paid + paid }
-                },
-                self.address,
-            )
+            .replace(|state: StateNote| StateNote { paid: state.paid + amount }, self.address)
             .deliver(to_pot(self.address));
         self.storage.executed.at(proposal_hash).at(self.address).claim();
 
-        for i in 0..MAX_PAYMENTS {
-            let payment = proposal.payments[i];
-            if !payment.recipient.is_zero() {
-                self.call(OxideToken::at(config.token).transfer(
-                    self.address,
-                    payment.recipient,
-                    payment.amount,
-                    [0; TRANSFER_META_LEN],
-                    0,
-                ));
-            }
-        }
+        self.call(OxideToken::at(config.token).transfer(
+            self.address,
+            proposal.recipient,
+            amount,
+            [0; TRANSFER_META_LEN],
+            0,
+        ));
 
         self.emit(Executed { proposal_hash }).deliver_to(self.address, to_pot(self.address));
     }
@@ -405,12 +391,12 @@ pub contract Pot {
     // CLOSE DOWN AND REFUND
     // =============================================
 
-    /// Finalizes every member's shares and closes the pot, once a proposal closed it or it expired.
-    /// Refunds wait for it. Anyone can send it. `members[0]` is the creator and `members[i + 1]`
-    /// the account that claimed `invites[i]`, zero if none did. Each member's note is finalized
-    /// under the invite it claimed and each unclaimed invite is burned, so leaving a member out
-    /// means burning their claimed invite, which fails. Runs may spend tokens sent to the pot from
-    /// outside, so the balance stops at zero.
+    /// Finalizes every member's shares once the pot expired. Refunds wait for it. Anyone can send
+    /// it. `members[0]` is the creator and `members[i + 1]` the account that claimed `invites[i]`,
+    /// zero if none did. Each member's note is finalized under the invite it claimed and each
+    /// unclaimed invite is burned, so leaving a member out means burning their claimed invite,
+    /// which fails. Runs may spend tokens sent to the pot from outside, so the balance stops at
+    /// zero.
     #[external("private")]
     fn close_down(members: [AztecAddress; MAX_MEMBERS], invites: [Field; MAX_INVITES]) {
         let config = self.storage.config.get_note();
@@ -419,22 +405,11 @@ pub contract Pot {
             "invites do not match this pot",
         );
         assert(members[0] == config.creator, "the creator comes first");
-        let expired = anchor_timestamp(self.context) >= config.expires_at;
+        assert(anchor_timestamp(self.context) >= config.expires_at, "pot has not expired");
 
-        let mut paid: u128 = 0;
-        let paid_out = &mut paid;
-        self
-            .storage
-            .state
-            .replace(
-                |state: StateNote| {
-                    assert(state.closed | expired, "pot is open");
-                    *paid_out = state.paid;
-                    StateNote { closed: true, paid: state.paid }
-                },
-                self.address,
-            )
-            .deliver(to_pot(self.address));
+        let state = self.storage.state.get_note();
+        let paid = state.get_note().paid;
+        state.deliver(to_pot(self.address));
 
         let mut first_members = [AztecAddress::zero(); FRAME];
         let mut first_invitees = [0; FRAME];

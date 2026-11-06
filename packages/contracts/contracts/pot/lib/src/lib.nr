@@ -12,7 +12,6 @@ pub mod shares;
 /// event carries every invite.
 pub global MAX_MEMBERS: u32 = 11;
 pub global MAX_INVITES: u32 = MAX_MEMBERS - 1;
-pub global MAX_PAYMENTS: u32 = 2;
 
 /// "POTI", "POTL", "POTP". `@obsidion/core/constants` pins the same values.
 pub global DOM_SEP__POT_INVITES: u32 = 0x504f5449;

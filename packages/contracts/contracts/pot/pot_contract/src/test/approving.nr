@@ -1,9 +1,9 @@
-// The vendor bill: pay the vendor 30, close.
+// The vendor bill: pay the vendor 30.
 use crate::{
     Pot,
     test::utils::{
-        approve, approve_hash, Cast, cast, closing, contribute, execute, execute_raw, pay, proposal,
-        propose, relay_approve, run, shares, state, vendor_bill, wallet,
+        approve, Cast, cast, contribute, execute, execute_raw, pay, propose, relay_approve, run,
+        shares, state, vendor_bill, wallet,
     },
 };
 use aztec::{protocol::address::AztecAddress, test::helpers::test_environment::CallPrivateOptions};
@@ -21,7 +21,6 @@ unconstrained fn bill_runs_at_threshold() {
     assert_eq(wallet(w, w.vendor), 30);
     assert_eq(wallet(w, c.pot), 30);
     let s = state(w, c.pot);
-    assert(s.closed);
     assert_eq(s.balance, 30);
     assert_eq(s.shares, 60);
     assert_eq(shares(w, c.pot, w.alice), 20);
@@ -110,7 +109,7 @@ unconstrained fn approver_listed_twice_fails() {
 unconstrained fn approval_binds_the_amount() {
     let (c, _) = approved_bill();
     let w = c.w;
-    let altered = closing(pay(proposal(w), w.vendor, 29));
+    let altered = pay(w, w.vendor, 29);
     execute(w, c.pot, w.bob, altered, [w.alice, w.bob]);
 }
 
@@ -118,7 +117,7 @@ unconstrained fn approval_binds_the_amount() {
 unconstrained fn approval_binds_the_recipient() {
     let (c, _) = approved_bill();
     let w = c.w;
-    let altered = closing(pay(proposal(w), w.eve, 30));
+    let altered = pay(w, w.eve, 30);
     execute(w, c.pot, w.bob, altered, [w.alice, w.bob]);
 }
 
@@ -135,7 +134,7 @@ unconstrained fn approval_binds_the_salt() {
 unconstrained fn proposal_runs_once() {
     let c = cast();
     let w = c.w;
-    let p = pay(proposal(w), w.vendor, 5);
+    let p = pay(w, w.vendor, 5);
     run(w, c.pot, p);
     assert_eq(wallet(w, w.vendor), 5);
     execute(w, c.pot, w.bob, p, [w.alice, w.bob]);
@@ -147,7 +146,6 @@ unconstrained fn anyone_can_run_an_approved_proposal() {
     let w = c.w;
     execute(w, c.pot, w.eve, p, [w.alice, w.bob]);
     assert_eq(wallet(w, w.vendor), 30);
-    assert(state(w, c.pot).closed);
 }
 
 #[test]
@@ -193,12 +191,4 @@ unconstrained fn contribution_between_approval_and_run_is_kept() {
     assert_eq(s.shares, 70);
     assert_eq(s.balance, 40);
     assert_eq(wallet(w, c.pot), 40);
-}
-
-#[test(should_fail_with = "pot is closed")]
-unconstrained fn closed_pot_runs_no_proposal() {
-    let (c, p) = approved_bill();
-    let w = c.w;
-    execute(w, c.pot, w.bob, p, [w.alice, w.bob]);
-    run(w, c.pot, pay(proposal(w), w.vendor, 5));
 }

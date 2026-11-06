@@ -14,7 +14,6 @@ import {
 
 export const POT_MAX_MEMBERS = 11
 export const POT_MAX_INVITES = POT_MAX_MEMBERS - 1
-export const POT_MAX_PAYMENTS = 2
 
 /** The pot's terms. */
 export interface PotConfig {
@@ -40,28 +39,21 @@ export interface PotConfigArgs {
   invites_hash: Fr
 }
 
-export interface PotPayment {
+/** A payment out of the pot as a whole. */
+export interface PotProposal {
+  salt: Fr
+  validUntil: bigint
   recipient: AztecAddress
   amount: bigint
 }
 
-/** Pays from the pot as a whole, closes it, or both. */
-export interface PotProposal {
-  salt: Fr
-  validUntil: bigint
-  close: boolean
-  payments: PotPayment[]
-}
-
-/** A proposal as `propose` and `execute` take it: payments zero-padded. */
+/** A proposal as `propose` and `execute` take it. */
 export interface PotProposalArgs {
   salt: Fr
   valid_until: bigint
-  close: boolean
-  payments: PotPayment[]
+  recipient: AztecAddress
+  amount: bigint
 }
-
-const NO_PAYMENT: PotPayment = { recipient: AztecAddress.ZERO, amount: 0n }
 
 function padded<T>(items: T[], length: number, pad: T, what: string): T[] {
   if (items.length > length) throw new Error(`a pot takes at most ${length} ${what}`)
@@ -98,8 +90,8 @@ export function potProposalArgs(proposal: PotProposal): PotProposalArgs {
   return {
     salt: proposal.salt,
     valid_until: proposal.validUntil,
-    close: proposal.close,
-    payments: padded(proposal.payments, POT_MAX_PAYMENTS, NO_PAYMENT, "payments"),
+    recipient: proposal.recipient,
+    amount: proposal.amount,
   }
 }
 
@@ -109,8 +101,8 @@ export function potProposalHash(args: PotProposalArgs): Promise<Fr> {
     [
       args.salt,
       new Fr(args.valid_until),
-      new Fr(args.close ? 1n : 0n),
-      ...args.payments.flatMap((p) => [p.recipient.toField(), new Fr(p.amount)]),
+      args.recipient.toField(),
+      new Fr(args.amount),
     ],
     DOM_SEP__POT_PROPOSAL,
   )

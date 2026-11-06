@@ -1,7 +1,7 @@
 use crate::test::utils::{
-    approve, cast, cast_pot, close_down, closing, contribute, deploy_pot, execute, join, link, META,
-    MIN, no_invites, open, pay, pot_config, proposal, propose, refund, refund_everyone, run, shares,
-    state, vendor_bill, wallet, World,
+    approve, cast, cast_pot, close_down, contribute, deploy_pot, execute, expire, join, link, META,
+    MIN, no_invites, open, pay, pot_config, propose, refund, shares, state, vendor_bill, wallet,
+    World,
 };
 use aztec::protocol::address::AztecAddress;
 use oxide_token_contract::OxideToken;
@@ -60,14 +60,15 @@ unconstrained fn pot_accounts_for_every_move() {
     contribute(w, c.pot, w.bob, 12);
     assert_pot_accounts(w, c.pot);
 
-    // 107 in, pay the vendor 20 and Eve 7, close: 80 over 107 shares.
-    let p = closing(pay(pay(proposal(w), w.vendor, 20), w.eve, 7));
+    // 107 in, pay the vendor 27: 80 over 107 shares.
+    let p = pay(w, w.vendor, 27);
     propose(w, c.pot, w.frank, p);
     approve(w, c.pot, w.carol, p);
     execute(w, c.pot, w.carol, p, [w.carol, w.frank]);
     assert_pot_accounts(w, c.pot);
-    assert_eq(wallet(w, w.vendor), 20);
+    assert_eq(wallet(w, w.vendor), 27);
 
+    expire(w, c.pot);
     close_down(w, c.pot);
     assert_pot_accounts(w, c.pot);
     for account in [w.frank, w.alice, w.bob, w.carol] {
@@ -86,7 +87,7 @@ unconstrained fn outside_transfer_changes_no_balance() {
     assert_eq(wallet(w, c.pot), 70);
     assert_eq(state(w, c.pot).balance, 60);
 
-    run(w, c.pot, refund_everyone(w));
+    expire(w, c.pot);
     close_down(w, c.pot);
     refund(w, c.pot, w.alice);
     refund(w, c.pot, w.bob);

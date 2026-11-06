@@ -21,7 +21,7 @@ unconstrained fn creator_opens_pot_with_buy_in() {
     assert(is_member(w, pot, w.alice));
     let s = state(w, pot);
     assert_eq(s.members, 1);
-    assert(!s.closed);
+    assert(!s.closed_down);
     assert_eq(s.shares, 20);
     assert_eq(s.balance, 20);
     for invitee in setup.invites {

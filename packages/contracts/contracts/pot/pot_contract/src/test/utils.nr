@@ -17,7 +17,7 @@ use pot_lib::{
     MAX_INVITES,
     MAX_MEMBERS,
     notes::RefundNote,
-    proposal::{Payment, Proposal},
+    proposal::Proposal,
 };
 
 pub global START: u128 = 100;
@@ -407,6 +407,10 @@ pub unconstrained fn execute_raw(
     w.env.call_private_opts(caller, scoped(pot), Pot::at(pot).execute(proposal, approvers));
 }
 
+pub unconstrained fn expire(w: World, pot: AztecAddress) {
+    w.env.mine_block_at(setup_of(w, pot).config.expires_at);
+}
+
 /// A relayer closes the pot down: anyone can.
 pub unconstrained fn close_down(w: World, pot: AztecAddress) {
     close_down_with(w, pot, roster(w, pot));
@@ -449,7 +453,7 @@ pub unconstrained fn shares(w: World, pot: AztecAddress, account: AztecAddress) 
 /// What a wallet shows of the pot.
 pub struct PotState {
     pub members: u8,
-    pub closed: bool,
+    pub closed_down: bool,
     pub shares: u128,
     pub balance: u128,
 }
@@ -472,12 +476,13 @@ pub unconstrained fn state(w: World, pot: AztecAddress) -> PotState {
     } else {
         0
     };
-    if w.env.execute_utility(Pot::at(pot).is_closed_down()) {
+    let closed_down = w.env.execute_utility(Pot::at(pot).is_closed_down());
+    if closed_down {
         let refunds: RefundNote = w.env.execute_utility(Pot::at(pot).get_refunds());
         held = refunds.shares;
         balance = refunds.balance;
     }
-    PotState { members, closed: state.closed, shares: held, balance }
+    PotState { members, closed_down, shares: held, balance }
 }
 
 pub unconstrained fn is_member(w: World, pot: AztecAddress, account: AztecAddress) -> bool {
@@ -492,34 +497,13 @@ pub unconstrained fn invite_claimed(w: World, pot: AztecAddress, invitee: Field)
 // PROPOSALS
 // =============================================
 
-pub unconstrained fn proposal(w: World) -> Proposal {
-    Proposal { salt: 1, valid_until: now(w) + DAY, close: false, payments: std::mem::zeroed() }
+/// Valid for a day.
+pub unconstrained fn pay(w: World, recipient: AztecAddress, amount: u128) -> Proposal {
+    Proposal { salt: 1, valid_until: now(w) + DAY, recipient, amount }
 }
 
-pub unconstrained fn closing(p: Proposal) -> Proposal {
-    let mut out = p;
-    out.close = true;
-    out
-}
-
-pub unconstrained fn pay(p: Proposal, recipient: AztecAddress, amount: u128) -> Proposal {
-    let mut out = p;
-    let slot = if p.payments[0].recipient.is_zero() {
-        0
-    } else {
-        1
-    };
-    out.payments[slot] = Payment { recipient, amount };
-    out
-}
-
-/// Pay the vendor 30, close.
 pub unconstrained fn vendor_bill(w: World) -> Proposal {
-    closing(pay(proposal(w), w.vendor, 30))
-}
-
-pub unconstrained fn refund_everyone(w: World) -> Proposal {
-    closing(proposal(w))
+    pay(w, w.vendor, 30)
 }
 
 /// Proposed by Alice, approved by Bob, run by Bob.

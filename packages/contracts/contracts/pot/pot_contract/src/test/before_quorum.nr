@@ -1,8 +1,7 @@
 // A 3-of-5 pot holds only Alice and Bob.
 use crate::test::utils::{
     approve, cast_invites, close_down, deploy_pot, execute, join, link, MIN, no_invites, open,
-    pot_config, POT_SECRET, PotSetup, propose, refund, refund_everyone, shares, state, wallet,
-    World, world,
+    pot_config, POT_SECRET, PotSetup, propose, refund, shares, vendor_bill, wallet, World, world,
 };
 
 unconstrained fn under_filled() -> (World, PotSetup) {
@@ -19,7 +18,7 @@ unconstrained fn under_filled() -> (World, PotSetup) {
 unconstrained fn under_filled_pot_cannot_run() {
     let (w, setup) = under_filled();
     let pot = setup.address;
-    let p = refund_everyone(w);
+    let p = vendor_bill(w);
     propose(w, pot, w.alice, p);
     approve(w, pot, w.bob, p);
     execute(w, pot, w.bob, p, [w.alice, w.bob]);
@@ -42,7 +41,7 @@ unconstrained fn under_filled_pot_refunds_at_expiry() {
 unconstrained fn newcomer_must_approve_too() {
     let (w, setup) = under_filled();
     let pot = setup.address;
-    let p = refund_everyone(w);
+    let p = vendor_bill(w);
     propose(w, pot, w.alice, p);
     approve(w, pot, w.bob, p);
     join(w, setup, w.carol, MIN);
@@ -53,13 +52,13 @@ unconstrained fn newcomer_must_approve_too() {
 unconstrained fn newcomer_approval_completes_the_run() {
     let (w, setup) = under_filled();
     let pot = setup.address;
-    let p = refund_everyone(w);
+    let p = vendor_bill(w);
     propose(w, pot, w.alice, p);
     approve(w, pot, w.bob, p);
     join(w, setup, w.carol, MIN);
     approve(w, pot, w.carol, p);
     execute(w, pot, w.carol, p, [w.alice, w.bob, w.carol]);
-    assert(state(w, pot).closed);
+    assert_eq(wallet(w, w.vendor), 30);
 }
 
 #[test]

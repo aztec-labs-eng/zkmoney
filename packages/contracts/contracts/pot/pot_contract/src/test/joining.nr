@@ -1,8 +1,8 @@
 use crate::{
     Pot,
     test::utils::{
-        authorize_transfer, cast, close_down, invite_claimed, is_member, join, join_with, link,
-        META, MIN, relay_join, run, secret, shares, state, TAG, vendor_bill, wallet,
+        authorize_transfer, cast, invite_claimed, is_member, join, join_with, link, META, MIN,
+        relay_join, secret, shares, state, TAG, wallet,
     },
 };
 use aztec::test::helpers::test_environment::CallPrivateOptions;
@@ -86,16 +86,6 @@ unconstrained fn join_below_minimum_fails() {
 unconstrained fn member_claims_one_invite() {
     let c = cast();
     join_with(c.w, c.setup, c.w.bob, secret(c.w.frank), MIN);
-}
-
-// Closing down burned every unclaimed invite.
-#[test(should_fail_with = "duplicate nullifiers")]
-unconstrained fn closed_down_pot_refuses_joins() {
-    let c = cast();
-    let w = c.w;
-    run(w, c.pot, vendor_bill(w));
-    close_down(w, c.pot);
-    join(w, c.setup, w.dave, MIN);
 }
 
 #[test(should_fail_with = "shares above the member cap")]

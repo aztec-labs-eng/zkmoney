@@ -1,4 +1,4 @@
-use crate::{DOM_SEP__POT_PROPOSAL, MAX_PAYMENTS};
+use crate::DOM_SEP__POT_PROPOSAL;
 use aztec::protocol::{
     address::AztecAddress,
     hash::poseidon2_hash_with_separator,
@@ -8,20 +8,13 @@ use aztec::protocol::{
 /// A payment out of the pot as a whole. No member's shares change, so every refund shrinks in
 /// proportion.
 #[derive(Deserialize, Eq, Serialize)]
-pub struct Payment {
-    pub recipient: AztecAddress,
-    pub amount: u128,
-}
-
-/// Pays from the pot, closes it, or both.
-#[derive(Deserialize, Eq, Serialize)]
 pub struct Proposal {
     /// A new salt is a new proposal.
     pub salt: Field,
     /// No run lands from this unix time.
     pub valid_until: u64,
-    pub close: bool,
-    pub payments: [Payment; MAX_PAYMENTS],
+    pub recipient: AztecAddress,
+    pub amount: u128,
 }
 
 impl Proposal {
@@ -30,20 +23,13 @@ impl Proposal {
     }
 }
 
-/// Pairs each payment's recipient with its amount, and returns their sum. A payment to `pot`
-/// itself would strand the paid amount outside the balance.
-pub fn check_proposal(proposal: Proposal, pot: AztecAddress) -> u128 {
-    let mut paid: u128 = 0;
-    for i in 0..MAX_PAYMENTS {
-        let payment = proposal.payments[i];
-        assert(
-            payment.recipient.is_zero() == (payment.amount == 0),
-            "a payment needs a recipient and an amount",
-        );
-        assert(payment.recipient != pot, "the pot cannot pay itself");
-        paid += payment.amount;
-    }
-    paid
+/// A payment to `pot` itself would strand the paid amount outside the balance.
+pub fn check_proposal(proposal: Proposal, pot: AztecAddress) {
+    assert(
+        !proposal.recipient.is_zero() & (proposal.amount > 0),
+        "a payment needs a recipient and an amount",
+    );
+    assert(proposal.recipient != pot, "the pot cannot pay itself");
 }
 
 mod test {
@@ -53,20 +39,14 @@ mod test {
 
     global POT: AztecAddress = AztecAddress { inner: 0x907 };
 
-    fn addr(n: Field) -> AztecAddress {
-        AztecAddress::from_field(n)
-    }
-
-    fn empty(close: bool) -> Proposal {
-        Proposal { salt: 1, valid_until: 1_800_000_000, close, payments: std::mem::zeroed() }
-    }
-
-    // Pay 0xba5 7 and close.
-    fn pay_and_close() -> Proposal {
-        let mut p = empty(true);
-        p.payments[0].recipient = addr(0xba5);
-        p.payments[0].amount = 7;
-        p
+    // Pay 0xba5 7.
+    fn pay_7() -> Proposal {
+        Proposal {
+            salt: 1,
+            valid_until: 1_800_000_000,
+            recipient: AztecAddress::from_field(0xba5),
+            amount: 7,
+        }
     }
 
     #[test]
@@ -75,61 +55,45 @@ mod test {
     }
 
     #[test]
-    fn refund_everyone_pays_nothing() {
-        assert_eq(check_proposal(empty(true), POT), 0);
-    }
-
-    #[test]
-    fn sums_the_payments() {
-        let mut p = pay_and_close();
-        p.payments[1].recipient = addr(0xa);
-        p.payments[1].amount = 30;
-        assert_eq(check_proposal(p, POT), 37);
+    fn accepts_a_payment() {
+        check_proposal(pay_7(), POT);
     }
 
     #[test(should_fail_with = "a payment needs a recipient and an amount")]
     fn rejects_a_payment_without_recipient() {
-        let mut p = empty(false);
-        p.payments[0].amount = 30;
-        let _ = check_proposal(p, POT);
+        let mut p = pay_7();
+        p.recipient = AztecAddress::zero();
+        check_proposal(p, POT);
     }
 
     #[test(should_fail_with = "a payment needs a recipient and an amount")]
-    fn rejects_a_recipient_without_amount() {
-        let mut p = empty(false);
-        p.payments[0].recipient = addr(0xba5);
-        let _ = check_proposal(p, POT);
+    fn rejects_a_payment_without_amount() {
+        let mut p = pay_7();
+        p.amount = 0;
+        check_proposal(p, POT);
     }
 
     #[test(should_fail_with = "the pot cannot pay itself")]
     fn rejects_a_payment_to_the_pot() {
-        let mut p = empty(false);
-        p.payments[0].recipient = POT;
-        p.payments[0].amount = 30;
-        let _ = check_proposal(p, POT);
+        let mut p = pay_7();
+        p.recipient = POT;
+        check_proposal(p, POT);
     }
 
     #[test]
     fn hash_binds_every_field() {
-        let base = pay_and_close().hash();
-        let mut p = pay_and_close();
+        let base = pay_7().hash();
+        let mut p = pay_7();
         p.salt = 2;
         assert(p.hash() != base);
-        p = pay_and_close();
+        p = pay_7();
         p.valid_until += 1;
         assert(p.hash() != base);
-        p = pay_and_close();
-        p.close = false;
+        p = pay_7();
+        p.recipient = AztecAddress::from_field(0xba6);
         assert(p.hash() != base);
-        p = pay_and_close();
-        p.payments[0].recipient = addr(0xba6);
-        assert(p.hash() != base);
-        p = pay_and_close();
-        p.payments[0].amount = 8;
-        assert(p.hash() != base);
-        p = pay_and_close();
-        p.payments[1] = p.payments[0];
-        p.payments[0] = std::mem::zeroed();
+        p = pay_7();
+        p.amount = 8;
         assert(p.hash() != base);
     }
 
@@ -137,8 +101,8 @@ mod test {
     #[test]
     fn hash_vector() {
         assert_eq(
-            pay_and_close().hash(),
-            0x28b328474ae5d1f53324f9dddabec2905f89b7fc6ddecb224920b5ea18ff4a1a,
+            pay_7().hash(),
+            0x0d001e250cd22c85b2b794a42cf03ced9bcfa98dce0864149543c226eaf3adc9,
         );
     }
 }

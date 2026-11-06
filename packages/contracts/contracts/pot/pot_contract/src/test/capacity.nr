@@ -1,7 +1,6 @@
 use crate::test::utils::{
-    approve, close_down, closing, deploy_pot, execute, invite_claimed, join, link, MIN, new_member,
-    no_invites, open, pay, pot_config, POT_SECRET, proposal, propose, refund, state, wallet, World,
-    world,
+    approve, close_down, deploy_pot, execute, expire, invite_claimed, join, link, MIN, new_member,
+    no_invites, open, pay, pot_config, POT_SECRET, propose, refund, state, wallet, World, world,
 };
 use aztec::protocol::address::AztecAddress;
 use pot_lib::{config::compute_link_invitee, MAX_INVITES, MAX_MEMBERS, proposal::Proposal};
@@ -51,12 +50,13 @@ unconstrained fn full_pot(threshold: u8) -> (World, AztecAddress, [AztecAddress;
 #[test]
 unconstrained fn full_pot_refunds_every_member() {
     let (w, pot, members) = full_pot(2);
-    let p = closing(pay(proposal(w), w.vendor, 13));
+    let p = pay(w, w.vendor, 13);
     propose(w, pot, w.alice, p);
     approve(w, pot, w.bob, p);
     execute(w, pot, w.bob, p, [w.alice, w.bob]);
 
     let refunds: [u128; MAX_MEMBERS] = [18, 18, 19, 19, 19, 19, 19, 19, 19, 19, 19];
+    expire(w, pot);
     close_down(w, pot);
     for i in 0..MAX_MEMBERS {
         refund(w, pot, members[i]);
@@ -70,7 +70,7 @@ unconstrained fn full_pot_refunds_every_member() {
 
 unconstrained fn approved_by_everyone() -> (World, AztecAddress, [AztecAddress; MAX_MEMBERS], Proposal) {
     let (w, pot, members) = full_pot(MAX_MEMBERS as u8);
-    let p = pay(proposal(w), w.vendor, 1);
+    let p = pay(w, w.vendor, 1);
     propose(w, pot, w.alice, p);
     for i in 1..MAX_MEMBERS {
         approve(w, pot, members[i], p);

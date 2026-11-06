@@ -3,12 +3,11 @@ use aztec::{
     protocol::{address::AztecAddress, traits::{Deserialize, Packable, Serialize}},
 };
 
-/// Whether the pot is closed, and what its runs paid out. Only runs and `close_down` change it,
-/// so joins and contributions never wait on each other.
+/// What the pot's runs paid out. Only runs change it, so joins and contributions never wait on
+/// each other.
 #[derive(Deserialize, Eq, Packable, Serialize)]
 #[note]
 pub struct StateNote {
-    pub closed: bool,
     pub paid: u128,
 }
 
