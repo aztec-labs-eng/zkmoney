@@ -170,6 +170,7 @@ export const fundCopy = {
 }
 
 export const panelCopy = {
+  title: "Backup passkey",
   approving: "Approving…",
   cancel: "Cancel",
   checkAgain: "Check again",

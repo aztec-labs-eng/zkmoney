@@ -360,7 +360,7 @@ function EntryStandIn({
       )}
       {add.kind !== "none" && (
         <section className="ww-contacts__section" data-testid="backup-entry">
-          <span className="ww-contacts__label">Backup passkey</span>
+          <span className="ww-contacts__label">{panelCopy.title}</span>
           {place && option && ready && (
             <>
               <p className="ww-passkeys__picker-label" id={pickerLabel}>
@@ -670,7 +670,7 @@ function RotationStandIn({
   const { current, detail } = stepsOf(screen)
   return (
     <section className="ww-contacts__section ww-backup" data-testid="backup-panel">
-      <span className="ww-contacts__label">Backup passkey</span>
+      <span className="ww-contacts__label">{panelCopy.title}</span>
       {screen.id !== "recovery" && <Steps current={current} detail={detail} />}
       <p
         className="ww-search__error ww-backup__error"
