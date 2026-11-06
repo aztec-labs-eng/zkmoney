@@ -12,6 +12,7 @@ import {
   BackupSetConflictError,
   RotationRouteNotLiveError,
 } from "@obsidion/sdk"
+import { errorMessage } from "../../errors/catalog"
 import { DepositReadError } from "../deposit/depositReadErrors"
 import { BackupStepError, LeftoverPasskeyError, passkeyDeclined } from "./backupPasskeyAdd"
 import { panelCopy } from "./backupPasskeyCopy"
@@ -162,14 +163,21 @@ const LINES: Partial<Record<BackupFailureKind, string>> = {
   "declined": panelCopy.declined,
 }
 
-/** What a failure says, in the user's terms, with the leftover line once when it left a passkey. */
+/**
+ * What a failure says, in the user's terms, with the leftover line once when it left a passkey,
+ * unless a refusal already says where to remove it.
+ */
 export function failureLine(failure: BackupFailure): string {
   const { error } = failure
   const cause = error instanceof LeftoverPasskeyError ? error.cause : error
-  // A deposit read's own words are written for the user.
+  // A refusal's and a deposit read's own words are written for the user.
   const line =
-    cause instanceof DepositReadError
+    cause instanceof BackupPasskeyRefusedError
+      ? errorMessage(cause)
+      : cause instanceof DepositReadError
       ? cause.message
       : LINES[failure.kind] ?? panelCopy.unverifiable
-  return failure.leftover ? `${line} ${panelCopy.leftoverPasskey}` : line
+  if (!failure.leftover || (cause instanceof BackupPasskeyRefusedError && cause.removalAdvice))
+    return line
+  return `${/[.!?…]$/.test(line) ? line : `${line}.`} ${panelCopy.leftoverPasskey}`
 }

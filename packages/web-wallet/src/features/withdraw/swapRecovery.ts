@@ -51,7 +51,7 @@ export interface SwapExitOptions {
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
   /** The session whose burn this is. */
-  session: Pick<Session, "withdrawals" | "auth" | "page" | "pace">
+  session: Pick<Session, "withdrawals" | "auth" | "page">
 }
 
 /**
@@ -68,7 +68,7 @@ async function swapExitChannel(
   const { config } = opts.session.page
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {
-      pace: opts.session.pace,
+      pace: opts.session.page.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -87,7 +87,7 @@ async function swapExitChannel(
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
-    pace: opts.session.pace,
+    pace: opts.session.page.pace,
   })
 }
 

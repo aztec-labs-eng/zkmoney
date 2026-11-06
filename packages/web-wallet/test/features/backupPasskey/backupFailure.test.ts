@@ -5,7 +5,14 @@ import {
   RotationFlowError,
   type BackupFundingOutcome,
 } from "@obsidion/front-core"
-import { BackupPasskeyRefusedError, markPasskeyWritten } from "@obsidion/passkey-web"
+import {
+  BACKUP_REFUSAL_KINDS,
+  BackupPasskeyRefusedError,
+  markPasskeyWritten,
+  parseUserAgent,
+  PROTON_PASS,
+  WINDOWS_HELLO,
+} from "@obsidion/passkey-web"
 import {
   AccountRecordMismatchError,
   BackupCredentialIdLengthError,
@@ -27,6 +34,11 @@ import { DepositReadError } from "../../../src/features/deposit/depositReadError
 import { sent, signedRecord } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
+const IPHONE = parseUserAgent({
+  userAgent:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like " +
+    "Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+})
 const paid = (outcome: BackupFundingOutcome = "pending") =>
   signedRecord({ phase: "published", ...sent(5, { outcome }) })
 const screen = (error: unknown, step: BackupStep, record = signedRecord()) =>
@@ -132,10 +144,27 @@ describe("failureLine", () => {
   it("adds the leftover line once when a passkey was written before the failure", () => {
     const written = markPasskeyWritten(closed())
     const declinedLeft = `${panelCopy.declined} ${panelCopy.leftoverPasskey}`
-    const failedLeft = `${panelCopy.unverifiable} ${panelCopy.leftoverPasskey}`
+    // A line with no full stop of its own gets one before the leftover line.
+    const failedLeft = `${panelCopy.unverifiable}. ${panelCopy.leftoverPasskey}`
     expect(line(written)).toBe(declinedLeft)
     expect(line(new LeftoverPasskeyError(written))).toBe(declinedLeft)
     expect(line(new LeftoverPasskeyError(new Error("seal broke")))).toBe(failedLeft)
     expect(line(closed())).toBe(panelCopy.declined)
+  })
+
+  it("says why a passkey can't be a backup, in the refusal's own words", () => {
+    for (const kind of BACKUP_REFUSAL_KINDS) {
+      const refusal = markPasskeyWritten(new BackupPasskeyRefusedError(kind))
+      expect(line(refusal)).toBe([refusal.message, panelCopy.leftoverPasskey].join(" "))
+      expect(line(new LeftoverPasskeyError(refusal))).toBe(line(refusal))
+    }
+  })
+
+  it("keeps a refusal's own removal advice instead of the leftover line", () => {
+    for (const refusal of [
+      new BackupPasskeyRefusedError("no-prf", { providerName: WINDOWS_HELLO }),
+      new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS, userAgent: IPHONE }),
+    ])
+      expect(line(markPasskeyWritten(refusal))).toBe(refusal.message)
   })
 })
