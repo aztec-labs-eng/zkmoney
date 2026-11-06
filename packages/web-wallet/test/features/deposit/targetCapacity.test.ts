@@ -19,14 +19,13 @@ import {
   type RequiredCredit,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
-import { primeOxideDeployment } from "../../../src/config/oxideTuple"
 import {
   capacityHold,
   sipaPortalTerms,
   targetEligibility,
   type TargetCapacity,
 } from "../../../src/features/deposit/targetCapacity"
-import { defaultConfig } from "../../support/page"
+import { defaultConfig, testPage } from "../../support/page"
 
 const DAI = getAddress(`0x${"da".repeat(20)}`)
 const SUSDS = getAddress(`0x${"5d".repeat(20)}`)
@@ -119,16 +118,21 @@ const SUSDS_BRIDGE: OxideBridge = {
   tuple: { rollupVersion: "7", portal: SUSDS_PORTAL, token: SUSDS } as OxideEnvTuple,
 }
 
-beforeAll(async () => {
-  primeOxideDeployment(defaultConfig, {
+/** A page primed with the test deployment, whose rows the terms read. */
+let page: ReturnType<typeof testPage>
+beforeAll(() => {
+  page = testPage(undefined, defaultConfig, {
+    tuple: BRIDGE.tuple,
     deployment: {
-      label: "test",
-      rollupVersion: "7",
-      forwardingTable: freshTable(),
-      bridges: [BRIDGE, SUSDS_BRIDGE],
-    },
-    pinned: BRIDGE,
-    timestampMs: 1,
+      deployment: {
+        label: "test",
+        rollupVersion: "7",
+        forwardingTable: freshTable(),
+        bridges: [BRIDGE, SUSDS_BRIDGE],
+      },
+      pinned: BRIDGE,
+      timestampMs: 1,
+    } as never,
   })
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -138,7 +142,7 @@ describe("sipaPortalTerms", () => {
     const { calls } = node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
 
-    const terms = await sipaPortalTerms(defaultConfig, route, DAI)
+    const terms = await sipaPortalTerms(page, route, DAI)
 
     expect(terms).toEqual({
       portal: PORTAL,
@@ -147,10 +151,10 @@ describe("sipaPortalTerms", () => {
       txAmountCap: CAP,
     })
     const reads = calls.length
-    expect(sipaPortalTerms(defaultConfig, { ...route }, DAI.toLowerCase())).toBe(
-      sipaPortalTerms(defaultConfig, route, DAI),
+    expect(sipaPortalTerms(page, { ...route }, DAI.toLowerCase())).toBe(
+      sipaPortalTerms(page, route, DAI),
     )
-    await sipaPortalTerms(defaultConfig, route, DAI)
+    await sipaPortalTerms(page, route, DAI)
     expect(calls).toHaveLength(reads)
   })
 
@@ -158,8 +162,8 @@ describe("sipaPortalTerms", () => {
     node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     const [dai, susds] = await Promise.all([
-      sipaPortalTerms(defaultConfig, route, DAI),
-      sipaPortalTerms(defaultConfig, route, SUSDS),
+      sipaPortalTerms(page, route, DAI),
+      sipaPortalTerms(page, route, SUSDS),
     ])
     expect(dai).toMatchObject({ portal: PORTAL, token: DAI, depositFee: TIP + BENEFICIARY_FEE })
     expect(susds).toMatchObject({ portal: SUSDS_PORTAL, token: SUSDS, depositFee: BENEFICIARY_FEE })
@@ -168,7 +172,7 @@ describe("sipaPortalTerms", () => {
   it("settles on the intent's default row while no token is recorded", async () => {
     node()
     const terms = await sipaPortalTerms(
-      defaultConfig,
+      page,
       { forwardingTable: freshTable(), intent: SipaIntent.Deposit },
       undefined,
     )
@@ -178,11 +182,11 @@ describe("sipaPortalTerms", () => {
   it("drops a failed read, so the next call reads again", async () => {
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     node(Infinity)
-    const failed = sipaPortalTerms(defaultConfig, route, DAI)
+    const failed = sipaPortalTerms(page, route, DAI)
     await expect(failed).rejects.toThrow()
 
     node()
-    const retried = sipaPortalTerms(defaultConfig, route, DAI)
+    const retried = sipaPortalTerms(page, route, DAI)
     expect(retried).not.toBe(failed)
     await expect(retried).resolves.toMatchObject({ portal: PORTAL })
   })

@@ -13,7 +13,6 @@ import {
   type SipaBroadcast,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import { AddressesPublishingError } from "../../../src/features/deposit/addressesPublishing"
 import {
   createSipaAddresses,
@@ -65,7 +64,6 @@ const shown = (address: string) =>
 
 /** The account's addresses over `records`; the first L2 read of a derivation fails. */
 async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPLE) {
-  primeOxideTuple(defaultConfig, tuple)
   const backend = memoryBackend()
   // Saved by this version: no migration runs over it.
   await backend.apply([
@@ -81,7 +79,7 @@ async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPL
   })
   const wake = vi.fn(async () => {})
   const addresses = createSipaAddresses({
-    page: testPage(undefined, defaultConfig),
+    page: testPage(undefined, defaultConfig, { tuple }),
     store,
     wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
     keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),

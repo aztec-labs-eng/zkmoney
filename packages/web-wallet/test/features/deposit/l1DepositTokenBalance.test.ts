@@ -1,9 +1,8 @@
 // @vitest-environment node
 /** An L1 token balance for the funding form: the balance read every time, the metadata once. */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { encodeFunctionResult, erc20Abi, getAddress, type Address, type Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import {
   InsufficientL1BalanceError,
   amountExceedsBalance,
@@ -59,13 +58,13 @@ function node(balance: bigint, decimals: number, symbol: string, failDecimals = 
   return { calls, balanceReads }
 }
 
-beforeAll(async () => {
-  primeOxideTuple(defaultConfig, { rollupVersion: "7", token: MANIFEST_TOKEN } as OxideEnvTuple)
-})
 afterEach(() => vi.unstubAllGlobals())
 
 /** The page the reads run on. */
-const page = () => testPage(undefined, defaultConfig)
+const page = () =>
+  testPage(undefined, defaultConfig, {
+    tuple: { rollupVersion: "7", token: MANIFEST_TOKEN } as OxideEnvTuple,
+  })
 
 describe("readL1DepositTokenBalance", () => {
   it("reads the manifest token by default and formats the balance exactly", async () => {
