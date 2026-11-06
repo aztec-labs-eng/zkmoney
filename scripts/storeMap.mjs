@@ -19,7 +19,6 @@ const CHANNEL_IMPLEMENTATIONS = [
   "packages/front-core/src/core/storages/adapter.ts",
   "packages/front-core/src/core/services/bridge/RecordStorage.ts",
 ]
-const DIRECT_ALLOWED = ["packages/web-wallet/src/platform/storage/", "packages/web-wallet/src/dev/"]
 
 // The keys each channel may hold, and the key type that allows any key it types. A trailing `*` is
 // a prefix. DEVICE mirrors `DeviceStorageKey` in packages/web-wallet/src/platform/storage/
@@ -421,39 +420,6 @@ export function storeChannels(file, text) {
   for (const m of bare.matchAll(/(?<![.\w$])w\s*\.\s*put\s*\(/g))
     if (keyAt(m.index + m[0].length - 1).startsWith("@obsidion/")) channels.add("rootCursor")
   return [...channels].sort()
-}
-
-/**
- * Each banned use of `localStorage`, `sessionStorage` or `indexedDB` in a file, as
- * `direct:<identifier>`. A property of another object or an object key is no use.
- */
-export function directUses(file, text) {
-  if (
-    !isWalletSource(file) ||
-    isStorageMigration(file) ||
-    DIRECT_ALLOWED.some((p) => file.startsWith(p))
-  )
-    return []
-  const { bare } = lex(text)
-  const uses = new Set()
-  for (const m of bare.matchAll(/\b(localStorage|sessionStorage|indexedDB)\b/g)) {
-    const before = bare.slice(Math.max(0, m.index - 40), m.index)
-    if (/\.\s*$/.test(before) && !/\b(window|globalThis|self)\s*\.\s*$/.test(before)) continue
-    const after = bare.slice(m.index + m[0].length, m.index + m[0].length + 4)
-    if (/^\s*\??:/.test(after) && /(^|[{,\n])[ \t]*$/.test(before)) continue
-    uses.add(`direct:${m[1]}`)
-  }
-  return [...uses].sort()
-}
-
-/**
- * Whether a storage migration does not open with a block comment that names it ("Storage
- * migration:") and states "Remove when", either phrase wrapped or not.
- */
-export function lacksRemovalCondition(file, text) {
-  if (!isWalletSource(file) || !isStorageMigration(file)) return false
-  const first = /^\s*\/\*[\s\S]*?\*\//.exec(text)?.[0] ?? ""
-  return !/Storage\s+(?:\*\s*)?migration:/.test(first) || !/Remove\s+(?:\*\s*)?when/.test(first)
 }
 
 // Paths are the repository's, wherever the caller runs.

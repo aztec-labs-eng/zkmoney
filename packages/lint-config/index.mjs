@@ -203,6 +203,8 @@ const OUTPUT = [
   ...["test-results", "playwright-report", "test-artifacts"],
 ].map((dir) => `${dir}/**`)
 const CURRENT = "Take the session the code runs in, not the current one (openedSession.get(), session())."
+const HEADER = 'Open a storage migration with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
+const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
 // The session module, from anywhere or from its own directory.
 const SESSION_MODULE = /(^|\/)session\/session$|^\.\/session$/
 const importOf = (node) => {
@@ -437,6 +439,19 @@ const local = {
         },
       }),
     },
+    // A storage migration's first comment, before any code, names it and states when it goes.
+    "storage-migration-header": {
+      meta: { type: "problem", schema: [], messages: { header: HEADER } },
+      create: (context) => ({
+        Program(node) {
+          const [first] = context.sourceCode.getAllComments()
+          const opens = first?.type === "Block" && !context.sourceCode.text.slice(0, first.range[0]).trim()
+          const text = opens ? first.value : ""
+          if (!/Storage\s+(?:\*\s*)?migration:/.test(text) || !/Remove\s+(?:\*\s*)?when/.test(text))
+            context.report({ node, loc: { line: 1, column: 0 }, messageId: "header" })
+        },
+      }),
+    },
     // Each read of the current session outside React: a call of the module's `session()`, or
     // `openedSession.get()`, through a named, aliased, namespace or dynamic import.
     "session-accessor": {
@@ -597,6 +612,13 @@ export function migrated({
       files: SOURCE,
       rules: { "local/page-singleton": "error", "local/effect-hook": "error", "local/held-service": "error" },
     },
+    // Browser storage stays in platform storage, storage migrations and dev code.
+    debt && {
+      files: SOURCE,
+      ignores: [...storageExempt, ...browserStorage, ...MIGRATIONS],
+      rules: STORAGE_RULES,
+    },
+    debt && { files: MIGRATIONS, rules: { "local/storage-migration-header": "error" } },
     debt && {
       files: ["**/*.{ts,tsx}"],
       ignores: TESTS,
