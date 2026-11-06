@@ -14,6 +14,7 @@ import {
 import { useDomEffect } from "../ui/useDomEffect"
 import copy from "./DesktopSettingsScreen.copy"
 import { TorSetting } from "./TorSetting/TorSetting"
+import { torSaveFields, torTestResult } from "./TorSetting/torSettingRules"
 
 const ENV_NAMES: Record<ConfigKey, string> = {
   configProfileUrl: "OBSIDION_CONFIG_PROFILE_URL",
@@ -31,7 +32,7 @@ const REQUEST_TIMEOUT_MS = 15_000
 type Status = { tone: "error" | "info"; text: string }
 type Answer =
   | { ok: true; status?: string; reachable?: boolean }
-  | { ok: false; error: string }
+  | { ok: false; error: string; code?: string }
   | "no-answer"
 
 /** Why the launcher or the wallet would refuse this URL; undefined when neither would. */
@@ -226,10 +227,13 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     }
     const payload = (await response.json().catch(() => ({}))) as {
       error?: string
+      code?: string
       status?: string
       reachable?: boolean
     }
-    if (!response.ok) return { ok: false, error: payload.error ?? response.statusText }
+    if (!response.ok) {
+      return { ok: false, error: payload.error ?? response.statusText, code: payload.code }
+    }
     return { ok: true, status: payload.status, reachable: payload.reachable }
   }
 
@@ -246,9 +250,14 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       const answer = await post("/desktop-settings/save", {
         configProfileUrl: typedUrl,
         bootFromBakedProfile: shipped,
-        // Only a change the user made, or a reset; the launcher keeps the file value otherwise.
-        ...(state.tor && (resetAsked || tor !== saved.tor) ? { torEnabled: tor } : {}),
-        ...(state.tor && typedProxy !== saved.torProxy ? { torProxy: typedProxy } : {}),
+        ...(state.tor &&
+          torSaveFields({
+            reset: resetAsked,
+            tor,
+            savedTor: saved.tor,
+            proxy: typedProxy,
+            savedProxy: saved.torProxy,
+          })),
       })
       if (answer === "no-answer") {
         return fail(
@@ -454,11 +463,9 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
             setTorProxy(proxy)
             setStatus(undefined)
           }}
-          onTest={async (proxy) => {
-            const answer = await post("/desktop-settings/test-tor", { torProxy: proxy })
-            if (answer === "no-answer") return null
-            return answer.ok ? answer.reachable === true : answer.error
-          }}
+          onTest={async (proxy) =>
+            torTestResult(await post("/desktop-settings/test-tor", { torProxy: proxy }))
+          }
           envWarning={
             (state.sources.torEnabled === "env" || state.sources.torProxy === "env") && (
               <>

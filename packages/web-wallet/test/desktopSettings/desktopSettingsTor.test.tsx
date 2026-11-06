@@ -6,7 +6,6 @@ import { Network } from "@obsidion/core/constants"
 import type { DesktopSettingsState } from "../../src/desktopSettings/state"
 
 import { DesktopSettingsScreen } from "../../src/desktopSettings/DesktopSettingsScreen"
-import copy from "../../src/desktopSettings/TorSetting/TorSetting.copy"
 
 const OFF = { saved: false, proxy: "127.0.0.1:9150", running: false, state: null }
 const ON = { saved: true, proxy: "127.0.0.1:9150", running: true, state: "connected" as const }
@@ -105,7 +104,7 @@ describe("the Tor setting", () => {
     await mount(state({ tor: ON }))
     expect(proxyField().value).toBe("127.0.0.1:9150")
     type(proxyField(), "127.0.0.1:9050")
-    expect(byId("dsettings-tor-state")!.textContent).toContain(copy.pendingProxy)
+    expect(byId("dsettings-tor-state")!.getAttribute("data-pending")).toBe("proxy")
     await save()
     expect(calls[0].body.torProxy).toBe("127.0.0.1:9050")
     expect(calls[0].body).not.toHaveProperty("torEnabled")
@@ -119,10 +118,11 @@ describe("the Tor setting", () => {
     expect(calls).toEqual([
       { path: "/desktop-settings/test-tor", body: { token: "tok", torProxy: "127.0.0.1:9050" } },
     ])
-    expect(byId("dsettings-tor-test-result")!.textContent).toBe(copy.reachable)
+    const result = () => byId("dsettings-tor-test-result")!.getAttribute("data-result")
+    expect(result()).toBe("reachable")
     reachable = false
     await test()
-    expect(byId("dsettings-tor-test-result")!.textContent).toBe(copy.unreachable)
+    expect(result()).toBe("unreachable")
   })
 
   // A page opened with Tor off still sends off: another window may have saved on since.

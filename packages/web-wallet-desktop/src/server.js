@@ -320,8 +320,9 @@ function handleSettingsRoute(request, response, pathname, settings, sendIndex) {
     if (action === "testTor") {
       try {
         sendJson(response, 200, { ok: true, reachable: await settings.testTor(body.torProxy) })
-      } catch (error) {
-        sendJson(response, 400, { error: error.message })
+      } catch {
+        // A code: the page shows its own copy, never the launcher's message.
+        sendJson(response, 400, { code: "bad-address" })
       }
       return
     }
