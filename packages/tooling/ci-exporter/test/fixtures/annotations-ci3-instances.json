@@ -2,7 +2,7 @@
   {
     "annotation_level": "notice",
     "title": "ci3 instance",
-    "message": "{\"id\":\"i-0a1b2c3d4e5f60718\",\"type\":\"r6a.16xlarge\",\"lifecycle\":\"spot\",\"launched_at\":\"2026-11-06T00:54:57+00:00\",\"state\":\"terminated\",\"state_reason\":\"Server.SpotInstanceTermination\",\"transition\":\"Service initiated (2026-11-06 00:58:12 GMT)\"}"
+    "message": "{\"id\":\"i-0a1b2c3d4e5f60718\",\"type\":\"r6a.16xlarge\",\"lifecycle\":\"spot\",\"launched_at\":\"2026-11-06T00:54:57+00:00\",\"state\":\"terminated\",\"state_reason\":\"Client.UserInitiatedShutdown\",\"transition\":\"User initiated (2026-11-06 00:58:12 GMT)\"}"
   },
   {
     "annotation_level": "notice",

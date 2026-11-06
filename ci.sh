@@ -55,10 +55,14 @@ function run_on_instance {
   # with SMT that is 16 tests at once, and a run's slow tests then queue for minutes.
   # A run keeps a fraction of them busy; its wall time is the build chain's and the slowest tests'.
   export CPUS=${CPUS:-64,96}
-  # For .github/ci3_instances.sh, which reports the run's build instances once it ends. bootstrap_ec2 names them so.
+  # For .github/ci3_instances.sh, which reports the run's build instances. bootstrap_ec2 names them so.
   if [ -n "${GITHUB_ENV:-}" ]; then
-    echo "CI3_INSTANCE_NAME=$(aws_instance_name "$REF_NAME" "${ARCH:-amd64}" "x-$mode")" >>"$GITHUB_ENV"
-    echo "CI3_REQUESTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S)" >>"$GITHUB_ENV"
+    export CI3_INSTANCE_NAME=$(aws_instance_name "$REF_NAME" "${ARCH:-amd64}" "x-$mode")
+    export CI3_REQUESTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S) CI3_INSTANCES_FILE=$RUNNER_TEMP/ci3-instances.jsonl
+    printf '%s\n' "CI3_INSTANCE_NAME=$CI3_INSTANCE_NAME" "CI3_REQUESTED_AT=$CI3_REQUESTED_AT" \
+      "CI3_INSTANCES_FILE=$CI3_INSTANCES_FILE" >>"$GITHUB_ENV"
+    (while sleep 60; do "$(git rev-parse --show-toplevel)/.github/ci3_instances.sh" snapshot || true; done) &
+    trap "kill $! 2>/dev/null" EXIT
   fi
   PARENT_LOG_ID=$RUN_ID JOB_ID=x-$mode INSTANCE_POSTFIX=x-$mode \
     DENOISE_DISPLAY_NAME="bootstrap_ec2 './bootstrap.sh ci-$mode'" \

@@ -93,14 +93,16 @@ const SPOT_EVICTED = "Server.SpotInstanceTermination"
 /**
  * One record per CI3 build instance, from the "ci3 instance" notices that
  * .github/ci3_instances.sh writes from EC2's description. An instance with no termination time yet
- * counts until the run completed.
+ * counts until the run completed. CI3 relaunches only after a spot reclaim, and terminates the
+ * reclaimed instance itself first, so a spot instance followed by another one was evicted.
  */
 export function instanceRecords(run, jobs, { repo, pr, prDraft = null, annotations = new Map() }) {
   return jobs.flatMap((j) =>
     (annotations.get(j.id) ?? [])
       .filter((a) => a.annotation_level === "notice" && a.title === "ci3 instance")
-      .map((a) => {
-        const i = JSON.parse(a.message)
+      .map((a) => JSON.parse(a.message))
+      .sort((a, b) => Date.parse(a.launched_at) - Date.parse(b.launched_at))
+      .map((i, n, all) => {
         const ended = /\((\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) GMT\)/.exec(i.transition ?? "")
         const endedAt = ended ? `${ended[1]}T${ended[2]}Z` : null
         return {
@@ -114,7 +116,8 @@ export function instanceRecords(run, jobs, { repo, pr, prDraft = null, annotatio
           instance_type: i.type,
           lifecycle: i.lifecycle,
           state: i.state,
-          evicted: i.state_reason === SPOT_EVICTED,
+          evicted:
+            i.state_reason === SPOT_EVICTED || (i.lifecycle === "spot" && n < all.length - 1),
           launched_at: i.launched_at,
           ended_at: endedAt,
           queue_s: seconds(j.started_at, i.launched_at),
