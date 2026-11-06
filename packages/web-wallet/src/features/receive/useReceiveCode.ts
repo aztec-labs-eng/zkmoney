@@ -284,8 +284,8 @@ export function useReceiveCode(enabled: boolean) {
     const replaceStale = () => {
       if (!code.address || codeIsStale(code, Date.now(), deps?.requester)) refresh()
     }
-    return session.pace.every(POLL_MS, replaceStale) // slice-check-ignore: ZKM-1707
-  }, [code, payment, demo, refresh, deps?.requester, session.pace])
+    return session.page.pace.every(POLL_MS, replaceStale) // slice-check-ignore: ZKM-1707
+  }, [code, payment, demo, refresh, deps?.requester, session.page.pace])
 
   // Private: a receive carrying the code's request id pays it.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806

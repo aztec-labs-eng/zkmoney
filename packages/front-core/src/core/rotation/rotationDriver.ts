@@ -33,6 +33,8 @@ export interface RotationDrive {
   resume?: ResumeAnswer
   /** A step the user started is running. */
   approving: boolean
+  /** When a run last read the chain for the record in full, epoch ms. */
+  checkedAt?: number
 }
 
 export interface RotationDriveSource {
@@ -273,7 +275,9 @@ export class RotationDriver {
   /** Shows a run's answer unless a newer run is queued, and polls again when the wait is the chain's. */
   private answer(lane: Lane, generation: number, resume: ResumeAnswer | undefined): void {
     if (generation !== this.generation || lane.queued || !lane.active) return
-    if (resume) this.update(lane, generation, { resume })
+    // `unverifiable` answers when the chain could not be read.
+    const read = resume?.error === undefined && resume?.wait !== "unverifiable"
+    if (resume) this.update(lane, generation, read ? { resume, checkedAt: Date.now() } : { resume })
     const due =
       !resume ||
       resume.error !== undefined ||

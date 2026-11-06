@@ -66,7 +66,11 @@ vi.mock("../../../src/lib/clock", () => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => ({}),
-  fundingAmount: async () => ({ amount: 2n * DAI, credited: DAI, breakdown: {} }),
+  fundingAmount: async () => ({
+    amount: 2n * DAI,
+    credited: DAI,
+    breakdown: { sweepTip: DAI / 2n },
+  }),
   readSpendShape: async () => ({ notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI }),
 }))
 
@@ -96,7 +100,9 @@ const rebuilt: PaylinkTransaction = {
   refundableUntil: NOW + 86_400,
 } as PaylinkTransaction
 
-const wallet = {} as never
+const wallet = {
+  node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
+} as never
 const contractService = {} as never
 let entry: ReturnType<typeof useBackupEntryFacts> | undefined
 let facts: ReturnType<typeof useBackupEntryFacts>["facts"] | undefined

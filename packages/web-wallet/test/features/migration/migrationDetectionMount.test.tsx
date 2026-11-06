@@ -123,7 +123,12 @@ vi.mock("../../../src/session/session", async () => {
   const session = {
     identity: entered.store,
     operations,
-    page: { proving: core.createProvingGate(), config: h.config, liveProfilePortal: h.live },
+    page: {
+      proving: core.createProvingGate(),
+      config: h.config,
+      liveProfilePortal: h.live,
+      pace: (await import("@obsidion/core/cadence")).createPace(),
+    },
     notifications: bell,
     milestones,
     get wallet() {
@@ -141,7 +146,6 @@ vi.mock("../../../src/session/session", async () => {
     },
     balanceStore: stored.balances,
     registrations,
-    pace: (await import("@obsidion/core/cadence")).createPace(),
   }
   return {
     openedSession: core.memoryStore({ operations }).readonly,

@@ -81,8 +81,8 @@ export function ManualExitSheet({
   done: ReactNode
   onClose: () => void
 }) {
-  const { page, pace } = useSession()
-  const { config } = page
+  const { page } = useSession()
+  const { config, pace } = page
   const { l1TxUrl } = l1Links(config)
   const { copied, copy } = useCopy()
   const bridgeMode = isDesktopL1SubmitActive()

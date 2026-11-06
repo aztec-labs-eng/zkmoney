@@ -146,6 +146,26 @@ describe("RotationDriver", () => {
     }
   })
 
+  it("keeps when a run last read the chain, which a failed or unverified run leaves as it was", async () => {
+    const t0 = Date.now()
+    resume.mockImplementation(async (_d, record) => ({ record, wait: "sweep" }))
+    start([funded()])
+    expect(driver.drive(OWNER)?.checkedAt).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.drive(OWNER)?.checkedAt).toBe(t0)
+    resume.mockRejectedValueOnce(new Error("rpc down"))
+    await vi.advanceTimersByTimeAsync(POLL)
+    expect(driver.drive(OWNER)).toMatchObject({
+      checkedAt: t0,
+      resume: { error: expect.anything() },
+    })
+    resume.mockImplementationOnce(async (_d, record) => ({ record, wait: "unverifiable" }))
+    await vi.advanceTimersByTimeAsync(POLL)
+    expect(driver.drive(OWNER)).toMatchObject({ checkedAt: t0, resume: { wait: "unverifiable" } })
+    await vi.advanceTimersByTimeAsync(POLL)
+    expect(driver.drive(OWNER)?.checkedAt).toBe(t0 + 3 * POLL)
+  })
+
   it("prompts only on approve, which waits behind the running resume", async () => {
     const background = held()
     resume.mockReturnValueOnce(background.promise)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
+  backupAddFees,
   backupLinks,
   FUNDING_STATUS,
   fundingFits,
@@ -14,6 +15,7 @@ import {
   withOperation,
   WITHDRAWAL_TERMINAL_PHASES,
   type After,
+  type BackupAddQuote,
   type BackupLinkHold,
   type ChunkFit,
   type OperationRecord,
@@ -41,6 +43,7 @@ import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { useSavingsMovesReplayed } from "../savings/savingsTasks"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
+import { readBackupAddTakesMs } from "./backupAddTime"
 import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
@@ -53,11 +56,14 @@ export interface ChainFacts {
   plan: boolean
   /** How many sponsored transfers the move takes, at most, Savings' shares included. */
   moves: number
+  /** What the add costs and takes, before it starts; none while the route is not live. */
+  quote?: BackupAddQuote
 }
 
 /** What the entry reads off the chain, before it knows this device's open paylinks. */
 export interface ChainReads {
   funding: FundingAmount | undefined
+  takesMs: number
   /** Main Account's, which pays the funding and takes the paylink refunds. */
   shape: SpendShape
   cap: bigint
@@ -73,7 +79,7 @@ export function chainFacts(
     refunds?: readonly bigint[]
   },
 ): ChainFacts {
-  const { funding, shape, cap, others = [], refunds = [] } = input
+  const { funding, takesMs, shape, cap, others = [], refunds = [] } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
   // A throw means no plan over this balance and cap; the entry says so.
@@ -88,12 +94,13 @@ export function chainFacts(
     chunk: fundingFits(amount, cap, shape, deposits),
     plan: moves !== undefined,
     moves: moves ?? 0,
+    ...(funding && { quote: { ...backupAddFees(funding), takesMs } }),
   }
 }
 
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
-  session: Pick<Session, "auth" | "page">,
+  session: Pick<Session, "auth" | "burnDurations" | "page">,
   wallet: ObsidionWallet,
   contractService: ContractService,
 ): Promise<ChainReads & { token: string }> {
@@ -102,7 +109,7 @@ export async function readChainReads(
   const { config, chain } = session.page
   const client = l1PublicClient(config)
   const envTuple = await readyValue(chain.feeTokenBridgeTuple)
-  const [funding, [main, ...others]] = await Promise.all([
+  const [funding, takesMs, [main, ...others]] = await Promise.all([
     readBridgeDestination(client, envTuple).then((tuple) =>
       fundingAmount(client, {
         tuple,
@@ -113,9 +120,10 @@ export async function readChainReads(
         throw err
       }),
     ),
+    readBackupAddTakesMs(session.burnDurations, session.page, wallet.node, client),
     readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
   ])
-  return { funding, ...main!, others }
+  return { funding, takesMs, ...main!, others }
 }
 
 /**
@@ -208,7 +216,7 @@ export function useBackupEntryFacts(
   const [run, setRun] = useState(0)
   const withdrawals = useWithdrawals()
   const holdings = useOldVersionHoldings()
-  const { auth, page } = useSession()
+  const { auth, burnDurations, page } = useSession()
   const identity = useStore(useSession().identity, (s) => s.value?.address)
   const upgrade = useUpgradeLock(identity).state
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
@@ -220,7 +228,7 @@ export function useBackupEntryFacts(
     if (!active || !wallet || !contractService || !synced) return
     let stale = false
     setChain("checking")
-    readChainReads({ auth, page }, wallet, contractService).then(
+    readChainReads({ auth, burnDurations, page }, wallet, contractService).then(
       (facts) => {
         if (!stale) setChain(facts)
       },
@@ -232,7 +240,7 @@ export function useBackupEntryFacts(
     return () => {
       stale = true
     }
-  }, [active, auth, page, wallet, contractService, synced, run])
+  }, [active, auth, burnDurations, page, wallet, contractService, synced, run])
   const sweep = useSession().paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)

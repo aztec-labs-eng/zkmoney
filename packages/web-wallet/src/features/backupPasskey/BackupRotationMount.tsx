@@ -7,7 +7,7 @@ import { useAfter, type After, useResource } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { handOffAccount, useSession } from "../../session/session"
 import { usePxeBoot } from "../../ui/PxeBoot"
-import { warnFailure } from "./BackupPasskeyPanel"
+import { warnFailure } from "./backupFailure"
 import { buildBackupFlowDeps } from "./backupPasskeyRuntime"
 import { getRotationDriver, ownsRotation } from "./rotationDrive"
 
@@ -17,7 +17,7 @@ export function BackupRotationMount(): null {
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const booted = usePxeBoot(session.page).bootStatus === "ready"
-  const { milestones, identity, backupRotations, pace } = session
+  const { milestones, identity, backupRotations } = session
   const ready = useAfter(milestones, AFTER)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
@@ -34,7 +34,7 @@ export function BackupRotationMount(): null {
         }),
       owns: (record) => ownsRotation(record, identity.get().value?.address),
       report: warnFailure,
-      pace,
+      pace: session.page.pace,
     })
     return () => driver.stop()
   }, [booted, ready, obsidionWallet, identity, backupRotations, session])

@@ -181,7 +181,7 @@ export function DepositFromWalletModal({
     account: l1.account,
     wrongChain: l1.wrongChain,
     token: token.address,
-    pace: useSession().pace,
+    pace: useSession().page.pace,
   })
   // A later read supersedes the balance a rejected transfer reported.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
