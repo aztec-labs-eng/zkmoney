@@ -74,7 +74,7 @@ import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import { isFlowCancelled, useBusyLabel } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
-import { useUserFlowActive } from "../../provingGate"
+import { useUserFlowActive } from "../../operations/operations"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import {
   ACROSS_INPUT_TO_DAI,

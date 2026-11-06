@@ -132,7 +132,7 @@ export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple 
   return tuple
 }
 
-async function readLiveSavingsApy(): Promise<number | undefined> {
+export async function readLiveSavingsApy(): Promise<number | undefined> {
   const config = getConfig()
   const tuple = await getSavingsTuple(config)
   if (!tuple) return undefined
@@ -145,7 +145,7 @@ async function readLiveSavingsApy(): Promise<number | undefined> {
 const LIVE_APY_WAIT_MS = 2_000
 
 type LiveApy = { settled: false } | { settled: true; apy: number | undefined }
-const liveApy = createExternalState<LiveApy>({ settled: false })
+export const liveApy = createExternalState<LiveApy>({ settled: false })
 let liveApyStarted = false
 
 /**
@@ -237,7 +237,7 @@ export interface SavingsDeps {
   /** The session the moves run in. */
   session: BurnSession &
     ClaimSponsorDeps["session"] &
-    Pick<Session, "auth" | "savingsMoves" | "contractService" | "account" | "token">
+    Pick<Session, "auth" | "savingsMoves" | "contractService" | "account" | "token" | "page">
 }
 
 export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | null> {
@@ -508,7 +508,7 @@ export function createSavingsSource(
           )
         : undefined
     return runOperation(
-      deps.session.operations,
+      deps.session,
       {
         operationId: nextOperationId("withdraw"),
         flow: "savings",

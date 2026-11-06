@@ -29,6 +29,7 @@ import {
   type CodeDeps,
   type CodeForm,
 } from "./receiveCode"
+import { pollEvery } from "@obsidion/core/cadence"
 
 /** How often a failed or address-less code is retried. */
 const POLL_MS = 10_000
@@ -274,10 +275,9 @@ export function useReceiveCode(enabled: boolean) {
   // A code waiting for an address takes one when ready, and a stale one is replaced.
   useEffect(() => {
     if (!code || payment || demo) return
-    const timer = setInterval(() => {
+    return pollEvery(POLL_MS, () => {
       if (!code.address || codeIsStale(code, Date.now(), deps?.requester)) refresh()
-    }, POLL_MS)
-    return () => clearInterval(timer)
+    })
   }, [code, payment, demo, refresh, deps?.requester])
 
   // Private: a receive carrying the code's request id pays it.

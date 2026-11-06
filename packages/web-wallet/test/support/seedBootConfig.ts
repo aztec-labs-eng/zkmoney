@@ -11,11 +11,7 @@ export const seedBootConfigWith = (env: Record<string, string>) =>
   seed(sandboxProfile(), "http://localhost:8083/profiles/sandbox.json", env)
 export const seedBootConfig = () => seedBootConfigWith({})
 
-/** The same on testnet, whose L1 has a public explorer. */
-export const seedTestnetBootConfig = () =>
-  seed(testnetProfile(), "https://cdn.zk.money/profiles/v5/current.json")
-
-/** The testnet one with `bridge` as its version's bridge block. */
+/** Testnet, whose L1 has a public explorer, with `bridge` as its version's bridge block. */
 export const seedBridgeBootConfig = (bridge: unknown) => {
   const profile = testnetProfile()
   profile.versions[profile.current].bridge = bridge

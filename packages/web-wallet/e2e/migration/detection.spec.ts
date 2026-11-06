@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto"
 import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { oxideManifestEntries } from "@obsidion/core/oxide"
 import {

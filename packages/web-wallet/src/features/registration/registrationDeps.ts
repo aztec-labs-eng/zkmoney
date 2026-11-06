@@ -18,6 +18,7 @@ import {
   type OxideSignDeps,
   type RegistrationStore,
   type SipaDeposits,
+  type Turn,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
@@ -131,6 +132,7 @@ export async function registrationSessionDeps(
     sipaDeposits: Pick<SipaDeposits, "apply">
     accountRecord: AccountOf
     signup: Pick<SignupStash, "grantToken">
+    page: { registrationTurn: Turn }
   },
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
@@ -150,6 +152,7 @@ export async function registrationSessionDeps(
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(own.accountRecord),
     registrations: own.registrations,
+    turn: own.page.registrationTurn,
     onStage,
   }
 }

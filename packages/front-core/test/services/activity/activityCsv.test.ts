@@ -93,7 +93,7 @@ const DEPOSIT_KINDS: Record<
 > = {
   "deposit": [{}, {}, "Deposit"],
   "registration": [{}, { intent: "registration" }, "Name registration"],
-  "user-op": [{}, { intent: "user-op" }, "Backup passkey added"],
+  "add-passkey": [{}, { intent: "add-passkey" }, "Backup passkey added"],
   "request": [
     { requests: [{ paidByDeposit: { sipaAddress: SIPA, inboxIndex: "7" } } as never] },
     {},

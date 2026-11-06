@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import type { Address } from "viem"
 import { readL1DepositTokenBalance, type L1TokenBalance } from "./l1DepositTokenBalance"
+import { pollEvery } from "@obsidion/core/cadence"
 
 export type { L1TokenBalance }
 
@@ -40,12 +41,12 @@ export function useL1TokenBalance(opts: {
       if (document.visibilityState === "visible") void read()
     }
     void read()
-    const timer = setInterval(() => void read(), L1_BALANCE_REFRESH_MS)
+    const timer = pollEvery(L1_BALANCE_REFRESH_MS, read)
     window.addEventListener("focus", read)
     document.addEventListener("visibilitychange", onVisible)
     return () => {
       live = false
-      clearInterval(timer)
+      timer()
       window.removeEventListener("focus", read)
       document.removeEventListener("visibilitychange", onVisible)
     }

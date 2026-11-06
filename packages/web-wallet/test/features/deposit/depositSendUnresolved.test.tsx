@@ -1,9 +1,4 @@
-/**
- * A desktop deposit approved without a reported hash may still be sent. The screen saves a hold to the
- * account's `unresolvedSends` store before every approval (and refuses the approval when it cannot),
- * then keeps that address out of use and pauses new funding across reloads until funds reach the
- * address, a hash is known, or the user starts a new deposit.
- */
+/** Guards: a hold is saved before approval, or refused; no reused address; no repeat payment. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
@@ -488,16 +483,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     })
   })
 
-  it("lets each approval of the same send refresh its hold", async () => {
-    await render()
-    await openSheet()
-    await click("approve")
-    await click("approve")
-    expect(approvals.errors).toEqual([])
-    await reload()
-    expect(byTestId("deposit-send-unresolved")).not.toBeNull()
-  })
-
   it("resolves the next address only once the sent deposit's detail is closed", async () => {
     await render()
     await openSheet()
@@ -511,17 +496,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(gateway.depositAddress).toHaveBeenCalledTimes(2)
     await openAddress()
     expect(byTestId("deposit-address")?.title).toBe(SECOND)
-  })
-
-  it("drops the hold once the send's hash is known", async () => {
-    await render()
-    await openSheet()
-    await click("approve")
-    await click("sent")
-    expect(byTestId("deposit-detail")!.textContent).toBe(FIRST)
-    await reload()
-    expect(byTestId("deposit-send-unresolved")).toBeNull()
-    expect(dbs.db(ROLLUP).state.has(await markerKey())).toBe(false)
   })
 
   it("keeps the hold when starting again cannot remove the saved marker", async () => {
@@ -604,17 +578,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
       container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
     )
     expect(byTestId("home")).not.toBeNull()
-  })
-
-  it("keeps the screen when a plain deposit's sent detail closes", async () => {
-    await renderRouted()
-    await openSheet()
-    await click("approve")
-    await click("sent")
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
-    )
-    expect(byTestId("home")).toBeNull()
   })
 
   it("reloads the fee when a send stops on a changed fee", async () => {

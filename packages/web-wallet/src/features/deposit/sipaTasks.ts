@@ -10,6 +10,7 @@ import type { Address } from "viem"
 import {
   bestEffort,
   claimSipaDeposits,
+  createTurn,
   createResolverWindow,
   deploymentScanRange,
   derived,
@@ -53,7 +54,6 @@ import { fireEvent } from "../../lib/analytics"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
 import { txAmountCap } from "../token/oxideToken"
-import type { FundingStamps } from "./fundDeposit"
 import {
   pinnedToken,
   railRows,
@@ -102,19 +102,12 @@ export function createSyncFailureReporter(): (failed: number) => boolean {
  * whose `signal` aborted while it waited does not start.
  */
 export function passQueue() {
-  let last: Promise<unknown> = Promise.resolve()
-  return <T>(
-    label: string,
-    signal: AbortSignal | undefined,
-    pass: () => Promise<T>,
-  ): Promise<T> => {
-    const next = last.then(() => {
+  const turn = createTurn()
+  return <T>(label: string, signal: AbortSignal | undefined, pass: () => Promise<T>): Promise<T> =>
+    turn(() => {
       stopIfAborted(signal, label)
       return pass()
     })
-    last = Promise.allSettled([next])
-    return next
-  }
 }
 
 export interface SipaPipelineDeps {
@@ -132,7 +125,6 @@ export interface SipaPipelineDeps {
   catchUp: CatchUp
   /** A registration holds funds in signup's custody. */
   custody: ReadonlyStore<boolean>
-  stamps: FundingStamps
   /** Where each deposit's funding wallet is saved. */
   contacts: Pick<Contacts, "upsertL1WalletContact">
   /** Reads the balance after claims landed. */
@@ -322,18 +314,17 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     },
   })
 
-  /** A scan pass: the broadcasts it owes again run at once. */
+  /** A scan pass: the broadcasts it owes run at once. */
   const scanPass = async (pass: Parameters<typeof scanSipaDeposits>[0]) => {
     const result = await scanSipaDeposits(pass)
-    if (result.republished > 0) deps.wakeBroadcasts()
+    if (result.republished > 0 || result.resolverFunded > 0) deps.wakeBroadcasts()
     return result
   }
 
-  /** What every pass leaves for the screens and the funding stamps. */
-  const observed = async (result: SipaScanResult) => {
+  /** What every pass leaves for the screens. */
+  const observed = (result: SipaScanResult) => {
     if (result.chainTime !== undefined) chainTime.set(result.chainTime)
     observedAt.set(Date.now())
-    await deps.stamps.drain()
   }
 
   const check: Task = task("sipaCheck", {
@@ -355,7 +346,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         "sipaCheck",
         { signal },
       )
-      await observed(result)
+      observed(result)
       // New funds or a new sweep: the full pass, and the claim it wakes, run now.
       if (result.found > 0) void wake(scan)
       return { nextMs: pace }
@@ -391,7 +382,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         "sipaScan",
         { signal },
       )
-      await observed(result)
+      observed(result)
       scanFailed.set(result.failed)
       if (result.resolverFunded > 0) void wake(scan)
       // History replayed onto this device holds the balance and activity placeholders until its

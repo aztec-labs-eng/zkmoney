@@ -1,3 +1,4 @@
+import { foreignPollMs } from "@obsidion/core/cadence"
 import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient } from "viem"
 import { withTimeout } from "../lib/withTimeout"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -425,6 +426,7 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
 /** One L1 public client over the configured chain + RPC. */
 export function l1PublicClient(config: WebWalletConfig): PublicClient {
   return createPublicClient({
+    pollingInterval: foreignPollMs(4_000),
     chain: config.l1Chain,
     transport: l1Transport(config),
   }) as PublicClient
@@ -437,6 +439,7 @@ export function l1MulticallClient(config: WebWalletConfig): PublicClient {
     contracts: { ...config.l1Chain.contracts, multicall3: { address: MULTICALL3_ADDRESS } },
   }
   return createPublicClient({
+    pollingInterval: foreignPollMs(4_000),
     chain,
     transport: l1Transport(config),
     // viem's default 1 KiB of calldata per batch holds six predictSIPA reads.

@@ -3659,33 +3659,10 @@ dialog.ww-modal-overlay[data-closing] {
   font-weight: 400;
   color: var(--text-secondary);
 }
-.ww-choose-name__name {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-}
-.ww-choose-name__name > p {
-  margin: 0;
-  padding-left: 4px;
-}
-.ww-choose-name__field {
-  width: 100%;
-}
-.ww-choose-name__ok,
 .ww-choose-name__label {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-}
-.ww-choose-name__ok {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent-green);
-}
-.ww-choose-name__label {
   color: var(--text-secondary);
 }
 .ww-choose-name__routes {

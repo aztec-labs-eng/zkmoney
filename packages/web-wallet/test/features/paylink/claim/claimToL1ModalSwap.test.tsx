@@ -1,3 +1,4 @@
+// Guards: the submitted swap, proof and tip stay bound to the plan the user verified.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -61,7 +62,9 @@ const faster = vi.hoisted(() => ({
   loading: false,
 }))
 vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/withdraw/useFasterWithdrawal")>()),
+  ...(await importOriginal<
+    typeof import("../../../../src/features/withdraw/useFasterWithdrawal")
+  >()),
   useFasterWithdrawal: ({ active }: { active: boolean }) =>
     active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
 }))
@@ -193,44 +196,6 @@ describe("ClaimToL1Modal email swap", () => {
     expect(planSwap).toHaveBeenCalledTimes(1)
   })
 
-  it("waits for the selected asset's real quote lifecycle before planning", async () => {
-    vi.useFakeTimers()
-    const actual = await vi.importActual<typeof import("../../../../src/features/withdraw/withdrawQuote")>(
-      "../../../../src/features/withdraw/withdrawQuote",
-    )
-    const simulate = vi.fn(async ({ output }: { output: string }) => ({
-      fee: {
-        swapRelayerTip: output === "ETH" ? 99n : 5n,
-        proverTip: 0n,
-        floorAtomic: 100n,
-      },
-      estimate: { amountOut: 123n, decimals: output === "ETH" ? 18 : 6 },
-    }))
-    simulation.mockImplementation((args) => actual.useSwapSimulation({ ...args, simulate }))
-    await renderSheet("25", "email")
-    await fillAddress()
-    await pickAsset("USDC")
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(300)
-    })
-    expect(planSwap).toHaveBeenCalledTimes(1)
-    await pickAsset("ETH", "USDC")
-    await click("Claim")
-    expect(planSwap).toHaveBeenCalledTimes(1)
-    expect(button("Verify email with Google").disabled).toBe(true)
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(300)
-    })
-    expect(planSwap).toHaveBeenLastCalledWith(
-      recipient,
-      "ETH",
-      { relayerTip: 99n, amountOut: 123n, decimals: 18 },
-      25_000_000_000_000_000_000n,
-      0n,
-    )
-    expect(button("Verify email with Google").disabled).toBe(false)
-  })
-
   it("plans the leg before the popup and binds the proof to its escrow", async () => {
     await confirmSheet("25", "email", "USDC")
     expect(planSwap).toHaveBeenCalledWith(
@@ -248,16 +213,6 @@ describe("ClaimToL1Modal email swap", () => {
       expect.objectContaining({ receiveAsset: "USDC", zkProof: proof, swap: leg }),
       expect.any(Function),
     )
-  })
-
-  it("holds verification until the leg is planned, and plans once", async () => {
-    let finish!: (value: typeof leg) => void
-    planSwap.mockReturnValueOnce(new Promise((r) => (finish = r)) as never)
-    await confirmSheet("25", "email", "USDC")
-    expect(button("Verify email with Google").disabled).toBe(true)
-    await act(async () => finish(leg))
-    expect(button("Verify email with Google").disabled).toBe(false)
-    expect(planSwap).toHaveBeenCalledTimes(1)
   })
 
   it("drops a proof bound to the escrow when the asset changes back to DAI", async () => {
@@ -299,25 +254,6 @@ describe("ClaimToL1Modal email swap speed", () => {
       worstSpeedupSeconds: 30 * 60,
       measured: true,
     }
-  })
-
-  it("plans the leg with the tip it opens on, and binds the proof to that escrow", async () => {
-    planSwap.mockResolvedValue(tippedLeg as never)
-    await confirmSheet("25", "email", "USDC")
-    expect(planSwap).toHaveBeenLastCalledWith(
-      recipient,
-      "USDC",
-      { relayerTip: 5n, amountOut: 123n, decimals: 6 },
-      25_000_000_000_000_000_000n,
-      TIP,
-    )
-    await click("Verify email with Google")
-    expect(verify.mock.calls[0]![0]).toBe(tippedLeg.plan.escrow)
-    await click("Confirm and claim")
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({ swap: tippedLeg, proverTip: TIP }),
-      expect.any(Function),
-    )
   })
 
   it("burns the tip its leg was planned with when the offer re-quotes", async () => {

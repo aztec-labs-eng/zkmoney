@@ -121,6 +121,7 @@ import {
 import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
+import { runLinkBurn } from "./linkBurn"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy, readyValue } from "@obsidion/front-core"
@@ -364,6 +365,7 @@ export type PaylinkSession = Pick<
   Session,
   | "paylinks"
   | "operations"
+  | "page"
   | "db"
   | "withdrawals"
   | "owedClaims"
@@ -717,7 +719,7 @@ export function createSponsoredLink(
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
-    deps.session.operations,
+    deps.session,
     { operationId: nextOperationId("paylink-create"), flow: "paylink-create", summary },
     (op) => createSponsoredLinkFlow(op, deps, amountDisplay, onStage, opts),
     (created) => created.txHash,
@@ -846,7 +848,7 @@ async function createSponsoredLinkFlow(
         },
       },
     )
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     if (!link) throw new Error("sponsored paylink create never prepared its link")
@@ -880,7 +882,7 @@ export async function claimSponsoredLink(
   const release = opts?.fundRegistration ? holdSigningFlow("onboarding") : undefined
   try {
     return await runOperation(
-      deps.session.operations,
+      deps.session,
       {
         operationId: nextOperationId("paylink-claim"),
         flow: "paylink-claim",
@@ -1024,7 +1026,7 @@ async function claimSponsoredLinkFlow(
     }
     await publish?.landed()
     await burn?.mined(txHash)
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await bestEffort(
@@ -1413,16 +1415,13 @@ async function seedRegistrationBurn(
   }
 }
 
-/** L1 claims in flight, by fragment: a second confirm while one proves joins it instead of re-burning. */
-const inFlightL1Claims = new Map<string, Promise<WithdrawalRecord>>()
-
 /**
  * Sponsored `claim_to_l1`: the escrow burns to `recipient` through the portal and
  * the result is tracked as a withdrawal — the record is seeded pre-sign, marked mined, and armed on
  * the chain watcher exactly like a balance withdrawal, swap route included (a non-DAI output burns
  * to the planned escrow with the deploy broadcast riding the burn). No paylink queue row is
  * written; the withdrawal record is the activity row. A create row this device made is still
- * marked claimed.
+ * marked claimed. Like a cash-out, it runs under the link's one burn operation.
  */
 export function claimLinkToL1(
   deps: SponsoredPaylinkDeps,
@@ -1442,31 +1441,24 @@ export function claimLinkToL1(
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
-  const live = inFlightL1Claims.get(fragment)
-  if (live) return live
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
-  const run = runOperation(
-    deps.session.operations,
-    { operationId: nextOperationId("paylink-claim"), flow: "paylink-claim-l1", summary },
-    (op) =>
-      claimLinkToL1Flow(
-        op,
-        deps,
-        fragment,
-        recipient,
-        screener,
-        onStage,
-        recipientAlias,
-        receiveAsset,
-        quote,
-        zkProof,
-        swap,
-        proverTip,
-        bridge,
-      ),
-  ).finally(() => inFlightL1Claims.delete(fragment))
-  inFlightL1Claims.set(fragment, run)
-  return run
+  return runLinkBurn(deps.session, fragment, summary, (op) =>
+    claimLinkToL1Flow(
+      op,
+      deps,
+      fragment,
+      recipient,
+      screener,
+      onStage,
+      recipientAlias,
+      receiveAsset,
+      quote,
+      zkProof,
+      swap,
+      proverTip,
+      bridge,
+    ),
+  )
 }
 
 /** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
@@ -1637,7 +1629,7 @@ async function claimLinkToL1Flow(
         (await deps.session.withdrawals.apply(mined.localId, { type: "patch", fields: net })) ??
         mined
     }
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     await markLinkClaimed(deps.session, params, deps.account.getAddress().toString())
     if (deps.session.contacts)
@@ -1670,7 +1662,7 @@ export async function recoverSponsoredLink(
   const params = decodePaylinkInline(fragment)
   const deps = await readyPaylinkDeps(input)
   return runOperation(
-    deps.session.operations,
+    deps.session,
     {
       operationId: nextOperationId("paylink-refund"),
       flow: "paylink-reclaim",
@@ -1780,7 +1772,7 @@ async function recoverSponsoredLinkFlow(
         await saveRefundSubmitted(stores, operationId, params, account, hash, refundKind)
       },
     })
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await bestEffort("unknown", markLinkRefunded(stores, params, account, txHash, refundKind))

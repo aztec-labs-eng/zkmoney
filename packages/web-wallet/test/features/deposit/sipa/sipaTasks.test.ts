@@ -14,7 +14,6 @@ import {
   openDatabase,
   startRuntime,
 } from "@obsidion/front-core"
-import { createFundingStamps } from "../../../../src/features/deposit/fundDeposit"
 import { sipaPipeline } from "../../../../src/features/deposit/sipaTasks"
 
 const BACKOFF_MS = 12_000
@@ -53,7 +52,6 @@ function start() {
     visible,
     catchUp,
     custody: custody.readonly,
-    stamps: createFundingStamps(store),
     contacts: { upsertL1WalletContact: async (input) => input as never },
     refreshBalance: async () => {},
     wakeBroadcasts: () => {},

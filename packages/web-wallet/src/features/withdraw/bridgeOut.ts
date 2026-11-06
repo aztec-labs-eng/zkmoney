@@ -251,7 +251,7 @@ export function submitBridgeOut(
 ): Promise<WithdrawalRecord> {
   const summary = `${usdBalance(args.amountDisplay)} to ${args.chain.name}`
   return runOperation(
-    deps.session.operations,
+    deps.session,
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     async (op) => {
       onStage("building")

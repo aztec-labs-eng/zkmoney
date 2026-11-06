@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   createContacts,
+  selectContactDirectory,
   storedContacts,
   type Contact,
   type StoredContact,
@@ -192,5 +193,24 @@ describe("storedContacts", () => {
         }),
       ),
     ).toEqual([record(alice, 0), record(bob, 1)])
+  })
+})
+
+describe("selectContactDirectory", () => {
+  it("lists the payable contacts and carries the book's read state", () => {
+    const removed: Contact = {
+      ...wallet("rabby", "saved-recipient"),
+      l1Wallet: { provider: "rabby", provenance: "saved-recipient", deletedAt: 1 },
+    }
+    const untagged: Contact = { name: "nobody", address: bob.address }
+    const records = [alice, untagged, removed, wallet("metamask", "deposit-attested")]
+    const directory = selectContactDirectory({ records, loaded: true, failed: false })
+    expect(directory.contacts.map((c) => [c.id, c.addressKind])).toEqual([
+      [ALICE, "aztec-l2"],
+      [`l1:metamask:${L1}`, "ethereum-l1"],
+    ])
+    expect([directory.hydrated, directory.failed]).toEqual([true, false])
+    const failed = selectContactDirectory({ records: [], loaded: false, failed: true })
+    expect(failed).toEqual({ contacts: [], hydrated: false, failed: true })
   })
 })

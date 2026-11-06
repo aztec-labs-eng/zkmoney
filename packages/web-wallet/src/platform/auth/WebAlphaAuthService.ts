@@ -412,9 +412,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /**
    * The UI hints for a creation route: a phone opens the sheet on the QR flow, a security key names
    * itself so a manager's extension stands aside. This device takes `creationHintsFor`'s default,
-   * which names a key too, except where 1Password was picked: its extension answers only a request
-   * that names none. `creationHintsFor` adds the security-key hint where it must. A configuration
-   * that sends no hints (the browser tests) keeps sending none.
+   * which names a key too, except where 1Password or Proton Pass was picked: their extensions
+   * answer only a request steered to this device alone. `creationHintsFor` adds the security-key
+   * hint where it must. A configuration that sends no hints (the browser tests) keeps sending none.
    */
   private laptopHintsForRoute(
     route?: SignInRoute,
@@ -423,7 +423,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (this.laptopHints === null) return null
     if (route === "phone") return ["hybrid"]
     if (route === "security-key") return ["security-key"]
-    if (route === "this-device" && choice === "1password") return LAPTOP_LOCAL_HINTS
+    if (route === "this-device" && (choice === "1password" || choice === "proton")) {
+      return LAPTOP_LOCAL_HINTS
+    }
     return undefined
   }
 
@@ -1168,6 +1170,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
       userAgent,
       laptopHints: this.laptopHintsForRoute(opts?.route, choice),
       ...(localCreation ? { localCreation } : {}),
+      // The Proton Pass pick alone calls the wrapper the page-start lock kept aside.
+      ...(choice === "proton" ? { extensionAllowed: true as const } : {}),
+      withdrawnManagers: this.withdrawnManagers,
       extraProviders: this.extraProviders,
       misreportsCrossDevice: this.misreportsCrossDevice(),
       attachmentLabelTrusted: this.trustsAttachmentLabel(),

@@ -66,7 +66,7 @@ import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
-import { applyPreBootNavigation, PreBootRouterBridge } from "./ui/preBootTaps"
+import { PreBootRouterBridge, type PreBoot } from "./session/preBoot"
 import {
   BootDemand,
   BootSplash,
@@ -300,11 +300,11 @@ export function ContactRoute() {
 }
 
 /** The wallet's router, opening on any route the pre-boot screen went to. */
-function AppRouter({ children }: { children: ReactNode }) {
-  useState(applyPreBootNavigation)
+function AppRouter({ preBoot, children }: { preBoot: PreBoot; children: ReactNode }) {
+  useState(() => preBoot.applyNavigation())
   return (
     <BrowserRouter>
-      <PreBootRouterBridge />
+      <PreBootRouterBridge preBoot={preBoot} />
       {children}
     </BrowserRouter>
   )
@@ -330,7 +330,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                 </Suspense>
               )}
               <PxeBootProvider pxeBoot={activeTab.pxeBoot}>
-                <AppRouter>
+                <AppRouter preBoot={boot.page.preBoot}>
                   <BootDemand />
                   {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                   <ScanNavigationProvider>

@@ -1,5 +1,5 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page } from "../support/test"
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import {
   addVirtualAuthenticator,

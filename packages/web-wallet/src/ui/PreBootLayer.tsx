@@ -20,7 +20,8 @@ import { useOriginWasFresh } from "../platform/storage/freshOrigin"
 import { tabStash } from "../platform/storage/tabStash"
 import { ShellRoot } from "./AppShell/AppShell"
 import { IdleBell } from "./NotificationsBell/NotificationsBell"
-import { preBootNavigator, setPreBootCreate, usePreBootCreate, usePreBootLeft } from "./preBootTaps"
+import type { PreBoot } from "../session/preBoot"
+import { useStore } from "@obsidion/front-core"
 import { useFirstScreenShown } from "./PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; link: PaymentLink }
@@ -54,28 +55,32 @@ function preBootPage(): PreBootPage | undefined {
  * landing, or a payment link's page with every read pending. It takes the boot screen's place
  * outside the app's root until the app draws its own first screen, which is the same screen, so
  * the visitor sees it seconds sooner and nothing changes when the app takes over. A tap that needs
- * the wallet waits for it (`preBootTaps`).
+ * the wallet waits for it (`session/preBoot`).
  */
-export function PreBootLayer() {
+export function PreBootLayer({ preBoot }: { preBoot: PreBoot }) {
   const [page] = useState(preBootPage)
   const fresh = useOriginWasFresh()
   const shown = useFirstScreenShown()
-  const left = usePreBootLeft()
+  const { left } = useStore(preBoot.taps)
   const host = document.getElementById("pre-boot")
   if (!page || !fresh || shown || left || !host) return null
   return createPortal(
     <Router
       location={location.pathname + location.search + location.hash}
-      navigator={preBootNavigator}
+      navigator={preBoot.navigator}
     >
-      {page.kind === "landing" ? <PreBootLanding /> : <PreBootVisitor link={page.link} />}
+      {page.kind === "landing" ? (
+        <PreBootLanding preBoot={preBoot} />
+      ) : (
+        <PreBootVisitor link={page.link} />
+      )}
     </Router>,
     host,
   )
 }
 
-function PreBootLanding() {
-  const busy = usePreBootCreate()
+function PreBootLanding({ preBoot }: { preBoot: PreBoot }) {
+  const busy = useStore(preBoot.taps).create
   const navigate = useNavigate()
   // A landing that waits for its live rate leaves the boot screen up until then.
   if (!useLandingRate().ready) return null
@@ -84,9 +89,9 @@ function PreBootLanding() {
       <InvitationChrome bare landing>
         <CreateWalletStep
           busy={busy}
-          onCreate={() => setPreBootCreate(true)}
+          onCreate={() => preBoot.setCreate(true)}
           onLogIn={() => navigate("/enter", { replace: true })}
-          onCancel={() => setPreBootCreate(false)}
+          onCancel={() => preBoot.setCreate(false)}
         />
       </InvitationChrome>
     </ShellRoot>

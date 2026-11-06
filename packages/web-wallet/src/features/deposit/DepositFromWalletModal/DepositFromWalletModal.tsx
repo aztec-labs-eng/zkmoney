@@ -50,10 +50,10 @@ import { useFundingCapacity } from "../useFundingCapacity"
 import {
   useWalletPrompt,
   useWalletPromptStall,
-  WalletPromptNote,
   WalletPromptOpenError,
-  type WalletPromptToken,
-} from "../walletPrompt"
+} from "../../../session/walletPrompt"
+import type { WalletPromptToken } from "../../../session/walletPrompt"
+import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
@@ -95,7 +95,7 @@ export function receivedAmount(sent: string, fee: string, decimals: number): str
  * Amount entry → ERC-20 transfer from the connected L1 wallet (or, on the desktop
  * launcher, a helper page in the user's default browser) to the generated deposit address. `onSent`
  * fires as soon as the transfer is broadcast, with what the caller needs to show the deposit's
- * progress before the store has a record for it; `onSendFailed` fires if it then fails to confirm.
+ * progress before discovery fills its record; `onSendFailed` fires if it then fails to confirm.
  */
 export interface SentDeposit {
   address: DepositAddress["address"]

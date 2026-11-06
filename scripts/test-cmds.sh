@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Every test in the repo as one bash command per line, each runnable on its own from the repository root, for
+# GNU parallel (scripts/test-all.sh) and later ci3. Every test file is a line of its own: a unit file, a chain suite
+# file, a web wallet E2E test. Suites whose files share one database, the typechecks and the repository checks are one
+# line each. The slowest come first, so a parallel run starts them at once.
+#
+#   scripts/test-cmds.sh                 every command
+#   scripts/test-cmds.sh sdk e2e         only the commands containing one of these words
+#   scripts/test-cmds.sh --kind unit     one kind: unit (no chain), chain (light node or L1 sim) or e2e (web wallet)
+#   scripts/test-cmds.sh --kind v5       the v5 migration suite (ci-full only, never in the default listing). It
+#                                        starts a local network, so its line starts with CI3's variables for a
+#                                        container of its own, which bootstrap.sh's test_cmds joins to the hash
+#
+# Assumes a built checkout (./bootstrap.sh, the Makefile's build): a kind's commands need only what the Makefile builds
+# before that kind's -tests target, and so does listing them.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+
+node --input-type=module - "$@" <<'EOF'
+import { execFileSync, execFile } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { promisify } from "node:util"
+const run = promisify(execFile)
+const args = process.argv.slice(2)
+const kindAt = args.indexOf("--kind")
+const kind = kindAt >= 0 ? args.splice(kindAt, 2)[1] : undefined
+if (kind !== undefined && !["unit", "chain", "e2e", "v5"].includes(kind)) throw new Error(`unknown --kind ${kind}`)
+const want = (k) => kind === undefined || kind === k
+const filters = args
+const root = process.cwd()
+const rel = (p) => p.slice(root.length + 1)
+
+/** A package's test files under one vitest config, as that config selects them. */
+async function vitestFiles(dir, args = []) {
+  const { stdout } = await run("npx", ["vitest", "list", "--filesOnly", ...args], {
+    cwd: dir,
+    maxBuffer: 64 << 20,
+    env: { ...process.env, CI: "true" },
+  })
+  return stdout.split("\n").map((l) => l.trim()).filter((l) => /\.(test|spec)\.[cm]?[jt]sx?$|\.e2e\.ts$/.test(l))
+}
+
+/**
+ * A package's test as scripts/run_test.sh runs it: a test file (under the package's own runner where it has one, which
+ * picks the config and timeout; scripts/run_vitest.sh holds the flags every file runs with), or a package.json script.
+ */
+const runTest = (dir, arg) => `scripts/run_test.sh ${dir} ${arg}`
+
+const slow = [] // E2E tests and chain suites: minutes each
+const medium = [] // typechecks, suites, checks
+const fast = [] // unit test files
+
+if (want("unit")) {
+const pkgs = JSON.parse(execFileSync("pnpm", ["-r", "ls", "--depth", "-1", "--json"], { encoding: "utf8" }))
+await Promise.all(
+  pkgs
+    .filter((p) => p.path !== root && !p.name?.startsWith("@oxide/")) // the vendored oxide workspace runs its own CI
+    .map(async (p) => {
+      const dir = rel(p.path)
+      const scripts = JSON.parse(readFileSync(`${p.path}/package.json`, "utf8")).scripts ?? {}
+      if (scripts.typecheck) medium.push(runTest(dir, "typecheck"))
+      if (!scripts.test) return
+      if (/^(CI=true )?vitest run$/.test(scripts.test))
+        for (const file of await vitestFiles(p.path)) fast.push(runTest(dir, file))
+      else medium.push(runTest(dir, "test"))
+    }),
+)
+}
+
+if (want("chain")) {
+// The sdk's chain suites, each file on its own light node and L1 (test/lightnode).
+for (const file of await vitestFiles(`${root}/packages/sdk`, [
+  "-c", "vitest.lightnode.config.ts", "--exclude", "**/*.live.test.ts", "--exclude", "test/lightnode/**",
+]))
+  slow.push(runTest("packages/sdk", file))
+for (const file of await vitestFiles(`${root}/packages/tooling/l2-contracts-deployer`, [
+  "--config", "test/fpc/vitest.lightnode.config.ts",
+]))
+  slow.push(runTest("packages/tooling/l2-contracts-deployer", file))
+// front-core's L1 tests, each on its own in-process L1 sim.
+for (const file of await vitestFiles(`${root}/packages/front-core`, ["-c", "vitest.l1.config.ts"]))
+  medium.push(runTest("packages/front-core", file))
+// front-core's sandbox E2E suites that run on a light node of their own (vitest.e2e.light.config.ts). The others
+// still need what the light node lacks: the config service and relayer, a v5 generation.
+for (const file of ["fakeL2", "requestMetaFulfillment", "webWalletTransferScan", "metadataSettlement", "reorg"])
+  slow.push(runTest("packages/front-core", `test/e2e/${file}.e2e.ts`))
+// The metadata settlement suite's two-rollup modes, on the light world's second rollup: one command each, as each
+// spends most of a minute verifying refund proofs in the L1 sim.
+for (const mode of ["two-rollup-frozen", "two-rollup-deposits"])
+  slow.push(
+    `METADATA_TWO_ROLLUP=1 ${runTest("packages/front-core", "test/e2e/metadataSettlement.e2e.ts")} -t ${mode}`,
+  )
+}
+
+if (want("unit")) {
+// Suites whose files share one database (Postgres in a throwaway container, or PGlite): one command each.
+medium.push(runTest("packages/tooling/sandbox-env", "test:native"))
+medium.push(runTest("packages/backend/account-service", "test:pg"))
+medium.push(runTest("packages/backend/zkmoney-api", "test:pg"))
+medium.push(runTest("packages/web-wallet", "test:reports"))
+
+// The web wallet's QR scanner card, under its own vitest config.
+medium.push(runTest("packages/web-wallet", "test/browser/scanQrCard.browser.tsx"))
+// The web wallet's browser checks: passkeys over the related origins, and RainbowKit above the native sheets.
+for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.push(runTest("packages/web-wallet", check))
+
+// The desktop app's own checks, and the repository's (scripts/run_test.sh).
+medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
+for (const check of ["graph-check", "tf-check", "stand-ins-only"]) medium.push(`scripts/run_test.sh ${check}`)
+}
+
+if (want("e2e")) {
+// The web wallet E2E suite, one test per command, each in its own in-process world.
+const listed = execFileSync("npx", ["playwright", "test", "-c", "playwright.light.config.ts", "--list"], {
+  cwd: `${root}/packages/web-wallet`,
+  encoding: "utf8",
+  env: { ...process.env, E2E_WORLD_SNAPSHOT: process.env.E2E_WORLD_SNAPSHOT ?? `${root}/.test-all/e2e-world` },
+})
+for (const m of listed.matchAll(/^\s+\[wallet\] › (\S+?\.spec\.ts):(\d+):\d+ › /gm))
+  slow.push(runTest("packages/web-wallet", `e2e/${m[1]}:${m[2]}`))
+}
+
+if (kind === "v5")
+  // Its own container's local network: the one test not limited to stand-ins (scripts/stand-ins-only.sh).
+  slow.push(`:ISOLATE=1:NET=1:CPUS=16:TMPFS_SIZE=8g:TIMEOUT=1800s scripts/run_test.sh packages/front-core v5-migration`)
+
+const wanted = (cmd) => filters.length === 0 || filters.some((f) => cmd.includes(f))
+// Two tests at one line run under one command.
+for (const cmd of new Set([...slow, ...medium.sort(), ...fast.sort()])) if (wanted(cmd)) console.log(cmd)
+EOF

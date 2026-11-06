@@ -83,6 +83,12 @@ export async function expectRegistrationSheet(
  *
  * Returns the account's L2 address from the persisted identity.
  */
+/**
+ * How long a page's first screen may take after it loads: its first boot compiles the PXE's
+ * WebAssembly, seconds alone and longer on a host running every test at once (scripts/test-all.sh).
+ */
+export const FIRST_LOAD_MS = 60_000
+
 export async function onboard(
   page: Page,
   handle: string,
@@ -99,7 +105,9 @@ export async function onboard(
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: FIRST_LOAD_MS,
+  })
   // The claim-link handle prefills the input; Unlock access adopts it directly and the claim
   // status is a real Registry read. It opens the register dialog with the deposit terms.
   await page.getByTestId("unlock-access").click()

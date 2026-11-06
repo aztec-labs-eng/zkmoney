@@ -26,11 +26,8 @@ import {
 import type { Session } from "../../../../session/session"
 import { FundingPreflightError, runFundingPreflight } from "../../../deposit/fundingPreflight"
 import { readL1DepositTokenBalance } from "../../../deposit/l1DepositTokenBalance"
-import {
-  walletPrompt,
-  WalletPromptOpenError,
-  type WalletPromptToken,
-} from "../../../deposit/walletPrompt"
+import { WalletPromptOpenError } from "../../../../session/walletPrompt"
+import type { WalletPromptToken } from "../../../../session/walletPrompt"
 import type { DepositTokenOption } from "../../../sipa/loadDepositFacts"
 import type { PayTarget } from "./DepositAddress"
 import copy from "./DepositAddress.copy"
@@ -63,8 +60,6 @@ export const PAY_IO = {
   },
   balance: readL1DepositTokenBalance,
   clients: getL1Clients,
-  /** The page's one wallet request. */
-  prompt: walletPrompt,
 }
 
 /**
@@ -96,7 +91,7 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
     let hash = row === "check" ? run?.hash ?? record?.submittedFunding?.txHash : undefined
     let saved = hash === record?.submittedFunding?.txHash ? record?.submittedFunding : undefined
     if (!hash && (overLimit || !funding.canFund || !account || !cleared || total <= 0n)) return
-    const openElsewhere = io.prompt.openElsewhere()
+    const openElsewhere = session.page.walletPrompt.openElsewhere()
     if (!hash && openElsewhere) {
       set({ refusal: openElsewhere })
       return
@@ -150,7 +145,7 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
           type: "held",
           send: { address, at: Date.now(), submission },
         })
-        request = io.prompt.begin()
+        request = session.page.walletPrompt.begin()
         set({ run: { stage: "sending" } })
         const { walletClient, account: from, chain } = await io.clients(i.wagmi, chainId, account!)
         hash = await walletClient.writeContract({
@@ -161,7 +156,7 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
           account: from,
           chain,
         })
-        io.prompt.settle(request)
+        session.page.walletPrompt.settle(request)
         const at = Date.now()
         const sent = await bestEffort("unknown", publicClient.getTransaction({ hash }))
         saved = { txHash: hash, at, from: sent?.from, nonce: sent?.nonce }
@@ -196,7 +191,7 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
       // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
       set({ run: hash && !failed ? { stage: "check", hash } : undefined })
       if (e instanceof WalletPromptOpenError) set({ refusal: e.message })
-      else if (io.prompt.cancelled(request)) return
+      else if (session.page.walletPrompt.cancelled(request)) return
       else if (e instanceof FundingPreflightError) set({ refusal: e.message })
       else if (isHoldRefusal(e)) set({ refusal: errorCopy(e) })
       else if (isWalletDisconnect(e)) {
@@ -209,7 +204,7 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
         set({ refusal: fmt(copy.pay.wrongNetwork, { network }) })
       } else if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
     } finally {
-      io.prompt.settle(request)
+      session.page.walletPrompt.settle(request)
     }
   }
 
@@ -219,7 +214,7 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
     pay,
     /** Back to the ask; the address's hold stays until the wallet answers the transfer it holds. */
     cancelPrompt() {
-      io.prompt.cancel()
+      session.page.walletPrompt.cancel()
       set({ run: undefined, confirming: false })
     },
     confirm: () => set({ confirming: true }),

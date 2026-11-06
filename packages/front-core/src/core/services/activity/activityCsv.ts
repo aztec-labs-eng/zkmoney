@@ -221,7 +221,7 @@ const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType> = {
   "request": "Payment request paid",
   "registration": "Name registration",
   "migration": "Upgrade in",
-  "user-op": "Backup passkey added",
+  "add-passkey": "Backup passkey added",
 }
 
 type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]

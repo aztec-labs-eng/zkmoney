@@ -62,7 +62,6 @@ import {
   type Runtime,
   type SavedPreviousAccount,
   type SavingsSource,
-  type SipaBroadcastsDeps,
   type SipaProcessingObserver,
   type Task,
   type TeeSignerSource,
@@ -103,7 +102,7 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
   /** The session these parts are of: its keys sign and its record names the account. */
-  session: Pick<Session, "auth" | "nameClaims" | "identity">
+  session: SponsorParts
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -167,7 +166,6 @@ export interface SessionDeps {
   sipaProcessingObserver?(
     deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
   ): SipaProcessingObserver | undefined
-  broadcasts: BroadcastDeps
   /** Whether a registration holds funds in signup's custody, over its stores. */
   custody(
     registrations: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
@@ -185,35 +183,35 @@ export interface SessionDeps {
   }
   /** The feature tasks, services and views over the session's core (`app/sessionTasks.ts`). */
   features(core: Core): SessionFeatures
-  /** Builds the deps of the next session this page opens. */
-  page: PageSessionDeps
+  /** What every session of the page shares (`app/sessionDeps.ts`). */
+  page: SessionPage
 }
 
 /** The deps of this page's session for a namespace: `app/sessionDeps.ts` builds them. */
 export type PageSessionDeps = (namespace: Namespace, handoff?: ObsidionAccount) => SessionDeps
 
+/** The page's one way to change sessions; `app/sessionDeps.ts` builds it over the page's deps. */
+export interface PageSessions {
+  switchTo(namespace: Namespace, handoff?: ObsidionAccount): Session
+}
+
 /**
- * `app/sessionTasks.ts` adds its builder's result here as `features`, so `session/` names that type
- * without importing `app/`.
+ * `app/sessionTasks.ts` adds its builder's result here as `features` and the page as `page`, so
+ * `session/` names those types without importing `app/`.
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an augmentation target
 export interface SessionParts {}
 type SessionFeatures = SessionParts extends { features: infer F } ? F : never
+type SessionPage = SessionParts extends { page: infer P } ? P : never
 
-/** The page's side of the broadcasts task: the one-proof gate. */
-export type BroadcastDeps = Pick<
-  SipaBroadcastsDeps<ObsidionWallet>,
-  "runExclusive" | "busy" | "describe"
-> & {
-  /** Fires when a proof the task waited on ends. */
-  onIdle(listener: () => void): () => void
-}
+/** What a sponsored batch reads of its session: the page's sponsors name the payer. */
+export type SponsorParts = Pick<
+  Session,
+  "auth" | "nameClaims" | "identity" | "page" | "subscriptionChecks"
+>
 
 /** The session's stores its executors send over: a visitor has no rotations. */
-export type ExecutorSession = Pick<
-  Session,
-  "backupRotations" | "auth" | "nameClaims" | "identity" | "sipaDeposits"
->
+export type ExecutorSession = SponsorParts & Pick<Session, "backupRotations" | "sipaDeposits">
 
 const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
   records: [],
@@ -257,6 +255,11 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   })
   const nameClaims = createNameClaims({ db })
   const transfers = createTransfers({ db })
+  const operations = createOperations({
+    db,
+    legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+    transfers,
+  })
   const zkJwtProofs = createZkJwtProofs({ db })
   /** The account's address as this browser's passkey map records it, at the session's open. */
   const opened = () => {
@@ -310,11 +313,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     wallet,
     contractService,
     transfers,
-    operations: createOperations({
-      db,
-      legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
-      transfers,
-    }),
+    operations,
     paylinks: createPaylinks({ db, transfers }),
     withdrawals,
     bridgeIns,
@@ -345,9 +344,13 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     tokenRows,
     account,
     token,
+    page: deps.page,
+    /** Whether each (account, ClaimFPC, rail) holds its subscription. */
+    subscriptionChecks: new Map<string, Promise<boolean>>(),
     withdrawalTracker: withdrawalTracker({
       wallet,
       store: withdrawals,
+      operations,
       rails: deps.withdrawalRails,
     }),
     wake,
@@ -366,7 +369,7 @@ type Views = ReturnType<SessionFeatures["views"]>
  */
 export interface Session
   extends Omit<Core, "deps" | "ended" | "rollup" | "sipaProcessingObserver">,
-    Pick<SessionDeps, "namespace" | "page" | "database" | "device" | "sessionLock" | "leaving"> {
+    Pick<SessionDeps, "namespace" | "database" | "device" | "sessionLock" | "leaving"> {
   readonly network: Network
   readonly sipaProcessingObserver: SipaProcessingObserver | undefined
   tasks: Pick<Core, "withdrawalTracker"> & SessionFeatures["named"]
@@ -418,6 +421,7 @@ export function openSession(deps: SessionDeps): Session {
     transfers,
     /** This namespace's user transactions. */
     operations: core.operations,
+    subscriptionChecks: core.subscriptionChecks,
     /** The links this account made. */
     paylinks,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
@@ -557,33 +561,33 @@ type Switch = { next: Session; replaces?: Session | null }
 
 function nextSession(
   namespace: Namespace,
-  page: PageSessionDeps,
+  sessions: PageSessionDeps,
   handoff?: ObsidionAccount,
 ): Switch {
   const open = current.get()
   if (namespace.id !== null && (pageAccount ??= namespace.id) !== namespace.id) {
     console.error("[session] another account signed in on this page; it serves the first one")
-    return open ? { next: open } : nextSession(namespaceOf(null), page)
+    return open ? { next: open } : nextSession(namespaceOf(null), sessions)
   }
   if (open && (open.namespace.id === namespace.id || open.namespace.id !== null)) {
     if (handoff) open.account?.handOff(handoff)
     return { next: open }
   }
-  return { next: openSession(page(namespace, handoff)), replaces: open }
+  return { next: openSession(sessions(namespace, handoff)), replaces: open }
 }
 
 /**
  * Makes the namespace's session current: at boot and from the demo seed. The same namespace keeps
  * the open session, which takes `handoff` as its account; an open account's session stays until
  * it closes. Another account's never opens on this page: its sign-in reloads first, and reaching
- * here instead is a bug. `page` builds the deps of a session this opens.
+ * here instead is a bug. `sessions` builds the deps of a session this opens.
  */
 export function switchSession(
   namespace: Namespace,
-  page: PageSessionDeps,
+  sessions: PageSessionDeps,
   handoff?: ObsidionAccount,
 ): Session {
-  const { next, replaces } = nextSession(namespace, page, handoff)
+  const { next, replaces } = nextSession(namespace, sessions, handoff)
   if (replaces === undefined) return next
   replaces?.close()
   current.set(next)
@@ -595,7 +599,7 @@ export function switchSession(
  * that started in `session` carries on in that one.
  */
 export const handOffAccount = (session: Session, account: ObsidionAccount): Session =>
-  switchSession(activeNamespace(session.device), session.page, account)
+  session.page.switchTo(activeNamespace(session.device), account)
 
 /** Stops the open session's work for a page that is leaving; it stays current for the last render. */
 export function stopSession(): void {
@@ -618,14 +622,14 @@ export const sessionLoaded = async (open: Session): Promise<void> =>
  */
 export async function followSavedSession(
   device: ReadonlyStore<DeviceState>,
-  page: PageSessionDeps,
+  sessions: PageSessionDeps,
 ): Promise<void> {
   const namespace = activeNamespace(device)
   const open = current.get()
   const { next, replaces } =
     namespace.id === null && open && open.namespace.id !== null
-      ? { next: openSession(page(namespace)), replaces: open }
-      : nextSession(namespace, page)
+      ? { next: openSession(sessions(namespace)), replaces: open }
+      : nextSession(namespace, sessions)
   replaces?.close()
   await sessionLoaded(next)
   if (replaces === undefined) return
@@ -634,8 +638,8 @@ export async function followSavedSession(
   current.set(next)
 }
 
-/** What a commit takes from the session it starts in: the page's auth, pointers and session deps. */
-export type CommitScope = Pick<Session, "auth" | "device" | "page">
+/** What a commit takes from the session it starts in: the page's auth, pointers and switch. */
+export type CommitScope = Pick<Session, "auth" | "device"> & { page: PageSessions }
 
 /**
  * Commits a sign-in's secret, and hands back the committed namespace's session: the commit waits
@@ -648,7 +652,7 @@ export async function commitSecret(
 ): Promise<{ generation: number; session: Session } | false> {
   const generation = await session.auth.commitSecret(input, stillOwns)
   if (generation === false) return false
-  return { generation, session: switchSession(activeNamespace(session.device), session.page) }
+  return { generation, session: session.page.switchTo(activeNamespace(session.device)) }
 }
 
 /** The open session's account record; none for a visitor or before a session opens. */

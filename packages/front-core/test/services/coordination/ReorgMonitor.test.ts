@@ -6,10 +6,7 @@ import { openDatabase } from "../../../src/engine/database"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
 import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
 import { createWithdrawals } from "../../../src/engine/withdrawals"
-import {
-  withdrawalStepper,
-  type WithdrawalTrackerNode,
-} from "../../../src/engine/withdrawalTracker"
+import { memoryStore, withdrawalStepper, type WithdrawalTrackerNode } from "../../../src/engine"
 import {
   REORG_MARGIN_MS,
   ReorgMonitor,
@@ -819,6 +816,7 @@ describe("ReorgMonitor withdrawal burns", () => {
       node: { getTxReceipt: async () => INCLUDED } as unknown as WithdrawalTrackerNode,
       finalizationReader: { isSpent: async () => false, resolveL1TxHash: async () => undefined },
       deployment: { portal: `0x${"aa".repeat(20)}`, l2Token: `0x${"bb".repeat(32)}` },
+      live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
     })
     await pass() // while the only record is failed
 

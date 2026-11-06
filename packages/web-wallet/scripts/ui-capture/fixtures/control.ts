@@ -1,8 +1,8 @@
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { provingProgress } from "@obsidion/proving-progress"
 import { runOperation, type OperationFlow, type OperationHandle } from "../../../src/features/operations/operations"
-import { activeNamespace, switchSession, type Session } from "../../../src/session/session"
-import { pageSessionDeps, type Page } from "../../../src/app/sessionDeps"
+import { activeNamespace, type Session } from "../../../src/session/session"
+import type { Page } from "../../../src/app/sessionDeps"
 import { TX_HASH } from "./data"
 
 const STATES = ["success", "post-signing-failure", "retry", "pending", "signing", "signing-failure", "signing-retry", "no-signing", "failure", "loading", "no-voucher", "claimed", "terminal", "warning"] as const
@@ -28,7 +28,7 @@ export function fixtureState(): FixtureState | null {
 let seeded: Page | undefined
 export const captureOn = (page: Page) => void (seeded = page)
 /** The seeded page's committed session, as a test opens it. */
-export const captureSession = (page = seeded!) => switchSession(activeNamespace(page.device), pageSessionDeps(page))
+export const captureSession = (page = seeded!) => page.switchTo(activeNamespace(page.device))
 
 export const pause = (ms = 900) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 const attempts = new Map<string, number>()
@@ -42,7 +42,7 @@ let operationSequence = 0
  * panel rows render as in production. `operation` marks it proving and sent along the way.
  */
 export function inOperation<T>(
-  session: Pick<Session, "operations">,
+  session: Pick<Session, "operations" | "page">,
   flow: OperationFlow,
   summary: string,
   run: (op: OperationHandle) => Promise<T>,
@@ -50,7 +50,7 @@ export function inOperation<T>(
 ): Promise<T> {
   const operationId = `capture-op-${++operationSequence}`
   return runOperation(
-    session.operations,
+    session,
     { operationId, flow, summary },
     async (op) => {
       current = { operationId, operations: session.operations }

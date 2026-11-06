@@ -6,6 +6,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Mock } from "vitest"
 import type { Address, Hex } from "viem"
 import type {
   BridgeInProvider,
@@ -169,7 +170,7 @@ describe("BridgeInModal", () => {
   let container: HTMLDivElement
   let root: Root
   let status: ProviderStatus
-  let provider: BridgeInProvider & { quote: ReturnType<typeof vi.fn> }
+  let provider: BridgeInProvider & { quote: Mock<BridgeInProvider["quote"]> }
   const onSent = vi.fn()
   const onEthereum = vi.fn()
   const onRetry = vi.fn()

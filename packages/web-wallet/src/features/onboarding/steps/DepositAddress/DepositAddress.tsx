@@ -42,7 +42,8 @@ import {
 import { capacityShareWarning } from "../../../deposit/AddressCapacity"
 import { fundingCapacityView, type FundingCapacityView } from "../../../deposit/fundingCapacity"
 import { OneTimeAddressWarning } from "../../../deposit/OneTimeAddressWarning"
-import { useWalletPromptStall, WalletPromptNote } from "../../../deposit/walletPrompt"
+import { useWalletPromptStall } from "../../../../session/walletPrompt"
+import { WalletPromptNote } from "../../../deposit/WalletPromptNote/WalletPromptNote"
 import { formatPublicLimit } from "../../../limits/publicLimit"
 import {
   DEPOSIT_TERMS_PENDING,

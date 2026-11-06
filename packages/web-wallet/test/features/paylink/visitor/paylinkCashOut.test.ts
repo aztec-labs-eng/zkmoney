@@ -117,8 +117,8 @@ const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  decodePaylinkInline: () => ({
-    secret: linkSecret,
+  decodePaylinkInline: (fragment: string) => ({
+    secret: fragment === "fragment" ? linkSecret : { toString: () => fragment },
     paylinkType: "paylink_direct",
     classId: { toString: () => "0xclass" },
     chainId: 31337,
@@ -319,7 +319,7 @@ describe("cashOutLink", () => {
       })
       return { txHash: L2_TX, blockNumber: 42, amount: ESCROW, l1Recipient: RECIPIENT }
     })
-    await cashOutLink(deps(), "fragment", RECIPIENT)
+    await cashOutLink(deps(), "fragment-2", RECIPIENT)
     expect(heldAtNode).toBe(true)
 
     db.refuse("withdrawals", L2_TX)

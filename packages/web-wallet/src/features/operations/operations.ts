@@ -6,6 +6,7 @@ import {
   bestEffort,
   memoryStore,
   TxInFlightError,
+  userFlowActive,
   useStore,
   WalletError,
   type ErrorCode,
@@ -17,8 +18,7 @@ import {
 } from "@obsidion/front-core"
 import { provingProgress, type ProvingProgressEvent } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { openedSession } from "../../session/session"
-import { runUserFlow, trackBackgroundProve } from "../provingGate"
+import { openedSession, useSession, type Session } from "../../session/session"
 import { flowCopy } from "./operationCopy"
 
 /** Named as the analytics `flow` prop, so events about an operation forward as they are. */
@@ -86,16 +86,17 @@ export interface OperationHandle {
  * background proof finishes first.
  */
 export function runOperation<T>(
-  operations: Operations,
+  session: Pick<Session, "operations" | "page">,
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
   opts?: RunOptions,
 ): Promise<T> {
+  const { operations, page } = session
   const begun = operations.begin(input)
   // Awaited inside the gate; this only keeps a failed write from reading as unhandled meanwhile.
   void bestEffort("unknown", begun)
-  return runUserFlow(async () => {
+  return page.proving.runUserFlow(async () => {
     await begun
     return operate(operations, input.operationId, run, txHashOf, opts)
   })
@@ -105,17 +106,17 @@ export function runOperation<T>(
  * Run `run` as one user operation that is NOT behind the gate: the bell lists it and it keeps the
  * tab, as {@link runOperation} does, but it raises no user flow. Use it for a long flow that sends
  * each transaction as its own gated step, such as an upgrade's send pass that waits for chain
- * events: a user flow held for that time would stop every background proof. `run` may call
- * {@link runUserFlow} for its own prompts, and may send through {@link runBackgroundOperation}
- * outside of that call. It ends as a user operation would.
+ * events: a user flow held for that time would stop every background proof. `run` may run a user
+ * flow for its own prompts, and may send through {@link runBackgroundOperation} outside of that
+ * flow. It ends as a user operation would.
  */
 export async function runListedOperation<T>(
-  operations: Operations,
+  session: Pick<Session, "operations">,
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
-  await operations.begin(input)
-  return operate(operations, input.operationId, run)
+  await session.operations.begin(input)
+  return operate(session.operations, input.operationId, run)
 }
 
 /**
@@ -124,11 +125,12 @@ export async function runListedOperation<T>(
  * lists it and leaving the page loses nothing. It ends as a user operation would.
  */
 export function runBackgroundOperation<T>(
-  operations: Operations,
+  session: Pick<Session, "operations" | "page">,
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
-  return trackBackgroundProve(async () => {
+  const { operations, page } = session
+  return page.proving.runBackground(async () => {
     await operations.begin({ ...input, background: true })
     return operate(operations, input.operationId, run)
   })
@@ -235,6 +237,10 @@ export function useOperationsInProgress(): readonly OperationRecord[] {
 export function useTabBoundOperation(): OperationRecord | undefined {
   return useStore(useOperations().tabBound)
 }
+
+/** Whether a user flow runs: transaction buttons disable instead of letting `sendTx` throw. */
+export const useUserFlowActive = (): boolean =>
+  useStore(useSession().page.proving.state, userFlowActive)
 
 export function useLeavingLosesTransaction(): boolean {
   return !!useTabBoundOperation()

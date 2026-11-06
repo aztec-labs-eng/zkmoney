@@ -127,11 +127,12 @@ export class DeviceBoundPasskeyError extends PasskeyPolicyError {
 
 /**
  * A laptop's own passkey the local route cannot keep: saved in Apple Passwords where it gives no
- * key or is not admitted (`apple`), by a manager that withheld its id (`unnamed`), or not by a
- * manager on this computer at all (`not-local`, an extension relabelling its in-page answer).
- * Each names the managers the row admits and the phone.
+ * key or is not admitted (`apple`), by a manager that withheld its id (`unnamed`), by one that
+ * withheld it on a row admitting Windows Hello, the only admitted manager measured to do so
+ * (`windows-hello`), or not by a manager on this computer at all (`not-local`, an extension
+ * relabelling its in-page answer). Each names the managers the row admits and the phone.
  */
-export type LaptopRefusalKind = "apple" | "unnamed" | "not-local"
+export type LaptopRefusalKind = "apple" | "unnamed" | "windows-hello" | "not-local"
 
 export class LaptopPasskeyRefusedError extends PasskeyPolicyError {
   /**
@@ -162,6 +163,13 @@ function laptopRefusalLead(kind: LaptopRefusalKind, appleWithdrawn: boolean): st
   }
   if (kind === "unnamed") {
     return "zk.money couldn't tell which passkey manager saved this one, so it can't use it."
+  }
+  if (kind === "windows-hello") {
+    // Proposed: an id-less answer on a row admitting Windows Hello.
+    return (
+      "This PC saved a passkey without the details zk.money needs, most likely in " +
+      `${WINDOWS_HELLO}, so zk.money can't use it.`
+    )
   }
   return (
     "The passkey wasn't saved by a password manager on this computer, so zk.money can't use it " +
@@ -214,35 +222,58 @@ const WINDOWS_HELLO_NO_PRF =
   "Windows Hello on this PC didn't give the key a wallet needs. It needs Windows 11 with the " +
   "February 2026 update or later. "
 
+/** "This device": the same branch answers a laptop's extension and an Android phone's app. */
+// Proposed copy, pending review.
+const PROTON_NO_PRF = `${PROTON_PASS} didn't give the key a wallet needs on this device. `
+
+/** An assertion names no provider, so an iPhone that returned no key gets this as advice. */
+// Proposed copy, pending review.
+const SIGN_IN_ON_IOS =
+  ` If this passkey is saved in ${PROTON_PASS}, it can't open the wallet on an iPhone. Sign in ` +
+  "on the computer or Android phone that made it."
+
+function noPrfLead(manager: LocalManager | undefined): string {
+  if (manager === "windows_hello") return WINDOWS_HELLO_NO_PRF
+  if (manager === "proton") return PROTON_NO_PRF
+  return "This passkey provider can't create a wallet key. "
+}
+
 /** The provider returned no PRF output at creation nor on the follow-up assertion. */
 export class NoPrfError extends PasskeyPolicyError {
   /** The laptop manager a creation's answer named; a sign-in names none. */
   readonly manager?: LocalManager
 
-  constructor(options: { manager?: LocalManager } & LocalRouteOptions = {}) {
+  constructor(options: { manager?: LocalManager; signInOnIos?: true } & LocalRouteOptions = {}) {
     super(
-      (options.manager === "windows_hello"
-        ? WINDOWS_HELLO_NO_PRF
-        : "This passkey provider can't create a wallet key. ") +
+      noPrfLead(options.manager) +
         (options.localManagers
           ? tryAgainLocally(options.localManagers)
-          : "Try again and pick a different passkey provider in the browser's sheet."),
+          : "Try again and pick a different passkey provider in the browser's sheet.") +
+        (options.signInOnIos ? SIGN_IN_ON_IOS : ""),
     )
     this.name = "NoPrfError"
     this.manager = options.manager
   }
 }
 
+type UnsupportedProviderOptions = {
+  providerName?: string
+  keyOfferable?: boolean
+  /** The browser's claims; an iPhone's Proton Pass answer gets copy about its app. */
+  userAgent?: UserAgentInfo
+} & LocalRouteOptions
+
 /**
- * The creation response reported a provider outside the measured set. `keyOfferable` names a
- * security key among the alternatives; every sheet the wallet opens can offer one.
+ * The creation response reported a provider outside the measured set, or Proton Pass where its rule
+ * does not admit it. `keyOfferable` names a security key among the alternatives; every sheet the
+ * wallet opens can offer one.
  */
 export class UnsupportedProviderError extends PasskeyPolicyError {
   readonly providerName?: string
 
   constructor(
     readonly kind: "manager" | "security-key",
-    options: { providerName?: string; keyOfferable?: boolean } & LocalRouteOptions & Advice = {},
+    options: UnsupportedProviderOptions & Advice = {},
   ) {
     super(withAdvice(unsupportedProviderMessage(kind, options), options.advice))
     this.providerName = options.providerName
@@ -252,12 +283,28 @@ export class UnsupportedProviderError extends PasskeyPolicyError {
 
 function unsupportedProviderMessage(
   kind: "manager" | "security-key",
-  options: { providerName?: string; keyOfferable?: boolean } & LocalRouteOptions,
+  options: UnsupportedProviderOptions,
 ): string {
   if (kind === "security-key") {
     const lead = "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today."
     if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
     return `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password.`
+  }
+  if (options.providerName === PROTON_PASS && options.userAgent?.osFamily === "ios") {
+    // Proposed copy, pending review.
+    return (
+      `${PROTON_PASS}'s iPhone app can't protect a wallet: it doesn't return the key a wallet ` +
+      `needs. Try again with iCloud Keychain or 1Password. If ${PROTON_PASS} kept a zk.money ` +
+      "passkey from this attempt, delete it in the app."
+    )
+  }
+  // The row names Proton Pass, but another option was picked: only the sheet's own reaches it.
+  if (options.providerName === PROTON_PASS && options.localManagers?.includes("proton")) {
+    // Proposed copy, pending review.
+    return (
+      `${PROTON_PASS} answered, but only the sheet's ${PROTON_PASS} option can save a wallet ` +
+      `passkey there. ${tryAgainLocally(options.localManagers)}`
+    )
   }
   const lead = `${options.providerName ?? "This passkey manager"} can't protect a wallet yet.`
   if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`

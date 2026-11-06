@@ -12,7 +12,7 @@ import {
   type SavingsMoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
+import { useWalletPrompt } from "../../../src/session/walletPrompt"
 
 const h = vi.hoisted(() => ({
   executeSwapWithdrawal: vi.fn(),
@@ -178,7 +178,6 @@ describe("SwapExitModal", () => {
     container.remove()
     closeSession()
     vi.clearAllMocks()
-    clearWalletPrompt()
   })
 
   describe("a stuck swap", () => {
