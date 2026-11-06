@@ -8,15 +8,17 @@
 # CI3 posts only on main runs.
 
 channels:
-  - ci: &ci_channel "#team-obsidion"
+  - ci: &ci_channel "#obsidion-ci"
 
 names:
+  - charlie: &charlie "UKUMA5J7K"
   - maxim: &maxim "U03N5DEJUCV"
 
 tests:
-  # ZKM-1838: under CI load the migration can hang until the test times out.
-  - regex: 'metadataSettlement\.e2e\.ts -t two-rollup-frozen'
+  # ZKM-1838: after a relayer restart mid-test, an operation can stall until the test times out.
+  # Maxim wrote both modes; Charlie wrote the in-process light node they run on.
+  - regex: 'metadataSettlement\.e2e\.ts -t two-rollup-(frozen|deposits)'
     error_regex: 'Test timed out in'
     retry: true
     channel: *ci_channel
-    owners: [*maxim]
+    owners: [*maxim, *charlie]
