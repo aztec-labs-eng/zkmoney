@@ -1,50 +1,45 @@
 /**
- * Storage migration: the token rows older builds kept in one blob of `[address, token]` pairs.
- * Remove when no supported build older than the one that writes `acct/tokens` v1 remains.
+ * Storage migration: the token rows older builds saved, read for the symbol each names: the
+ * `acct/tokens` store, or before it the blob of `[address, token]` pairs. Remove when no supported
+ * build older than the one that writes `acct/balances` v2 remains.
  */
-import type { Token } from "@obsidion/sdk"
-import type { Write } from "../engine/database"
-import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/persistentStore"
+import type { Database, Write } from "../engine/database"
+import { decodeRecord } from "../engine/persistentStore"
 
 export const TOKENS_STORAGE_KEY = "obsidion_tokens"
+const TOKENS = "acct/tokens/"
 
-function isPair(item: unknown): item is [string, Token] {
-  if (!Array.isArray(item) || item.length !== 2) return false
-  const [key, t] = item as [unknown, Record<string, unknown> | null]
-  return (
-    typeof key === "string" &&
-    !!t &&
-    typeof t === "object" &&
-    typeof t.address === "string" &&
-    typeof t.name === "string" &&
-    typeof t.symbol === "string" &&
-    Number.isInteger(t.decimals) &&
-    (t.decimals as number) >= 0 &&
-    (t.logo === undefined || typeof t.logo === "string") &&
-    key === t.address
-  )
-}
+type Row = { address: string; symbol: string }
 
-/**
- * Version 1 carries the blob's rows, the last of one address winning. A blob with any invalid pair
- * carries nothing: the session seeds the wallet token's row again once the token builds. The blob
- * stays for one release.
- */
-export async function migrateTokens(
-  from: number | undefined,
-  w: Write,
-  prefix: string,
-): Promise<void> {
-  if (from !== undefined) throw new WalletError("invariant", `tokens: unknown version ${from}`)
-  const raw = await w.get(TOKENS_STORAGE_KEY)
-  if (raw === undefined) return
+const isRow = (t: unknown): t is Row =>
+  !!t &&
+  typeof t === "object" &&
+  typeof (t as Row).address === "string" &&
+  typeof (t as Row).symbol === "string"
+
+/** The blob's rows; one that does not parse names nothing. */
+function blobRows(raw: string | undefined): Row[] {
+  if (raw === undefined) return []
   let pairs: unknown
   try {
     pairs = JSON.parse(raw)
   } catch {
-    return // the decode boundary: an unreadable blob carries nothing
+    return [] // the decode boundary: an unreadable blob names nothing
   }
-  if (!Array.isArray(pairs) || !pairs.every(isPair)) return
-  for (const [address, token] of pairs) w.put(`${prefix}/${address}`, encodeRecord(token))
+  return Array.isArray(pairs)
+    ? pairs.flatMap((pair: unknown) =>
+        Array.isArray(pair) && isRow(pair[1]) && pair[0] === pair[1].address ? [pair[1]] : [],
+      )
+    : []
+}
+
+/** Each saved token's symbol by lowercase address; the store's rows win over the blob's. */
+export async function savedTokenSymbols(w: Write, db: Database): Promise<Map<string, string>> {
+  const [version, blob] = await w.getMany(["acct/meta/tokens", TOKENS_STORAGE_KEY])
+  const rows = version === undefined ? blobRows(blob) : []
+  for (const [, raw] of await db.range(TOKENS)) {
+    const row = decodeRecord(raw)
+    if (isRow(row)) rows.push(row)
+  }
+  return new Map(rows.map((row) => [row.address.toLowerCase(), row.symbol]))
 }

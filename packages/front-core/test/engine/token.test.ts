@@ -1,11 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
-import { formatUnits } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { RegisteredTeeSigner, TokenService } from "@obsidion/sdk"
-import { createBalances } from "../../src/engine/balances"
 import { fixed, valueOf, type Resource } from "../../src/engine/resource"
-import { derived, memoryStore } from "../../src/engine/store"
 import { teeSignerResource, tokenResource } from "../../src/engine/token"
 import type { TeeSignerSource } from "../../src/tee/teeSignerSource"
 import { fakeClock, flush, later } from "./taskTable"
@@ -205,34 +202,5 @@ describe("tokenResource", () => {
     expect(token.get().status).toBe("failed")
     await vi.advanceTimersByTimeAsync(4_000)
     expect(valueOf(token)).toBe(tokens[1])
-  })
-
-  it("renders the right figure over a row stored with the wrong decimals", async () => {
-    const { token } = setup(fixed("teeSigner", SIGNER))
-    token.demand()
-    await flush()
-    const balances = createBalances(
-      memoryStore({
-        records: [{ scope: "sandbox:0xacct", token: TOKEN, atomic: 5n * 10n ** 18n }],
-        loaded: true,
-        failed: false,
-      }),
-      {
-        network: "sandbox",
-        account: memoryStore({ value: { completeAddress: "0xacct" }, loaded: true }),
-        tokens: memoryStore({
-          records: [{ address: TOKEN, symbol: WALLET_TOKEN_SYMBOL, decimals: 6 }],
-          loaded: true,
-          failed: false,
-        }),
-        activeToken: derived([token], (s) => (s.status === "ready" ? TOKEN : null)),
-      },
-      memoryStore({ syncing: false, progress: null }).readonly,
-    )
-    balances.view.subscribe(() => {})
-    await flush()
-    const main = balances.view.get().main
-    const decimals = valueOf(token)?.metadata.decimals
-    expect(main && decimals !== undefined && formatUnits(main.atomic, decimals)).toBe("5")
   })
 })

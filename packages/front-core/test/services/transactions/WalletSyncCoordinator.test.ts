@@ -69,6 +69,7 @@ function harness(
         balance: bigint,
         anchor?: number,
         readAt?: number,
+        symbol?: string,
       ) => Promise<boolean>
     >(
       async (scope, token, balance, anchor) => (
@@ -385,7 +386,7 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
-  it("writes every token the snapshot read at its anchor, Main's first", async () => {
+  it("writes every token the snapshot read at its anchor, Main's first and named", async () => {
     const h = harness({ balance: () => 42n, others: () => ({ "0xsav": 7n }) })
     await h.start()
     expect(h.writes).toEqual([
@@ -396,6 +397,13 @@ describe("WalletSyncCoordinator", () => {
     expect(h.writes.slice(-2)).toEqual([
       { scope: "net:me", token: "0xtok", balance: 42n, anchor: 101 },
       { scope: "net:me", token: "0xsav", balance: 7n, anchor: 101 },
+    ])
+    // Only Main's read is named: a named share count would be a second candidate at boot.
+    expect(h.balanceStore.write.mock.calls.map((call) => call[5])).toEqual([
+      "DAI",
+      undefined,
+      "DAI",
+      undefined,
     ])
     h.stop()
   })
@@ -463,7 +471,14 @@ describe("WalletSyncCoordinator", () => {
       balance = 9n
 
       expect(await WalletSyncCoordinator.confirmBalance()).toBe(true)
-      expect(h.balanceStore.write).toHaveBeenLastCalledWith("net:me", "0xtok", 9n, 101, undefined)
+      expect(h.balanceStore.write).toHaveBeenLastCalledWith(
+        "net:me",
+        "0xtok",
+        9n,
+        101,
+        undefined,
+        "DAI",
+      )
       h.stop()
     })
 

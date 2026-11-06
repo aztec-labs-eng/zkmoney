@@ -8,10 +8,8 @@ import {
   createTurn,
   openDatabase,
   readyValue,
-  resolveAssetConstants,
   syncCatchUp,
   type Database,
-  type PersistentStore,
   type ProvingGate,
   type Turn,
   memoryStore,
@@ -24,15 +22,7 @@ import {
   valueOf,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import {
-  TokenService,
-  type ContractService,
-  type Network,
-  type Token,
-  type ObsidionAccount,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
+import { TokenService, type ContractService, type ObsidionWallet } from "@obsidion/sdk"
 import type { Config } from "wagmi"
 import type { WebBootConfig, WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
@@ -97,23 +87,6 @@ const documentVisible: ReadonlyStore<boolean> = {
     document.addEventListener("visibilitychange", listener)
     return () => document.removeEventListener("visibilitychange", listener)
   },
-}
-
-const tokenCreator =
-  (config: WebWalletConfig) =>
-  async (wallet: ObsidionWallet, account: ObsidionAccount, rows: PersistentStore<Token>) => {
-    const token = await TokenService.create(wallet, account)
-    await seedTokenRow(config.network, token, rows)
-    return token
-  }
-
-/** The wallet token's row, so the next cold boot names Main's cached balance before the token builds. */
-async function seedTokenRow(network: Network, token: TokenService, rows: PersistentStore<Token>) {
-  const address = token.tokenAddressOrNull?.toString()
-  const entry = resolveAssetConstants(network)[WALLET_TOKEN_SYMBOL]
-  if (!address || !entry) return
-  const row = { address, name: entry.name, symbol: entry.symbol, decimals: entry.decimals }
-  await rows.apply(address, (stored) => (stored ? undefined : row))
 }
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
@@ -311,7 +284,7 @@ export const pageSessionDeps =
             signIn: {
               storageId: namespace.id,
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
-              createToken: tokenCreator(page.config),
+              createToken: (wallet, account) => TokenService.create(wallet, account),
               handoff,
               previousAccount: getPreviousAccountWatcher(),
             },

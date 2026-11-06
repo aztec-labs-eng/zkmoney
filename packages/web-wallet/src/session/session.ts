@@ -29,7 +29,6 @@ import {
   createOperations,
   createPaylinks,
   createBalances,
-  createTokenRows,
   createMilestones,
   createNotifications,
   createNameClaims,
@@ -51,7 +50,6 @@ import {
   type Balances,
   type CatchUp,
   type Database,
-  type PersistentStore,
   type PendingRegistrationRecord,
   type RegistrationChange,
   type ReadonlyStore,
@@ -74,7 +72,6 @@ import type {
   Network,
   ObsidionAccount,
   ObsidionWallet,
-  Token,
   TokenService,
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -118,12 +115,7 @@ export interface PreviousAccountParts {
 export interface SignInDeps {
   storageId: string
   auth(wallet: ObsidionWallet): AlphaAuthService
-  /** Seeds the wallet token's row in `rows`. */
-  createToken(
-    wallet: ObsidionWallet,
-    account: ObsidionAccount,
-    rows: PersistentStore<Token>,
-  ): Promise<TokenService>
+  createToken(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
   /** A rotated wallet's previous account, whose history its own scans read. */
@@ -222,7 +214,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   // First, so their opens queue before the other stores' migrations: the balance is read first.
   const balanceStore = signIn ? createBalanceStore({ db }) : null
-  const tokenRows = signIn ? createTokenRows({ db }) : null
   const withdrawals = createWithdrawals({ db })
   const sipaDeposits = createSipaDeposits({
     db,
@@ -288,13 +279,13 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
         })
       : null
   const token: Resource<TokenService> | null =
-    signIn && account && tokenRows
+    signIn && account
       ? tokenResource({
           wallet,
           account,
           contractService,
           teeSigner,
-          create: (wallet, account) => signIn.createToken(wallet, account, tokenRows),
+          create: (wallet, account) => signIn.createToken(wallet, account),
         })
       : null
   return {
@@ -331,7 +322,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     burnDurations: createBurnDurations({ db }),
     rollup: deps.rollup,
     balanceStore,
-    tokenRows,
     account,
     token,
     page: deps.page,
@@ -470,8 +460,6 @@ export function openSession(deps: SessionDeps): Session {
     burnDurations: core.burnDurations,
     /** The account's last balance reads; a visitor has none. */
     balanceStore: core.balanceStore,
-    /** The account's token rows; a visitor has none. */
-    tokenRows: core.tokenRows,
     /** Null for a visitor. */
     account,
     /** Null for a visitor; built once a route that needs assets demands it. */
@@ -484,7 +472,6 @@ export function openSession(deps: SessionDeps): Session {
         {
           network: deps.page.config.network,
           account: accountRecord?.view ?? NOTHING_STORED,
-          tokens: core.tokenRows?.view ?? NO_RECORDS,
           activeToken: token
             ? derived([token], (s) =>
                 s.status === "ready" ? s.value.tokenAddressOrNull?.toString() ?? null : null,

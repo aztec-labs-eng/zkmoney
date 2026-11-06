@@ -3,13 +3,14 @@ import { describe, expect, it } from "vitest"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   createBalanceStore,
-  createTokenRows,
+  createBalances,
   selectEntry,
   type BalanceEntry,
 } from "../../src/engine/balances"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import { loadRecords } from "../../src/engine/persistentStore"
+import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
+import { memoryStore } from "../../src/engine/store"
 import { BALANCE_RECORDS_KEY } from "../../src/storageMigrations/balances"
 import { TOKENS_STORAGE_KEY } from "../../src/storageMigrations/tokens"
 
@@ -23,10 +24,6 @@ const db = (entries: Map<string, string>) => openDatabase(memoryBackend(entries)
 const balancesOver = (entries = new Map<string, string>()) => ({
   entries,
   store: createBalanceStore({ db: db(entries), now: () => 50 }),
-})
-const tokensOver = (entries: Map<string, string>) => ({
-  entries,
-  rows: createTokenRows({ db: db(entries) }),
 })
 
 describe("the balance anchor fence", () => {
@@ -122,7 +119,7 @@ describe("the balances storage migration", () => {
   ])("opens empty, saves its version and keeps the bytes when the blob %s", async (_, blob) => {
     const { store, entries } = balancesOver(seeded(blob))
     expect(await loadRecords(store.view)).toEqual([])
-    expect(entries.get(`${NS}acct/meta/balances`)).toBe("1")
+    expect(entries.get(`${NS}acct/meta/balances`)).toBe("2")
     expect(entries.get(BLOB)).toBe(blob)
     expect(await store.write(SCOPE, TOKEN, 1n, 10)).toBe(true)
     expect(selectEntry(store.view.get(), SCOPE, TOKEN)?.atomic).toBe(1n)
@@ -141,29 +138,70 @@ describe("the balances storage migration", () => {
   })
 })
 
-describe("the tokens storage migration", () => {
-  const BLOB = NS + TOKENS_STORAGE_KEY
-  const seeded = (blob: string) => new Map([[BLOB, blob]])
-
-  it("carries the rows by address, the last of one address winning", async () => {
-    const renamed = { ...ROW, name: "Renamed" }
-    const blob = JSON.stringify([
-      [TOKEN, ROW],
-      [TOKEN, renamed],
+describe("the balance symbols storage migration", () => {
+  const account = memoryStore({ value: { completeAddress: "0xacct" }, loaded: true })
+  const SETTLED = memoryStore({ syncing: false, progress: null }).readonly
+  /** What a boot shows before the token builds: the cached figure, named by its saved symbol. */
+  async function bootBeforeToken(entries: Map<string, string>) {
+    const { store } = balancesOver(entries)
+    const view = createBalances(
+      store.view,
+      { network: "sandbox", account, activeToken: memoryStore(null) },
+      SETTLED,
+    ).view
+    view.subscribe(() => {})
+    await loadRecords(store.view)
+    return { store, view: view.get() }
+  }
+  const v1 = (row = true) =>
+    new Map([
+      [`${NS}acct/meta/balances`, "1"],
+      [
+        `${NS}acct/balances/${SCOPE}:${TOKEN}`,
+        encodeRecord({ scope: SCOPE, token: TOKEN, atomic: 5n }),
+      ],
+      [`${NS}acct/meta/tokens`, "1"],
+      ...(row ? [[`${NS}acct/tokens/${TOKEN}`, encodeRecord(ROW)] as [string, string]] : []),
     ])
-    const { rows, entries } = tokensOver(seeded(blob))
-    expect(await loadRecords(rows.view)).toEqual([renamed])
-    expect(entries.get(BLOB)).toBe(blob)
+
+  it("boots with the old token rows and shows the named figure before the token builds", async () => {
+    const entries = v1()
+    const { store, view } = await bootBeforeToken(entries)
+    expect(view).toMatchObject({ main: { atomic: 5n }, live: false, known: true })
+    expect(selectEntry(store.view.get(), SCOPE, TOKEN)?.symbol).toBe(WALLET_TOKEN_SYMBOL)
+    expect(entries.get(`${NS}acct/meta/balances`)).toBe("2")
+    expect(entries.get(`${NS}acct/tokens/${TOKEN}`)).toBe(encodeRecord(ROW))
   })
 
-  it.each([
-    ["does not parse", "{not-json"],
-    ["is not a list", "null"],
-    ["holds a pair keyed by another address", JSON.stringify([["0xother", ROW]])],
-    ["holds a row with negative decimals", JSON.stringify([[TOKEN, { ...ROW, decimals: -1 }]])],
-  ])("loads empty and keeps the bytes when the blob %s", async (_, blob) => {
-    const { rows, entries } = tokensOver(seeded(blob))
-    expect(await loadRecords(rows.view)).toEqual([])
-    expect(entries.get(BLOB)).toBe(blob)
+  it("names the reads an older build's blobs hold, from their token blob", async () => {
+    const entries = new Map([
+      [
+        NS + BALANCE_RECORDS_KEY,
+        JSON.stringify({ a: { scope: SCOPE, tokenAddress: TOKEN, balance: "5" } }),
+      ],
+      [NS + TOKENS_STORAGE_KEY, JSON.stringify([[TOKEN, ROW]])],
+    ])
+    expect((await bootBeforeToken(entries)).view).toMatchObject({
+      main: { atomic: 5n },
+      known: true,
+    })
+  })
+
+  it("keeps a read with no saved row, unnamed, and shows no figure for it", async () => {
+    const { store, view } = await bootBeforeToken(v1(false))
+    expect(selectEntry(store.view.get(), SCOPE, TOKEN)).toEqual({
+      scope: SCOPE,
+      token: TOKEN,
+      atomic: 5n,
+    })
+    expect(view).toMatchObject({ main: null, known: false })
+  })
+
+  it("changes nothing on a second open", async () => {
+    const entries = v1()
+    await bootBeforeToken(entries)
+    const first = new Map(entries)
+    await bootBeforeToken(entries)
+    expect(entries).toEqual(first)
   })
 })

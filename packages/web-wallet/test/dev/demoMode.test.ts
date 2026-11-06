@@ -268,23 +268,19 @@ describe("seeded session", () => {
     expect(help).not.toContain("(no description)")
   })
 
-  it("seeds the token + balance pair the home figure hydrates from", async () => {
+  it("seeds the named balance the home figure hydrates from", async () => {
     await seed("fresh")
     const { loadRecords, selectEntry } = await import("@obsidion/front-core")
     const { DEMO_BALANCE_RAW, DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import(
       "../../src/dev/demoFixtures"
     )
-    const { tokenRows, balanceStore } = (await import("../support/session")).openTestSession({
-      config,
-    })
-    expect(await loadRecords(tokenRows!.view)).toEqual([
-      { address: DEMO_L2_TOKEN, name: "DAI", symbol: "DAI", decimals: 18 },
-    ])
+    const { balanceStore } = (await import("../support/session")).openTestSession({ config })
     const scope = `${config.network}:${DEMO_COMPLETE_ADDRESS}`
     await loadRecords(balanceStore!.view)
-    expect(selectEntry(balanceStore!.view.get(), scope, DEMO_L2_TOKEN)?.atomic).toBe(
-      DEMO_BALANCE_RAW,
-    )
+    expect(selectEntry(balanceStore!.view.get(), scope, DEMO_L2_TOKEN)).toMatchObject({
+      atomic: DEMO_BALANCE_RAW,
+      symbol: "DAI",
+    })
   })
 
   it("seeds the empty scenario with a known zero balance and no transactions", async () => {

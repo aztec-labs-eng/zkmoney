@@ -15,6 +15,7 @@
  * Its first published balance reaches `firstBalance`; its first pass to reach head, `historyAtHead`.
  */
 
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { type WalletBalanceRead, type WalletSyncSource, TokenActionEnum } from "@obsidion/sdk"
 import type { Transaction } from "../../../types/transactions"
 import type { WithdrawalRecord } from "../bridge/types"
@@ -252,8 +253,17 @@ export class WalletSyncCoordinator {
       throw new WalletError("balance.unread", "wallet snapshot omitted its balance")
     let stored = false
     for (const [token, value] of Object.entries(balances)) {
-      const wrote = await store.write(scope, token, value, anchor, readAt?.[token])
-      if (token === tokenAddress) stored = wrote
+      const main = token === tokenAddress
+      const wrote = await store.write(
+        scope,
+        token,
+        value,
+        anchor,
+        readAt?.[token],
+        // Named, Main's cached read shows on the next boot before the token builds.
+        main ? WALLET_TOKEN_SYMBOL : undefined,
+      )
+      if (main) stored = wrote
     }
     return stored
   }
