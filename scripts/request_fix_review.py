@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Requests a review of a LabsBox fix PR from the assignees of the CI issues it fixes.
 
-.github/workflows/request-fix-review.yml runs this when LabsBox opens a PR. Each "Fixes #N" in the
-body that names a flaky-test or test-failure issue adds that issue's assignees as reviewers. If
-GitHub refuses the request, a PR comment mentions them instead. This never fails the job.
+If GitHub refuses the request, a PR comment mentions them instead. It never fails the job.
 """
 import json
 import os
