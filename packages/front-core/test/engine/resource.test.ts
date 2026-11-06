@@ -205,6 +205,111 @@ describe("resource", () => {
     expect(await readyValue(r)).toBe(2)
   })
 
+  it("keeps a value past `keep` readable while its next read runs, shared, then takes the new one", async () => {
+    const reads = [deferred<number>(), deferred<number>()]
+    let n = 0
+    const r = resource(
+      "r",
+      { from: [], lazy: true, retry: "onStart", keep: 0 },
+      () => reads[n++]!.promise,
+    )
+    r.start()
+    reads[0]!.resolve(1)
+    await flush()
+    const fresh = readyValue(r)
+    expect(r.get()).toEqual({ status: "ready", value: 1, refreshing: true })
+    r.start()
+    expect(n).toBe(2)
+    reads[1]!.resolve(2)
+    expect(await fresh).toBe(2)
+    expect(r.get()).toEqual({ status: "ready", value: 2 })
+  })
+
+  it("drops to pending when a read past `keep` resolves undefined", async () => {
+    let n = 0
+    const r = resource("r", { from: [], lazy: true, retry: "onStart", keep: 0 }, async () =>
+      n++ === 0 ? 1 : undefined,
+    )
+    expect(await readyValue(r)).toBe(1)
+    r.start()
+    await flush()
+    expect(status(r)).toBe("pending")
+  })
+
+  it("fails when a read past `keep` rejects, and `readyValue` rejects with its error", async () => {
+    const next = deferred<number>()
+    let n = 0
+    const r = resource("r", { from: [], lazy: true, retry: "onStart", keep: 0 }, async () =>
+      n++ === 0 ? 1 : next.promise,
+    )
+    expect(await readyValue(r)).toBe(1)
+    const fresh = readyValue(r)
+    next.reject(new Error("down"))
+    await expect(fresh).rejects.toThrow("down")
+    expect(status(r)).toBe("failed")
+  })
+
+  it("drops a value to pending on `retry()` during its read past `keep`, ignoring that read", async () => {
+    const reads = [deferred<number>(), deferred<number>(), deferred<number>()]
+    let n = 0
+    const r = resource(
+      "r",
+      { from: [], lazy: true, retry: "onStart", keep: 0 },
+      () => reads[n++]!.promise,
+    )
+    r.start()
+    reads[0]!.resolve(1)
+    await flush()
+    r.start()
+    r.retry()
+    expect(status(r)).toBe("pending")
+    reads[1]!.resolve(2)
+    await flush()
+    expect(status(r)).toBe("pending")
+    reads[2]!.resolve(3)
+    await flush()
+    expect(r.get()).toEqual({ status: "ready", value: 3 })
+  })
+
+  it("drops a value to pending on an input change during its read past `keep`, ignoring that read", async () => {
+    const a = later<number>("a")
+    const reads = [deferred<number>(), deferred<number>(), deferred<number>()]
+    let n = 0
+    const r = resource(
+      "r",
+      { from: [a.resource], backoff: "manual", keep: 0 },
+      () => reads[n++]!.promise,
+    )
+    a.ready(1)
+    reads[0]!.resolve(10)
+    await flush()
+    r.start()
+    a.ready(2)
+    expect(status(r)).toBe("pending")
+    reads[1]!.resolve(20)
+    await flush()
+    expect(status(r)).toBe("pending")
+    reads[2]!.resolve(30)
+    await flush()
+    expect(r.get()).toEqual({ status: "ready", value: 30 })
+  })
+
+  it("shows a reader its value throughout a read that a second reader starts past `keep`", async () => {
+    const next = deferred<number>()
+    let n = 0
+    const r = resource("r", { from: [], lazy: true, retry: "onStart", keep: 1_000 }, async () =>
+      n++ === 0 ? 1 : next.promise,
+    )
+    expect(await readyValue(r)).toBe(1)
+    const seen: (number | undefined)[] = []
+    r.subscribe(() => seen.push(valueOf(r)))
+    await vi.advanceTimersByTimeAsync(1_000)
+    r.start()
+    next.resolve(2)
+    await flush()
+    expect(seen).toEqual([1, 2])
+  })
+
   it("shares a build that outlasts `keep` with every start while it runs", async () => {
     const slow = deferred<string>()
     const builds: string[] = []

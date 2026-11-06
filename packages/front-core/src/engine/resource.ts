@@ -16,7 +16,8 @@ export interface Backoff {
 
 export type ResourceState<T> =
   | { status: "pending" }
-  | { status: "ready"; value: T }
+  /** `refreshing` while a read past `keep` runs; the value stays readable until it lands. */
+  | { status: "ready"; value: T; refreshing?: true }
   | { status: "failed"; error: unknown; retryAt?: number }
 
 export interface Resource<T> extends ReadonlyStore<ResourceState<T>> {
@@ -40,7 +41,10 @@ export type ResourceSpec<From extends readonly Resource<unknown>[]> = {
   from: From
   /** Builds nothing until `start()`. */
   lazy?: boolean
-  /** How long a ready value is kept, in ms: a start after that builds it again. Forever by default. */
+  /**
+   * How long a ready value is fresh, in ms: a start after that reads it again and keeps the value
+   * until the read lands. Forever by default.
+   */
   keep?: number
   /** Another reason to rebuild, such as a manifest roll; heard once started. Returns the unsubscribe. */
   changes?(onChange: () => void): () => void
@@ -65,8 +69,8 @@ export function valueOf<T>(r: ReadonlyStore<ResourceState<T>>): T | undefined {
 }
 
 /**
- * `r`'s value once ready; starts it. Rejects with the build's error when it fails, and stops
- * waiting once `signal` aborts.
+ * `r`'s value once ready and not refreshing; starts it. Rejects with the build's error when it
+ * fails, and stops waiting once `signal` aborts.
  */
 export function readyValue<T>(r: Resource<T>, signal?: AbortSignal): Promise<T> {
   r.start()
@@ -82,7 +86,7 @@ export function readyValue<T>(r: Resource<T>, signal?: AbortSignal): Promise<T> 
     const check = () => {
       if (done) return
       const state = r.get()
-      if (state.status === "ready") end(() => resolve(state.value))
+      if (state.status === "ready" && !state.refreshing) end(() => resolve(state.value))
       else if (state.status === "failed") end(() => reject(state.error))
     }
     const off = r.subscribe(check)
@@ -125,16 +129,19 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
       : undefined
   }
 
-  const release = () => {
+  const release = (keepValue = false) => {
     clearTimeout(timer)
     run?.abort()
     run = undefined
     built = undefined
-    if (state.get().status !== "pending") state.set({ status: "pending" })
+    if (!keepValue && state.get().status !== "pending") state.set({ status: "pending" })
   }
 
-  const buildFrom = (values: unknown[]) => {
-    release()
+  /** `refresh` keeps a ready value readable, marked refreshing, until this build lands. */
+  const buildFrom = (values: unknown[], refresh = false) => {
+    const held = refresh ? state.get() : undefined
+    release(held?.status === "ready")
+    if (held?.status === "ready") state.set({ ...held, refreshing: true })
     const current = (run = new AbortController())
     built = values
     builtAt = Date.now()
@@ -150,7 +157,11 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
     }
     build(values as Values<From>, { signal, follow }).then(
       (value) => {
-        if (signal.aborted || value === undefined) return
+        if (signal.aborted) return
+        if (value === undefined) {
+          if (state.get().status !== "pending") state.set({ status: "pending" })
+          return
+        }
         failures = 0
         state.set({ status: "ready", value })
       },
@@ -167,12 +178,12 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
   }
 
   /** Builds when started and every input is ready, unless the value in place was built from the same inputs. */
-  const follows = (force = false) => {
+  const follows = (force = false, refresh = false) => {
     if (closed || !started) return
     const values = inputs()
     if (!values) return release()
     const same = built?.length === values.length && values.every((v, i) => Object.is(v, built?.[i]))
-    if (force || !same) buildFrom(values)
+    if (force || !same) buildFrom(values, refresh)
   }
 
   const offs = spec.from.map((r) => r.subscribe(() => follows()))
@@ -192,8 +203,9 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
         return follows()
       }
       const now = state.get()
-      const failed = now.status === "failed" && spec.retry === "onStart"
-      if (failed || (now.status === "ready" && Date.now() - builtAt >= keep)) follows(true)
+      if (now.status === "failed" && spec.retry === "onStart") follows(true)
+      else if (now.status === "ready" && !now.refreshing && Date.now() - builtAt >= keep)
+        follows(true, true)
     },
     retry: () => follows(true),
     close() {
