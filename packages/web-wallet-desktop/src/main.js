@@ -187,7 +187,8 @@ async function start() {
     torProxy = watchProxy(config.tor.proxy)
   }
 
-  // Injected into the page with the bridge; gates the L1 proxy.
+  // Tor's state, sent to the page with the bridge. With Tor on, the L1 proxy forwards requests
+  // only while Tor is connected.
   const torStatus = createTorStatus({
     enabled: config.tor.enabled,
     reachable: () => Boolean(torProxy?.reachable()),

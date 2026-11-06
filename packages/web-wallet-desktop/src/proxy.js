@@ -87,7 +87,8 @@ function matchProxy(pathname, proxies) {
 }
 
 const SERVICE_PREFIX = "/svc/"
-// One deadline for the whole exchange, above the wallet's own 15 s and 30 s.
+// Time limit for a whole request and answer. Longer than the wallet's own timeouts (15 s, or 30 s
+// under Tor), so the wallet's timeout fires first.
 const DEADLINE_MS = 60_000
 // Caps the request and the answer alike.
 const BODY_LIMIT = 5 * 1024 * 1024
@@ -102,12 +103,12 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 // Sent upstream; anything else (cookies, user agent, referrer) stays on the machine. No
 // accept-encoding: the answer is read to restore the page's JSON-RPC ids.
 const REQUEST_HEADERS = ["content-type", "accept", "origin"]
-// Relayed to the page; anything else (cookies, Clear-Site-Data, CSP) is the upstream's business.
+// Headers relayed to the page; all others (cookies, Clear-Site-Data, CSP) are dropped.
 const RESPONSE_HEADERS = ["content-type", "content-encoding"]
 
 /**
- * A service's upstream policy: the header that names the upstream and the group alphabet. With a
- * `defaultUpstream`, the header value `default` stands for it.
+ * A service's upstream policy: the header that names the upstream and the pattern a group must
+ * match. With a `defaultUpstream`, the header value `default` stands for it.
  */
 const L1_SERVICE = {
   upstreamHeader: "x-obsidion-l1-upstream",
@@ -178,9 +179,9 @@ function parseJson(buffer) {
   }
 }
 
-// The page numbers JSON-RPC ids from one counter, which would let the upstream join groups: each
-// group's requests take ids from a sequence of its own, recorded in `ids` (sent -> page's). A body
-// that is not JSON passes unchanged.
+// The page numbers JSON-RPC ids from one counter, so the upstream could link groups by their ids.
+// Each group's requests get ids from a sequence of their own instead; `ids` maps each sent id back
+// to the page's. A body that is not JSON passes unchanged.
 function renumber(body, entry, ids) {
   const parsed = parseJson(body)
   if (parsed === undefined) return body
@@ -205,8 +206,8 @@ function restoreIds(body, ids) {
   return Buffer.from(JSON.stringify(parsed))
 }
 
-// Reads a stream up to `limit` bytes. Calls `done(error, body)` once; `error.tooLarge` past it, and
-// the caller ends the stream.
+// Reads a stream up to `limit` bytes and calls `done(error, body)` once. Past `limit`, the error
+// has `tooLarge` set and the caller must end the stream.
 function readCapped(stream, limit, done) {
   const chunks = []
   let size = 0
@@ -227,13 +228,8 @@ function readCapped(stream, limit, done) {
 
 /**
  * The `POST /svc/<service>/<group>` forwarder. `services` maps each service name to its policy
- * (`L1_SERVICE` and its `defaultUpstream`). Each (service, group) gets its own keep-alive agent, so
- * groups never share a connection, and its own JSON-RPC id sequence. With `socksPort`, each agent
- * dials Tor with `<service>/<group>` as its SOCKS username and the launch password plus the agent's
- * serial as its password, so each agent gets its own circuit; requests are refused while `torUp()`
- * is false. Under Tor, an answer of 403 or 429, or a failure before any answer, closes the group's
- * agent and resends on a new one, up to `CIRCUIT_RETRIES` times. Plain http (loopback only) is
- * dialed directly. Upstream redirects are refused. Group names and upstream URLs are never logged.
+ * (`L1_SERVICE` plus its `defaultUpstream`). With `socksPort`, each agent gets its own Tor circuit,
+ * and requests are refused while `torUp()` is false. The README lists the full rules.
  *
  * The handler returns true when it took the request; `handle.owns(pathname)` says whether it would.
  */

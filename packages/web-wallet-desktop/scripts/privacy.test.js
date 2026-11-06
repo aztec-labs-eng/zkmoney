@@ -79,7 +79,7 @@ test("with Tor on, each group reaches the upstream through SOCKS alone, on its o
     assert.ok(c.password.startsWith(`${PASSWORD}#`))
   }
 
-  // Each SOCKS username and connection carries one group's addresses, and numbers its ids alone.
+  // Each SOCKS username and connection carries one group's addresses, with its own JSON-RPC ids.
   const byUsername = new Map()
   const byConnection = new Map()
   for (const request of upstream.seen.requests) {

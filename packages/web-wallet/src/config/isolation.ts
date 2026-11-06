@@ -37,8 +37,9 @@ export function onceGroup(): IsolationGroup {
 const PATH_SAFE = /^[a-z]+(?::[A-Za-z0-9_-]{1,80})?$/
 
 /**
- * The group as the launcher's `/svc/l1/<group>` path accepts it. An id outside that alphabet is
- * replaced by its hash, which keeps groups distinct; a kind outside it hashes the whole group.
+ * The group in a form the launcher's `/svc/l1/<group>` path accepts. If the part after the colon
+ * has other characters, it is replaced by its hash, which keeps groups distinct. If the part before
+ * the colon has other characters, the whole group is hashed.
  */
 export function groupPath(group: IsolationGroup): string {
   if (PATH_SAFE.test(group)) return group
