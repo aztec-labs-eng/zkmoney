@@ -7,10 +7,12 @@ import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import {
   WITHDRAWAL_PHASE_COPY,
+  upgradeRunsOf,
+  type ActivityItem,
   type SIPADepositPhase,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { depositRowStatusLabel } from "../../../src/ui/screens/activityView"
+import { depositRowStatusLabel, upgradeRowStatusLabel } from "../../../src/ui/screens/activityView"
 import { depositStatus } from "../../../src/ui/screens/DepositDetailModal"
 import { statusBadgeStyle } from "@obsidion/web-ds"
 
@@ -123,5 +125,29 @@ describe("WITHDRAWAL_PHASE_LABEL", () => {
     expect(WITHDRAWAL_PHASE_LABEL.done).toBeUndefined()
     expect(WITHDRAWAL_PHASE_LABEL.submitting).toBe("Pending")
     expect(WITHDRAWAL_PHASE_LABEL.failed).toBe("Failed")
+  })
+})
+
+describe("upgradeRowStatusLabel", () => {
+  const batch = (state: "sent" | "received"): ActivityItem =>
+    ({
+      kind: "upgrade.batch",
+      batch: {
+        run: "run",
+        id: "remaining-0",
+        recipient: "0xr",
+        amount: "1",
+        state,
+        approved: true,
+        startTime: 1,
+      },
+    } as ActivityItem)
+
+  it("badges each step an unsettled upgrade shows", () => {
+    for (const state of ["sent", "received"] as const) {
+      const label = upgradeRowStatusLabel(upgradeRunsOf([batch(state)])[0]!)
+      expect(label, state).toBeDefined()
+      expect(statusBadgeStyle(label!), state).toBeDefined()
+    }
   })
 })
