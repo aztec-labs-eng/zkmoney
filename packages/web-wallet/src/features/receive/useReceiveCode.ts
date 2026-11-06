@@ -5,7 +5,6 @@ import {
   payerAddedToContacts,
   randomCodeRequestId,
   payerForPaidLink,
-  useContractServiceContext,
   type ContactRow,
   type ReceiveCode,
   useResource,
@@ -117,10 +116,10 @@ export function useReceiveCode(enabled: boolean) {
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const rollupAddress = obsidionWallet?.networkId
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
   const tokenService = useResource(useSession().token)
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const { requests, sipaDeposits, sipaAddresses, receiveCodes } = session
   /** The code this visit resolved, as committed; a saved code shows only once it is resolved. */
   const [code, setCode] = useState<ReceiveCode>()
@@ -171,7 +170,7 @@ export function useReceiveCode(enabled: boolean) {
             tokenDecimals: token.decimals,
             tokenSymbol: token.symbol,
             networkId: rollupAddress,
-            baseUrl: requestLinkOrigin(),
+            baseUrl: requestLinkOrigin(session.network),
             ...args,
           },
           requests,
@@ -285,8 +284,8 @@ export function useReceiveCode(enabled: boolean) {
     const replaceStale = () => {
       if (!code.address || codeIsStale(code, Date.now(), deps?.requester)) refresh()
     }
-    return session.pace.every(POLL_MS, replaceStale) // slice-check-ignore: ZKM-1707
-  }, [code, payment, demo, refresh, deps?.requester, session.pace])
+    return session.page.pace.every(POLL_MS, replaceStale) // slice-check-ignore: ZKM-1707
+  }, [code, payment, demo, refresh, deps?.requester, session.page.pace])
 
   // Private: a receive carrying the code's request id pays it.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806

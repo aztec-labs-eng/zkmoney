@@ -10,7 +10,6 @@ import {
   type UsdValuation,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import {
@@ -163,8 +162,7 @@ export function DepositFromWalletModal({
   // The picked token's row: its cap, its capacity bucket and the token it credits.
   const txAmountCap = useRowTxAmountCap(token.settlesIn)
   const depositTokens = useDepositTokens()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = useSession().page
   const isSandbox = config.network === Network.SANDBOX
   const [amount, setAmount] = useState(fixedAmount ?? "")
   const [phase, setPhase] = useState<"form" | "confirm" | "depositing">("form")
@@ -183,7 +181,7 @@ export function DepositFromWalletModal({
     account: l1.account,
     wrongChain: l1.wrongChain,
     token: token.address,
-    pace: useSession().pace,
+    pace: useSession().page.pace,
   })
   // A later read supersedes the balance a rejected transfer reported.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806

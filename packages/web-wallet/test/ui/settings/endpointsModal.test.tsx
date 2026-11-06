@@ -9,31 +9,27 @@ import { startTabBoundOperation } from "../../support/operations"
 
 type Kind = "node" | "l1Rpc" | "enclave"
 
-// The booted config: each endpoint is the default unless the record holds one.
-vi.mock("../../../src/config/env", async () => {
-  const { readEndpointOverrides } = await import("../../../src/config/endpointOverrides")
+const { EndpointsModal } = await import("../../../src/ui/EndpointsModal")
+const { readEndpointOverrides } = await import("../../../src/config/endpointOverrides")
+
+/** The booted config: each endpoint is the default unless the record holds one. */
+function config() {
+  const stored = readEndpointOverrides()
   const provenance = (custom?: string) => ({
     source: custom ? "settings" : "default",
     isDefault: !custom,
   })
   return {
-    getConfig: () => {
-      const stored = readEndpointOverrides()
-      return {
-        nodeUrl: stored.node ?? "https://node.default.example/rpc",
-        l1RpcUrl: stored.l1Rpc ?? "https://rpc.default.example",
-        enclaveUrl: stored.enclave ?? "",
-        endpoints: {
-          node: provenance(stored.node),
-          l1Rpc: provenance(stored.l1Rpc),
-          enclave: provenance(stored.enclave),
-        },
-      }
+    nodeUrl: stored.node ?? "https://node.default.example/rpc",
+    l1RpcUrl: stored.l1Rpc ?? "https://rpc.default.example",
+    enclaveUrl: stored.enclave ?? "",
+    endpoints: {
+      node: provenance(stored.node),
+      l1Rpc: provenance(stored.l1Rpc),
+      enclave: provenance(stored.enclave),
     },
-  }
-})
-
-const { EndpointsModal } = await import("../../../src/ui/EndpointsModal")
+  } as never
+}
 
 const RECORD = "webwallet.endpoints"
 let root: Root
@@ -46,7 +42,9 @@ async function mount() {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => root.render(<EndpointsModal onClose={onClose} reload={reload} />))
+  await act(async () =>
+    root.render(<EndpointsModal config={config()} onClose={onClose} reload={reload} />),
+  )
 }
 
 const store = (record: Record<string, string>) =>

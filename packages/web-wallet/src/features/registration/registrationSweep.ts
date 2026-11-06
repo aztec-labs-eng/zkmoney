@@ -23,6 +23,7 @@ import {
   createOxideL1Reader,
   createRegistrationSipaDeriver,
   deriveRecordedRegistrationSipa,
+  readyValue,
   signAccountDigest,
   deriveBootstrapKey,
   consentDigest,
@@ -43,8 +44,8 @@ import {
 } from "@obsidion/front-core"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { getConfig, l1Transport } from "../../config/env"
-import { getFeeTokenBridgeTuple, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { requireTupleField } from "../../config/oxideTuple"
 import {
   assertSweepCapacity,
   readSipaDeployed,
@@ -60,7 +61,6 @@ import {
   type L1ExitStage,
 } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { txAmountCap } from "../token/oxideToken"
 import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import { seededRegistrationSalt } from "./registrationDepositSeed"
@@ -126,15 +126,13 @@ export interface RegistrationSweepDeps {
 export async function manualRegistrationSweep(
   session: Pick<
     Session,
-    "registrations" | "sipaDeposits" | "nameClaims" | "sipaProcessingObserver" | "signup"
+    "registrations" | "sipaDeposits" | "nameClaims" | "sipaProcessingObserver" | "signup" | "page"
   >,
   record: PendingRegistrationRecord,
   opts: ManualRegistrationSweepOptions,
 ): Promise<Hex> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { tuple, env, publicClient } = await oxideEnvFor(config)
+  const { config, chain } = session.page
+  const { tuple, env, publicClient } = await readyValue(chain.oxideEnv)
   return runRegistrationSweep(
     {
       env,
@@ -143,18 +141,18 @@ export async function manualRegistrationSweep(
       reader: createOxideL1Reader(publicClient),
       derive: createRegistrationSipaDeriver({ publicClient, env, tuple }),
       claim: (...args) => requireNameClaim(session, ...args),
-      schedule: () => readRegistrationSchedule(config),
+      schedule: () => readRegistrationSchedule(session.page),
       cap: () =>
-        // eslint-disable-next-line local/page-singleton -- ZKM-1778
-        getFeeTokenBridgeTuple(config).then((fee) =>
-          txAmountCap(publicClient, requireTupleField(fee, "portal") as Address),
+        readyValue(chain.feeTokenBridgeTuple).then((fee) =>
+          readyValue(chain.txAmountCap(requireTupleField(fee, "portal") as Address, publicClient)),
         ),
-      tokens: () => sipaFundingTokens(config, record.depositToken as Address, "registration"),
+      tokens: () => sipaFundingTokens(session.page, record.depositToken as Address, "registration"),
       capacity: (live) =>
         session.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
         Promise.resolve(undefined),
       channel: () =>
         registrationSweepChannel(
+          config,
           record,
           createPublicClient({ transport: l1Transport(config) }),
           opts,
@@ -382,12 +380,11 @@ async function settleSweep(
 
 /** Same channel split as the plain self-sweep: injected wallet, or the desktop helper page. */
 async function registrationSweepChannel(
+  config: WebWalletConfig,
   record: PendingRegistrationRecord,
   publicClient: PublicClient,
   opts: ManualRegistrationSweepOptions,
 ): Promise<L1ExitChannel> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {
       pace: opts.pace,

@@ -26,7 +26,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     secret: { toString: () => SECRET },
   }),
 }))
-await (await import("../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),

@@ -29,13 +29,13 @@ import {
   TextField,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig, l1ChainFor } from "../../../config/env"
+import { l1ChainFor } from "../../../config/env"
 import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
-import { HashRow, l1TxUrl, whenLabel } from "../../../ui/detailRows"
+import { HashRow, l1Links, whenLabel } from "../../../ui/detailRows"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
@@ -126,8 +126,8 @@ export function DepositExitModal({
   onRecovered?: (hash: Hex) => void
   onClose: () => void
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = useSession().page
+  const { l1TxUrl } = l1Links(config)
   const depositTokens = useDepositTokens()
   const settled = settlementSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
@@ -248,7 +248,7 @@ export function DepositExitModal({
       destination: bridgeMode ? (destination as Address) : undefined,
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,
-      pace: session.pace,
+      pace: session.page.pace,
       // Confirming means the wallet answered; the slot frees before the receipt lands.
       onStage: (next: L1ExitStage) => {
         setStage(next)

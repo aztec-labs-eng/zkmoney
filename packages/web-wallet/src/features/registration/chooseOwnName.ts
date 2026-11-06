@@ -6,7 +6,6 @@ import {
 import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
 import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { collectOnboardingKeys, saveIdentity, type OnboardingKeys } from "../../session/account"
 import type { Session } from "../../session/session"
@@ -34,7 +33,7 @@ export type ChosenNameClaim = (
 
 /** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(
-  session: RegistrationReads & Pick<Session, "database" | "device" | "identity" | "auth">,
+  session: RegistrationReads & Pick<Session, "database" | "device" | "identity" | "auth" | "page">,
   tag: string,
   account: ObsidionAccount,
   claim: ClaimOver,
@@ -57,15 +56,14 @@ export async function chooseOwnName(
   }
   const keys = await collectOnboardingKeys(session, account)
   await claim(tag, keys, open.record)
-  await saveIdentity(session, { ...identity, handle: tag, pending: true })
+  await saveIdentity(session.page, { ...identity, handle: tag, pending: true })
   console.info("[passkey] renaming the passkey to", tag)
   const { credentialId, passkeyMap } = session.device.get()
   if (!credentialId) {
     console.warn("[passkey] rename skipped: no active credential")
     return
   }
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { rpId } = getConfig()
+  const { rpId } = session.page.config
   const userHandle = userHandleFor(passkeyMap, rpId, credentialId)
   if (userHandle) renamePasskey(rpId, base64UrlToBytes(userHandle), tag)
   else console.warn("[passkey] rename skipped: no user handle stored for this passkey")

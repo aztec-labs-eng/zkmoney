@@ -27,7 +27,6 @@ import {
   TwoPartyAmountCard,
   avatarColors,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
 import { showReportableError } from "../../../errors/errorModal"
 import { fireEvent, requestAmountBucket } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
@@ -236,7 +235,7 @@ function ContactDetail() {
     setAdding(true)
     setAddError("")
     try {
-      const result = await saveUnsavedContact(accountContacts(session), entry)
+      const result = await saveUnsavedContact(session, accountContacts(session), entry)
       if (!sameVisit()) return
       if (result === "changed") setAddError(copy.errors.changed)
     } catch (e) {
@@ -315,9 +314,7 @@ function ContactDetail() {
     if (!entry?.tag || !requestDraft || submitting || upgraded !== true) return
     setSubmitting(true)
     try {
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      const config = getConfig()
-      const walletAsset = resolveAssetConstants(config.network).DAI
+      const walletAsset = resolveAssetConstants(session.network).DAI
       const row = newOutgoingRequest(
         entry.tag,
         requestDraft.amount,
@@ -340,7 +337,7 @@ function ContactDetail() {
       if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {
         broadcaster,
-        resolveXmtpAddress,
+        resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
         requesterTag,
         // The wire value peers compare on receive.
         networkId,

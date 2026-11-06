@@ -24,17 +24,6 @@ const h = vi.hoisted(() => ({
   showReportableError: vi.fn(),
 }))
 
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({
-    l1ChainId: 11155111,
-    l1RpcUrl: "http://127.0.0.1:8545",
-    l1Chain: {
-      name: "Sepolia",
-      blockExplorers: { default: { url: "https://sepolia.etherscan.io" } },
-    },
-  }),
-}))
 vi.mock("../../../src/session/l1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => ({

@@ -1,31 +1,7 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
-import { AccountServiceClient } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
-import { createExternalState } from "../../lib/externalState"
-import { isBaseUnits } from "./ticketThreshold"
-
-/** What the claim server offers a paylink signup: the threshold and the reduced schedule it buys. */
-export interface GoldenTicketOffer {
-  threshold: string
-  schedule: { fee: string; minDeposit: string }
-}
-
-/**
- * Null when the network issues no tickets (none configured, or paused), or the server predates the
- * schedule in `/domain/info`: without the schedule the wallet cannot price the slice before
- * spending a ticket, so the link is claimed on Home after an ordinary signup instead.
- */
-export async function fetchGoldenTicketOffer(): Promise<GoldenTicketOffer | null> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const info = await new AccountServiceClient(getConfig().accountServiceUrl, {
-    readOnly: true,
-  }).domainInfo()
-  const ticket = info.goldenTicket
-  if (!ticket?.schedule) return null
-  // A threshold no note can be compared against is a failed read, not an offer.
-  if (!isBaseUnits(ticket.threshold)) throw new Error("invalid golden ticket threshold")
-  return { threshold: ticket.threshold, schedule: ticket.schedule }
-}
+import { useCallback, useEffect, useState } from "react"
+import { useResource } from "@obsidion/front-core"
+import { useSession } from "../../session/session"
+import type { GoldenTicketOffer, PageTicketOffer } from "./ticketOffer"
 
 /** The offer read as a page sees it. `offer` is undefined while the read is in flight or failed. */
 export interface GoldenTicketOfferRead {
@@ -35,45 +11,28 @@ export interface GoldenTicketOfferRead {
   retry: () => void
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let prefetched: Promise<GoldenTicketOffer | null> | undefined
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const prefetchedOffer = createExternalState<{ offer: GoldenTicketOffer | null } | undefined>(
-  undefined,
-)
-
 /** Starts the read before the page that shows it mounts; that page's first read takes it. */
-export function prefetchGoldenTicketOffer(): void {
-  if (prefetched) return
-  prefetched = fetchGoldenTicketOffer()
-  prefetched.then(
-    (offer) => prefetchedOffer.set({ offer }),
-    () => {},
-  )
-}
+export const prefetchGoldenTicketOffer = (offers: PageTicketOffer): void => offers.early.demand()
 
 /** The prefetched offer once it has landed. */
-export function usePrefetchedGoldenTicketOffer(): GoldenTicketOffer | null | undefined {
-  return useSyncExternalStore(prefetchedOffer.subscribe, prefetchedOffer.get)?.offer
-}
+export const usePrefetchedGoldenTicketOffer = (offers: PageTicketOffer) => useResource(offers.early)
 
+/** The session page's offer. */
 export function useGoldenTicketOffer(): GoldenTicketOfferRead {
+  const offers = useSession().page.ticketOffer
   // A prefetch that already landed shows from the first frame, for the read that takes it.
-  const [offer, setOffer] = useState<GoldenTicketOffer | null | undefined>(() =>
-    prefetched ? prefetchedOffer.get()?.offer : undefined,
-  )
+  const [offer, setOffer] = useState<GoldenTicketOffer | null | undefined>(offers.landed)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let live = true
-    const early = attempt === 0 ? prefetched : undefined
-    prefetched = undefined
+    const early = attempt === 0 ? offers.take() : undefined
     if (!early) {
       setOffer(undefined)
       setFailed(false)
     }
-    ;(early ?? fetchGoldenTicketOffer()).then(
+    ;(early ?? offers.fetch()).then(
       (result) => {
         if (live) setOffer(result)
       },
@@ -84,7 +43,7 @@ export function useGoldenTicketOffer(): GoldenTicketOfferRead {
     return () => {
       live = false
     }
-  }, [attempt])
+  }, [attempt, offers])
   const retry = useCallback(() => setAttempt((n) => n + 1), [])
   return { offer, failed, retry }
 }

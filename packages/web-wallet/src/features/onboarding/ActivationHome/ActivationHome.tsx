@@ -5,7 +5,6 @@ import { formatUnits } from "viem"
 import { depositOwed, useResource, useStore } from "@obsidion/front-core"
 import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { getConfig } from "../../../config/env"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import pastUserArt from "../../../assets/onboarding/past-user-banner.webp"
 import pastUserVerifiedArt from "../../../assets/onboarding/past-user-banner-verified.webp"
@@ -337,8 +336,7 @@ export function ActivationHome() {
   const { route } = record
   const pastUser = route === "past_user"
   const verifiedAccount = verified?.tag === record.tag ? verified.account : undefined
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const decimals = tokenDecimalsForNetwork(session.page.config.network)
   // A paid tag waiting on activation: a past-user pass makes it free.
   const paidPending = route === "paid" && !confirmed
   const steps = activationSteps({

@@ -35,7 +35,8 @@ function poll(node: ProvenReader, pace: Pick<Pace, "after">) {
 
 /** True once the network has proven a checkpoint. */
 export function useNetworkReady(): boolean {
-  const { wallet, pace } = useSession()
+  const { wallet, page } = useSession()
+  const { pace } = page
   const node = useResource(wallet)?.node as ProvenReader | undefined
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {

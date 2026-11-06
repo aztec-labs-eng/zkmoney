@@ -12,7 +12,8 @@ import {
   type RegistrationPayRun,
   type SubmittedTx,
 } from "@obsidion/front-core"
-import { getConfig, l1ChainFor } from "../../../../config/env"
+import { l1ChainFor } from "../../../../config/env"
+import type { PageFacts } from "../../../../session/pageChain"
 import { l1PublicClient } from "../../../../config/oxideTuple"
 import { errorCopy } from "../../../../errors/catalog"
 import { showErrorModal, showReportableError } from "../../../../errors/errorModal"
@@ -54,9 +55,7 @@ export type PayInputs = PayTarget & {
 /** What the flow calls out to: the configured chain, balances, and the connected wallet. */
 export const PAY_IO = {
   /** The configured chain's client; a row on another chain refuses. */
-  chain(chainId: number) {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const config = getConfig()
+  chain(chainId: number, { config }: PageFacts) {
     if (config.l1ChainId !== chainId) throw new WalletError("deposit.switchNetwork")
     return l1PublicClient(config)
   },
@@ -106,7 +105,7 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
     set({ refusal: undefined })
     set({ run: { stage: hash ? "confirming" : "checking", hash } })
     try {
-      const publicClient = io.chain(chainId)
+      const publicClient = io.chain(chainId, session.page)
       // Replaced or dropped, it never lands; an address holding the ask means a replacement paid it.
       const learned = (tx: SubmittedTx) =>
         bestEffort(
@@ -114,7 +113,9 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
           session.registrations.apply(address, { type: "fundingSubmitted", tx }),
         )
       if (saved && (await submissionGone(publicClient, saved, learned, Date.now()))) {
-        const held = await Promise.all(i.tokens.map((t) => io.balance(address, t.address)))
+        const held = await Promise.all(
+          i.tokens.map((t) => io.balance(address, t.address, session.page)),
+        )
         if (held.some((b, n) => b.raw >= pickedAmount(ask, i.feeToken.decimals, i.tokens[n]))) {
           set({ run: { stage: "sent", hash } })
           return
@@ -127,7 +128,7 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
         return
       }
       if (!hash) {
-        const balance = await io.balance(account!, pick.address)
+        const balance = await io.balance(account!, pick.address, session.page)
         if (balance.raw < amount) {
           set({ run: undefined })
           set({
@@ -170,7 +171,7 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
       set({ run: { stage: "confirming", hash }, confirming: false })
       const receipt = await publicClient.waitForTransactionReceipt({
         hash,
-        pollingInterval: session.pace.foreignMs(L1_RECEIPT_POLL_MS),
+        pollingInterval: session.page.pace.foreignMs(L1_RECEIPT_POLL_MS),
         onReplaced: ({ reason, transaction }) => {
           hash = transaction.hash
           failed = reason !== "repriced"

@@ -16,7 +16,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAfter: () => true,
   SavingsProvider: ({ children }: { children: ReactNode }) => children,
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 
 const { WebSavingsProvider } = await import(
   "../../../src/features/savings/SavingsProvider/SavingsProvider"

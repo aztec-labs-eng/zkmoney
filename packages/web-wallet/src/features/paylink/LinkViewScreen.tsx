@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useContractServiceContext, useResource } from "@obsidion/front-core"
+import { useResource } from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
   decodeLinkFragment,
@@ -15,7 +15,6 @@ import { showReportableError } from "../../errors/errorModal"
 import { enteredIdentity } from "../../session/account"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
 import { BootSplash } from "../../ui/PxeBoot"
-import { warmNoirWasm } from "../../platform/noirProver"
 import { stashClaimLink } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
@@ -45,8 +44,8 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
   const navigate = useNavigate()
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(useSession().contractService)
   const node = obsidionWallet?.node
   const resolve = useMemo(() => {
     if (!node || !contractService) return undefined
@@ -94,23 +93,25 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
  */
 function FullLinkView({ fragment }: { fragment: string }) {
   const navigate = useNavigate()
+  const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(useSession().wallet)
+  const obsidionWallet = useResource(session.wallet)
   const rollupAddress = obsidionWallet?.networkId
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
     try {
-      return [fragment ? seededLink(fragment) : null, false]
+      return [fragment ? seededLink(session.page.config, fragment) : null, false]
     } catch (e) {
       return [null, e instanceof EmailPaylinkUnsupportedError]
     }
   }, [fragment])
   // Pinned to this mount: the signup wizard writing an identity must not unmount itself.
-  const { identity, device } = useSession()
+  const { identity, device } = session
   const [visitor] = useState(
-    () => enteredIdentity(identity.get(), device.get().passkeyMap) === null,
+    () =>
+      enteredIdentity(identity.get(), device.get().passkeyMap, session.page.config.rpId) === null,
   )
   const handoff = !visitor && decoded !== null
 
@@ -126,7 +127,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (handoff || !decoded) return
-    void warmNoirWasm().catch(() => {})
+    void session.page.noirWasm().catch(() => {})
     for (const contract of [DEFAULT_CONTRACTS.oxideToken, DEFAULT_CONTRACTS.claimFpc]) {
       void getHardcodedArtifact(contract).catch(() => {})
     }
@@ -145,8 +146,10 @@ function FullLinkView({ fragment }: { fragment: string }) {
   // already claimed.
   const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
-      obsidionWallet && contractService ? { wallet: obsidionWallet, contractService } : undefined,
-    [obsidionWallet, contractService],
+      obsidionWallet && contractService
+        ? { session, wallet: obsidionWallet, contractService }
+        : undefined,
+    [session, obsidionWallet, contractService],
   )
   const [status, setStatus] = useState<PaymentLink | null>(null)
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)

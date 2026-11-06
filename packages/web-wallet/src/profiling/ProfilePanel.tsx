@@ -1117,16 +1117,17 @@ export function ProfilePanel() {
   const [recording, setRecording] = useState(false)
   const [report, setReport] = useState<ProfileReport | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
+  const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(useSession().wallet)
+  const obsidionWallet = useResource(session.wallet)
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    void profiler.install()
+    void profiler.install(session.page.config)
     // The same handle the panel drives, for scripted recordings from the console or a Playwright
     // run: `__profiler.start()` / `.stop()` around a flow, `.download(report)` to save it.
     ;(window as unknown as { __profiler: typeof profiler }).__profiler = profiler
-  }, [])
+  }, [session.page.config])
 
   // instrumentWallet is idempotent per wallet instance, so a re-render cannot double-wrap.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806

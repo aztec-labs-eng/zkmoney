@@ -20,9 +20,10 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   decodeRequestInline,
   normalizeTag,
+  readyValue,
   type RegistryTagResolution,
   type RequestInlinePacket,
-  useContractServiceContext,
+  useResource,
   useStore,
 } from "@obsidion/front-core"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -35,8 +36,7 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig, l1Transport } from "../../config/env"
-import { getOxideTuple } from "../../config/oxideTuple"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analytics"
 import { usdBalance, usdFigure } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
@@ -107,9 +107,12 @@ function tagWarningCopy(warning: TagWarning, tag: string): string {
  * The rollup the active tab verified before the app mounted. Without one (demo mode) it reads the
  * identity the boot would: L1's, with the default node standing in when L1 gives no answer.
  */
-async function rollupAddressOf(node: AztecNode, identity?: ChainIdentity): Promise<string> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  return (identity ?? (await verifiedIdentity(getConfig(), node))).rollupAddress
+async function rollupAddressOf(
+  config: WebWalletConfig,
+  node: AztecNode,
+  identity?: ChainIdentity,
+): Promise<string> {
+  return (identity ?? (await verifiedIdentity(config, node))).rollupAddress
 }
 
 /** 31 random bytes: a valid field, so it can ride in the transfer's request reference. */
@@ -149,8 +152,8 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
   const navigate = useNavigate()
   const location = useLocation()
   // A browser with no account has no contract service; the bundled class still finds the link.
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const classes = useContractServiceContext().contractService ?? bundledLinkLocator
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const classes = useResource(useSession().contractService) ?? bundledLinkLocator
   const resolve = useMemo(
     () => () => resolveShortRequest(node, classes, seed),
     [node, classes, seed],
@@ -174,7 +177,11 @@ function FullRequestLanding({
   // A signed-in payer who chose the Ethereum route on the send sheet comes back here for it.
   const forceExternal = (location.state as { external?: boolean } | null)?.external === true
   const session = useSession()
-  const entered = enteredIdentity(useStore(session.identity), useStore(session.device).passkeyMap)
+  const entered = enteredIdentity(
+    useStore(session.identity),
+    useStore(session.device).passkeyMap,
+    session.page.config.rpId,
+  )
   const standing = !fragment && pathTag !== undefined
   const packet = useMemo(() => {
     // The link is untrusted input and its tag derives the payee's deposit address, which a
@@ -247,6 +254,8 @@ function SignedInRequest({
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
+  const { page } = useSession()
+  const { config, chain } = page
   const [problem, setProblem] = useState<PayProblem | null>(null)
   const [error, setError] = useState<string>()
 
@@ -256,10 +265,11 @@ function SignedInRequest({
     ;(async () => {
       try {
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
-          rollupAddressOf(node, chainIdentity),
-          // eslint-disable-next-line local/page-singleton -- ZKM-1778
-          getOxideTuple(getConfig()),
-          standing ? standingProblem(resolveTagForCommit(packet.requesterTag)) : null,
+          rollupAddressOf(config, node, chainIdentity),
+          readyValue(chain.oxideTuple),
+          standing
+            ? standingProblem(resolveTagForCommit({ config, chain }, packet.requesterTag))
+            : null,
         ])
         if (cancelled) return
         const found = standing
@@ -298,12 +308,12 @@ function SignedInRequest({
     return () => {
       cancelled = true
     }
-  }, [packet, standing, navigate])
+  }, [packet, standing, navigate, config, chain])
 
   // The boot screen stays up through the hand-off to the send screen.
   if (!problem && !error) return <BootSplash />
   return (
-    <InvitationChrome>
+    <InvitationChrome page={page}>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         <PaySummary packet={packet} />
         <p className="ww-paylink-summary__caption">
@@ -360,6 +370,8 @@ function AccountlessRequest({
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
+  const { page } = useSession()
+  const { config, chain } = page
   const here = `${pathname}${hash}`
   const back = useBack("/")
   const { copied, share } = useLinkSharing(
@@ -370,7 +382,7 @@ function AccountlessRequest({
   // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
   const [receiving, setReceiving] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
-  const { demandBoot } = usePxeBoot()
+  const { demandBoot } = usePxeBoot(page)
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
   // Keep one resolution per packet/attempt, including development effect replay.
@@ -397,23 +409,22 @@ function AccountlessRequest({
     if (inFlight.current?.packet !== packet || inFlight.current.attempt !== attempt) {
       const result = (async (): Promise<PanelState> => {
         try {
-          // eslint-disable-next-line local/page-singleton -- ZKM-1778
-          const config = getConfig()
           const publicClient = createPublicClient({
             chain: config.l1Chain,
             transport: l1Transport(config),
           }) as PublicClient
-          // eslint-disable-next-line local/page-singleton -- ZKM-1778
-          const tupleRead = getOxideTuple(config)
+          const tupleRead = readyValue(chain.oxideTuple)
           // A standing packet's one check is its payee, which the resolve pins too, so both start at
           // once. A link's checks come first: an expired link must not reach the CCIP resolver.
-          const payee = standing ? resolveTagForCommit(packet.requesterTag) : undefined
+          const page = { config, chain }
+          const payee = standing ? resolveTagForCommit(page, packet.requesterTag) : undefined
           const resolve = () =>
-            Promise.all([tupleRead, loadDepositTokens(config)]).then(([tuple, accepted]) =>
+            Promise.all([tupleRead, loadDepositTokens(page)]).then(([tuple, accepted]) =>
               resolveAccountlessRequest(packet, {
                 tuple,
                 publicClient,
-                resolveRequester: payee ? () => payee : resolveTagForCommit,
+                scans: chain.scans,
+                resolveRequester: payee ? () => payee : (tag) => resolveTagForCommit(page, tag),
                 chainId: config.l1ChainId,
                 acceptedTokens: accepted.options.map((t) => t.address),
               }),
@@ -421,7 +432,7 @@ function AccountlessRequest({
           const early = standing ? resolve() : undefined
           early?.catch(() => {})
           const [rollupAddress, tuple, payeeProblem] = await Promise.all([
-            rollupAddressOf(node, chainIdentity),
+            rollupAddressOf(config, node, chainIdentity),
             tupleRead,
             payee ? standingProblem(payee) : null,
           ])
@@ -466,7 +477,7 @@ function AccountlessRequest({
     return () => {
       cancelled = true
     }
-  }, [packet, standing, attempt])
+  }, [packet, standing, attempt, config, chain])
 
   const result = state.kind === "resolved" ? state.result : undefined
   const refused = state.kind === "problem" && refusesRequester(state.problem)
@@ -478,7 +489,7 @@ function AccountlessRequest({
 
   if (signup) {
     return (
-      <InvitationChrome>
+      <InvitationChrome page={page}>
         <Outlet />
       </InvitationChrome>
     )
@@ -486,7 +497,7 @@ function AccountlessRequest({
 
   if (receiving) {
     return (
-      <InvitationChrome>
+      <InvitationChrome page={page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
           <span className="ww-invite-modal-badge">
             <Icon name="arrow-down" size={32} color="#fff" />
@@ -535,7 +546,7 @@ function AccountlessRequest({
   }
 
   return (
-    <InvitationChrome>
+    <InvitationChrome page={page}>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         {own && (
           <span className="ww-invite__back">

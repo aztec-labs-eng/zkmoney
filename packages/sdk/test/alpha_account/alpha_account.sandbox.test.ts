@@ -28,7 +28,6 @@ import {
   Network,
   getSponsoredFPCInstance,
 } from "../../src/index.js"
-import { afterAll } from "vitest"
 
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
@@ -305,7 +304,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
 // stub-sim; here we confirm it's healthy under real proving.
 // TODO(2026-05-27): unskip once the proving-wallet sim path is wired up
 // to actually capture offchain effects. With the scaffolding below
-// (proverEnabled wallet + ContractService.resetInstance + SponsoredFPC
+// (proverEnabled wallet + its own ContractService + SponsoredFPC
 // re-register + schnorr/alpha re-registration on the proving PXE), sim
 // completes cleanly for all setup txs but `collectOffchainEffects`
 // returns `[]` for every sendTx call -- including the test's
@@ -340,30 +339,20 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     // baseline. Distinct `dataDirectory` avoids colliding with the module-level
     // wallet's PXE store.
     const node = createAztecNodeClient(SANDBOX_URL)
-    provingWallet = await ObsidionWalletTest.create(node, {
-      proverEnabled: true,
-      dataDirectory: `pxe-proving-${Date.now()}`,
-    })
-
-    // CRITICAL: re-point the `ContractService` singleton at the proving
-    // wallet's PXE. `ObsidionAccountContractManager.registerAccount` calls
-    // `ContractService.getInstance().pxe.registerContract(...)`. Without
-    // this reset, the singleton retains the module-level (non-proving)
-    // wallet's PXE from the file's first `setupTest` call, so account
-    // registration writes to the wrong PXE. Mint on the proving wallet
-    // then trips `ContractSyncService` looking for the alpha account on
-    // a PXE that never received the registration.
-    //
-    // Restored in `afterAll` so no inter-file leakage in shared vitest
-    // workers (this describe is the last block in the file; the restore
-    // is also defensive against future additions below it).
-    ContractService.resetInstance()
     const provingStorage = new NodeContractServiceStorage(Network.SANDBOX)
-    ContractService.getInstance(provingStorage, node, provingWallet.pxe, Network.SANDBOX, {
-      // The test owns its address store and writes the addresses it needs.
-      source: "local-ledger",
-      oxideEnvProfile: null,
-    })
+    provingWallet = await ObsidionWalletTest.create(
+      node,
+      { proverEnabled: true, dataDirectory: `pxe-proving-${Date.now()}` },
+      undefined,
+      {
+        // The test owns its address store and writes the addresses it needs.
+        contractService: (node, pxe) =>
+          new ContractService(provingStorage, node, pxe, Network.SANDBOX, {
+            source: "local-ledger",
+            oxideEnvProfile: null,
+          }),
+      },
+    )
 
     // Register SponsoredFPC contract on the proving wallet's PXE so the
     // fee payment method resolves (`getDefaultSendOptions` falls back to it
@@ -421,13 +410,6 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
 
     depositContract = await deployDepositContract(provingWallet, provingDeployer.getAddress())
   }, PROVING_TIMEOUT)
-
-  afterAll(() => {
-    // Defensive: drop our re-pointed singleton so subsequent test files
-    // sharing the vitest worker re-initialize cleanly via their own
-    // `setupTest()` call.
-    ContractService.resetInstance()
-  })
 
   it(
     "auto-discovers authwit via simulation and proves successfully (no .send authWitnesses)",

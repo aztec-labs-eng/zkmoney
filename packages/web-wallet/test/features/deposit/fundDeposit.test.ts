@@ -22,7 +22,7 @@ import {
   runFundingPreflight,
 } from "../../../src/features/deposit/fundingPreflight"
 import type { L1TokenBalance } from "../../../src/features/deposit/l1DepositTokenBalance"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { sandboxConfig } from "../../support/seedBootConfig"
 const pace = createPace()
 
 const TOKEN = `0x${"ee".repeat(20)}` as Address
@@ -41,6 +41,7 @@ const DECIMALS: Record<Address, number> = { [TOKEN]: 18, [USDC]: 6, [USDT]: 6 }
 const stamp = vi.fn(async () => undefined)
 const deps: FundDepositDeps = {
   pace,
+  config: undefined as never,
   deposits: { apply: stamp },
   wakeBroadcasts: () => {},
   tuple: async () => ({ token: TOKEN, portal: `0x${"70".repeat(20)}` } as OxideEnvTuple),
@@ -74,7 +75,7 @@ const deps: FundDepositDeps = {
 const deposit = (params: Record<string, unknown>) =>
   fundDeposit(params as unknown as FundDepositParams, deps)
 
-beforeAll(seedBootConfig)
+beforeAll(async () => void (deps.config = await sandboxConfig()))
 
 beforeEach(() => {
   order.length = 0

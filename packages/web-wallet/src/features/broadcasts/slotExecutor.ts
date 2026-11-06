@@ -18,7 +18,6 @@ import {
   buildDepositIntent,
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
-  ContractService,
   fetchSipaEvents,
   OxideSipaIntent,
   readSipaBroadcastTxHashes,
@@ -40,8 +39,8 @@ import {
   type SipaRecoverCandidate,
 } from "@obsidion/front-core"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { WebWalletConfig } from "../../config/env"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { ExecutorSession } from "../../session/session"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
@@ -119,14 +118,14 @@ export function isKnownSipaSet(candidate: SipaRecoverCandidate, tuple: OxideEnvT
  * not this deployment's to publish; its record stays for recovery.
  */
 async function recordedPublishInputs(
+  config: WebWalletConfig,
   record: SipaDeposit | undefined,
   tuple: OxideEnvTuple,
 ): Promise<SipaPublishInputs | null> {
   const recorded = publishInputsFromRecord(record)
   if (!recorded || !record) return null
   if (!isKnownSipaSet(recorded.candidate, tuple)) return null
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const predicted = await predictSipaCandidate(l1PublicClient(getConfig()), recorded.candidate)
+  const predicted = await predictSipaCandidate(l1PublicClient(config), recorded.candidate)
   return predicted.toLowerCase() === record.sipaAddress.toLowerCase() ? recorded : null
 }
 
@@ -146,8 +145,7 @@ async function broadcastLanded(
   const salt = record?.messageSecret
   if (!salt || keys?.status !== "ready") return false
   await readyValue(sipaDiscovery)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(getConfig())
+  const tuple = await readyValue(session.page.chain.oxideTuple)
   const events = await fetchSipaEvents(
     wallet,
     AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
@@ -173,18 +171,17 @@ async function broadcastSipa(
   record: SipaDeposit,
   slot: { day: number; nonce: number } | undefined,
   opts: {
-    session: Pick<SlotSession, "sipaDiscovery" | "subscriptionChecks">
+    session: Pick<SlotSession, "sipaDiscovery" | "subscriptionChecks" | "page" | "contractService">
     sponsor: ClaimSponsorContext
     operationId?: string
     onTxHash?: (txHash: string) => Promise<void>
   },
 ): Promise<string> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = opts.session.page
   const publicClient = l1PublicClient(config)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const contractService = ContractService.getInstance()
-  const derived = slot && (await deriveSipa(wallet, tuple, keys, slot.day, slot.nonce))
+  const contractService = await readyValue(opts.session.contractService)
+  const derived =
+    slot && (await deriveSipa(opts.session.page, wallet, tuple, keys, slot.day, slot.nonce))
   // The user already holds the address and may have shared it. Broadcasting anything else strands
   // whatever they were sent.
   const inputs: SipaPublishInputs | null =
@@ -194,13 +191,13 @@ async function broadcastSipa(
           messageSecret: derived.resolution.messageSecret,
           sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
         }
-      : await recordedPublishInputs(record, tuple)
+      : await recordedPublishInputs(config, record, tuple)
   if (!inputs) throw new WalletError("deposit.addressRetired")
   const { address, user, messageSecret, intent, sipaArgs, sipaFactory } = inputs
   const [deployed, routes] = await Promise.all([
     readSipaDeployed(publicClient, address),
     getSipaSweepRoutes(
-      config,
+      opts.session.page,
       tuple,
       sipaArgs,
       "deposit",
@@ -272,7 +269,12 @@ async function broadcastSipa(
     ...(opts.onTxHash ? { onTxHash: opts.onTxHash } : {}),
   })
   if (subscribe) noteSubscribed({ ...opts, account: keys.account }, fpcAddress, railId)
-  maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
+  maybeRefuelFpc({
+    session: opts.session,
+    wallet,
+    contractService,
+    fpc: { address: fpcAddress, artifact: fpcArtifact },
+  })
   return receipt.txHash.toString()
 }
 
@@ -300,10 +302,8 @@ export function slotExecutor(
       // The broadcast pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.value.recipient.toString()))
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      const tuple = await getOxideTuple(getConfig())
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      const contractService = ContractService.getInstance()
+      const tuple = await readyValue(session.page.chain.oxideTuple)
+      const contractService = await readyValue(session.contractService)
       let sponsor: ClaimSponsorContext
       try {
         sponsor = await claimSponsorContext(
@@ -329,13 +329,12 @@ export function slotExecutor(
 
 /** Txs from `fromBlock` on that broadcast one of `user`'s deposit addresses. */
 export async function broadcastTxHashes(
-  session: Pick<SlotSession, "sipaDiscovery">,
+  session: Pick<SlotSession, "sipaDiscovery" | "page">,
   wallet: ObsidionWallet,
   user: AztecAddress,
   fromBlock: number,
 ): Promise<Set<string>> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(getConfig())
+  const tuple = await readyValue(session.page.chain.oxideTuple)
   await readyValue(session.sipaDiscovery)
   const token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))
   return readSipaBroadcastTxHashes(wallet, token, user, fromBlock)

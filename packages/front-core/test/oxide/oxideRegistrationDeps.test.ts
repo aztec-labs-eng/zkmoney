@@ -24,7 +24,9 @@ import {
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "../../src/oxide/oxideRegistrationDeps"
+import { deploymentScans } from "../../src/oxide/resolverOperatorRecords"
 
+const scans = deploymentScans()
 const FACTORY = "0x0000000000000000000000000000000000000002" as Address
 
 const DEV_TUPLE = {
@@ -123,7 +125,7 @@ describe("fetchSignupResolverOperator", () => {
     sdkMocks.fetchSipaResolverOperators.mockResolvedValue(records)
     sdkMocks.selectManifestResolverOperator.mockReturnValue({ owner: RESOLVER })
 
-    const owner = await fetchSignupResolverOperator(client, LIVE_TUPLE, Network.TESTNET)
+    const owner = await fetchSignupResolverOperator(scans, client, LIVE_TUPLE, Network.TESTNET)
 
     expect(owner).toBe(RESOLVER)
     expect(sdkMocks.fetchSipaResolverOperators).toHaveBeenCalledWith(
@@ -141,9 +143,9 @@ describe("fetchSignupResolverOperator", () => {
 
   it("throws before any read when the manifest lacks the resolver-selection surface", async () => {
     const tuple = { ...LIVE_TUPLE, forwardingTable: undefined } as unknown as OxideEnvTuple
-    await expect(fetchSignupResolverOperator({} as never, tuple, Network.TESTNET)).rejects.toThrow(
-      /resolver-selection surface/,
-    )
+    await expect(
+      fetchSignupResolverOperator(scans, {} as never, tuple, Network.TESTNET),
+    ).rejects.toThrow(/resolver-selection surface/)
     expect(sdkMocks.fetchSipaResolverOperators).not.toHaveBeenCalled()
   })
 })

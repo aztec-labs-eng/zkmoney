@@ -12,6 +12,7 @@ import {
   memoryStore,
   movePreviousBalance,
   previousRootKey,
+  readyValue,
   resolveOxideIdentity,
   txOutcome,
   valueOf,
@@ -19,7 +20,6 @@ import {
   type PreviousMoveResult,
 } from "@obsidion/front-core"
 import {
-  ContractService,
   normalizePubkeyHex,
   readSpendShape,
   type AlphaAuthProvider,
@@ -28,7 +28,6 @@ import {
   type RecoveryMetadata,
 } from "@obsidion/sdk"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import { getConfig } from "../../config/env"
 import type { PreviousAccountParts } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -249,7 +248,7 @@ export class PreviousAccountWatcher {
     if (!previous) return true
     const account = await this.registered(previous)
     const claims = await life.parts.pipeline?.passFor(previous.address, (l2Token) =>
-      l2TokenService(wallet, account, l2Token),
+      l2TokenService(life.parts.session.page, wallet, account, l2Token),
     )
     await this.read(life, previous, account)
     if (life === this.life) this.patch({ claimsIncomplete: !claims?.completed })
@@ -352,7 +351,12 @@ export class PreviousAccountWatcher {
       (
         await tokensOf(previous)
       ).map(async (token): Promise<PreviousHolding> => {
-        const service = await l2TokenService(previous.wallet, account, token.l2Token)
+        const service = await l2TokenService(
+          previous.session.page,
+          previous.wallet,
+          account,
+          token.l2Token,
+        )
         const [amount, dust] = await Promise.all([
           service.getBalance(),
           dustOf(previous, account, token),
@@ -407,7 +411,7 @@ function streak(state: PreviousAccountState, outcome: PreviousMoveOutcome): Stre
 
 /** The tokens a backup add moves, Main's first: the ones the previous account can hold. */
 function tokensOf(previous: Previous): Promise<HeldToken[]> {
-  previous.tokens ??= backupMoveTokens().then(
+  previous.tokens ??= backupMoveTokens(previous.session.page.chain).then(
     (tokens) => tokens.map((l2Token, i) => ({ kind: i === 0 ? "main" : "savings", l2Token })),
     (err: unknown) => {
       previous.tokens = undefined
@@ -422,8 +426,8 @@ function dustOf(previous: Previous, account: ObsidionAccount, token: HeldToken):
   const key = token.l2Token.toLowerCase()
   let dust = previous.dust.get(key)
   if (!dust) {
-    dust = l2TokenService(previous.wallet, account, token.l2Token).then(async (service) =>
-      dustFloor((await service.fetchTokenInformation()).decimals),
+    dust = l2TokenService(previous.session.page, previous.wallet, account, token.l2Token).then(
+      async (service) => dustFloor((await service.fetchTokenInformation()).decimals),
     )
     dust.catch(() => previous.dust.delete(key))
     previous.dust.set(key, dust)
@@ -448,7 +452,7 @@ async function savingsValue(
  * source, and be the account the L1 user record names.
  */
 async function moveDeps(
-  { saved, session: { pace } }: Pick<PreviousAccountParts, "saved" | "session">,
+  { saved, session: { page } }: Pick<PreviousAccountParts, "saved" | "session">,
   previous: Previous,
   account: ObsidionAccount,
   token: HeldToken,
@@ -461,8 +465,7 @@ async function moveDeps(
   if (keys.authProvider !== previous.signer)
     throw new WalletError("aborted", "a new session took over")
   const destination = keys.account.getAddress()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const contractService = ContractService.getInstance()
+  const contractService = await readyValue(session.contractService)
   const node = walletOutcomeNode(wallet)
   let named: Promise<boolean> | undefined
   return {
@@ -475,11 +478,11 @@ async function moveDeps(
         await getWebOxideToken(wallet, contractService, token.l2Token),
         account.getAddress(),
       ),
-    cap: cap ?? (await moveCap(token.l2Token)),
+    cap: cap ?? (await moveCap(session.page.chain, token.l2Token)),
     dust: await dustOf(previous, account, token),
     send: async (amount, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
-        sponsoredTokenService(wallet, account, token.l2Token),
+        sponsoredTokenService(session.page, wallet, account, token.l2Token),
         claimSponsorContext({ session, wallet, account, contractService }, RAIL_REGISTERED),
       ])
       if (signal.aborted) throw new WalletError("aborted", "the move was stopped")
@@ -490,6 +493,7 @@ async function moveDeps(
         signal,
       })
       maybeRefuelFpc({
+        session,
         wallet,
         contractService,
         fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
@@ -501,22 +505,22 @@ async function moveDeps(
       if (!record?.passkeySet) return false
       const derived = await wallet.deriveAccountAddress(keys.secretKey, record.passkeySet)
       if (!derived.equals(destination) || destination.equals(previous.address)) return false
-      named ??= namedOnL1(wallet, keys.secretKey, destination.toString())
+      named ??= namedOnL1(previous, keys.secretKey, destination.toString())
       return named
     },
-    sleep: (ms) => pace.wait(ms, signal),
+    sleep: (ms) => page.pace.wait(ms, signal),
     now: Date.now,
   }
 }
 
 /** Whether the L1 user record of the MSK's bootstrap owner names `l2Address` on this rollup. */
 async function namedOnL1(
-  wallet: ObsidionWallet,
+  { wallet, session }: Previous,
   secretKey: Fr,
   l2Address: string,
 ): Promise<boolean> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const generations = await loadOxideGenerations(wallet, ContractService.getInstance(), getConfig())
+  const contractService = await readyValue(session.contractService)
+  const generations = await loadOxideGenerations(wallet, contractService, session.page)
   const outcome = await resolveOxideIdentity(
     { ...generations, admissibleRollupVersions: new Set([generations.rollupVersion]) },
     deriveBootstrapKey(secretKey).address,

@@ -8,6 +8,7 @@
 import {
   WalletError,
   accountResource,
+  manifestGate,
   type Loaded,
   type OldVersionWithdrawal,
   type UpgradeActivity,
@@ -64,10 +65,8 @@ import {
   type SipaProcessingObserver,
   type Task,
   type TeeSignerSource,
-  type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
-import type { Pace } from "@obsidion/core/cadence"
 import type {
   AlphaAuthService,
   CommitSecretInput,
@@ -80,7 +79,6 @@ import type {
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
-import { getConfig } from "../config/env"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
@@ -102,7 +100,7 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
   /** The session these parts are of: its keys sign and its record names the account. */
-  session: SponsorParts & Pick<Session, "pace">
+  session: SponsorParts & Pick<Session, "contractService">
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -154,16 +152,8 @@ export interface SessionDeps {
   /** The page's, over `wallet`. */
   contractService: Resource<ContractService>
   visible: ReadonlyStore<boolean>
-  /** The page's: the runtime's cadences and the views' polls wait on it. */
-  pace: Pace
-  network: Network
-  /** Keys the scan's cursor to a non-default node endpoint. */
-  endpointScope: string | undefined
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
-  /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
-  readonly activeSince: number
-  withdrawalRails(): Promise<TrackerRails | null>
   /** Why the account's deposits wait for their sweeps; undefined while it cannot read L1. */
   sipaProcessingObserver?(
     deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
@@ -212,7 +202,8 @@ export type SponsorParts = Pick<
 >
 
 /** The session's stores its executors send over: a visitor has no rotations. */
-export type ExecutorSession = SponsorParts & Pick<Session, "backupRotations" | "sipaDeposits">
+export type ExecutorSession = SponsorParts &
+  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService">
 
 const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
   records: [],
@@ -265,8 +256,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const opened = () => {
     const { storageId, passkeyMap, credentialId } = deps.device.get()
     if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    return recordAddress(passkeyMap, getConfig().rpId, credentialId)
+    return recordAddress(passkeyMap, deps.page.config.rpId, credentialId)
   }
   const identity = createIdentity({ db, legacy: deps.database, opened })
   const unresolvedSends = createUnresolvedSends({
@@ -275,8 +265,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     // Older builds kept the hold under the page's root, by network and account.
     legacyKey: () => {
       const address = opened()?.toLowerCase()
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      return address && `webwallet.deposit.unresolved-send.${getConfig().network}.${address}`
+      return address && `webwallet.deposit.unresolved-send.${deps.page.config.network}.${address}`
     },
   })
   let observer: SipaProcessingObserver | undefined
@@ -312,8 +301,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     deps,
     ended,
     db,
-    /** The page's: every poll on outside state waits on it. */
-    pace: deps.pace,
     wallet,
     contractService,
     transfers,
@@ -354,7 +341,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       wallet,
       store: withdrawals,
       operations,
-      rails: deps.withdrawalRails,
+      rails: () => readyValue(deps.page.chain.withdrawalRails),
     }),
     wake,
     auth: deps.auth,
@@ -375,6 +362,8 @@ export interface Session
     Pick<SessionDeps, "namespace" | "database" | "device" | "sessionLock" | "leaving"> {
   readonly network: Network
   readonly sipaProcessingObserver: SipaProcessingObserver | undefined
+  /** Fails on a mainnet manifest the contract service refused. */
+  manifestGate: Resource<true>
   tasks: Pick<Core, "withdrawalTracker"> & SessionFeatures["named"]
   readonly balances: Balances
   readonly requests: Views["requests"]
@@ -391,6 +380,7 @@ export interface Session
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps): Session {
   const { namespace, wallet, contractService } = deps
+  const gate = manifestGate(contractService)
   const core = openCore(
     deps,
     (task) => runtime.wake(task),
@@ -405,7 +395,7 @@ export function openSession(deps: SessionDeps): Session {
     db,
     milestones,
     visible: deps.visible,
-    pace: deps.pace,
+    pace: deps.page.pace,
   })
   features.started()
   return {
@@ -417,9 +407,8 @@ export function openSession(deps: SessionDeps): Session {
     device: deps.device,
     sessionLock: deps.sessionLock,
     leaving: deps.leaving,
-    pace: deps.pace,
     get network() {
-      return deps.network
+      return deps.page.config.network
     },
     /** The account's database: a scan cursor kept here saves with the rows. */
     db,
@@ -454,6 +443,7 @@ export function openSession(deps: SessionDeps): Session {
     milestones,
     wallet,
     contractService,
+    manifestGate: gate,
     /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
     tasks,
     withdrawalTracker: tracker,
@@ -492,7 +482,7 @@ export function openSession(deps: SessionDeps): Session {
       return (balances ??= createBalances(
         core.balanceStore?.view ?? NO_RECORDS,
         {
-          network: deps.network,
+          network: deps.page.config.network,
           account: accountRecord?.view ?? NOTHING_STORED,
           tokens: core.tokenRows?.view ?? NO_RECORDS,
           activeToken: token
@@ -541,6 +531,7 @@ export function openSession(deps: SessionDeps): Session {
       token?.close()
       account?.close()
       teeSigner.close()
+      gate.close()
       core.ended.abort()
     },
   }
