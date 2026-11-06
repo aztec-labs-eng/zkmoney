@@ -1,7 +1,4 @@
-/**
- * The accepted-token read a screen waits on: loading until the table is read, failed once a read fails, and read again
- * on Retry or after the retry delay, so the screen never stands in a token of its own.
- */
+/** Guards: a failed token read shows as failed, not as no tokens, and reads again by itself. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -10,6 +7,8 @@ import {
   useDepositTokensRead,
 } from "../../../src/features/sipa/loadDepositFacts"
 import { singleToken } from "../../support/depositTokens"
+import { openTestSession } from "../../support/session"
+import { closeSession } from "../../../src/session/session"
 
 const TOKENS = singleToken("0x00000000000000000000000000000000000000c6", "USDC", 6)
 const h = { reads: 0, fail: true }
@@ -24,6 +23,9 @@ function Probe() {
   read = useDepositTokensRead("deposit", load)
   return null
 }
+
+beforeEach(() => void openTestSession())
+afterEach(closeSession)
 
 let container: HTMLDivElement
 let root: Root

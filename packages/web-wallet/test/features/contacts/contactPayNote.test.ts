@@ -71,7 +71,6 @@ vi.mock("@obsidion/proving-progress", () => ({
 vi.mock("@aztec-labs/stdlib/aztec-address", () => ({
   AztecAddress: { fromStringUnsafe: (s: string) => s },
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({
   getXmtpSender: () => ({}),
   getXmtpUiState: () => ({}),
@@ -83,7 +82,7 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   noteSubscribed: () => {},
 }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagForCommit: async (tag: string) =>
+  resolveTagForCommit: async (_page: unknown, tag: string) =>
     tag === "stale"
       ? { status: "staleRollup" }
       : { status: "resolved", l2Address: "0xabc", xmtpAddress: "0xxmtp" },
@@ -190,6 +189,7 @@ describe("contact pay note", () => {
   })
 
   it("persists a send note in the same write as the transaction row", async () => {
+    vi.clearAllMocks()
     let atProof: ReturnType<typeof sendOp>
     h.sendTokenSponsored.mockImplementationOnce(async () => {
       atProof = sendOp()

@@ -62,6 +62,8 @@ import {
 import { waitForSandboxL1ToL2Message } from "../../../sdk/src/utils/helper.js"
 import { SoftwareWebauthnKey } from "../../../sdk/test/utils/wallet/softwareWebauthn.js"
 import { setupAdditionalPXE } from "../../../sdk/test/utils/helper.js"
+import { lightWorld } from "../../../sdk/test/lightnode/snapshots.js"
+import type { World } from "../../../sdk/test/lightnode/world.js"
 import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 import {
   byAnyEntry,
@@ -114,10 +116,12 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
  * portal as a direct deposit with no tip. The deposit rail learns of each one from its L2 announcement and claims it.
  * `two-rollup-deposits` freezes a portal holding only deposits.
  *
- * Needs `aztec start --local-network` and the sandbox relayer runtime; the relayer fixture builds the runtime's test
- * signer when it is missing. Run via `pnpm test:e2e:metadata-settlement`. The two-rollup modes need
- * `pnpm --filter @obsidion/oxide-build build:refund-circuits` and two local networks on one anvil
- * (`destinationRollup.sh` in sandbox-env): set `METADATA_SOURCE_NODE_URL` to the source rollup's node, and
+ * Runs on the light node (`scripts/run_test.sh test/e2e/metadataSettlement.e2e.ts`), or on `aztec start
+ * --local-network` (`pnpm test:e2e:metadata-settlement`), with the sandbox relayer runtime; the relayer fixture builds
+ * the runtime's test signer when it is missing. The two-rollup modes need the compiled refund circuits
+ * (`pnpm --filter @obsidion/oxide-build build:refund-circuits`) and a second rollup on the same L1: with
+ * `METADATA_TWO_ROLLUP=1`, the light world's other rollup; on the sandbox, a second local network on its anvil
+ * (`destinationRollup.sh` in sandbox-env), with `METADATA_SOURCE_NODE_URL` set to the source rollup's node, and
  * `AZTEC_NODE_URL` and `AZTEC_NODE_ADMIN_URL` to the destination's.
  *
  * `v5-frozen` (`METADATA_V5_SOURCE=1`) migrates from the Oxide v5 release on Aztec 5.2.0. Oxide's pinned source runner
@@ -127,8 +131,8 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
  * API, with `GH_TOKEN` or `GITHUB_TOKEN`, or from `MIGRATION_SOURCE_ARTIFACTS`.
  */
 
-const SOURCE_NODE_URL = process.env.METADATA_SOURCE_NODE_URL
-const MODES = SOURCE_NODE_URL
+const TWO_ROLLUP = !!process.env.METADATA_SOURCE_NODE_URL || process.env.METADATA_TWO_ROLLUP === "1"
+const MODES = TWO_ROLLUP
   ? (["two-rollup-frozen", "two-rollup-deposits"] as const)
   : process.env.METADATA_V5_SOURCE === "1"
   ? (["v5-frozen"] as const)
@@ -138,11 +142,17 @@ const DESTINATION_RESOLVER_KEY =
   "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
 const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
-/** The frozen source's rollup, read through its own test wallet: another node on the same L1. */
-async function sourceRollupChain(nodeUrl: string): Promise<SourceChain> {
+/**
+ * The frozen source's rollup, read through its own test wallet: another node on the same L1, the sandbox's second
+ * network or the light world's other rollup.
+ */
+async function sourceRollupChain({ contractService }: OxideTokenSandbox): Promise<SourceChain> {
+  const world = lightWorld() as World | undefined
+  const nodeUrl = process.env.METADATA_SOURCE_NODE_URL ?? (await world?.otherRollup())?.nodeUrl
+  if (!nodeUrl) throw new Error("Set METADATA_SOURCE_NODE_URL, or run on the light node")
   const node = createAztecNodeClient(nodeUrl)
   const { rollupVersion } = await node.getNodeInfo()
-  const chain = await setupAdditionalPXE(node, `pxe-source-${Date.now()}`)
+  const chain = await setupAdditionalPXE({ node, contractService }, `pxe-source-${Date.now()}`)
   return { ...chain, node, nodeUrl, rollupVersion: BigInt(rollupVersion) }
 }
 
@@ -184,7 +194,7 @@ describe("metadata migration through the real relayer", () => {
       const { wallet, accounts, sponsoredFeePaymentMethod, oxideStack } = sandbox
       const { publicClient, relayerWallet, l1Deployment: d } = oxideStack
       const admin = accounts[0]!
-      const sourceChain = SOURCE_NODE_URL ? await sourceRollupChain(SOURCE_NODE_URL) : undefined
+      const sourceChain = TWO_ROLLUP ? await sourceRollupChain(sandbox) : undefined
       sourceWallet = sourceChain?.wallet
       // One secret and passkey set: the account on the destination and on a fresh device, and its own address on
       // Aztec v5.
@@ -644,7 +654,7 @@ describe("metadata migration through the real relayer", () => {
         expect(await sandbox.tokenService.getBalance(user)).toBe(frozenFunds.total)
         expect(sourceBefore! - (await sourceBalance())).toBe(frozenFunds.total)
         // A fresh device, holding only the account's keys, rebuilds the same balance from chain data alone.
-        const device = await setupAdditionalPXE(wallet.node, `pxe-fresh-${Date.now()}`)
+        const device = await setupAdditionalPXE(sandbox, `pxe-fresh-${Date.now()}`)
         try {
           const [fresh] = await createPasskeyUsers(
             [{ wallet: device.wallet, node: wallet.node }],

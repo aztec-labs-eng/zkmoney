@@ -16,8 +16,6 @@ import {
   signInKeyChoices,
   type PasskeyAttemptHandle,
 } from "@obsidion/passkey-web"
-import { getConfig } from "../../../config/env"
-import { getOxideTuple } from "../../../config/oxideTuple"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent, fireOnboardingEvent, reportLanding } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
@@ -133,7 +131,7 @@ export const SIGN_IN_IO = {
   claimTag: ((...args) => claimTag(...args)) as typeof claimTag,
   collectKeys: collectOnboardingKeys,
   confirmTag,
-  warm: getOxideTuple,
+  warm: (page: Session["page"]) => readyValue(page.chain.oxideTuple),
   retired: listRetiredUsertagCandidates,
   leave: leavePage,
 }
@@ -159,7 +157,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   const io = { ...SIGN_IN_IO, ...deps.io }
   const { session } = deps
   const { auth, device } = session
-  const config = getConfig()
+  const { config } = session.page
   const passkeyMap = () => device.get().passkeyMap
   const keysOf = (credentialId: string) => walletKeysFor(passkeyMap(), config.rpId, credentialId)
 
@@ -359,7 +357,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   ) => {
     if (!ours()) return
     await saveIdentity(
-      handOffAccount(session, account),
+      handOffAccount(session, account).page,
       { ...entered, claimedAt: Date.now() },
       ours,
     )
@@ -405,7 +403,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     if (record) await result.session.confirmTag(record)
     if (!ours()) return
     const identity = { handle: tag, address, claimedAt: Date.now(), pending: true }
-    await saveIdentity(handOffAccount(result.session, result.account), identity, ours)
+    await saveIdentity(handOffAccount(result.session, result.account).page, identity, ours)
     if (!ours()) return
     io.fireOnboarding("login_succeeded", { method })
     intoWallet()
@@ -422,7 +420,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     const ours = () => !entry.op.signal.aborted && result.held()
     let nameHashes: Awaited<ReturnType<typeof reservedNameHashes>>
     try {
-      nameHashes = await io.reservedNameHashes(result.bootstrap)
+      nameHashes = await io.reservedNameHashes(result.bootstrap, config)
     } catch (e) {
       if (!ours()) return true
       // The lookup is the way in, so its failure is the committed error with a retry.
@@ -503,7 +501,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
       pubkey: result.pubkey,
       addresses: result.addresses ?? [],
     }
-    const diagnosis = await bestEffort("unknown", io.diagnoseMiss(evidence, tag))
+    const diagnosis = await bestEffort("unknown", io.diagnoseMiss(evidence, tag, session.page))
     if (!ours() || !diagnosis) return false
     const card = missDiagnosisCard(diagnosis, tag)
     if (!card) return false
@@ -515,10 +513,16 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
 
   /** The branches every sign-in result takes, whichever prompt produced it. */
   const settle = async (result: EnterResult, entry: Entry) => {
-    // A reserved recovery commits and reloads to shed record stores this document already read
-    // stale; the passkey's own name rides that reload, so the re-entry (recovered from the cache,
-    // which carries no name) still names the held reservation.
-    const named = !result.entered && result.reason === "unclaimed" ? result.userHandle : undefined
+    // A recovery commits and reloads to shed record stores this document already read stale; the
+    // name it found rides that reload (the tag it entered, or a reserved recovery's passkey name),
+    // so the re-entry (recovered from the cache, which carries no name) still names the claim.
+    const named = result.entered
+      ? result.handle === entry.tag
+        ? undefined
+        : result.handle
+      : result.reason === "unclaimed"
+      ? result.userHandle
+      : undefined
     if (reloadIfSwitched(entry, named)) return
     const ours = () => !entry.op.signal.aborted
     // An entry is committed by the time it is reported; the identity save and the move into the
@@ -602,11 +606,15 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
         const options = pinned
           ? { hints: pinned.hints, restoreCache: false }
           : action.kind === "probe"
-          ? { strictTag: strict, cacheOnly: true }
+          ? {
+              strictTag: strict,
+              cacheOnly: true,
+              ...(route().named ? { named: route().named } : {}),
+            }
           : { strictTag: strict, chooser: chooseAll || route().chooser, restoreCache: false }
         result = await begun.run(
           (scope) =>
-            io.enterWithPasskey(wallet, config, tag || undefined, {
+            io.enterWithPasskey(wallet, session.page, tag || undefined, {
               signIn: { session, accounts: () => signedInAccount(session) },
               contractService,
               ...(grantToken ? { grantToken } : {}),
@@ -653,7 +661,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     const landed = (prepared: SignInState["prepared"]) =>
       !signal.aborted && dispatch({ type: "prepared", prepared })
     void io
-      .warm(config)
+      .warm(session.page)
       .then(() => auth.recoverFromCache())
       .then(
         () => landed("ready"),
@@ -669,7 +677,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   const readTag = (tag: string) => {
     const { signal } = read
     dispatch({ type: "resolving", on: true })
-    void io.lookup(tag, { resolveTag: resolveSignInTag }).then(
+    void io.lookup(tag, { page: session.page, resolveTag: resolveSignInTag }).then(
       async (found) => {
         if (signal.aborted) return
         if (found.kind === "resolved") {
@@ -689,7 +697,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
           return dispatch({ type: "field", notice: { kind: found.kind, tag } })
         // No account on the network yet: a reserved name is one whose signup still waits for its
         // deposit, and its way in is the passkey it was reserved with.
-        const { status } = await io.probeName(tag)
+        const { status } = await io.probeName(session.page, tag)
         if (signal.aborted) return
         const reserved = status === "reserved" || status === "blocked-reserved"
         dispatch({ type: "field", notice: { kind: reserved ? "reserved" : "notFound", tag } })
@@ -750,15 +758,17 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     const failed = () =>
       !signal.aborted && dispatch({ type: "row", row: { account, options: [], failed: true } })
     dispatch({ type: "row", row: { account, options: [], reading: true } })
-    void io.lookup(account.usertag, { resolveTag: resolveSignInTag }).then((found) => {
-      if (signal.aborted) return
-      if (found.kind !== "resolved") return failed()
-      const hints = { account: found.account, l2Address: found.l2Address, keys: found.keys }
-      const target = { ...row, l2Address: found.l2Address, hints, moreKeys: found.moreKeys }
-      const options = keyOptions(passkeyMap(), target, recorded)
-      if (!options) return failed()
-      dispatch({ type: "row", row: { account, options } })
-    }, failed)
+    void io
+      .lookup(account.usertag, { page: session.page, resolveTag: resolveSignInTag })
+      .then((found) => {
+        if (signal.aborted) return
+        if (found.kind !== "resolved") return failed()
+        const hints = { account: found.account, l2Address: found.l2Address, keys: found.keys }
+        const target = { ...row, l2Address: found.l2Address, hints, moreKeys: found.moreKeys }
+        const options = keyOptions(passkeyMap(), target, recorded)
+        if (!options) return failed()
+        dispatch({ type: "row", row: { account, options } })
+      }, failed)
   }
   const closeRow = () => {
     rowRead.abort()

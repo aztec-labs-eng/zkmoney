@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, worldAccountDb } from "../support/test"
 import pg from "pg"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
@@ -46,18 +46,22 @@ for (const funding of FUNDING) {
     let subject: string | undefined
     await page.route("**/domain/sign", async (route) => {
       const { keyId } = route.request().postDataJSON() as { keyId: string }
-      const db = accountServiceDb()
-      await db.connect()
-      try {
-        await db.query(
-          `INSERT INTO entitlements (subject, camp) VALUES ($1, 'invites') ON CONFLICT (subject) DO NOTHING`,
-          [keyId.toLowerCase()],
-        )
-      } finally {
-        await db.end()
+      const entitle = `INSERT INTO entitlements (subject, camp) VALUES ($1, 'invites') ON CONFLICT (subject) DO NOTHING`
+      const worldDb = worldAccountDb()
+      if (worldDb) {
+        await worldDb.query(entitle, [keyId.toLowerCase()])
+      } else {
+        const db = accountServiceDb()
+        await db.connect()
+        try {
+          await db.query(entitle, [keyId.toLowerCase()])
+        } finally {
+          await db.end()
+        }
       }
       subject = keyId
-      await route.continue()
+      // fallback, not continue: a world's account-service is answered by the context's route, not the network.
+      await route.fallback()
     })
 
     await onboard(page, handle, FLOW_TIMEOUT, {

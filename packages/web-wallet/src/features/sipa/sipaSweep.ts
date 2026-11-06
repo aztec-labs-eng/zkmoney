@@ -15,6 +15,7 @@
  * Nothing is settled here. A confirmed sweep only moves the funds into the portal; the L2 claim is
  * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
  */
+import type { Pace } from "@obsidion/core/cadence"
 import {
   createPublicClient,
   formatUnits,
@@ -44,6 +45,7 @@ import {
   computeSIPAAddress,
   computeAccountSIPAAddress,
   depositAmounts,
+  readyValue,
   sipaIntentName,
   sipaRecordIntent,
   sipaRecordRoute,
@@ -57,8 +59,8 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
-import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import type { Session } from "../../session/session"
 import {
@@ -311,7 +313,7 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
 }
 
 export interface SelfSweepOptions {
-  session: Pick<Session, "sipaDeposits" | "sipaProcessingObserver">
+  session: Pick<Session, "sipaDeposits" | "sipaProcessingObserver" | "page">
   wagmi: Config
   /** Required in bridge mode: the address the deposit fee is paid to. */
   destination?: Address
@@ -319,6 +321,8 @@ export interface SelfSweepOptions {
   from?: Hex
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  /** The page's: the L1 receipt wait polls at its interval. */
+  pace: Pick<Pace, "foreignMs">
 }
 
 /**
@@ -336,6 +340,7 @@ export async function sweepChannel(params: {
   const { config, record, opts } = params
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {
+      pace: opts.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -359,6 +364,7 @@ export async function sweepChannel(params: {
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
+    pace: opts.pace,
   })
 }
 
@@ -400,9 +406,9 @@ export async function recordedSweepRow(
 
 /** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
 export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Promise<Hex> {
-  const config = getConfig()
+  const { config, chain } = opts.session.page
   const publicClient = createPublicClient({ transport: l1Transport(config) })
-  const tuple = await getOxideTuple(config)
+  const tuple = await readyValue(chain.oxideTuple)
   // A record that predates token tracking holds the pinned bridge's row token.
   const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }
   const recorded = sipaRecordRoute(record)
@@ -414,9 +420,9 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
   const token = record.tokenAddress ?? manifest.token
   const row = recorded
     ? await recordedSweepRow(config.l1ChainId, token, (t) =>
-        tokenMetadata(config, t).then((m) => m.decimals),
+        tokenMetadata(opts.session.page, t).then((m) => m.decimals),
       )
-    : sweepRowOf(await loadDepositTokens(config, sipaIntentName(route.intent)), token)
+    : sweepRowOf(await loadDepositTokens(opts.session.page, sipaIntentName(route.intent)), token)
   if (!row) {
     throw record.tokenSymbol
       ? new SweepRefusedError("sweep.noRoute", { symbol: record.tokenSymbol })

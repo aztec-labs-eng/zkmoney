@@ -43,8 +43,6 @@ import {
 import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
 import { later, sessions, table } from "../../../../../front-core/test/engine/taskTable"
 
-await (await import("../../../support/seedBootConfig")).seedBootConfig()
-
 const OPENS = 1_000
 const link = (over: Partial<PaymentLink> = {}): PaymentLink => ({
   url: "u",

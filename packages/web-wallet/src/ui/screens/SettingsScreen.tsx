@@ -15,7 +15,6 @@ import {
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
-import { getConfig } from "../../config/env"
 import { backupPasskeySettingsEnabled } from "../../config/features"
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
@@ -73,8 +72,8 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
 /** Settings card: identity, feedback banner, general/others/socials groups, version. */
 export function SettingsScreen() {
   const navigate = useNavigate()
-  const config = getConfig()
-  const { database, device, identity: entered } = useSession()
+  const { database, device, identity: entered, page } = useSession()
+  const { config } = page
   const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
@@ -96,10 +95,10 @@ export function SettingsScreen() {
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()
   const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     // Uses change with every sponsored batch, so each visit reads again.
     allowance.refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit
   }, [])
 
   return (
@@ -346,7 +345,9 @@ export function SettingsScreen() {
       {modal === "limits" && (
         <WalletAboutLimitsSheet capacity={false} onClose={() => setModal(undefined)} />
       )}
-      {modal === "endpoints" && <EndpointsModal onClose={() => setModal(undefined)} />}
+      {modal === "endpoints" && (
+        <EndpointsModal config={config} onClose={() => setModal(undefined)} />
+      )}
       {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />
       )}

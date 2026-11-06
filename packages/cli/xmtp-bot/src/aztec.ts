@@ -153,30 +153,22 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   // Prover off on sandbox (fast iteration), on for testnet/mainnet where the
   // network rejects unproven txs.
   const proverEnabled = network !== Network.SANDBOX
-  const backend = await ObsidionWalletBackend.create(aztecNode, { proverEnabled })
-  log.info(`PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)
-
-  // Fresh ContractService scoped to this run. The wallet uses a singleton;
-  // ours is local so we don't pollute global state if multiple wallets share a
-  // process.
-  ContractService.resetInstance()
   const networkType: NetworkType = network as NetworkType
   const csStorage = new NodeContractServiceStorage(networkType)
-  const contractService = ContractService.getInstance(
-    csStorage,
-    aztecNode,
-    backend.pxe,
-    networkType,
-    {
-      source: "profile",
-      config: opts.snapshot,
-      oxideEnvProfile: {
-        manifestUrl: opts.oxidePointer.manifestUrl,
-        portal: opts.oxidePointer.portal,
-        expectedGitSha: opts.oxidePointer.expectedGitSha,
-      },
-    },
-  )
+  const backend = await ObsidionWalletBackend.create(aztecNode, { proverEnabled }, undefined, {
+    contractService: (node, pxe) =>
+      new ContractService(csStorage, node, pxe, networkType, {
+        source: "profile",
+        config: opts.snapshot,
+        oxideEnvProfile: {
+          manifestUrl: opts.oxidePointer.manifestUrl,
+          portal: opts.oxidePointer.portal,
+          expectedGitSha: opts.oxidePointer.expectedGitSha,
+        },
+      }),
+  })
+  log.info(`PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)
+  const contractService = backend.contractService
 
   const sponsoredFeePaymentMethod = await resolveFeePaymentMethod(backend, contractService)
 

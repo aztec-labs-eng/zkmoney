@@ -3,6 +3,7 @@
  * session, what its check reads, and how it runs the move with one signature per chunk.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../support/fakeReads"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
@@ -16,7 +17,6 @@ import {
   type SavingsSource,
 } from "@obsidion/front-core"
 import {
-  ContractService,
   ObsidionAccount,
   WebAuthnAlphaAuthProvider,
   type AlphaAuthProvider,
@@ -58,28 +58,16 @@ vi.mock("../../../src/features/registration/registrationResume", async (importOr
   >()),
   unlockedSessionKeys: async () => h.unlocked,
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
-}))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getFeeTokenBridgeTuple: async () => h.feeTuple,
-}))
 vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
   getWebOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
 }))
 vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
   backupMoveTokens: async () => (h.savingsTuple ? [MAIN_L2, SAVINGS_L2] : [MAIN_L2]),
-  moveCap: async (token: string) =>
+  moveCap: async (_reads: unknown, token: string) =>
     h.caps[token === SAVINGS_L2 ? SAVINGS_PORTAL : h.feeTuple.portal!] ?? 10n ** 19n,
 }))
 vi.mock("../../../src/features/token/l2TokenService", () => ({ l2TokenService: h.l2TokenService }))
-vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/token/oxideToken")>()),
-  teeSignerOfToken: async () => ({ signer: true }),
-}))
 vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: h.sponsor,
@@ -265,7 +253,11 @@ beforeEach(() => {
   h.unlocked = undefined
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
   h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
-  const session = openTestSession({ auth: fakeAuth() })
+  const session = openTestSession({ auth: fakeAuth(), contractService: { contracts: true } })
+  assignReads(session.page.chain, {
+    feeTokenBridgeTuple: async () => h.feeTuple,
+    teeSignerOfToken: async () => ({ signer: true }),
+  })
   getPreviousAccountWatcher().serve({ session, saved, pipeline: h.pipeline, savings })
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
@@ -305,8 +297,9 @@ beforeEach(() => {
   }
   h.l2TokenService
     .mockReset()
-    .mockImplementation(async (_wallet: unknown, _account: unknown, token: string) =>
-      token === SAVINGS_L2 ? h.savingsService : h.tokenService,
+    .mockImplementation(
+      async (_page: unknown, _wallet: unknown, _account: unknown, token: string) =>
+        token === SAVINGS_L2 ? h.savingsService : h.tokenService,
     )
   h.sponsor.mockReset().mockResolvedValue({ fpcAddress: "fpc", fpcArtifact: { artifact: true } })
   h.identity.mockReset().mockResolvedValue({ kind: "verified", identity: {} })
@@ -315,7 +308,6 @@ beforeEach(() => {
     return { notes: balance > 0n ? [balance] : [], depositTotal: 0n, balance }
   })
   h.refuel.mockReset()
-  vi.spyOn(ContractService, "getInstance").mockReturnValue({ contracts: true } as never)
 })
 
 afterEach(async () => {
@@ -365,7 +357,7 @@ describe("finding and registering the previous account", () => {
     signIn(ROOT)
     const create = (pxe.wallet as { createObsidionAccount: ReturnType<typeof vi.fn> })
       .createObsidionAccount
-    const real = create.getMockImplementation()!
+    const real = create.getMockImplementation()! as (...args: unknown[]) => unknown
     const gate = deferred()
     create.mockImplementationOnce(async (...args: unknown[]) => {
       await gate.promise
@@ -478,7 +470,11 @@ describe("the check", () => {
     const [recipient, tokenServiceFor] = h.pipeline.passFor.mock.calls[0]!
     expect(recipient).toBe(PREVIOUS)
     await tokenServiceFor("0xl2")
-    expect(h.l2TokenService).toHaveBeenLastCalledWith(pxe.wallet, pxe.previousAccount, "0xl2")
+    expect(h.l2TokenService.mock.lastCall?.slice(1)).toEqual([
+      pxe.wallet,
+      pxe.previousAccount,
+      "0xl2",
+    ])
     expect(watcher.state.get()).toMatchObject({
       address: PREVIOUS_KEY,
       holdings: [main(2n * ONE)],

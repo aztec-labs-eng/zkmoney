@@ -4,6 +4,7 @@
  */
 import type { BackupRotationRecord, BackupRotations } from "../../engine/backupRotations"
 import { WalletError } from "../../engine/errors"
+import type { Pace } from "@obsidion/core/cadence"
 import {
   recordMoved,
   resumeRotation,
@@ -42,6 +43,8 @@ export interface RotationDriveSource {
   owns(record: BackupRotationRecord): boolean
   report?(what: string, error: unknown): void
   pollMs?: number
+  /** The page's: a resume poll waits on it. */
+  pace: Pick<Pace, "after">
 }
 
 interface Lane {
@@ -54,7 +57,8 @@ interface Lane {
   /** A resume waits behind the current run. */
   queued: boolean
   tail: Promise<void>
-  timer?: ReturnType<typeof setTimeout>
+  /** Cancels the wait for the lane's next resume poll. */
+  timer?: () => void
   deps?: Promise<RotationFlowDeps>
 }
 
@@ -123,7 +127,7 @@ export class RotationDriver {
     this.generation++
     this.unsubscribe?.()
     this.unsubscribe = undefined
-    for (const lane of this.lanes.values()) clearTimeout(lane.timer)
+    for (const lane of this.lanes.values()) lane.timer?.()
     this.lanes.clear()
     this.source = undefined
     this.publish()
@@ -182,13 +186,13 @@ export class RotationDriver {
       if (seen.has(lane.owner)) continue
       lane.active = false
       lane.ran = undefined
-      clearTimeout(lane.timer)
+      lane.timer?.()
     }
     this.publish()
   }
 
   private kick(lane: Lane): void {
-    clearTimeout(lane.timer)
+    lane.timer?.()
     lane.timer = undefined
     if (!lane.active || lane.queued) return
     lane.queued = true
@@ -229,7 +233,7 @@ export class RotationDriver {
   ): Promise<FlowResult> {
     const lane = this.lanes.get(owner.toLowerCase())
     if (!lane?.active) return Promise.reject(new Error("backup rotation: nothing to drive"))
-    clearTimeout(lane.timer)
+    lane.timer?.()
     const generation = this.generation
     return this.enqueue(lane, async () => {
       this.assertLive(lane, generation)
@@ -275,9 +279,10 @@ export class RotationDriver {
       resume.error !== undefined ||
       (resume.wait !== undefined && !USER_WAITS.has(resume.wait)) ||
       parked(lane.drive.record)
-    if (!due) return
-    clearTimeout(lane.timer)
-    lane.timer = setTimeout(() => this.kick(lane), this.source?.pollMs ?? RESUME_POLL_MS)
+    const source = this.source
+    if (!due || !source) return
+    lane.timer?.()
+    lane.timer = source.pace.after(source.pollMs ?? RESUME_POLL_MS, () => this.kick(lane))
   }
 
   private update(lane: Lane, generation: number, fields: Partial<RotationDrive>): void {

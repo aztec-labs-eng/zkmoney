@@ -22,7 +22,8 @@ const LOOKUP_AFTER: After = { firstBalance: true }
  * stays hidden.
  */
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
-  const { milestones, withdrawals, balances, savings, savingsMoves } = useSession()
+  const { milestones, withdrawals, balances, savings, savingsMoves, page } = useSession()
+  const { pace } = page
   const ready = useAfter(milestones, LOOKUP_AFTER)
   const built = useResource(savings)
   const source = ready && built ? built : null
@@ -48,15 +49,15 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
         !failed.has(move.withdrawalLocalId) &&
         (isSavingsMovePending(move) || needsVaultFigures(move)),
     )
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!source) return
     const pass = () =>
-      void source.settle().catch((err) => console.warn("[savings] settle pass failed:", err))
-    pass()
+      source.settle().catch((err) => console.warn("[savings] settle pass failed:", err))
+    void pass()
     if (!pending) return
-    const timer = setInterval(pass, SAVINGS_SETTLE_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [source, pending, unadopted])
+    return pace.every(SAVINGS_SETTLE_INTERVAL_MS, pass) // slice-check-ignore: ZKM-1629
+  }, [source, pending, unadopted, pace])
   return (
     <SavingsProvider source={source} balances={balances.records}>
       {children}

@@ -11,7 +11,7 @@ import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { testPage, committed } from "../../support/page"
 
-const page = testPage()
+const page = testPage(undefined, { profileRollupVersion: "r" } as never)
 const deviceDb = page.database
 const CACHE = JSON.stringify({
   v: 1,
@@ -67,6 +67,21 @@ describe("logout", () => {
     expect(assign).toHaveBeenCalledWith("/claim")
     expect(reads.every((read) => read === open)).toBe(true)
     expect(openedSession.get()).toBe(open)
+    closeSession()
+  })
+
+  it("stops the session's work before the PXE, so no task runs against a stopped PXE", async () => {
+    await writeDeviceKeys(deviceDb, { storageId: "aaa" })
+    const open = openTestSession()
+    const pending = Symbol("pending")
+    let stopped: boolean | symbol = pending
+    stopPxe.mockImplementationOnce(async () => {
+      const waits = open.milestones.after({ firstBalance: true })
+      const later = new Promise<symbol>((resolve) => setTimeout(() => resolve(pending), 0))
+      stopped = await Promise.race([waits, later])
+    })
+    await logout(page, stopPxe)
+    expect(stopped).toBe(false)
     closeSession()
   })
 

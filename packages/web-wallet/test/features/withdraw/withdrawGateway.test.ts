@@ -4,6 +4,7 @@
  * what the recipient is left with, since nothing reads it back off chain.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 import { testPage, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import type { AccountKit } from "../../../src/session/session"
@@ -47,12 +48,10 @@ vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
   activeWithdrawalFee: async () => 0n,
   activeWithdrawalExecutor: async () => ({ fee: 0n }),
   withdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutorAt: (...args: unknown[]) => executorAt(...args),
   useActiveWithdrawalFee: () => 0n,
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
   // The tracker's rails build an L1 client this suite never reads.
   l1Transport: () => custom({ request: async () => undefined }),
 }))
@@ -66,6 +65,7 @@ const WIRED_TUPLE = {
   plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
 }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
+const reads = fakeReads({ oxideTuple: () => mockTuple(), currentTxAmountCap: () => TX_AMOUNT_CAP })
 // Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
 // thin-manifest tests below assert the message and the rejection rule production actually has.
 // A swap asks the account factory for the wallet's account.
@@ -74,11 +74,9 @@ const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
 )
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => mockTuple(),
   l1PublicClient: () => ({ readContract }),
 }))
 vi.mock("../../../src/features/token/oxideToken", () => ({
-  currentTxAmountCap: async () => TX_AMOUNT_CAP,
   portalDomainOfToken: async () => ({}),
 }))
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
@@ -90,7 +88,7 @@ vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn()
 const SUSDS = `0x${"5d".repeat(20)}`
 const l1Symbol = async (token: string) => (token === SUSDS ? "sUSDS" : "DAI")
 vi.mock("../../../src/features/sipa/loadDepositFacts", () => ({
-  tokenMetadata: async (_config: unknown, token: string) => ({
+  tokenMetadata: async (_page: unknown, token: string) => ({
     symbol: await l1Symbol(token),
     decimals: 18,
   }),
@@ -118,12 +116,15 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "../../../src/features/withdraw/withdrawGateway"
 )
-const { activeNamespace, closeSession, switchSession } = await import("../../../src/session/session")
-const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-beforeEach(
-  () =>
-    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+beforeEach(() => {
+  const page = testPage(fakeAuth())
+  Object.assign(page.chain, reads)
+  void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
+})
 afterEach(closeSession)
 const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
@@ -163,6 +164,8 @@ const rescanDeps = () => ({
   deployment: async () => WIRED_TUPLE as never,
   l1Symbol,
   wake: () => {},
+  readExecutor: fakeReads({ withdrawalExecutorAt: executorAt }).withdrawalExecutorAt,
+  chain: {} as never,
 })
 
 describe("submitSponsoredWithdrawal", () => {
@@ -445,7 +448,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       },
     ])
 
-    const rebuilt = await rescanWithdrawals(rescanDeps())(d.wallet, d.account, [
+    const rebuilt = await rescanWithdrawals(rescanDeps())(d.wallet, "0xuser", [
       { tokenService: d.tokenService },
     ])
 
@@ -490,7 +493,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       },
     ])
 
-    const [record] = await rescanWithdrawals(rescanDeps())(d.wallet, d.account, [
+    const [record] = await rescanWithdrawals(rescanDeps())(d.wallet, "0xuser", [
       {
         tokenService: d.tokenService,
         tuple: { ...WIRED_TUPLE, l2Token: `0x${"5c".repeat(32)}`, underlying: SUSDS } as never,
@@ -513,9 +516,9 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     const token = { tokenService: d.tokenService }
     const scans = scannedEvents.mock.calls.length
 
-    await rescan(d.wallet, d.account, [token])
-    await rescan(d.wallet, d.account, [token])
-    await rescan(d.wallet, d.account, [token])
+    await rescan(d.wallet, "0xuser", [token])
+    await rescan(d.wallet, "0xuser", [token])
+    await rescan(d.wallet, "0xuser", [token])
 
     // The read that failed drops the pass; the next one reads its executor and is kept.
     expect(scannedEvents.mock.calls.length).toBe(scans + 2)
@@ -576,6 +579,7 @@ describe("planSwapLeg", () => {
     readContract.mockClear()
     const secret = { toString: () => `0x${"22".repeat(32)}` }
     const leg = await planSwapLeg(
+      reads as never,
       async () => ({ account: RECIPIENT, secret }),
       "USDC",
       RECIPIENT,

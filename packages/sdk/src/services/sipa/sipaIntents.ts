@@ -49,7 +49,17 @@ import {
   L1OperationCondition,
   type BroadcastL1Operation,
 } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { erc20Abi, keccak256, toHex, type Address, type Hex, type PublicClient } from "viem"
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  InternalRpcError,
+  erc20Abi,
+  keccak256,
+  toHex,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
 
 /**
@@ -89,18 +99,50 @@ export async function readRegistrationSIPAImplementation(
   return requireBlessedImplementation(implementation, "registration")
 }
 
-/** The user-op implementation new SIPAs clone. */
-export async function readUserOpSIPAImplementation(
+/** The add-passkey implementation new SIPAs clone. */
+export async function readAddPasskeySIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
 ): Promise<Address> {
   const implementation = await readSIPAImplementation(
     publicClient,
     sipaFactory,
-    OxideSipaIntent.UserOp,
+    OxideSipaIntent.AddPasskey,
   )
-  return requireBlessedImplementation(implementation, "user-op")
+  return requireBlessedImplementation(implementation, "add-passkey")
 }
+
+/**
+ * A factory built without the `AddPasskey` intent rejects the argument in its ABI decoder:
+ * a bare revert, no data. For that intent, such a revert reads as an unset pointer. A revert with
+ * data, an internal RPC error, or any other failure propagates.
+ */
+async function readImplementationOrUnset(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+  intent: OxideSipaIntent,
+): Promise<Address> {
+  try {
+    return await readSIPAImplementation(publicClient, sipaFactory, intent)
+  } catch (err) {
+    if (intent === OxideSipaIntent.AddPasskey && isBareRevert(err)) return ZERO_ADDRESS
+    throw err
+  }
+}
+
+function isBareRevert(err: unknown): boolean {
+  if (!(err instanceof BaseError)) return false
+  if (err.walk((e) => e instanceof InternalRpcError)) return false
+  const reverted = err.walk((e) => e instanceof ContractFunctionRevertedError)
+  return (
+    reverted instanceof ContractFunctionRevertedError &&
+    reverted.reason === "execution reverted" &&
+    (reverted.raw === undefined || reverted.raw === "0x") &&
+    reverted.data === undefined
+  )
+}
+
+const ZERO_ADDRESS: Address = `0x${"00".repeat(20)}`
 
 /**
  * Every implementation the factory has blessed for `intent`, the one new SIPAs clone first. A bless
@@ -116,7 +158,7 @@ export async function readBlessedImplementations(
   fromBlock = 0n,
 ): Promise<Address[]> {
   const [current, head] = await Promise.all([
-    readSIPAImplementation(publicClient, sipaFactory, intent),
+    readImplementationOrUnset(publicClient, sipaFactory, intent),
     publicClient.getBlockNumber(),
   ])
   const request = {

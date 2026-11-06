@@ -28,7 +28,7 @@ import {
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { resolveProfileConfig, type ResolvedProfileConfig } from "./src/profileBoot.js"
-import { createLimiterPool, createPool } from "./src/db/pool.js"
+import { createLimiterPool, createPool, type Pool } from "./src/db/pool.js"
 import { PgRateLimitStore } from "./src/gating/PgRateLimitStore.js"
 import {
   CREDENTIAL_HEADERS,
@@ -145,7 +145,15 @@ export function createAccountServiceRequestLog(identityHasher: IdentityHasher) {
   }
 }
 
-export async function createApp(config: AccountServiceConfig): Promise<{
+export interface AccountServiceDeps {
+  /** The ledger and limiter pools; by default each is a pg pool from DATABASE_URL. A test host passes its own. */
+  pools?: { ledger: Pool; limiter: Pool }
+}
+
+export async function createApp(
+  config: AccountServiceConfig,
+  deps: AccountServiceDeps = {},
+): Promise<{
   app: Express
   domainService: DomainService | null
   shutdown: () => Promise<void>
@@ -184,11 +192,11 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // Emergency freeze ahead of every router: mutating handlers 503, GET/info stays live.
   app.use(freezeGate(config.freeze))
 
-  const pool = createPool()
+  const pool = deps.pools?.ledger ?? createPool()
   // Limiter counters live in Postgres so replicas share one budget, on their own pool so that
   // per-request write volume cannot queue ahead of the ledgers. Under IS_TEST_MODE the limiters
   // are pass-throughs and the store is never touched.
-  const limiterPool = createLimiterPool()
+  const limiterPool = deps.pools?.limiter ?? createLimiterPool()
   const rateLimitStore = config.IS_TEST_MODE
     ? null
     : new PgRateLimitStore({ pool: limiterPool, pepper: config.rateLimitPepper })

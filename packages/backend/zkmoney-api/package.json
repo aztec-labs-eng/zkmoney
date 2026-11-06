@@ -4,11 +4,12 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit && eslint",
+    "typecheck": "tsc --noEmit && eslint --max-warnings 0",
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
     "test": "vitest run",
     "test:pg": "vitest run --config vitest.pg.config.ts",
+    "test:provisioner": "vitest run --config vitest.provisioner.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "posthog:seed": "tsx src/posthog/seedCli.ts",
     "db:up": "docker compose up -d",
@@ -34,7 +35,7 @@
     "@types/node": "^22.19.6",
     "@types/pg": "^8.11.11",
     "eslint": "^9.36.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "peerDependencies": {
     "typescript": "5.7.3"

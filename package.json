@@ -14,9 +14,7 @@
     "bootstrap": "scripts/bootstrap-worktree.sh",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
     "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
-    "graph:check": "node packages/tooling/ci-planner/check-package-graph.mjs",
-    "ci:plan": "node packages/tooling/ci-planner/ci-plan.mjs",
-    "ci:run-plan": "node packages/tooling/ci-planner/run-ci-plan.mjs",
+    "graph:check": "node packages/tooling/package-graph/check-package-graph.mjs",
     "build:core": "pnpm --filter '@obsidion/core...' --filter '!@oxide/*' -r --if-present run build",
     "build:contracts": "pnpm --filter '@obsidion/contracts...' --filter '!@oxide/*' -r --if-present run build",
     "build:service-runtime": "pnpm --filter '@obsidion/service-runtime...' --filter '!@oxide/*' -r --if-present run build",
@@ -67,7 +65,10 @@
     },
     "patchedDependencies": {
       "@aztec-labs/aztec@6.0.0": "patches/@aztec-labs__aztec@6.0.0.patch",
-      "@aztec-labs/pxe@6.0.0": "patches/@aztec-labs__pxe@6.0.0.patch"
+      "@aztec-labs/pxe@6.0.0": "patches/@aztec-labs__pxe@6.0.0.patch",
+      "@aztec-labs/sqlite3mc-wasm@6.0.0": "patches/@aztec-labs__sqlite3mc-wasm@6.0.0.patch",
+      "@ethereumjs/vm@10.1.3": "patches/@ethereumjs__vm@10.1.3.patch",
+      "@aztec-labs/kv-store@6.0.0": "patches/@aztec-labs__kv-store@6.0.0.patch"
     }
   },
   "devDependencies": {

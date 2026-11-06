@@ -145,7 +145,10 @@ export type RecoveryReason = "unsweepable" | "stuck" | "registration-quote" | "s
  * half the recovery key, so a record discovered without one cannot sign at all.
  */
 export function recoveryReasonFor(
-  record: Pick<SipaDeposit, "phase" | "messageSecret" | "startTime" | "sweepTxHash">,
+  record: Pick<
+    SipaDeposit,
+    "phase" | "messageSecret" | "startTime" | "sweepTxHash" | "republishAskedAt"
+  >,
   now: number,
 ): RecoveryReason | null {
   if (!record.messageSecret) return null
@@ -160,7 +163,13 @@ export function recoveryReasonFor(
 export function canSelfSweep(
   record: Pick<
     SipaDeposit,
-    "phase" | "startTime" | "sweepTxHash" | "recipientHash" | "recoveryAddress" | "origin"
+    | "phase"
+    | "startTime"
+    | "sweepTxHash"
+    | "republishAskedAt"
+    | "recipientHash"
+    | "recoveryAddress"
+    | "origin"
   >,
   now: number,
 ): boolean {
