@@ -2,13 +2,13 @@
  * Only the active tab mounts the wallet: the one holding the active-tab lock and its databases
  * (`activeTabLifecycle.ts`). Any other tab says so and can take over.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { WalletError, stageIdentity } from "@obsidion/front-core"
+import { WalletError, holding, stageIdentity, useStore } from "@obsidion/front-core"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
@@ -202,9 +202,16 @@ function DemoWallet({ boot }: { boot: PageBoot }) {
 
 function ActiveTabWallet({ boot }: { boot: PageBoot }) {
   const tab = walletLifecycle(boot.page)
-  const state = useSyncExternalStore(tab.subscribe, tab.getState)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => tab.start(), [tab])
+  // Showing the gate takes the active-tab lock.
+  const lifecycle = useMemo(
+    () =>
+      holding({ get: tab.getState, subscribe: tab.subscribe }, () => {
+        tab.start()
+        return () => {}
+      }),
+    [tab],
+  )
+  const state = useStore(lifecycle)
 
   switch (state.kind) {
     case "starting":

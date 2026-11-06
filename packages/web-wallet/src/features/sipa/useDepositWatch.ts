@@ -1,6 +1,6 @@
-import { useEffect } from "react"
+import { useMemo } from "react"
 import type { Address } from "viem"
-import { memoryStore, useStore, type SipaDeposit } from "@obsidion/front-core"
+import { holding, memoryStore, useStore, type SipaDeposit } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 
 const NEVER_READ = memoryStore<number | undefined>(undefined).readonly
@@ -32,13 +32,16 @@ export function useSipaRecord(address: string | null): SipaDeposit | undefined {
 export function useDepositWatch(address: Address | null): DepositWatch {
   const record = useSipaRecord(address)
   const { sipaPipeline, tasks, wake } = useSession()
-  const passAt = useStore(sipaPipeline?.observedAt ?? NEVER_READ)
-  const read = tasks.sipaCheck
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(
-    () => (address && sipaPipeline ? sipaPipeline.watch() : undefined),
-    [address, sipaPipeline],
+  // Reading the pass time with an address holds a watch, which speeds the rail up. Each address
+  // takes its own, so a new one is read at once.
+  const passTime = useMemo(
+    () =>
+      sipaPipeline &&
+      (address ? holding(sipaPipeline.observedAt, sipaPipeline.watch) : sipaPipeline.observedAt),
+    [sipaPipeline, address],
   )
+  const passAt = useStore(passTime ?? NEVER_READ)
+  const read = tasks.sipaCheck
   const balance = BigInt(record?.heldBalance ?? 0)
   return {
     balance,

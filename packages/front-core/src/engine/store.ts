@@ -70,6 +70,26 @@ function listenerSet() {
   return { listeners, notify }
 }
 
+/**
+ * `store` read under a hold: its first subscriber takes `acquire`'s hold, and the last one to leave
+ * releases it, so work runs only while a view reads it.
+ */
+export function holding<T>(store: ReadonlyStore<T>, acquire: () => () => void): ReadonlyStore<T> {
+  let readers = 0
+  let release: (() => void) | undefined
+  return {
+    get: () => store.get(),
+    subscribe(listener) {
+      const off = store.subscribe(listener)
+      if (readers++ === 0) release = acquire()
+      return () => {
+        off()
+        if (--readers === 0) release?.()
+      }
+    },
+  }
+}
+
 export function memoryStore<T>(initial: T): Store<T> {
   let value = initial
   const { listeners, notify } = listenerSet()

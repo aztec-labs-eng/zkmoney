@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { batch, memoryStore, derived } from "../../src/engine/store"
+import { batch, memoryStore, derived, holding } from "../../src/engine/store"
 
 function counter(subscribe: (listener: () => void) => () => void) {
   let calls = 0
@@ -124,5 +124,27 @@ describe("derived", () => {
     })
     expect(total.get()).toBe(6n)
     expect(seen.calls()).toBe(1)
+  })
+})
+
+describe("holding", () => {
+  it("holds while any reader subscribes, once, and releases when the last one leaves", () => {
+    const events: string[] = []
+    const value = memoryStore(1)
+    const held = holding(value.readonly, () => {
+      events.push("hold")
+      return () => events.push("release")
+    })
+    expect(held.get()).toBe(1)
+    expect(events).toEqual([])
+    const a = held.subscribe(() => events.push("changed"))
+    value.set(2)
+    expect(held.get()).toBe(2)
+    const b = held.subscribe(() => {})
+    a()
+    expect(events).toEqual(["hold", "changed"])
+    b()
+    held.subscribe(() => {})
+    expect(events).toEqual(["hold", "changed", "release", "hold"])
   })
 })
