@@ -7,6 +7,8 @@ import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { normalizeTag } from "./normalizeTag"
 
 export interface ContactActivitySources {
+  /** The transfers are read. Until then, `transactions` may hold only this device's. */
+  hydrated?: boolean
   transactions?: readonly Transaction[]
   requests?: readonly PaymentRequest[]
   sipaDeposits?: readonly SipaDeposit[]

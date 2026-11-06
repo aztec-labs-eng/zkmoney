@@ -51,3 +51,6 @@
   color: var(--text-primary);
   text-align: center;
 }
+.sendRecentPending {
+  visibility: hidden;
+}

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   memoryStore,
   type PaymentRequest,
+  type RecordSet,
   type Requests,
   type SipaDeposit,
   type SipaDeposits,
@@ -37,5 +38,20 @@ describe("contactActivity", () => {
       deposits,
       burns,
     ])
+  })
+
+  it.each([
+    ["while the transfers load", { records: [], loaded: false, failed: false }, false],
+    ["once they load", { records: [], loaded: true, failed: false }, true],
+    ["once their read fails", { records: [], loaded: false, failed: true }, true],
+  ])("reports hydrated %s", (_, read, hydrated) => {
+    const sources = contactActivity(
+      { query: () => memoryStore<RecordSet<Transaction>>(read) } as unknown as Transfers,
+      { transfers: memoryStore(set<Transaction>([])) },
+      { view: memoryStore([]) } as unknown as Requests,
+      { list: memoryStore({ records: [], hydrated: true }) } as unknown as Withdrawals,
+      { view: memoryStore(set<SipaDeposit>([])) } as unknown as SipaDeposits,
+    ).get()
+    expect(sources.hydrated).toBe(hydrated)
   })
 })

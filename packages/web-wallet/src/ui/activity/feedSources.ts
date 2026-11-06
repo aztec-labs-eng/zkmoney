@@ -204,6 +204,8 @@ export function contactActivity(
       withdrawals.list,
     ] as const,
     (transactions, requests, deposits, burns) => ({
+      // A failed read counts as read: the list shows what it has.
+      hydrated: transactions.loaded || transactions.failed,
       transactions: transactions.records,
       requests,
       sipaDeposits: deposits.records,
