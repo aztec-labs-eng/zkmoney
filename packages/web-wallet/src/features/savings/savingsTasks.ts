@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react"
-import { bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import {
   memoryStore,
   resource,
@@ -7,6 +7,7 @@ import {
   within,
   type Milestones,
   type Resource,
+  type SavingsHolding,
   type SavingsPrice,
   type SavingsSource,
   type Task,
@@ -62,8 +63,41 @@ export function savingsPrice(savings: Resource<SavingsSource | null>) {
   }
 }
 
+/** How often a pending move's deposit is looked for, shown or hidden. */
+const SAVINGS_SETTLE_INTERVAL_MS = 30_000
+
+/**
+ * The Savings settle pass: adopts rebuilt burns and claims each pending move's deposit. It runs
+ * after the first balance, on a wake, and every 30 s while `due` says a move waits on it. `passed`
+ * holds whether the last pass ended clean.
+ */
+export function savingsSettle(savings: Resource<SavingsSource | null>, due: () => boolean) {
+  const passed = memoryStore<boolean | undefined>(undefined)
+  // The pass an aborted run left running: the next one waits for it, so no two claim at once.
+  let running: Promise<boolean | undefined> = Promise.resolve(true)
+  return {
+    passed: passed.readonly,
+    task: task("savingsSettle", {
+      needs: { savings },
+      after: { firstBalance: true },
+      every: SAVINGS_SETTLE_INTERVAL_MS,
+      whenHidden: SAVINGS_SETTLE_INTERVAL_MS,
+      async run({ savings, woken, signal }) {
+        if (!savings || !(woken || due())) return
+        await within(running, "savings settle", { signal })
+        running = bestEffort(
+          "unknown",
+          savings.settle().then(() => true),
+        )
+        const ok = await within(running, "savings settle", { signal })
+        if (!signal.aborted) passed.set(ok ?? false)
+      },
+    }),
+  }
+}
+
 /** A visitor's: it holds no Savings. */
-export const NO_PRICE = memoryStore<SavingsPrice | null | undefined>(null).readonly
+export const NO_HOLDING = memoryStore<SavingsHolding>({ position: null, hydrated: false }).readonly
 
 /** The latest replay on this page: the account it ran for and whether it ended clean. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1629
@@ -94,13 +128,14 @@ export function savingsMovesReplay(
     rescan: ReturnType<typeof rescanWithdrawals>
     savingsToken: ReturnType<typeof savingsRescanToken>
   },
+  settle: ReturnType<typeof savingsSettle>,
 ): Task {
   return task("savingsMovesReplay", {
     needs,
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
     every: "once",
     backoff: RETRY,
-    async run({ wallet, account, token, savings, signal }) {
+    async run({ wallet, account, token, savings, signal, wake }) {
       let complete = false
       try {
         if (savings) {
@@ -114,7 +149,8 @@ export function savingsMovesReplay(
               ),
           ])
           await within(rebuilt, "savingsMovesReplay", { signal })
-          await within(savings.settle(), "savings settle", { signal })
+          await within(wake(settle.task), "savings settle", { signal })
+          if (!settle.passed.get()) throw new WalletError("unknown", "the settle pass failed")
         }
         complete = true
       } finally {

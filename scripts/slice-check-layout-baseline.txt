@@ -98,7 +98,6 @@ folder features/registration/PastUserAddressInput/PastUserAddressInput.tsx no-cs
 folder features/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css
 folder features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css
 folder features/registration/VerifyPastUserModal/VerifyPastUserModal.tsx no-css
-folder features/savings/SavingsProvider/SavingsProvider.tsx no-copy
 folder ui/NotificationsBell/NotificationsBell.tsx no-copy
 folder ui/NotificationsPanel/NotificationsPanel.tsx no-copy
 folder ui/activity/ActivityDetailHost/ActivityDetailHost.tsx no-copy

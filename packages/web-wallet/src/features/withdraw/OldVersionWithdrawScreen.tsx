@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { isAddress, type Address, type Hex } from "viem"
 import { WALLET_TOKEN_SYMBOL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { readyValue, savingsValue, useSavingsPosition } from "@obsidion/front-core"
+import { readyValue, savingsValue, useStore } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
@@ -106,7 +106,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const sources = useWithdrawableSources()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const bridgeMode = isDesktopL1SubmitActive()
-  const sharePrice = useSavingsPosition().position?.sharePrice
+  const sharePrice = useStore(useSession().savingsHolding).position?.sharePrice
   // The sources the screen opened with: a scan after the withdrawal must not reset them.
   const opened = useRef(sources)
   const [destination, setDestination] = useState("")

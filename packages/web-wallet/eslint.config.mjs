@@ -70,6 +70,7 @@ export default migrated({
     "src/features/savings/savingsTasks.ts",
     "src/features/savings/savingsEstimate.ts",
     "src/features/savings/savingsMoveTiming.ts",
+    "src/features/savings/useSavings.ts",
     "src/features/withdraw/etherfiCheck.ts",
     "src/features/withdraw/oldVersionWithdrawals.ts",
     "src/features/withdraw/withdrawalFailure.ts",
@@ -345,7 +346,6 @@ export default migrated({
     "src/features/receive/RequestContactPicker/RequestContactPicker.tsx",
     "src/features/requests/RequestsScreen/RequestsScreen.tsx",
     "src/features/savings/MoveFundsSheet/MoveFundsSheet.tsx",
-    "src/features/savings/SavingsProvider/SavingsProvider.tsx",
     "src/features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen.tsx",
     "src/features/withdraw/WithdrawFreshModal/WithdrawFreshModal.tsx",
     "src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal.tsx",
@@ -474,5 +474,6 @@ export default migrated({
     "test/features/backupPasskey/accountHistory.test.ts",
     "test/features/savings/savingsEstimate.test.ts",
     "test/features/savings/savingsPrice.test.ts",
+    "test/features/savings/savingsSettle.test.ts",
   ],
 })

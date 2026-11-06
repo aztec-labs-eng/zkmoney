@@ -24,8 +24,6 @@ import {
   savingsMoveExitOffer,
   savingsMoveOfWithdrawal,
   tagPriceOf,
-  useSavingsPosition,
-  useSavingsSource,
   useStore,
   withdrawalExit,
   worstWithdrawalPhase,
@@ -73,6 +71,7 @@ import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal"
 import { savingsFinalizeDeployment } from "../../../features/savings/savingsGateway"
 import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
+import { useSavings } from "../../../features/savings/useSavings"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
 import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
@@ -241,8 +240,9 @@ export function ActivityDetailHost({
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
-  const savingsSource = useSavingsSource()
-  const sharePrice = useSavingsPosition().position?.sharePrice
+  const { source: savingsSource, position: savingsPosition } = useSavings()
+  const sharePrice = savingsPosition?.sharePrice
+  const settleTask = session.tasks.savingsSettle
   const depositTokens = useDepositTokens()
   const upgradePricing: UpgradePricing = {
     mainToken: depositTokens?.settlement.address,
@@ -391,7 +391,7 @@ export function ActivityDetailHost({
 
   // The savings ledger's figure may be off: the console says why, once per change.
   const { ledger } = feed.savings
-  const position = useSavingsPosition().position
+  const position = savingsPosition
   const ledgerKey =
     ledger && position
       ? `${ledger.shares}/${position.shares}/${ledger.excluded
@@ -645,12 +645,7 @@ export function ActivityDetailHost({
             sharePrice={sharePrice}
             eta={savingsEta(move, burn)}
             onCheckAgain={
-              savingsSource
-                ? () =>
-                    void savingsSource
-                      .settle()
-                      .catch((err) => console.warn("[savings] settle failed:", err))
-                : undefined
+              savingsSource && settleTask ? () => void session.wake(settleTask) : undefined
             }
             exit={
               burn && offer

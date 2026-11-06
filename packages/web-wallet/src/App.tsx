@@ -95,7 +95,6 @@ const ProfilePanel =
   import.meta.env.VITE_PROFILER === "true"
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
-import { WebSavingsProvider } from "./features/savings/SavingsProvider/SavingsProvider"
 import { ActivityScreen } from "./ui/screens/ActivityScreen/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
@@ -232,12 +231,10 @@ function WalletGate() {
       {!isDemoMode() && <XmtpMount />}
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
       {!isDemoMode() && <BackupRotationMount />}
-      <WebSavingsProvider>
-        <Outlet />
-        {/* Last so the upgrade dialog stacks above route-level sheets. */}
-        <MigrationDetectionMount />
-        <CutoverLogoutMount />
-      </WebSavingsProvider>
+      <Outlet />
+      {/* Last so the upgrade dialog stacks above route-level sheets. */}
+      <MigrationDetectionMount />
+      <CutoverLogoutMount />
     </UnlockGate>
   )
 }

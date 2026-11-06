@@ -26,7 +26,6 @@ import {
   type After,
   dataKey,
   loadRecords,
-  useSavingsPosition,
   useStore,
   retryableStop,
   readSavingsPrice,
@@ -364,7 +363,7 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!oldHoldings.pending) milestones.mark("oldVersionsRead")
   }, [oldHoldings.pending, milestones])
-  const savings = useSavingsPosition()
+  const savings = useStore(useSession().savingsHolding)
 
   // A source moves into the pinned deployment, or into the product of its asset.
   const destinationOf = useCallback(

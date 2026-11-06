@@ -66,68 +66,20 @@ export interface SavingsSettlePassDeps extends SavingsMoveSettleDeps {
   refreshBalance?: () => Promise<void>
 }
 
-type PassArgs = Parameters<typeof settlePass> extends [SavingsMoves, ...infer Rest]
-  ? Rest
-  : never
-
-/** The pass running on each store, and the one queued behind it with the latest caller's inputs. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
-const running = new WeakMap<SavingsMoves, Promise<void>>()
-type QueuedPass = { args: PassArgs; promise: Promise<void> }
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
-const queued = new WeakMap<SavingsMoves, QueuedPass>()
-
 /**
  * One pass over every pending move: adopt the ones only the burn records know, then find and claim
  * each one's deposit. A burn that failed is left alone; it funded nothing. Each pass leaves what it
  * found on the record, so a row can say why the move still waits. A claim stored now keeps when, and
  * the balances are read at once; until its destination's balance is read after it, the move still
- * counts as funds on their way. One pass runs per store at a time; a caller during a pass gets the
- * next one, which runs on the latest caller's withdrawals, so a burn rebuilt mid-pass is adopted.
+ * counts as funds on their way. The session's settle task runs one pass at a time.
  */
-export function settleSavingsMoves(
+export async function settleSavingsMoves(
   store: SavingsMoves,
   deps: SavingsSettlePassDeps,
   withdrawals: WithdrawalRecord[] = [],
   /** A found deposit the claim refused; the next pass tries again. */
   onClaimError: (move: SavingsMoveRecord, error: unknown) => void = () => {},
   now: () => number = Date.now,
-): Promise<void> {
-  const args: PassArgs = [deps, withdrawals, onClaimError, now]
-  const next = queued.get(store)
-  if (next) {
-    next.args = args
-    return next.promise
-  }
-  const current = running.get(store)
-  if (!current) return run(store, args)
-  const pass: QueuedPass = {
-    args,
-    promise: current
-      .catch(() => {})
-      .then((): Promise<void> => {
-        queued.delete(store)
-        return run(store, pass.args)
-      }),
-  }
-  queued.set(store, pass)
-  return pass.promise
-}
-
-function run(store: SavingsMoves, args: PassArgs): Promise<void> {
-  const pass = settlePass(store, ...args).finally(() => {
-    if (running.get(store) === pass) running.delete(store)
-  })
-  running.set(store, pass)
-  return pass
-}
-
-async function settlePass(
-  store: SavingsMoves,
-  deps: SavingsSettlePassDeps,
-  withdrawals: WithdrawalRecord[],
-  onClaimError: (move: SavingsMoveRecord, error: unknown) => void,
-  now: () => number,
 ): Promise<void> {
   // A move list that does not read rejects here: the pass settles nothing over it.
   await adoptSavingsMoves(store, withdrawals)

@@ -13,6 +13,10 @@ import {
   createRequests,
   createTagForwardResolver,
   derived,
+  sameHolding,
+  sameSettleDue,
+  selectSavingsHolding,
+  selectSettleDue,
   memoryStore,
   nameL1ContactsByEns,
   oldVersionWithdrawalTask,
@@ -104,10 +108,11 @@ import type { RailPending } from "../features/registration/sponsoredRailReadines
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
 import {
-  NO_PRICE,
+  NO_HOLDING,
   savingsMovesReplay,
   savingsPrice,
   savingsResource,
+  savingsSettle,
 } from "../features/savings/savingsTasks"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
@@ -353,6 +358,18 @@ export function sessionTasks(session: Core) {
       }),
     )
     const price = savingsPrice(savings)
+    const settleDue = derived(
+      [session.savingsMoves.view, withdrawals.list],
+      (moves, burns) => selectSettleDue(moves.records, burns),
+      sameSettleDue,
+    )
+    const settle = savingsSettle(savings, () => settleDue.get().due)
+    const holding = derived(
+      [savings, balanceStore.view, price.price],
+      (source, balances, read) =>
+        selectSavingsHolding(source.status === "ready" ? source.value : null, balances, read),
+      sameHolding,
+    )
     const paylinks = paylinkSweep(
       { wallet, account, token, contractService },
       chainPass({
@@ -386,10 +403,13 @@ export function sessionTasks(session: Core) {
       withdrawalRescan({ wallet, account, token }, rescan),
       savingsLookup({ wallet, account, scan, lookup: savingsRescanToken(session.page) }),
       price.task,
-      savingsMovesReplay({ wallet, account, token, savings }, milestones, {
-        rescan,
-        savingsToken: savingsRescanToken(session.page),
-      }),
+      settle.task,
+      savingsMovesReplay(
+        { wallet, account, token, savings },
+        milestones,
+        { rescan, savingsToken: savingsRescanToken(session.page) },
+        settle,
+      ),
       oldVersionWithdrawalTask({
         wallet,
         records: session.rollup.oldVersionWithdrawals(),
@@ -464,7 +484,7 @@ export function sessionTasks(session: Core) {
         }),
       )
     }
-    return { scan, savings, price, paylinks, claim, tasks }
+    return { scan, savings, price, settle, settleDue, holding, paylinks, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -642,7 +662,7 @@ export function sessionTasks(session: Core) {
       registrationDetection: detection,
       registrationIdentity: entering,
       registrationRefunds: refunds,
-      savingsPrice: work?.price.task ?? null,
+      savingsSettle: work?.settle.task ?? null,
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
@@ -655,6 +675,9 @@ export function sessionTasks(session: Core) {
           claims: session.owedClaims,
         }),
       )
+      // A move that starts waiting, or a burn a rescan rebuilt, gets a settle pass at once.
+      const settle = work?.settle.task
+      if (settle) stops.push(work.settleDue.subscribe(() => void wake(settle)))
       // The ticket claim waits on this page's own state as well as the chain's: the signup's burn records, and the
       // user's flows and the background proofs it yields to. It runs as soon as any changes, not on its next pass.
       const claim = work?.claim
@@ -719,8 +742,8 @@ export function sessionTasks(session: Core) {
       },
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
-      /** The vault's share price; null for a visitor. */
-      savingsPrice: work?.price.price ?? NO_PRICE,
+      /** The Savings shares at the vault's price; a visitor holds none. */
+      savingsHolding: work?.holding ?? NO_HOLDING,
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
     },
@@ -766,7 +789,7 @@ declare module "../session/session" {
     sipaPipeline: Services["sipaPipeline"]
     fundDeposit: Services["fundDeposit"]
     savings: Services["savings"]
-    savingsPrice: Services["savingsPrice"]
+    savingsHolding: Services["savingsHolding"]
     paylinkSweep: Services["paylinkSweep"]
   }
 }

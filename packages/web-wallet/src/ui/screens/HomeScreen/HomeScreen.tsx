@@ -13,7 +13,6 @@ import {
   savingsEarningsPending,
   selectHome,
   selectHomeMain,
-  useSavings,
   useStore,
   useResource,
 } from "@obsidion/front-core"
@@ -37,6 +36,7 @@ import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/E
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards"
+import { useSavings } from "../../../features/savings/useSavings"
 import {
   ESTIMATE_TITLE,
   splitTicking,
@@ -111,7 +111,7 @@ function QuickActions() {
   const savings = useSavings()
   const apy = savings.position?.apy
   const slides = [
-    ...(savings.available
+    ...(savings.source
       ? [
           {
             id: "savings",
@@ -279,7 +279,7 @@ function Home() {
   const savings = useSavings()
   const { pathname } = useLocation()
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
-  const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
+  const account: SavingsAccount = !!savings.source && pathname === "/savings" ? "savings" : "main"
   const setAccount = (next: SavingsAccount) => navigate(next === "savings" ? "/savings" : "/")
   const [sheet, setSheet] = useState<SavingsDirection | { amount?: string } | "calculator" | null>(
     null,
@@ -454,7 +454,7 @@ function Home() {
     <section className={styles.homeWallet}>
       <div className="ww-home__balance">
         <div className={styles.homeBalanceLabel}>
-          {savings.available ? (
+          {savings.source ? (
             <AccountSwitcher
               selected={account}
               onSelect={setAccount}

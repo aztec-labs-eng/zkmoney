@@ -5,7 +5,6 @@ import {
   SavingsFeeError,
   savingsMoveEta,
   savingsPaybackYears,
-  useSavings,
   useStore,
   type SavingsDirection,
   type SavingsMoveStage,
@@ -55,6 +54,7 @@ import {
 import { apyPercent } from "../EarningsCalculator"
 import { SavingsQuoteChangedError } from "../quoteChanged"
 import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
+import { useSavings } from "../useSavings"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
@@ -112,7 +112,7 @@ export function MoveFundsSheet({
 }) {
   const txAmountCap = useTxAmountCap()
   const savingsCap = useTxAmountCap(useSession().page.chain.savingsTuple)
-  const { position, quote, move } = useSavings()
+  const { source, position } = useSavings()
   const wallet = useStore(useSession().balances.view)
   const [direction, setDirection] = useState(initialDirection)
   const [amount, setAmount] = useState(initialAmount)
@@ -187,7 +187,7 @@ export function MoveFundsSheet({
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!key || burnAtomic === undefined || burnAtomic <= 0n || overspent) {
+    if (!source || !key || burnAtomic === undefined || burnAtomic <= 0n || overspent) {
       setPriced(null)
       setQuoting(false)
       return
@@ -195,12 +195,12 @@ export function MoveFundsSheet({
     let stale = false
     setQuoting(true)
     const priceMove = async () => {
-      if (!feeOnTop) return quote(direction, burnAtomic)
+      if (!feeOnTop) return source.quote(direction, burnAtomic)
       // Burn the shortfall on top until the net lands at the typed figure; fees can move between quotes.
       let gross = burnAtomic
       for (let attempt = 0; attempt < 4; attempt++) {
         try {
-          const result = await quote("in", gross)
+          const result = await source.quote("in", gross)
           if (result.net >= burnAtomic) return result
           gross += burnAtomic - result.net
         } catch (err) {
@@ -232,7 +232,7 @@ export function MoveFundsSheet({
       stale = true
       clearTimeout(timer)
     }
-  }, [key, direction, burnAtomic, overspent, feeOnTop, quote])
+  }, [key, direction, burnAtomic, overspent, feeOnTop, source])
 
   const current = priced?.key === key ? priced : null
   const quoted = current?.quote
@@ -275,7 +275,7 @@ export function MoveFundsSheet({
     quoting ? "…" : value === undefined ? "$--" : usdAtomic(value)
 
   const run = async () => {
-    if (!valid || quoted === undefined) return
+    if (!valid || quoted === undefined || !source) return
     outcome.start("building")
     setRequoted(undefined)
     setPhase("working")
@@ -283,7 +283,7 @@ export function MoveFundsSheet({
     const cancellation = new Error("Cancelled")
     cancelled.current = false
     try {
-      await move(direction, quoted.amount, (next) => {
+      await source.move(direction, quoted.amount, (next) => {
         // Only here: past the proof the burn is away, and a cancel would erase a real move.
         if (next === "proving" && cancelled.current) throw cancellation
         outcome.updateStage(next)

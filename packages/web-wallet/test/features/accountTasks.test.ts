@@ -12,6 +12,7 @@ import {
   savingsMovesReplay,
   savingsMovesReplayed,
   savingsResource,
+  savingsSettle,
 } from "../../src/features/savings/savingsTasks"
 import { withdrawalRescan } from "../../src/features/withdraw/withdrawGateway"
 import { later, onceSteps, sessions, table } from "../../../front-core/test/engine/taskTable"
@@ -53,14 +54,20 @@ describe("savingsMovesReplay", () => {
       token: fixed("token", TOKEN),
       savings: savings.resource as never,
     }
-    h.tasks.push(savingsMovesReplay(needs, { mark }, { rescan, savingsToken } as never))
+    // The settle task passes once at its own start, and once more on the replay's wake.
+    const settleTask = savingsSettle(savings.resource as never, () => false)
+    h.tasks.push(
+      settleTask.task,
+      savingsMovesReplay(needs, { mark }, { rescan, savingsToken } as never, settleTask),
+    )
     const ready = () => savings.ready({ settle })
     return { h, settle, mark, rescan, savingsToken, ready, none: () => savings.ready(null) }
   }
 
   it("rebuilds both tokens' burns at its milestones, then one settle pass, then movesReplayed", async () => {
-    let stage!: () => void
-    const r = replay(() => new Promise<boolean>((resolve) => (stage = () => resolve(true))))
+    const staged: (() => void)[] = []
+    const stage = () => staged.forEach((resolve) => resolve())
+    const r = replay(() => new Promise<boolean>((resolve) => staged.push(() => resolve(true))))
     let rebuilt!: () => void
     r.rescan.mockImplementation(
       (_wallet, _owner, tokens) =>
@@ -85,8 +92,8 @@ describe("savingsMovesReplay", () => {
       [ADDRESS, [{ tokenService: TOKEN }]],
       [ADDRESS, [{ label: "sUSDS" }]],
     ])
-    // The pass waits for the move out's burn to be rebuilt.
-    expect(r.settle).not.toHaveBeenCalled()
+    // The replay's pass waits for the move out's burn to be rebuilt.
+    expect(r.settle).toHaveBeenCalledTimes(1)
     expect(r.mark).not.toHaveBeenCalled()
 
     expect(savingsMovesReplayed(ADDRESS)).toBeUndefined()
@@ -95,8 +102,8 @@ describe("savingsMovesReplay", () => {
     expect(r.mark.mock.calls).toEqual([["movesReplayed"]])
     expect(savingsMovesReplayed(ADDRESS.toUpperCase())).toBe(true)
     expect(savingsMovesReplayed(`0x${"0b".repeat(32)}`)).toBeUndefined()
-    expect(r.settle).toHaveBeenCalledTimes(1)
-    expect(r.settle.mock.invocationCallOrder[0]).toBeLessThan(r.mark.mock.invocationCallOrder[0]!)
+    expect(r.settle).toHaveBeenCalledTimes(2)
+    expect(r.settle.mock.invocationCallOrder[1]).toBeLessThan(r.mark.mock.invocationCallOrder[0]!)
   })
 
   it("reaches movesReplayed with nothing to replay where the profile has no sUSDS deployment", async () => {
@@ -116,16 +123,27 @@ describe("savingsMovesReplay", () => {
     await flush()
     expect(r.mark).toHaveBeenCalledWith("movesReplayed")
     expect(savingsMovesReplayed(ADDRESS)).toBe(false)
-    expect(r.settle).not.toHaveBeenCalled()
+    expect(r.settle).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(SAVINGS_RETRY_MS)
     expect(r.savingsToken).toHaveBeenCalledTimes(2)
-    expect(r.settle).toHaveBeenCalledTimes(1)
+    expect(r.settle).toHaveBeenCalledTimes(2)
+    expect(savingsMovesReplayed(ADDRESS)).toBe(true)
+  })
+
+  it("fails the replay when its settle pass fails, and tries the replay again", async () => {
+    const r = replay()
+    r.settle.mockResolvedValueOnce().mockRejectedValueOnce(new Error("moves unreadable"))
+    r.ready()
+    r.h.start()
+    await flush()
+    expect(savingsMovesReplayed(ADDRESS)).toBe(false)
+    await vi.advanceTimersByTimeAsync(SAVINGS_RETRY_MS)
     expect(savingsMovesReplayed(ADDRESS)).toBe(true)
   })
 
   it("replays once per session, once Savings is ready", async () => {
     const r = replay()
-    await table(onceSteps(r.h, r.ready), () => r.settle.mock.calls.length)
+    await table(onceSteps(r.h, r.ready), () => r.mark.mock.calls.length)
   })
 })
 
