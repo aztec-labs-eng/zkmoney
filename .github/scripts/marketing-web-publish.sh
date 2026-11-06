@@ -15,6 +15,22 @@ DIST="packages/marketing-web/dist"
   exit 1
 }
 
+# Staging stays out of search: a disallow-all robots.txt and a noindex meta on a copy of the build.
+if [ "${TARGET}" = staging ]; then
+  STAGED="$(mktemp -d)"
+  trap 'rm -rf "${STAGED}"' EXIT
+  cp -R "${DIST}/." "${STAGED}/"
+  printf 'User-agent: *\nDisallow: /\n' >"${STAGED}/robots.txt"
+  rm -f "${STAGED}/sitemap.xml"
+  sed -i.bak 's|</head>|<meta name="robots" content="noindex, nofollow" /></head>|' "${STAGED}/index.html"
+  rm -f "${STAGED}/index.html.bak"
+  grep -q 'name="robots" content="noindex, nofollow"' "${STAGED}/index.html" || {
+    echo "could not add the staging noindex meta to index.html" >&2
+    exit 1
+  }
+  DIST="${STAGED}"
+fi
+
 read -r BUCKET DIST_ID < <(
   .github/scripts/read-ssm-facts.sh -o "${TARGET}" apex/bucket apex/distribution-id | paste -sd' ' -
 )
