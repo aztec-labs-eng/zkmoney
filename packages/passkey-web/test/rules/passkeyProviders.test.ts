@@ -192,7 +192,7 @@ describe("providerAllowed", () => {
     expect(providerAllowed(UNMEASURED, false, [UNMEASURED.toUpperCase()])).toBe(true)
   })
 
-  describe("Samsung Pass, admitted on the routes it was measured on", () => {
+  describe("Samsung Pass, admitted only in Google Chrome on its own phone", () => {
     const ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko)"
     const chromeAndroid = parseUserAgent({
       userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36`,
@@ -234,13 +234,18 @@ describe("providerAllowed", () => {
       userAgent: chromeMac,
     }
 
-    it("in Google Chrome on an Android phone, and on a phone a laptop reached over QR", () => {
+    it("in Google Chrome on an Android phone", () => {
       expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], phone(chromeAndroid))).toBe(true)
-      expect(providerAllowed(SAMSUNG_PASS_AAGUID.toUpperCase(), false, [], overQr)).toBe(true)
-      // The laptop's browser is not checked, as on every manager's QR route.
       expect(
-        providerAllowed(SAMSUNG_PASS_AAGUID, false, [], { ...overQr, userAgent: undefined }),
+        providerAllowed(SAMSUNG_PASS_AAGUID.toUpperCase(), false, [], phone(chromeAndroid)),
       ).toBe(true)
+    })
+
+    it("refused over QR, in any laptop browser", () => {
+      for (const userAgent of [chromeMac, undefined]) {
+        const route: CreationRoute = { ...overQr, userAgent }
+        expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], route)).toBe(false)
+      }
     })
 
     it("refused in any other phone browser, or where the browser made no claims", () => {
@@ -252,7 +257,7 @@ describe("providerAllowed", () => {
     it("refused as a laptop's own passkey, as a key's id, and with no route", () => {
       const laptopLocal: CreationRoute = { ...overQr, attachment: "platform" }
       expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], laptopLocal)).toBe(false)
-      expect(providerAllowed(SAMSUNG_PASS_AAGUID, true, [], overQr)).toBe(false)
+      expect(providerAllowed(SAMSUNG_PASS_AAGUID, true, [], phone(chromeAndroid))).toBe(false)
       expect(
         providerAllowed(SAMSUNG_PASS_AAGUID, false, [], {
           ...phone(chromeAndroid),

@@ -2,13 +2,7 @@ import type { SignInRoute } from "@obsidion/core/types"
 import type { LaptopCreation, LocalManager } from "../rules/laptopCreation.js"
 import type { PhoneReach } from "../browser/passkeyCapabilities.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
-import {
-  PHONE_MANAGERS,
-  PHONE_STEPS_COPY,
-  SIGN_UP_SHEET_COPY,
-  SUPPORTED_KEYS,
-  SUPPORTED_NAMES,
-} from "../refusals/refusalCopy.js"
+import { PHONE_STEPS_COPY, SIGN_UP_SHEET_COPY, SUPPORTED_NAMES } from "../refusals/refusalCopy.js"
 import type { OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"
 
 /** Where the user says the passkey will live. */
@@ -108,8 +102,11 @@ const names = (managers: readonly LocalManager[]) => managers.map((m) => SUPPORT
 const either = (xs: readonly string[]) =>
   xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`
 
+const MANAGER_NAMES: readonly string[] = Object.values(SUPPORTED_NAMES)
 const ALL_SUPPORTED = PHONE_STEPS_COPY.supported.providers
-const KEY_SUPPORTED = [SUPPORTED_KEYS]
+/** A phone creation admits every manager; a key is only the key. */
+const PHONE_SUPPORTED = ALL_SUPPORTED.filter((p) => MANAGER_NAMES.includes(p))
+const KEY_SUPPORTED = ALL_SUPPORTED.filter((p) => !MANAGER_NAMES.includes(p))
 
 const lines = (...xs: (string | false | undefined)[]): string[] =>
   xs.filter((x): x is string => typeof x === "string")
@@ -203,7 +200,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
       label: copy.phone.label,
       description: copy.phone.description,
       advice: lines(crossDevice),
-      supported: PHONE_MANAGERS,
+      supported: PHONE_SUPPORTED,
     })
   } else if (phone === "phone-or-key") {
     options.push({

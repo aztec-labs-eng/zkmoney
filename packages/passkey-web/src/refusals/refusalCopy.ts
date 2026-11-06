@@ -148,16 +148,6 @@ export type StepsRoute = { hint: PasskeyHint; label: string }
 const USE_SECURITY_KEY = "Use a security key"
 const USE_PHONE = "Use my phone"
 
-/** The tip's security-key entry; the sign-up sheet's key option lists it alone. */
-export const SUPPORTED_KEYS = "YubiKey 5, Trezor or Ledger security key"
-/** The managers a phone creation admits, in the tip's order; the sheet's phone option lists them. */
-export const PHONE_MANAGERS = [
-  "iCloud Keychain",
-  "Google Password Manager",
-  "1Password",
-  "Samsung Pass",
-] as const
-
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
  * phone or on a security key and the screens cannot tell which, so the steps name both routes
@@ -184,7 +174,12 @@ export const PHONE_STEPS_COPY = {
   supported: {
     label: "Supported passkeys",
     title: "Works with",
-    providers: [...PHONE_MANAGERS, SUPPORTED_KEYS],
+    providers: [
+      "iCloud Keychain",
+      "Google Password Manager",
+      "1Password",
+      "YubiKey 5, Trezor or Ledger security key",
+    ],
     refused: "Other password managers aren't supported yet.",
   },
   /** A link to the passkeys docs page; each front supplies the URL. */
@@ -284,6 +279,10 @@ export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google P
 /** Ends a phone's refusal of Samsung Pass, which is measured in Chrome alone. */
 export const SAMSUNG_PASS_CHROME_COPY =
   "Samsung Pass works in Chrome: to use it, open zk.money in Chrome and sign up there."
+
+/** Ends a laptop's refusal of Samsung Pass over QR. */
+export const SAMSUNG_PASS_PHONE_COPY =
+  "To use Samsung Pass, open zk.money in Chrome on your phone and sign up there."
 
 /**
  * Ends a laptop sign-up's refusal when Bitwarden's extension answered. Its excluded domains match

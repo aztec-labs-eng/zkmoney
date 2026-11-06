@@ -38,7 +38,7 @@ export const PASSKEY_MANAGER_AAGUIDS: ReadonlySet<string> = new Set([
   ONEPASSWORD_AAGUID,
 ])
 
-/** Measured on some routes only, so it is not in the set above; see `samsungPassRouteMeasured`. */
+/** Works on one route only, so it is not in the set above; see `samsungPassRouteAdmitted`. */
 export const SAMSUNG_PASS_AAGUID = "53414d53-554e-4700-0000-000000000000"
 
 /** The id Chromium's virtual authenticators report, which the wallet's browser-test build admits. */
@@ -143,18 +143,17 @@ export type CreationRoute = {
 }
 
 /**
- * The routes Samsung Pass was measured on: its own phone in Google Chrome on Android, and a laptop
- * over QR. A laptop's QR read of a phone-made passkey held in `first` what the phone binds as
- * `second`, so a passkey made on either route opens on the other. Samsung Internet and other
- * Android browsers are unmeasured.
+ * The one route Samsung Pass is admitted on: its own phone in Google Chrome on Android. Over QR it
+ * failed for a tester's Mac, in Safari and in Chrome. Samsung Internet and other Android browsers
+ * are unmeasured.
  */
-export function samsungPassRouteMeasured({
+export function samsungPassRouteAdmitted({
   posture,
   attachment,
   userAgent,
 }: CreationRoute): boolean {
-  if (posture === "laptop") return attachment === "cross-platform"
   return (
+    posture === "phone" &&
     attachment === "platform" &&
     userAgent?.osFamily === "android" &&
     userAgent.browserFamily === "chrome" &&
@@ -165,8 +164,8 @@ export function samsungPassRouteMeasured({
 /**
  * Whether a reported id may create a wallet, judged against the class that answered. `extra`
  * admits ids beyond the measured set and exists for the browser-test build, whose virtual
- * authenticator reports a fixed id; production passes none. `route` admits Samsung Pass where it
- * was measured; without one it is refused.
+ * authenticator reports a fixed id; production passes none. `route` admits Samsung Pass on its one
+ * route; without one it is refused.
  */
 export function providerAllowed(
   aaguid: string | undefined,
@@ -179,7 +178,7 @@ export function providerAllowed(
   if (id === ZERO_AAGUID) return true
   const measured = securityKey ? SECURITY_KEY_AAGUIDS : PASSKEY_MANAGER_AAGUIDS
   if (measured.has(id)) return true
-  if (!securityKey && id === SAMSUNG_PASS_AAGUID && route && samsungPassRouteMeasured(route)) {
+  if (!securityKey && id === SAMSUNG_PASS_AAGUID && route && samsungPassRouteAdmitted(route)) {
     return true
   }
   return extra.some((allowed) => allowed.toLowerCase() === id)

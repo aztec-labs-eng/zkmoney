@@ -19,8 +19,6 @@ import {
   type DevicePosture,
   KEPT_PASSKEY_API_KEY,
   type LaptopCreation,
-  PHONE_MANAGERS,
-  SUPPORTED_KEYS,
 } from "@obsidion/passkey-web"
 
 declare global {
@@ -40,8 +38,11 @@ const MAC: LaptopCreation = {
 /** Picks as the ticket sheet hands them over, with the managers behind each. */
 const PICKS = {
   macComputer: { choice: "computer", supported: ["iCloud Keychain", "Google Password Manager"] },
-  phone: { choice: "phone", supported: PHONE_MANAGERS },
-  key: { choice: "key", supported: [SUPPORTED_KEYS] },
+  phone: {
+    choice: "phone",
+    supported: ["iCloud Keychain", "Google Password Manager", "1Password"],
+  },
+  key: { choice: "key", supported: ["YubiKey 5, Trezor or Ledger security key"] },
   onePassword: { choice: "1password", supported: ["1Password"] },
   proton: { choice: "proton", supported: ["Proton Pass"] },
 } satisfies Record<string, UnheldPick>

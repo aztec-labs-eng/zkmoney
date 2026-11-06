@@ -12,10 +12,8 @@ import {
 import type { PhoneReach } from "../../src/browser/passkeyCapabilities.js"
 import type { PasskeyExtension } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import {
-  PHONE_MANAGERS,
   PHONE_STEPS_COPY,
   SIGN_UP_SHEET_COPY,
-  SUPPORTED_KEYS,
   SUPPORTED_NAMES,
 } from "../../src/refusals/refusalCopy.js"
 import {
@@ -128,7 +126,9 @@ const {
   "1password": ONE_PASSWORD,
   "proton": PROTON,
 } = SUPPORTED_NAMES
-const KEY = [SUPPORTED_KEYS]
+const KEY = PHONE_STEPS_COPY.supported.providers.filter(
+  (p) => !Object.values(SUPPORTED_NAMES).includes(p),
+)
 
 type Row = {
   name: string
@@ -494,9 +494,14 @@ describe("signUpOptionsFor", () => {
     const linuxChrome = sheet(UA.linuxChrome, { extension: "1password" })
     expect(supported(linuxChrome, "computer")).toEqual([GPM])
     expect(supported(linuxChrome, "1password")).toEqual([ONE_PASSWORD])
-    expect(supported(linuxChrome, "phone")).toEqual(PHONE_MANAGERS)
+    expect(supported(linuxChrome, "phone")).toEqual([ICLOUD, GPM, ONE_PASSWORD])
     expect(supported(linuxChrome, "key")).toEqual(KEY)
-    expect(supported(sheet(UA.windowsFirefox), "phone-or-key")).toEqual([...PHONE_MANAGERS, ...KEY])
+    expect(supported(sheet(UA.windowsFirefox), "phone-or-key")).toEqual([
+      ICLOUD,
+      GPM,
+      ONE_PASSWORD,
+      ...KEY,
+    ])
   })
 
   describe("the key with no phone", () => {

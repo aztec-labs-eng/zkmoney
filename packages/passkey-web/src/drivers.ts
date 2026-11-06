@@ -35,6 +35,7 @@ import {
   markPasskeyWritten,
 } from "./refusals/passkeyErrors.js"
 import {
+  type CreationRoute,
   localManagerFor,
   localProviderVerdict,
   protonPassAdmitted,
@@ -44,7 +45,11 @@ import {
   refusalKindFor,
 } from "./rules/passkeyProviders.js"
 import { creationProvenanceFor } from "./rules/provenance.js"
-import { SAMSUNG_PASS_CHROME_COPY, bitwardenLineFor } from "./refusals/refusalCopy.js"
+import {
+  SAMSUNG_PASS_CHROME_COPY,
+  SAMSUNG_PASS_PHONE_COPY,
+  bitwardenLineFor,
+} from "./refusals/refusalCopy.js"
 import {
   LAPTOP_CREATION_HINTS,
   LAPTOP_LOCAL_HINTS,
@@ -168,14 +173,12 @@ function bitwardenAdvice(posture: DevicePosture, bitwarden: boolean): string | u
   return host ? bitwardenLineFor(host) : undefined
 }
 
-/** A phone refuses Samsung Pass only outside Google Chrome, the one browser it was measured in. */
-const samsungPassAdvice = (
-  posture: DevicePosture,
-  aaguid: string | undefined,
-): string | undefined =>
-  posture === "phone" && providerSlugFor(aaguid) === "samsung_pass"
-    ? SAMSUNG_PASS_CHROME_COPY
-    : undefined
+/** Samsung Pass works only in Google Chrome on its own phone, so its refusals point there. */
+function samsungPassAdvice(route: CreationRoute, aaguid: string | undefined): string | undefined {
+  if (providerSlugFor(aaguid) !== "samsung_pass") return undefined
+  if (route.posture === "phone") return SAMSUNG_PASS_CHROME_COPY
+  return route.attachment === "cross-platform" ? SAMSUNG_PASS_PHONE_COPY : undefined
+}
 
 /** On a related origin Bitwarden refuses before it creates anything; that refusal keeps the line. */
 function withBitwardenAdvice(error: unknown, posture: DevicePosture): unknown {
@@ -279,7 +282,7 @@ export async function runPasskeyCreation(
         providerName: providerNameFor(created.aaguid),
         keyOfferable: true,
         localManagers,
-        advice: advice ?? samsungPassAdvice(posture, created.aaguid),
+        advice: advice ?? samsungPassAdvice(route, created.aaguid),
         userAgent: options.userAgent,
       })
     }
