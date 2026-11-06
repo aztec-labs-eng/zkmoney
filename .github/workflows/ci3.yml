@@ -71,5 +71,11 @@ jobs:
         # CI_MODE is set by the Determine CI Mode step.
         run: ./.github/ci3.sh $CI_MODE
 
+      # The build instances, for the CI metrics export (docs/ci-metrics.md).
+      - name: Report build instances
+        if: always()
+        continue-on-error: true
+        run: ./.github/ci3_instances.sh
+
       - name: Post-Actions
         run: ./.github/ci3_success.sh

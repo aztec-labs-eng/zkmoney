@@ -55,6 +55,11 @@ function run_on_instance {
   # with SMT that is 16 tests at once, and a run's slow tests then queue for minutes.
   # A run keeps a fraction of them busy; its wall time is the build chain's and the slowest tests'.
   export CPUS=${CPUS:-64,96}
+  # For .github/ci3_instances.sh, which reports the run's build instances once it ends. bootstrap_ec2 names them so.
+  if [ -n "${GITHUB_ENV:-}" ]; then
+    echo "CI3_INSTANCE_NAME=$(aws_instance_name "$REF_NAME" "${ARCH:-amd64}" "x-$mode")" >>"$GITHUB_ENV"
+    echo "CI3_REQUESTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S)" >>"$GITHUB_ENV"
+  fi
   PARENT_LOG_ID=$RUN_ID JOB_ID=x-$mode INSTANCE_POSTFIX=x-$mode \
     DENOISE_DISPLAY_NAME="bootstrap_ec2 './bootstrap.sh ci-$mode'" \
     denoise "bootstrap_ec2 './bootstrap.sh ci-$mode' 2>&1 | add_timestamps" | DUP=1 cache_log "CI run" $RUN_ID

@@ -88,12 +88,60 @@ export function jobRecords(run, jobs, { repo, pr, prDraft = null, annotations = 
     })
 }
 
-/** One record for the run attempt, summing its non-reused jobs. */
-export function runRecord(run, jobs, { repo, pr, prDraft = null, previousConclusion }) {
+const SPOT_EVICTED = "Server.SpotInstanceTermination"
+
+/**
+ * One record per CI3 build instance, from the "ci3 instance" notices that
+ * .github/ci3_instances.sh writes from EC2's description. An instance with no termination time yet
+ * counts until the run completed.
+ */
+export function instanceRecords(run, jobs, { repo, pr, prDraft = null, annotations = new Map() }) {
+  return jobs.flatMap((j) =>
+    (annotations.get(j.id) ?? [])
+      .filter((a) => a.annotation_level === "notice" && a.title === "ci3 instance")
+      .map((a) => {
+        const i = JSON.parse(a.message)
+        const ended = /\((\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) GMT\)/.exec(i.transition ?? "")
+        const endedAt = ended ? `${ended[1]}T${ended[2]}Z` : null
+        return {
+          event: "ci.instance",
+          repo,
+          workflow: run.name,
+          run_id: run.id,
+          run_attempt: run.run_attempt,
+          job_id: j.id,
+          instance_id: i.id,
+          instance_type: i.type,
+          lifecycle: i.lifecycle,
+          state: i.state,
+          evicted: i.state_reason === SPOT_EVICTED,
+          launched_at: i.launched_at,
+          ended_at: endedAt,
+          queue_s: seconds(j.started_at, i.launched_at),
+          instance_s: seconds(i.launched_at, endedAt ?? run.updated_at) ?? 0,
+          trigger: run.event,
+          branch_class: branchClass(run, pr),
+          pr_number: pr,
+          pr_draft: prDraft,
+        }
+      }),
+  )
+}
+
+/**
+ * One record for the run attempt, summing its non-reused jobs. Self-hosted time is Gantry jobs'
+ * and CI3 build instances'.
+ */
+export function runRecord(
+  run,
+  jobs,
+  { repo, pr, prDraft = null, previousConclusion, instances = [] },
+) {
   const runner = jobs.reduce((s, j) => s + j.duration_s, 0)
-  const selfHosted = jobs
-    .filter((j) => j.runner_class.startsWith("gantry"))
-    .reduce((s, j) => s + j.duration_s, 0)
+  const instanceS = instances.reduce((s, i) => s + i.instance_s, 0)
+  const selfHosted =
+    jobs.filter((j) => j.runner_class.startsWith("gantry")).reduce((s, j) => s + j.duration_s, 0) +
+    instanceS
   return {
     event: "ci.run",
     repo,
@@ -114,5 +162,8 @@ export function runRecord(run, jobs, { repo, pr, prDraft = null, previousConclus
     wall_s: seconds(run.run_started_at, run.updated_at),
     runner_s: runner,
     self_hosted_s: selfHosted,
+    instance_s: instanceS,
+    instance_count: instances.length,
+    spot_evictions: instances.filter((i) => i.evicted).length,
   }
 }
