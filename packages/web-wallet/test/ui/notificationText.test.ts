@@ -1,7 +1,8 @@
 // @vitest-environment node
 /** A bell entry names its sender as the activity row does, and quotes its figure in dollars. */
-import { truncateMiddle, type TokenTransaction } from "@obsidion/front-core"
+import { truncateMiddle, type OperationRecord, type TokenTransaction } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
+import { operationText } from "../../src/features/operations/operationEntries"
 import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/notifications.copy"
 import { notificationText } from "../../src/ui/notificationText"
@@ -50,5 +51,19 @@ describe("a new contact's entry", () => {
     )
     expect(bare).not.toBe(tagged)
     expect(bare).not.toContain(SENDER)
+  })
+})
+
+describe("an operation's entry", () => {
+  it("reads as the operation's own text", () => {
+    const record = {
+      operationId: "o",
+      flow: "send",
+      state: "settled",
+      summary: "$3",
+    } as OperationRecord
+    expect(notificationText({ about: { kind: "operation", record } })).toEqual(
+      operationText(record),
+    )
   })
 })
