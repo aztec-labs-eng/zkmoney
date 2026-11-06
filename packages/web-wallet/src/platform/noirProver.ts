@@ -8,10 +8,9 @@ import initABI, {
   abiDecodeError,
   abiEncode,
 } from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
-import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
-import { createLogger } from "@aztec-labs/foundation/log"
+import { UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { WalletError } from "@obsidion/core/errors"
-import { barretenbergWasm } from "./barretenberg"
+import { proverBackend } from "./barretenberg"
 import type { IosSettings } from "./barretenberg"
 
 export interface NoirCircuit {
@@ -29,18 +28,6 @@ export type NoirWasm = () => Promise<void>
 /** A proof's laps, each reported with the ms since the proof started. */
 export type NoirProofLap = "wasm" | "witness" | "backend" | "proof"
 type OnLap = (lap: NoirProofLap, ms: number) => void
-
-/**
- * bb.js's instance for this thread, which the page's PXE prover takes too, so the wasm module, its
- * worker pool and the reference string load once. Its first start sets its options, and it outlives
- * every proof. The logger is the one the PXE's prover would pass, so its thread-count line prints.
- */
-export function proverBackend(ios?: IosSettings): Promise<Barretenberg> {
-  return Barretenberg.initSingleton({
-    logger: createLogger("pxe:prover").verbose,
-    ...barretenbergWasm(ios),
-  })
-}
 
 /** Starts the witness wasm and the proving backend, so a later proof finds both ready. */
 export function warmNoirProver(wasm: NoirWasm): Promise<void> {

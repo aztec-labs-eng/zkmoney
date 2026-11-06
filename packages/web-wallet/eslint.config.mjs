@@ -273,7 +273,6 @@ export default migrated({
     "src/platform/auth/passkeyAttemptScope.ts",
     "src/platform/auth/sessionErrors.ts",
     "src/platform/auth/webauthnSigning.ts",
-    "src/platform/bbWasm.ts",
     "src/platform/barretenberg.ts",
     "src/platform/contracts/BrowserContractServiceStorage.ts",
     "src/platform/storage/createPxeStore.ts",

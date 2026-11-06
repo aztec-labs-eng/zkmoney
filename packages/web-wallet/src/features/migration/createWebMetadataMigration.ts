@@ -23,7 +23,7 @@ import {
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import { l1MulticallClient } from "../../config/oxideTuple"
-import { proverBackend } from "../../platform/noirProver"
+import { proverBackend } from "../../platform/barretenberg"
 import { withSourceSigner } from "../../platform/sourceGeneration"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
