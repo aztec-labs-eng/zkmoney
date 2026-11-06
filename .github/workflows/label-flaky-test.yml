@@ -23,6 +23,6 @@ jobs:
         run: |
           patch=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
             --jq '.[] | select(.filename == ".test_patterns.yml") | .patch')
-          if grep -qE '^\+.*\bretry: *true' <<<"$patch"; then
+          if grep -qE '^\+[^#]*\bretry: *true' <<<"$patch"; then
             gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f 'labels[]=flaky-test'
           fi
