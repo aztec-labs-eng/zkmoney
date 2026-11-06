@@ -3,10 +3,20 @@
 #   skip: true       Never run the test.
 #   retry: true      Retry a failing test once; a pass on the retry is a flake and does not fail the build.
 #   notify_on: [...] The events that post to Slack: flake, fail, or both. Default: [flake].
-#   channel: "#..."  The Slack channel those posts go to.
-#   owners: [...]    Who those posts tag, by Slack member id.
+#   channel: "#..."  The Slack channel those posts go to. Set it to *ci_channel; CI3's own default is #aztec3-ci.
+#   owners: [...]    Who those posts tag, by Slack member id (from names below).
+# CI3 posts only on main runs.
+
+channels:
+  - ci: &ci_channel "#team-obsidion"
+
+names:
+  - maxim: &maxim "U03N5DEJUCV"
+
 tests:
   # ZKM-1838: under CI load the migration can hang until the test times out.
   - regex: 'metadataSettlement\.e2e\.ts -t two-rollup-frozen'
     error_regex: 'Test timed out in'
     retry: true
+    channel: *ci_channel
+    owners: [*maxim]
