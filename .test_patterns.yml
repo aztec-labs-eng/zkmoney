@@ -11,13 +11,13 @@ channels:
   - ci: &ci_channel "#obsidion-ci"
 
 names:
-  - charlie: &charlie "UKUMA5J7K"
+  - gregorio: &gregorio "U0689QRCE9L"
 
 tests:
-  # ZKM-1838: after a relayer restart mid-test, an operation can stall until the test times out.
-  # The hang is in the in-process light node (packages/sdk/test/lightnode), which Charlie wrote.
-  - regex: 'metadataSettlement\.e2e\.ts -t two-rollup-(frozen|deposits)'
-    error_regex: 'Test timed out in'
+  # ZKM-1690: the spec checks device A while A may still be broadcasting its last slot. Remove this
+  # entry once #3534 (ZKM-1834) lands.
+  - regex: 'web-wallet e2e/bridge/fresh-device-nonce\.spec\.ts'
+    error_regex: 'No burnt slot'
     retry: true
     channel: *ci_channel
-    owners: [*charlie]
+    owners: [*gregorio]
