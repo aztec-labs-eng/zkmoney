@@ -74,6 +74,7 @@ export async function submitFreshAddressWithdrawal(
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
   const { record } = await runOperation(deps.session, operation, async (op) => {
     onStage("building")
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
     const ctx = await burnContext(kit, recipient)
     const { proverTip = 0n } = quote

@@ -12,6 +12,7 @@ import { deploymentScanRange } from "./deploymentScanRange"
 /** How long one scan answers for; a record written after it shows in the next. */
 export const RESOLVER_RECORDS_REUSE_MS = 5 * 60_000
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const scans = new Map<string, { at: number; records: Promise<SipaResolverOperatorRecord[]> }>()
 
 /** Clears the cache - for testing only. */

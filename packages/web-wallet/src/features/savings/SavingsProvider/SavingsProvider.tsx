@@ -48,6 +48,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
         !failed.has(move.withdrawalLocalId) &&
         (isSavingsMovePending(move) || needsVaultFigures(move)),
     )
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!source) return
     const pass = () =>

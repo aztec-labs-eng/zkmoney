@@ -74,6 +74,7 @@ import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "./ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
+import { useDomEffect } from "../../../ui/useDomEffect"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
@@ -95,6 +96,7 @@ function ContactDetail() {
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
   const tokenService = useResource(session.token)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const networkId = useResource(session.wallet)?.networkId
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
   const book = contactBook(session)
@@ -163,7 +165,7 @@ function ContactDetail() {
   const routeVisit = useRef(0)
   // Only a new message scrolls the chat to its end.
   const latestMessage = messages.at(-1)?.id
-  useEffect(() => {
+  useDomEffect(() => {
     const el = chatBody.current
     if (phone) {
       const footer = chatFooter.current
@@ -176,7 +178,7 @@ function ContactDetail() {
   const requestAmountError = amountError(requestDraft?.amount ?? "")
   const requestAmountInvalid = Boolean(requestAmountError)
   const requesting = Boolean(requestDraft)
-  useEffect(() => {
+  useDomEffect(() => {
     if (phone && requesting) chatFooter.current?.scrollIntoView({ block: "end" })
   }, [phone, requesting, requestAmountInvalid])
   // The keyboard covers the page's foot, so the page needs room below the form to scroll it clear.
@@ -188,6 +190,7 @@ function ContactDetail() {
   )
   const requestForm = useRef<HTMLDivElement>(null)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     routeVisit.current += 1
     // The previous person's page and its open forms must not survive into this route.
@@ -201,6 +204,7 @@ function ContactDetail() {
 
   // A person the book did not hold when the visit first read it is asked of the registry.
   const asksRegistry = loaded && firstSeen === null
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!asksRegistry) return
     let cancelled = false
@@ -302,6 +306,7 @@ function ContactDetail() {
     entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag,
   )
   const notUpgraded = upgraded === false
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (notUpgraded) setRequestDraft(undefined)
   }, [notUpgraded])
@@ -310,6 +315,7 @@ function ContactDetail() {
     if (!entry?.tag || !requestDraft || submitting || upgraded !== true) return
     setSubmitting(true)
     try {
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const config = getConfig()
       const walletAsset = resolveAssetConstants(config.network).DAI
       const row = newOutgoingRequest(

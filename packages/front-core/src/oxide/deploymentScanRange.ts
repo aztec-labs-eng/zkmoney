@@ -29,6 +29,7 @@ export async function findBlockAtTime(
 /**
  * Maps `chainId:deployedAtMs` to the block a deployment's scans start at.
  */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const deploymentStartBlocks = new Map<string, Promise<bigint | undefined>>()
 
 /** Clears the cache - for testing only. */

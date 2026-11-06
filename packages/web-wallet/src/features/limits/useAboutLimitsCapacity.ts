@@ -38,6 +38,7 @@ export function useAboutLimitsCapacity(
   const [keyFailed, setKeyFailed] = useState(false)
   const [keyAttempt, setKeyAttempt] = useState(0)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!active) return
     let stale = false

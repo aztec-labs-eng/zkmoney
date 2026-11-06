@@ -30,6 +30,7 @@ export const ContractServiceProvider = ({
   // Nothing subscribes. A tuple-to-tuple roll moves the token address, which signals a portal
   // roll rather than a stale cache — the upgrade's boot-time detection owns the response, and
   // reacting here would be a second, blinder detector for the same event.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!contractService) return
     const client = contractService.getOxideClient()

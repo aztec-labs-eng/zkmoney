@@ -121,6 +121,7 @@ export async function resolveLocalTag(
   identity: WalletIdentity | null,
 ): Promise<string | null> {
   if (!identity) return null
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const ensDomain = requireTupleField(tuple, "ensDomain")
   return matchWireNameHash(identity.handle, ensDomain, nameHash)
@@ -155,6 +156,7 @@ export async function buildWebDetectionDeps(
   session: DetectionStores,
   extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   const { registrations, sipaDeposits, identity } = session
   return {
@@ -305,6 +307,7 @@ export function cacheConfirmedNameClaim(
   subject: ConfirmedClaimSubject,
 ): void {
   void (async () => {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const tuple = await getOxideTuple(config)
     const registry = requireTupleField(tuple, "registry") as Address
     await cacheNameClaimFromLog(nameClaims, l1PublicClient(config), registry, subject)
@@ -326,6 +329,7 @@ function settleConfirmedTag(
   if (credentialId) {
     void bestEffort(
       "unknown",
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       rememberUsertag(database, getConfig().rpId, credentialId, record.tag),
     )
   }

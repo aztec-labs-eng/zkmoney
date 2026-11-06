@@ -98,6 +98,7 @@ export function TxDetailModal({
   const pathname = useLocation().pathname
   const deps = usePaylinkDeps()
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const wallet = useResource(session.wallet)
   const account = useResource(session.account)
   const networkId = wallet?.networkId

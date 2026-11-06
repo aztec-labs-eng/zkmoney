@@ -425,6 +425,7 @@ export async function redeemLinkedGoldenTicket(
     device: session,
     prepared: session.page.preparedTicket,
     covers: async (amount, advertised) =>
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
     onProving,
   })
@@ -507,6 +508,7 @@ export interface LinkDeposit {
 export async function linkCoversDeposit(
   link: LinkDeposit,
   terms: NameClaimResponse["terms"],
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   readWithdrawalFee: () => Promise<bigint> = activeWithdrawalFee,
 ): Promise<boolean> {
   if (!terms || !wireTermsFundLink(terms)) return false
@@ -558,6 +560,7 @@ export function claimTag(
     },
     redeemTicket: (onProving) =>
       redeemLinkedGoldenTicket(session, keys, config, wallet, ticket, onProving),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     withdrawalFee: activeWithdrawalFee,
   }
   const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }
@@ -572,6 +575,7 @@ export const claimChosenName =
       session,
       tag,
       keys,
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       getConfig(),
       wallet,
       undefined,
@@ -795,6 +799,7 @@ export async function enterWithPasskey(
     own?: PasskeyRequestScope
   },
 ): Promise<EnterResult> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))

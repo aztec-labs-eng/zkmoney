@@ -16,6 +16,7 @@ export interface GoldenTicketOffer {
  * spending a ticket, so the link is claimed on Home after an ordinary signup instead.
  */
 export async function fetchGoldenTicketOffer(): Promise<GoldenTicketOffer | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const info = await new AccountServiceClient(getConfig().accountServiceUrl, {
     readOnly: true,
   }).domainInfo()
@@ -34,7 +35,9 @@ export interface GoldenTicketOfferRead {
   retry: () => void
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let prefetched: Promise<GoldenTicketOffer | null> | undefined
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const prefetchedOffer = createExternalState<{ offer: GoldenTicketOffer | null } | undefined>(
   undefined,
 )
@@ -61,6 +64,7 @@ export function useGoldenTicketOffer(): GoldenTicketOfferRead {
   )
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let live = true
     const early = attempt === 0 ? prefetched : undefined

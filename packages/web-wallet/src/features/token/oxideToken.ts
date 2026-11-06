@@ -23,7 +23,9 @@ import {
 /** Waits between the three attempts. */
 const RETRY_DELAYS_MS = [500, 1_000]
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const immutablesByPortal = new Map<string, Promise<OxideTokenImmutables>>()
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const capsByPortal = new Map<string, Promise<bigint>>()
 
 export const portalContract = (client: PublicClient, portal: Address) =>
@@ -47,7 +49,9 @@ async function readTokenImmutables(client: PublicClient, portal: Address): Promi
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
   const bridge =
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     find(await getManifestBridges(getConfig())) ??
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     find(await getManifestBridges(getConfig(), { fresh: true }))
   const published = bridge?.l2TokenImmutables
   return readWithRetry(async () => {
@@ -107,11 +111,14 @@ export function txAmountCap(client: PublicClient, portal: Address): Promise<bigi
 
 /** The cap of the active deployment, for callers holding neither a client nor the tuple. */
 export async function currentTxAmountCap(): Promise<bigint> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   return txAmountCap(l1PublicClient(config), requireTupleField(tuple, "portal") as Address)
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const domainByPortal = new Map<string, Promise<PortalDomain>>()
 
 /** The domain withdrawal messages of `portal` hash under, read off L1 once per portal. */
@@ -119,6 +126,7 @@ export function portalDomain(portal: Address): Promise<PortalDomain> {
   const key = portal.toLowerCase()
   let value = domainByPortal.get(key)
   if (!value) {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const pending = portalContract(l1PublicClient(getConfig()), portal).getPortalDomain()
     domainByPortal.set(key, pending)
     pending.catch(() => {
@@ -134,7 +142,9 @@ export async function bridgeOfToken(token: string): Promise<OxideEnvTuple> {
   const key = token.toLowerCase()
   const find = (bridges: OxideEnvTuple[]) => bridges.find((t) => t.l2Token.toLowerCase() === key)
   const bridge =
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     find(await getManifestBridges(getConfig())) ??
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     find(await getManifestBridges(getConfig(), { fresh: true }))
   if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
   return bridge
@@ -145,6 +155,7 @@ export async function oxideTokenImmutablesOf(
   token: AztecAddress | string,
 ): Promise<OxideTokenImmutables> {
   const bridge = await bridgeOfToken(token.toString())
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return tokenImmutables(l1PublicClient(getConfig()), bridge.portal as Address)
 }
 
@@ -158,10 +169,12 @@ export async function portalDomainOfToken(token: AztecAddress | string): Promise
   return portalDomain(await portalOfToken(token))
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let fleetSigners: { l1RpcUrl: string; connect: ReturnType<typeof sharedFleetSigners> } | undefined
 
 /** How every flow connects its co-signer: one signer per fleet and portal domain. */
 export function connectFleetSigner(fleet: string, portal: Hex): Promise<RegisteredTeeSigner> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { l1RpcUrl, l1Chain } = getConfig()
   if (fleetSigners?.l1RpcUrl !== l1RpcUrl) {
     fleetSigners = {
@@ -178,5 +191,6 @@ export async function teeSignerOfToken(token: AztecAddress | string): Promise<Re
     bridgeOfToken(token.toString()),
     portalOfToken(token),
   ])
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return connectFleetSigner(fleetUrl(getConfig(), bridge), portal)
 }

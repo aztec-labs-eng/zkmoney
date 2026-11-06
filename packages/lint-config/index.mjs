@@ -6,30 +6,57 @@ import prettier from "eslint-plugin-prettier"
 import reactHooks from "eslint-plugin-react-hooks"
 import tseslint from "typescript-eslint"
 
-const SWALLOW = "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression"
-const swallow = (shape) => ({ selector: `${SWALLOW}${shape}`, message: "Do not swallow errors." })
-const NO_SWALLOW = [
-  swallow("[body.type='BlockStatement'][body.body.length=0]"),
-  swallow("[body.type='Literal']"),
-  swallow("[body.type='Identifier'][body.name='undefined']"),
+// A rejection handler swallows when its body is empty, or when it only yields a value without
+// reading its error (local/no-swallow). `(e) => e` hands the error on.
+const HANDLERS = [
+  "CallExpression[callee.property.name='catch'] > :matches(ArrowFunctionExpression, FunctionExpression)",
+  "CallExpression[callee.property.name='then'] > :matches(ArrowFunctionExpression, FunctionExpression):nth-child(2)",
 ]
-const NO_THROW = {
-  selector: "ThrowStatement > NewExpression[callee.name='Error']",
-  message: 'Throw WalletError(code) instead of new Error("…")',
-}
+const SWALLOWED = "Do not swallow errors."
+const VALUE = /^(Literal|Identifier|MemberExpression|ObjectExpression|ArrayExpression|TemplateLiteral)$/
+const NO_SWALLOW = [
+  ...HANDLERS.map((handler) => ({
+    selector: `${handler}[body.type='BlockStatement'][body.body.length=0]`,
+    message: SWALLOWED,
+  })),
+  // `no-empty` lets a comment fill a catch.
+  {
+    selector: "CatchClause > BlockStatement.body[body.length=0]",
+    message: "Do not swallow errors: log them through bestEffort or bestEffortSync.",
+  },
+]
+const THROWN = 'Throw WalletError(code) instead of new Error("…")'
+const BUILTIN_ERRORS =
+  "/^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError|DOMException)$/"
+// A throw, or a rejection through `Promise.reject` or a `reject` callback.
+const NO_THROW = [
+  "ThrowStatement",
+  "CallExpression[callee.name='reject']",
+  "CallExpression[callee.property.name='reject']",
+].flatMap((site) =>
+  ["NewExpression", "CallExpression"].map((made) => ({
+    selector: `${site} > ${made}[callee.name=${BUILTIN_ERRORS}]`,
+    message: THROWN,
+  })),
+)
 const NO_MODULE_MOCKS = {
-  selector: "CallExpression[callee.object.name='vi'][callee.property.name='mock']",
+  selector: "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock)$/]",
   message: "Inject an in-memory fake of the public interface instead of mocking modules.",
 }
 // A negated matcher asserts absence, as a privacy check does, so it pins no wording.
 const MATCHER =
   "CallExpression[callee.property.name=/^(toBe|toEqual|toStrictEqual|toContain|toContainEqual|toMatch|toMatchObject|toThrow|toThrowError|toHaveProperty|toHaveTextContent)$/]" +
   ":not([callee.object.property.name='not'])"
+// `expect.objectContaining(…)` and its kin; `expect.not.…` is negated.
+const ASYMMETRIC =
+  "CallExpression[callee.object.name='expect'][callee.property.name=/^(objectContaining|arrayContaining|stringContaining|stringMatching)$/]"
 const copy = (target) => ({
-  selector: `${MATCHER} > ${target}, ${MATCHER} > :matches(ObjectExpression, ArrayExpression) ${target}`,
+  selector: [MATCHER, ASYMMETRIC]
+    .flatMap((m) => [`${m} > ${target}`, `${m} > :matches(ObjectExpression, ArrayExpression) ${target}`])
+    .join(", "),
   message: "Assert copy through the constant or error that owns it, not a literal.",
 })
-// ponytail: prose is a literal with a space; a one-word message slips through.
+// Prose is a literal with a space.
 const NO_COPY = [
   copy("Literal[value=/\\s/]"),
   copy("Literal[regex.pattern=/ /]"),
@@ -54,12 +81,348 @@ const STORAGE_RULES = {
     ),
   ],
 }
+// The effect debt rule finds React's effect hooks by their import from react, so no module hands
+// them on under another name.
+const HOOKS = "/^(useState|useReducer|useEffect|useLayoutEffect|useInsertionEffect)$/"
+// A local binding handed on: a hook, or React itself under its usual name.
+const HANDED_ON = "/^(React|useState|useReducer|useEffect|useLayoutEffect|useInsertionEffect)$/"
+const HOOK_ALIAS = "Import React's state and effect hooks from react where they run; do not re-export or alias them."
+const hookBan = (selector) => ({
+  selector,
+  message: HOOK_ALIAS,
+})
+const NO_HOOK_REEXPORT = [
+  hookBan("ExportAllDeclaration[source.value='react']"),
+  hookBan("ExportNamedDeclaration[source.value='react'] > ExportSpecifier[local.name='default']"),
+  hookBan(`ExportSpecifier[local.name=${HANDED_ON}]`),
+  hookBan(`ExportDefaultDeclaration > Identifier.declaration[name=${HANDED_ON}]`),
+  hookBan(`VariableDeclarator > Identifier.init[name=${HANDED_ON}]`),
+  hookBan(`VariableDeclarator > MemberExpression.init[property.name=${HOOKS}]`),
+  hookBan(`VariableDeclarator[init.type='Identifier'] > ObjectPattern.id > Property[key.name=${HOOKS}]`),
+]
+// Style the preamble does not ask for.
+const STYLE_OFF = Object.fromEntries(
+  ["no-useless-escape", "no-var", "prefer-const", "prefer-rest-params", "prefer-spread"].map((rule) => [
+    rule,
+    "off",
+  ]),
+)
+// The hook ban and the debt rules cover a package's whole source, migrated or not.
+const SOURCE = ["src/**/*.{ts,tsx,js,mjs}"]
+
+// Debt the slices remove (preamble "Lint and format"). Each existing case carries
+// `// eslint-disable-next-line <rule> -- ZKM-<n>` naming the issue that removes it.
+const SINGLETON = "A page singleton (ZKM-1778): take it from openPage or openSession."
+// A module by its file name, through any relative path.
+const relative = (name) => `^\\.\\.?/(?:.*/)?${name}(?:\\.[jt]sx?)?$`
+const frontCore = (dir, name) =>
+  `^@obsidion/front-core(?:/.*)?$|${relative(name)}|^\\.\\.?/(?:.*/)?${dir}(?:/index)?(?:\\.[jt]sx?)?$`
+const PAGE_READS = {
+  [relative("env")]: ["getConfig", "getContractServiceOptions", "fetchLiveProfilePortal"],
+  [frontCore("contexts", "useContractServiceContext")]: ["useContractServiceContext"],
+  [relative("rollupStorage")]: ["activeRollup"],
+  [relative("wallet")]: ["pageWallet"],
+  [relative("activeTabSince")]: ["activeTabSince"],
+  [frontCore("core", "activeGenerationNode")]: ["getActiveGenerationNode"],
+  [frontCore("core", "nodeApiKey")]: ["getNodeApiKey"],
+  // The memoized chain reads and the page-wide reads over them.
+  [relative("oxideTuple")]: [
+    "getOxideTuple",
+    "getOxideDeployment",
+    "getFeeTokenBridgeTuple",
+    "getDeploymentTable",
+    "getSipaDeploymentTable",
+    "getRetiredRollupSources",
+    "getOtherManifestSources",
+    "getManifestBridges",
+    "getManifestDeployments",
+    "getPortalTuple",
+    "oxideEnvFor",
+  ],
+  [relative("savingsGateway")]: [
+    "getSkySavings",
+    "getSavingsTuple",
+    "prefetchLiveSavingsApy",
+    "useLiveSavingsApy",
+    "useSavingsAvailable",
+  ],
+  [relative("withdrawalFee")]: ["activeWithdrawalExecutor", "activeWithdrawalFee", "useActiveWithdrawalFee"],
+  [relative("oxideToken")]: ["currentTxAmountCap"],
+}
+// The page's static instance, through any import of the class.
+const PAGE_STATICS = { "^@obsidion/(sdk|contracts)(?:/.*)?$": { ContractService: "getInstance" } }
+// A view holds no service handle: the flow it starts reads the handle with readyValue.
+const HELD_SERVICE = "A view holds no wallet or contract service (ZKM-1852): the flow reads it with readyValue."
+const SERVICES = /^(wallet|contractService)$/
+const RESOURCE_HOOK = /^@obsidion\/front-core(\/.*)?$|\/useResource(\.[jt]sx?)?$/
+const EFFECT = "Effect state (ZKM-1720): run the work in a screen flow, a runtime task or a store."
+const EFFECT_HOOKS = ["useEffect", "useLayoutEffect", "useInsertionEffect"]
+const DOM_EFFECTS = "^(useDomEffect|useDomLayoutEffect)$"
+const MODULE = "Module state: keep it in a store the session builds."
+const TOP = ["Program", "Program > ExportNamedDeclaration"]
+const DEFAULT = "Program > ExportDefaultDeclaration"
+// A collection, a store, or an instance of a class that holds state: not a value builtin.
+const VALUE_CLASSES = "/^(TextEncoder|TextDecoder|URL|RegExp|Date|Error|\\w+Array|ArrayBuffer|DataView)$/"
+const HELD = [
+  `NewExpression[callee.type='Identifier'][callee.name=/^[A-Z]/]:not([callee.name=${VALUE_CLASSES}])`,
+  "CallExpression[callee.name=/^(memoryStore|persistentStore|createExternalState)$/]",
+]
+// A const typed read-only, or a `memoryStore(…).readonly` sentinel, is not state.
+const STATE_CONST =
+  "VariableDeclarator:not([id.typeAnnotation.typeAnnotation.typeName.name=/^(ReadonlySet|ReadonlyMap|Readonly)$/])" +
+  ":not([init.type='MemberExpression'][init.property.name='readonly'])"
+const moduleState = (selector) => ({ selector, message: MODULE })
+const DEBT_SYNTAX = [
+  ...TOP.map((top) => moduleState(`${top} > VariableDeclaration[kind=/^(let|var)$/][declare!=true]`)),
+  // Held anywhere in the initializer but inside a function.
+  ...TOP.flatMap((top) =>
+    HELD.map((held) =>
+      moduleState(`${top} > VariableDeclaration[kind='const'] > ${STATE_CONST} ${held}:not(:function ${held})`),
+    ),
+  ),
+  ...TOP.map((top) =>
+    moduleState(`${top} > VariableDeclaration[kind='const'] > ${STATE_CONST} > MemberExpression.init[property.name='instance']`),
+  ),
+  ...HELD.map((held) => moduleState(`${DEFAULT} > ${held}`)),
+  moduleState("PropertyDefinition[static=true][readonly!=true]"),
+  moduleState("PropertyDefinition[static=true][key.name=/^instances?$/]"),
+  ...HELD.map((held) => moduleState(`PropertyDefinition[static=true] > ${held}.value`)),
+  // `globalThis.x`, `globalThis.a.b` or `(globalThis as T).x`.
+  moduleState("AssignmentExpression > MemberExpression.left:has(Identifier[name='globalThis'])"),
+  {
+    selector: `ImportExpression[source.value=/\\/(${["env", "oxideTuple", "savingsGateway", "withdrawalFee", "rollupStorage", "wallet", "activeTabSince", "oxideToken"].join("|")})(\\.[jt]sx?)?$/]`,
+    message: SINGLETON,
+  },
+]
+
+const memberKey = (member) => member.property.name ?? member.property.value
+/**
+ * The nodes `pick` returns for each use of react's default or namespace binding ("react") or an
+ * effect hook's binding ("hook"). It follows `const alias = binding` and `const alias = R.useEffect`,
+ * and passes each such alias to `pick` as well.
+ */
+function reactBindings(context, node, pick) {
+  if (node.source.value !== "react" || node.importKind === "type") return []
+  const found = []
+  const visit = (variable, kind) => {
+    for (const { identifier: id } of variable.references.filter((ref) => ref.isRead())) {
+      // A type position, or the JSX pragma's implicit read of the import itself.
+      if (/^(TSTypeQuery|TSQualifiedName|Import\w*Specifier)$/.test(id.parent.type)) continue
+      const member = id.parent.type === "MemberExpression" && id.parent.object === id && id.parent
+      const held = member && EFFECT_HOOKS.includes(memberKey(member)) ? member : id
+      const alias = held.parent.type === "VariableDeclarator" && held.parent.init === held && held.parent.id
+      if (alias?.type === "Identifier") {
+        const hit = pick(kind, held, true)
+        if (hit) found.push(hit)
+        for (const next of context.sourceCode.getDeclaredVariables(held.parent))
+          visit(next, held === member ? "hook" : kind)
+        continue
+      }
+      const hit = pick(kind, id)
+      if (hit) found.push(hit)
+    }
+  }
+  for (const spec of node.specifiers) {
+    // `import { default as R }` binds the module, like a default or namespace import.
+    const key = spec.imported?.name ?? spec.imported?.value
+    const named = spec.type === "ImportSpecifier" && key !== "default"
+    if (spec.importKind === "type" || (named && !EFFECT_HOOKS.includes(key))) continue
+    for (const variable of context.sourceCode.getDeclaredVariables(spec)) visit(variable, named ? "hook" : "react")
+  }
+  return found
+}
+const RANGE = "Disable one line, with eslint-disable-next-line."
+// A block or file-wide disable silences every rule after it, `local/tagged-disable` included, so
+// that rule records each one and this processor reports it after ESLint applies the disables.
+const wideComments = new Map()
+const wideDisables = {
+  meta: { name: "wide-disables" },
+  supportsAutofix: true,
+  preprocess: (text) => [text],
+  postprocess([messages], filename) {
+    const found = (wideComments.get(filename) ?? []).map(({ start }) => ({
+      ruleId: "local/tagged-disable",
+      severity: 2,
+      message: RANGE,
+      line: start.line,
+      column: start.column + 1,
+    }))
+    wideComments.delete(filename)
+    return [...messages, ...found]
+  },
+}
+// Every disable turns named rules off for one line and names the issue that removes it.
+const local = {
+  rules: {
+    "tagged-disable": {
+      meta: {
+        type: "problem",
+        schema: [],
+        messages: {
+          untagged: "Name the issue that removes this disable: `-- ZKM-<n>`.",
+          ruleless: "Name the rules this disable turns off.",
+          inline: "Do not configure rules in a comment.",
+        },
+      },
+      create: (context) => ({
+        Program() {
+          const wide = []
+          wideComments.set(context.filename, wide)
+          for (const comment of context.sourceCode.getAllComments()) {
+            const [head, reason = ""] = comment.value.trim().split(/\s--+\s/, 2)
+            const report = (messageId) => context.report({ loc: comment.loc, messageId })
+            // No comment reconfigures a rule, quoted or not.
+            if (/^eslint\s/.test(head)) report("inline")
+            const disable = /^eslint-disable(-next-line|-line)?(?:\s+(\S.*))?$/s.exec(head)
+            if (!disable) continue
+            if (!disable[1]) wide.push(comment.loc)
+            else if (!disable[2]) report("ruleless")
+            else if (!/^ZKM-\d+\b/.test(reason.trim())) report("untagged")
+          }
+        },
+      }),
+    },
+    // A rejection handler that only yields a value and never reads its error.
+    "no-swallow": {
+      meta: { type: "problem", schema: [], messages: { swallowed: SWALLOWED } },
+      create: (context) => {
+        const isValue = (n) =>
+          n && (VALUE.test(n.type) || (n.type === "UnaryExpression" && n.argument.type === "Literal"))
+        const yieldsValue = ({ body }) =>
+          body.type === "BlockStatement"
+            ? body.body.length === 1 && body.body[0].type === "ReturnStatement" && isValue(body.body[0].argument)
+            : isValue(body)
+        const check = (fn) => {
+          if (!/^(ArrowFunctionExpression|FunctionExpression)$/.test(fn?.type ?? "") || !yieldsValue(fn)) return
+          const reads = context.sourceCode
+            .getDeclaredVariables(fn)
+            .some((v) => v.defs.some((d) => d.type === "Parameter") && v.references.length > 0)
+          if (!reads) context.report({ node: fn, messageId: "swallowed" })
+        }
+        return {
+          CallExpression(node) {
+            const name = node.callee.type === "MemberExpression" ? node.callee.property.name : undefined
+            if (name === "catch") check(node.arguments[0])
+            else if (name === "then") check(node.arguments[1])
+          },
+        }
+      },
+    },
+    // Each `useResource(x.wallet)` or `useResource(x.contractService)`, through any import of the hook.
+    "held-service": {
+      meta: { type: "problem", schema: [], messages: { held: HELD_SERVICE } },
+      create: (context) => ({
+        ImportDeclaration(node) {
+          if (node.importKind === "type" || !RESOURCE_HOOK.test(node.source.value)) return
+          for (const spec of node.specifiers) {
+            const whole = spec.type === "ImportNamespaceSpecifier"
+            if (spec.importKind === "type" || (!whole && spec.imported?.name !== "useResource")) continue
+            const refs = context.sourceCode.getDeclaredVariables(spec).flatMap((v) => v.references)
+            for (const { identifier: id } of refs) {
+              const hook = whole
+                ? id.parent.type === "MemberExpression" && memberKey(id.parent) === "useResource" && id.parent
+                : id
+              if (!hook) continue
+              // An alias of the hook would hide its calls.
+              if (hook.parent.type !== "CallExpression" || hook.parent.callee !== hook) {
+                context.report({ node: hook, messageId: "held" })
+                continue
+              }
+              let arg = hook.parent.arguments[0]
+              while (/^(ChainExpression|TSNonNullExpression|TSAsExpression)$/.test(arg?.type ?? ""))
+                arg = arg.expression
+              if (arg?.type === "MemberExpression" && SERVICES.test(memberKey(arg) ?? ""))
+                context.report({ node: hook.parent, messageId: "held" })
+            }
+          }
+        },
+      }),
+    },
+    // Each read of a page-wide accessor, through any import of its module.
+    "page-singleton": {
+      meta: { type: "problem", schema: [], messages: { read: SINGLETON } },
+      create: (context) => ({
+        ImportDeclaration(node) {
+          if (node.importKind === "type") return
+          const statics = Object.entries(PAGE_STATICS)
+            .filter(([regex]) => new RegExp(regex).test(node.source.value))
+            .flatMap(([, table]) => Object.entries(table))
+          for (const spec of statics.length > 0 ? node.specifiers : []) {
+            if (spec.importKind === "type") continue
+            const whole = spec.type === "ImportNamespaceSpecifier"
+            for (const { references } of context.sourceCode.getDeclaredVariables(spec))
+              for (const { identifier: id } of references)
+                for (const [name, method] of statics) {
+                  // The class itself: the named binding, or `ns.Class`.
+                  const cls = whole
+                    ? id.parent.type === "MemberExpression" && memberKey(id.parent) === name && id.parent
+                    : spec.imported?.name === name && id
+                  const read = cls && cls.parent.type === "MemberExpression" && cls.parent.object === cls && cls.parent
+                  if (read && memberKey(read) === method) context.report({ node: read, messageId: "read" })
+                }
+          }
+          const names = Object.entries(PAGE_READS)
+            .filter(([regex]) => new RegExp(regex).test(node.source.value))
+            .flatMap(([, list]) => list)
+          for (const spec of names.length > 0 ? node.specifiers : []) {
+            const whole = spec.type === "ImportNamespaceSpecifier"
+            if (spec.importKind === "type" || (!whole && !names.includes(spec.imported?.name))) continue
+            for (const { references } of context.sourceCode.getDeclaredVariables(spec))
+              for (const { identifier: id } of references) {
+                let type = id.parent
+                while (type.type === "TSQualifiedName") type = type.parent
+                if (type.type === "TSTypeQuery") continue
+                const member = id.parent.type === "MemberExpression" && id.parent.object === id
+                const key = member && (id.parent.property.name ?? id.parent.property.value)
+                if (!whole || !member) context.report({ node: id, messageId: "read" })
+                else if (names.includes(key)) context.report({ node: id.parent, messageId: "read" })
+              }
+          }
+        },
+      }),
+    },
+    // Each use of React's effect hooks, through any import of react.
+    // Each use of React's effect hooks, through any import of react and any local alias of it.
+    "effect-hook": {
+      meta: { type: "problem", schema: [], messages: { effect: EFFECT } },
+      create: (context) => ({
+        ImportDeclaration(node) {
+          reactBindings(context, node, (kind, id, alias) => {
+            if (alias) return undefined
+            if (kind === "hook") return id
+            const member = id.parent.type === "MemberExpression" && id.parent.object === id && id.parent
+            if (!member) return undefined
+            if (!EFFECT_HOOKS.includes(memberKey(member))) return undefined
+            return member
+          }).forEach((node) => context.report({ node, messageId: "effect" }))
+        },
+      }),
+    },
+    // React itself, or a hook, handed on under another binding: a re-export, an argument, a field.
+    "hook-alias": {
+      meta: { type: "problem", schema: [], messages: { alias: HOOK_ALIAS } },
+      create: (context) => ({
+        ImportDeclaration(node) {
+          reactBindings(context, node, (kind, id, alias) => {
+            if (alias) return id
+            if (kind === "hook") return id.parent.type === "CallExpression" && id.parent.callee === id ? undefined : id
+            const member = id.parent.type === "MemberExpression" && id.parent.object === id
+            return member || id.parent.type === "JSXMemberExpression" ? undefined : id
+          }).forEach((node) => context.report({ node, messageId: "alias" }))
+        },
+      }),
+    },
+  },
+}
 const jsxCopy = (selector) => ({ selector, message: "Render copy from the component's Foo.copy.ts." })
+const WORDS = ["Literal[value=/[A-Za-z]/]", "TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/])"]
+// Words in a child or copy attribute's `{…}`, directly or as a branch of `?:`, `&&`, `||` or `??`.
 const NO_JSX_COPY = [
   jsxCopy("JSXText[value=/[A-Za-z]/]"),
-  jsxCopy(`${COPY_ATTR} > Literal[value=/[A-Za-z]/]`),
-  jsxCopy(`${COPY_ATTR} > JSXExpressionContainer > Literal[value=/[A-Za-z]/]`),
-  jsxCopy(`${COPY_ATTR} > JSXExpressionContainer > TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/])`),
+  jsxCopy(`${COPY_ATTR} > ${WORDS[0]}`),
+  ...[":matches(JSXElement, JSXFragment) > JSXExpressionContainer", `${COPY_ATTR} > JSXExpressionContainer`]
+    .flatMap((slot) => ["", " > ConditionalExpression", " > LogicalExpression"].map((via) => `${slot}${via}`))
+    .flatMap((slot) => WORDS.map((words) => jsxCopy(`${slot} > ${words}`))),
 ]
 
 /**
@@ -72,6 +435,10 @@ const NO_JSX_COPY = [
  * @param {boolean} [migrated.copyFreeTests] tests also never assert copy
  * @param {string[]} [migrated.platformStorage] the platform storage code, which may touch storage directly
  * @param {string[]} [migrated.storageBaseline] migrated files that still touch storage directly; may only shrink
+ * @param {string[]} [migrated.browserStorage] dev code, which may touch browser storage but not walletStorage
+ * @param {boolean} [migrated.debt] the refactor's debt rules and tagged disables cover all of `src/`
+ * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
+ * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  */
 export function migrated({
   tsconfigRootDir,
@@ -82,8 +449,13 @@ export function migrated({
   copyFreeTests = false,
   platformStorage = [],
   storageBaseline = [],
+  browserStorage = [],
+  debt = false,
+  domEffects = [],
+  effectPrimitives = [],
 }) {
   const all = [...engine, ...react, ...views, ...tests]
+  const debtSyntax = debt ? DEBT_SYNTAX : []
   const storageExempt = [...platformStorage, ...storageBaseline]
   // The rule for `files`, with the storage bans added for each file that is not storage-exempt.
   const exempting = (files, rule, options) =>
@@ -93,17 +465,65 @@ export function migrated({
           { files, rules: { [rule]: options(false) } },
           { files, ignores: storageExempt, rules: { [rule]: options(true) } },
         ]
-  const syntax = (selectors) => (storage) => ["error", ...selectors, ...(storage ? [NO_STORAGE_IMPORT] : [])]
+  // engine, react and views are source files, so their rules carry the debt rules too.
+  const syntax = (selectors) => (storage) => [
+    "error",
+    ...selectors,
+    ...NO_HOOK_REEXPORT,
+    ...debtSyntax,
+    ...(storage ? [NO_STORAGE_IMPORT] : []),
+  ]
+  const imports = (...patterns) => ["error", { patterns }]
   return tseslint.config(
     { ignores: ["dist/**"] },
     {
+      files: SOURCE,
+      languageOptions: { parser: tseslint.parser },
+      // Registered so the disable comments in files outside `all` resolve.
+      plugins: { "@typescript-eslint": tseslint.plugin, "react-hooks": reactHooks, local },
+      rules: {
+        "local/hook-alias": "error",
+        "no-restricted-syntax": ["error", ...NO_HOOK_REEXPORT, ...debtSyntax],
+        "no-restricted-imports": imports(),
+      },
+    },
+    debt
+      ? {
+          files: [...SOURCE, ...all],
+          plugins: { local },
+          processor: wideDisables,
+          linterOptions: { reportUnusedDisableDirectives: "error" },
+          rules: { "local/tagged-disable": "error" },
+        }
+      : { files: SOURCE, ignores: all, linterOptions: { reportUnusedDisableDirectives: "off" } },
+    debt && {
+      files: SOURCE,
+      rules: { "local/page-singleton": "error", "local/effect-hook": "error", "local/held-service": "error" },
+    },
+    debt &&
+      domEffects.length + effectPrimitives.length > 0 && {
+        files: [...domEffects, ...effectPrimitives],
+        rules: { "local/effect-hook": "off" },
+      },
+    {
       files: all,
       extends: [js.configs.recommended, ...tseslint.configs.recommended],
-      plugins: { prettier },
+      plugins: { prettier, local },
       rules: {
         "prettier/prettier": "error",
+        "local/no-swallow": "error",
         "no-empty": ["error", { allowEmptyCatch: false }],
-        "no-restricted-syntax": ["error", ...NO_SWALLOW],
+        "no-restricted-syntax": ["error", ...NO_SWALLOW, ...NO_HOOK_REEXPORT],
+        // tsc's noUnused* checks miss tests outside a tsconfig; a rest sibling names what it drops.
+        "@typescript-eslint/no-unused-vars": [
+          "error",
+          { argsIgnorePattern: "^_", ignoreRestSiblings: true },
+        ],
+        // An empty interface is an augmentation target; `{}` as a type stays banned.
+        "@typescript-eslint/no-empty-object-type": ["error", { allowInterfaces: "always" }],
+        ...STYLE_OFF,
+        // `import { type A }` keeps a side-effect import under verbatimModuleSyntax.
+        "@typescript-eslint/no-import-type-side-effects": "error",
       },
     },
     engine.length > 0 && {
@@ -111,38 +531,54 @@ export function migrated({
       languageOptions: { parserOptions: { projectService: true, tsconfigRootDir } },
       rules: { "@typescript-eslint/no-floating-promises": "error" },
     },
-    ...exempting(engine, "no-restricted-syntax", syntax([...NO_SWALLOW, NO_THROW])),
-    ...exempting(engine, "no-restricted-imports", (storage) => [
-      "error",
-      {
-        patterns: [
-          { group: ["react", "react-dom", "react/*"], message: "The engine runs without React." },
-          { group: ["eventemitter3", "**/GlobalEventEmitter"], message: "State changes go through stores." },
-          ...(storage ? [STORAGE_IMPORTS] : []),
-        ],
-      },
-    ]),
+    ...exempting(engine, "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
+    ...exempting(engine, "no-restricted-imports", (storage) =>
+      imports(
+        { group: ["react", "react-dom", "react/*"], message: "The engine runs without React." },
+        { group: ["eventemitter3", "**/GlobalEventEmitter"], message: "State changes go through stores." },
+        ...(storage ? [STORAGE_IMPORTS] : []),
+      ),
+    ),
     engine.length + react.length + views.length > 0 && {
       files: [...engine, ...react, ...views],
-      ignores: storageExempt,
+      ignores: [...storageExempt, ...browserStorage],
       rules: STORAGE_RULES,
     },
     react.length + views.length > 0 && {
       files: [...react, ...views],
       ignores: [...storageExempt, ...engine],
-      rules: { "no-restricted-imports": ["error", { patterns: [STORAGE_IMPORTS] }] },
+      rules: { "no-restricted-imports": imports(STORAGE_IMPORTS) },
     },
     react.length + views.length > 0 && {
       files: [...react, ...views],
       plugins: { "react-hooks": reactHooks },
-      rules: reactHooks.configs.recommended.rules,
+      rules: {
+        ...reactHooks.configs.recommended.rules,
+        "react-hooks/exhaustive-deps": ["warn", { additionalHooks: DOM_EFFECTS }],
+      },
     },
-    ...exempting([...react, ...views], "no-restricted-syntax", syntax([...NO_SWALLOW, NO_THROW])),
-    ...exempting(views, "no-restricted-syntax", syntax([...NO_SWALLOW, NO_THROW, ...NO_JSX_COPY])),
+    ...exempting([...react, ...views], "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
+    ...exempting(views, "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW, ...NO_JSX_COPY])),
     tests.length > 0 && {
       files: tests,
       rules: {
-        "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_MODULE_MOCKS, ...(copyFreeTests ? NO_COPY : [])],
+        // A test patches a fake onto a real object; production code keeps its types.
+        "@typescript-eslint/no-explicit-any": "off",
+        "no-restricted-syntax": [
+          "error",
+          ...NO_SWALLOW,
+          NO_MODULE_MOCKS,
+          ...NO_HOOK_REEXPORT,
+          ...(copyFreeTests ? NO_COPY : []),
+        ],
+      },
+    },
+    // The wrappers call React's effect hooks with their callers' deps, which the callers check.
+    domEffects.length > 0 && {
+      files: domEffects,
+      rules: {
+        "no-restricted-imports": ["error", { patterns: [STORAGE_IMPORTS] }],
+        "react-hooks/exhaustive-deps": "off",
       },
     },
   ).filter(Boolean)

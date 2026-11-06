@@ -138,6 +138,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
  */
 export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode }) {
   const navigate = useNavigate()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const escalated = useRegistrationEscalated()
   const nowMs = useStore(wallClock)
@@ -165,6 +166,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const claims = useStore(session.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
   const operations = useStore(session.operations.view, (view) => view.records)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const node = useResource(session.wallet)?.node
   const chainNow = usePolledChainSeconds(stashedLink === null ? undefined : node)
   const opensAt = stashedLink?.claimableFrom ?? undefined

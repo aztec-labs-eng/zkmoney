@@ -14,6 +14,7 @@ const POLL_MS = 60_000
 /** Polls `read` while the tab is visible; null before the first read and after a failed one. */
 function usePolled<T>(read: (() => Promise<T>) | undefined): T | null {
   const [value, setValue] = useState<T | null>(null)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!read) return
     // Only the latest read may land, so a slow reply never overwrites a newer one.
@@ -38,6 +39,7 @@ function usePolled<T>(read: (() => Promise<T>) | undefined): T | null {
 /** Warns while L1 gas is high, since deposits, withdrawals and L2 fees all pay for it. */
 export function HighGasNotice() {
   const read = useMemo(() => {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     // The sandbox L1's price says nothing about real fees.
     if (config.network === Network.SANDBOX) return undefined
@@ -59,6 +61,7 @@ export function HighGasNotice() {
 
 /** Says the app is unavailable while Aztec fees are above what the ClaimFPC sponsors. */
 export function HighL2FeeNotice() {
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const read = useMemo(
     () => obsidionWallet && (() => obsidionWallet.sponsoredFeesAboveCap()),

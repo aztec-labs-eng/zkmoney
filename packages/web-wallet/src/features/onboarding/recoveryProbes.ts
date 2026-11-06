@@ -52,6 +52,7 @@ const RESERVATION_TIMEOUT_MS = 15_000
 
 /** The name hashes account-service has claimed under `bootstrap`, asked fresh; any non-answer throws. */
 export function reservedNameHashes(bootstrap: PrivateKeyAccount): Promise<Hex[]> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return new AccountServiceClient(getConfig().accountServiceUrl, {
     bootstrapProvider: bootstrapKeyProvider(bootstrap),
   }).claimedNames({ timeoutMs: RESERVATION_TIMEOUT_MS })
@@ -72,6 +73,7 @@ export async function boundNameGrantOwner(
   nameHash: Hex,
   token: string,
   bootstrap: PrivateKeyAccount,
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   config: WebWalletConfig = getConfig(),
 ): Promise<boolean> {
   const details = await new AccountServiceClient(config.accountServiceUrl, {

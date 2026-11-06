@@ -77,6 +77,7 @@ const VERDICT_WAIT_MS = 5_000
  * next step on its own once its address clears screening and its history is read.
  */
 export function WithdrawScreen() {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const navigate = useNavigate()
   const close = useBack("/withdraw")
@@ -138,15 +139,18 @@ export function WithdrawScreen() {
   const toEtherfi = (recipient: Address) =>
     navigate("/withdraw/etherfi", { replace: true, state: { recipient } })
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     fireEvent("withdraw_opened", { method: "existing" })
   }, [])
 
   // Connecting is a pick, and only while nothing else is chosen.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (connected) setPicked((current) => current ?? "connected")
   }, [connected])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!going || !target || !screened.cleared || kind === "idle" || kind === "checking") return
     if (etherfiOnchain === "checking") return

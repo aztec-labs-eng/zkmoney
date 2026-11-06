@@ -5,6 +5,7 @@
  * chain-native (the `transferScan` task), not an XMTP port.
  */
 
+import { bestEffort } from "@obsidion/core/errors"
 import {
   approvedContactTags,
   contactRowFromEntry,
@@ -54,7 +55,7 @@ export function createContactsByL2(
       // A stranger who claims a tag the user is mid-handshake with could otherwise take over that
       // contact by sending dust: the merge REPLACES a pending row on a tag/name collision.
       const needle = tag.toLowerCase()
-      const entries = await contacts.all().catch((): readonly Contact[] => [])
+      const entries: readonly Contact[] = (await bestEffort("unknown", contacts.all())) ?? []
       const collidesWithPending = entries.some(
         (e) =>
           (e.addressKind as string | undefined) === "pending-handshake" &&

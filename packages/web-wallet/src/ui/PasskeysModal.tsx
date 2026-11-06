@@ -80,6 +80,7 @@ async function readAccountKeys(
 ): Promise<AccountKeys | "unverified"> {
   const keys = await auth.sessionKeys()
   if (!keys || !address) throw new Error("wallet locked")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const generations = await loadOxideGenerations(wallet, contractService, config)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
@@ -232,6 +233,7 @@ export function PasskeysModal({
   /** Where an entry condition sends the user. */
   onAction?: (action: EntryAction) => void
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { contractService } = useContractServiceContext()
   const session = useSession()
   const { auth, database, device, identity } = session
@@ -244,6 +246,7 @@ export function PasskeysModal({
     setReads((n) => n + 1)
   }
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!contractService || !obsidionWallet) {
       setKeys("unreadable")

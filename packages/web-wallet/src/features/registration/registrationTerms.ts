@@ -252,18 +252,17 @@ export async function scheduleSource(
   config: WebWalletConfig,
   client: PublicClient,
 ): Promise<Address> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const registry = requireTupleField(await getOxideTuple(config), "registry") as Address
-  try {
-    const controller = await client.readContract({
+  const controller = await bestEffort(
+    "unknown",
+    client.readContract({
       address: registry,
       abi: REGISTRY_CONTROLLER_ABI,
       functionName: "registrationController",
-    })
-    if (controller && controller !== zeroAddress) return controller
-  } catch {
-    // Pre-split registry: it holds the immutables itself.
-  }
-  return registry
+    }),
+  )
+  return controller && controller !== zeroAddress ? controller : registry
 }
 
 const BENEFICIARY_ABI = parseAbi([
