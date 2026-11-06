@@ -390,7 +390,7 @@ describe("several records staged in a caller's write", () => {
         w.put("beside", "1")
         await map.upsertIn(w, [entry("a"), { ...entry("b"), passkeySet: ["cd".repeat(64)] }])
       }),
-    ).rejects.toThrow("passkey set")
+    ).rejects.toMatchObject({ code: "invariant" })
     expect(await map.get("a")).toBeUndefined()
     expect(await deviceDb.get("beside")).toBeUndefined()
   })
@@ -399,7 +399,7 @@ describe("several records staged in a caller's write", () => {
     const map = new WebPasskeyIdentityMap(deviceDb, RP)
     await expect(
       deviceDb.scoped("elsewhere/").write((w) => map.upsertIn(w, [entry("a")])),
-    ).rejects.toThrow("another database")
+    ).rejects.toMatchObject({ code: "invariant" })
     expect(await map.get("a")).toBeUndefined()
   })
 })

@@ -91,10 +91,11 @@ describe("rerootToPasskeySet", () => {
 
   it("saves nothing while the account builds, so a reload then finds the one-key wallet", async () => {
     const h = harness()
-    vi.mocked(h.deps.account).mockRejectedValueOnce(new Error("page unloaded"))
+    const unloaded = new Error("page unloaded")
+    vi.mocked(h.deps.account).mockRejectedValueOnce(unloaded)
     await expect(
       rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint),
-    ).rejects.toThrow("page unloaded")
+    ).rejects.toBe(unloaded)
     expect(h.deps.persist).not.toHaveBeenCalled()
     expect(h.written).toEqual([])
   })
@@ -128,7 +129,7 @@ describe("rerootToPasskeySet", () => {
     h.session.held = false
     await expect(
       rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint),
-    ).rejects.toThrow("session changed")
+    ).rejects.toMatchObject({ code: "aborted" })
     expect(h.deps.persist).not.toHaveBeenCalled()
     expect(h.deps.commit).not.toHaveBeenCalled()
     expect(h.deps.switchAccount).not.toHaveBeenCalled()
@@ -140,7 +141,7 @@ describe("rerootToPasskeySet", () => {
     h.session.committed = false
     await expect(
       rerootToPasskeySet(h.deps, signedRecord({ phase: "swept" }), h.checkpoint),
-    ).rejects.toThrow("session changed")
+    ).rejects.toMatchObject({ code: "aborted" })
     expect(h.deps.switchAccount).not.toHaveBeenCalled()
     expect(h.checkpoints).toEqual([])
   })

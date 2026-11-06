@@ -1,4 +1,4 @@
-import { withFeePayer, type Database, type Write } from "@obsidion/front-core"
+import { WalletError, withFeePayer, type Database, type Write } from "@obsidion/front-core"
 import type { AccountKey } from "@obsidion/passkey-web"
 import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
 import { DEVICE_KEYS } from "../storage/deviceKeys"
@@ -103,7 +103,7 @@ const normalKey = (hex: string) => hex.replace(/^0x/i, "").toLowerCase()
 
 function refuseForeignSet(meta: StoredRecoveryMetadata): void {
   if (meta.passkeySet && !meta.passkeySet.some((k) => normalKey(k) === normalKey(meta.pubkey))) {
-    throw new Error("the passkey set does not contain the record's own key")
+    throw new WalletError("invariant", "the passkey set does not contain the record's own key")
   }
 }
 
@@ -386,7 +386,7 @@ export class WebPasskeyIdentityMap {
    */
   async upsertIn(w: Write, metas: readonly StoredRecoveryMetadata[]): Promise<void> {
     if (w.prefix !== this.db.prefix)
-      throw new Error("the identity map's write is on another database")
+      throw new WalletError("invariant", "the identity map's write is on another database")
     metas.forEach(refuseForeignSet)
     await stageMap(w, (map) => {
       for (const meta of metas) this.merge(map, meta)

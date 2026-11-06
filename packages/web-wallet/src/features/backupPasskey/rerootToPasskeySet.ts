@@ -1,4 +1,8 @@
-import type { BackupRotationRecord, RerootCheckpoints } from "@obsidion/front-core"
+import {
+  WalletError,
+  type BackupRotationRecord,
+  type RerootCheckpoints,
+} from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
 
 type RerootRecord = RecoveryMetadata & { userHandle?: string }
@@ -83,12 +87,12 @@ export async function rerootToPasskeySet(
   const provider = deps.providerFor(set)
   const account = await deps.account(provider)
   // A sign-out that landed meanwhile owns the session: nothing more is saved or shown for it.
-  if (!held()) throw new Error("the session changed")
+  if (!held()) throw new WalletError("aborted", "the session changed")
   await deps.persist(account, records)
   // The signer changes only once the records name its address: the previous-account watcher
   // searches again on a new signer, and not after.
   const committed = await deps.commit(provider)
-  if (!committed()) throw new Error("the session changed")
+  if (!committed()) throw new WalletError("aborted", "the session changed")
   deps.switchAccount(account)
   await checkpoint({ switched: true })
   return { switched: true, rebound: true }

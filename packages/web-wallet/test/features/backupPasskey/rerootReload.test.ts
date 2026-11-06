@@ -176,17 +176,18 @@ describe("a reload during a backup re-root", () => {
   it("saves both records and the account in one write, so one that never lands keeps the one-key session", async () => {
     const { auth, session } = await signedIn()
     const failed: string[][] = []
+    const unloaded = new Error("page unloaded")
     dbs.onApply = (_version, ops) => {
       if (!ops.some(([key]) => key.endsWith(ACCOUNT_KEY))) return
       failed.push(ops.map(([key]) => key))
-      throw new Error("page unloaded")
+      throw unloaded
     }
     const { deps, build } = rerootDeps(auth, session)
     build.release()
 
     await expect(
       rerootToPasskeySet(deps, signedRecord({ phase: "swept" }), async () => {}),
-    ).rejects.toThrow("page unloaded")
+    ).rejects.toBe(unloaded)
     expect(failed).toHaveLength(1)
     expect(failed[0]).toContain(DEVICE_KEYS.passkeyMap)
 
@@ -211,7 +212,7 @@ describe("a sign-out during a backup re-root", () => {
 
     await expect(
       rerootToPasskeySet(deps, signedRecord({ phase: "swept" }), async () => {}),
-    ).rejects.toThrow("the session changed")
+    ).rejects.toMatchObject({ code: "aborted" })
     expect(saved.filter(rerootWrite)).toEqual([])
   })
 
@@ -225,7 +226,7 @@ describe("a sign-out during a backup re-root", () => {
 
     await expect(
       rerootToPasskeySet(deps, signedRecord({ phase: "swept" }), async () => {}),
-    ).rejects.toThrow("the session changed")
+    ).rejects.toMatchObject({ code: "aborted" })
     expect(saved.filter(rerootWrite)).toEqual([])
   })
 })
