@@ -1,8 +1,4 @@
-/**
- * The deposit quote is what gates funding: without the fee the wallet would charge the amount
- * alone while the pool still takes its fee. A failed read has to say so and offer another go,
- * rather than leaving every affordance dead.
- */
+/** Guards: funding controls wait on the fee quote; a failed quote shows as failed, not blank. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"

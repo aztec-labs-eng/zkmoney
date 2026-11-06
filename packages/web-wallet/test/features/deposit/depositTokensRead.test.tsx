@@ -1,7 +1,4 @@
-/**
- * The accepted-token read a screen waits on: loading until the table is read, failed once a read fails, and read again
- * on Retry or after the retry delay, so the screen never stands in a token of its own.
- */
+/** Guards: a failed token read shows as failed, not as no tokens, and reads again by itself. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
