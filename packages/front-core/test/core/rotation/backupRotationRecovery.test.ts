@@ -152,6 +152,40 @@ describe("recovery", () => {
     expect(waiting.record.rotation?.sharedSecretSalt).toBe(word(9))
   })
 
+  describe("a saved recovery with no block, and a later one on the chain", () => {
+    const LATER = word(0xbb)
+    const dropped = (deps: { l1: { txBlock: unknown } }, world: World) =>
+      (deps.l1.txBlock as ReturnType<typeof vi.fn>).mockImplementation(async (hash) =>
+        hash === RECOVERY ? undefined : { blockNumber: world.recoveryBlock, blockHash: word(0x70) },
+      )
+
+    it("waits on the later recovery, then ends a stranded attempt on it", async () => {
+      const { deps, store, world } = await stranded(
+        { balance: 0n, recovery: LATER, recoveryBlock: 120 },
+        { recovery: { txHash: RECOVERY } },
+      )
+      dropped(deps, world)
+      const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
+      expect(waiting).toMatchObject({ record: { phase: "attention" }, wait: "recovery" })
+      expect(deps.l1.txBlock).toHaveBeenCalledWith(LATER)
+      world.l1Finalized = 130
+      const ended = (await resumeRotation(deps, waiting.record)).record
+      expect(ended).toMatchObject({ phase: "recovered", recovered: { txHash: LATER } })
+      expect(ended.rotation?.sharedSecretSalt).toBeUndefined()
+    })
+
+    it("ends a damaged record on the later recovery", async () => {
+      const { deps, store, world } = await stranded(
+        { recovery: LATER },
+        { attention: "corrupt", recovery: { txHash: RECOVERY } },
+      )
+      dropped(deps, world)
+      balances(deps, 0n, 0n)
+      const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+      expect(ended).toMatchObject({ phase: "recovered", recovered: { txHash: LATER } })
+    })
+  })
+
   it("ends a damaged record whose money was recovered, without judging it again", async () => {
     const { deps, store } = await stranded({}, { attention: "corrupt" })
     ;(deps.verify as ReturnType<typeof vi.fn>).mockResolvedValue(CORRUPT)

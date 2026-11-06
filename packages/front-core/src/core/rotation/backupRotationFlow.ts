@@ -1404,7 +1404,7 @@ async function resumeAttention(
     case "stranded": {
       if (finished) return strandedStanding(deps, record, suspended)
       if (await nothingLanding(deps, record)) {
-        const recovery = record.recovery ?? (await recoverySeen(deps, record))
+        const recovery = await currentRecovery(deps, record)
         if (recovery) {
           if (!(await recoveryFinal(deps, recovery))) return awaitRecovery(deps, record, recovery)
           const rotation = whole(record)
@@ -1443,7 +1443,7 @@ async function resumeAttention(
       if (finished) return { record }
       // Read the recovery before the balance: the panel re-checks a damaged record only while this
       // returns a `wait`, so a recovery still settling must return one.
-      const recovery = record.recovery ?? (await recoverySeen(deps, record))
+      const recovery = await currentRecovery(deps, record)
       if (!recovery) return { record }
       if (!(await nothingLanding(deps, record)) || !(await recoveryFinal(deps, recovery))) {
         return awaitRecovery(deps, record, recovery)
@@ -1467,6 +1467,21 @@ async function recoverySeen(
   if (!sipa || record.fromBlock === undefined) return undefined
   const txHash = await deps.l1.recovery(sipa, record.fromBlock)
   return txHash && { txHash }
+}
+
+/**
+ * The recovery the attempt waits on. A saved one with no block may still be pending, so it stands
+ * unless the chain shows another: dropped by a reorg, or followed by a recovery from Settings, it
+ * would hold the attempt open for good.
+ */
+async function currentRecovery(
+  deps: RotationFlowDeps,
+  record: BackupRotationRecord,
+): Promise<BackupRotationRecord["recovery"]> {
+  const saved = record.recovery
+  if (!saved) return recoverySeen(deps, record)
+  if (await deps.l1.txBlock(saved.txHash)) return saved
+  return (await recoverySeen(deps, record)) ?? saved
 }
 
 /**
@@ -1536,7 +1551,7 @@ async function strandedStanding(
 ): Promise<FlowResult> {
   const sipa = record.rotation?.sipa
   if (!sipa || inFlight(record) || (await depositHeld(deps, sipa))) return { record }
-  const recovery = record.recovery ?? (await recoverySeen(deps, record))
+  const recovery = await currentRecovery(deps, record)
   if (recovery && !(await recoveryFinal(deps, recovery))) {
     return awaitRecovery(deps, record, recovery)
   }
