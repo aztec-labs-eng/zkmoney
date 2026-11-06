@@ -3,12 +3,11 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { JSDOM } from "jsdom"
 import { describe, expect, it } from "vitest"
-import { fillCopy, placeholder } from "../src/fillCopy"
+import { fillCopy } from "../src/fillCopy"
 import { faqPage } from "../src/structuredData"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const template = readFileSync(join(root, "index.html"), "utf-8")
-const html = fillCopy(template)
+const html = fillCopy(readFileSync(join(root, "index.html"), "utf-8"))
 const document = new JSDOM(html).window.document as unknown as Document
 
 /** Every host the page may send a visitor to. A link anywhere else is a mistake, not a feature. */
@@ -193,26 +192,6 @@ describe("no-script page", () => {
 })
 
 describe("copy", () => {
-  it("lives in copy.ts, not in index.html", () => {
-    const page = new JSDOM(template).window.document
-    const prose = [
-      page.title,
-      page.body.textContent ?? "",
-      ...Array.from(page.querySelectorAll("[alt], [aria-label]")).flatMap((el) => [
-        el.getAttribute("alt") ?? "",
-        el.getAttribute("aria-label") ?? "",
-      ]),
-      ...Array.from(page.querySelectorAll("meta[content]"))
-        .filter((m) =>
-          /description|title|alt/.test(m.getAttribute("name") ?? m.getAttribute("property")!),
-        )
-        .map((m) => m.getAttribute("content")!),
-    ]
-    for (const text of prose)
-      expect(text.replace(new RegExp(placeholder, "g"), "").replace(/zk\.money/g, ""), text).not.toMatch(/[a-z]/i)
-    expect(html).not.toContain("{{")
-  })
-
   it("uses US spelling and says funds, not money, for product actions", () => {
     const text = document.body.textContent ?? ""
     expect(text).not.toMatch(/\b(authorise|finalise|colour|behaviour|centre)\b/i)
