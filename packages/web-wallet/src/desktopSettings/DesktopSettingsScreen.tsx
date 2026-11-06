@@ -12,6 +12,7 @@ import {
   type DesktopSettingsState,
 } from "./state"
 import { useDomEffect } from "../ui/useDomEffect"
+import copy from "./DesktopSettingsScreen.copy"
 import { TorSetting } from "./TorSetting/TorSetting"
 
 const ENV_NAMES: Record<ConfigKey, string> = {
@@ -287,7 +288,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         relaunch.status === "already-relaunching"
           ? "Your settings are saved. The wallet is already relaunching; restart zk.money Desktop if nothing happens."
           : relaunch.status === "restarting"
-          ? "Restarting zk.money Desktop… This window closes with the wallet. Open zk.money Desktop again if nothing happens."
+          ? copy.restarting
           : "Relaunching… This window closes with the wallet. Restart zk.money Desktop if nothing happens.",
     })
   }
