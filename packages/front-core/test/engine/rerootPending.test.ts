@@ -1,6 +1,7 @@
 /** Which account a backup passkey add still has to switch: the one its signed change was built over. */
 import { describe, expect, it } from "vitest"
 import {
+  balanceMoving,
   balanceMovingNow,
   rerootPending,
   type BackupRotationRecord,
@@ -9,6 +10,7 @@ import type { RecordSet } from "../../src/engine/persistentStore"
 import { memoryStore } from "../../src/engine/store"
 
 const ONE_KEY = `0x${"11".repeat(32)}`
+const TWO_KEY = `0x${"22".repeat(32)}`
 const OTHER = `0x${"33".repeat(32)}`
 
 const record = (over: Partial<BackupRotationRecord>): BackupRotationRecord =>
@@ -29,6 +31,19 @@ describe("rerootPending", () => {
 
   it("holds nothing without an account", () => {
     expect(rerootPending([record({ phase: "created" })], undefined)).toBe(false)
+  })
+})
+
+describe("balanceMoving", () => {
+  it("holds for the account a move leaves and the one it lands on, whatever their case, and no other", () => {
+    const moving = record({
+      phase: "rerooted",
+      plan: { address: TWO_KEY } as BackupRotationRecord["plan"],
+      rotation: { builtOver: { l2Address: ONE_KEY } } as BackupRotationRecord["rotation"],
+    })
+    expect(balanceMoving([moving], ONE_KEY)).toBe(true)
+    expect(balanceMoving([moving], TWO_KEY.toUpperCase())).toBe(true)
+    expect(balanceMoving([moving], OTHER)).toBe(false)
   })
 })
 
