@@ -23,13 +23,13 @@ it("shares a seeded link as its short link, and one that does not decode as it i
     fallbackKeyHash: Fr.random(),
     seed,
   })}`
-  const shared = paylinkRowShareUrl(seeded)
+  const shared = paylinkRowShareUrl(seeded, getConfig().network)
   expect(decodeLinkFragment(shared.slice(shared.indexOf("#") + 1))).toEqual({
     kind: LinkKind.Paylink,
     seed,
   })
   const garbled = `${ORIGIN}/link#not-a-paylink`
-  expect(paylinkRowShareUrl(garbled)).toBe(garbled)
+  expect(paylinkRowShareUrl(garbled, getConfig().network)).toBe(garbled)
 })
 
 it("shares a request's short link on the request path, carrying its seed", async () => {

@@ -11,6 +11,7 @@ import {
   readL1DepositTokenBalance,
   type L1TokenBalance,
 } from "../../../src/features/deposit/l1DepositTokenBalance"
+import { testPage } from "../../support/page"
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const ACCOUNT = getAddress(`0x${"a1".repeat(20)}`)
@@ -66,11 +67,14 @@ beforeAll(async () => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+/** The page the reads run on. */
+const page = () => testPage(undefined, getConfig())
+
 describe("readL1DepositTokenBalance", () => {
   it("reads the manifest token by default and formats the balance exactly", async () => {
     const { balanceReads } = node(1_234_567n, 6, "USDC")
 
-    const balance = await readL1DepositTokenBalance(ACCOUNT)
+    const balance = await readL1DepositTokenBalance(ACCOUNT, undefined, page())
 
     expect(balance).toEqual({
       raw: 1_234_567n,
@@ -86,7 +90,7 @@ describe("readL1DepositTokenBalance", () => {
     const token = freshToken()
     const { balanceReads } = node(1n, 18, "DAI")
 
-    await readL1DepositTokenBalance(ACCOUNT, token)
+    await readL1DepositTokenBalance(ACCOUNT, token, page())
 
     expect(balanceReads).toEqual([token])
   })
@@ -95,8 +99,8 @@ describe("readL1DepositTokenBalance", () => {
     const token = freshToken()
     const { calls } = node(5n * 10n ** 18n, 18, "DAI")
 
-    await readL1DepositTokenBalance(ACCOUNT, token)
-    const second = await readL1DepositTokenBalance(ACCOUNT, token)
+    await readL1DepositTokenBalance(ACCOUNT, token, page())
+    const second = await readL1DepositTokenBalance(ACCOUNT, token, page())
 
     expect(second.raw).toBe(5n * 10n ** 18n)
     expect(calls.filter((s) => s === BALANCE_OF)).toHaveLength(2)
@@ -108,8 +112,8 @@ describe("readL1DepositTokenBalance", () => {
     const token = freshToken()
     const { calls } = node(10n ** 18n, 18, "DAI", 1)
 
-    await expect(readL1DepositTokenBalance(ACCOUNT, token)).rejects.toThrow()
-    await expect(readL1DepositTokenBalance(ACCOUNT, token)).resolves.toMatchObject({
+    await expect(readL1DepositTokenBalance(ACCOUNT, token, page())).rejects.toThrow()
+    await expect(readL1DepositTokenBalance(ACCOUNT, token, page())).resolves.toMatchObject({
       symbol: "DAI",
       decimals: 18,
     })

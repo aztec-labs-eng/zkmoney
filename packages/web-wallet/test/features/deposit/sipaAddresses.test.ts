@@ -20,6 +20,7 @@ import {
   createSipaAddresses,
   sipaPoolDeployment,
 } from "../../../src/features/deposit/sipaAddresses"
+import { testPage } from "../../support/page"
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const NODE_DOWN = new Error("node down")
@@ -83,6 +84,7 @@ async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPL
   })
   const wake = vi.fn(async () => {})
   const addresses = createSipaAddresses({
+    page: testPage(undefined, getConfig()),
     store,
     wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
     keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),

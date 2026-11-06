@@ -3,10 +3,8 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { encodeAbiParameters, getAddress, toFunctionSelector, type Address, type Hex } from "viem"
-import {
-  withdrawalExecutor,
-  withdrawalExecutorAt,
-} from "../../../src/features/withdraw/withdrawalFee"
+import { withdrawalExecutor } from "../../../src/features/withdraw/withdrawalFee"
+import { testPage } from "../../support/page"
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const PORTAL = getAddress(`0x${"0b".repeat(20)}`)
@@ -52,9 +50,10 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe("withdrawalExecutor", () => {
   it("reads the executor's portal, fee and beneficiary once for the session", async () => {
+    const reads = testPage().chain
     const { calls } = node(PORTAL)
     const address = executorAddress()
-    const executor = await withdrawalExecutor(tuple(address))
+    const executor = await withdrawalExecutor(reads, tuple(address))
     expect(executor).toEqual({
       address,
       kind: "plain",
@@ -62,32 +61,37 @@ describe("withdrawalExecutor", () => {
       fee: FEE,
       beneficiary: BENEFICIARY,
     })
-    await expect(withdrawalExecutor(tuple(address))).resolves.toBe(executor)
+    await expect(withdrawalExecutor(reads, tuple(address))).resolves.toBe(executor)
     expect(calls).toHaveLength(3)
   })
 
   it("refuses an executor that serves another portal", async () => {
+    const reads = testPage().chain
     node(OTHER_PORTAL)
-    await expect(withdrawalExecutor(tuple(executorAddress()))).rejects.toThrow(OTHER_PORTAL)
+    await expect(withdrawalExecutor(reads, tuple(executorAddress()))).rejects.toThrow(OTHER_PORTAL)
   })
 })
 
 describe("withdrawalExecutorAt", () => {
   it("reads each kind under its own key, whatever the address's case", async () => {
+    const reads = testPage().chain
     const { calls } = node(PORTAL)
     const address = executorAddress()
-    const plain = await withdrawalExecutorAt(address)
-    await expect(withdrawalExecutorAt(address.toLowerCase() as Address)).resolves.toBe(plain)
-    const sky = await withdrawalExecutorAt(address, "sky")
+    const plain = await reads.withdrawalExecutorAt(address)
+    await expect(reads.withdrawalExecutorAt(address.toLowerCase() as Address)).resolves.toBe(plain)
+    const sky = await reads.withdrawalExecutorAt(address, "sky")
     expect([plain.kind, sky.kind, sky.fee]).toEqual(["plain", "sky", 0n])
     expect(calls).toHaveLength(4)
   })
 
   it("drops a failed read, so the next call reads again", async () => {
+    const reads = testPage().chain
     const address = executorAddress()
     node(PORTAL, Infinity)
-    await expect(withdrawalExecutorAt(address, "sky")).rejects.toThrow()
+    await expect(reads.withdrawalExecutorAt(address, "sky")).rejects.toThrow()
     node(PORTAL)
-    await expect(withdrawalExecutorAt(address, "sky")).resolves.toMatchObject({ portal: PORTAL })
+    await expect(reads.withdrawalExecutorAt(address, "sky")).resolves.toMatchObject({
+      portal: PORTAL,
+    })
   })
 })
