@@ -3,6 +3,8 @@
  * in progress or a backup the chain lists, and hides for the rest of the page session. The tap that
  * opens the add is pinned in the Passkeys sheet's tests, which stand in for its chain reads.
  */
+import { GPM_AAGUID } from "@obsidion/core/constants"
+import { PROTON_PASS_AAGUID } from "@obsidion/passkey-web"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -49,6 +51,19 @@ describe("backupReminderApplies", () => {
     expect(backupReminderApplies(facts({ record: twoKeys }))).toBe(false)
     const backup = { account: "0xowner", envelope: "0x01" }
     expect(backupReminderApplies(facts({ record: { backupEligible: false, backup } }))).toBe(false)
+  })
+
+  it("a Proton Pass passkey is reminded as a one-device one, by the provider id its creation recorded", () => {
+    const proton = { backupEligible: true, prfAaguid: PROTON_PASS_AAGUID }
+    expect(backupReminderApplies(facts({ record: proton }))).toBe(true)
+    const gpm = { backupEligible: true, prfAaguid: GPM_AAGUID }
+    expect(backupReminderApplies(facts({ record: gpm }))).toBe(false)
+    // An adopted or older record carries no id.
+    expect(backupReminderApplies(facts({ record: { backupEligible: true } }))).toBe(false)
+    const backup = { account: "0xowner", envelope: "0x01" }
+    expect(backupReminderApplies(facts({ record: { ...proton, backup } }))).toBe(false)
+    const twoKeys = { ...proton, passkeySet: [KEY, BACKUP_KEY] }
+    expect(backupReminderApplies(facts({ record: twoKeys }))).toBe(false)
   })
 
   it("a record with no flag counts by the creation's security-key verdict", () => {

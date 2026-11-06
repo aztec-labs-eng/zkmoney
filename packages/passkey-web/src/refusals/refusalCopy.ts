@@ -298,6 +298,7 @@ export const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
   "gpm": "Google Password Manager",
   "windows_hello": "Windows Hello",
   "1password": "1Password",
+  "proton": "Proton Pass",
 }
 
 /** The "Supported passkeys" tip: its label, heading, the names listed, and what is refused. */
@@ -369,6 +370,17 @@ export const SIGN_UP_SHEET_COPY = {
   onePassword: {
     label: "1Password",
     description: "Saved by the 1Password extension in this browser",
+  },
+  // Proposed: the Proton Pass option and its warning.
+  proton: {
+    label: "Proton Pass",
+    description: "Saved by the Proton Pass extension in this browser",
+    warning: {
+      label: "About Proton Pass",
+      note:
+        "Your passkey works on this computer through Proton Pass's extension, and on an Android " +
+        "phone with Proton Pass. It can't open your wallet on an iPhone.",
+    },
   },
   /** Over the running button while a script zk.money cannot use answers the page's creation. */
   extensionWarning:

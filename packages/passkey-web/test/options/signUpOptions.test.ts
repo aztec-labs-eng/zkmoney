@@ -102,6 +102,7 @@ function sheet(ua: UserAgentInfo, input: Partial<SignUpOptionsInput> = {}): Sign
     creation: laptopCreationFor(ua, FIREFOX_ADMITTED),
     reach: "ok",
     extension: "none",
+    protonKept: false,
     refusedOften: false,
     ignoresHints: ignoresHintsFor(ua),
     os: ua.osFamily,
@@ -123,6 +124,7 @@ const {
   "gpm": GPM,
   "windows_hello": WINDOWS_HELLO,
   "1password": ONE_PASSWORD,
+  "proton": PROTON,
 } = SUPPORTED_NAMES
 const KEY = [SUPPORTED_KEYS]
 
@@ -547,6 +549,114 @@ describe("signUpOptionsFor", () => {
     })
   })
 
+  describe("Proton Pass", () => {
+    const kept = { protonKept: true } as const
+
+    it("is its own option where the row names it and the lock kept its wrapper, and opens the sheet", () => {
+      const s = sheet(UA.macChrome, kept)
+      expect(ids(s)).toEqual(["proton", "computer", "phone", "key"])
+      expect(s.selected).toBe("proton")
+      expect(option(s, "proton")).toEqual({
+        id: "proton",
+        label: C.proton.label,
+        description: C.proton.description,
+        advice: [],
+        protonWarning: C.proton.warning,
+        supported: [PROTON],
+      })
+      const computer = option(s, "computer")
+      expect(computer.description).not.toContain(PROTON)
+      expect(computer.supported).toEqual([ICLOUD, GPM, ONE_PASSWORD])
+      expect(computer.protonWarning).toBeUndefined()
+    })
+
+    it("stands after 1Password's option, which keeps the opening", () => {
+      const s = sheet(UA.macChrome, { ...kept, extension: "1password" })
+      expect(ids(s)).toEqual(["1password", "proton", "computer", "phone", "key"])
+      expect(s.selected).toBe("1password")
+    })
+
+    it("carries neither the Windows Hello tip, which stays on This computer, nor the key's", () => {
+      const s = sheet(UA.windowsChrome, kept)
+      expect(ids(s)).toEqual(["proton", "computer", "phone-or-key"])
+      expect(option(s, "computer").helloWarning).toEqual(C.computer.helloWarning)
+      expect(option(s, "proton").helloWarning).toBeUndefined()
+      expect(option(s, "proton").keyWarning).toBeUndefined()
+    })
+
+    it("shows on Safari's row, and on no row that withdraws it nor on a phone", () => {
+      expect(ids(sheet(UA.macSafari, kept))).toEqual(["proton", "computer", "phone-or-key"])
+      for (const ua of [UA.macFirefox, UA.windowsFirefox, UA.linuxFirefox]) {
+        expect(ids(sheet(ua, { ...kept, creation: laptopCreationFor(ua) }))).not.toContain("proton")
+      }
+      expect(ids(sheet(UA.chromeOs, kept))).toEqual(["phone", "key"])
+      const withdrawn = withoutManager(laptopCreationFor(UA.macChrome), "proton")
+      expect(ids(sheet(UA.macChrome, { ...kept, creation: withdrawn }))).toEqual([
+        "computer",
+        "phone",
+        "key",
+      ])
+    })
+
+    it("needs no install line, and none asks for 1Password once it is off the row", () => {
+      const edge = sheet(UA.windowsEdge, kept)
+      expect(ids(edge)).toEqual(["proton", "phone-or-key"])
+      expect(edge.selected).toBe("proton")
+      expect(edge.line).toBeUndefined()
+      const linuxEdge = sheet(UA.linuxEdge, kept)
+      expect(ids(linuxEdge)).toEqual(["proton", "phone", "key"])
+      expect(linuxEdge.line).toBeUndefined()
+      const protonOnly = withoutManager(laptopCreationFor(UA.windowsEdge), "1password")
+      const alone = sheet(UA.windowsEdge, { ...kept, creation: protonOnly })
+      expect(ids(alone)).toEqual(["proton", "phone-or-key"])
+      expect(alone.line).toBeUndefined()
+      const neither = sheet(UA.windowsEdge, { creation: protonOnly })
+      expect(ids(neither)).toEqual(["phone-or-key"])
+      expect(neither.selected).toBe("phone-or-key")
+      expect(neither.line).toBeUndefined()
+    })
+
+    it("is where a preference for it lands, else the nearest local option", () => {
+      expect(sheet(UA.macChrome, { ...kept, preferred: "proton" }).selected).toBe("proton")
+      expect(
+        sheet(UA.macChrome, { ...kept, extension: "1password", preferred: "proton" }).selected,
+      ).toBe("proton")
+      expect(sheet(UA.macChrome, { extension: "1password", preferred: "proton" }).selected).toBe(
+        "1password",
+      )
+      expect(sheet(UA.macChrome, { preferred: "proton" }).selected).toBe("computer")
+      expect(sheet(UA.macChrome, { ...kept, preferred: "1password" }).selected).toBe("computer")
+      expect(sheet(UA.windowsEdge, { ...kept, preferred: "computer" }).selected).toBe("proton")
+      expect(sheet(UA.windowsEdge, { ...kept, preferred: "1password" }).selected).toBe("proton")
+      expect(sheet(UA.windowsEdge, { preferred: "proton" }).selected).toBe("phone-or-key")
+    })
+
+    it("is steered past like the other local picks once refusals are past the limit", () => {
+      const over = {
+        ...kept,
+        extension: "1password",
+        refusedOften: true,
+        preferred: "proton",
+      } as const
+      expect(sheet(UA.macChrome, over).selected).toBe("computer")
+      expect(sheet(UA.windowsEdge, over)).toMatchObject({
+        selected: "phone-or-key",
+        line: { kind: "steered" },
+      })
+      expect(sheet(UA.linuxEdge, over)).toMatchObject({
+        selected: "phone",
+        line: { kind: "steered" },
+      })
+    })
+
+    it("is named by no phone or key option", () => {
+      const s = sheet(UA.macChrome, kept)
+      expect(option(s, "phone").supported).not.toContain(PROTON)
+      expect(option(s, "key").supported).not.toContain(PROTON)
+      expect(option(sheet(UA.windowsChrome, kept), "phone-or-key").supported).not.toContain(PROTON)
+    })
+  })
+
   it("warns about keys wherever a key can be picked", () => {
     const chromium = sheet(UA.macChrome, { extension: "1password" })
     expect(option(chromium, "key").keyWarning).toEqual(C.keyWarning)
@@ -716,6 +826,7 @@ describe("routeForChoice", () => {
   it("sends this computer's options locally, the phone's to a phone, the key to a key", () => {
     expect(routeForChoice("computer")).toBe("this-device")
     expect(routeForChoice("1password")).toBe("this-device")
+    expect(routeForChoice("proton")).toBe("this-device")
     expect(routeForChoice("phone")).toBe("phone")
     expect(routeForChoice("phone-or-key")).toBe("phone")
     expect(routeForChoice("key")).toBe("security-key")

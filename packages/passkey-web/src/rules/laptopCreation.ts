@@ -28,11 +28,15 @@ import {
  * Its Firefox extension gives up on production's related-origin requests, so that row offers
  * 1Password through the Mac's window alone (`extensionWithdrawn`), and Firefox on Windows, which
  * sends no Client Hints and whose row (1Password alone through the extension) is read from the
- * user-agent string, ships withdrawn; Linux's row, read the same way, does not. The sheet decides
- * where it opens; the row only says what is admitted.
+ * user-agent string, ships withdrawn; Linux's row, read the same way, does not. Proton Pass is
+ * admitted on every row through its browser extension, measured with key material in Chrome on a
+ * Mac; only a request that opted into the wrapper the page-start lock kept aside reaches the
+ * extension, so the sheet offers it where that wrapper is kept. Firefox prints the wrapper as a
+ * named native, nothing is kept, and its rows ship Proton withdrawn. The sheet decides where it
+ * opens; the row only says what is admitted.
  */
 
-export type LocalManager = "apple" | "gpm" | "windows_hello" | "1password"
+export type LocalManager = "apple" | "gpm" | "windows_hello" | "1password" | "proton"
 
 export type Row =
   | "macChrome"
@@ -63,9 +67,9 @@ export type LaptopCreation =
       row: Row
       /** The managers this row admits, in the order the copy names them. */
       managers: readonly LocalManager[]
-      /** Managers a failed release gate removed from this row. */
+      /** Managers `WITHDRAWN` removed from this row. */
       withdrawn: readonly LocalManager[]
-      /** Set on a row left with 1Password alone, for the sheet's Chrome tip. */
+      /** Set on a row left with the extension-only managers alone, for the sheet's Chrome tip. */
       chromeTip?: ChromeTip
       /** The sheet offers no extension-backed 1Password option: the Mac's window is its surface. */
       extensionWithdrawn?: true
@@ -78,20 +82,24 @@ export type LocalCreation = Extract<LaptopCreation, { local: true }>
 
 export type Withdrawn = Readonly<Record<Row, readonly LocalManager[]>>
 
-/** Managers a release gate withdrew, per row; one entry removes a manager. */
+/**
+ * Managers withdrawn per row, by a failed release gate or a browser the lock cannot route to; one
+ * entry removes a manager.
+ */
 export const WITHDRAWN: Withdrawn = {
   macChrome: [],
   macEdgeBrave: [],
   macSafari: [],
-  macFirefox: [],
+  // Firefox prints Proton Pass's wrapper as a named native, so the lock keeps none to route to.
+  macFirefox: ["proton"],
   windowsChrome: [],
   windowsEdgeBrave: [],
   // 1Password's Firefox extension (8.12.41) gives up on production's related-origin requests.
-  windowsFirefox: ["1password"],
+  windowsFirefox: ["1password", "proton"],
   linuxChrome: [],
   linuxEdgeBrave: [],
-  // Admitted despite 8.12.41: without it, Firefox on Linux can sign up only on a security key.
-  linuxFirefox: [],
+  // 1Password admitted despite 8.12.41: without it, Firefox on Linux can sign up only on a security key.
+  linuxFirefox: ["proton"],
 }
 
 /**
@@ -117,8 +125,8 @@ const PHONE: LaptopCreation = { local: false, chromeTip: false }
 const appleAdmitted = (ua: UserAgentInfo): boolean => macosGivesApplePrf(ua.osVersionReported)
 
 /**
- * A row after withdrawals. The tip is kept only on a row left with 1Password alone, and on the
- * phone result a row with nothing left falls back to.
+ * A row after withdrawals. The tip is kept only on a row left with the extension-only managers
+ * (1Password, Proton Pass), and on the phone result a row with nothing left falls back to.
  */
 function row(
   os: "macos" | "windows" | "linux",
@@ -130,7 +138,7 @@ function row(
   const gone = withdrawn[key]
   const managers = base.filter((m) => !gone.includes(m))
   if (managers.length === 0) return { local: false, chromeTip: chromeTip ?? false }
-  const alone = managers.every((m) => m === "1password")
+  const alone = managers.every((m) => m === "1password" || m === "proton")
   return {
     local: true,
     os,
@@ -165,31 +173,33 @@ export function laptopCreationFor(
     if (googleChrome) {
       const release = windowsReleaseFromHints(ua)
       const base: LocalManager[] =
-        release === "11" ? ["gpm", "windows_hello", "1password"] : ["gpm", "1password"]
+        release === "11"
+          ? ["gpm", "windows_hello", "1password", "proton"]
+          : ["gpm", "1password", "proton"]
       const creation = row(ua.osFamily, chromeKey, base, withdrawn)
       return creation.local && release === "10" ? { ...creation, windows10: true } : creation
     }
     const gpmTip = admits(chromeKey, "gpm") ? "gpm" : undefined
     if (ua.browserFamily === "firefox") {
       const key: Row = windows ? "windowsFirefox" : "linuxFirefox"
-      return row(ua.osFamily, key, ["1password"], withdrawn, gpmTip)
+      return row(ua.osFamily, key, ["1password", "proton"], withdrawn, gpmTip)
     }
-    // Another Chromium has no Google Password Manager; 1Password is what it can use.
+    // Another Chromium has no Google Password Manager; the extensions are what it can use.
     if (hinted && TRUSTED_CHROMIUM.includes(ua.browserFamily)) {
       const key: Row = windows ? "windowsEdgeBrave" : "linuxEdgeBrave"
-      return row(ua.osFamily, key, ["1password"], withdrawn, gpmTip)
+      return row(ua.osFamily, key, ["1password", "proton"], withdrawn, gpmTip)
     }
     return { local: false, chromeTip: gpmTip ?? false }
   }
   if (!hinted) {
     if (ua.osFamily === "macos" && ua.browserFamily === "safari" && trustsAttachmentLabel(ua)) {
-      return row("macos", "macSafari", ["apple", "1password"], withdrawn)
+      return row("macos", "macSafari", ["apple", "1password", "proton"], withdrawn)
     }
     const firefoxNamesProvider =
       ua.browserFamily === "firefox" &&
       atLeast(ua.browserVersionReported, MAC_FIREFOX_PROVIDER_ID_FLOOR)
     if (ua.osFamily === "macos" && firefoxNamesProvider) {
-      return row("macos", "macFirefox", ["apple", "1password"], withdrawn)
+      return row("macos", "macFirefox", ["apple", "1password", "proton"], withdrawn)
     }
     return PHONE
   }
@@ -197,7 +207,7 @@ export function laptopCreationFor(
     return row(
       "macos",
       "macChrome",
-      apple ? ["apple", "gpm", "1password"] : ["gpm", "1password"],
+      apple ? ["apple", "gpm", "1password", "proton"] : ["gpm", "1password", "proton"],
       withdrawn,
     )
   }
@@ -207,7 +217,7 @@ export function laptopCreationFor(
     return row(
       "macos",
       "macEdgeBrave",
-      apple ? ["apple", "1password"] : ["1password"],
+      apple ? ["apple", "1password", "proton"] : ["1password", "proton"],
       withdrawn,
       gpmTip,
     )
