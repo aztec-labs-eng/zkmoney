@@ -7,7 +7,8 @@ import { setIdentity } from "../../support/identity"
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
@@ -147,6 +148,9 @@ import {
   type Store,
 } from "@obsidion/front-core"
 import type { RailPending } from "../../../src/features/registration/sponsoredRailReadiness"
+import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
+import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
+import { fmt } from "../../../src/lib/fmt"
 import type { AuthenticatorRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import {
   OWNER,
@@ -216,7 +220,8 @@ async function mount() {
 const text = () => container.textContent ?? ""
 const entry = () => container.querySelector<HTMLButtonElement>('[data-testid="backup-add"]')
 const entryLine = () => container.querySelector('[data-testid="backup-entry-line"]')?.textContent
-const panel = () => container.querySelector('[data-testid="backup-panel"]')
+/** A saved attempt's step tracker. */
+const panel = () => container.querySelector('[aria-current="step"]')
 const approveButton = () =>
   container.querySelector<HTMLButtonElement>('[data-testid="backup-approve"]')
 const choice = () => container.querySelector<HTMLButtonElement>('[data-testid="backup-add-choice"]')
@@ -437,7 +442,9 @@ describe("the Passkeys modal's add entry", () => {
     expect(text()).toContain("Couldn't read the account's keys.")
     expect(panel()).not.toBeNull()
     expect(entry()).toBeNull()
-    expect(approveButton()?.textContent).toBe("Approve with your current passkey")
+    expect(approveButton()?.textContent).toBe(
+      fmt(approveCopy.approve, { approver: trackerCopy.yourPasskey }),
+    )
   })
 
   it("shows the pending panel when the account does not verify", async () => {

@@ -5,6 +5,7 @@ import {
   noteRecovery,
   recordMoved,
   signRotation,
+  useStore,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
 import {
@@ -17,6 +18,7 @@ import {
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
+import { wallClock } from "../../../lib/clock"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { handOffAccount, useSession } from "../../../session/session"
 import { useSponsoredAllowance } from "../../allowance/useSponsoredAllowance"
@@ -183,6 +185,7 @@ export function BackupPasskeyScreens({
   const session = useSession()
   const record = pendingRecord(keys, saved)
   const drive = useRotationDrive(record?.owner ?? "")
+  const now = useStore(wallClock)
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
@@ -307,6 +310,7 @@ export function BackupPasskeyScreens({
     busy,
     ...(emptyUnder && { emptyUnder }),
     cancelled,
+    now,
   }
   return (
     <>

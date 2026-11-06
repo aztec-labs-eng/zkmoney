@@ -9,7 +9,8 @@ import { setIdentity } from "../../support/identity"
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "false"))
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   IconCircle: () => null,
@@ -110,7 +111,8 @@ async function render(node: React.ReactNode) {
 
 const byTestId = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)
 const text = () => container.textContent ?? ""
-const panel = () => byTestId("backup-panel")
+/** A saved attempt's step tracker. */
+const panel = () => container.querySelector('[aria-current="step"]')
 const entry = () => byTestId("backup-add")
 
 beforeEach(() => {

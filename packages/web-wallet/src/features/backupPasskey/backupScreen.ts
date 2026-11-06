@@ -4,6 +4,9 @@
  */
 import {
   allowanceCovers,
+  BACKUP_ADD_TAKES_MS,
+  backupAddCharged,
+  backupAddTiming,
   backupFundingQuote,
   cancellable,
   fundingLanding,
@@ -20,7 +23,12 @@ import {
   type RecoveryState,
   type RotationDrive,
 } from "@obsidion/front-core"
-import type { BackupAddChoice, BackupAddOptions, UserAgentInfo } from "@obsidion/passkey-web"
+import {
+  providerNameFor,
+  type BackupAddChoice,
+  type BackupAddOptions,
+  type UserAgentInfo,
+} from "@obsidion/passkey-web"
 import type { Hex } from "viem"
 import {
   backupFailure,
@@ -90,6 +98,8 @@ export interface BackupScreenInput {
   emptyUnder?: string
   /** The user dropped an attempt since the sheet opened. */
   cancelled: boolean
+  /** Wall time, epoch ms. */
+  now: number
 }
 
 /**
@@ -115,10 +125,12 @@ export interface BackupProgress {
   moved?: { included: number; total: number }
 }
 
-/** Why a step is slower than it should be (C6). */
-export type BackupDelay = "route" | "uses"
+/** Why a step is slower than it should be (C6); `late` is past the time the add quoted. */
+export type BackupDelay = "route" | "uses" | "late"
 
 export interface BackupPayFacts extends BackupFundingQuote {
+  /** The most the add takes once paid. */
+  takesMs: number
   /** The two-key account the funds move to. */
   address: string
   /** Prompts now, then one per paylink taken back and per part of the balance moved. */
@@ -138,11 +150,19 @@ export type BackupAddState =
 /** The read a `unreadable` screen retries. */
 export type BackupRead = "keys" | "records" | "deps" | "entry"
 
+/** Where the new backup was saved, as far as its creation said. */
+export type BackupSaved = { securityKey: true } | { manager: string }
+
 /** What the attempt's tracker screens share. */
 export interface Tracked {
   progress: BackupProgress
   /** The approving passkey's name, where it has one. */
   approver?: string
+  saved?: BackupSaved
+  /** What the add charged, once a funding went out. */
+  paid?: bigint
+  /** How long ago the driver last read the chain for the attempt in full. */
+  checkedAgoMs?: number
   busy: boolean
   /** The driver has yet to answer for the record as it stands. */
   checking: boolean
@@ -185,8 +205,12 @@ export type BackupScreen =
     }
   /** A4, the pay step and C3. `pay` once the driver waits for the funding. */
   | ({ id: "approve"; pay?: BackupPayFacts; sipa?: string } & Tracked)
-  /** A5 and C6. */
-  | ({ id: "adding"; delay?: BackupDelay } & Tracked)
+  /** A5 and C6. `timing` while the add waits on the chain after paying. */
+  | ({
+      id: "adding"
+      timing?: { takesMs: number; leftMs: number }
+      delay?: BackupDelay
+    } & Tracked)
   /** A6 and C7. `paused` when part of the balance could not move. */
   | ({
       id: "finish"
@@ -199,8 +223,14 @@ export type BackupScreen =
       linkExpiring: boolean
       delay?: BackupDelay
     } & Tracked)
-  /** A7: the backup is added. */
-  | { id: "done"; keys: readonly BackupKey[]; failure?: BackupFailure }
+  /** A7: the backup is added. `saved` names the backup while the key read predates it. */
+  | {
+      id: "done"
+      keys: readonly BackupKey[]
+      saved?: BackupSaved
+      paid?: bigint
+      failure?: BackupFailure
+    }
   /** Funding held at the deposit address, on its way back, or back. */
   | {
       id: "recovery"
@@ -260,6 +290,8 @@ export interface BackupActions {
   retryRead(read: BackupRead): void
   /** Opens what clears an entry block. */
   act?(action: EntryAction): void
+  /** Closes the sheet; the add goes on without it. */
+  close?(): void
 }
 
 export interface BackupScreenProps<Id extends BackupScreenId> {
@@ -423,7 +455,7 @@ function placeOf({ entry, picked }: BackupScreenInput): BackupAddOptions | undef
 type Context = Pick<Tracked, "busy" | "checking" | "canCancel">
 
 /** What the driver answered for this attempt; an answer for another attempt is not shown. */
-type Answer = { wait?: FlowWait; approving: boolean; declined: boolean }
+type Answer = { wait?: FlowWait; approving: boolean; declined: boolean; checkedAt?: number }
 
 function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput): BackupScreen {
   if (input.deps === "none") return { id: "loading", rotation: false }
@@ -436,6 +468,7 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
     approving: drive?.approving ?? false,
     // Only once the driver answers `declined`: an earlier chunk in flight comes first.
     declined: moveDeclined(record) && resume?.wait === "declined",
+    ...(drive?.checkedAt !== undefined && { checkedAt: drive.checkedAt }),
   }
   const context: Context = {
     busy: input.busy,
@@ -490,10 +523,23 @@ function recordScreen(
   if (recovery) return recoveryScreen(record, recovery, input)
   const signer = rowsOf(input.keys).find((key) => key.signsHere)
   const approver = signer && (signer.name || signer.provider)
+  const saved = savedOf(record)
+  const paid = backupAddCharged(record)
   const at = (phase: TrackedPhase): Tracked => ({
     progress: progressAt(record, phase),
     ...(approver && { approver }),
+    ...(saved && { saved }),
+    ...(paid !== undefined && { paid }),
+    // The clock is floored to its tick, so a check within the tick reads as now.
+    ...(answer.checkedAt !== undefined && {
+      checkedAgoMs: Math.max(0, input.now - answer.checkedAt),
+    }),
     ...context,
+  })
+  const waiting = (phase: TrackedPhase): Extract<BackupScreen, { id: "adding" }> => ({
+    id: "adding",
+    ...at(phase),
+    ...timingOf(record, input.now),
   })
   const failed = (kind: "changed" | "route" | "corrupt"): RotationScreen => ({
     id: "failed",
@@ -510,7 +556,7 @@ function recordScreen(
         ...(record.rotation && { sipa: record.rotation.sipa }),
       }
     case "published":
-      if (landing(record)) return { id: "adding", ...at("published") }
+      if (landing(record)) return waiting("published")
       return {
         id: "approve",
         ...at("published"),
@@ -519,12 +565,17 @@ function recordScreen(
     case "funded":
     case "swept":
     case "installed":
-      return { id: "adding", ...at(record.phase) }
+      return waiting(record.phase)
     case "rerooted":
     case "moved":
       return finish(at(record.phase), answer, false)
     case "done":
-      return { id: "done", keys: rowsOf(input.keys) }
+      return {
+        id: "done",
+        keys: rowsOf(input.keys),
+        ...(saved && { saved }),
+        ...(paid !== undefined && { paid }),
+      }
     case "conflict":
       return failed("changed")
     case "recovered":
@@ -534,7 +585,7 @@ function recordScreen(
       // Once paid, a route that is not paying is a delay the chain lifts; before, a wait to retry.
       if (record.attention === "route")
         return left && charged(record) === "funding"
-          ? { id: "adding", ...at(left), delay: "route" }
+          ? { ...waiting(left), delay: "route" }
           : failed("route")
       if (record.attention === "move" && left) return finish(at(left), answer, true)
       return failed("corrupt")
@@ -580,8 +631,29 @@ function recoveryScreen(
   }
 }
 
+/** Where the new backup was saved: a security key, or the manager its creation named. */
+function savedOf({ backup }: BackupRotationRecord): BackupSaved | undefined {
+  if (backup.securityKey) return { securityKey: true }
+  const manager = providerNameFor(backup.prfAaguid)
+  return manager ? { manager } : undefined
+}
+
+/** A paid add's time against its quote, delayed once well past it. */
+function timingOf(
+  record: BackupRotationRecord,
+  now: number,
+): { timing?: { takesMs: number; leftMs: number }; delay?: BackupDelay } {
+  const timing = backupAddTiming(record, now)
+  if (!timing) return {}
+  return {
+    timing: { takesMs: record.plan?.takesMs ?? BACKUP_ADD_TAKES_MS, leftMs: timing.leftMs },
+    ...(timing.delayed && { delay: "late" as const }),
+  }
+}
+
 const payFacts = (plan: BackupRotationPlan): BackupPayFacts => ({
   ...backupFundingQuote(plan),
+  takesMs: plan.takesMs ?? BACKUP_ADD_TAKES_MS,
   address: plan.address,
   approvals: plan.approvals,
   refunds: plan.refunds ?? 0,

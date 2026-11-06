@@ -1,6 +1,5 @@
 /** Guards: the backup screens offer only safe actions, publish once, and stop once closed. */
 import { createPace } from "@obsidion/core/cadence"
-import type { ReactNode } from "react"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -11,7 +10,8 @@ import {
 } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   PrimaryGradientButton: ({
     title,
     onClick,
@@ -33,12 +33,6 @@ vi.mock("@obsidion/web-ds", () => ({
   IconCircle: () => null,
   Spinner: () => null,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="badge">{label}</span>,
-  SheetShell: ({ title, children }: { title: string; children?: ReactNode }) => (
-    <div className="zkm-sheet-shell">
-      <h2>{title}</h2>
-      {children}
-    </div>
-  ),
 }))
 
 /** The explorer links read the booted app's config, which a unit test has none of. */
@@ -175,13 +169,15 @@ async function untilPhase(store: BackupRotations, phase: string, cap = 40) {
   }
 }
 
-/** Flushes until the text shows, or gives up after `cap` rounds. */
-async function untilText(line: string, cap = 40) {
+/** Flushes until `found` holds, or gives up after `cap` rounds. */
+async function until(found: () => boolean, cap = 40) {
   for (let i = 0; i < cap; i++) {
-    if (text().includes(line)) return
+    if (found()) return
     await flush()
   }
 }
+
+const untilText = (line: string) => until(() => text().includes(line))
 
 /** The session's driver over the test's store, as the wallet's mount starts it. */
 function drive(made: Made, pollMs: number) {
@@ -225,15 +221,14 @@ const row = (label: string) =>
   [...container.querySelectorAll(".ww-sheet__fact")]
     .find((fact) => fact.firstElementChild?.textContent === label)
     ?.querySelector("b")?.textContent
-const fundScreen = () => container.querySelector('[data-testid="backup-fund"]')
+const fundScreen = () => container.querySelector('[data-testid="backup-fund-continue"]')
 const errorText = () => container.querySelector('[data-testid="backup-error"]')?.textContent
 const badge = () => container.querySelector('[data-testid="badge"]')?.textContent
 
 const FIRST_HASH = word(0x101)
-const DECLINED = "The passkey request was closed or timed out."
-
 const approveMove = () =>
   container.querySelector<HTMLButtonElement>('[data-testid="backup-move-approve"]')
+const retryMove = () => container.querySelector('[data-testid="backup-move-retry"]')
 
 afterEach(async () => {
   getRotationDriver().stop()
@@ -250,7 +245,7 @@ describe("BackupPasskeyScreens", () => {
     await made.store.put(signedRecord())
     await render(made, false)
     await flush(3)
-    expect(errorText()).toBe("Could not check, try again")
+    expect(current()).toContain(panelCopy.unverifiable)
     expect(button("Try again")).toBeDefined()
     expect(button("Cancel")).toBeDefined()
     await click("Cancel")
@@ -308,12 +303,13 @@ describe("BackupPasskeyScreens", () => {
     const made = makeFlowDeps({
       world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) },
     })
-    await made.store.put(signedRecord({ phase: "funded", ...sent() }))
+    // Sent now, so the add is still within its time.
+    await made.store.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
     const sweep = made.deps.l1.sweep as ReturnType<typeof vi.fn>
     sweep.mockRejectedValue(new Error("rpc down"))
     await render(made, false)
     await flush(3)
-    expect(errorText()).toBe("Could not check, try again")
+    expect(current()).toContain(panelCopy.unverifiable)
     expect(container.querySelector('[data-testid="backup-watch-retry"]')).not.toBeNull()
     expect((await made.store.get(OWNER))?.phase).toBe("funded")
     const asked = sweep.mock.calls.length
@@ -321,7 +317,7 @@ describe("BackupPasskeyScreens", () => {
     expect(sweep.mock.calls.length).toBeGreaterThan(asked)
     sweep.mockResolvedValue(undefined)
     await flush(3)
-    expect(errorText()).toBe("")
+    expect(current()).not.toContain(panelCopy.unverifiable)
     expect(current()).toContain("Waiting for the network")
   })
 
@@ -489,24 +485,20 @@ describe("BackupPasskeyScreens", () => {
     })
     await flush(3)
     // Checking: the earlier chunk may be back in flight, so no decline is offered yet.
-    expect(button("Try again")).toBeUndefined()
-    expect(errorText()).toBe("")
-    expect(text()).toContain("Moving your balance (0 of 2).")
+    expect(retryMove()).toBeNull()
     built(made.deps)
     await flush(5)
-    expect(button("Try again")).toBeUndefined()
-    expect(errorText()).toBe("")
+    expect(retryMove()).toBeNull()
     made.world.receipts.set(first, receipt(TxStatus.PROPOSED))
     getRotationDriver().check(OWNER)
-    await untilText(DECLINED)
-    expect(button("Try again")).toBeDefined()
-    expect(text()).toContain("Approve moving part 2 of 2 of your balance to your new account.")
+    await until(() => retryMove() !== null)
+    expect(retryMove()).not.toBeNull()
     expect(made.deps.move.send).not.toHaveBeenCalled()
   })
 
   it("asks for no passkey after the panel closes mid-approval", async () => {
     const made = await mount(signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) }))
-    await untilText("Approve moving part 1 of 2")
+    await until(() => approveMove() !== null)
     const shape = made.deps.move.shape as ReturnType<typeof vi.fn>
     let read!: () => void
     shape.mockImplementationOnce(
@@ -536,8 +528,8 @@ describe("BackupPasskeyScreens", () => {
       root.render(<Host deps={made.deps} onFinished={onFinished} />)
     })
     await flush(5)
-    expect(text()).toContain("Checking…")
-    expect(text()).not.toContain("Could not check")
+    expect(fundScreen()).toBeNull()
+    expect(text()).not.toContain(panelCopy.unverifiable)
     expect(made.deps.verify).not.toHaveBeenCalled()
     drive(made, 0)
     await flush(3)
