@@ -9,13 +9,14 @@ your fingerprint, a PIN, or a security key. It is what proves the wallet is your
 never be given out. It gives you two keys, one for your funds and one for your privacy; see
 [Your two keys](/docs/passkeys#two-keys).
 
-zk.money works with a passkey saved in iCloud Keychain, Google Password Manager or 1Password, in
-Samsung Pass when you sign up on a Samsung Galaxy phone, in Windows Hello on Windows 11,
-or kept on a YubiKey 5, Trezor or Ledger security key. [Passkeys](/docs/passkeys) explains how to
+zk.money works with a passkey saved in iCloud Keychain, Google Password Manager, 1Password or
+Proton Pass, in Samsung Pass when you sign up in Chrome on a Samsung Galaxy phone, in Windows Hello
+on Windows 11, or kept on a YubiKey 5, Trezor or Ledger. [Passkeys](/docs/passkeys) explains how to
 reach yours on each device and what to do when it does not work.
 
-If you lose every device and credential that can produce your passkey, you lose the wallet. There is
-no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into zk.money.
+If you lose every passkey that opens your wallet, you lose the wallet. There is no escrow and no
+reset, so add a [backup passkey](/docs/passkeys#backup-passkeys) once you are in. Read
+[Trust model](/docs/trust) before you put funds into zk.money.
 
 ## Your tag
 
@@ -40,9 +41,9 @@ Reserved names are the only exception. Every other tag is first come, first serv
 
 ## What you need to get started
 
-- A place to keep your passkey: iCloud Keychain, Google Password Manager or 1Password, Samsung Pass
-  on a Galaxy phone (sign up on the phone), or a YubiKey 5, Trezor or Ledger security
-  key. A computer can save it in its own password manager, on your phone, or on a security key. See
+- A place to keep your passkey: iCloud Keychain, Google Password Manager, 1Password or Proton Pass,
+  Samsung Pass on a Galaxy phone (sign up in Chrome on the phone), or a YubiKey 5, Trezor or Ledger.
+  A computer can save it in its own password manager, on your phone, or on a security key. See
   [Which passkeys work](/docs/passkeys#which-passkeys-work).
 - A first deposit of at least $10 in USDC, USDT or DAI. Claiming a tag costs $5, and you'll pay
   $0.60 in fees to cover registration, so $10 in DAI leaves you with $4.40. USDC and USDT are
@@ -91,7 +92,8 @@ Keeping your passkey is keeping your wallet. No one in the system can restore it
 Do these things today:
 
 - Make sure your passkey provider syncs your passkey to more than one device.
-- If your passkey is on a security key, keep the key safe. It holds the only copy.
+- Add a [backup passkey](/docs/passkeys#backup-passkeys) in **Settings > Passkeys**. If your
+  passkey is on a security key or in Windows Hello, that device holds the only copy until you do.
 - Test the sign-in on a second device before you put in a large amount.
 - Keep your passkey provider account safe. That account is now the root of your wallet.
 

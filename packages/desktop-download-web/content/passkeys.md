@@ -1,7 +1,8 @@
 # Passkeys
 
 Your passkey is your zk.money account. This page explains the two keys it gives you, which passkeys
-work, how to reach yours from each device, and what to do when something goes wrong.
+work, how to add a backup passkey, how to reach your passkey from each device, and what to do when
+something goes wrong.
 
 ## <span id="two-keys"></span>Your two keys
 
@@ -16,26 +17,95 @@ Your passkey gives zk.money two keys: one for your funds and one for your privac
 
 ## <span id="which-passkeys-work"></span>Which passkeys work
 
-zk.money works with a passkey saved in:
+The passkey you make at sign-up, your first passkey, must meet stricter rules than a
+[backup passkey](#backup-passkeys), which can be saved in a wider range of places.
 
-- iCloud Keychain (Apple Passwords)
-- Google Password Manager
-- 1Password
-- Samsung Pass, on a Samsung Galaxy phone: sign up on the phone, in any browser. A computer may not
-  reach a Samsung Pass passkey through the QR code, so expect to open your wallet with it on the
-  phone.
-- Windows Hello, on Windows 11 where **This computer** names it
-- a YubiKey 5, Trezor or Ledger security key (a Ledger's passkey is reached only by typing your
-  account name on the sign-in screen: it does not appear under **Show passkeys**)
+| Passkey saved in | First passkey | Backup passkey | Where the passkey is kept |
+| --- | --- | --- | --- |
+| iCloud Keychain (Apple Passwords) | Yes | Yes | Synced to your Apple devices |
+| Google Password Manager | Yes | Yes | Synced through your Google account |
+| 1Password | Yes | Yes | Synced through your 1Password account |
+| Proton Pass | Yes, except on an iPhone | Yes, except on an iPhone | Synced through your Proton account |
+| Samsung Pass | Yes, in Chrome on a Galaxy phone | Yes, on a Galaxy phone | Synced to your Galaxy devices |
+| Windows Hello | Yes, on Windows 11 | Yes, on Windows 11 | This computer only |
+| YubiKey 5 | Yes | Yes | The key only |
+| Trezor or Ledger | Yes, from a computer | Yes, from a computer | The device, restorable from its recovery phrase |
+| Another security key | No | Yes, if it supports PRF | The key only |
 
-It refuses other passkey managers, such as Bitwarden, Proton Pass or LastPass, and Windows Hello on
-Windows 10. zk.money has not tested that they give the same secret key on every device, and a
-secret key that changes would lock you out of your wallet.
+Proton Pass and Samsung Pass work only when the passkey is made on the device itself, never
+through the QR code. On a computer, choose **Proton Pass** on the sign-up screen. It appears when
+the Proton Pass extension is recognized in Chrome, Edge, Brave or Safari 26.4 or later; Firefox
+cannot reach it. Proton Pass's iPhone app does not give zk.money your secret key, so a wallet made
+with Proton Pass cannot be opened on an iPhone. On a Galaxy phone, sign up in Chrome: Samsung
+Internet is not supported yet. A computer may not reach a Samsung Pass passkey through the QR code,
+so expect to open that wallet on the phone.
 
-A password manager syncs your passkey to your other devices, and that sync is your backup. A
-security key or Windows Hello holds the only copy: lose the key, or reset or replace the computer,
-and you lose the wallet unless you have added a backup passkey. Add one in
-**Settings > Passkeys > Add a backup passkey**.
+zk.money refuses other passkey managers, such as Bitwarden, LastPass, Dashlane and NordPass, and
+Windows Hello on Windows 10. It has not confirmed that they give the same secret key on every
+device, and a secret key that changes would lock you out of your wallet.
+
+A password manager that syncs keeps a copy of your passkey on each of your devices. A security key
+and Windows Hello each hold a single copy: lose the key, or reset or replace the computer, and that
+passkey is gone. Whichever you use, add a [backup passkey](#backup-passkeys).
+
+## <span id="trezor-ledger"></span>Trezor and Ledger
+
+A Trezor or Ledger hardware wallet can hold your zk.money passkey in the same way as a security
+key. The key that approves your payments then stays on the device you already trust with your
+coins.
+
+- **Trezor.** The Safe 3, Safe 5, Safe 7 and Model T work on the universal firmware. The Model One
+  and the Bitcoin-only firmware cannot hold a passkey.
+- **Ledger.** Install the Security Key app from Ledger Live. A Ledger does not store your account
+  name with the passkey, so the passkey never appears under **Show passkeys**. To sign in, type
+  your tag on the sign-in screen, and zk.money asks the Ledger for it.
+
+Use either device from a computer. Plug it in and unlock it, then confirm on its screen when the
+browser asks. zk.money has tested both in Chrome.
+
+Both devices make their passkeys from the recovery phrase you already keep. If you lose the device,
+restore that phrase onto a new device of the same make, and your zk.money passkey comes back with
+it. A backup passkey still lets you into your wallet while the device is out of reach.
+
+## <span id="backup-passkeys"></span>Backup passkeys
+
+A backup passkey is a second passkey that opens the same wallet. If you lose the device that holds
+your first passkey, you sign in with the backup instead.
+
+Keep the backup apart from your first passkey: on another device, in another password manager, or
+on a security key. A synced passkey benefits from a backup too, in case you lose access to your
+Apple, Google or 1Password account. If your only passkey lives on one device, such as a security
+key or Windows Hello, the home screen reminds you to add one.
+
+### <span id="add-backup"></span>Adding a backup passkey
+
+Open **Settings > Passkeys > Add a backup passkey** once your tag is active, then follow the steps
+on screen:
+
+1. **Create the backup.** zk.money asks **Where should your backup passkey live?** Pick a place and
+   save the new passkey there.
+2. **Approve it with your current passkey.** Only a passkey already on your account can add
+   another, so this is the passkey you signed in with.
+3. **Fund the change.** Adding a backup moves your wallet to a new account that both passkeys open.
+   A small amount from your balance funds that account, and the screen shows the fees before you
+   confirm. With the **Faster** speed the change takes a few minutes; with **Standard**, up to
+   about 40 minutes. You can close the tab while it waits.
+4. **Approve moving your balance.** Your balance and your Savings move to the new account, in one
+   approval or a few. Any open payment links are cancelled first, and their funds move with your
+   balance.
+
+Your tag stays the same. **Settings > Account history** records the change, and can check your
+earlier address for funds that arrive there later.
+
+Before you start, sign in with your first passkey, and finish any withdrawal, Savings move or
+payment link in progress. Your balance must cover the funding; the Passkeys screen says how much is
+needed.
+
+### <span id="sign-in-with-backup"></span>Signing in with a backup passkey
+
+On any device, open zk.money, type your tag on the sign-in screen, and pick your backup passkey. To
+add another backup, or to move funds found at your earlier address, sign in with your first
+passkey.
 
 ## <span id="reaching-your-passkey"></span>Reaching your passkey
 
@@ -47,6 +117,8 @@ places this browser can use. Pick one, then choose **Continue**:
 
 - **1Password**, shown when the 1Password browser extension is recognized and the browser can use
   1Password.
+- **Proton Pass**, shown when the Proton Pass browser extension is recognized. It is the only way
+  to save a wallet's passkey in Proton Pass on a computer.
 - **This computer** (**This Mac** on a Mac), a password manager on the computer itself where
   zk.money knows it reads the passkey right: Google Password Manager in Chrome (on Windows, a Mac or
   Linux, signed in to your Google account), Windows Hello on Windows 11 in any browser where the
@@ -60,7 +132,8 @@ places this browser can use. Pick one, then choose **Continue**:
   dismiss it and use the browser's own prompt.
 - **Your phone**: the browser shows a QR code. Scan it with your phone to save the passkey there.
 - **Security key**: a YubiKey 5, Trezor or Ledger you plug in or tap. Open **About security keys**
-  under it first: the key keeps the only copy of your passkey.
+  under it first: the key keeps the only copy of your passkey. See also
+  [Trezor and Ledger](#trezor-ledger).
 
 While the passkey is being created, whichever option you picked, a red line above the button or
 spinner asks you to close a browser extension's own pop-up if one opens and to use the native
@@ -90,10 +163,10 @@ Mac with no QR code.
 **On a computer, at sign-in**, the browser offers whatever it can reach:
 
 - a copy of your passkey on this computer: iCloud Keychain on a Mac, Google Password Manager in a
-  Chrome signed in to the same Google account, the 1Password browser extension, or the 1Password app
-  as the Mac's passkey provider
+  Chrome signed in to the same Google account, the 1Password or Proton Pass browser extension, the
+  1Password app as the Mac's passkey provider, or Windows Hello
 - your phone, through the QR code
-- a security key
+- a security key or hardware wallet; a Ledger answers only after you type your tag
 
 For zk.money Desktop, see [How to run the desktop app](/docs/desktop).
 
@@ -105,8 +178,7 @@ When zk.money refuses a passkey at sign-up, the passkey may already have been sa
 ### <span id="provider-refused"></span>"That passkey provider isn't supported"
 
 The passkey was saved in a manager zk.money does not accept. Pick one from
-[Which passkeys work](#which-passkeys-work) and sign up again. Samsung Pass works only on a Galaxy
-phone: open zk.money there and sign up.
+[Which passkeys work](#which-passkeys-work) and sign up again.
 
 Bitwarden's browser extension answers every passkey request on a computer, whatever you pick, so
 the message says how to keep it out: in the extension's settings, add the site's address the
@@ -166,7 +238,8 @@ A website cannot reliably delete a passkey, so a refused sign-up usually leaves 
 passkey from the refused attempt opens nothing and is safe to delete. It is saved wherever the
 prompt that answered saved it: the phone you scanned with, the security key you used, or this
 computer when the message said a manager on this computer saved it. If you are not sure one was
-saved, check there.
+saved, check there. A refused backup passkey is left behind in the same way. Every passkey listed in
+**Settings > Passkeys** opens your wallet, so never delete one of those.
 
 Look for **auth.zk.money** in the list; some managers show it as zk.money. The leftover is the entry
 made at the time of the refused sign-up. If you signed up successfully after it, the entry from that
@@ -271,3 +344,31 @@ Desktop.
   extension's passkey option for this site, or use another browser. If the message names Bitwarden,
   add the address it gives to Bitwarden's excluded domains. An out-of-date browser can also refuse,
   so update it. If it still fails, contact support.
+
+## <span id="backup-problems"></span>Problems adding a backup passkey
+
+When zk.money refuses a backup passkey, the passkey usually stays in the manager that saved it, but
+it does not open your wallet. See [A passkey is left over](#leftover-passkey) to delete it.
+
+- **"… can't hold a backup passkey yet."** That passkey manager is not accepted. Use iCloud
+  Keychain, Google Password Manager, 1Password or a security key.
+- **"… can't hold a backup passkey from a phone over QR."** Through the QR code, the phone must
+  save the backup in iCloud Keychain, Google Password Manager or 1Password. For Proton Pass or
+  Samsung Pass, sign in to zk.money on that phone and add the backup there.
+- **"Windows Hello on Windows 10 can't make a backup passkey"**, or **"Windows Hello on this PC
+  didn't give the key a backup needs."** Windows Hello needs Windows 11 with the February 2026
+  update or later. Install updates in **Settings > Windows Update**, restart, and try again, or use
+  a security key, Google Password Manager in Chrome, or 1Password.
+- **"… can't make a backup key on this device."** Use another passkey manager or a security key.
+- **"Your security key answered, but this device couldn't get the key material a backup
+  needs."** Try another security key, or this device's passkey manager.
+- **"The passkey was saved without checking it was you."** Try again, and unlock with your face,
+  fingerprint or PIN when asked.
+- **"A different passkey answered than the one just made."** Try again, and pick the new passkey.
+- **"This passkey can't be a backup: its credential id is longer than the account can store."**
+  Cancel, and use another passkey.
+- **"Use your first passkey to add a backup."** You signed in with a backup. Sign out, then sign
+  in with your first passkey.
+- **"You need at least … to add a backup."** Add funds until your balance covers the amount shown.
+- **"Finish your withdrawal first"**, **"Finish your Savings move first"**, or a line about a
+  payment link. Complete or cancel that action, then add the backup.
