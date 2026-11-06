@@ -5,9 +5,13 @@ export type GroupService = "l1"
 
 const TIMEOUT_MS: Record<GroupService, number> = { l1: 15_000 }
 
+/** Statuses a `Response` may not carry a body with. */
+const NULL_BODY = new Set([204, 205, 304])
+
 /**
  * The `fetch` an isolation group's requests to `service` use, one per group's transport. It fails
  * with viem's `TimeoutError` at the service's timeout, since a request signal replaces viem's own.
+ * The timeout covers the body too, so it reads the body before it returns.
  */
 export function groupFetch(service: GroupService): typeof fetch {
   const ms = TIMEOUT_MS[service]
@@ -16,7 +20,9 @@ export function groupFetch(service: GroupService): typeof fetch {
     const timer = setTimeout(() => timeout.abort(), ms)
     const signal = init?.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal
     try {
-      return await fetch(input, { ...init, signal })
+      const res = await fetch(input, { ...init, signal })
+      const body = NULL_BODY.has(res.status) ? null : await res.arrayBuffer()
+      return new Response(body, res)
     } catch (err) {
       if (!timeout.signal.aborted || init?.signal?.aborted) throw err
       // The body, which may hold user data, stays out of the error.

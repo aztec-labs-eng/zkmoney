@@ -84,19 +84,31 @@ describe("l1Transport", () => {
     expect(posts.map((p) => [...named(p.body)]).sort()).toEqual([[A], [B], [B]])
   })
 
-  it("in the Desktop build, gives up on an unanswered request at the timeout", async () => {
+  /** A fetch that answers no headers. */
+  const noHeaders = (_url: string, init: RequestInit) =>
+    new Promise((_resolve, reject) =>
+      init.signal!.addEventListener("abort", () => reject(init.signal!.reason)),
+    )
+  /** A fetch that answers headers, then stalls partway through the body. */
+  const stalledBody = async (_url: string, init: RequestInit) =>
+    new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"jsonrpc":"2.0",'))
+          init.signal!.addEventListener("abort", () => c.error(init.signal!.reason))
+        },
+      }),
+      { headers: { "Content-Type": "application/json" } },
+    )
+
+  it.each([
+    ["no headers", noHeaders],
+    ["headers but a stalled body", stalledBody],
+  ])("in the Desktop build, gives up at the timeout on a server that sends %s", async (_, fake) => {
     vi.stubEnv("VITE_DESKTOP_BUILD", "true")
     vi.useFakeTimers()
     try {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(
-          (_url: string, init: RequestInit) =>
-            new Promise((_resolve, reject) =>
-              init.signal!.addEventListener("abort", () => reject(init.signal!.reason)),
-            ),
-        ),
-      )
+      vi.stubGlobal("fetch", vi.fn(fake))
       const transport = l1Transport(config, depositGroup(A))({ chain: foundry, retryCount: 0 })
       const read = transport.request({ method: "eth_getBalance", params: [A, "latest"] })
       const settled = expect(read).rejects.toSatisfy(
