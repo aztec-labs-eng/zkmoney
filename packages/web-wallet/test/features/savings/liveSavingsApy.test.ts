@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { apyFromSsr, readyValue } from "@obsidion/front-core"
 import { encodeAbiParameters, toFunctionSelector, type Hex } from "viem"
 import { PORTAL } from "../../fixtures/sandboxProfile"
+import { createPageChain } from "../../../src/app/pageChain"
 import { sandboxConfig } from "../../support/seedBootConfig"
 
 const MANIFEST_URL = "http://profile-oxide.test/sandbox.json"
@@ -98,26 +99,29 @@ beforeEach(async () => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+/** A page over the sandbox config, with chain reads of its own. */
+const page = () => ({ config, chain: createPageChain(config) })
+
 const gateway = () => import("../../../src/features/savings/savingsGateway")
 
 describe("readLiveSavingsApy", () => {
   it("is the yearly rate of the vault behind the pinned deployment's Sky portal", async () => {
     const { readLiveSavingsApy } = await gateway()
-    await expect(readLiveSavingsApy(config)).resolves.toBe(apyFromSsr(SSR))
+    await expect(readLiveSavingsApy(page())).resolves.toBe(apyFromSsr(SSR))
     expect(calls).toEqual([UNDERLYING, SSR_CALL])
   })
 
   it("is nothing, with no L1 read, where the deployment names no Sky savings", async () => {
     sky = false
     const { readLiveSavingsApy } = await gateway()
-    await expect(readLiveSavingsApy(config)).resolves.toBeUndefined()
+    await expect(readLiveSavingsApy(page())).resolves.toBeUndefined()
     expect(calls).toEqual([])
   })
 })
 
 describe("liveSavingsApy", () => {
   it("reads the rate once per page, however often it is asked", async () => {
-    const rate = (await gateway()).liveSavingsApy(config)
+    const rate = (await gateway()).liveSavingsApy(page())
     await readyValue(rate)
     await readyValue(rate)
     expect(calls).toEqual([UNDERLYING, SSR_CALL])
@@ -125,11 +129,11 @@ describe("liveSavingsApy", () => {
 
   it("settles with the rate it read, or with none when the read fails", async () => {
     const { liveSavingsApy } = await gateway()
-    await expect(readyValue(liveSavingsApy(config))).resolves.toEqual({ apy: apyFromSsr(SSR) })
+    await expect(readyValue(liveSavingsApy(page()))).resolves.toEqual({ apy: apyFromSsr(SSR) })
     l1Down = true
     l1Asked = 0
     // The L1 client retries before the read fails.
-    await expect(readyValue(liveSavingsApy(config))).resolves.toEqual({ apy: undefined })
+    await expect(readyValue(liveSavingsApy(page()))).resolves.toEqual({ apy: undefined })
     expect(l1Asked).toBeGreaterThan(0)
   })
 })

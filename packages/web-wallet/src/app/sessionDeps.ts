@@ -5,6 +5,7 @@ import {
   createProvingGate,
   createTurn,
   openDatabase,
+  readyValue,
   resolveAssetConstants,
   syncCatchUp,
   type Database,
@@ -32,7 +33,6 @@ import type { Config } from "wagmi"
 import type { WebBootConfig, WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
-import { connectFleetSigner } from "../features/token/oxideToken"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
@@ -75,7 +75,7 @@ import { pagePace } from "../platform/pagePace"
 import { pageWallet } from "../platform/wallet"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
-import { createPageChain } from "./pageChain"
+import { createPageChain, type PrimedReads } from "./pageChain"
 
 const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
@@ -158,7 +158,12 @@ export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(
   { config, contractServiceOptions, liveProfilePortal }: WebBootConfig,
-  dev: Pick<Page, "onboardingMock" | "demoDepositAddress"> = {},
+  {
+    primed,
+    ...dev
+  }: Pick<Page, "onboardingMock" | "demoDepositAddress"> & {
+    primed?: PrimedReads
+  } = {},
 ): Page {
   const database = openDatabase(opfsBackend)
   bindTestDatabase(database)
@@ -169,6 +174,7 @@ export function openPage(
     core,
     () => followSavedSession(core.device, sessions),
   )
+  const chain = createPageChain(config, contractServiceOptions.resolveClassArtifact, primed)
   // The Main token's co-signer, built on first demand; it shares every token's fleet signers.
   let oxideSource: TeeSignerSource | undefined
   const oxideSigner = (): TeeSignerSource =>
@@ -176,7 +182,7 @@ export function openPage(
       l1RpcUrl: config.l1RpcUrl,
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
-      connect: (fleet, portal) => connectFleetSigner(config, fleet, portal),
+      connect: (fleet, portal) => readyValue(chain.connectFleetSigner(fleet, portal)),
       // eslint-disable-next-line local/page-singleton -- ZKM-1778
       oxideClient: () => valueOf(page.contractService(pageWallet()))?.getOxideClient(),
     }))
@@ -185,7 +191,7 @@ export function openPage(
   const wagmi = wagmiConfig(config)
   const page: Page = {
     config,
-    chain: createPageChain(config, contractServiceOptions.resolveClassArtifact),
+    chain,
     liveProfilePortal,
     ...core,
     auth,
@@ -203,7 +209,7 @@ export function openPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(auth),
-    landingRate: liveSavingsApy(config),
+    landingRate: liveSavingsApy({ config, chain }),
     preBoot: createPreBoot(),
     preparedTicket: createPreparedTicket(),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
@@ -256,7 +262,7 @@ export const pageSessionDeps =
       pace: page.pace,
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
-      withdrawalRails: () => withdrawalRails(page.config),
+      withdrawalRails: () => withdrawalRails(page),
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
       features: sessionTasks,

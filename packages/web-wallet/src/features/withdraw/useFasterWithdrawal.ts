@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import type { Network } from "@obsidion/core/constants"
 import {
+  readyValue,
   WithdrawalSpeedupEstimator,
   type BurnDurations,
   type WithdrawalSpeedupEstimate,
@@ -80,7 +81,7 @@ export const loadFasterWithdrawal = async (
   durations: BurnDurations,
   { config, chain }: PageFacts,
 ): ReturnType<LoadFasterWithdrawal> => {
-  const tuple = await chain.oxideTuple()
+  const tuple = await readyValue(chain.oxideTuple)
   const publicClient = l1PublicClient(config)
   const estimate = await speedupEstimator(config.network, node, publicClient).estimate(
     await burnLanding(durations),

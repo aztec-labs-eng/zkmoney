@@ -111,7 +111,6 @@ import {
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import type { WebWalletConfig } from "../../config/env"
 import { emailLockedLinksEnabled } from "../../config/features"
-import { l1PublicClient } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
@@ -141,7 +140,6 @@ import {
 } from "../withdraw/withdrawGateway"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
-import { txAmountCap } from "../token/oxideToken"
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
@@ -1179,7 +1177,7 @@ export async function registrationSlice(
   if (noteAmount === undefined) {
     throw new RegistrationFundingError("unpriced", "the link's amount is unknown")
   }
-  const tuple = await deps.session.page.chain.oxideTuple()
+  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
   const unpriced = (what: string, err: unknown) =>
     new RegistrationFundingError(
       "unpriced",
@@ -1335,7 +1333,7 @@ async function seedRegistrationBurn(
   const store = deps.session.withdrawals
   await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
-  const tuple = await deps.session.page.chain.oxideTuple()
+  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
   const localId = newWithdrawalLocalId()
   const startTime = Date.now()
   await store.create({
@@ -1505,10 +1503,11 @@ async function claimLinkToL1Flow(
 ): Promise<WithdrawalRecord> {
   const startedAt = Date.now()
   onStage("building")
-  const { config } = input.session.page
+  const { config, chain } = input.session.page
   const liveDeps = await readyPaylinkDeps(input)
   const { params, note, tuple } = await readPaylinkSource(liveDeps, fragment, input.session.page)
-  const sourceContext = await historicTokenContext(config, liveDeps.wallet, liveDeps.account, tuple)
+  const { wallet, account } = liveDeps
+  const sourceContext = await historicTokenContext(chain, wallet, account, tuple)
   const deps = { ...liveDeps, ...sourceContext }
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
@@ -1520,7 +1519,7 @@ async function claimLinkToL1Flow(
   const decimals = tokenDecimalsForNetwork(config.network)
   assertWithinWithdrawalLimit(
     amount,
-    await txAmountCap(l1PublicClient(config), tuple.portal as Address),
+    await readyValue(chain.txAmountCap(tuple.portal as Address)),
     "link",
     decimals,
   )
@@ -1697,12 +1696,12 @@ export async function refundDepsForRow(
   if (!tokenAddress || !current || tokenAddress.toLowerCase() === current.toLowerCase()) {
     return { deps }
   }
-  const { config } = deps.session.page
+  const { config, chain } = deps.session.page
   const historic = await findHistoricTuple(config, tokenAddress)
   if (!historic) {
     throw new Error(`The refund token ${tokenAddress} has no available deployment`)
   }
-  const context = await historicTokenContext(config, deps.wallet, deps.account, historic)
+  const context = await historicTokenContext(chain, deps.wallet, deps.account, historic)
   return { deps: { ...deps, ...context }, tuple: historic }
 }
 

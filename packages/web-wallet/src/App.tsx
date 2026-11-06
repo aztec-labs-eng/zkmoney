@@ -3,6 +3,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import {
   PredicateScreeningService,
+  readyValue,
   ScreeningProvider,
   passThroughScreener,
   useResource,
@@ -20,7 +21,6 @@ import {
   useOutlet,
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
-import type { WebWalletConfig } from "./config/env"
 import type { PageBoot } from "./app/sessionDeps"
 import { proveTxPerfLogsEnabled } from "./config/features"
 import { isDemoMode } from "./dev/demoFlag"
@@ -102,7 +102,7 @@ import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import type { DeviceState } from "./platform/storage/deviceKeys"
-import { oxideTokenImmutablesOf } from "./features/token/oxideToken"
+import type { PageFacts } from "./session/pageChain"
 
 /** What the active tab hands the app once it may run the wallet. */
 export interface ActiveTabBoot {
@@ -120,9 +120,9 @@ export interface ActiveTabBoot {
 function createAppServices(
   node: AztecNode,
   device: ReadonlyStore<DeviceState>,
-  config: WebWalletConfig,
+  { config, chain }: PageFacts,
 ) {
-  TokenService.setImmutablesSource((token) => oxideTokenImmutablesOf(config, token))
+  TokenService.setImmutablesSource((token) => readyValue(chain.tokenImmutablesOf(token.toString())))
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => device.get().analyticsConsent)
   wireTxTimingAnalytics()
@@ -327,7 +327,7 @@ const failure = (state: ResourceState<unknown>) =>
 
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
   const { contractService, manifestGate, device, page } = useSession()
-  const [services] = useState(() => createAppServices(activeTab.node, device, page.config))
+  const [services] = useState(() => createAppServices(activeTab.node, device, page))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
   const serviceFailure = useStore(contractService, failure)

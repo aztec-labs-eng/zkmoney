@@ -10,9 +10,11 @@
  */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { readyValue } from "@obsidion/front-core"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import type { WebWalletConfig } from "../../src/config/env"
+import type { Page } from "../../src/app/sessionDeps"
 import { DEMO_ROLLUP } from "../../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
@@ -63,6 +65,8 @@ const injected = () =>
  * for a shell with no profile pair. A test session reads the last boot's `config`.
  */
 let config: WebWalletConfig
+/** The last seeded page. */
+let seeded: Page
 async function bootConfig() {
   const { resolveBootConfig } = await import("../../src/config/env")
   const { demoBootInput } = await import("../../src/dev/demoProfile")
@@ -74,7 +78,9 @@ async function bootConfig() {
 async function seed(scenario: string): Promise<boolean> {
   const boot = await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
-  return (await seedDemo(scenario as never, boot)) !== null
+  const page = await seedDemo(scenario as never, boot)
+  if (page) seeded = page
+  return page !== null
 }
 
 /** Move the wall clock the fake L1 ages its transactions and its head against. */
@@ -214,14 +220,13 @@ describe("seeded session", () => {
       window.history.replaceState({}, "", "/?demo=onboarding")
       await seed("onboarding")
       const { openTestSession } = await import("../support/session")
-      const { getOxideTuple } = await import("../../src/config/oxideTuple")
       const { loadDepositTokens } = await import("../../src/features/sipa/loadDepositFacts")
       const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
       expect(openTestSession({ config }).identity.get().value).toBeNull()
       expect(window.ethereum).toBe(provider)
-      expect(await getOxideTuple(config)).toEqual(DEMO_OXIDE_TUPLE)
+      expect(await readyValue(seeded.chain.oxideTuple)).toEqual(DEMO_OXIDE_TUPLE)
       // Only the L1 endpoint is answered locally, so the token lists read the table.
-      expect((await loadDepositTokens(config)).options.map((t) => t.symbol)).toEqual([
+      expect((await loadDepositTokens(seeded)).options.map((t) => t.symbol)).toEqual([
         "DAI",
         "USDC",
         "USDT",
@@ -434,9 +439,8 @@ describe("recovery scenario", () => {
 
   it("carries the manifest surface the sweep binds its CREATE2 args to", async () => {
     await seed("recovery")
-    const { getOxideTuple } = await import("../../src/config/oxideTuple")
     const { sweepManifestFrom } = await import("../../src/features/sipa/sipaSweep")
-    const tuple = await getOxideTuple(config)
+    const tuple = await readyValue(seeded.chain.oxideTuple)
     // Thin fixtures would fail here, naming the field — not at the wallet prompt.
     expect(sweepManifestFrom(tuple).sipaFactory).toBe(tuple.sipaFactory)
   })
@@ -788,7 +792,7 @@ describe("fake L1", () => {
     const { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS } = await import("../../src/dev/fakeL1Rpc")
     const client = createPublicClient({ transport: custom(window.ethereum!) })
 
-    const picked = (await loadDepositTokens(config)).options.filter((t) => t.swapped)
+    const picked = (await loadDepositTokens(seeded)).options.filter((t) => t.swapped)
     expect(picked.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
 
     for (const option of picked) {
@@ -868,7 +872,7 @@ describe("fake L1", () => {
     ).toBe(DEMO_TX_AMOUNT_CAP)
 
     // The picker shows the mainnet tokens whatever network the demo booted on.
-    expect((await loadDepositTokens(config)).options.map((t) => t.symbol)).toEqual([
+    expect((await loadDepositTokens(seeded)).options.map((t) => t.symbol)).toEqual([
       "DAI",
       "USDC",
       "USDT",
@@ -998,8 +1002,7 @@ describe("withdrawal self-finalize", () => {
 
   const wiring = async () => {
     const { resolveWithdrawalWiring } = await import("@obsidion/front-core")
-    const { getOxideTuple } = await import("../../src/config/oxideTuple")
-    return resolveWithdrawalWiring(await getOxideTuple(config))
+    return resolveWithdrawalWiring(await readyValue(seeded.chain.oxideTuple))
   }
 
   it("resolves the withdrawal rails from the fixture manifest", async () => {

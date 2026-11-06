@@ -1,3 +1,4 @@
+import { readyValue } from "@obsidion/front-core"
 import { erc20Abi, formatUnits, parseUnits, type Address } from "viem"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
@@ -39,7 +40,7 @@ export async function readL1DepositTokenBalance(
   token: Address | undefined,
   { config, chain }: PageFacts,
 ): Promise<L1TokenBalance> {
-  token ??= requireTupleField(await chain.oxideTuple(), "token") as Address
+  token ??= requireTupleField(await readyValue(chain.oxideTuple), "token") as Address
   const [raw, { decimals, symbol }] = await Promise.all([
     l1PublicClient(config).readContract({
       address: token,

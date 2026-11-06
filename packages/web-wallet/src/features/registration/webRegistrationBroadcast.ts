@@ -36,18 +36,14 @@ import {
 } from "@obsidion/sdk"
 import {
   composeWireNameHash,
+  readyValue,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
 
 import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
-import {
-  getFeeTokenBridgeTuple,
-  getOxideTuple,
-  l1PublicClient,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import type { WebWalletConfig } from "../../config/env"
@@ -72,11 +68,10 @@ export interface WebRegistrationBroadcasterDeps {
  * registration's broadcast, wherever it is sent.
  */
 export async function cacheFreshClaim(
-  deps: Pick<WebRegistrationBroadcasterDeps, "account" | "config" | "handle" | "session">,
+  deps: Pick<WebRegistrationBroadcasterDeps, "account" | "handle" | "session">,
   payload: RegistrationBroadcastPayload,
 ): Promise<void> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(deps.config)
+  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
   await deps.session.nameClaims.put({
     address: deps.account.getAddress().toString(),
     handle: deps.handle,
@@ -135,8 +130,7 @@ export async function registrationBroadcastCalls(
 ): Promise<ContractFunctionInteraction[]> {
   const { wallet, contractService, config } = deps
   // A registration settles on the fee token's row, so it sweeps through that bridge.
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getFeeTokenBridgeTuple(config)
+  const tuple = await readyValue(deps.session.page.chain.feeTokenBridgeTuple)
   const l1 = l1PublicClient(config)
   const routes = getSipaSweepRoutes(
     deps.session.page,

@@ -1,5 +1,6 @@
 import type { Session } from "../../../src/session/session"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../support/fakeReads"
 import { testPage } from "../../support/page"
 
 const h = vi.hoisted(() => ({
@@ -76,12 +77,6 @@ vi.mock("../../../src/config/oxideTuple", () => ({
     getBlock: h.getBlock,
     readContract: vi.fn(),
   }),
-  getOtherManifestSources: h.otherSources,
-  getOxideDeployment: h.deployment,
-  invalidateOxideDeployment: h.invalidate,
-}))
-vi.mock("../../../src/features/savings/savingsGateway", () => ({
-  getSavingsTuple: h.savingsTuple,
 }))
 const fakeAuth = () => ({
   getSecretKey: async () => {
@@ -167,6 +162,12 @@ beforeEach(() => {
   const page = { ...testPage(fakeAuth()), device: { get: () => ({ storageId: h.storageId }) } }
   page.contractService = () => fixed("contractService", {} as never)
   page.config = h.config as never
+  assignReads(page.chain, {
+    otherManifestSources: h.otherSources,
+    oxideDeployment: h.deployment,
+    invalidateDeployment: h.invalidate,
+    savingsTuple: h.savingsTuple,
+  })
   const deps = pageSessionDeps(page as never)
   session = switchSession({ id: "acct", prefix: "obsidion.acct." }, (namespace) => ({
     ...deps(namespace),

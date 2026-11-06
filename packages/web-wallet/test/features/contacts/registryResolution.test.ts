@@ -134,11 +134,7 @@ const serveProfile = () =>
     json: async () => bootProfile(),
   })) as unknown as typeof fetch
 
-/**
- * Fresh module graph so the getOxideTuple cache starts empty per test. Seeding order matters:
- * reset first, then boot the config inside that graph, then import the binder — a config seeded
- * before the reset would be wiped with the old graph.
- */
+/** A fresh module graph and fresh page reads for each test. */
 async function loadBinder() {
   vi.resetModules()
   const { resolveBootConfig } = await import("../../../src/config/env")

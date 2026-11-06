@@ -29,6 +29,7 @@ import {
 } from "@obsidion/sdk"
 import {
   isEscrowBurn,
+  readyValue,
   resolveWithdrawalWiring,
   withdrawalRecipients,
   type WithdrawalRecord,
@@ -253,7 +254,10 @@ export async function selfFinalize(
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const wiring =
     recordWiring(record) ??
-    legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await chain.oxideTuple())))
+    legacyWiring(
+      record,
+      resolveWithdrawalWiring(opts.tuple ?? (await readyValue(chain.oxideTuple))),
+    )
   if (!wiring) {
     throw new Error("Finalizing by hand isn't available on this network.")
   }
@@ -264,7 +268,7 @@ export async function selfFinalize(
   const build =
     (await demoBuilder(wiring.portal)) ??
     walletFinalizationBuilder(needWallet(wallet), {
-      portal: await chain.portalDomain(wiring.portal),
+      portal: await readyValue(chain.portalDomain(wiring.portal)),
       executor: wiring.plainWithdrawalExecutor,
       l1: publicClient,
     })

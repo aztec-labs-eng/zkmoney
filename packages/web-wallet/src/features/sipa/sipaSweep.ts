@@ -45,6 +45,7 @@ import {
   computeSIPAAddress,
   computeAccountSIPAAddress,
   depositAmounts,
+  readyValue,
   sipaIntentName,
   sipaRecordIntent,
   sipaRecordRoute,
@@ -407,7 +408,7 @@ export async function recordedSweepRow(
 export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Promise<Hex> {
   const { config, chain } = opts.session.page
   const publicClient = createPublicClient({ transport: l1Transport(config) })
-  const tuple = await chain.oxideTuple()
+  const tuple = await readyValue(chain.oxideTuple)
   // A record that predates token tracking holds the pinned bridge's row token.
   const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }
   const recorded = sipaRecordRoute(record)
@@ -421,7 +422,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
     ? await recordedSweepRow(config.l1ChainId, token, (t) =>
         tokenMetadata(config, t).then((m) => m.decimals),
       )
-    : sweepRowOf(await loadDepositTokens(config, sipaIntentName(route.intent)), token)
+    : sweepRowOf(await loadDepositTokens(opts.session.page, sipaIntentName(route.intent)), token)
   if (!row) {
     throw record.tokenSymbol
       ? new SweepRefusedError("sweep.noRoute", { symbol: record.tokenSymbol })

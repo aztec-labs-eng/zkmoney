@@ -16,7 +16,7 @@ import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
-import { createPageChain } from "../../src/app/pageChain"
+import { createPageChain, type PrimedReads } from "../../src/app/pageChain"
 import type { WebWalletConfig } from "../../src/config/env"
 import {
   WebAlphaAuthService,
@@ -84,13 +84,20 @@ export const testWagmi = createConfig({
 /** The sandbox config `test/setup.ts` resolves for each suite. */
 export const defaultConfig = (globalThis as { [TEST_CONFIG]?: WebWalletConfig })[TEST_CONFIG]!
 
-/** A visible page over the test's wallet database, with `auth` and `config` in place of its own. */
-export function testPage(auth?: unknown, config: WebWalletConfig = defaultConfig): Page {
+/**
+ * A visible page over the test's wallet database, with `auth` and `config` in place of its own, its
+ * reads `primed`.
+ */
+export function testPage(
+  auth?: unknown,
+  config: WebWalletConfig = defaultConfig,
+  primed?: PrimedReads,
+): Page {
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   const page: Page = {
     ...testCore(),
     config,
-    chain: createPageChain(config),
+    chain: createPageChain(config, undefined, primed),
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible: memoryStore(true).readonly,

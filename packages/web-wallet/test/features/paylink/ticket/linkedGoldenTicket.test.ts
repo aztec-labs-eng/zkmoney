@@ -22,7 +22,6 @@ vi.mock("../../../../src/features/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,
 }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({ portal: "0x00000000000000000000000000000000000000f0" }),
   l1PublicClient: () => ({}),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
 }))

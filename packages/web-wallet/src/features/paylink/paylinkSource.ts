@@ -1,3 +1,4 @@
+import { readyValue } from "@obsidion/front-core"
 import { decodePaylinkInline, readPaylinkEscrowNote } from "@obsidion/sdk"
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -5,7 +6,7 @@ import type { PageFacts } from "../../session/pageChain"
 import { findHistoricTuple } from "../migration/historicTokenContext"
 
 export async function paylinkTuple(page: PageFacts, tokenAddress: string): Promise<OxideEnvTuple> {
-  const active = await page.chain.oxideTuple()
+  const active = await readyValue(page.chain.oxideTuple)
   if (active.l2Token.toLowerCase() === tokenAddress.toLowerCase()) return active
   const source = await findHistoricTuple(page.config, tokenAddress)
   if (!source) throw new Error("This link's token deployment is unavailable")

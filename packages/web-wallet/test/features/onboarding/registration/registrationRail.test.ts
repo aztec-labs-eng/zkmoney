@@ -27,7 +27,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => CURRENT_TUPLE,
   l1PublicClient: () => L1_CLIENT,
   rollupScanFloor: async () => 7_000n,
 }))
@@ -44,7 +43,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { bootstrapKeyProof } from "@obsidion/sdk"
-import { deriveBootstrapKey, deriveBootstrapScalar } from "@obsidion/front-core"
+import { deriveBootstrapKey, deriveBootstrapScalar, fixed } from "@obsidion/front-core"
 import { claimSponsorContext } from "../../../../src/features/registration/claimSponsorship"
 import { registrationGateWitness } from "../../../../src/features/registration/registrationRail"
 import { RAIL_REGISTERED } from "../../../../src/features/registration/rails"
@@ -98,7 +97,9 @@ const IDENTITY = { account: OXIDE_ACCOUNT, nameHash: NAME_HASH, generations: [] 
 const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_TUPLE) =>
   ({
     wallet,
-    config: { network: "sandbox", l1ChainId: L1_CHAIN_ID, oxideProfile: { portal: PORTAL } },
+    page: {
+      config: { network: "sandbox", l1ChainId: L1_CHAIN_ID, oxideProfile: { portal: PORTAL } },
+    },
     identity,
     generation: { fpcAddress: FPC.toString(), namePortal: tuple.namePortal },
   } as never)
@@ -229,7 +230,7 @@ describe("the registration message a sponsored subscribe rides on", () => {
 
     const sponsor = await claimSponsorContext(
       {
-        session: selfPayingSession(),
+        session: selfPayingSession({ oxideTuple: fixed("oxideTuple", CURRENT_TUPLE) }),
         wallet: { pxe: {}, node },
         account: { getAddress: () => AztecAddress.fromNumberUnsafe(15) },
         contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },

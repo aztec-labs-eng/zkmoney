@@ -14,6 +14,7 @@ import {
   type PortalCapacityKey,
   type PortalCapacityRegistry,
   type PortalCapacityStore,
+  readyValue,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { bridgeByToken, bridgeUnderlying } from "@obsidion/core/oxide"
@@ -67,10 +68,10 @@ export async function activeCapacityKey(
   rowToken?: string,
 ): Promise<PortalCapacityKey> {
   if (!rowToken) {
-    const tuple = await chain.oxideTuple()
+    const tuple = await readyValue(chain.oxideTuple)
     return portalCapacityKey({ ...tuple, token: bridgeUnderlying(tuple) })
   }
-  const bridge = bridgeByToken((await chain.oxideDeployment()).deployment, rowToken)
+  const bridge = bridgeByToken((await readyValue(chain.oxideDeployment)).deployment, rowToken)
   if (!bridge) throw new Error(`The pinned deployment has no bridge for ${rowToken}`)
   return portalCapacityKey({ ...bridge.tuple, token: bridge.underlying })
 }

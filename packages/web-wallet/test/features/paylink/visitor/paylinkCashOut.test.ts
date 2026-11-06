@@ -4,6 +4,7 @@
  * owns, in the same store as the wallet's own, so the tracker finalizes it like any other.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../../support/fakeReads"
 import { testPage, testCore } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -41,12 +42,7 @@ vi.mock("../../../../src/config/env", async (importOriginal) => ({
 // watcher is skipped — the assertions here are about what the burn writes, not about finalization.
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => SOURCE,
   l1PublicClient: () => L1,
-}))
-vi.mock("../../../../src/features/token/oxideToken", () => ({
-  txAmountCap: async () => 5166n * 10n ** 18n,
-  oxideTokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
 }))
 vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => FEE,
@@ -139,7 +135,13 @@ const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 let claims: OwedClaims
 beforeEach(() => {
   claims = createOwedClaims({ db: openDatabase(memoryBackend()) })
-  switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
+  const page = testPage(fakeAuth())
+  assignReads(page.chain, {
+    oxideTuple: async () => SOURCE,
+    txAmountCap: async () => 5166n * 10n ** 18n,
+    tokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
+  })
+  switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
 afterEach(closeSession)
 const withdrawals = () => openTestSession().withdrawals

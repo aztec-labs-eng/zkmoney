@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** A request's short link goes out as one sponsored announce, which the bell lists. */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -18,7 +18,6 @@ import {
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkKey,
 } from "@obsidion/sdk"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import type { OperationHandle } from "../../../src/features/operations/operations"
 import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
@@ -32,7 +31,6 @@ import { requestAmountLabel } from "../../../src/ui/format"
 import { operationEntry, operationRecord } from "../../support/operations"
 import { openTestSession } from "../../support/session"
 import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
-import { defaultConfig } from "../../support/page"
 
 const FPC = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
 const USER = AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`)
@@ -113,9 +111,8 @@ const handle = (operationId = "op-1"): OperationHandle => ({
   leaveToChain: vi.fn(),
 })
 
-beforeAll(async () => {
-  primeOxideTuple(defaultConfig, { rollupVersion: "1", ensDomain: "zk.money" } as never)
-})
+/** The pinned tuple the request link's ENS name comes from. */
+const primed = { tuple: { rollupVersion: "1", ensDomain: "zk.money" } as never }
 afterEach(closeSession)
 
 describe("codePayload", () => {
@@ -141,7 +138,7 @@ describe("codePayload", () => {
 
 describe("announceCode", () => {
   beforeEach(() => {
-    session = openTestSession({ auth })
+    session = openTestSession({ auth, primed })
   })
 
   it("sends the announce on the rail's sponsor leg when the account holds a subscription", async () => {
@@ -214,7 +211,7 @@ describe("announceCode", () => {
 
 describe("publishCode", () => {
   beforeEach(() => {
-    session = openTestSession({ auth })
+    session = openTestSession({ auth, primed })
     session.subscriptionChecks.set(subscriptionKey, Promise.resolve(false))
   })
 

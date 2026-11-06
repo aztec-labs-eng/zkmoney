@@ -15,6 +15,7 @@ import {
   isRegistrationEscalated,
   isTerminalRegistrationPhase,
   deploymentSipaRoute,
+  readyValue,
   registrationAt,
   registrationUiState,
   resumeOxideRegistration,
@@ -34,14 +35,10 @@ import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
 import { scheduleSource, signedSchedule } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
-import {
-  getOxideTuple,
-  l1PublicClient,
-  oxideEnvFor,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { WebWalletConfig } from "../../config/env"
+import type { PageFacts, PageChain } from "../../session/pageChain"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { useSession, type Session, type SessionDeps } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
@@ -117,12 +114,11 @@ export function registrationScheduleForSipa(
 /** Maps an on-chain nameHash back to a locally-known plaintext tag (adoption gate). */
 export async function resolveLocalTag(
   nameHash: Hex,
-  config: WebWalletConfig,
+  chain: Pick<PageChain, "oxideTuple">,
   identity: WalletIdentity | null,
 ): Promise<string | null> {
   if (!identity) return null
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(config)
+  const tuple = await readyValue(chain.oxideTuple)
   const ensDomain = requireTupleField(tuple, "ensDomain")
   return matchWireNameHash(identity.handle, ensDomain, nameHash)
 }
@@ -157,8 +153,7 @@ export async function buildWebDetectionDeps(
   session: DetectionStores,
   extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { tuple, env, publicClient } = await oxideEnvFor(config)
+  const { tuple, env, publicClient } = await readyValue(session.page.chain.oxideEnv)
   const { registrations, sipaDeposits, identity } = session
   return {
     env,
@@ -171,7 +166,7 @@ export async function buildWebDetectionDeps(
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
-      registrationController: await scheduleSource(config, publicClient as never),
+      registrationController: await scheduleSource(session.page, publicClient as never),
       store: sipaDeposits,
       // The record holds no bearer material; the saved terms carry the signed amounts. The record
       // names the tag those terms priced, which one device's shared account cannot.
@@ -192,7 +187,8 @@ export async function buildWebDetectionDeps(
     device: session.device,
     identity,
     signup: session.signup,
-    resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config, identity.get().value),
+    resolveLocalTag: (nameHash) =>
+      resolveLocalTag(nameHash, session.page.chain, identity.get().value),
     sweepSent: async (sipa, txHash) =>
       void (await sipaDeposits.apply(sipa, { type: "sweepSent", txHash })),
     oweBroadcast: session.oweRegistrationBroadcast,
@@ -305,12 +301,11 @@ export async function cacheNameClaimFromLog(
  */
 export function cacheConfirmedNameClaim(
   nameClaims: NameClaimCache,
-  config: WebWalletConfig,
+  { config, chain }: PageFacts,
   subject: ConfirmedClaimSubject,
 ): void {
   void (async () => {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const tuple = await getOxideTuple(config)
+    const tuple = await readyValue(chain.oxideTuple)
     const registry = requireTupleField(tuple, "registry") as Address
     await cacheNameClaimFromLog(nameClaims, l1PublicClient(config), registry, subject)
   })().catch(warnCacheFailure)

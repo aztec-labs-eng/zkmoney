@@ -4,6 +4,7 @@
  */
 import {
   BroadcastDeferred,
+  readyValue,
   TransferEventScanner,
   WalletSyncCoordinator,
   balanceScope,
@@ -360,11 +361,11 @@ export function sessionTasks(session: Core) {
     )
     const rescanDeps: RescanDeps = {
       store: withdrawals,
-      deployment: () => session.page.chain.oxideTuple(),
+      deployment: () => readyValue(session.page.chain.oxideTuple),
       l1Symbol: (token) => tokenMetadata(session.page.config, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
       readExecutor: session.page.chain.withdrawalExecutorAt,
-      config: session.page.config,
+      chain: session.page.chain,
     }
     const rescan = rescanWithdrawals(rescanDeps)
     // Sky burns stay out: the Savings settle would try to claim their deposits for the session's
@@ -377,10 +378,10 @@ export function sessionTasks(session: Core) {
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
-      savingsLookup({ wallet, account, scan, lookup: savingsRescanToken(session.page.config) }),
+      savingsLookup({ wallet, account, scan, lookup: savingsRescanToken(session.page) }),
       savingsMovesReplay({ wallet, account, token, savings }, milestones, {
         rescan,
-        savingsToken: savingsRescanToken(session.page.config),
+        savingsToken: savingsRescanToken(session.page),
       }),
       oldVersionWithdrawalTask({
         wallet,
@@ -548,13 +549,12 @@ export function sessionTasks(session: Core) {
     },
     save: (identity) => saveIdentity(deps.page, identity),
   })
-  const seeding = { ...registrationBroadcasts, config: () => session.page.config }
-  const recovery = registrationRecovery(seeding)
-  const refunds = registrationRefunds({ ...seeding, recovery })
+  const recovery = registrationRecovery(registrationBroadcasts)
+  const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
   // A visitor's claim prices its link's split too.
-  const pricing = registrationPricing(chainPricing(() => session.page.config))
+  const pricing = registrationPricing(chainPricing(() => session.page))
   const funding = fundingTransfers(
-    chainFunding(() => session.page.config),
+    chainFunding(() => session.page),
     sipaDeposits,
   )
   /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
@@ -600,8 +600,8 @@ export function sessionTasks(session: Core) {
     entry,
     ...(account
       ? [
-          registrationRederive({ wallet }, seeding),
-          registrationHeal({ wallet }, seeding),
+          registrationRederive({ wallet }, registrationBroadcasts),
+          registrationHeal({ wallet }, registrationBroadcasts),
           sponsoredRail({ wallet, account, contractService }, railPending, session),
         ]
       : []),
@@ -699,7 +699,7 @@ export function sessionTasks(session: Core) {
         return fundDeposit(params, {
           deposits: sipaDeposits,
           wakeBroadcasts,
-          tuple: () => session.page.chain.oxideTuple(),
+          tuple: () => readyValue(session.page.chain.oxideTuple),
           config,
           publicClient: l1PublicClient(config),
           pace: deps.pace,

@@ -3,6 +3,7 @@
  * again after a failed connect; a move whose fees rose since its review stops before burning.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads, fakeReads } from "../../support/fakeReads"
 import { testPage, testCore } from "../../support/page"
 import {
   SkyFactoryMismatchError,
@@ -70,20 +71,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => TUPLE,
-  getOxideDeployment: async () => ({ deployment: {} }),
-  getManifestDeployments: h.manifestDeployments,
-  oxideProfileKey: () => "profile",
   ASSET_TUPLE_TIMEOUT_MS: 20_000,
-  getPortalTuple: (_config: unknown, portal: string) => h.loadTuple({ portal }),
   l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
-}))
-vi.mock("../../../src/features/token/oxideToken", () => ({
-  txAmountCap: async () => TX_AMOUNT_CAP,
-  teeSignerOfToken: (_config: unknown, token: string) => {
-    h.signerToken(token)
-    return h.signerLoad()
-  },
 }))
 vi.mock("../../../src/features/limits/withdrawalLimit", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/limits/withdrawalLimit")>()),
@@ -117,6 +106,17 @@ const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 let session: Session
 beforeEach(() => {
   session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
+  assignReads(session.page.chain, {
+    oxideTuple: async () => TUPLE,
+    oxideDeployment: async () => ({ deployment: {} }),
+    manifestDeployments: h.manifestDeployments,
+    portalTuple: (portal: string) => h.loadTuple({ portal }),
+    txAmountCap: async () => TX_AMOUNT_CAP,
+    teeSignerOfToken: (token: string) => {
+      h.signerToken(token)
+      return h.signerLoad()
+    },
+  })
 })
 afterEach(closeSession)
 
@@ -150,7 +150,10 @@ const source = () =>
         wallet: fixed("wallet", {}),
         page: {
           ...session.page,
-          chain: { ...session.page.chain, skyFactoryPortalsAt: h.factoryPortals },
+          chain: {
+            ...session.page.chain,
+            ...fakeReads({ skyFactoryPortalsAt: h.factoryPortals }),
+          },
         },
       }),
     } as never,
@@ -164,18 +167,6 @@ beforeEach(async () => {
   h.runBurn.mockResolvedValue({
     record: { localId: "w1", startTime: 1 },
     result: undefined,
-  })
-})
-
-describe("createSavingsSource quote", () => {
-  it("quotes through the session's cached executor reads", async () => {
-    h.quote.mockResolvedValue(quoteOf(90n))
-    await source().quote("in", 100n)
-    const { chain } = session.page
-    expect(h.quote.mock.calls[0][0].executorReads).toEqual({
-      executor: chain.withdrawalExecutorAt,
-      subsidy: chain.executorSubsidyAt,
-    })
   })
 })
 

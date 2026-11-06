@@ -3,6 +3,7 @@
  * its writes and its consent prompts, as another account signed in does.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 
 const h = vi.hoisted(() => ({
   session: vi.fn(async (o: unknown) => o),
@@ -10,9 +11,13 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(({ openDatabase, memoryStore }) => ({ openDatabase, memoryStore }))(
-    await importOriginal<typeof import("@obsidion/front-core")>(),
-  ),
+  ...(({ ON_DEMAND, openDatabase, memoryStore, readyValue, resource }) => ({
+    ON_DEMAND,
+    openDatabase,
+    memoryStore,
+    readyValue,
+    resource,
+  }))(await importOriginal<typeof import("@obsidion/front-core")>()),
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: (hex: string) => ({ qx: hex, qy: hex }),
   UpgradeActivity: { get: () => ({}) },
@@ -27,7 +32,6 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({}),
-  getFeeTokenBridgeTuple: async () => ({ portal: `0x${"ab".repeat(20)}` }),
 }))
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
@@ -77,7 +81,10 @@ async function compose(): Promise<Run> {
     deposits: { get: async () => undefined },
     auth: { signMetadataChallenge: h.sign } as never,
     own: {
-      page: { config: { network: "sandbox" } },
+      page: {
+        config: { network: "sandbox" },
+        chain: fakeReads({ feeTokenBridgeTuple: async () => tuple }),
+      },
       namespace: { id: "wallet-1" },
       device: testCore().device,
       balanceStore: {},

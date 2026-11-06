@@ -23,6 +23,7 @@ import {
   createOxideL1Reader,
   createRegistrationSipaDeriver,
   deriveRecordedRegistrationSipa,
+  readyValue,
   signAccountDigest,
   deriveBootstrapKey,
   consentDigest,
@@ -60,7 +61,6 @@ import {
   type L1ExitStage,
 } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { txAmountCap } from "../token/oxideToken"
 import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import { seededRegistrationSalt } from "./registrationDepositSeed"
@@ -132,7 +132,7 @@ export async function manualRegistrationSweep(
   opts: ManualRegistrationSweepOptions,
 ): Promise<Hex> {
   const { config, chain } = session.page
-  const { tuple, env, publicClient } = await chain.oxideEnv()
+  const { tuple, env, publicClient } = await readyValue(chain.oxideEnv)
   return runRegistrationSweep(
     {
       env,
@@ -141,12 +141,12 @@ export async function manualRegistrationSweep(
       reader: createOxideL1Reader(publicClient),
       derive: createRegistrationSipaDeriver({ publicClient, env, tuple }),
       claim: (...args) => requireNameClaim(session, ...args),
-      schedule: () => readRegistrationSchedule(config),
+      schedule: () => readRegistrationSchedule(session.page),
       cap: () =>
-        chain
-          .feeTokenBridgeTuple()
-          .then((fee) => txAmountCap(publicClient, requireTupleField(fee, "portal") as Address)),
-      tokens: () => sipaFundingTokens(config, record.depositToken as Address, "registration"),
+        readyValue(chain.feeTokenBridgeTuple).then((fee) =>
+          readyValue(chain.txAmountCap(requireTupleField(fee, "portal") as Address, publicClient)),
+        ),
+      tokens: () => sipaFundingTokens(session.page, record.depositToken as Address, "registration"),
       capacity: (live) =>
         session.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
         Promise.resolve(undefined),

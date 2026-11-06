@@ -4,7 +4,7 @@ import type {
   OxideDeploymentTable,
   PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
-import type { EnsClient, SkyFactoryPortals, SkySavings } from "@obsidion/front-core"
+import type { EnsClient, Resource, SkyFactoryPortals, SkySavings } from "@obsidion/front-core"
 import type {
   OxideTokenImmutables,
   PortalDomain,
@@ -12,64 +12,73 @@ import type {
   WithdrawalExecutor,
   WithdrawalExecutorKind,
 } from "@obsidion/sdk"
-import type { Address } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import type { webBroadcasterArtifact } from "../config/classArtifacts"
 import type { WebWalletConfig } from "../config/env"
-import type { oxideEnvFor } from "../config/oxideTuple"
+import type { OxideEnv } from "../config/oxideTuple"
+
+/** A read a caller about to act on its value builds again now. */
+export type Refreshable<T> = Resource<T> & { refresh(): void }
 
 /**
- * The page's memoized manifest and chain reads, built once per page over its config: every session
- * of the page shares one manifest fetch, so the tuple and the table come from one republish.
+ * The page's manifest and chain reads, lazy resources built once per page over its config: every
+ * session of the page shares one manifest fetch, so the tuple and the table come from one republish.
+ * A member that takes arguments is a keyed read: it returns one resource per key.
  */
 export interface PageChain {
   /** The pinned bridge's tuple. */
-  oxideTuple(): Promise<OxideEnvTuple>
+  oxideTuple: Resource<OxideEnvTuple>
   /** The pinned deployment with every bridge. */
-  oxideDeployment(): Promise<PinnedOxideDeployment>
-  /** Fetches the deployment again on its next read, revalidating with the host from then on. */
+  oxideDeployment: Resource<PinnedOxideDeployment>
+  /** Fetches the deployment again, revalidating with the host from then on. */
   invalidateDeployment(): void
   /** The fee token's bridge, where registrations and metadata updates settle. */
-  feeTokenBridgeTuple(): Promise<OxideEnvTuple>
-  /** The pinned table's rows; `fresh` reads them again. */
-  deploymentTable(opts?: { fresh?: boolean }): Promise<OxideDeploymentTable>
+  feeTokenBridgeTuple: Resource<OxideEnvTuple>
+  /** The pinned table's rows. */
+  deploymentTable: Refreshable<OxideDeploymentTable>
   /** The table a SIPA's forwarding table commits to. */
-  sipaDeploymentTable(forwardingTable: string): Promise<OxideDeploymentTable>
+  sipaDeploymentTable(forwardingTable: string): Resource<OxideDeploymentTable>
   /** The retired rollups' tuples. */
-  retiredRollupSources(): Promise<OxideEnvTuple[]>
+  retiredRollupSources: Resource<OxideEnvTuple[]>
   /** The manifests' other live deployments. */
-  otherManifestSources(): Promise<OxideEnvTuple[]>
-  /** Every bridge the manifests list; `fresh` fetches again. */
-  manifestBridges(opts?: { fresh?: boolean }): Promise<OxideEnvTuple[]>
+  otherManifestSources: Resource<OxideEnvTuple[]>
+  /** Every bridge the manifests list. */
+  manifestBridges: Refreshable<OxideEnvTuple[]>
   /** Every deployment the manifest lists. */
-  manifestDeployments(): Promise<OxideDeployment[]>
+  manifestDeployments: Resource<OxideDeployment[]>
   /** The manifest tuple of `portal`. */
-  portalTuple(portal: string, expectedGitSha?: string): Promise<OxideEnvTuple>
+  portalTuple(portal: string, expectedGitSha?: string): Resource<OxideEnvTuple>
   /** The oxide env every onboarding rail builds. */
-  oxideEnv(): ReturnType<typeof oxideEnvFor>
+  oxideEnv: Resource<OxideEnv>
   /** The immutables of the token `portal` binds. */
-  tokenImmutables(portal: Address): Promise<OxideTokenImmutables>
+  tokenImmutables(portal: Address): Resource<OxideTokenImmutables>
   /** The published immutables of `token`, checked against its portal. */
-  tokenImmutablesOf(token: string): Promise<OxideTokenImmutables>
-  /** The portal's `TX_AMOUNT_CAP()`. */
-  txAmountCap(portal: Address): Promise<bigint>
+  tokenImmutablesOf(token: string): Resource<OxideTokenImmutables>
+  /** The portal's `TX_AMOUNT_CAP()`, read through `client` when the caller has one. */
+  txAmountCap(portal: Address, client?: PublicClient): Resource<bigint>
   /** The pinned deployment's `TX_AMOUNT_CAP()`. */
-  currentTxAmountCap(): Promise<bigint>
+  currentTxAmountCap: Resource<bigint>
   /** The domain withdrawal messages of `portal` hash under. */
-  portalDomain(portal: Address): Promise<PortalDomain>
+  portalDomain(portal: Address): Resource<PortalDomain>
   /** The manifest bridge that lists `token`. */
-  bridgeOfToken(token: string): Promise<OxideEnvTuple>
+  bridgeOfToken(token: string): Resource<OxideEnvTuple>
   /** The terms of the withdrawal executor at `address`. */
-  withdrawalExecutorAt(address: Address, kind?: WithdrawalExecutorKind): Promise<WithdrawalExecutor>
+  withdrawalExecutorAt(
+    address: Address,
+    kind?: WithdrawalExecutorKind,
+  ): Resource<WithdrawalExecutor>
   /** The withdrawal subsidy the executor at `address` created. */
-  executorSubsidyAt(address: Address): Promise<Address>
+  executorSubsidyAt(address: Address): Resource<Address>
   /** The portals a Sky escrow factory's escrows deposit into. */
-  skyFactoryPortalsAt(factory: Address): Promise<SkyFactoryPortals>
+  skyFactoryPortalsAt(factory: Address): Resource<SkyFactoryPortals>
   /** The co-signer of `token`'s deployment. */
-  teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
-  /** Sky savings on the pinned deployment; undefined where it names none. */
-  skySavings(): Promise<SkySavings | undefined>
-  /** The Savings bridge; undefined where the pinned deployment has none. */
-  savingsTuple(): Promise<OxideEnvTuple | undefined>
+  teeSignerOfToken(token: string): Resource<RegisteredTeeSigner>
+  /** The co-signer of `fleet` for `portal`'s domain: one per fleet and domain. */
+  connectFleetSigner(fleet: string, portal: Hex): Resource<RegisteredTeeSigner>
+  /** Sky savings on the pinned deployment; null where it names none. */
+  skySavings: Resource<SkySavings | null>
+  /** The Savings bridge; null where the pinned deployment has none. */
+  savingsTuple: Resource<OxideEnvTuple | null>
   broadcasterArtifact: ReturnType<typeof webBroadcasterArtifact>
   /** The L1's ENS client, or null when that chain has no ENS registry (a local chain). */
   ensClient(): EnsClient | null

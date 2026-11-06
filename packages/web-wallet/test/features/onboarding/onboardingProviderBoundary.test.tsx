@@ -15,7 +15,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: vi.fn(async () => ({ registry: "0x00000000000000000000000000000000000000e4" })),
   l1PublicClient: () => ({ readContract: async () => 0n }),
 }))
 vi.mock("../../../src/session/l1Wallet", () => ({

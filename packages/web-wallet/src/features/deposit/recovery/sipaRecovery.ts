@@ -27,6 +27,7 @@ import {
   isStuckSweep,
   deriveBootstrapKey,
   createOxideL1Reader,
+  readyValue,
   signAccountDigest,
   runSipaRecovery,
   STUCK_SWEEP_MS,
@@ -48,7 +49,7 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
-import type { WebWalletConfig } from "../../../config/env"
+import type { PageFacts } from "../../../session/pageChain"
 import { l1PublicClient, requireTupleField } from "../../../config/oxideTuple"
 import {
   healRegistrationDeposits,
@@ -228,7 +229,7 @@ export async function recoverDeposit(
   const { config, chain } = opts.session.page
   if (record.l1ChainId !== config.l1ChainId) throw new WalletError("recovery.wrongChain")
   const publicClient = l1PublicClient(config)
-  const tuple = await chain.oxideTuple()
+  const tuple = await readyValue(chain.oxideTuple)
   const token = requireTupleField(tuple, "token") as Address
 
   let channel: L1ExitChannel
@@ -292,7 +293,7 @@ export async function recoverDeposit(
   return await recoverSipaDeposit(record, {
     channel,
     chainId: config.l1ChainId,
-    tokens: await recoveryProbeTokens(config, token),
+    tokens: await recoveryProbeTokens(opts.session.page, token),
     readBalance: (sipa, token) =>
       publicClient.readContract({
         address: token,
@@ -398,7 +399,7 @@ async function registrationCandidate(
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await session.auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
-  const { tuple, env, publicClient } = await session.page.chain.oxideEnv()
+  const { tuple, env, publicClient } = await readyValue(session.page.chain.oxideEnv)
   const derive = createRegistrationSipaDeriver({
     publicClient,
     env,
@@ -458,11 +459,11 @@ export async function readStrandedToken(
   // registration record, else re-derived from the master secret and the wallet's name.
   const ok = () => true
   const failed = () => false
-  const healed = await healRegistrationDeposits(session, config, networkId).then(ok, failed)
+  const healed = await healRegistrationDeposits(session, session.page, networkId).then(ok, failed)
   let record = await stored()
   const rederived =
     record !== null ||
-    (await rederiveRegistrationDeposit(session, config, networkId, sipa).then(ok, failed))
+    (await rederiveRegistrationDeposit(session, session.page, networkId, sipa).then(ok, failed))
   if (!record) record = await stored()
   // A locked account cannot search: its addresses read as unchecked, not as no deposit.
   const ownSlots = session.sipaKeys?.get().status === "ready" ? session.sipaAddresses : null
@@ -523,7 +524,7 @@ export async function readStrandedToken(
  */
 async function rederiveRegistrationDeposit(
   own: RegistrationSeedStores,
-  config: WebWalletConfig,
+  page: PageFacts,
   networkId: string,
   sipa: Address,
 ) {
@@ -532,7 +533,7 @@ async function rederiveRegistrationDeposit(
   if (!identity?.handle || !secret) return
   const l2Address = identity.address as Hex
   const c = await registrationCandidates(
-    config,
+    page,
     networkId,
     secret,
     identity.handle,

@@ -2,6 +2,7 @@
  * Operating on a retired deployment's l2Token, such as a paylink refund. Its co-signer seals to that token's
  * own portal domain, and its token service is pinned to its address.
  */
+import { readyValue } from "@obsidion/front-core"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
 import {
@@ -13,8 +14,9 @@ import {
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import type { WebWalletConfig } from "../../config/env"
+import type { PageChain } from "../../session/pageChain"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { portalContract, teeSignerOfToken } from "../token/oxideToken"
+import { portalContract } from "../token/oxideToken"
 import { openSourceRollupWallet, type SourceRollupWallet } from "../../platform/sourceRollupWallet"
 import { isOtherGeneration, openSourceGenerationSession } from "../../platform/sourceGeneration"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
@@ -75,12 +77,12 @@ export async function isReadableSource(
 
 /** Token service + TEE signer for a retired tuple. A dead historic enclave fails loudly here. */
 export async function historicTokenContext(
-  config: WebWalletConfig,
+  chain: PageChain,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   historic: OxideEnvTuple,
 ): Promise<{ tokenService: TokenService; teeSigner: RegisteredTeeSigner }> {
-  const teeSigner = await historicTeeSigner(config, historic)
+  const teeSigner = await historicTeeSigner(chain, historic)
   const tokenService = await TokenService.create(
     wallet,
     account,
@@ -90,6 +92,6 @@ export async function historicTokenContext(
   return { tokenService, teeSigner }
 }
 
-export function historicTeeSigner(config: WebWalletConfig, historic: OxideEnvTuple) {
-  return teeSignerOfToken(config, historic.l2Token)
+export function historicTeeSigner(chain: PageChain, historic: OxideEnvTuple) {
+  return readyValue(chain.teeSignerOfToken(historic.l2Token))
 }

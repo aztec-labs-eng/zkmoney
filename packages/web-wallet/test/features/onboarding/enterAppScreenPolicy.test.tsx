@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../support/fakeReads"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -61,7 +62,6 @@ vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOrigin
   ...(await importOriginal<typeof import("../../../src/features/onboarding/findPasskeyByTag")>()),
   lookupPasskeyByTag: h.lookup,
 }))
-vi.mock("../../../src/config/oxideTuple", () => ({ getOxideTuple: h.getOxideTuple }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveSignInTag: vi.fn(),
   resolveSignInTagForCommit: vi.fn(),
@@ -239,6 +239,7 @@ async function openPage() {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
     contractService: () => contractServiceResource({} as never),
   })
+  assignReads(page.chain, { oxideTuple: h.getOxideTuple })
   const deps = pageSessionDeps(page)
   switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
     ...deps(namespace),

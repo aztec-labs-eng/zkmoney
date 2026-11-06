@@ -14,7 +14,6 @@ import {
   sipaNullifierHidingKey,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { primeOxideTuple } from "../../../../src/config/oxideTuple"
 import { sipaKeysResource } from "../../../../src/features/deposit/sipaRail"
 import { defaultConfig } from "../../../support/page"
 
@@ -27,7 +26,6 @@ afterEach(() => ContractService.resetInstance())
 
 describe("sipaKeysResource", () => {
   it("hands the scan the account's nullifier hiding key", async () => {
-    primeOxideTuple(defaultConfig, TUPLE)
     // Only registration uses the contract service and the PXE. The test never registers.
     ContractService.getInstance(undefined, undefined, undefined, defaultConfig.network, {
       source: "local-ledger",
@@ -47,7 +45,7 @@ describe("sipaKeysResource", () => {
 
     const keys = await readyValue(
       sipaKeysResource(
-        { config: defaultConfig, chain: { oxideTuple: async () => TUPLE } } as never,
+        { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
         fixed("wallet", undefined as unknown as ObsidionWallet),
         fixed("account", account),
         async () => msk,

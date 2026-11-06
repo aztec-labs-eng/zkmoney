@@ -6,6 +6,7 @@
  */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 import type { Config } from "wagmi"
 import { testPage, testCore } from "../../support/page"
 import type { Address, Hex } from "viem"
@@ -186,14 +187,14 @@ const session = {
   pace,
   page: {
     config: { l1ChainId: 11155111 },
-    chain: {
+    chain: fakeReads({
       oxideTuple: async () => ({
         portal: PORTAL,
         l2Token: `0x${"0b".repeat(32)}`,
         plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
       }),
       portalDomain: sdk.portalDomain,
-    },
+    }),
   } as never,
 }
 

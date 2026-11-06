@@ -55,7 +55,6 @@ import type { PageFacts } from "../../session/pageChain"
 import { fireEvent } from "../../lib/analytics"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
-import { txAmountCap } from "../token/oxideToken"
 import {
   pinnedToken,
   railRows,
@@ -142,7 +141,7 @@ export interface SipaPipelineDeps {
 /** A pass's inputs read once per run. */
 async function railInputs(page: PageFacts, store: SipaDeposits, networkId: string) {
   const { config } = page
-  const tuple = await page.chain.oxideTuple()
+  const tuple = await readyValue(page.chain.oxideTuple)
   const [meta, rows] = await Promise.all([pinnedToken(config, tuple), railRows(page)])
   // Every sweep recorded before rows was claimed through the pinned bridge.
   await store.stampSweepRows(networkId, {
@@ -215,7 +214,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
         (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
-      txAmountCap: (row: SipaRow) => txAmountCap(publicClient, row.portal),
+      txAmountCap: (row: SipaRow) =>
+        readyValue(deps.page.chain.txAmountCap(row.portal, publicClient)),
     }
   }
 

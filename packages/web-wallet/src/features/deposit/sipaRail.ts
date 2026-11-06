@@ -22,6 +22,7 @@ import {
   deriveSelfSipaKey,
   deriveStealthKey,
   readResolverDeployments,
+  readyValue,
   resource,
   setupSipaDiscovery,
   sipaRowFundingTokens,
@@ -46,7 +47,7 @@ export async function pinnedToken(
 
 /** The pinned table's rows the pipeline claims through, each token's metadata read off L1. */
 export async function railRows({ config, chain }: PageFacts): Promise<SipaRow[]> {
-  const table = await chain.deploymentTable()
+  const table = await readyValue(chain.deploymentTable)
   return sipaRows(table, config.l1ChainId, (token) => tokenMetadata(config, token))
 }
 
@@ -82,7 +83,7 @@ export function sipaKeysResource(
     async ([, account]) => {
       const msk = await secretKey()
       if (!msk) return undefined
-      const tuple = await page.chain.oxideTuple()
+      const tuple = await readyValue(page.chain.oxideTuple)
       return {
         account,
         recipient: account.getAddress(),
@@ -117,7 +118,7 @@ export function sipaDiscoveryResource(
     "sipaDiscovery",
     { from: [wallet, contractService], lazy: true, backoff: { baseMs: 5_000, maxMs: 300_000 } },
     async ([wallet, contractService]) => {
-      const tuple = await chain.oxideTuple()
+      const tuple = await readyValue(chain.oxideTuple)
       const { address: sponsorFpc } = await contractService.getContractRecord(
         DEFAULT_CONTRACTS.claimFpc,
       )
@@ -158,7 +159,7 @@ export function resolverDeploymentsResource(
     "resolverDeployments",
     { from: [keys], lazy: true, backoff: "manual" },
     async ([keys]) => {
-      const tuple = await chain.oxideTuple()
+      const tuple = await readyValue(chain.oxideTuple)
       const [meta, rows] = await Promise.all([pinnedToken(config, tuple), railRows(page)])
       const deployments = await readResolverDeployments({
         publicClient: l1PublicClient(config),

@@ -9,12 +9,17 @@ import {
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import { depositRows, depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
+import {
+  depositRows,
+  depositTokenRoutes,
+  readyValue,
+  type SipaFundingToken,
+} from "@obsidion/front-core"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { useSession } from "../../session/session"
 import { isDemoMode } from "../../dev/demoFlag"
-import { getDeploymentTable, getOxideDeployment, l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
 import daiIcon from "../../assets/deposit/dai.svg"
 import usdcIcon from "../../assets/deposit/USDCToken.svg"
 import usdtIcon from "../../assets/deposit/USDTToken.svg"
@@ -86,14 +91,12 @@ function swapChainId(config: WebWalletConfig): bigint {
  * the named ones, and an asset with no row adds nothing.
  */
 export async function loadDepositTokens(
-  config: WebWalletConfig,
+  { config, chain }: PageFacts,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositTokens> {
   const [{ pinned }, table] = await Promise.all([
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    getOxideDeployment(config),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    getDeploymentTable(config),
+    readyValue(chain.oxideDeployment),
+    readyValue(chain.deploymentTable),
   ])
   const routes = depositTokenRoutes(table, swapChainId(config), intent)
   if (routes.length === 0) {
@@ -150,8 +153,8 @@ export function useDepositTokensRead(
   intent: SipaIntentName = "deposit",
   load?: (intent: SipaIntentName) => Promise<DepositTokens>,
 ): DepositTokensRead {
-  const { config } = useSession().page
-  const loader = load ?? ((i: SipaIntentName) => loadDepositTokens(config, i))
+  const { page } = useSession()
+  const loader = load ?? ((i: SipaIntentName) => loadDepositTokens(page, i))
   // Each result names its intent: one read for another intent is never this one's.
   const [read, setRead] = useState<{ intent: SipaIntentName; tokens: DepositTokens }>()
   const [failedFor, setFailedFor] = useState<SipaIntentName>()
@@ -229,14 +232,14 @@ export function fundingTokensFrom(
  * caller knows them; otherwise the table's listing does.
  */
 export async function sipaFundingTokens(
-  config: WebWalletConfig,
+  page: PageFacts,
   head: Address | SipaFundingToken,
   intent: SipaIntentName = "deposit",
 ): Promise<[SipaFundingToken, ...SipaFundingToken[]]> {
-  const tokens = await loadDepositTokens(config, intent)
+  const tokens = await loadDepositTokens(page, intent)
   if (typeof head !== "string") return fundingTokensFrom(tokens, head)
   const listed = tokens.options.find((t) => sameAddress(t.address, head))
-  const decimals = listed?.decimals ?? (await tokenMetadata(config, head)).decimals
+  const decimals = listed?.decimals ?? (await tokenMetadata(page.config, head)).decimals
   return fundingTokensFrom(tokens, { address: head, symbol: listed?.symbol ?? "", decimals })
 }
 
@@ -245,11 +248,11 @@ export async function sipaFundingTokens(
  * Without the table it is `head` alone, so a recovery still moves the token it names.
  */
 export async function recoveryProbeTokens(
-  config: WebWalletConfig,
+  page: PageFacts,
   head: Address,
 ): Promise<[SipaFundingToken, ...SipaFundingToken[]]> {
   const reads = await Promise.allSettled(
-    SIPA_INTENT_NAMES.map((intent) => loadDepositTokens(config, intent)),
+    SIPA_INTENT_NAMES.map((intent) => loadDepositTokens(page, intent)),
   )
   const options: DepositTokenOption[] = []
   for (const read of reads) {
@@ -260,7 +263,7 @@ export async function recoveryProbeTokens(
         if (!options.some((t) => sameAddress(t.address, option.address))) options.push(option)
   }
   const listed = options.find((t) => sameAddress(t.address, head))
-  const decimals = listed?.decimals ?? (await tokenMetadata(config, head)).decimals
+  const decimals = listed?.decimals ?? (await tokenMetadata(page.config, head)).decimals
   return fundingTokensFrom({ options }, { address: head, symbol: listed?.symbol ?? "", decimals })
 }
 
@@ -285,7 +288,7 @@ export async function loadDepositDisplayFacts(
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositDisplayFacts> {
-  const { deployment, pinned } = await chain.oxideDeployment()
+  const { deployment, pinned } = await readyValue(chain.oxideDeployment)
   const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
   const bridge = bridgeByToken(deployment, settlesIn)
   if (!bridge || !deployment.forwardingTable) {

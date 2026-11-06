@@ -28,7 +28,6 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
         decimals: 18,
       }[functionName]),
   }),
-  getOxideTuple: async () => ({ ...portal, chainId: String(portal.chainId) }),
 }))
 
 /** The node behind `config.nodeUrl`: answers JSON-RPC batches, or, while `silent`, never answers. */

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The tag probe over the real account-service client, with `fetch` standing in for the service. */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { memoryStore } from "@obsidion/front-core"
+import { fixed, memoryStore } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PageFacts, PageChain } from "../../../src/session/pageChain"
 import {
@@ -25,7 +25,7 @@ const answering = (body: unknown, status = 200) =>
 let page: PageFacts
 beforeAll(async () => {
   const tuple = { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple
-  const chain = { oxideTuple: async () => tuple } as PageChain
+  const chain = { oxideTuple: fixed("oxideTuple", tuple) } as PageChain
   page = { config: await sandboxConfig(), chain }
 })
 afterEach(() => {

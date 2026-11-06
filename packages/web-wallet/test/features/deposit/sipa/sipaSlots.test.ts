@@ -11,7 +11,6 @@ import {
   type IdentityView,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { primeOxideTuple } from "../../../../src/config/oxideTuple"
 import { AddressesPublishingError } from "../../../../src/features/deposit/addressesPublishing"
 import {
   createSipaAddresses,
@@ -117,12 +116,11 @@ describe("the unpublished slot cap", () => {
   })
 
   it(`refuses a new address while ${SELF_SLOTS.lookahead} slots are unpublished`, async () => {
-    primeOxideTuple(defaultConfig, TUPLE)
     const store = createSipaDeposits({ db: openDatabase(memoryBackend()), account: true })
     // The derivation's first L2 read: past the cap, the derivation is under way.
     const getBlock = vi.fn(() => new Promise<never>(() => {}))
     const addresses = createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: async () => TUPLE } } as never,
+      page: { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
       store,
       wallet: fixed("wallet", { node: { getBlock } } as never),
       keys: fixed("keys", { recipient: { toString: () => USER } } as never),

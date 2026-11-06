@@ -22,7 +22,7 @@ import {
   type SipaDeposit,
   type SipaRecordRoute,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
+import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { loadDepositTokens, settlementToken } from "../sipa/loadDepositFacts"
@@ -74,15 +74,15 @@ const recordedRowKey = (route: SipaRecordRoute, token: string | undefined) =>
  * dropped.
  */
 export function sipaPortalTerms(
-  config: WebWalletConfig,
+  page: PageFacts,
   route: SipaRecordRoute,
   token: string | undefined,
 ): Promise<SipaPortalTerms> {
   const id = recordedRowKey(route, token)
   let read = terms.get(id)
   if (!read) {
-    read = loadDepositTokens(config, sipaIntentName(route.intent)).then((tokens) =>
-      readSipaPortalTerms(l1PublicClient(config), {
+    read = loadDepositTokens(page, sipaIntentName(route.intent)).then((tokens) =>
+      readSipaPortalTerms(l1PublicClient(page.config), {
         ...route,
         token: settlementToken(tokens, token) ?? tokens.settlement.address,
       }),
@@ -123,7 +123,7 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     let stale = false
     const load: Promise<Omit<Resolved, "id">> = id.startsWith("active|")
       ? activeCapacityKey(page, activeToken).then((key) => ({ key }))
-      : sipaPortalTerms(config, route!, record?.tokenAddress).then((read) => ({
+      : sipaPortalTerms(page, route!, record?.tokenAddress).then((read) => ({
           terms: read,
           key: portalCapacityKey({
             chainId: config.l1ChainId,

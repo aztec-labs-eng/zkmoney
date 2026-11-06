@@ -22,6 +22,7 @@ import {
   readSavingsApy,
   readSavingsPrice,
   readSavingsVault,
+  readyValue,
   resolveSkySavings,
   savingsSourceExecutor,
   savingsValue,
@@ -31,6 +32,7 @@ import {
   tupleField,
   type SavingsDeployments,
   type SavingsDirection,
+  type SavingsExecutorReads,
   type SavingsMoveRecord,
   type SavingsMoves,
   type SavingsMoveStage,
@@ -40,6 +42,7 @@ import {
   type SkySavings,
   type WithdrawalRecord,
   type Withdrawals,
+  ON_DEMAND,
   resource,
   type ReadonlyStore,
   type Resource,
@@ -48,15 +51,7 @@ import {
 import { useSyncExternalStore } from "react"
 import { formatUnits, type Address, type Hex } from "viem"
 import { usdAtomicFloor } from "../../ui/format"
-import type { WebWalletConfig } from "../../config/env"
-import {
-  ASSET_TUPLE_TIMEOUT_MS,
-  getManifestDeployments,
-  getOxideDeployment,
-  getOxideTuple,
-  l1PublicClient,
-  oxideProfileKey,
-} from "../../config/oxideTuple"
+import { ASSET_TUPLE_TIMEOUT_MS, l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
 import { withTimeout } from "../../lib/withTimeout"
 import {
@@ -76,58 +71,43 @@ import {
   type RescanToken,
 } from "../withdraw/withdrawGateway"
 import { SavingsQuoteChangedError } from "./quoteChanged"
-import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 import { l2TokenService } from "../token/l2TokenService"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
+import type { PageFacts, PageChain } from "../../session/pageChain"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1629
 const savingsAvailable = createExternalState(false)
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
-let skySavingsCached: { key: string; sky: Promise<SkySavings | undefined> } | undefined
-
 /**
  * Sky savings on the pinned deployment, its Main the pinned bridge itself; undefined where the
- * deployment names none, or pairs Savings with another bridge than the one Main holds. Read once
- * per profile; a failed read is not sticky.
+ * deployment names none, or pairs Savings with another bridge than the one Main holds.
  */
-export function getSkySavings(config: WebWalletConfig): Promise<SkySavings | undefined> {
-  const key = oxideProfileKey(config)
-  if (skySavingsCached?.key !== key) {
-    const read = async () => {
-      const [{ deployment }, pinned] = await Promise.all([
-        // eslint-disable-next-line local/page-singleton -- ZKM-1778
-        getOxideDeployment(config),
-        // eslint-disable-next-line local/page-singleton -- ZKM-1778
-        getOxideTuple(config),
-      ])
-      const found = await resolveSkySavings(l1PublicClient(config), deployment, () =>
-        // eslint-disable-next-line local/page-singleton -- ZKM-1778
-        getManifestDeployments(config),
+export function readSkySavings({ config, chain }: PageFacts): Promise<SkySavings | undefined> {
+  const read = async () => {
+    const [{ deployment }, pinned] = await Promise.all([
+      readyValue(chain.oxideDeployment),
+      readyValue(chain.oxideTuple),
+    ])
+    const found = await resolveSkySavings(l1PublicClient(config), deployment, () =>
+      readyValue(chain.manifestDeployments),
+    )
+    if (!found) return undefined
+    if (!sameAddress(found.deployments.main.portal, pinned.portal)) {
+      console.warn(
+        `[savingsGateway] Sky savings pairs ${found.deployments.main.portal}, not the pinned portal ${pinned.portal}`,
       )
-      if (!found) return undefined
-      if (!sameAddress(found.deployments.main.portal, pinned.portal)) {
-        console.warn(
-          `[savingsGateway] Sky savings pairs ${found.deployments.main.portal}, not the pinned portal ${pinned.portal}`,
-        )
-        return undefined
-      }
-      return { ...found, deployments: { ...found.deployments, main: pinned } }
+      return undefined
     }
-    const sky = withTimeout(read(), ASSET_TUPLE_TIMEOUT_MS)
-    skySavingsCached = { key, sky }
-    sky.catch(() => {
-      if (skySavingsCached?.sky === sky) skySavingsCached = undefined
-    })
+    return { ...found, deployments: { ...found.deployments, main: pinned } }
   }
-  return skySavingsCached.sky
+  return withTimeout(read(), ASSET_TUPLE_TIMEOUT_MS)
 }
 
 /** The Savings bridge; undefined where the pinned deployment has none, and nothing then shows. */
-export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple | undefined> {
-  const tuple = getSkySavings(config).then((sky) => sky?.deployments.savings)
+export function savingsTuple(reads: Pick<PageChain, "skySavings">): Promise<OxideEnvTuple | null> {
+  const tuple = readyValue(reads.skySavings).then((sky) => sky?.deployments.savings ?? null)
   tuple.then(
     (found) => savingsAvailable.set(!!found),
     () => {},
@@ -135,8 +115,8 @@ export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple 
   return tuple
 }
 
-export async function readLiveSavingsApy(config: WebWalletConfig): Promise<number | undefined> {
-  const tuple = await getSavingsTuple(config)
+export async function readLiveSavingsApy({ config, chain }: PageFacts): Promise<number | undefined> {
+  const tuple = await readyValue(chain.savingsTuple)
   if (!tuple) return undefined
   const client = l1PublicClient(config)
   const vault = await readSavingsVault(client, tupleField(tuple, "portal"))
@@ -154,9 +134,9 @@ export type LandingRate = ReadonlyStore<ResourceState<LiveApy>>
  * the boot's demand as soon as the config is up, so the landing usually has it by the time the
  * PXE is. A failed or slow read settles without a rate.
  */
-export const liveSavingsApy = (config: WebWalletConfig): Resource<LiveApy> =>
+export const liveSavingsApy = (page: PageFacts): Resource<LiveApy> =>
   resource("landingRate", { from: [], lazy: true, backoff: "manual" }, () =>
-    withTimeout(readLiveSavingsApy(config), LIVE_APY_WAIT_MS).then(
+    withTimeout(readLiveSavingsApy(page), LIVE_APY_WAIT_MS).then(
       (apy) => ({ apy }),
       () => ({ apy: undefined }),
     ),
@@ -169,16 +149,16 @@ export const liveSavingsApy = (config: WebWalletConfig): Resource<LiveApy> =>
  * Undefined where the pinned deployment has no Savings.
  */
 export const savingsRescanToken =
-  (config: WebWalletConfig) =>
+  ({ chain }: PageFacts) =>
   async (
     wallet: ObsidionWallet,
     account: ObsidionAccount,
   ): Promise<(RescanToken & { tokenService: TokenService }) | undefined> => {
-    const tuple = await getSavingsTuple(config)
+    const tuple = await readyValue(chain.savingsTuple)
     if (!tuple) return undefined
     const [tokenService, skyExecutors] = await Promise.all([
       l2TokenService(wallet, account, tuple.l2Token),
-      knownSkyExecutors(config),
+      knownSkyExecutors(chain),
     ])
     return {
       tokenService,
@@ -194,13 +174,12 @@ export const savingsRescanToken =
  * the manifest leaves today's alone, and the list incomplete.
  */
 async function knownSkyExecutors(
-  config: WebWalletConfig,
+  chain: PageChain,
 ): Promise<{ executors: Set<string>; complete: boolean }> {
   let complete = true
   const [sky, deployments] = await Promise.all([
-    getSkySavings(config),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    getManifestDeployments(config).catch((err: unknown) => {
+    readyValue(chain.skySavings),
+    readyValue(chain.manifestDeployments).catch((err: unknown) => {
       console.warn(
         "[savingsGateway] manifest read failed; the rescan knows today's Sky executor only",
         err,
@@ -239,7 +218,7 @@ export interface SavingsDeps {
 }
 
 export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | null> {
-  const tuple = await deps.session.page.chain.savingsTuple()
+  const tuple = await readyValue(deps.session.page.chain.savingsTuple)
   return tuple
     ? createSavingsSource({ ...deps, ...(await accountKitOf(deps.session)) }, tuple)
     : null
@@ -247,21 +226,6 @@ export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | nu
 
 /** How long one price read answers for; Home and the move sheet read together. */
 const PRICE_TTL_MS = 5_000
-
-/** A promise kept until it fails, so one read serves every caller and a failure is retried. */
-function once<T>(make: () => Promise<T>): () => Promise<T> {
-  let pending: Promise<T> | undefined
-  return () => {
-    if (!pending) {
-      const made = make()
-      pending = made
-      made.catch(() => {
-        if (pending === made) pending = undefined
-      })
-    }
-    return pending
-  }
-}
 
 /**
  * `runBurn` drops a seed that never went out (a cancel, a burn a node refused for a pending one);
@@ -298,11 +262,11 @@ export function moveSummary(
 
 /** The Savings deployment's co-signer, which a burn out of Savings and its release need. */
 export async function connectSavingsSigner(
-  config: WebWalletConfig,
+  chain: PageChain,
   savings: OxideEnvTuple,
 ): Promise<RegisteredTeeSigner> {
   try {
-    return await teeSignerOfToken(config, savings.l2Token)
+    return await readyValue(chain.teeSignerOfToken(savings.l2Token))
   } catch (cause) {
     throw new Error("The Savings co-signer isn't reachable. Try again in a moment.", { cause })
   }
@@ -310,18 +274,18 @@ export async function connectSavingsSigner(
 
 /** What finalizing a move out's burn by hand runs on: the Savings deployment and its co-signer. */
 export async function savingsFinalizeDeployment(
-  { page: { config, chain } }: Pick<Session, "page">,
+  { page: { chain } }: Pick<Session, "page">,
   burn: Pick<WithdrawalRecord, "deployment">,
 ): Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }> {
-  const current = await chain.savingsTuple()
+  const current = await readyValue(chain.savingsTuple)
   // The burn's own deployment, which an older move keeps after Savings moves to a new portal.
   const portal = burn.deployment?.portal
   const tuple =
     portal && portal.toLowerCase() !== current?.portal.toLowerCase()
-      ? await chain.portalTuple(portal)
+      ? await readyValue(chain.portalTuple(portal))
       : current
   if (!tuple) throw new Error("Savings isn't available on this network.")
-  return { tuple, signer: await connectSavingsSigner(config, tuple) }
+  return { tuple, signer: await connectSavingsSigner(chain, tuple) }
 }
 
 export function createSavingsSource(
@@ -331,26 +295,33 @@ export function createSavingsSource(
   const { savingsMoves: moves } = deps.session
   const { config, chain } = deps.session.page
   const client = l1PublicClient(config)
-  const sky = once<SkySavings>(async () => {
-    const found = await chain.skySavings()
+  const sky = resource("savingsSky", ON_DEMAND, async (): Promise<SkySavings> => {
+    const found = await readyValue(chain.skySavings)
     if (!found || !sameAddress(found.deployments.savings.portal, savings.portal)) {
       throw new Error("Savings isn't available on this network.")
     }
     return found
   })
-  const deployments = once<SavingsDeployments>(async () => (await sky()).deployments)
-  const factory = async () => (await sky()).factory
-  const savingsToken = once<TokenService>(async () => {
-    const { savings } = await deployments()
+  const deployments = resource(
+    "savingsDeployments",
+    ON_DEMAND,
+    async (): Promise<SavingsDeployments> => (await readyValue(sky)).deployments,
+  )
+  const factory = async () => (await readyValue(sky)).factory
+  const savingsToken = resource("savingsToken", ON_DEMAND, async (): Promise<TokenService> => {
+    const { savings } = await readyValue(deployments)
     return l2TokenService(deps.wallet, deps.account, savings.l2Token)
   })
   // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then, and
   // a failed connect is tried again on the next move out.
-  const savingsSigner = once(async () =>
-    connectSavingsSigner(config, (await deployments()).savings),
+  const savingsSigner = resource("savingsSigner", ON_DEMAND, async () =>
+    connectSavingsSigner(chain, (await readyValue(deployments)).savings),
   )
-  const vault = once<Address>(async () =>
-    readSavingsVault(client, tupleField((await deployments()).savings, "portal")),
+  const vault = resource(
+    "savingsVault",
+    ON_DEMAND,
+    async (): Promise<Address> =>
+      readSavingsVault(client, tupleField((await readyValue(deployments)).savings, "portal")),
   )
   const balance = {
     scope: balanceScope(deps.network, deps.account.getCompleteAddress().toString()),
@@ -362,7 +333,7 @@ export function createSavingsSource(
   const readPrice = () => {
     const now = Date.now()
     if (lastRead && now - lastRead.at < PRICE_TTL_MS) return lastRead.value
-    const value = vault().then((address) =>
+    const value = readyValue(vault).then((address) =>
       readSavingsPrice(client, address, { l1ChainId: config.l1ChainId }),
     )
     lastRead = { at: now, value }
@@ -376,12 +347,12 @@ export function createSavingsSource(
   const reviewed = new Map<string, SavingsQuote>()
   const quoteDeps = async () => ({
     client,
-    deployments: await deployments(),
+    deployments: await readyValue(deployments),
     factory: await factory(),
     executorReads: {
-      executor: chain.withdrawalExecutorAt,
-      subsidy: chain.executorSubsidyAt,
-    },
+      executor: (address, kind) => readyValue(chain.withdrawalExecutorAt(address, kind)),
+      subsidy: (address) => readyValue(chain.executorSubsidyAt(address)),
+    } satisfies SavingsExecutorReads,
   })
   const quote = async (direction: SavingsDirection, amount: bigint) => {
     const result = await quoteSavingsMove(await quoteDeps(), direction, amount)
@@ -396,19 +367,19 @@ export function createSavingsSource(
     onStage: (stage: SavingsMoveStage) => void,
   ): Promise<SavingsMoveRecord> => {
     onStage("building")
-    const deployed = await deployments()
+    const deployed = await readyValue(deployments)
     const { main, savings } = deployed
     // Before anything is signed: the escrow must deposit into the bridges the manifest pairs.
     const { address: factoryAddress } = await factory()
     assertSkyFactoryPortals(
-      await chain.skyFactoryPortalsAt(factoryAddress),
+      await readyValue(chain.skyFactoryPortalsAt(factoryAddress)),
       deployed,
       factoryAddress,
     )
     const source = direction === "in" ? main : savings
-    const sourceToken = direction === "in" ? deps.tokenService : await savingsToken()
-    if (direction === "out") sourceToken.setTeeSigner(await savingsSigner())
-    const cap = await txAmountCap(client, source.portal as Address)
+    const sourceToken = direction === "in" ? deps.tokenService : await readyValue(savingsToken)
+    if (direction === "out") sourceToken.setTeeSigner(await readyValue(savingsSigner))
+    const cap = await readyValue(chain.txAmountCap(source.portal as Address, client))
     if (direction === "in") assertWithinWithdrawalLimit(amount, cap)
     else if (sharesBurnLimitProblem(amount, cap))
       throw new Error(withdrawalLimitRefusal("protocol"))
@@ -552,7 +523,7 @@ export function createSavingsSource(
       return
     }
     waitingForKey = false
-    const { main, savings } = await deployments()
+    const { main, savings } = await readyValue(deployments)
     const destination = (tuple: OxideEnvTuple, claimer: () => Promise<TokenService>) => ({
       portal: tupleField(tuple, "portal"),
       token: tupleField(tuple, "token"),
@@ -565,7 +536,7 @@ export function createSavingsSource(
       moves,
       {
         publicClient: client,
-        vault: await vault(),
+        vault: await readyValue(vault),
         onVaultUnknown: (move, txHash, reason) =>
           console.warn(
             `[savingsGateway] move ${move.withdrawalLocalId} (${move.direction}) has no exact figures: ${reason}`,
@@ -575,17 +546,17 @@ export function createSavingsSource(
         recipient: deps.account.getAddress(),
         refreshBalance: deps.refreshBalance,
         main: destination(main, async () => deps.tokenService),
-        savings: destination(savings, savingsToken),
+        savings: destination(savings, () => readyValue(savingsToken)),
         destinationFor: async (move) => {
           const current =
             move.direction === "in"
-              ? destination(savings, savingsToken)
+              ? destination(savings, () => readyValue(savingsToken))
               : destination(main, async () => deps.tokenService)
           if (sameAddress(move.factory, (await factory()).address)) return current
           // A read that fails or stalls fails this move's search; the pass settles the others.
           const bridges = await skyBridgesOfFactory(
             client,
-            await chain.manifestDeployments(),
+            await readyValue(chain.manifestDeployments),
             move.factory,
           )
           if (!bridges)

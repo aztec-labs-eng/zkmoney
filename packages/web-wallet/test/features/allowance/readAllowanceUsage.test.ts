@@ -3,7 +3,7 @@
  * the payer's own before a rotation, the acting account's after it.
  */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const { readClaimFpcSubscriptionNotes, broadcastTxHashes } = vi.hoisted(() => ({
@@ -18,24 +18,19 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { readAllowanceUsage } = await import("../../../src/features/allowance/readAllowanceUsage")
-const { defaultConfig } = await import("../../support/page")
-const { primeOxideTuple } = await import("../../../src/config/oxideTuple")
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
-beforeAll(async () => {
-  primeOxideTuple(defaultConfig, {
-    rollupVersion: "1",
-    l2Token: `0x${"01".repeat(32)}`,
-  } as OxideEnvTuple)
-})
+const primed = {
+  tuple: { rollupVersion: "1", l2Token: `0x${"01".repeat(32)}` } as OxideEnvTuple,
+}
 afterEach(closeSession)
 
 const acting = AztecAddress.fromNumberUnsafe(0x11)
 const payer = AztecAddress.fromNumberUnsafe(0x22)
 const deps = () =>
   ({
-    session: openTestSession({ sipaDiscovery: {} }),
+    session: openTestSession({ sipaDiscovery: {}, primed }),
     wallet: {},
     account: { getAddress: () => acting },
     contractService: { getArtifactForContract: async () => ({}) },
@@ -56,7 +51,7 @@ const read = (payerAddress: AztecAddress) => ({
 describe("readAllowanceUsage", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    openTestSession({ sipaDiscovery: {} })
+    openTestSession({ sipaDiscovery: {}, primed })
   })
 
   it("reads the broadcasts of the one account that pays and acts", async () => {

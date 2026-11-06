@@ -19,6 +19,7 @@ import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   composeWireNameHash,
+  fixed,
   memoryStore,
   registrationCommitments,
   resetDeploymentScanRangeForTests,
@@ -190,6 +191,7 @@ const session = {
       l1ChainId: 11155111,
       assets: [],
     },
+    chain: { otherManifestSources: fixed("o", []), savingsTuple: fixed("s", null) },
   },
   namespace: { id: "acct" },
   device: { get: () => ({ storageId: "acct" }) },
@@ -226,10 +228,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => (h.active.current as CountingClient).client,
   l1MulticallClient: () => (h.active.current as CountingClient).client,
-  getOtherManifestSources: async () => [],
-}))
-vi.mock("../../../src/features/savings/savingsGateway", () => ({
-  getSavingsTuple: async () => undefined,
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../src/features/paylink/chainTime", () => ({

@@ -32,7 +32,6 @@ import {
   type SheetReopen,
   type SignUpChoice,
 } from "@obsidion/passkey-web"
-import { oxideEnvFor } from "../../../config/oxideTuple"
 import { errorMessage } from "../../../errors/catalog"
 import { showReportableError } from "../../../errors/errorModal"
 import {
@@ -993,7 +992,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     if (outcome.kind === "custody" && !replacing) {
       io.fireOnboarding("onboarding_tag_claimed", { duration_ms: elapsed() })
       // No detection tick runs for a record that closes here, so this caches the claim.
-      cacheConfirmedNameClaim(session.nameClaims, config, {
+      cacheConfirmedNameClaim(session.nameClaims, session.page, {
         account: outcome.oxideAccount,
         tag: handle,
         l2Address: keys.account.getAddress().toString(),
@@ -1153,7 +1152,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         const signDeps = await buildRetrySignDeps(
           signup.grantToken(rec.tag),
           keys,
-          config,
+          session.page,
           wallet.networkId,
           session.sipaDeposits,
           session.accountRecord,
@@ -1650,8 +1649,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           }
           if (!peekTicketSignup(tabStash)?.paid)
             prewarmGoldenTicket(session.page.preparedTicket, chain, ticketFragment)
-          // eslint-disable-next-line local/page-singleton -- ZKM-1778
-          await oxideEnvFor(config)
+          await readyValue(session.page.chain.oxideEnv)
         }
         void bestEffort("unknown", warm())
       }

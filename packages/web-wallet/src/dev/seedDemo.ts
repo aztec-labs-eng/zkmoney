@@ -23,7 +23,6 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import type { WebBootConfig } from "../config/env"
-import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
@@ -31,6 +30,7 @@ import { writeDeviceKeys } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page } from "../app/sessionDeps"
+import type { PrimedReads } from "../app/pageChain"
 import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import type { Session } from "../session/session"
 import {
@@ -214,12 +214,16 @@ function demoHelp(): string {
 }
 
 /**
- * Seeds the scenario on a page it builds; null when this origin holds a real wallet and was left
- * untouched.
+ * Seeds the scenario on a page it builds, its reads `primed`; null when this origin holds a real
+ * wallet and was left untouched.
  */
-export async function seedDemo(scenario: DemoScenario, boot: WebBootConfig): Promise<Page | null> {
+export async function seedDemo(
+  scenario: DemoScenario,
+  boot: WebBootConfig,
+  primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
+): Promise<Page | null> {
   const { config } = boot
-  const page = openPage(boot, { onboardingMock, demoDepositAddress })
+  const page = openPage(boot, { onboardingMock, demoDepositAddress, primed })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
   const foreign = await foreignWalletState(page, config.rpId)
@@ -243,8 +247,6 @@ export async function seedDemo(scenario: DemoScenario, boot: WebBootConfig): Pro
   await page.device.load()
   // A hidden-balance pref the load carried in would blank the seeded figure.
   await writeDeviceKeys(page.database, { hideBalances: "false" })
-  primeOxideTuple(config, DEMO_OXIDE_TUPLE)
-  primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
   await sessionLoaded(page.switchTo(activeNamespace(page.device)))
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.

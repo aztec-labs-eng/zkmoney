@@ -58,7 +58,7 @@ import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import {
   AmbiguousPasskeyError,
@@ -558,7 +558,7 @@ export function claimTag(
     sessionDeps: async (stage) => {
       // Settled before anything registers: account-service refuses an invitee who already is.
       await attributeInboundInvite(accountServiceFor(config, keys))
-      return registrationSessionDeps(handle, keys, config, wallet.networkId, session, stage)
+      return registrationSessionDeps(handle, keys, session.page, wallet.networkId, session, stage)
     },
     redeemTicket: (onProving) =>
       redeemLinkedGoldenTicket(session, keys, config, wallet, ticket, onProving),
@@ -777,7 +777,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
  */
 export async function enterWithPasskey(
   wallet: ObsidionWallet,
-  config: WebWalletConfig,
+  page: PageFacts,
   handle: string | undefined,
   options: {
     signIn: SignInDeps
@@ -799,14 +799,14 @@ export async function enterWithPasskey(
     own?: PasskeyRequestScope
   },
 ): Promise<EnterResult> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(config)
+  const { config } = page
+  const tuple = await readyValue(page.chain.oxideTuple)
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
   const strict = options.strictTag || options.hints !== undefined
   // Started before the prompt, so the assertion still opens inside the click's activation window,
   // and awaited before the first account prediction.
-  const generationsRead = loadOxideGenerations(wallet, options.contractService, config)
+  const generationsRead = loadOxideGenerations(wallet, options.contractService, page)
   void bestEffort("unknown", generationsRead)
 
   const { auth } = options.signIn.session
@@ -837,7 +837,7 @@ export async function enterWithPasskey(
   const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(recovered)))
-  const addressesFor = generationAddresses(config, recovered.pubkey)
+  const addressesFor = generationAddresses(page, recovered.pubkey)
   // A record the chain's list has moved past still picks the key, by the set it was written with;
   // the entry then derives under the chain's set and rewrites the record to it.
   const anchorDerive = recovered.staleSet

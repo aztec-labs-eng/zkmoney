@@ -123,7 +123,7 @@ export function rotationExecutor(
       const { config, chain } = session.page
       const contractService = await readyValue(session.contractService)
       const sponsorDeps = { session, wallet, account: keys.account, contractService }
-      const tuple = await chain.feeTokenBridgeTuple()
+      const tuple = await readyValue(chain.feeTokenBridgeTuple)
       const sipa = rotation.sipa
       const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
