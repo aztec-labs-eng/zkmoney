@@ -17,7 +17,7 @@ import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastSt
 import { KeyWarningLine, StepsNote } from "../identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../identity/SignUpChoiceSelect"
 import { BACKUP_ADD_ICONS } from "./backupAddOptions"
-import { errorLine, type BackupFailure } from "./backupFailure"
+import { failureLine, type BackupFailure } from "./backupFailure"
 import {
   approveCopy,
   attentionLine,
@@ -40,7 +40,7 @@ import type {
   BackupPayFacts,
   BackupScreen,
   BackupScreenProps,
-  Tracked,
+  RotationScreen,
 } from "./backupScreen"
 import "./backupPasskey.css"
 
@@ -59,12 +59,12 @@ function Named({ line: [before, name, after] }: { line: NamedLine }) {
   )
 }
 
-/** Today's wording for a failure shown on the screen it happened on. */
-function failureLine(failure: BackupFailure, approver?: string): React.ReactNode {
+/** A failure on the step it stopped; a declined approval names the passkey to use. */
+function stepLine(failure: BackupFailure, approver?: string): React.ReactNode {
   // A wrong passkey ends the prompt the way a closed one does.
   if (failure.step === "approve" && failure.kind === "declined")
     return <Named line={approveCopy.declined(approver)} />
-  return failure.error === undefined ? panelCopy.declined : errorLine(failure.error)
+  return failureLine(failure)
 }
 
 function Steps({ current, detail }: { current: number; detail?: React.ReactNode }) {
@@ -322,6 +322,15 @@ function SecondaryButton({
   )
 }
 
+/** An attempt the user dropped: its passkey stays on the device. */
+function CancelledLine() {
+  return (
+    <p className="ww-sheet__note" data-testid="backup-cancelled">
+      {panelCopy.cancelled} {panelCopy.leftoverPasskey}
+    </p>
+  )
+}
+
 const actionLabel: Record<EntryAction, string> = {
   activity: "Activity",
   migration: "Upgrade",
@@ -353,11 +362,7 @@ function EntryStandIn({
   const deviceLine = device && windowsHelloBackupWarning(device)
   return (
     <>
-      {screen.cancelled && (
-        <p className="ww-sheet__note" data-testid="backup-cancelled">
-          {panelCopy.cancelled} {panelCopy.leftoverPasskey}
-        </p>
-      )}
+      {screen.cancelled && <CancelledLine />}
       {add.kind !== "none" && (
         <section className="ww-contacts__section" data-testid="backup-entry">
           <span className="ww-contacts__label">{panelCopy.title}</span>
@@ -458,7 +463,7 @@ function EntryStandIn({
           )}
           {failure && (
             <p className="ww-search__error" aria-live="assertive">
-              {errorLine(failure.error)}
+              {failureLine(failure)}
             </p>
           )}
         </section>
@@ -466,11 +471,6 @@ function EntryStandIn({
     </>
   )
 }
-
-type RotationScreen = Extract<
-  BackupScreen,
-  { id: "approve" | "adding" | "finish" | "done" | "recovery" | "failed" }
->
 
 /** The step today's five a screen is on, and its line; -1 when a parked state is on none. */
 function stepsOf(screen: RotationScreen): { current: number; detail?: React.ReactNode } {
@@ -522,8 +522,8 @@ function RotationStandIn({
 }) {
   const failure = over ?? (screen.id === "failed" ? screen.inline : screen.failure)
   const approver = "approver" in screen ? screen.approver : undefined
-  const error = failure && failureLine(failure, approver)
-  const tracked = "progress" in screen ? (screen as Tracked) : undefined
+  const error = failure && stepLine(failure, approver)
+  const stage = "progress" in screen ? screen.progress.stage : undefined
   const busy = "busy" in screen && screen.busy
   const checking = "checking" in screen && screen.checking
   const canCancel = "canCancel" in screen && screen.canCancel
@@ -632,7 +632,7 @@ function RotationStandIn({
         </div>
       </>
     )
-  } else if (screen.id === "finish" && (screen.ask === "retry" || screen.paused)) {
+  } else if (screen.id === "finish" && screen.ask === "retry") {
     body = (
       <>
         {screen.paused && <p className="ww-sheet__note">{attentionLine.move}</p>}
@@ -680,7 +680,7 @@ function RotationStandIn({
         {errorInline ? undefined : error}
       </p>
       {body}
-      {canCancel && tracked?.progress.stage !== "sign" && (
+      {canCancel && stage !== "sign" && (
         <p className="ww-sheet__note ww-backup__fine">{panelCopy.approvalStays}</p>
       )}
     </section>
@@ -697,17 +697,23 @@ export function BackupStandIn({
   actions: BackupActions
   failure?: BackupFailure
 }) {
+  if ("under" in screen && screen.under)
+    return <BackupStandIn screen={screen.under} actions={actions} failure={screen.failure} />
   switch (screen.id) {
     case "loading":
       return screen.rotation ? (
         <p className="ww-sheet__note" aria-live="polite">
           {entryCopy.checking}
         </p>
+      ) : screen.cancelled ? (
+        <CancelledLine />
       ) : null
     case "keys":
       return <EntryStandIn screen={screen} actions={actions} failure={failure} />
     case "unreadable":
-      return screen.read === "records" || screen.read === "deps" ? (
+      if (screen.read === "keys" || screen.read === "entry")
+        return screen.cancelled ? <CancelledLine /> : null
+      return (
         <p className="ww-sheet__note" aria-live="polite">
           {entryCopy.unreadable}{" "}
           <button
@@ -719,25 +725,17 @@ export function BackupStandIn({
             {panelCopy.tryAgain}
           </button>
         </p>
-      ) : null
-    case "unavailable":
-    case "firstPasskey":
-      return screen.under ? (
-        <BackupStandIn screen={screen.under} actions={actions} failure={screen.failure} />
-      ) : null
-    case "failed":
-      return screen.under ? (
-        <BackupStandIn screen={screen.under} actions={actions} failure={screen.failure} />
-      ) : (
-        <RotationStandIn screen={screen} actions={actions} />
       )
     case "approve":
     case "adding":
     case "finish":
     case "done":
     case "recovery":
+    case "failed":
       return <RotationStandIn screen={screen} actions={actions} failure={failure} />
-    // Reached only from the start screens' own buttons.
+    // Reached only from the start screens' own buttons, or raised over a step.
+    case "unavailable":
+    case "firstPasskey":
     case "intro":
     case "place":
     case "blocked":

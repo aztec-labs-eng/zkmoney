@@ -127,8 +127,7 @@ function Host({
       }}
       saved={record}
       flow={{ state: "ready", deps, retry: () => {} }}
-      onFinished={onFinished}
-      onRetryKeys={() => {}}
+      onReadKeys={onFinished}
     />
   )
 }
@@ -398,6 +397,27 @@ describe("BackupPasskeyScreens", () => {
     await click("Recover 1.4 DAI")
     await untilText("Recovery sent.")
     expect((await sentBack.store.get(OWNER))?.recovery?.txHash).toBe(`0x${"ab".repeat(32)}`)
+  })
+
+  it("keeps an empty deposit address to the attempt it was checked under", async () => {
+    const stranded = (attemptId: string) =>
+      signedRecord({
+        attemptId,
+        phase: "attention",
+        attention: "stranded",
+        suspended: "funded",
+        ...sent(),
+      })
+    const pending = { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) }
+    const made = await mount(stranded("attempt-1"), { world: pending }, NO_POLL)
+    await flush(2)
+    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
+    await click("Recover funds")
+    expect(text()).toContain("Nothing at the deposit address right now.")
+    await act(async () => void (await made.store.put(stranded("attempt-2"))))
+    await flush(2)
+    expect(text()).not.toContain("Nothing at the deposit address right now.")
+    expect(button("Recover funds")).toBeDefined()
   })
 
   it("offers a declined move's retry only once no earlier chunk is back in flight", async () => {

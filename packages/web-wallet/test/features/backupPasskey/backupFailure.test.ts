@@ -16,11 +16,13 @@ import { describe, expect, it } from "vitest"
 import {
   backupFailure,
   charged,
+  failureLine,
   failureScreen,
   stateFailure,
   type BackupStep,
 } from "../../../src/features/backupPasskey/backupFailure"
 import { LeftoverPasskeyError } from "../../../src/features/backupPasskey/backupPasskeyAdd"
+import { panelCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import { DepositReadError } from "../../../src/features/deposit/depositReadErrors"
 import { sent, signedRecord } from "../../support/backupAdd"
 
@@ -114,5 +116,26 @@ describe("failureScreen", () => {
       expect(failureScreen(stateFailure(kind, signedRecord()))).toBe("failed")
       expect(stateFailure(kind, paid()).charged).toBe("funding")
     }
+  })
+})
+
+describe("failureLine", () => {
+  const line = (error: unknown) => failureLine(backupFailure(error, "add"))
+
+  it("names a credential id the account cannot store, and shows a deposit read's own words", () => {
+    expect(line(new BackupCredentialIdLengthError(129))).toBe(panelCopy.credentialIdTooLong)
+    const read = new DepositReadError("not a token")
+    expect(line(read)).toBe(read.message)
+    expect(line(new Error("rpc"))).toBe(panelCopy.unverifiable)
+  })
+
+  it("adds the leftover line once when a passkey was written before the failure", () => {
+    const written = markPasskeyWritten(closed())
+    const declinedLeft = `${panelCopy.declined} ${panelCopy.leftoverPasskey}`
+    const failedLeft = `${panelCopy.unverifiable} ${panelCopy.leftoverPasskey}`
+    expect(line(written)).toBe(declinedLeft)
+    expect(line(new LeftoverPasskeyError(written))).toBe(declinedLeft)
+    expect(line(new LeftoverPasskeyError(new Error("seal broke")))).toBe(failedLeft)
+    expect(line(closed())).toBe(panelCopy.declined)
   })
 })

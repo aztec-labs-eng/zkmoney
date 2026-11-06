@@ -1,5 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import {
+  fundingLanding,
   RootPasskeyRequiredError,
   RotationFlowError,
   type BackupRotationRecord,
@@ -87,13 +88,9 @@ const SCREENS: Record<BackupFailureKind, (step: BackupStep, charged: Charged) =>
   "unknown": (step, charged) => (charged === "nothing" && OPENING.has(step) ? "failed" : "inline"),
 }
 
-/** A funding sent, or one that may still be: money left the balance. */
+/** A funding that may still land, or one already swept: money left the balance. */
 export const charged = (record: BackupRotationRecord | undefined): Charged =>
-  record?.fundings.some(
-    (f) => f.outcome === "pending" || f.outcome === "mined" || f.outcome === "swept",
-  )
-    ? "funding"
-    : "nothing"
+  record?.fundings.some((f) => fundingLanding(f) || f.outcome === "swept") ? "funding" : "nothing"
 
 function kindOf(error: unknown): BackupFailureKind {
   if (error instanceof LeftoverPasskeyError) return kindOf(error.cause)
@@ -156,16 +153,7 @@ export function warnFailure(what: string, error: unknown): void {
   console.warn(`[backup-passkey] ${what}: ${name}${code}`)
 }
 
-/**
- * What an action's failure says, in the user's terms, with the leftover line once when a passkey
- * was written before the failure: by the driver's own marker, or by a step after it returned.
- */
-export function errorLine(error: unknown): string {
-  const line = failureLine(error)
-  return written(error) ? `${line} ${panelCopy.leftoverPasskey}` : line
-}
-
-/** Today's line for each kind an error can be; the rest read as a check that could not finish. */
+/** Today's line for each kind; the rest read as a check that could not finish. */
 const LINES: Partial<Record<BackupFailureKind, string>> = {
   "route-not-live": panelCopy.routeNotLive,
   "credential-too-long": panelCopy.credentialIdTooLong,
@@ -174,8 +162,14 @@ const LINES: Partial<Record<BackupFailureKind, string>> = {
   "declined": panelCopy.declined,
 }
 
-function failureLine(error: unknown): string {
+/** What a failure says, in the user's terms, with the leftover line once when it left a passkey. */
+export function failureLine(failure: BackupFailure): string {
+  const { error } = failure
   const cause = error instanceof LeftoverPasskeyError ? error.cause : error
-  if (cause instanceof DepositReadError) return cause.message
-  return LINES[kindOf(cause)] ?? panelCopy.unverifiable
+  // A deposit read's own words are written for the user.
+  const line =
+    cause instanceof DepositReadError
+      ? cause.message
+      : LINES[failure.kind] ?? panelCopy.unverifiable
+  return failure.leftover ? `${line} ${panelCopy.leftoverPasskey}` : line
 }

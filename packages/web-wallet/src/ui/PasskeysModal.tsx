@@ -331,8 +331,7 @@ export function PasskeysModal({
           keys={read}
           {...(typeof keys === "object" && { owner: keys.owner })}
           {...(onAction && { onAction })}
-          onFinished={readAgain}
-          onRetryKeys={readAgain}
+          onReadKeys={readAgain}
         />
       </div>
     </Modal>

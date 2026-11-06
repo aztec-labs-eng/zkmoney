@@ -2,6 +2,7 @@
 /** Which screen each saved rotation, driver answer, entry read and failure picks, and its props. */
 import {
   RootPasskeyRequiredError,
+  RotationFlowError,
   type AllowanceSnapshot,
   type BackupRotationRecord,
   type ResumeAnswer,
@@ -119,6 +120,10 @@ describe("selectBackupScreen, a saved rotation", () => {
       read: "deps",
     })
     expect(select({ keys: "unreadable", saved: signedRecord() }).id).toBe("approve")
+    expect(select({ saved: signedRecord(), deps: "none" })).toEqual({
+      id: "loading",
+      rotation: false,
+    })
   })
 
   it("puts approving and paying on one step, the sign named for the session's key", () => {
@@ -374,6 +379,12 @@ describe("selectBackupScreen, the add", () => {
     expect(select({ keys: "unreadable" })).toEqual({ id: "unreadable", read: "keys" })
   })
 
+  it("says an attempt was dropped whatever the key read, once no record is pending", () => {
+    expect(select({ keys: "unreadable", cancelled: true })).toMatchObject({ cancelled: true })
+    expect(select({ keys: undefined, cancelled: true })).toMatchObject({ cancelled: true })
+    expect(select({ saved: "loading", cancelled: true })).not.toHaveProperty("cancelled")
+  })
+
   it("checks while a read is out, and offers the retry once one failed", () => {
     for (const over of [
       { allowance: { status: "loading", scope: "s" } as const },
@@ -408,6 +419,10 @@ describe("selectBackupScreen, the add", () => {
     })
     const off = entry({ facts: { ...FACTS, routeLive: false } })
     expect(select({ entry: off, start: "intro" })).toEqual({ id: "unavailable" })
+    // A registration still finishing is named before the route, on its own screen.
+    expect(select({ entry: { ...off, registering: true }, start: "intro" })).toMatchObject({
+      id: "blocked",
+    })
   })
 
   it("names registration first on an account not registered yet, whatever the chain reads", () => {
@@ -460,6 +475,11 @@ describe("selectBackupScreen, the add", () => {
       failure: tapped(new RotationRouteNotLiveError("x"), "add"),
     })
     expect(route).toMatchObject({ id: "unavailable", under: { id: "keys" } })
+    const open = select({
+      entry: entry(),
+      failure: tapped(new RotationFlowError("funding-open", "x"), "add"),
+    })
+    expect(open).toMatchObject({ id: "failed", failure: { kind: "funding-open" } })
     expect(select({ entry: entry(), cancelled: true })).toMatchObject({ cancelled: true })
   })
 })

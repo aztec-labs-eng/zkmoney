@@ -1,3 +1,7 @@
+/*
+ * Screen ids follow the Passkeys redesign's frames (Figma, Web Wallet, Settings > Passkeys): A1-A7
+ * the add, B1-B4 why it can't start, C1-C8 its errors.
+ */
 import {
   allowanceCovers,
   backupFundingQuote,
@@ -66,8 +70,8 @@ export interface EntryInput {
 export interface BackupScreenInput {
   keys: KeysRead
   saved: BackupRotationState
-  /** The pending record's flow dependencies. */
-  deps: "building" | "ready" | "failed"
+  /** The pending record's flow dependencies; `none` without a wallet to build them over. */
+  deps: "none" | "building" | "ready" | "failed"
   /** The driver's lane for the record's account. */
   drive?: RotationDrive
   /** Read only while a new add can show; see `entryShows`. */
@@ -88,7 +92,10 @@ export interface BackupScreenInput {
   cancelled: boolean
 }
 
-/** Where an attempt is on the tracker. Step 2 approves and pays (D3), 3 waits, 4 finishes. */
+/**
+ * Where an attempt is on the tracker. Step 1 saves the backup, 2 approves and pays (two prompts
+ * shown as one step), 3 waits on the network and 4 finishes.
+ */
 export type BackupStage =
   | "sign"
   | "publish"
@@ -144,9 +151,12 @@ export interface Tracked {
 }
 
 export type BackupScreen =
-  /** A read is out; `rotation` once a pending record waits on its dependencies. */
-  | { id: "loading"; rotation: boolean }
-  /** A1. */
+  /**
+   * A read is out; `rotation` once a pending record waits on its dependencies. `cancelled` as on
+   * the key list, which waits on the read.
+   */
+  | { id: "loading"; rotation: boolean; cancelled?: boolean }
+  /** A1: the key list and its add. */
   | {
       id: "keys"
       keys: readonly BackupKey[]
@@ -156,16 +166,16 @@ export type BackupScreen =
       busy: boolean
       cancelled: boolean
     }
-  /** A2. */
+  /** A2: before the add starts. */
   | { id: "intro"; links: number; device?: UserAgentInfo }
-  /** A3. */
+  /** A3: where the backup lives. */
   | { id: "place"; place: BackupAddOptions; device?: UserAgentInfo; busy: boolean }
-  /** B1. */
+  /** B1: what holds the add. */
   | { id: "blocked"; blocks: readonly EntryBlock[] }
   /** B2: entered from A1, or raised over the step a missing route stopped. */
   | { id: "unavailable"; under?: BackupScreen; failure?: BackupFailure }
-  /** B3. */
-  | { id: "unreadable"; read: BackupRead }
+  /** B3: a read failed. `cancelled` as on the key list, which the read stopped. */
+  | { id: "unreadable"; read: BackupRead; cancelled?: boolean }
   /** B4: entered from A1, or raised over the step only the first passkey can sign. */
   | {
       id: "firstPasskey"
@@ -189,7 +199,7 @@ export type BackupScreen =
       linkExpiring: boolean
       delay?: BackupDelay
     } & Tracked)
-  /** A7. */
+  /** A7: the backup is added. */
   | { id: "done"; keys: readonly BackupKey[]; failure?: BackupFailure }
   /** Funding held at the deposit address, on its way back, or back. */
   | {
@@ -221,6 +231,12 @@ export type BackupScreen =
     }
 
 export type BackupScreenId = BackupScreen["id"]
+
+/** The screens a saved rotation shows. */
+export type RotationScreen = Extract<
+  BackupScreen,
+  { id: "approve" | "adding" | "finish" | "done" | "recovery" | "failed" }
+>
 
 /** What a screen's taps do; the host runs each and keeps its failure. */
 export interface BackupActions {
@@ -299,22 +315,28 @@ export const entryShows = ({ addable, keys, saved }: BackupScreenInput): boolean
 export const recoveryKey = (record: BackupRotationRecord): string =>
   record.recovery?.txHash ?? "held"
 
+/** The saved record to act on: none while the key read is out, so another account's never is. */
+export const pendingRecord = (
+  keys: KeysRead,
+  saved: BackupRotationState,
+): BackupRotationRecord | null =>
+  keys !== undefined && saved !== null && typeof saved === "object" ? saved : null
+
 /** The screen for what the wallet holds, the driver answered and the user did, with its props. */
 export function selectBackupScreen(input: BackupScreenInput): BackupScreen {
   const { keys, saved } = input
-  // No record is acted on while the key read is out, so another account's is never advanced here.
-  if (keys !== undefined && saved !== null && typeof saved === "object")
-    return rotationScreen(saved, input)
+  const record = pendingRecord(keys, saved)
+  if (record) return rotationScreen(record, input)
   if (saved === "unreadable") return { id: "unreadable", read: "records" }
-  if (keys === undefined || saved !== null) return { id: "loading", rotation: false }
-  if (keys === "unreadable") return { id: "unreadable", read: "keys" }
+  const cancelled = saved === null && input.cancelled ? { cancelled: true } : {}
+  if (keys === undefined || saved !== null) return { id: "loading", rotation: false, ...cancelled }
+  if (keys === "unreadable") return { id: "unreadable", read: "keys", ...cancelled }
   const screen = startScreen(input, keys)
   if (input.failure?.step !== "add") return screen
-  return raise(screen, backupFailure(input.failure.error, "add"), {
+  return raise(screen, backupFailure(input.failure.error, "add"), rowsOf(keys), {
     canCancel: false,
     busy: input.busy,
     checking: false,
-    keys: rowsOf(keys),
   })
 }
 
@@ -378,12 +400,13 @@ function addState(
     },
     formatDai,
   )
-  if (block)
-    return {
-      kind: "blocked",
-      screen: !sessionIsRoot ? "firstPasskey" : !facts.routeLive ? "unavailable" : "blocked",
-      block,
-    }
+  // In entryBlock's order: the first passkey before all, then registration, then the route.
+  const screen = !sessionIsRoot
+    ? "firstPasskey"
+    : verified && !registering && !facts.routeLive
+    ? "unavailable"
+    : "blocked"
+  if (block) return { kind: "blocked", screen, block }
   // Only a ready laptop entry waits on the phone probe; a blocked one keeps its reason.
   if (input.laptop && !input.entry.place) return { kind: "checking" }
   return { kind: "ready", links: facts.links }
@@ -399,66 +422,70 @@ function placeOf({ entry, picked }: BackupScreenInput): BackupAddOptions | undef
 
 type Context = Pick<Tracked, "busy" | "checking" | "canCancel">
 
+/** What the driver answered for this attempt; an answer for another attempt is not shown. */
+type Answer = { wait?: FlowWait; approving: boolean; declined: boolean }
+
 function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput): BackupScreen {
+  if (input.deps === "none") return { id: "loading", rotation: false }
   if (input.deps === "failed") return { id: "unreadable", read: "deps" }
   if (input.deps === "building") return { id: "loading", rotation: true }
-  // An answer for another attempt is not shown.
   const drive = input.drive?.record.attemptId === record.attemptId ? input.drive : undefined
   const resume = drive?.resume
-  // Only once the driver answers `declined`: an earlier chunk in flight comes first.
-  const declined = moveDeclined(record) && resume?.wait === "declined"
+  const answer: Answer = {
+    ...(resume?.wait && { wait: resume.wait }),
+    approving: drive?.approving ?? false,
+    // Only once the driver answers `declined`: an earlier chunk in flight comes first.
+    declined: moveDeclined(record) && resume?.wait === "declined",
+  }
   const context: Context = {
     busy: input.busy,
     checking: record.phase !== "created" && resume === undefined,
     canCancel: cancellable(record),
   }
-  const screen = recordScreen(record, input, input.drive, declined, context)
-  const tapped =
+  const screen = recordScreen(record, input, answer, context)
+  const failure: BackupFailure | undefined =
     input.failure?.attemptId === record.attemptId
       ? backupFailure(input.failure.error, input.failure.step, record)
-      : undefined
-  const failure: BackupFailure | undefined =
-    tapped ??
-    (declined
+      : answer.declined
       ? { kind: "declined", step: "move", charged: charged(record), leftover: false }
       : resume?.error !== undefined
       ? backupFailure(resume.error, "resume", record)
-      : undefined)
+      : undefined
   if (!failure) return screen
   if (screen.id === "failed") return { ...screen, inline: failure }
-  if (screen.id === "recovery" || screen.id === "done") return { ...screen, failure }
-  if (screen.id !== "approve" && screen.id !== "adding" && screen.id !== "finish") return screen
-  if (failureScreen(failure) === "inline") return { ...screen, failure }
-  return raise(screen, failure, { ...context, keys: rowsOf(input.keys) })
+  // A recovery or a finished attempt has no step to raise a sheet over.
+  if (screen.id === "recovery" || screen.id === "done" || failureScreen(failure) === "inline")
+    return { ...screen, failure }
+  return raise(screen, failure, rowsOf(input.keys), context)
 }
 
-/** A failure with a sheet of its own, over the screen it stopped. */
+/**
+ * A failure with a sheet of its own, over the screen it stopped. The start screens have no line of
+ * their own, so a failure that would sit on its step gets the sheet there.
+ */
 function raise(
   under: BackupScreen,
   failure: BackupFailure,
-  context: Context & { keys: readonly BackupKey[] },
+  keys: readonly BackupKey[],
+  context: Context,
 ): BackupScreen {
   switch (failureScreen(failure)) {
     case "unavailable":
       return { id: "unavailable", under, failure }
     case "firstPasskey":
-      return { id: "firstPasskey", keys: context.keys, under, failure }
+      return { id: "firstPasskey", keys, under, failure }
     case "failed":
-      return { id: "failed", failure, under, ...pick(context) }
     case "inline":
-      return under
+      return { id: "failed", failure, under, ...context }
   }
 }
-
-const pick = ({ busy, checking, canCancel }: Context): Context => ({ busy, checking, canCancel })
 
 function recordScreen(
   record: BackupRotationRecord,
   input: BackupScreenInput,
-  drive: RotationDrive | undefined,
-  declined: boolean,
+  answer: Answer,
   context: Context,
-): BackupScreen {
+): RotationScreen {
   const recovery = recoveryState(record)
   if (recovery) return recoveryScreen(record, recovery, input)
   const signer = rowsOf(input.keys).find((key) => key.signsHere)
@@ -468,8 +495,7 @@ function recordScreen(
     ...(approver && { approver }),
     ...context,
   })
-  const wait = drive?.record.attemptId === record.attemptId ? drive.resume?.wait : undefined
-  const failed = (kind: "changed" | "route" | "corrupt"): BackupScreen => ({
+  const failed = (kind: "changed" | "route" | "corrupt"): RotationScreen => ({
     id: "failed",
     failure: stateFailure(kind, record),
     ...context,
@@ -488,7 +514,7 @@ function recordScreen(
       return {
         id: "approve",
         ...at("published"),
-        ...(wait === "funding" && record.plan && { pay: payFacts(record.plan) }),
+        ...(answer.wait === "funding" && record.plan && { pay: payFacts(record.plan) }),
       }
     case "funded":
     case "swept":
@@ -496,7 +522,7 @@ function recordScreen(
       return { id: "adding", ...at(record.phase) }
     case "rerooted":
     case "moved":
-      return finish(at(record.phase), drive, wait, declined, false)
+      return finish(at(record.phase), answer, false)
     case "done":
       return { id: "done", keys: rowsOf(input.keys) }
     case "conflict":
@@ -510,7 +536,7 @@ function recordScreen(
         return left && charged(record) === "funding"
           ? { id: "adding", ...at(left), delay: "route" }
           : failed("route")
-      if (record.attention === "move" && left) return finish(at(left), drive, wait, declined, true)
+      if (record.attention === "move" && left) return finish(at(left), answer, true)
       return failed("corrupt")
     }
   }
@@ -518,17 +544,15 @@ function recordScreen(
 
 function finish(
   tracker: Tracked,
-  drive: RotationDrive | undefined,
-  wait: FlowWait | undefined,
-  declined: boolean,
+  { wait, approving, declined }: Answer,
   paused: boolean,
-): BackupScreen {
+): Extract<BackupScreen, { id: "finish" }> {
   const ask = paused || declined ? "retry" : wait === "approval" ? "approve" : undefined
   return {
     id: "finish",
     ...tracker,
     ...(ask && { ask }),
-    approving: drive?.approving ?? false,
+    approving,
     declined,
     paused,
     linkExpiring: wait === "link",
@@ -540,7 +564,7 @@ function recoveryScreen(
   record: BackupRotationRecord,
   state: RecoveryState,
   input: BackupScreenInput,
-): BackupScreen {
+): RotationScreen {
   const recoveryTx = state !== "held" ? record.recovery?.txHash : undefined
   return {
     id: "recovery",
