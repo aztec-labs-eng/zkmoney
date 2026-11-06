@@ -203,23 +203,32 @@ function saveEndpoints(endpointsFilePath, values, rules = {}) {
   return toWrite
 }
 
-// Sets the given keys and keeps the other saved values, dropping any the launcher could not use.
-function updateEndpoints(endpointsFilePath, patch, rules = {}) {
+// The usable values saved in endpoints.json. A missing file has none. An unreadable file or a
+// value the launcher cannot use is logged under a code and left out.
+function savedValues(endpointsFilePath, rules) {
   let saved = {}
-  try {
-    saved = readJson(endpointsFilePath)
-  } catch {
-    // Missing or unreadable: the patch alone is written.
+  if (fs.existsSync(endpointsFilePath)) {
+    try {
+      saved = readJson(endpointsFilePath)
+    } catch (error) {
+      console.warn("settings.unreadable:", error.message)
+    }
   }
   const values = {}
   for (const key of Object.keys(SETTING_KEYS)) {
     try {
-      const value = fileValue(saved, key)
-      if (normalizeSetting(key, value, rules) !== undefined) values[key] = value
-    } catch {
-      // Already reported, and ignored, at launch.
+      const value = normalizeSetting(key, fileValue(saved, key), rules)
+      if (value !== undefined) values[key] = value
+    } catch (error) {
+      console.warn(`settings.invalid: ${key}:`, error.message)
     }
   }
+  return values
+}
+
+// Sets the given keys and keeps the other saved values, dropping any the launcher could not use.
+function updateEndpoints(endpointsFilePath, patch, rules = {}) {
+  const values = savedValues(endpointsFilePath, rules)
   return saveEndpoints(endpointsFilePath, { ...values, ...patch }, rules)
 }
 
@@ -236,22 +245,12 @@ function torSetting(endpointState) {
 // it. Otherwise, or when the environment sets it, the file keeps the value it has, so a value the
 // page showed from the environment is never saved.
 function settingsSaveValues(endpointsFilePath, body, endpointState, rules = {}) {
-  let saved = {}
-  try {
-    saved = readJson(endpointsFilePath)
-  } catch {
-    // Missing or unreadable: there is no value to keep.
-  }
+  const saved = savedValues(endpointsFilePath, rules)
   const values = { ...body }
   for (const key of ["torEnabled", "torProxy"]) {
     if (endpointState.sources[key] !== "env" && key in body) continue
     delete values[key]
-    try {
-      const kept = normalizeSetting(key, fileValue(saved, key), rules)
-      if (kept !== undefined) values[key] = kept
-    } catch {
-      // Already reported, and ignored, at launch.
-    }
+    if (saved[key] !== undefined) values[key] = saved[key]
   }
   return values
 }
