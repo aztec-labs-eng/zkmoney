@@ -1,9 +1,9 @@
 /**
  * The account's activity from the wallet databases this browser kept for retired rollups, carried into
  * the active rollup's stores: its transaction rows, its deposit and withdrawal records that settled
- * there. A retired rollup's row can never progress here, so an
- * unfinished one lands failed, and a deposit or withdrawal still moving there stays, for the upgrade
- * to report. Every record keeps, or takes, its retired network's id, so the active network's
+ * there, and its moves. A retired rollup's row can never progress here, so an unfinished one lands
+ * failed, an unfinished move lands migrated, and a deposit or withdrawal still moving there stays,
+ * for the upgrade to report. Every record keeps, or takes, its retired network's id, so the active network's
  * reconcilers leave it alone; a deposit or withdrawal whose network cannot be told stays too. Runs once per account: the writes run while no
  * account switch may commit, each must reach storage, and only then is the marker written, so a read
  * that could not see every other database, or a write that failed, leaves no marker and the next boot
@@ -21,13 +21,15 @@ import {
 } from "../../engine/sipaDeposits"
 import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../services/bridge/types"
 import { storedWithdrawals, type Withdrawals } from "../../engine/withdrawals"
+import { storedMoves, type MoveStore } from "../../engine/moves"
+import type { MoveRecord } from "../../engine/moveTransition"
 import {
   TRANSFER_SCAN_CURSOR_PREFIX,
   transferScanNetworkOf,
 } from "../services/transactions/TransferEventScanner"
 import { logger } from "../../utils/logger"
 
-export const HISTORIC_ACTIVITY_IMPORTED_KEY = "@obsidion/historic-activity/imported/v2"
+export const HISTORIC_ACTIVITY_IMPORTED_KEY = "@obsidion/historic-activity/imported/v3"
 
 const LOG_PREFIX = "[historicActivity]"
 
@@ -67,6 +69,7 @@ export interface HistoricActivityImportDeps {
   transactions: Pick<Activity, "importHistoricRows">
   sipaDeposits: Pick<SipaDeposits, "adopt">
   withdrawals: Pick<Withdrawals, "ready" | "adopt">
+  moves: Pick<MoveStore, "ready" | "apply">
   /** Whether the account the import started for is still the active one; false stops it before a write. */
   ownsStorage?: () => boolean
   /** Runs the writes while no account switch may commit; absent, they run as they are. */
@@ -78,6 +81,7 @@ export interface HistoricActivityImported {
   transactions: number
   deposits: number
   withdrawals: number
+  moves: number
   /** Settled deposits and withdrawals left behind because nothing told their network. */
   unstamped: number
 }
@@ -89,6 +93,7 @@ interface Snapshot {
   rows: Transaction[]
   deposits: SipaDeposit[]
   withdrawals: WithdrawalRecord[]
+  moves: MoveRecord[]
   partial?: boolean
 }
 
@@ -110,10 +115,11 @@ export async function importHistoricActivity(
       transactions: 0,
       deposits: 0,
       withdrawals: 0,
+      moves: 0,
       unstamped: 0,
     }
     assertOwner()
-    await deps.withdrawals.ready
+    await Promise.all([deps.withdrawals.ready, deps.moves.ready])
     for (const snapshot of snapshots) {
       assertOwner()
       result.transactions += await deps.transactions.importHistoricRows(
@@ -140,6 +146,10 @@ export async function importHistoricActivity(
         assertOwner()
         if ((await deps.withdrawals.adopt({ ...record, networkId })).adopted) result.withdrawals++
       }
+      for (const record of snapshot.moves) {
+        assertOwner()
+        if (await deps.moves.apply(record.id, { type: "migrated", record })) result.moves++
+      }
     }
     assertOwner()
     if (snapshots.some((s) => s.partial)) {
@@ -155,7 +165,7 @@ export async function importHistoricActivity(
   const result = await (deps.holdSession ? deps.holdSession(writes) : writes())
   logger.info(
     `${LOG_PREFIX} ${result.databases} database(s): ${result.transactions} rows, ${result.deposits} deposits, ` +
-      `${result.withdrawals} withdrawals; ${result.unstamped} without a network`,
+      `${result.withdrawals} withdrawals, ${result.moves} moves; ${result.unstamped} without a network`,
   )
   return result
 }
@@ -183,6 +193,7 @@ function snapshotOf(db: RetiredDatabase): Snapshot {
     rows,
     deposits,
     withdrawals,
+    moves: storedMoves(db),
     partial: db.partial,
   }
 }

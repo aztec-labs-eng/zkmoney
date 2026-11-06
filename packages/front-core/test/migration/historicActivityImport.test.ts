@@ -23,11 +23,13 @@ import {
   type SipaDeposit,
 } from "../../src/engine/sipaDeposits"
 import { createWithdrawals, KEY_WITHDRAWALS } from "../../src/engine/withdrawals"
+import { createMoveStore } from "../../src/engine/moves"
 import type { TokenInTxService, TokenTransaction, Transaction } from "../../src/types"
 
 const ACTIVE = "0xactive"
 const OLD = "0xold"
 const ACCOUNT = "0xacc"
+const NOW = 9_000
 
 const token: TokenInTxService = {
   name: "USDC",
@@ -116,15 +118,17 @@ function setup() {
   const sipaBackend = memoryBackend()
   const sipaDeposits = createSipaDeposits({ db: openDatabase(sipaBackend), account: true })
   const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
+  const moves = createMoveStore({ db: openDatabase(memoryBackend()), now: () => NOW })
   const deps = (dbs: RetiredDatabase[], ownsStorage?: () => boolean) => ({
     storage,
     readOtherDatabases: readOf(dbs),
     transactions,
     sipaDeposits,
     withdrawals,
+    moves,
     ownsStorage,
   })
-  return { storage, transactions, sipaDeposits, sipaBackend, withdrawals, deps }
+  return { storage, transactions, sipaDeposits, sipaBackend, withdrawals, moves, deps }
 }
 
 describe("importHistoricActivity", () => {
@@ -153,6 +157,7 @@ describe("importHistoricActivity", () => {
       transactions: 3,
       deposits: 1,
       withdrawals: 1,
+      moves: 0,
       unstamped: 0,
     })
     const rows = await transactions.all()
@@ -259,6 +264,7 @@ describe("importHistoricActivity", () => {
       transactions: 2,
       deposits: 1,
       withdrawals: 0,
+      moves: 0,
       unstamped: 3,
     })
     const rows = await transactions.all()
@@ -354,6 +360,7 @@ describe("importHistoricActivity", () => {
       transactions: 0,
       deposits: 0,
       withdrawals: 0,
+      moves: 0,
       unstamped: 0,
     })
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).not.toBeNull()
@@ -521,5 +528,54 @@ describe("transferScanNetworkOf", () => {
     )
     expect(transferScanNetworkOf(`${TRANSFER_SCAN_CURSOR_PREFIX}/${ACCOUNT}`)).toBeUndefined()
     expect(transferScanNetworkOf("@obsidion/transfer-scan/joined/v1/0xold/0xacc")).toBeUndefined()
+  })
+})
+
+describe("importHistoricActivity: moves", () => {
+  /** A move as a version-1 store saved it, the sdk's quote whole. */
+  const move = (id: string, phase: string) => ({
+    id,
+    featureId: "fea-vault-old",
+    direction: "in",
+    amount: 100n,
+    quote: {
+      routed: 98n,
+      relayerTip: 2n,
+      conversionOut: 98n,
+      conversionMinOut: 97n,
+      expectedOut: 96n,
+      minOut: 95n,
+      gasUsed: 9n,
+    },
+    route: { steps: [], payloadBytes: 0 },
+    nonce: "0x01",
+    recipientCommitment: "0x0c",
+    scanFrom: 1n,
+    phase,
+    startTime: 1_000,
+  })
+
+  it("carries a version-1 store's moves over, an unfinished one as migrated", async () => {
+    const { moves, deps } = setup()
+    const db = database("7", {
+      extra: {
+        "acct/meta/moves": "1",
+        "acct/moves/wdraw_open": encodeRecord(move("wdraw_open", "burned")),
+        "acct/moves/wdraw_done": encodeRecord(move("wdraw_done", "claimed")),
+      },
+    })
+
+    expect(await importHistoricActivity(deps([db]))).toMatchObject({ moves: 2 })
+    const open = await moves.get("wdraw_open")
+    expect(open).toMatchObject({ phase: "migrated", endTime: NOW, quote: { minOut: 95n } })
+    expect(open?.quote).not.toHaveProperty("gasUsed")
+    expect((await moves.get("wdraw_done"))?.phase).toBe("claimed")
+    expect(await moves.open()).toEqual([])
+  })
+
+  it("reads no moves from a database whose store never opened", async () => {
+    const { deps } = setup()
+    const db = database("7", { extra: { "acct/moves/wdraw_open": "{}" } })
+    expect(await importHistoricActivity(deps([db]))).toMatchObject({ moves: 0 })
   })
 })

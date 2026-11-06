@@ -44,6 +44,7 @@ export function importHistoricActivityOnce(
       transactions: own.activity,
       sipaDeposits: own.sipaDeposits,
       withdrawals: own.withdrawals,
+      moves: own.moveStore,
       ownsStorage: () => stillCommitted(own),
       holdSession: own.sessionLock,
     })
