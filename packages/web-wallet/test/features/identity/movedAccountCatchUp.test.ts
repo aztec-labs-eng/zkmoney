@@ -42,10 +42,6 @@ vi.mock("../../../src/features/registration/registrationResume", async (importOr
   >()),
   unlockedSessionKeys: async () => h.unlocked,
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox", rpId: "localhost" }),
-}))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),
@@ -124,6 +120,15 @@ const oldRecord = () => ({
   isMskRoot: true,
   transports: ["internal"],
 })
+const SIGNER = { credentialId: "cred", pubkey: ROOT, authenticatorType: "platform" as const }
+/** The browser's stored account at `address`, signed by the session's passkey. */
+const storedAccount = (address: string) => ({
+  completeAddress: `${address}:complete`,
+  signKeyConfig: { type: AUTH_TYPE.WEB_AUTHN, webauthnData: SIGNER },
+})
+/** The save that stored the account at `address`. */
+const accountSaved = (address: string) =>
+  ({ type: "saved", completeAddress: `${address}:complete`, signer: SIGNER }) as const
 /** A backup add on this device, signed but not yet switched, over the session's account. */
 const pendingReroot = () =>
   signedRecord({
@@ -139,7 +144,7 @@ const fakeAuth = () => ({
   providerFor: h.providerFor,
   commitSecret: h.commitSecret,
   sessionHeld: () => h.held,
-  sessionAddress: async () => OLD,
+  sessionAddress: async () => (h.record as { l2Address?: string } | undefined)?.l2Address,
   markRecordsStale: h.markRecordsStale,
   recordRecoveryMetadata: h.recordRecoveryMetadata,
   recordsStale: () => true,
@@ -166,7 +171,7 @@ async function open(state: Rotations = []) {
     auth: fakeAuth(),
     backupRotations: { view: rotations.readonly },
   })
-  snapshot = await giveAccountRecord(undefined, session)
+  snapshot = await giveAccountRecord(accountSaved(OLD), session)
   await setIdentity({ address: OLD, handle: "alice" })
 }
 
@@ -214,7 +219,7 @@ afterEach(() => vi.unstubAllGlobals())
 const nothingWritten = async () => {
   expect(h.commitSecret).not.toHaveBeenCalled()
   expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
-  expect(await snapshot.get()).toBeUndefined()
+  expect(await snapshot.get()).toEqual(storedAccount(OLD))
   expect(h.saveIdentity).not.toHaveBeenCalled()
   expect(h.reload).not.toHaveBeenCalled()
   expect(stash.get(MARK)).toBeUndefined()
@@ -254,13 +259,7 @@ describe("catchUpMovedAccount", () => {
       expect.any(Function),
     )
     expect(h.markRecordsStale).toHaveBeenCalled()
-    expect(await snapshot.get()).toEqual({
-      completeAddress: `${NEW}:complete`,
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: { credentialId: "cred", pubkey: ROOT, authenticatorType: "platform" },
-      },
-    })
+    expect(await snapshot.get()).toEqual(storedAccount(NEW))
     expect(h.saveIdentity).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ address: NEW, handle: "alice" }),
@@ -273,7 +272,7 @@ describe("catchUpMovedAccount", () => {
   it("an identity write that failed is finished by a later run, with no second commit", async () => {
     h.saveIdentity.mockRejectedValueOnce(new Error("disk full"))
     await expect(run()).rejects.toSatisfy(isCommittedFailure)
-    expect(await snapshot.get()).toMatchObject({ completeAddress: `${NEW}:complete` })
+    expect(await snapshot.get()).toEqual(storedAccount(NEW))
     expect(stash.get(MARK)).toBeUndefined()
     expect(h.reload).not.toHaveBeenCalled()
     // The next run finds the session on the two-key account, its record rewritten, and the
@@ -282,12 +281,73 @@ describe("catchUpMovedAccount", () => {
     await run()
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
     expect(h.authKeys).toHaveBeenCalledTimes(1)
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledTimes(1)
+    expect(await snapshot.get()).toEqual(storedAccount(NEW))
     expect(h.saveIdentity).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ address: NEW, handle: "alice" }),
       expect.any(Function),
     )
     expect(stash.get(MARK)).toBeUndefined()
+    expect(h.reload).toHaveBeenCalledWith(expect.anything(), NEW)
+  })
+
+  it("a snapshot write that failed is finished by a later run, with no second commit", async () => {
+    vi.spyOn(snapshot, "apply").mockRejectedValueOnce(new Error("disk full"))
+    await expect(run()).rejects.toSatisfy(isCommittedFailure)
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledTimes(1)
+    expect(await snapshot.get()).toEqual(storedAccount(OLD))
+    expect(h.saveIdentity).not.toHaveBeenCalled()
+    expect(h.reload).not.toHaveBeenCalled()
+    // The next run finds the session on the two-key account, its record rewritten, and the
+    // snapshot and the identity row still naming the one before.
+    switchedToNew()
+    await run()
+    expect(h.commitSecret).toHaveBeenCalledTimes(1)
+    expect(h.authKeys).toHaveBeenCalledTimes(1)
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledTimes(1)
+    expect(await snapshot.get()).toEqual(storedAccount(NEW))
+    expect(h.saveIdentity).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ address: NEW, handle: "alice" }),
+      expect.any(Function),
+    )
+    expect(stash.get(MARK)).toBeUndefined()
+    expect(h.reload).toHaveBeenCalledWith(expect.anything(), NEW)
+  })
+
+  it("a record write that failed is finished by a later run, with no second commit", async () => {
+    h.recordRecoveryMetadata.mockRejectedValueOnce(new Error("disk full"))
+    await expect(run()).rejects.toSatisfy(isCommittedFailure)
+    expect(await snapshot.get()).toEqual(storedAccount(OLD))
+    expect(h.saveIdentity).not.toHaveBeenCalled()
+    expect(h.reload).not.toHaveBeenCalled()
+    // The next run finds the session on the two-key account and its record, snapshot and identity
+    // row still naming the one before.
+    h.unlocked = { ...sessionKeys(), account: accountAt(NEW) }
+    await run()
+    expect(h.commitSecret).toHaveBeenCalledTimes(1)
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledTimes(2)
+    expect(h.recordRecoveryMetadata).toHaveBeenLastCalledWith(
+      {
+        credentialId: "cred",
+        l2Address: NEW,
+        pubkey: ROOT,
+        prfSlot: "first",
+        isMskRoot: true,
+        passkeySet: [ROOT, BACKUP],
+        authenticatorType: "platform",
+        transports: ["internal"],
+      },
+      expect.any(Function),
+    )
+    expect(await snapshot.get()).toEqual(storedAccount(NEW))
+    expect(h.saveIdentity).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ address: NEW, handle: "alice" }),
+      expect.any(Function),
+    )
+    expect(stash.get(MARK)).toBe(NEW)
     expect(h.reload).toHaveBeenCalledWith(expect.anything(), NEW)
   })
 
@@ -380,7 +440,7 @@ describe("catchUpMovedAccount", () => {
     await expect(run()).rejects.toSatisfy(isCommittedFailure)
     expect(h.commitSecret).toHaveBeenCalled()
     expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
-    expect(await snapshot.get()).toBeUndefined()
+    expect(await snapshot.get()).toEqual(storedAccount(OLD))
     expect(h.saveIdentity).not.toHaveBeenCalled()
     expect(stash.get(MARK)).toBeUndefined()
     expect(h.reload).not.toHaveBeenCalled()
@@ -393,7 +453,7 @@ describe("catchUpMovedAccount", () => {
       configurable: true,
       value: (work: () => Promise<unknown>) =>
         lock(async () => {
-          if ((await snapshot.get()) !== undefined) h.held = false
+          if ((await snapshot.get())?.completeAddress === `${NEW}:complete`) h.held = false
           return work()
         }),
     })
@@ -402,7 +462,7 @@ describe("catchUpMovedAccount", () => {
     } finally {
       Object.defineProperty(session, "sessionLock", { configurable: true, value: lock })
     }
-    expect(await snapshot.get()).toMatchObject({ completeAddress: `${NEW}:complete` })
+    expect(await snapshot.get()).toEqual(storedAccount(NEW))
     expect(h.saveIdentity).not.toHaveBeenCalled()
     expect(stash.get(MARK)).toBeUndefined()
     expect(h.reload).not.toHaveBeenCalled()

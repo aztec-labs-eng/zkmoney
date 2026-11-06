@@ -39,7 +39,8 @@ export interface MovedAccount {
   address: string
 }
 
-const sameAddress = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
+export const sameAddress = (left: string, right: string) =>
+  left.toLowerCase() === right.toLowerCase()
 
 /**
  * The move, or undefined for every other shape: a record set that is not its key alone, a list that

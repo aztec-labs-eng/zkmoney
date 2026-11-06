@@ -14,11 +14,16 @@ import {
   type Task,
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
-import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
+import type {
+  ContractService,
+  ObsidionAccount,
+  ObsidionWallet,
+  PrfSlot,
+  RecoveryMetadata,
+} from "@obsidion/sdk"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import { saveIdentity } from "../../session/account"
+import { saveIdentity, type OnboardingKeys } from "../../session/account"
 import { signedInAccount, type Session } from "../../session/session"
 import { reloadIfSessionSwitched } from "../../session/sessionReload"
 import { stillCommitted } from "../../session/stillCommitted"
@@ -26,8 +31,14 @@ import { rotationView, savedRotations } from "../backupPasskey/backupRotations"
 import { generationAddresses } from "../registration/generationAddresses"
 import { loadOxideGenerations } from "../registration/oxideGenerations"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { markMovedAccount, movedAccount } from "./movedAccount"
-import { adoptRecoveredAccount, deriveAddressWith, markCommitted } from "./passkeyAccount"
+import { markMovedAccount, movedAccount, sameAddress } from "./movedAccount"
+import {
+  accountSaved,
+  adoptRecoveredAccount,
+  deriveAddressWith,
+  markCommitted,
+  recoveryRecord,
+} from "./passkeyAccount"
 
 /** What the catch-up reads and writes of its session. */
 export type CatchUpSession = Pick<
@@ -65,7 +76,9 @@ export function movedAccountCatchUp(deps: {
 /**
  * The check and the switch. Nothing is written unless the tag's record names the two-key account
  * the session's key and one more derive; the adoption then commits, rewrites the record under the
- * new session and saves its snapshot, and the page reloads into it.
+ * new session and saves its snapshot, and the page reloads into it. A run that failed past its
+ * commit left the session on the two-key account with some of those writes undone; the next run
+ * finds the session there and finishes them, with no second commit.
  */
 export async function catchUpMovedAccount(
   session: CatchUpSession,
@@ -77,24 +90,42 @@ export async function catchUpMovedAccount(
   const keys = await unlockedSessionKeys(session, wallet)
   // Another account's sign-in reloads the page: this session's run writes nothing for it.
   if (!keys || !stillCommitted(session)) return
-  const old = keys.account.getAddress().toString()
+  const current = keys.account.getAddress().toString()
   const saved = savedRotations(rotationView(session).get())
   if (saved === "loading") throw new WalletError("wallet.notReady", "backup rotations not read")
-  if (saved === "unreadable" || rerootPending(saved, old)) return
+  if (saved === "unreadable" || rerootPending(saved, current)) return
   const { credentialId } = device.get()
   if (!credentialId) return
-  const record = await auth.accountRecord(old)
+  // The record is read at the address it names: the one before, when the run that committed the
+  // move failed to rewrite it.
+  const recorded = (await auth.sessionAddress()) ?? current
+  const record = await auth.accountRecord(recorded)
   if (!record || record.credentialId !== credentialId || !record.prfSlot) return
-  const config = getConfig()
-  const generations = await loadOxideGenerations(wallet, contractService, config)
+  const slot = record.prfSlot
+  // A rotation saved on this device since the reads began switches the account itself.
+  const owns = () => {
+    const now = savedRotations(rotationView(session).get())
+    return (
+      !signal.aborted &&
+      stillCommitted(session) &&
+      device.get().credentialId === credentialId &&
+      typeof now !== "string" &&
+      !rerootPending(now, current)
+    )
+  }
+  const { page } = session
+  const generations = await loadOxideGenerations(wallet, contractService, page)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
   const outcome = await resolveOxideIdentity(
     generations,
     bootstrap,
-    old,
-    generationAddresses(config, keys.pubkeyHex)(keys.secretKey, old),
+    recorded,
+    generationAddresses(page, keys.pubkeyHex)(keys.secretKey, recorded),
   )
-  if (outcome.kind === "verified") return finishSwitch(session, old, signal)
+  if (outcome.kind === "verified") {
+    if (sameAddress(recorded, current)) await finishSwitch(session, keys, record, slot, owns)
+    return
+  }
   if (outcome.kind !== "unverified") return
   const moved = await movedAccount({
     generations,
@@ -103,22 +134,16 @@ export async function catchUpMovedAccount(
     record,
     msk: keys.secretKey,
     readAuthKeys: (account) =>
-      createOxideL1Reader(l1PublicClient(config)).readAuthKeysCounted(
+      createOxideL1Reader(l1PublicClient(page.config)).readAuthKeysCounted(
         account,
         MAX_PASSKEY_CANDIDATES,
       ),
     derive: (msk, passkeys) => deriveAddressWith(wallet, passkeys)(msk),
   })
   if (!moved) return
-  // A rotation saved on this device since the reads began switches the account itself.
-  const stillOwns = () => {
-    const current = savedRotations(rotationView(session).get())
-    return (
-      stillCommitted(session) &&
-      device.get().credentialId === credentialId &&
-      typeof current !== "string" &&
-      !rerootPending(current, old)
-    )
+  // The session already holds the moved account: a run before committed it and failed to record it.
+  if (sameAddress(moved.address, current)) {
+    return finishSwitch(session, keys, record, slot, owns, moved.passkeys)
   }
   const { held, session: committed } = await adoptRecoveredAccount(
     wallet,
@@ -128,7 +153,7 @@ export async function catchUpMovedAccount(
       pubkey: record.pubkey,
       passkeys: moved.passkeys,
       staleSet: record.passkeySet ?? [record.pubkey],
-      expectedAddress: old,
+      expectedAddress: recorded,
       backup: record.backup,
       transports: record.transports,
       authProvider: auth.providerFor({
@@ -138,11 +163,11 @@ export async function catchUpMovedAccount(
       }),
     },
     keys.secretKey,
-    record.prfSlot,
+    slot,
     moved.address,
     signal,
     undefined,
-    stillOwns,
+    owns,
   )
   // Written only while this commit still owns the session.
   try {
@@ -160,33 +185,48 @@ export async function catchUpMovedAccount(
 
 /** The identity row follows the account; a row naming the address already, or none, stays. */
 async function moveIdentity(
-  session: Pick<Session, "database" | "device" | "identity">,
+  session: Pick<Session, "identity" | "page">,
   address: string,
   stillOwns?: () => boolean,
 ): Promise<void> {
   const identity = session.identity.get().value
-  if (!identity || identity.address.toLowerCase() === address.toLowerCase()) return
-  await saveIdentity(session, { ...identity, address }, stillOwns)
+  if (!identity || sameAddress(identity.address, address)) return
+  await saveIdentity(session.page, { ...identity, address }, stillOwns)
 }
 
 /**
- * The tail of a switch whose identity write failed: the record and the snapshot name the account
- * the tag's record verifies, while the identity row still names the one before. It is moved here,
- * while this session's account is the committed one, and a page whose stores loaded for the one
- * before reloads.
+ * The writes of a switch to the account the session holds, each where it still names the one
+ * before: the record, when `passkeys` (the set it moved to) is given, the snapshot, and the identity
+ * row. Written while this session's account is the committed one, and a page whose stores loaded
+ * for the one before reloads. Home says the wallet moved only when the record moved here.
  */
 async function finishSwitch(
   session: CatchUpSession,
-  address: string,
-  signal: AbortSignal,
+  keys: OnboardingKeys,
+  record: RecoveryMetadata,
+  slot: PrfSlot,
+  owns: () => boolean,
+  passkeys?: readonly string[],
 ): Promise<void> {
+  const address = keys.account.getAddress().toString()
+  const snapshot = accountSaved(keys.account, record.credentialId, record.pubkey)
+  const stored = await session.accountRecord?.get()
+  const staleSnapshot = stored !== undefined && stored.completeAddress !== snapshot.completeAddress
   const before = session.identity.get().value?.address
-  if (before === undefined || before.toLowerCase() === address.toLowerCase()) return
-  const owns = () => !signal.aborted && stillCommitted(session)
+  const staleIdentity = before !== undefined && !sameAddress(before, address)
+  if (passkeys === undefined && !staleSnapshot && !staleIdentity) return
   await session.sessionLock(async () => {
     if (!owns()) throw new SessionChangedError()
-    await moveIdentity(session, address, owns)
+    if (passkeys) {
+      await session.auth.recordRecoveryMetadata(
+        recoveryRecord({ ...record, passkeys }, address, slot),
+        owns,
+      )
+    }
+    if (staleSnapshot) await signedInAccount(session).apply(snapshot)
+    if (staleIdentity) await moveIdentity(session, address, owns)
     if (!owns()) throw new SessionChangedError()
   })
+  if (passkeys) markMovedAccount(address)
   reloadIfSessionSwitched(session, address)
 }
