@@ -8,6 +8,7 @@ import {
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
+  memoryStore,
   unresolvedSendState,
   useStore,
   type AddressRoute,
@@ -881,10 +882,7 @@ function DepositScreenBody({
           symbol: settlementOf(tokens, coin).symbol,
         }
   // The amount follows the user between the Ethereum and bridge-in sheets.
-  const carried = useRef<CarriedAmount>(undefined)
-  const carry = (next: CarriedAmount) => {
-    carried.current = next
-  }
+  const [carried] = useState(() => memoryStore<CarriedAmount | undefined>(undefined))
   // Dev `/deposit?mock=<view>`: opens the mocked view. Production drops it.
   useEffect(() => {
     const seed = import.meta.env.DEV ? mock?.seed : undefined
@@ -894,7 +892,7 @@ function DepositScreenBody({
     const sentFrom = mockSent(picked)
     setToken(picked)
     if (seed.entry) setEntry(seed.entry)
-    if (seed.amount) carried.current = seed.amount
+    if (seed.amount) carried.set(seed.amount)
     if (seed.held) setHeldHere({ id: "send", address: sentFrom.address, at: Date.now() })
     const creating = seed.address === "creating" || seed.address === "capped"
     if (!creating) handOut.show({ address: sentFrom.address, name: `${mock.handle}.zk.money` })
@@ -1118,8 +1116,7 @@ function DepositScreenBody({
         valuation={valuation}
         handle={handle}
         minutes={arrivalMinutes}
-        initial={carried.current}
-        onAmount={carry}
+        carry={carried}
         onChangeOrigin={flow?.onChange}
         onChangeWallet={flow?.onChangeWallet}
         onBack={flow?.onBack}
@@ -1215,8 +1212,7 @@ function DepositScreenBody({
         coins={coins}
         arriving={bridgeArriving}
         needed={bridgeNeeded}
-        initial={carried.current}
-        onAmount={carry}
+        carry={carried}
         recipient={bridgeRecipient}
         onSent={dropAddress}
         onRetry={() => {
@@ -1353,7 +1349,7 @@ function DepositScreenBody({
     setSwitching(undefined)
     setSent(undefined)
     setEntry(undefined)
-    carried.current = undefined
+    carried.set(undefined)
   }
   const closeSent = () => {
     closeEntry()

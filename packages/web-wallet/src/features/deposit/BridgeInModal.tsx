@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import {
   createPublicClient,
   erc20Abi,
@@ -56,7 +56,8 @@ import {
 } from "./bridgeChains"
 import { getL1Clients, isWalletRejection, type useL1Wallet } from "../../session/l1Wallet"
 import type { DepositTokenOption } from "../sipa/loadDepositFacts"
-import type { CarriedAmount } from "./DepositFromWalletModal/DepositFromWalletModal"
+import { keepCarried } from "./DepositFromWalletModal/DepositFromWalletModal"
+import type { AmountCarry } from "./DepositFromWalletModal/DepositFromWalletModal"
 import { tokenName } from "../token/tokenName"
 import { fmt } from "../../lib/fmt"
 import copy from "./sendFromWallet.copy"
@@ -189,8 +190,7 @@ export function BridgeInModal({
   origin: picked,
   arriving,
   needed,
-  initial,
-  onAmount,
+  carry,
   recipient,
   onSent,
   onRetry,
@@ -230,9 +230,8 @@ export function BridgeInModal({
   ) => { amount: string; symbol: string } | undefined
   /** What must land as `token` for `amount` to reach the private balance: `arriving` reversed. */
   needed?: (token: DepositTokenOption, amount: bigint) => bigint | undefined
-  /** The amount to start from, typed on another sheet. */
-  initial?: CarriedAmount
-  onAmount?: (amount: CarriedAmount) => void
+  /** The amount typed on another sheet, which this one starts from and keeps. */
+  carry?: AmountCarry
   /** A fresh deposit address for this bridge-in. */
   recipient: () => Promise<Address | undefined>
   /** The address was paid by the bridge call in `originTxHash`. */
@@ -263,29 +262,26 @@ export function BridgeInModal({
   const [chainId, setChainId] = useState(picked?.chainId ?? routes[0]?.chain.chainId)
   const route = routes.find((r) => r.chain.chainId === chainId) ?? routes[0]
   const [symbol, setSymbol] = useState(
-    route?.tokens.find((t) => t.symbol === picked?.symbol && !t.comingSoon)?.symbol ??
-      route?.tokens.find((t) => !t.comingSoon)?.symbol,
+    picked?.symbol ?? route?.tokens.find((t) => !t.comingSoon)?.symbol,
   )
   // A flow picks the origin above the sheet.
-  const pickedChain = picked?.chainId
-  const pickedSymbol = picked?.symbol
-  useEffect(() => {
-    if (pickedChain === undefined) return
-    setChainId(pickedChain)
-    setSymbol(pickedSymbol)
-  }, [pickedChain, pickedSymbol])
+  const pickedKey = picked && `${picked.chainId}:${picked.symbol}`
+  const [followed, setFollowed] = useState(pickedKey)
+  if (followed !== pickedKey) {
+    setFollowed(pickedKey)
+    if (picked) {
+      setChainId(picked.chainId)
+      setSymbol(picked.symbol)
+    }
+  }
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const originCoin = coins.find((c) => c.symbol === symbol)
+  const [initial] = useState(() => carry?.get())
   const [amount, setAmount] = useState(fixedAmount ?? initial?.amount ?? "")
   // Which field was typed: the other follows from the quote.
   const [side, setSide] = useState<"from" | "to">(initial?.side ?? "from")
-  useEffect(() => {
-    if (fixedAmount === undefined) onAmount?.({ amount, side })
-  }, [amount, side, fixedAmount, onAmount])
-  const [balance, setBalance] = useState<bigint | undefined>(seed?.balance)
   // MAX sticks until the amount is edited.
   const [maxed, setMaxed] = useState(false)
-  const [originDecimals, setOriginDecimals] = useState<number | undefined>(seed?.decimals)
   // The quote or refusal shown for the request typed now, and the last quote per origin.
   const [held, setHeld] = useState<HeldQuote>({})
   const { quote, quoteError, lastQuote, repriced = false } = held
@@ -322,6 +318,60 @@ export function BridgeInModal({
     },
   }))
 
+  const routeChain = route?.chain
+  const originChain = useMemo(() => routeChain && bridgeChainFor(routeChain), [routeChain])
+  const originAddress = origin && tokenAddress(origin)
+  // The origin wallet's balance of the picked token, and its decimals there.
+  const native = !!originAddress && isNativeToken(originAddress)
+  const originReader = () => createPublicClient({ chain: originChain, transport: http() })
+  const balanceRead = useLookup(
+    !seed && originChain && originAddress && account
+      ? `${originChain.id}:${originAddress}:${account}`
+      : undefined,
+    () =>
+      native
+        ? originReader().getBalance({ address: account! })
+        : originReader().readContract({
+            address: originAddress!,
+            abi: erc20Abi,
+            functionName: "balanceOf",
+            args: [account!],
+          }),
+    { delayMs: 0 },
+  )
+  const decimalsRead = useLookup(
+    !seed && originChain && originAddress && !native && account
+      ? `${originChain.id}:${originAddress}`
+      : undefined,
+    () =>
+      originReader().readContract({
+        address: originAddress!,
+        abi: erc20Abi,
+        functionName: "decimals",
+      }),
+    { delayMs: 0 },
+  )
+  const balance = seed
+    ? seed.balance
+    : balanceRead.status === "answered"
+    ? balanceRead.value
+    : undefined
+  // The last decimals read hold until the next token's are, or while no wallet is connected.
+  const [heldDecimals, setHeldDecimals] = useState(seed?.decimals)
+  const originDecimals = seed
+    ? seed.decimals
+    : !originChain || !originAddress
+    ? undefined
+    : !account
+    ? heldDecimals
+    : native
+    ? originChain.nativeCurrency.decimals
+    : decimalsRead.status === "answered"
+    ? decimalsRead.value
+    : heldDecimals
+  if (originDecimals !== heldDecimals) setHeldDecimals(originDecimals)
+  if (fixedAmount === undefined) keepCarried(carry, { amount, side })
+
   // The quote's input and fee are in the origin token's units; what lands is in the landing's.
   const inDecimals = originDecimals ?? originCoin?.decimals ?? 6
   const outDecimals = landing?.decimals ?? 18
@@ -350,50 +400,12 @@ export function BridgeInModal({
   // The most the wallet is charged, which the review shows as From.
   const charged = (q: BridgeInQuote) => bridgeCharged(q, fixedAmount !== undefined)
   const lands = exactOutput ? outputAtomic : quote?.outputAmount
-  const routeChain = route?.chain
-  const originChain = useMemo(() => routeChain && bridgeChainFor(routeChain), [routeChain])
-  const originAddress = origin && tokenAddress(origin)
   const landed = landing && lands ? arriving(landing, lands) : undefined
   const settled = coins.find((c) => c.symbol === (landed?.symbol ?? landing?.symbol)) ?? coins[0]
   const landedText = (atomic: bigint) => {
     const next = landing && arriving(landing, atomic)
     return next ? `${next.amount} ${next.symbol}` : undefined
   }
-
-  // The origin wallet's balance of the picked token, and its decimals there.
-  useEffect(() => {
-    if (seed) return
-    setBalance(undefined)
-    if (!originChain || !originAddress) {
-      setOriginDecimals(undefined)
-      return
-    }
-    if (!account) return
-    let stale = false
-    const reader = createPublicClient({ chain: originChain, transport: http() })
-    if (isNativeToken(originAddress)) {
-      setOriginDecimals(originChain.nativeCurrency.decimals)
-      reader
-        .getBalance({ address: account })
-        .then((value) => !stale && setBalance(value))
-        .catch(() => !stale && setBalance(undefined))
-      return () => {
-        stale = true
-      }
-    }
-    const token = { address: originAddress, abi: erc20Abi } as const
-    reader
-      .readContract({ ...token, functionName: "balanceOf", args: [account] })
-      .then((value) => !stale && setBalance(value))
-      .catch(() => !stale && setBalance(undefined))
-    reader
-      .readContract({ ...token, functionName: "decimals" })
-      .then((value) => !stale && setOriginDecimals(value))
-      .catch(() => {})
-    return () => {
-      stale = true
-    }
-  }, [originChain, originAddress, account])
 
   // A quote for what was typed, priced to a placeholder recipient until the address is taken.
   const quoteTyped = (depositor: Address) =>
@@ -611,12 +623,11 @@ export function BridgeInModal({
   }
 
   // Another depositor needs its own quote and balance: a review goes back to the amount.
-  const depositor = useRef(account)
-  useEffect(() => {
-    if (depositor.current === account) return
-    depositor.current = account
+  const [depositor, setDepositor] = useState(account)
+  if (depositor !== account) {
+    setDepositor(account)
     if (step === "progress") setStep("amount")
-  }, [account, step])
+  }
 
   // A payment's status is read here while the sheet is open: at once for each record it shows,
   // then every 10s. Nothing is saved on this device.

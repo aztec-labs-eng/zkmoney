@@ -4,6 +4,7 @@ import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
 import { errorMessage } from "../../../errors/catalog"
 import { depositLimits, isHoldRefusal, type UsdValuation } from "@obsidion/front-core"
+import type { Store } from "@obsidion/front-core"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
@@ -114,6 +115,15 @@ export interface CarriedAmount {
   side: "from" | "to"
 }
 
+/** The amount the deposit sheets share: each opens on it and keeps it at what it holds. */
+export type AmountCarry = Store<CarriedAmount | undefined>
+
+/** Sets `carry` to `now` where it differs. Nothing subscribes to it, so a render may write it. */
+export function keepCarried(carry: AmountCarry | undefined, now: CarriedAmount): void {
+  const held = carry?.get()
+  if (carry && (held?.amount !== now.amount || held.side !== now.side)) carry.set(now)
+}
+
 export function DepositFromWalletModal({
   l1,
   walletLabel,
@@ -135,8 +145,7 @@ export function DepositFromWalletModal({
   fixedAmount,
   handle,
   minutes,
-  initial,
-  onAmount,
+  carry,
   onChangeOrigin,
   onBack,
   onChangeWallet,
@@ -184,9 +193,8 @@ export function DepositFromWalletModal({
   handle?: string
   /** How long a deposit takes to reach the private balance, where known. */
   minutes?: number
-  /** The amount to start from, typed on another sheet. */
-  initial?: CarriedAmount
-  onAmount?: (amount: CarriedAmount) => void
+  /** The amount typed on another sheet, which this one starts from and keeps. */
+  carry?: AmountCarry
   /** Opens the flow's network and coin menu. */
   onChangeOrigin?: () => void
   /** Leaves the form for the step before this sheet. */
@@ -200,6 +208,7 @@ export function DepositFromWalletModal({
   const { page } = useSession()
   const { config } = page
   const isSandbox = config.network === Network.SANDBOX
+  const [initial] = useState(() => carry?.get())
   const [amount, setAmount] = useState(
     fixedAmount ?? (initial?.side === "to" ? initial.amount : ""),
   )
@@ -352,9 +361,10 @@ export function DepositFromWalletModal({
       ? receivedAmount(sentText, fee, token.decimals) ?? ""
       : ""
   if (received !== undefined && received !== amount) setAmount(received)
-  useEffect(() => {
-    onAmount?.(sentText === undefined ? { amount, side: "to" } : { amount: sentText, side: "from" })
-  }, [amount, sentText, onAmount])
+  keepCarried(
+    carry,
+    sentText === undefined ? { amount, side: "to" } : { amount: sentText, side: "from" },
+  )
 
   const run = async () => {
     if (!canSubmit) return

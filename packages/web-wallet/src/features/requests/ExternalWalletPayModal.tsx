@@ -7,7 +7,7 @@
  * offered: the quoted fee and the URI's amount are both in its units, so any other token would need
  * its own fee read and URI.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { formatUnits, type Address } from "viem"
 import {
@@ -18,6 +18,7 @@ import {
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
+  memoryStore,
   useStore,
   type AddressRoute,
   type RequestInlinePacket,
@@ -127,7 +128,7 @@ export function ExternalWalletPayModal({
   const canFund = bridgeMode || !!l1.account
   const [fundOpen, setFundOpen] = useState(false)
   // The typed amount, kept while the wallet picker covers the sheet.
-  const carried = useRef<CarriedAmount>(undefined)
+  const [carried] = useState(() => memoryStore<CarriedAmount | undefined>(undefined))
   const [addressOpen, setAddressOpen] = useState(false)
   // A pay or bridge click made while disconnected, waiting on the wallet the picker is asking for.
   const [onConnect, setOnConnect] = useState<"pay" | "bridge">()
@@ -445,10 +446,7 @@ export function ExternalWalletPayModal({
             valuation={valuation}
             payee={packet.requesterTag}
             fixedAmount={fixed ? formatUnits(packet.amountAtomic, decimals) : undefined}
-            initial={carried.current}
-            onAmount={(next) => {
-              carried.current = next
-            }}
+            carry={carried}
             onChangeOrigin={nav.change}
             onChangeWallet={nav.changeWallet}
             onBack={() => setFundOpen(false)}
