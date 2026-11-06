@@ -2,7 +2,7 @@
 # ./bootstrap.sh ci-fast (ci-full with the ci-full label or on main) on an EC2 spot instance in the devbox image.
 # Labels: ci-full, ci-skip, ci-no-fail-fast, no-cache; a draft PR runs only with ci-draft.
 # Adding any other label runs nothing and leaves the PR's CI3 run and required check alone. The concurrency group, job
-# name and job if each hold the label list.
+# name and job if each hold the label list, and .github/scripts/ci3-labels.test.mjs holds them to the labels CI3 reads.
 name: CI3
 
 on:
