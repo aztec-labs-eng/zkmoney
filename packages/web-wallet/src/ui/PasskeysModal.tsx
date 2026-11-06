@@ -333,6 +333,8 @@ export function PasskeysModal({
         )}
         <BackupPasskeyHost
           keys={read}
+          {...(obsidionWallet && { wallet: obsidionWallet })}
+          contractService={contractService}
           {...(typeof keys === "object" && { owner: keys.owner })}
           {...(onAction && { onAction })}
           onReadKeys={readAgain}

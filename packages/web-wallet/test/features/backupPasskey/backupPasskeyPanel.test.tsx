@@ -129,6 +129,7 @@ function Host({
         count: 1,
       }}
       saved={record}
+      contractService={null}
       flow={{ state: "ready", deps, retry: () => {} }}
       onReadKeys={onFinished}
     />

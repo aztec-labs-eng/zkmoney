@@ -5,8 +5,6 @@ import {
   noteRecovery,
   recordMoved,
   signRotation,
-  useContractServiceContext,
-  useResource,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
 import {
@@ -16,7 +14,7 @@ import {
   type PhoneReach,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
-import type { ObsidionWallet } from "@obsidion/sdk"
+import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { reloadPage } from "../../../platform/storage/walletStorage"
@@ -73,17 +71,17 @@ const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 /** The add's own reads, mounted only while a new add can show. */
 function EntryReads({
   wallet,
+  contractService,
   verified,
   laptop,
   children,
 }: {
   wallet: ObsidionWallet
+  contractService: ContractService | null
   verified: boolean
   laptop: boolean
   children: (entry: EntryInput, refresh: () => void) => ReactNode
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
   const allowance = useSponsoredAllowance()
   const chain = useBackupEntryFacts(wallet, contractService, verified)
   const registering = useSponsoredRailPending()
@@ -141,6 +139,8 @@ function EntryReads({
 
 interface HostProps {
   keys: KeysRead
+  wallet?: ObsidionWallet
+  contractService: ContractService | null
   /** The L1 account the keys are installed on, once read. */
   owner?: Address
   onAction?: (action: EntryAction) => void
@@ -154,10 +154,8 @@ interface HostProps {
  */
 export function BackupPasskeyHost(props: HostProps) {
   const saved = useBackupRotation(props.owner)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const wallet = useResource(useSession().wallet)
-  const flow = useFlowDeps(pendingRecord(props.keys, saved), wallet)
-  return <BackupPasskeyScreens {...props} saved={saved} flow={flow} {...(wallet && { wallet })} />
+  const flow = useFlowDeps(pendingRecord(props.keys, saved), props.wallet)
+  return <BackupPasskeyScreens {...props} saved={saved} flow={flow} />
 }
 
 /** The flow's dependencies for the pending record, as `useFlowDeps` builds them. */
@@ -178,9 +176,10 @@ export function BackupPasskeyScreens({
   saved,
   flow,
   wallet,
+  contractService,
   onAction,
   onReadKeys,
-}: HostProps & { saved: BackupRotationState; flow: FlowDeps; wallet?: ObsidionWallet }) {
+}: HostProps & { saved: BackupRotationState; flow: FlowDeps }) {
   const session = useSession()
   const record = pendingRecord(keys, saved)
   const drive = useRotationDrive(record?.owner ?? "")
@@ -312,7 +311,12 @@ export function BackupPasskeyScreens({
   return (
     <>
       {wallet && entryShows(input) ? (
-        <EntryReads wallet={wallet} verified={keys !== "unverified"} laptop={laptop}>
+        <EntryReads
+          wallet={wallet}
+          contractService={contractService}
+          verified={keys !== "unverified"}
+          laptop={laptop}
+        >
           {(entry, refresh) => (
             <Screen
               screen={selectBackupScreen({ ...input, entry })}
