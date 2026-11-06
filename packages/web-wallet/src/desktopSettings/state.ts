@@ -4,19 +4,26 @@
  */
 import { parseTorState, type DesktopTorState } from "../platform/desktopBridge"
 
-export type ConfigKey = "configProfileUrl" | "bootFromBakedProfile" | "torEnabled"
+export type ConfigKey = "configProfileUrl" | "bootFromBakedProfile" | "torEnabled" | "torProxy"
 
-const CONFIG_KEYS: readonly ConfigKey[] = ["configProfileUrl", "bootFromBakedProfile", "torEnabled"]
+const CONFIG_KEYS: readonly ConfigKey[] = [
+  "configProfileUrl",
+  "bootFromBakedProfile",
+  "torEnabled",
+  "torProxy",
+]
 
 export interface ConfigValues {
   configProfileUrl?: string
   bootFromBakedProfile?: boolean
   torEnabled?: boolean
+  torProxy?: string
 }
 
-/** `saved` is the setting the next launch uses; `running` and `state` are this launch's. */
+/** `saved` and `proxy` apply at the next launch; `running` and `state` describe this one. */
 export interface DesktopTorSetting {
   saved: boolean
+  proxy: string
   running: boolean
   state: DesktopTorState | null
 }
@@ -60,6 +67,8 @@ function readValues(raw: unknown): ConfigValues {
   if (url) values.configProfileUrl = url
   if (raw.bootFromBakedProfile === true) values.bootFromBakedProfile = true
   if (raw.torEnabled === true) values.torEnabled = true
+  const proxy = text(raw.torProxy)
+  if (proxy) values.torProxy = proxy
   return values
 }
 
@@ -118,7 +127,9 @@ function readTor(raw: unknown): DesktopTorSetting | null {
   if (!isObject(raw) || typeof raw.saved !== "boolean" || typeof raw.running !== "boolean") {
     return null
   }
-  return { saved: raw.saved, running: raw.running, state: parseTorState(raw.state) }
+  const proxy = text(raw.proxy)
+  if (!proxy) return null
+  return { saved: raw.saved, proxy, running: raw.running, state: parseTorState(raw.state) }
 }
 
 /** The launcher's state, field by field; null without a token, which is what saves need. */

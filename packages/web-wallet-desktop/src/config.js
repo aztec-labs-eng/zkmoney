@@ -50,12 +50,19 @@ function validateHostname(hostname) {
 // The oxide manifest URL stays non-editable — it rides inside the profile
 // version, where the enclave URL, portal and measurement are bound together.
 //
-// `torEnabled` is read once, at launch: Tor starts before the local server listens.
+// The Tor setting is read once, at launch: the launcher checks the proxy before the local server
+// listens. Its two keys are saved together as `{ "tor": { "enabled": true, "proxy": "..." } }`.
 const SETTING_KEYS = Object.freeze({
   configProfileUrl: { envName: "OBSIDION_CONFIG_PROFILE_URL", kind: "url" },
   bootFromBakedProfile: { envName: "OBSIDION_BOOT_FROM_BAKED_PROFILE", kind: "flag" },
-  torEnabled: { envName: "OBSIDION_TOR_ENABLED", kind: "flag" },
+  torEnabled: { envName: "OBSIDION_TOR_ENABLED", kind: "flag", file: ["tor", "enabled"] },
+  torProxy: { envName: "OBSIDION_TOR_PROXY", kind: "proxy", file: ["tor", "proxy"] },
 })
+
+// A setting's value in endpoints.json.
+function fileValue(values, key) {
+  return (SETTING_KEYS[key].file ?? [key]).reduce((value, name) => value?.[name], values)
+}
 
 // Returns the input verbatim (trimmed by callers) — URL.toString() would append a
 // trailing slash to bare origins, which some RPC clients mis-join.
@@ -124,6 +131,7 @@ function normalizeSetting(key, raw, { profileShape = false } = {}) {
   if (typeof raw !== "string") return undefined
   const value = raw.trim()
   if (value.length === 0) return undefined
+  if (kind === "proxy") return parseProxyAddress(value).address
   validateEndpointUrl(key, value)
   return profileShape ? validateProfileUrlShape(key, value) : value
 }
@@ -161,7 +169,8 @@ function loadEndpoints(endpointsFilePath, rules = {}) {
   // the settings page warn that a saved value is being overridden.
   for (const [key, { envName }] of Object.entries(SETTING_KEYS)) {
     const fromEnv = attempt(key, "env", process.env[envName])
-    const fromFile = fromEnv === undefined ? attempt(key, "file", fileValues[key]) : undefined
+    const fromFile =
+      fromEnv === undefined ? attempt(key, "file", fileValue(fileValues, key)) : undefined
     if (fromEnv !== undefined) {
       if (fromEnv !== false) endpoints[key] = fromEnv
       sources[key] = "env"
@@ -181,7 +190,9 @@ function saveEndpoints(endpointsFilePath, values, rules = {}) {
   const toWrite = {}
   for (const key of Object.keys(SETTING_KEYS)) {
     const value = normalizeSetting(key, values?.[key], rules)
-    if (value !== undefined && value !== false) toWrite[key] = value
+    if (value === undefined || value === false) continue
+    const [name, field] = SETTING_KEYS[key].file ?? [key]
+    toWrite[name] = field ? { ...toWrite[name], [field]: value } : value
   }
   const tempPath = `${endpointsFilePath}.tmp`
   fs.writeFileSync(tempPath, JSON.stringify(toWrite, null, 2) + "\n", {
@@ -203,7 +214,8 @@ function updateEndpoints(endpointsFilePath, patch, rules = {}) {
   const values = {}
   for (const key of Object.keys(SETTING_KEYS)) {
     try {
-      if (normalizeSetting(key, saved?.[key], rules) !== undefined) values[key] = saved[key]
+      const value = fileValue(saved, key)
+      if (normalizeSetting(key, value, rules) !== undefined) values[key] = value
     } catch {
       // Already reported, and ignored, at launch.
     }
@@ -211,31 +223,37 @@ function updateEndpoints(endpointsFilePath, patch, rules = {}) {
   return saveEndpoints(endpointsFilePath, { ...values, ...patch }, rules)
 }
 
-// The Tor setting in force: the environment when it says anything, else the saved value. Off by
-// default.
-function torEnabled(config, endpointState) {
-  return endpointState.endpoints.torEnabled === true
+// The Tor setting in force, from the environment or the saved setting: off unless one turns it
+// on, and Tor Browser's address unless one sets another.
+function torSetting(endpointState) {
+  return Object.freeze({
+    enabled: endpointState.endpoints.torEnabled === true,
+    proxy: parseProxyAddress(endpointState.endpoints.torProxy ?? DEFAULT_TOR_PROXY),
+  })
 }
 
-// This launch's Tor, and the SOCKS port the L1 proxy and Chrome share; null with Tor off.
-function torLaunch(config, endpointState) {
-  const enabled = torEnabled(config, endpointState)
-  return { enabled, socksPort: enabled ? config.tor.proxy.port : null }
-}
-
-// The values a settings-page save writes. The page sends `torEnabled` only when the user changed
-// the box. Otherwise, or when OBSIDION_TOR_ENABLED is set, the file keeps the value it has, so a
-// value the page showed from the environment or the build default is never saved.
+// The values a settings-page save writes. The page sends a Tor value only when the user changed
+// it. Otherwise, or when the environment sets it, the file keeps the value it has, so a value the
+// page showed from the environment is never saved.
 function settingsSaveValues(endpointsFilePath, body, endpointState, rules = {}) {
-  if (endpointState.sources.torEnabled !== "env" && "torEnabled" in body) return body
-  let saved
+  let saved = {}
   try {
-    saved = normalizeSetting("torEnabled", readJson(endpointsFilePath).torEnabled, rules)
+    saved = readJson(endpointsFilePath)
   } catch {
-    saved = undefined
+    // Missing or unreadable: there is no value to keep.
   }
-  const { torEnabled: _ignored, ...rest } = body
-  return saved === undefined ? rest : { ...rest, torEnabled: saved }
+  const values = { ...body }
+  for (const key of ["torEnabled", "torProxy"]) {
+    if (endpointState.sources[key] !== "env" && key in body) continue
+    delete values[key]
+    try {
+      const kept = normalizeSetting(key, fileValue(saved, key), rules)
+      if (kept !== undefined) values[key] = kept
+    } catch {
+      // Already reported, and ignored, at launch.
+    }
+  }
+  return values
 }
 
 // The wallet's __ZKMONEY_ENDPOINTS__. The switch wins over a URL: it boots without fetching.
@@ -329,10 +347,6 @@ function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-
   }
   config.spaFallback = config.spaFallback !== false
   config.proxies = validateProxies(config.proxies)
-  // The Tor proxy address. Whether Tor is on is the user's setting (torEnabled).
-  config.tor = Object.freeze({
-    proxy: parseProxyAddress(process.env.OBSIDION_TOR_PROXY?.trim() || DEFAULT_TOR_PROXY),
-  })
 
   if (config.contentSecurityPolicy !== null && config.contentSecurityPolicy !== undefined) {
     if (
@@ -361,8 +375,7 @@ module.exports = {
   saveEndpoints,
   settingsPageState,
   settingsSaveValues,
-  torEnabled,
-  torLaunch,
+  torSetting,
   updateEndpoints,
   validateEndpointUrl,
   validateHostname,

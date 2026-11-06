@@ -1,29 +1,52 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import type { DesktopTorSetting } from "../state"
 import copy from "./TorSetting.copy"
 import styles from "./TorSetting.module.css"
 
+function pendingChange(checked: boolean, address: string, tor: DesktopTorSetting) {
+  if (checked !== tor.running) return checked ? copy.pendingOn : copy.pendingOff
+  return checked && address !== tor.proxy ? copy.pendingProxy : undefined
+}
+
 /**
- * The launcher's Tor setting. It applies at the next launch, so saving a change restarts the app.
- * When an environment variable sets Tor (`envWarning`), the box is locked and shows no pending
- * change.
+ * The launcher's Tor proxy setting. It applies at the next launch, so saving a change restarts the
+ * app. When an environment variable sets Tor (`envWarning`), the section is locked and shows no
+ * pending change. `onTest` answers whether the proxy at an address answers: true or false, an
+ * error to show, or null when the launcher did not answer.
  */
 export function TorSetting({
   tor,
   checked,
+  proxy,
   disabled,
   onChange,
+  onProxyChange,
+  onTest,
   envWarning,
 }: {
   tor: DesktopTorSetting
   checked: boolean
+  proxy: string
   disabled: boolean
   onChange: (checked: boolean) => void
+  onProxyChange: (proxy: string) => void
+  onTest: (proxy: string) => Promise<boolean | string | null>
   envWarning?: ReactNode
 }) {
+  const [testResult, setTestResult] = useState<string>()
+  const address = proxy.trim() || copy.addressDefault
   const state = tor.running ? copy.state[tor.state ?? "connected"] : copy.state.off
-  const pending =
-    envWarning || checked === tor.running ? undefined : checked ? copy.pendingOn : copy.pendingOff
+  const pending = envWarning ? undefined : pendingChange(checked, address, tor)
+  const locked = disabled || Boolean(envWarning)
+
+  const test = async () => {
+    setTestResult(copy.testing)
+    const answer = await onTest(address)
+    if (answer === true) setTestResult(copy.reachable)
+    else if (answer === false) setTestResult(copy.unreachable)
+    else setTestResult(answer ?? copy.noAnswer)
+  }
+
   return (
     <section className={styles.section} data-testid="dsettings-tor">
       <h2>{copy.title}</h2>
@@ -32,11 +55,45 @@ export function TorSetting({
         <input
           type="checkbox"
           checked={checked}
-          disabled={disabled || Boolean(envWarning)}
+          disabled={locked}
           onChange={(e) => onChange(e.target.checked)}
         />
         {copy.toggle}
       </label>
+      <div className="ww-endpoints__field">
+        <label htmlFor="tor-proxy">{copy.address}</label>
+        <div className={styles.row}>
+          <input
+            id="tor-proxy"
+            className="ww-endpoints__input"
+            placeholder={copy.addressDefault}
+            value={proxy}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            disabled={locked}
+            onChange={(e) => {
+              onProxyChange(e.target.value)
+              setTestResult(undefined)
+            }}
+          />
+          <button
+            type="button"
+            className="zkm-btn-reset ww-dsettings__reset"
+            data-testid="dsettings-tor-test"
+            disabled={disabled || testResult === copy.testing}
+            onClick={() => void test()}
+          >
+            {copy.test}
+          </button>
+        </div>
+        <p className="ww-dsettings__hint">{copy.addressHint}</p>
+        {testResult && (
+          <p className="ww-dsettings__hint" role="status" data-testid="dsettings-tor-test-result">
+            {testResult}
+          </p>
+        )}
+      </div>
       <p className="ww-dsettings__hint" role="status" data-testid="dsettings-tor-state">
         {state}
         {pending && ` ${pending}`}

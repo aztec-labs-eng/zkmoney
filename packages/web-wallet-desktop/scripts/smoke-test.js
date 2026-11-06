@@ -175,6 +175,7 @@ async function main() {
       configProfileUrl: "file",
       bootFromBakedProfile: null,
       torEnabled: null,
+      torProxy: null,
     })
     assert.deepEqual(legacy.problems, [])
     // a save writes the two configuration keys and nothing else
@@ -230,6 +231,7 @@ async function main() {
       configProfileUrl: "env",
       bootFromBakedProfile: "env",
       torEnabled: null,
+      torProxy: null,
     })
     // nonsense is reported and skipped, and the saved values still apply
     process.env.OBSIDION_CONFIG_PROFILE_URL = "not a url"
@@ -517,7 +519,12 @@ async function main() {
     assert.deepEqual(servedState, {
       token: "test-token",
       values: { configProfileUrl: savedProfileUrl },
-      sources: { configProfileUrl: "file", bootFromBakedProfile: null, torEnabled: null },
+      sources: {
+        configProfileUrl: "file",
+        bootFromBakedProfile: null,
+        torEnabled: null,
+        torProxy: null,
+      },
       problems: [
         {
           key: "bootFromBakedProfile",

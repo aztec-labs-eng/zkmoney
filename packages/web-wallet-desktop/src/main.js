@@ -17,8 +17,7 @@ const {
   saveEndpoints,
   settingsPageState,
   settingsSaveValues,
-  torEnabled,
-  torLaunch,
+  torSetting,
   updateEndpoints,
 } = require("./config")
 const { createL1SubmitBridge } = require("./l1SubmitBridge")
@@ -33,7 +32,7 @@ const {
 const { PROBE_TOR_TIMEOUT_MS, probeConfigProfile } = require("./probe")
 const { L1_SERVICE, createServiceProxy, createTorRoute, torFetch } = require("./proxy")
 const { loadOrCreateCertificate } = require("./tls")
-const { checkProxy, createTorStatus, watchProxy } = require("./torProxy")
+const { checkProxy, createTorStatus, parseProxyAddress, watchProxy } = require("./torProxy")
 const { createWalletSession } = require("./walletSession")
 
 let localServer = null
@@ -201,8 +200,10 @@ async function start() {
   let profile = profileState()
 
   // This launch's Tor; a saved change applies at the next launch.
-  const { enabled: torOn, socksPort: torSocksPort } = torLaunch(config, endpointState)
-  // Off in the file starts the next launch without Tor only when the environment does not turn it on.
+  const tor = torSetting(endpointState)
+  const torOn = tor.enabled
+  const torSocksPort = torOn ? tor.proxy.port : null
+  // Saving Tor off stops it at the next launch only when the environment does not turn it on.
   if (torOn && endpointState.sources.torEnabled === "file") {
     turnTorOff = () => updateEndpoints(endpointsFilePath, { torEnabled: false }, settingRules)
   }
@@ -216,14 +217,14 @@ async function start() {
   // With Tor on, the wallet opens only once the Tor proxy answers. There is no fallback to a
   // direct connection.
   if (torOn) {
-    while (!(await checkProxy(config.tor.proxy))) {
-      if (!(await askToRetryTorProxy(config.tor.proxy.address))) {
+    while (!(await checkProxy(tor.proxy))) {
+      if (!(await askToRetryTorProxy(tor.proxy.address))) {
         await stopEverything()
         app.quit()
         return
       }
     }
-    torProxy = watchProxy(config.tor.proxy)
+    torProxy = watchProxy(tor.proxy)
   }
 
   // Tor's state, sent to the page with the bridge. With Tor on, the L1 proxy forwards requests
@@ -256,7 +257,12 @@ async function start() {
         builtAt: buildMeta?.builtAt,
         profile,
         profileProbe,
-        tor: { saved: torEnabled(config, endpointState), running: torOn, state: torStatus.state() },
+        tor: {
+          saved: torSetting(endpointState).enabled,
+          proxy: torSetting(endpointState).proxy.address,
+          running: torOn,
+          state: torStatus.state(),
+        },
       }),
     save: async (body) => {
       saveEndpoints(
@@ -267,9 +273,14 @@ async function start() {
       endpointState = loadEndpoints(endpointsFilePath, settingRules)
       profile = profileState()
     },
-    // Tor starts before the local server listens, so a changed Tor setting restarts the launcher.
+    testTor: (address) => checkProxy(parseProxyAddress(address)),
+    // The proxy is checked before the local server listens, so a changed Tor setting restarts the
+    // launcher.
     relaunch: async () => {
-      if (torEnabled(config, endpointState) === torOn) return walletSession.relaunch()
+      const next = torSetting(endpointState)
+      const torChanged =
+        next.enabled !== torOn || (torOn && next.proxy.address !== tor.proxy.address)
+      if (!torChanged) return walletSession.relaunch()
       restartOnClose = true
       let status
       try {

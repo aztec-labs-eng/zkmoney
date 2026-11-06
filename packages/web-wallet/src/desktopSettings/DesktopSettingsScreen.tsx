@@ -18,6 +18,7 @@ const ENV_NAMES: Record<ConfigKey, string> = {
   configProfileUrl: "OBSIDION_CONFIG_PROFILE_URL",
   bootFromBakedProfile: "OBSIDION_BOOT_FROM_BAKED_PROFILE",
   torEnabled: "OBSIDION_TOR_ENABLED",
+  torProxy: "OBSIDION_TOR_PROXY",
 }
 const NOT_HTTP = "Enter a full http(s) URL."
 const WRONG_SHAPE =
@@ -27,7 +28,10 @@ const WRONG_SHAPE =
 const REQUEST_TIMEOUT_MS = 15_000
 
 type Status = { tone: "error" | "info"; text: string }
-type Answer = { ok: true; status?: string } | { ok: false; error: string } | "no-answer"
+type Answer =
+  | { ok: true; status?: string; reachable?: boolean }
+  | { ok: false; error: string }
+  | "no-answer"
 
 /** Why the launcher or the wallet would refuse this URL; undefined when neither would. */
 function profileUrlError(url: string, shipped: boolean, network: Network): string | undefined {
@@ -173,7 +177,8 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
   const [url, setUrl] = useState(state.values.configProfileUrl ?? "")
   const [shipped, setShipped] = useState(state.values.bootFromBakedProfile === true)
   const [tor, setTor] = useState(state.tor?.saved === true)
-  const [saved, setSaved] = useState({ url, shipped, tor })
+  const [torProxy, setTorProxy] = useState(state.tor?.proxy ?? "")
+  const [saved, setSaved] = useState({ url, shipped, tor, torProxy })
   // Saving rewrites a settings file the launcher could not use, as its banner promises.
   const [repair, setRepair] = useState(state.problems.some((p) => p.source !== "env"))
   const [busy, setBusy] = useState(false)
@@ -183,12 +188,18 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
   const [resetAsked, setResetAsked] = useState(false)
 
   const typedUrl = url.trim()
+  const typedProxy = torProxy.trim()
   // A URL is checked once this page would put it to use: typed here, or brought back by turning the
   // switch off. One the launcher already runs on (an environment value among them) is its to report.
   const urlActivated = typedUrl !== saved.url || (saved.shipped && !shipped)
   const urlError = urlActivated ? profileUrlError(typedUrl, shipped, network) : undefined
   const configChanged =
-    repair || resetAsked || typedUrl !== saved.url || shipped !== saved.shipped || tor !== saved.tor
+    repair ||
+    resetAsked ||
+    typedUrl !== saved.url ||
+    shipped !== saved.shipped ||
+    tor !== saved.tor ||
+    typedProxy !== saved.torProxy
   const baked = state.profile.baked
   const canSave = editor.valid && urlError === undefined && !busy && !relaunching
 
@@ -215,9 +226,10 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     const payload = (await response.json().catch(() => ({}))) as {
       error?: string
       status?: string
+      reachable?: boolean
     }
     if (!response.ok) return { ok: false, error: payload.error ?? response.statusText }
-    return { ok: true, status: payload.status }
+    return { ok: true, status: payload.status, reachable: payload.reachable }
   }
 
   const save = async () => {
@@ -235,6 +247,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         bootFromBakedProfile: shipped,
         // Only a change the user made; the launcher keeps the file value otherwise.
         ...(state.tor && tor !== saved.tor ? { torEnabled: tor } : {}),
+        ...(state.tor && typedProxy !== saved.torProxy ? { torProxy: typedProxy } : {}),
       })
       if (answer === "no-answer") {
         return fail(
@@ -242,7 +255,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         )
       }
       if (!answer.ok) return fail(answer.error)
-      setSaved({ url: typedUrl, shipped, tor })
+      setSaved({ url: typedUrl, shipped, tor, torProxy: typedProxy })
       setRepair(false)
       setResetAsked(false)
       configPosted = true
@@ -285,6 +298,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     setUrl("")
     setShipped(false)
     setTor(false)
+    setTorProxy("")
     setResetAsked(true)
   }
 
@@ -429,13 +443,28 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         <TorSetting
           tor={state.tor}
           checked={tor}
+          proxy={torProxy}
           disabled={busy || relaunching}
           onChange={(checked) => {
             setTor(checked)
             setStatus(undefined)
           }}
+          onProxyChange={(proxy) => {
+            setTorProxy(proxy)
+            setStatus(undefined)
+          }}
+          onTest={async (proxy) => {
+            const answer = await post("/desktop-settings/test-tor", { torProxy: proxy })
+            if (answer === "no-answer") return null
+            return answer.ok ? answer.reachable === true : answer.error
+          }}
           envWarning={
-            state.sources.torEnabled === "env" && <EnvWarning name={ENV_NAMES.torEnabled} />
+            (state.sources.torEnabled === "env" || state.sources.torProxy === "env") && (
+              <>
+                {state.sources.torEnabled === "env" && <EnvWarning name={ENV_NAMES.torEnabled} />}
+                {state.sources.torProxy === "env" && <EnvWarning name={ENV_NAMES.torProxy} />}
+              </>
+            )
           }
         />
       )}

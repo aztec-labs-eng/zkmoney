@@ -140,9 +140,17 @@ receives, but not what is in them.
 ## <span id="using-tor"></span>Using Tor
 
 The app can send the wallet's traffic through the Tor network, so the services it talks to do not
-see your IP address. Tor is off unless you turn it on: tick **Send the wallet's traffic through
-Tor** on the settings page (see above) and click **Save & relaunch wallet**. The app restarts, and
-a **Tor** marker on the home screen shows it is on.
+see your IP address. The app does not include Tor: it uses Tor Browser or Tor running on your
+computer. Tor is off unless you turn it on:
+
+1. Start Tor Browser and leave it open, or start Tor.
+2. On the settings page (see above), under **Tor proxy**, tick **Send the wallet's traffic through
+   this proxy**. Keep the address `127.0.0.1:9150` for Tor Browser, or enter `127.0.0.1:9050` for
+   Tor, and click **Test**.
+3. Click **Save & relaunch wallet**. The app restarts, and a **Tor on** marker on the home screen
+   shows it is on.
+
+Another SOCKS5 proxy on your computer works too. The separate circuits below come from Tor.
 
 With Tor on:
 
@@ -151,9 +159,11 @@ With Tor on:
 - **Everything else**, the Aztec node, the enclave, zk.money's services and WalletConnect, shares
   one Tor circuit. None of them sees your IP address, but the Aztec node can still link its
   requests to each other.
-- **The app is slower**, and it waits for Tor to connect before it opens the wallet.
-- **Nothing falls back to a direct connection.** If Tor cannot connect at startup, the app offers
-  to retry, to turn Tor off and relaunch, or to quit.
+- **The app is slower**, and it opens the wallet only once your Tor proxy answers. Keep Tor Browser
+  or Tor running while you use the wallet.
+- **Nothing falls back to a direct connection.** If the proxy does not answer at startup, the app
+  offers to retry, to turn Tor off and relaunch, or to quit. If it stops while the app runs, the
+  wallet cannot reach its services until it is back.
 
 Tor does not cover:
 

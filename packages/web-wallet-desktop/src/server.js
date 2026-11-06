@@ -289,9 +289,11 @@ function handleSettingsRoute(request, response, pathname, settings, sendIndex) {
     return true
   }
 
-  const action = { [`${SETTINGS_PATH}/save`]: "save", [`${SETTINGS_PATH}/relaunch`]: "relaunch" }[
-    pathname
-  ]
+  const action = {
+    [`${SETTINGS_PATH}/save`]: "save",
+    [`${SETTINGS_PATH}/relaunch`]: "relaunch",
+    [`${SETTINGS_PATH}/test-tor`]: "testTor",
+  }[pathname]
   if (!action) return false
   if (request.method !== "POST") {
     response.writeHead(405, { Allow: "POST" })
@@ -313,6 +315,14 @@ function handleSettingsRoute(request, response, pathname, settings, sendIndex) {
     }
     if (!tokenMatches(settings.token, body.token)) {
       sendJson(response, 403, { error: "Invalid settings token — reopen the settings page" })
+      return
+    }
+    if (action === "testTor") {
+      try {
+        sendJson(response, 200, { ok: true, reachable: await settings.testTor(body.torProxy) })
+      } catch (error) {
+        sendJson(response, 400, { error: error.message })
+      }
       return
     }
     if (action === "save") {
@@ -372,7 +382,7 @@ function createLocalHttpsServer({
   injectEndpoints = null,
   // () => object | null — the desktop-bridge marker injected alongside it.
   injectBridge = null,
-  // { token, state, save, relaunch } — enables the /desktop-settings routes.
+  // { token, state, save, testTor, relaunch } — enables the /desktop-settings routes.
   settings = null,
   // { create, get, resolveCheck, openSubmitPage } — enables the /desktop/l1-submit routes.
   l1Submit = null,

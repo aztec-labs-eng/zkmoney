@@ -8,3 +8,9 @@
   margin: 0;
   padding-left: 20px;
 }
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}

@@ -54,7 +54,7 @@ The enclave URL is routing, not trust. Before encrypting anything to an enclave,
 
 ## Desktop and Tor
 
-zk.money Desktop sends every L1 read through the launcher's `/svc/l1/<group>` proxy and has an optional Tor setting ([launcher README](../../packages/web-wallet-desktop/README.md#tor); for users, [Using Tor](../../packages/desktop-download-web/content/desktop.md#using-tor)). The hosted wallet has neither. With Tor on (the bridge lists `tor`), the wallet allows 30 s per L1 request instead of 15 s, shows a Tor marker on Home, and the endpoint editor notes what Tor leaves out: a personal API key, and the L1 submit helper, which opens outside Tor.
+zk.money Desktop sends every L1 read through the launcher's `/svc/l1/<group>` proxy and can send its traffic through a Tor proxy the user runs, such as Tor Browser ([launcher README](../../packages/web-wallet-desktop/README.md#tor); for users, [Using Tor](../../packages/desktop-download-web/content/desktop.md#using-tor)). The hosted wallet has neither. With Tor on (the bridge lists `tor`), the wallet allows 30 s per L1 request instead of 15 s, shows a Tor marker on Home, and the endpoint editor notes what Tor leaves out: a personal API key, and the L1 submit helper, which opens outside Tor.
 
 ## Reporting
 

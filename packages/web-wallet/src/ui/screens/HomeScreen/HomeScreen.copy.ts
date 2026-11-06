@@ -25,11 +25,10 @@ export default {
   syncing: "Syncing deposits",
   syncingProgress: "Syncing deposits - {percent}%",
   tor: {
-    starting: "Tor connecting",
-    connected: "Tor",
-    restarting: "Tor reconnecting",
+    connected: "Tor on",
+    unreachable: "Tor not connected",
     title:
-      "zk.money Desktop sends the wallet's traffic through Tor. Settings → Endpoints says what it covers.",
+      "zk.money Desktop sends the wallet's traffic through your Tor proxy. Settings → Endpoints says what it covers.",
   },
   apy: "{apy} APY",
   apyTitle: "Current APY. The rate is variable and set by Sky.",
