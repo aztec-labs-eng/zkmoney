@@ -260,11 +260,11 @@ export async function recoverDeposit(
       },
       onHelperOpened: opts.onHelperOpened,
       onStage: opts.onStage,
-      pace: opts.session.pace,
+      pace: opts.session.page.pace,
     })
   } else {
     channel = await injectedWalletChannel(config, {
-      pace: opts.session.pace,
+      pace: opts.session.page.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
