@@ -46,19 +46,20 @@ describe("contactActivity", () => {
   const read = { records: [], loaded: true, failed: false }
   const unread = { records: [], loaded: false, failed: false }
   const failed = { records: [], loaded: false, failed: true }
-  const all = { transfers: read, deposits: read, requests: true, burns: true }
+  const all = { transfers: read, own: read, deposits: read, requests: true, burns: true }
 
   it.each([
     ["every source is read", all, true],
     ["reads failed", { ...all, transfers: failed, deposits: failed }, true],
     ["transfers load", { ...all, transfers: unread }, false],
+    ["this device's transfers failed and the rest load", { ...all, own: failed, transfers: unread }, false],
     ["deposits load", { ...all, deposits: unread }, false],
     ["requests load", { ...all, requests: false }, false],
     ["withdrawals load", { ...all, burns: false }, false],
   ])("hydrated while %s", (_, state, hydrated) => {
     const sources = contactActivity(
       { query: () => memoryStore<RecordSet<Transaction>>(state.transfers) } as unknown as Transfers,
-      { transfers: memoryStore(set<Transaction>([])) },
+      { transfers: memoryStore<RecordSet<Transaction>>(state.own) },
       {
         view: memoryStore([]),
         settled: memoryStore(state.requests),

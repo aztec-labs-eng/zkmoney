@@ -239,6 +239,15 @@ describe("a payment racing a cancel", () => {
     expect(requests.loaded.get()).toBe(true)
   })
 
+  it("settles only once the payments are read too", async () => {
+    const { requests, payments } = await open()
+    expect(requests.settled.get()).toBe(true)
+    payments.set({ ...NO_PAYMENTS, loaded: false, failed: false })
+    expect(requests.settled.get()).toBe(false)
+    payments.set({ ...NO_PAYMENTS, loaded: false, failed: true })
+    expect(requests.settled.get()).toBe(true)
+  })
+
   it("rejects a read while a payment source failed", async () => {
     const { requests, payments } = await open()
     payments.set({ ...NO_PAYMENTS, loaded: false, failed: true })

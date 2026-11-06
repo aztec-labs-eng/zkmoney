@@ -184,6 +184,9 @@ export function peerRows(
   ])
 }
 
+/** A failed read counts as read: a list shows what it has. */
+const settled = ({ loaded, failed }: { loaded: boolean; failed: boolean }) => loaded || failed
+
 /** The newest rows the recent people are read from. */
 const RECENT_PEOPLE_ROWS = 100
 
@@ -199,19 +202,18 @@ export function contactActivity(
   return derived(
     [
       mergedRows([recent, reads.transfers]),
+      recent,
+      reads.transfers,
       requests.view,
       requests.settled,
       sipaDeposits.view,
       withdrawals.list,
       withdrawals.settled,
     ] as const,
-    (transactions, requests, requestsSettled, deposits, burns, burnsSettled) => ({
-      // A failed read counts as read: the list shows what it has.
+    (transactions, newest, own, requests, requestsSettled, deposits, burns, burnsSettled) => ({
+      // Each read on its own: `mergedRows` reports a failure while another read is still loading.
       hydrated:
-        (transactions.loaded || transactions.failed) &&
-        (deposits.loaded || deposits.failed) &&
-        requestsSettled &&
-        burnsSettled,
+        settled(newest) && settled(own) && settled(deposits) && requestsSettled && burnsSettled,
       transactions: transactions.records,
       requests,
       sipaDeposits: deposits.records,
