@@ -170,36 +170,20 @@ describe("createAccountRecord", () => {
   const entered = (record: AccountRecord) =>
     record.apply({ type: "entered" }).then((r) => r !== undefined)
 
-  it("lets a sign-in replace an unreadable blob, which this record and the next open read", async () => {
+  it("stays failed after a sign-in replaces an unreadable blob, which the next open reads", async () => {
     const blob = "not json"
     const backend = memoryBackend(new Map([["obsidion_accounts", blob]]))
     const record = createAccountRecord({ db: openDatabase(backend) })
-    const seen: unknown[] = []
-    record.view.subscribe(() => seen.push(record.view.get().value))
     await expect(record.get()).rejects.toThrow()
     await expect(entered(record)).rejects.toThrow()
-    await record.apply(SAVED)
-    expect(await record.get()).toEqual(saved)
+    expect(await record.apply(SAVED)).toEqual(saved)
     await new Promise((r) => setTimeout(r))
-    expect(record.view.get()).toMatchObject({ value: saved, loaded: true, failed: false })
-    expect(seen.at(-1)).toEqual(saved)
-    expect(await entered(record)).toBe(true)
-    expect(await createAccountRecord({ db: openDatabase(backend) }).get()).toMatchObject(saved)
-    expect(backend.entries.get("obsidion_accounts")).toBe(blob)
-  })
-
-  it("tells a listener nothing once it unsubscribed, the replacement's reopen included", async () => {
-    const backend = memoryBackend(new Map([["obsidion_accounts", "not json"]]))
-    const record = createAccountRecord({ db: openDatabase(backend) })
-    const listener = vi.fn()
-    const off = record.view.subscribe(listener)
     await expect(record.get()).rejects.toThrow()
-    off()
-    listener.mockClear()
-    await record.apply(SAVED)
-    await new Promise((r) => setTimeout(r))
-    expect(record.view.get()).toMatchObject({ value: saved, loaded: true, failed: false })
-    expect(listener).not.toHaveBeenCalled()
+    expect(record.view.get()).toMatchObject({ value: undefined, failed: true })
+    const next = createAccountRecord({ db: openDatabase(backend) })
+    expect(await next.get()).toEqual(saved)
+    expect(await entered(next)).toBe(true)
+    expect(backend.entries.get("obsidion_accounts")).toBe(blob)
   })
 
   it("never replaces a newer build's account it cannot open", async () => {

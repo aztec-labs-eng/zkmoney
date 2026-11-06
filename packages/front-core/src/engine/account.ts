@@ -120,49 +120,31 @@ export interface AccountRecord {
 const CURRENT = "current"
 const KEY = `acct/account/${CURRENT}`
 
-/** A sign-in's save over a failed open writes a replacement, which the next open keeps. */
+/**
+ * A failed open stays failed. A sign-in's save over an unreadable blob writes a replacement, which
+ * the next session's open reads.
+ */
 export function createAccountRecord({ db }: { db: Database }): AccountRecord {
-  const open = () => {
-    const store = persistentStore<AccountState>(db, {
-      prefix: "acct/account",
-      version: 1,
-      id: () => CURRENT,
-      load: "all",
-      migrate: (from, w) => migrateAccount(from, w, { db, key: KEY }),
-    })
-    const view = derived([store.view], ({ records, loaded, failed }) => ({
+  const store = persistentStore<AccountState>(db, {
+    prefix: "acct/account",
+    version: 1,
+    id: () => CURRENT,
+    load: "all",
+    migrate: (from, w) => migrateAccount(from, w, { db, key: KEY }),
+  })
+  return {
+    view: derived([store.view], ({ records, loaded, failed }) => ({
       value: records[0],
       loaded,
       failed,
-    }))
-    return { store, view }
-  }
-  // A replacement saved over a failed open opens the store again, so its reads and view load.
-  const opened = memoryStore(open())
-  const store = () => opened.get().store
-  return {
-    view: {
-      get: () => opened.get().view.get(),
-      subscribe(listener) {
-        let off = opened.get().view.subscribe(listener)
-        const offOpened = opened.subscribe(() => {
-          off()
-          off = opened.get().view.subscribe(listener)
-          listener()
-        })
-        return () => {
-          offOpened()
-          off()
-        }
-      },
-    },
-    get: (w) => store().get(CURRENT, w),
+    })),
+    get: (w) => store.get(CURRENT, w),
     apply: async (event) => {
-      const failed = await store().ready.then(
+      const failed = await store.ready.then(
         () => undefined,
         (error: unknown) => ({ error }),
       )
-      if (!failed) return store().apply(CURRENT, (s) => accountTransition(s, event, Date.now()))
+      if (!failed) return store.apply(CURRENT, (s) => accountTransition(s, event, Date.now()))
       if (event.type !== "saved") throw failed.error
       const replacement = accountTransition(undefined, event, Date.now())
       // Only an unreadable blob leaves no record; a newer build's record stays.
@@ -170,8 +152,6 @@ export function createAccountRecord({ db }: { db: Database }): AccountRecord {
         if ((await w.get(KEY)) !== undefined) throw failed.error
         w.put(KEY, encodeRecord(replacement))
       })
-      opened.set(open())
-      await store().ready
       return replacement
     },
   }
