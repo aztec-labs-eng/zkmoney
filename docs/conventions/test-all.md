@@ -127,7 +127,8 @@ to it. A new issue is labeled `test-failure` and assigned to the commit's author
 #obsidion-ci. `.github/ci-people.json` maps GitHub logins to Slack member ids and Linear users. Add
 yourself there to be tagged and assigned. The failed run also starts a LabsBox session, which tells
 a flake from a real break. For a flake it opens a retry entry PR, and for a break a fix PR that
-says "Fixes ZKM-<n>".
+says "Fixes ZKM-<n>". When LabsBox opens a PR that fixes an issue,
+`.github/workflows/request-fix-review.yml` requests a review from the issue's assignee.
 
 ## The commands
 

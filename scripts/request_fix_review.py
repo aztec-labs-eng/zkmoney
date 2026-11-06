@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Requests a review of a LabsBox fix PR from the assignees of the CI issues it fixes.
+"""Requests a review of a LabsBox PR from the assignees of the Linear issues it fixes.
 
 If GitHub refuses the request, a PR comment mentions them instead. It never fails the job.
 """
@@ -22,15 +22,15 @@ def run_gh(*args):
 
 
 def reviewers(body, author, query):
-    """The GitHub logins of the assignees of the CI issues the body fixes, without the PR's author."""
+    """The GitHub logins of the assignees of the issues the body fixes, without the PR's author."""
     logins = {person.get("linear"): login for login, person in ci_owners.people().items()}
     names = []
     for identifier in dict.fromkeys(match.upper() for match in FIXES_RE.findall(body or "")):
         try:
-            issue = ci_linear.issue(identifier, query)
+            user = ci_linear.assignee(identifier, query)
         except ValueError:
             continue  # a mistyped identifier
-        if issue and ci_linear.is_ci_issue(issue) and (name := logins.get(issue["assignee"])) and name != author:
+        if (name := logins.get(user)) and name != author:
             names.append(name)
     return list(dict.fromkeys(names))
 
@@ -39,7 +39,7 @@ def request(env, gh, query):
     repo, pr = env["GITHUB_REPOSITORY"], env["PR_NUMBER"]
     names = reviewers(env.get("PR_BODY"), env.get("PR_AUTHOR"), query)
     if not names:
-        print("request_fix_review: the PR fixes no assigned CI issue")
+        print("request_fix_review: the PR fixes no issue assigned to someone in .github/ci-people.json")
         return
     try:
         gh("api", "-X", "POST", f"repos/{repo}/pulls/{pr}/requested_reviewers",
@@ -52,7 +52,7 @@ def request(env, gh, query):
             return  # an earlier event already mentioned them
         mentions = " ".join(f"@{name}" for name in names)
         gh("api", "-X", "POST", f"repos/{repo}/issues/{pr}/comments",
-           "-f", f"body={mentions}: this LabsBox PR fixes a CI issue assigned to you. Please review it.\n\n{MARKER}")
+           "-f", f"body={mentions}: this LabsBox PR fixes an issue assigned to you. Please review it.\n\n{MARKER}")
 
 
 def main(env=os.environ, gh=run_gh, query=None):

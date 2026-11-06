@@ -1,4 +1,4 @@
-"""Tests for request_fix_review.py, against a fake GitHub and Linear. Run: scripts/run_test.sh flake-log"""
+"""Tests for request_fix_review.py, against a fake GitHub and Linear. Run: scripts/run_test.sh ci-scripts"""
 import os
 import sys
 import unittest
@@ -9,14 +9,12 @@ import request_fix_review as r  # noqa: E402
 from fake_github import FakeGitHub  # noqa: E402
 from fake_linear import FakeLinear  # noqa: E402
 
-CI = "`ci-test:0123456789abcdef`"
-# ZKM-1 is a flake assigned to alice, ZKM-2 a failure assigned to bob, ZKM-3 a CI issue assigned to
-# someone outside the people map, and ZKM-4 an issue CI did not file.
+# ZKM-3 is assigned to someone outside the people map, and ZKM-4 to nobody.
 ISSUES = [
-    {"identifier": "ZKM-1", "description": f"flake\n\n{CI}", "assignee": "lin-alice"},
-    {"identifier": "ZKM-2", "description": f"failure\n\n{CI}", "assignee": "lin-bob"},
-    {"identifier": "ZKM-3", "description": f"failure\n\n{CI}", "assignee": "lin-carol"},
-    {"identifier": "ZKM-4", "description": "a feature", "assignee": "lin-alice"},
+    {"identifier": "ZKM-1", "assignee": "lin-alice"},
+    {"identifier": "ZKM-2", "assignee": "lin-bob"},
+    {"identifier": "ZKM-3", "assignee": "lin-carol"},
+    {"identifier": "ZKM-4"},
 ]
 BODY = "Fixes ZKM-1, and closes zkm-2.\n\nAlso fixes ZKM-3, ZKM-4, ZKM-77 (no such issue). Fixes ZKM-1 again."
 ENV = {"GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "9", "PR_AUTHOR": "labsbox[bot]", "PR_BODY": BODY}
@@ -28,7 +26,7 @@ class RequestFixReviewTest(unittest.TestCase):
         ci_owners.people = lambda: {"alice": {"linear": "lin-alice"}, "bob": {"linear": "lin-bob"}}
         self.addCleanup(setattr, ci_owners, "people", real)
 
-    def test_picks_the_assignees_of_each_fixed_ci_issue(self):
+    def test_picks_the_assignees_of_each_fixed_issue(self):
         for body, author, want in (
             (BODY, "labsbox[bot]", ["alice", "bob"]),
             (BODY, "alice", ["bob"]),

@@ -1,4 +1,4 @@
-# A LabsBox PR that fixes a CI-filed Linear issue asks that issue's assignee to review it
+# A LabsBox PR that fixes a Linear issue asks that issue's assignee to review it
 # (scripts/request_fix_review.py). pull_request_target runs this file as it is on the base branch, and
 # the job checks out only the base commit, so nothing from the PR runs with the write token.
 name: Request review of a LabsBox fix
