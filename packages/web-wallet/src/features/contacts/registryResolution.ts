@@ -25,7 +25,7 @@ function resolutionOpts(config: WebWalletConfig, tuple?: OxideEnvTuple, signIn =
     expectedGitSha: config.oxideProfile.expectedGitSha,
     tuple,
     retiredRollupVersions: signIn
-      ? async () => (await getRetiredRollupSources(config)).map((source) => source.rollupVersion)
+      ? async () => (await getRetiredRollupSources(config)).map((source) => source.rollupVersion) // eslint-disable-line local/page-singleton -- ZKM-1778
       : undefined,
   }
 }
@@ -35,7 +35,9 @@ export async function resolveTagViaRegistry(tag: string): Promise<RegistryTagRes
   if (import.meta.env.DEV && isDemoMode()) {
     return (await import("../../dev/contactDemo")).demoContactResolution(tag, false)
   }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return resolveViaFrontCore(tag, resolutionOpts(config, await getOxideTuple(config)))
 }
 
@@ -44,6 +46,7 @@ export async function resolveTagForCommit(tag: string): Promise<RegistryTagResol
   if (import.meta.env.DEV && isDemoMode()) {
     return (await import("../../dev/contactDemo")).demoContactResolution(tag, true)
   }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return resolveViaFrontCore(tag, resolutionOpts(getConfig()))
 }
 
@@ -55,7 +58,9 @@ export async function resolveSignInTag(tag: string): Promise<RegistryTagResoluti
   if (import.meta.env.DEV && isDemoMode()) {
     return (await import("../../dev/contactDemo")).demoContactResolution(tag, false)
   }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return resolveViaFrontCore(tag, resolutionOpts(config, await getOxideTuple(config), true))
 }
 
@@ -64,6 +69,7 @@ export async function resolveSignInTagForCommit(tag: string): Promise<RegistryTa
   if (import.meta.env.DEV && isDemoMode()) {
     return (await import("../../dev/contactDemo")).demoContactResolution(tag, true)
   }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return resolveViaFrontCore(tag, resolutionOpts(getConfig(), undefined, true))
 }
 

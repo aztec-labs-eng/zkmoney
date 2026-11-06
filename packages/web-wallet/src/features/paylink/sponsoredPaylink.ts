@@ -716,6 +716,7 @@ export function createSponsoredLink(
   if (opts.email && !emailLockedLinksEnabled) {
     return Promise.reject(new EmailPaylinkUnsupportedError())
   }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
@@ -759,6 +760,7 @@ async function createSponsoredLinkFlow(
   }
   const flavor: LinkFlavor = email ? "email" : "direct"
 
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
@@ -945,6 +947,7 @@ async function claimSponsoredLinkFlow(
   // every failure after it, the voucher's refusal included, is the link's claim's.
   const note = await claimNote(op, deps, params, prepare.within(readPaylinkNote(svc, params)))
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { operationId } = op
@@ -1176,7 +1179,9 @@ export async function registrationSlice(
   if (noteAmount === undefined) {
     throw new RegistrationFundingError("unpriced", "the link's amount is unknown")
   }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const unpriced = (what: string, err: unknown) =>
     new RegistrationFundingError(
@@ -1226,6 +1231,7 @@ async function registrationPublish(
   record: PendingRegistrationRecord,
   batched: boolean,
 ) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const address = record.sipaAddress.toLowerCase()
   const { sipaDeposits: store, holdBroadcast, registrationPayloads } = deps.session
@@ -1333,6 +1339,7 @@ async function seedRegistrationBurn(
   const store = deps.session.withdrawals
   await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(getConfig())
   const localId = newWithdrawalLocalId()
   const startTime = Date.now()
@@ -1502,6 +1509,7 @@ async function claimLinkToL1Flow(
 ): Promise<WithdrawalRecord> {
   const startedAt = Date.now()
   onStage("building")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const network = getConfig().network
   const liveDeps = await readyPaylinkDeps(input)
   const { params, note, tuple } = await readPaylinkSource(liveDeps, fragment)
@@ -1517,6 +1525,7 @@ async function claimLinkToL1Flow(
   const decimals = tokenDecimalsForNetwork(network)
   assertWithinWithdrawalLimit(
     amount,
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     await txAmountCap(l1PublicClient(getConfig()), tuple.portal as Address),
     "link",
     decimals,
@@ -1579,6 +1588,7 @@ async function claimLinkToL1Flow(
       ...swapRecordFields(swap, quote),
     },
     burn: (seeded, onTxHash) => {
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
       onStage("proving")
       // Off the persisted record, so what the burn pays can never drift from what was written.
@@ -1732,6 +1742,7 @@ async function recoverSponsoredLinkFlow(
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
     throw new PaylinkWindowClosedError()
   }
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   // The link carries no amount; the create row does.
   const rowAmount = row?.token?.amount
@@ -1812,6 +1823,7 @@ export function decodeLink(fragment: string): PaymentLink {
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const link = linkShape(fragment, undefined, tokenDecimalsForNetwork(config.network), flavor)
   return isRetiredLink(params, config) ? { ...link, status: "retired" } : link
@@ -1911,6 +1923,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     // read cannot pin the screen's status check; without it the link shows as claimable now and
     // the contract still gates the claim.
     const resolved = await withTimeout(svc.resolveLink(params, deps.account), NOTE_READ_TIMEOUT_MS)
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const decimals = tokenDecimalsForNetwork(getConfig().network)
     const senderTag = await verifiedSenderTag(resolved.senderTag, resolved.from)
     return {

@@ -17,6 +17,7 @@ export function useScreenedAddress(
   const screener = useScreener()
   const { lastScreened, screen } = useAddressScreening(screener)
   const debounceMs = opts.debounceMs ?? 0
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!address) {
       void screen("")
@@ -28,6 +29,7 @@ export function useScreenedAddress(
 
   const verdict =
     address && lastScreened?.address === address.toLowerCase() ? lastScreened : null
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (verdict?.status === "blocked") fireEvent("screening_blocked", { flow })
   }, [verdict?.status, verdict?.address, flow])

@@ -64,6 +64,7 @@ export async function remindRequestById(
   const broadcaster = getRequestBroadcaster()
   const networkId = valueOf(session.wallet)?.networkId
   if (!target || !broadcaster || !requesterTag || !tokenAddress || !networkId) return false
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const walletAsset = resolveAssetConstants(config.network).DAI
   const delivered = await announceOutgoingRequest(target, {

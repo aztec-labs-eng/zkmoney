@@ -14,7 +14,7 @@ import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
-import { type OnboardingKeys } from "../../../session/account"
+import type { OnboardingKeys } from "../../../session/account"
 import { reusePasskeyAccount } from "../../identity/passkeyAccount"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
@@ -42,14 +42,17 @@ export function RegistrationRefundAction({
   holdsFunds?: boolean
 }) {
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const { gate, state, cancel } = useCeremonyGate()
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
   const earnedAsk = formatDepositDue(
     askedTotal("earned_tag"),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     tokenDecimalsForNetwork(getConfig().network),
   )
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => cancel, [cancel])
   const [deposit, setDeposit] = useState<SipaDeposit>()
   const [busy, setBusy] = useState(false)

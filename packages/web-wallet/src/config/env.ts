@@ -336,14 +336,18 @@ export function loadConfig(
   }
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let cached: WebWalletConfig | undefined
 type LiveProfileRequest = Pick<
   ResolveWalletProfileInput,
   "profileUrl" | "expectedProfileId" | "expectedZkJwtVkeyHash"
 > & { network: Network }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let liveProfileRequest: LiveProfileRequest | undefined
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let contractServiceOptions: ContractServiceOptions | undefined
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let liveProfileFetchImpl: typeof fetch | undefined
 
 /**

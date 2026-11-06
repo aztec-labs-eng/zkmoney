@@ -35,6 +35,7 @@ export const savingsResource = (
   )
 
 /** The latest replay on this page: the account it ran for and whether it ended clean. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
 const replayed = createExternalState<{ account: string; complete: boolean } | undefined>(undefined)
 
 /**

@@ -90,7 +90,9 @@ async function scanSources(sources: readonly WithdrawableSource[]) {
 
 /** The own-wallet route's gas, in USD: every refund it sends, at the withdrawal subsidy's model. */
 async function refundGasUsd(reads: readonly SourceRead[]) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const subsidy = (await getOxideTuple(config)).withdrawalSubsidy
   if (!subsidy) return undefined
   const kinds = reads.flatMap(({ read }) => planFrozenSelfRefunds(read).map((batch) => batch.kind))
@@ -100,6 +102,7 @@ async function refundGasUsd(reads: readonly SourceRead[]) {
 
 /** `pace`: the page's, which the zk.money route's settle wait reads on. */
 export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "foreignMs"> }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const navigate = useNavigate()
   const sources = useWithdrawableSources()
@@ -140,6 +143,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const networkReady = useNetworkReady()
   const funds = scanned?.funds
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     let live = true
     setScanned(undefined)
@@ -177,6 +181,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     }
   }, [zk, scan])
   // Withdraw stops offering what no batch refunds, such as a note above the portal's cap.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!funds || done) return
     if (!funds.main.refundable)
@@ -186,12 +191,14 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   }, [funds, done])
   // Read again once the user leaves: before that, the gate would replace this screen.
   const mounted = useRef(true)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(
     () => () => {
       mounted.current = false
     },
     [],
   )
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (done || zkDone) return noteOldVersionWithdrawn
   }, [done, zkDone])

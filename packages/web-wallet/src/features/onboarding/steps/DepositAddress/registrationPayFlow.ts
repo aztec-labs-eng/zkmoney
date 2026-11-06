@@ -55,6 +55,7 @@ export type PayInputs = PayTarget & {
 export const PAY_IO = {
   /** The configured chain's client; a row on another chain refuses. */
   chain(chainId: number) {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     if (config.l1ChainId !== chainId) throw new WalletError("deposit.switchNetwork")
     return l1PublicClient(config)

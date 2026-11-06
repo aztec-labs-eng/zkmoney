@@ -162,6 +162,7 @@ async function cashOutLinkFlow(
   planned?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const network = getConfig().network
 
   // Re-screen at the commit point, before the burn: oxide's relayer enforces the same policy when
@@ -180,6 +181,7 @@ async function cashOutLinkFlow(
   const decimals = tokenDecimalsForNetwork(network)
   assertWithinWithdrawalLimit(
     amount,
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     await txAmountCap(l1PublicClient(getConfig()), tuple.portal as Address),
     "link",
     decimals,
@@ -236,6 +238,7 @@ async function cashOutLinkFlow(
       ...swapRecordFields(swap, quote),
     },
     burn: (seeded, onTxHash) => {
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
       onStage?.("proving")
       return exitPaylinkWithVoucher({

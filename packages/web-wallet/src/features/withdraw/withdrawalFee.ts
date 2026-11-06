@@ -12,8 +12,11 @@ import { getAddress, type Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const executors = new Map<string, Promise<WithdrawalExecutor>>()
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const subsidies = new Map<string, Promise<Address>>()
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const factoryPortals = new Map<string, Promise<SkyFactoryPortals>>()
 
 /** One read per key for the session; a failed read is dropped. */
@@ -37,6 +40,7 @@ export function withdrawalExecutorAt(
   kind: WithdrawalExecutorKind = "plain",
 ): Promise<WithdrawalExecutor> {
   return readOnce(executors, `${kind}:${getAddress(address)}`, () =>
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     readWithdrawalExecutor(l1PublicClient(getConfig()), address, kind),
   )
 }
@@ -44,6 +48,7 @@ export function withdrawalExecutorAt(
 /** The withdrawal subsidy the executor at `address` created; an immutable, read once per session. */
 export function executorSubsidyAt(address: Address): Promise<Address> {
   return readOnce(subsidies, getAddress(address), () =>
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     readExecutorSubsidy(l1PublicClient(getConfig()), address),
   )
 }
@@ -51,6 +56,7 @@ export function executorSubsidyAt(address: Address): Promise<Address> {
 /** The portals a Sky escrow factory's escrows deposit into; immutables, read once per session. */
 export function skyFactoryPortalsAt(factory: Address): Promise<SkyFactoryPortals> {
   return readOnce(factoryPortals, getAddress(factory), () =>
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     readSkyFactoryPortals(l1PublicClient(getConfig()), factory),
   )
 }
@@ -75,6 +81,7 @@ export async function withdrawalExecutorFee(tuple: OxideEnvTuple): Promise<bigin
 
 /** The active deployment's executor. */
 export async function activeWithdrawalExecutor(): Promise<WithdrawalExecutor> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return withdrawalExecutor(await getOxideTuple(getConfig()))
 }
 
@@ -86,6 +93,7 @@ export async function activeWithdrawalFee(): Promise<bigint> {
 /** {@link activeWithdrawalFee} for a render; undefined until it lands, or while `enabled` is false. */
 export function useActiveWithdrawalFee(enabled = true): bigint | undefined {
   const [fee, setFee] = useState<bigint>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!enabled) return
     let live = true

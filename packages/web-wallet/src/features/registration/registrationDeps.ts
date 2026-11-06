@@ -26,7 +26,7 @@ import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
-import { type OnboardingKeys } from "../../session/account"
+import type { OnboardingKeys } from "../../session/account"
 import type { SignupStash } from "./signupStash"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
 import { readRegistrationSchedule, resolveBeneficiary } from "./registrationTerms"
@@ -95,6 +95,7 @@ export async function registrationAddressDeps(
   l1Client?: PublicClient,
   grantToken?: string,
 ) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { tuple, env, publicClient: envClient } = await oxideEnvFor(config)
   const publicClient = l1Client ?? envClient
   return {
@@ -170,6 +171,7 @@ export async function buildRetrySignDeps(
   deposits: Pick<SipaDeposits, "get" | "apply">,
   account: AccountOf,
 ): Promise<OxideSignDeps> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
     masterSecret: keys.secretKey,
@@ -223,6 +225,7 @@ export async function buildClaimSubscribeWitness(
   config: WebWalletConfig,
   nameHash?: Hex,
 ): Promise<NameClaimWitness> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const node = nameHash ?? composeWireNameHash(handle, ensDomain)

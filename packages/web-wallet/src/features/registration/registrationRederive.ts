@@ -49,6 +49,7 @@ export async function registrationCandidates(
   const [owner, scheduleFee, { resolver }] = await Promise.all([
     deps.l1.predictAccountAddress(deps.env.factory, deriveBootstrapKey(secret).address as Address),
     deps.scheduleFee(),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     oxideEnvFor(config),
   ])
   const nameHash = composeWireNameHash(handle, deps.env.ensDomain)

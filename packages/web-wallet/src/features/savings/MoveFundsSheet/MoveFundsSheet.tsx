@@ -103,6 +103,7 @@ export function sharesFor(
  * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
  * proof and the send carry on under the bell. Cancel is honored only while the burn is still building.
  */
+// eslint-disable-next-line local/page-singleton -- ZKM-1778
 const savingsDeployment = () => getSavingsTuple(getConfig())
 
 export function MoveFundsSheet({
@@ -189,6 +190,7 @@ export function MoveFundsSheet({
   const key =
     burnAtomic === undefined ? "" : `${direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!key || burnAtomic === undefined || burnAtomic <= 0n || overspent) {
       setPriced(null)

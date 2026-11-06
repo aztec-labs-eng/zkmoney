@@ -167,3 +167,13 @@ export async function bestEffort<T>(code: ErrorCode, work: Promise<T>): Promise<
     return undefined
   }
 }
+
+/** `bestEffort` for synchronous work: a throw is logged and `fallback` returned. */
+export function bestEffortSync<T>(fn: () => T, fallback: T): T {
+  try {
+    return fn()
+  } catch (e) {
+    console.warn("[bestEffort]", e)
+    return fallback
+  }
+}

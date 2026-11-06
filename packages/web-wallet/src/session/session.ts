@@ -201,7 +201,6 @@ export interface PageSessions {
  * `app/sessionTasks.ts` adds its builder's result here as `features` and the page as `page`, so
  * `session/` names those types without importing `app/`.
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an augmentation target
 export interface SessionParts {}
 type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 type SessionPage = SessionParts extends { page: infer P } ? P : never
@@ -266,6 +265,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const opened = () => {
     const { storageId, passkeyMap, credentialId } = deps.device.get()
     if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     return recordAddress(passkeyMap, getConfig().rpId, credentialId)
   }
   const identity = createIdentity({ db, legacy: deps.database, opened })
@@ -275,6 +275,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     // Older builds kept the hold under the page's root, by network and account.
     legacyKey: () => {
       const address = opened()?.toLowerCase()
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       return address && `webwallet.deposit.unresolved-send.${getConfig().network}.${address}`
     },
   })
@@ -545,8 +546,10 @@ export function openSession(deps: SessionDeps): Session {
   }
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const current = memoryStore<Session | null>(null)
 /** The first account this page served: no other account's stores open before it reloads. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let pageAccount: string | undefined
 
 /** The open session: null before boot opens one and once sign-out closes it. */
@@ -708,6 +711,7 @@ export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 /** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useAssetDemand(ready: boolean): void {
   const { token, teeSigner } = useSession()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!ready) return
     token?.demand()

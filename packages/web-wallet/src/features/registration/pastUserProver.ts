@@ -16,6 +16,7 @@ export function signPastUserMessage(wagmi: Config, account: Hex): Promise<Hex> {
 }
 
 export function pastUserLeavesUrl(): string {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return new URL(`${getConfig().accountServiceUrl}/domain/eligibility/leaves`, location.href).href
 }
 
@@ -29,12 +30,12 @@ function inWorker(req: PastUserProofRequest): Promise<PastUserProofReply & { ok:
       if (data.ok) resolve(data)
       else {
         console.error("[past-user] worker failed:", data.error)
-        reject(data.notPastUser ? new NotPastUserError() : new Error(data.error))
+        reject(data.notPastUser ? new NotPastUserError() : new WalletError("unknown", data.error))
       }
     }
     worker.onerror = (event) => {
       console.error("[past-user] worker error", event.message, event.filename, event.lineno, event)
-      reject(new Error(event.message || "The proving worker did not load."))
+      reject(new WalletError("unknown", event.message || "The proving worker did not load."))
     }
     worker.postMessage(req)
   }).finally(() => worker.terminate())

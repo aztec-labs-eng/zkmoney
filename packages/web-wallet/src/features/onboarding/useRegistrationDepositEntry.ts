@@ -121,6 +121,7 @@ export interface RegistrationDepositEntry {
  * confirms until the SIPA rail's own deposit row takes over.
  */
 export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const session = useSession()
   useStore(session.registrations.view)

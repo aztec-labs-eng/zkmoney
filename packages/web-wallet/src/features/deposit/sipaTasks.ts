@@ -140,7 +140,9 @@ export interface SipaPipelineDeps {
 
 /** A pass's inputs read once per run. */
 async function railInputs(store: SipaDeposits, networkId: string) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const [meta, rows] = await Promise.all([pinnedToken(config, tuple), railRows(config)])
   // Every sweep recorded before rows was claimed through the pinned bridge.

@@ -46,12 +46,15 @@ async function fromSourceGeneration(
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
   handle: string | undefined,
 ): Promise<SipaDepositFields | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const masterSecret = await auth.getSecretKey()
   if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
   const publicClient = l1PublicClient(config)
   const [current, sources, scanHead] = await Promise.all([
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getOxideTuple(config),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getOtherManifestSources(config),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])

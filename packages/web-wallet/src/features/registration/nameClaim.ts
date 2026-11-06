@@ -80,6 +80,7 @@ export async function requireNameClaim(
 
   let fresh: NameClaimResponse
   try {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const accountService = accountServiceFor(getConfig(), keys, own.signup?.grantToken(record.tag))
     fresh = await withClaimRetry(
       () =>

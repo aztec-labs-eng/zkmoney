@@ -13,6 +13,7 @@ function errorReportText(payload: ErrorModalPayload): string {
     payload.detail ? `Detail: ${payload.detail}` : null,
     payload.context ? `Context: ${payload.context}` : null,
     `Time: ${new Date().toISOString()}`,
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     `Network: ${getConfig().network}`,
   ]
     .filter((line): line is string => line !== null)

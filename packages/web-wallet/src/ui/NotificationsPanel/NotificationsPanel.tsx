@@ -26,6 +26,7 @@ import { pendingTicketRegistration } from "../../features/paylink/ticketContinua
 import { TabLine, type TabPlace } from "../../features/operations/TabLine"
 import styles from "./NotificationsPanel.module.css"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const panelOpen = createExternalState(false)
 
 /** Panel visibility, shared so any flow can open what the bell owns. */

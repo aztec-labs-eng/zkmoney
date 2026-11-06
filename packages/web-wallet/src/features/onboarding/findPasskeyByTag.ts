@@ -33,6 +33,7 @@ export type PasskeyByTagLookup =
   | Exclude<PasskeyCredentialsByTag, { kind: "resolved" }>
 
 const readByTag = (tag: string, resolveTag: typeof resolveSignInTagForCommit) => {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const l1 = createOxideL1Reader(l1PublicClient(getConfig()))
   return readPasskeyCredentialsByTag(tag, {
     resolveTag,

@@ -133,6 +133,7 @@ export const SIGN_IN_IO = {
   claimTag: ((...args) => claimTag(...args)) as typeof claimTag,
   collectKeys: collectOnboardingKeys,
   confirmTag,
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   warm: getOxideTuple,
   retired: listRetiredUsertagCandidates,
   leave: leavePage,
@@ -159,6 +160,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
   const io = { ...SIGN_IN_IO, ...deps.io }
   const { session } = deps
   const { auth, device } = session
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const passkeyMap = () => device.get().passkeyMap
   const keysOf = (credentialId: string) => walletKeysFor(passkeyMap(), config.rpId, credentialId)

@@ -51,6 +51,7 @@ export async function pinnedToken(
 
 /** The pinned table's rows the pipeline claims through, each token's metadata read off L1. */
 export async function railRows(config: WebWalletConfig): Promise<SipaRow[]> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const table = await getDeploymentTable(config)
   return sipaRows(table, config.l1ChainId, (token) => tokenMetadata(config, token))
 }
@@ -86,6 +87,7 @@ export function sipaKeysResource(
     async ([, account]) => {
       const msk = await secretKey()
       if (!msk) return undefined
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const tuple = await getOxideTuple(getConfig())
       return {
         account,
@@ -117,8 +119,11 @@ export function sipaDiscoveryResource(wallet: Resource<ObsidionWallet>): Resourc
     "sipaDiscovery",
     { from: [wallet], lazy: true, backoff: { baseMs: 5_000, maxMs: 300_000 } },
     async ([wallet]) => {
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const config = getConfig()
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const tuple = await getOxideTuple(config)
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const { address: sponsorFpc } = await ContractService.getInstance().getContractRecord(
         DEFAULT_CONTRACTS.claimFpc,
       )
@@ -157,7 +162,9 @@ export function resolverDeploymentsResource(
     "resolverDeployments",
     { from: [keys], lazy: true, backoff: "manual" },
     async ([keys]) => {
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const config = getConfig()
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const tuple = await getOxideTuple(config)
       const [meta, rows] = await Promise.all([pinnedToken(config, tuple), railRows(config)])
       const deployments = await readResolverDeployments({
