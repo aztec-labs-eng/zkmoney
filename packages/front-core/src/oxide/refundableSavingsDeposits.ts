@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { FrozenDepositDescriptor, SourceSavingsMove } from "@obsidion/core/types"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -83,7 +84,7 @@ async function routeDeposits<T extends RouteDeposit>(
         amount === undefined ||
         log.blockNumber === null
       )
-        throw new Error("The route deposit has incomplete refund inputs")
+        throw new WalletError("scan.incomplete", "A route deposit log has incomplete refund inputs")
       descriptors.set(key, {
         messageKey: key,
         messageLeafIndex: index.toString(),

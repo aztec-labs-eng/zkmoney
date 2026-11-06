@@ -22,11 +22,16 @@ export async function sourceMoveDeposits(o: {
   scanHead: bigint
 }) {
   const { chain } = o
-  if (chain.kind !== "pxe") return []
+  // A move into the portal burns on another bridge of its rollup.
+  const bridges = o.sourceTuples.filter(
+    (b) =>
+      b.rollupVersion === o.tuple.rollupVersion &&
+      b.portal.toLowerCase() !== o.tuple.portal.toLowerCase(),
+  )
+  if (chain.kind !== "pxe" || bridges.length === 0) return []
   const owner = chain.account.getAddress()
   const burns = []
-  for (const bridge of o.sourceTuples) {
-    if (bridge.rollupVersion !== o.tuple.rollupVersion) continue
+  for (const bridge of bridges) {
     // Reading the token's events syncs it, which needs its immutables in this PXE.
     const token = AztecAddress.fromStringUnsafe(bridge.l2Token)
     await (await TokenService.create(chain.wallet, chain.account, token)).getTokenContract()
