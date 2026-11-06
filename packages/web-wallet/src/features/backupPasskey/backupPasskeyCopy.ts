@@ -201,11 +201,6 @@ export const panelCopy = {
   /** From `signed` on, the approval already given stays usable until the account next changes. */
   approvalStays: "The approval you gave stays usable until your account next changes.",
   conflict: "Your passkeys changed on another device. Start again from the current list.",
-  /** At Approve, once another device changed the account's keys or record. */
-  changedElsewhere:
-    "Your account changed on another device, so this backup can't be added. Cancel it, then check your passkeys.",
-  /** A backup-passkey session: only the first passkey can finish the re-root and the move. */
-  firstPasskey: "Sign in with your first passkey to finish adding your backup.",
   unverifiable: "Could not check, try again",
   fundingOnItsWay: "Your funding is on its way.",
   notCancellable:
