@@ -7,19 +7,17 @@
  * this module only wakes the session's withdrawal tracker.
  *
  * The tracker reads the L1 through sdk readers over the tuple's portal
- * ({@link withdrawalRails}); front-core originates no contract call.
+ * (`PageChain.withdrawalRails`); front-core originates no contract call.
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
-import { createPublicClient, formatUnits, parseUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   createWithdrawEventSource,
-  L1SwapEscrowReader,
-  L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
   predictAccountAddress,
@@ -37,7 +35,6 @@ import {
   conflictingPendingTx,
   deriveBootstrapKey,
   deriveSwapEscrowRecoverySalt,
-  findBlockAtTime,
   newWithdrawalLocalId,
   PendingTxConflictError,
   rebuildWithdrawals,
@@ -57,14 +54,13 @@ import {
   type WithdrawalRescanDeps,
   type AddressScreener,
   type FieldLike,
-  type TrackerRails,
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { WebWalletConfig } from "../../config/env"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
-import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
+import { portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
@@ -73,7 +69,8 @@ import { claimSponsorContext, noteSubscribed } from "../registration/claimSponso
 import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-import { withdrawalExecutorAt, withdrawalExecutorFee } from "./withdrawalFee"
+import { withdrawalExecutorFee } from "./withdrawalFee"
+import type { PageChain } from "../../session/pageChain"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
 /** Progress stages the modal's proving view renders. */
@@ -83,56 +80,14 @@ export type WithdrawStage = "building" | "proving" | "submitting"
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
   Partial<Pick<SwapSimulation, "gasOut">>
 
-// eslint-disable-next-line local/page-singleton -- ZKM-1778
-function l1Client(config: WebWalletConfig = getConfig()) {
-  return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
-}
-
 /** The live deployment's withdrawal coordinates and executor, stamped on every new record. */
 export async function currentDeployment(
-  source?: OxideEnvTuple,
+  tuple: OxideEnvTuple,
 ): Promise<WithdrawalDeployment | undefined> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = source ?? (await getOxideTuple(config))
   const wiring = resolveWithdrawalWiring(tuple)
   return wiring
     ? { portal: wiring.portal, l2Token: wiring.l2Token, executor: wiring.plainWithdrawalExecutor }
     : undefined
-}
-
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let rails: { tuple: OxideEnvTuple; value: TrackerRails | null } | undefined
-
-/**
- * The tracker's L1 readers over the manifest tuple, built once per tuple; null when the tuple
- * lacks the oxide-rails coordinates, where withdrawals are unavailable.
- */
-export async function withdrawalRails(config: WebWalletConfig): Promise<TrackerRails | null> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(config)
-  if (rails?.tuple === tuple) return rails.value
-  const wiring = resolveWithdrawalWiring(tuple)
-  const publicClient = l1Client(config) as unknown as ConstructorParameters<
-    typeof L1WithdrawalFinalizationReader
-  >[0]
-  const readerFor = (d: { portal: Hex }) =>
-    new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal })
-  const value: TrackerRails | null = wiring && {
-    finalizationReader: readerFor(wiring),
-    deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
-    // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
-    readerForDeployment: readerFor,
-    // The swap leg watches the escrow itself; the factory comes off each record.
-    swapEscrowReader: new L1SwapEscrowReader(publicClient, {
-      dai: requireTupleField(tuple, "token") as Address,
-    }),
-    l1BlockAt: async (ms) =>
-      findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
-  }
-  rails = { tuple, value }
-  return value
 }
 
 /** A token whose recovery events the rescan rebuilds burns from. */
@@ -159,6 +114,8 @@ export interface RescanDeps extends Pick<WithdrawalRescanDeps, "keep"> {
   wake(): void
   /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
   strict?: boolean
+  readExecutor: PageChain["withdrawalExecutorAt"]
+  chain: PageChain
 }
 
 /**
@@ -248,11 +205,11 @@ async function rescanToken(
   const rebuilt = await rebuildWithdrawals({
     source: createWithdrawEventSource({
       wallet,
-      portal: await portalDomainOfToken(deployment.l2Token),
+      portal: await portalDomainOfToken(deps.chain, deployment.l2Token),
       accountAddress: owner,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
-        withdrawalExecutorAt(address, executorKind(address)).catch((err) => {
+        readyValue(deps.readExecutor(address, executorKind(address))).catch((err: unknown) => {
           forget()
           throw err
         }),
@@ -462,6 +419,7 @@ export interface SwapRecoverer {
  * Undefined for DAI without a gas swap.
  */
 export async function planSwapLeg(
+  reads: Pick<PageChain, "oxideTuple" | "withdrawalExecutorAt">,
   /** Who can take the escrow back on the deployment the leg uses. */
   recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
   receiveAsset: WithdrawalReceiveAsset,
@@ -476,14 +434,13 @@ export async function planSwapLeg(
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = source ?? (await getOxideTuple(getConfig()))
+  const tuple = source ?? (await readyValue(reads.oxideTuple))
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
   const nonce = Fr.random().toString() as Hex
   const [{ account, secret }, withdrawalFee] = await Promise.all([
     recoverer(tuple),
-    withdrawalExecutorFee(tuple),
+    withdrawalExecutorFee(reads, tuple),
   ])
   const plan = planSwapOnWithdraw({
     swapEscrowFactoryV2,
@@ -508,9 +465,12 @@ export async function planSwapLeg(
 }
 
 /** How a burn from `tuple` settles: the deployment, and the swap leg the burn pays. */
-export function withdrawalOptions(tuple: OxideEnvTuple, swap?: SwapLeg): WithdrawalOptions {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const l1 = l1PublicClient(getConfig())
+export function withdrawalOptions(
+  config: WebWalletConfig,
+  tuple: OxideEnvTuple,
+  swap?: SwapLeg,
+): WithdrawalOptions {
+  const l1 = l1PublicClient(config)
   return { tuple, l1, ...(swap ? { swap: swap.plan } : {}) }
 }
 
@@ -564,10 +524,10 @@ async function submitSponsoredWithdrawalFlow(
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
   const { decimals } = await kit.tokenService.fetchTokenInformation()
   const amount = parseUnits(amountDisplay, decimals)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
+  assertWithinWithdrawalLimit(amount, await readyValue(deps.session.page.chain.currentTxAmountCap))
   const ctx = await burnContext(kit, recipient)
   const swap = await planSwapLeg(
+    deps.session.page.chain,
     (tuple) => sessionSwapRecoverer(deps.session, tuple),
     receiveAsset,
     recipient,
@@ -595,10 +555,9 @@ export async function burnContext(deps: WithdrawKit, recipient: Address) {
   const token = await deps.tokenService.fetchTokenInformation()
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(getConfig())
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const unit = await tokenMetadata(getConfig(), bridgeUnderlying(tuple) as Address)
+  const { chain } = deps.session.page
+  const tuple = await readyValue(chain.oxideTuple)
+  const unit = await tokenMetadata({ chain }, bridgeUnderlying(tuple) as Address)
   return {
     tokenSymbol: unit.symbol,
     tokenDecimals: token.decimals,
@@ -626,13 +585,17 @@ export interface SponsoredBurnInput {
 }
 
 /** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
-async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
+async function sponsoredExit(
+  config: WebWalletConfig,
+  tuple: OxideEnvTuple,
+  input: SponsoredBurnInput,
+) {
   const { recipient, amount, swap } = input
   const seed = { recipient, ...swapRecordFields(swap), ...input.record }
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
-    withdrawal: { ...withdrawalOptions(tuple, swap), ...input.options },
+    withdrawal: { ...withdrawalOptions(config, tuple, swap), ...input.options },
     proverTip: input.proverTip,
   }
 }
@@ -650,8 +613,8 @@ export async function runSponsoredBurn(
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
   const [exit, withdrawalFee] = await Promise.all([
-    sponsoredExit(tuple, input),
-    withdrawalExecutorFee(tuple),
+    sponsoredExit(deps.session.page.config, tuple, input),
+    withdrawalExecutorFee(deps.session.page.chain, tuple),
   ])
 
   const { record, result } = await runBurn({
@@ -698,7 +661,8 @@ export async function runSponsoredBurn(
 
 /** A sponsored burn mined: the subscription and the FPC's fuel are noted; nothing after the mine fails the burn. */
 export function noteSponsoredMine(
-  deps: Parameters<typeof noteSubscribed>[0] & Pick<AccountKit, "wallet" | "contractService">,
+  deps: Parameters<typeof noteSubscribed>[0] &
+    Pick<AccountKit, "wallet" | "contractService"> & { session: Pick<Session, "page"> },
   sponsor: Awaited<ReturnType<typeof claimSponsorContext>>,
   what: string,
 ): void {
@@ -712,15 +676,14 @@ export function noteSponsoredMine(
 
 /** This wallet's Oxide account and its secret: the one handed in, else the unlocked passkey secret. */
 export async function sessionSwapRecoverer(
-  session: Pick<Session, "auth">,
+  session: Pick<Session, "auth" | "page">,
   tuple: OxideEnvTuple,
   secret?: Fr,
 ): Promise<SwapRecoverer> {
   const msk = secret ?? (await session.auth.getSecretKey())
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const account = await predictAccountAddress(
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    l1PublicClient(getConfig()),
+    l1PublicClient(session.page.config),
     requireTupleField(tuple, "accountFactory") as Address,
     deriveBootstrapKey(msk).address,
   )

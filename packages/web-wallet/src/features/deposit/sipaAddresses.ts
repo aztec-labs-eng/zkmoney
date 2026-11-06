@@ -43,8 +43,8 @@ import {
   type SipaDeposits,
   type Task,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
 import { RegistrationPendingError } from "../registration/registrationRail"
 import type { RailPending } from "../registration/sponsoredRailReadiness"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
@@ -158,14 +158,14 @@ export function slotFloor(salts: ReadonlySet<string>, selfSipaKey: Fr, day: numb
  * so the broadcast re-derives it rather than threading state through.
  */
 export async function deriveSipa(
+  page: PageFacts,
   wallet: ObsidionWallet,
   tuple: OxideEnvTuple,
   keys: SipaKeys,
   day: number,
   nonce: number,
 ) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = page
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
   const user = keys.recipient
   const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
@@ -185,7 +185,7 @@ export async function deriveSipa(
     forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
     rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
   })
-  const meta = await pinnedToken(config, tuple)
+  const meta = await pinnedToken(page, tuple)
   const fields: SipaDepositFields = {
     sipaAddress: address,
     phase: "resolved",
@@ -220,6 +220,7 @@ export async function deriveSipa(
 }
 
 export interface SipaAddressesDeps {
+  page: PageFacts
   store: SipaDeposits
   wallet: Resource<ObsidionWallet>
   keys: Resource<SipaKeys>
@@ -288,7 +289,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       if (!shown && unpublished >= SELF_SLOTS.lookahead) throw new AddressesPublishingError()
       const day = shown?.day ?? (await chainEpochDay(wallet))
       const nonce = shown?.nonce ?? (await nextNonce(wallet, tuple, keys, day))
-      const { address, fields } = await deriveSipa(wallet, tuple, keys, day, nonce)
+      const { address, fields } = await deriveSipa(deps.page, wallet, tuple, keys, day, nonce)
       const slot = { day, nonce, ...(owed.kind === "pool" ? { deployment: owed.deployment } : {}) }
       const owes = owed.kind === "pool" ? { kind: owed.kind } : owed
       await store.applyAll([
@@ -342,8 +343,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     keys: SipaKeys,
     maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   ) => {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const tuple = await getOxideTuple(getConfig())
+    const tuple = await readyValue(deps.page.chain.oxideTuple)
     const oldestDay = (Date.now() - maxAgeMs) / DAY_MS
     const account = keys.recipient.toString()
     const pooled = (await loadRecords(store.view)).filter((r) =>
@@ -402,8 +402,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         signal?: AbortSignal
       },
     ): Promise<DepositAddress> {
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      const tuple = await getOxideTuple(getConfig())
+      const tuple = await readyValue(deps.page.chain.oxideTuple)
       const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
       const account = deps.identity.get().value?.address
       const pooled = account && (await handOutPooled(account, tuple, SIPA_POOL_MAX_AGE_MS, true))
@@ -438,12 +437,12 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
      */
     async recordShown(sipa: Address): Promise<boolean> {
       const [wallet, keys] = await Promise.all([readyValue(deps.wallet), readyValue(deps.keys)])
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      const config = getConfig()
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      const tuple = await getOxideTuple(config)
+      const tuple = await readyValue(deps.page.chain.oxideTuple)
       const factory = requireTupleField(tuple, "sipaFactory") as Address
-      const implementation = await readDepositSIPAImplementation(l1PublicClient(config), factory)
+      const implementation = await readDepositSIPAImplementation(
+        l1PublicClient(deps.page.config),
+        factory,
+      )
       const deployment = selfDeployment(tuple, implementation, keys.recoveryAccount, [])
       if (!deployment) return false
       const [records, salts] = await Promise.all([
@@ -471,8 +470,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     async readyAddress(maxAgeMs: number): Promise<{ address: Address; day: number } | null> {
       const account = deps.identity.get().value?.address
       if (!account) return null
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      const tuple = await getOxideTuple(getConfig())
+      const tuple = await readyValue(deps.page.chain.oxideTuple)
       const pooled = await handOutPooled(account, tuple, maxAgeMs, false)
       wanted = Math.min(wanted ?? maxAgeMs, maxAgeMs)
       void deps.wake(pool)

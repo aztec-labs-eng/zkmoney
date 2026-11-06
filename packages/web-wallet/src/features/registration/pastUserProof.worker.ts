@@ -2,7 +2,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { bytesToHex, type Hex } from "viem"
 import type { IosSettings } from "../../platform/bbWasmPath"
-import { proveNoirCircuit, type NoirCircuit } from "../../platform/noirProver"
+import { initNoirWasm, proveNoirCircuit, type NoirCircuit } from "../../platform/noirProver"
 import { isPastUserAddress, NotPastUserError, pastUserInputs } from "./pastUserProof"
 
 export type PastUserProofRequest = (
@@ -51,6 +51,7 @@ async function reply(data: PastUserProofRequest): Promise<PastUserProofReply> {
   })
   log("inputs built", { merkle_root: inputs.merkle_root, owner: inputs.owner })
   const { proof, publicInputs } = await proveNoirCircuit(circuit, inputs, "past-user", {
+    wasm: initNoirWasm,
     ios: data.ios,
   })
   log("proved", { publicInputs })

@@ -146,7 +146,6 @@ const PAGE_READS = {
     "useLiveSavingsApy",
     "useSavingsAvailable",
   ],
-  [relative("withdrawalFee")]: ["activeWithdrawalExecutor", "activeWithdrawalFee", "useActiveWithdrawalFee"],
   [relative("oxideToken")]: ["currentTxAmountCap"],
 }
 // The page's static instance, through any import of the class.
@@ -190,7 +189,7 @@ const DEBT_SYNTAX = [
   // `globalThis.x`, `globalThis.a.b` or `(globalThis as T).x`.
   moduleState("AssignmentExpression > MemberExpression.left:has(Identifier[name='globalThis'])"),
   {
-    selector: `ImportExpression[source.value=/\\/(${["env", "oxideTuple", "savingsGateway", "withdrawalFee", "rollupStorage", "wallet", "activeTabSince", "oxideToken"].join("|")})(\\.[jt]sx?)?$/]`,
+    selector: `ImportExpression[source.value=/\\/(${["env", "oxideTuple", "savingsGateway", "rollupStorage", "wallet", "activeTabSince", "oxideToken"].join("|")})(\\.[jt]sx?)?$/]`,
     message: SINGLETON,
   },
 ]

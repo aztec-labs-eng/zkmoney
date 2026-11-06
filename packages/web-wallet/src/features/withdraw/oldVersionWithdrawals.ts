@@ -4,7 +4,7 @@
  * the check in the wallet runtime.
  */
 import { OxidePortalAbi } from "@oxide/l1-contracts"
-import type { Address, Hex } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import {
   OldVersionWithdrawalStorage,
   SWAP_STUCK_THRESHOLD_MS,
@@ -14,7 +14,7 @@ import {
   type OldVersionWithdrawal,
   type SavingsMoves,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
@@ -61,9 +61,7 @@ export function oldVersionRefundOffer(record: OldVersionWithdrawal, now = Date.n
 const LOG_RANGE = 10_000n
 
 /** The portal's L1 transaction that ran a refund of `ids`, from `fromBlock` on. */
-async function refundTx(portal: Address, ids: string[], fromBlock: bigint) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const client = l1PublicClient(getConfig())
+async function refundTx(client: PublicClient, portal: Address, ids: string[], fromBlock: bigint) {
   const head = await client.getBlockNumber()
   for (let start = fromBlock; start <= head; start += LOG_RANGE) {
     const end = start + LOG_RANGE - 1n < head ? start + LOG_RANGE - 1n : head
@@ -92,6 +90,7 @@ const noteRecovered = (...args: Parameters<typeof noteRefundedSavingsMoves>) =>
  * them into the latest copy of the record. Resolves to the record as saved.
  */
 export async function settleOldVersionWithdrawal(
+  config: WebWalletConfig,
   moves: SavingsMoves,
   id: string,
   l2State?: (txHash: string) => Promise<BroadcastTxState>,
@@ -109,6 +108,7 @@ export async function settleOldVersionWithdrawal(
     record.refunds.map(async (refund) => {
       if (refund.l1TxHash || refund.dropped) return
       const l1TxHash = await refundTx(
+        l1PublicClient(config),
         refund.portal as Address,
         refund.ids,
         BigInt(record.fromBlock),

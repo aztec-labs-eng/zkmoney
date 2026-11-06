@@ -18,7 +18,6 @@ import {
   envelopeSlot,
   parseKeyMetadata,
   resolveOxideIdentity,
-  useContractServiceContext,
   type ParsedKeyMetadata,
   type ReadonlyStore,
   useResource,
@@ -36,7 +35,7 @@ import {
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import { getConfig } from "../config/env"
+import type { PageFacts } from "../session/pageChain"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { useSponsoredAllowance } from "../features/allowance/useSponsoredAllowance"
@@ -115,6 +114,7 @@ export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
 }
 
 async function readAccountKeys(
+  page: PageFacts,
   auth: WebAlphaAuthService,
   device: ReadonlyStore<DeviceState>,
   wallet: ObsidionWallet,
@@ -123,9 +123,7 @@ async function readAccountKeys(
 ): Promise<AccountKeys | "unverified"> {
   const keys = await auth.sessionKeys()
   if (!keys || !address) throw new Error("wallet locked")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const generations = await loadOxideGenerations(wallet, contractService, config)
+  const generations = await loadOxideGenerations(wallet, contractService, page)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
   const session = (await keys.authProvider.getPubkeys())
     .map((part) => part.toString("hex"))
@@ -134,14 +132,14 @@ async function readAccountKeys(
     generations,
     bootstrap,
     address,
-    generationAddresses(config, `0x${session}`)(keys.secretKey, address),
+    generationAddresses(page, `0x${session}`)(keys.secretKey, address),
   )
   // An account the catalog shows and does not verify, or none at all, is not registered; a read
   // that could not conclude is a failed read, so it gets a retry rather than that verdict.
   if (identity.kind === "unverified" || identity.kind === "none") return "unverified"
   if (identity.kind !== "verified") throw new Error(`identity ${identity.kind}`)
   const { entries, authKeyCount } = await createOxideL1Reader(
-    l1PublicClient(config),
+    l1PublicClient(page.config),
   ).readAuthKeysCounted(identity.identity.account, MAX_PASSKEY_CANDIDATES)
   const rows = entries.map((entry): Row => {
     const pubkeyHex = authKeyPubkeyHex(entry) ?? `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`
@@ -540,10 +538,10 @@ export function PasskeysModal({
   /** Where an entry condition sends the user. */
   onAction?: (action: EntryAction) => void
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
   const session = useSession()
-  const { auth, database, device, identity, backupRotations } = session
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
+  const { auth, database, device, identity, backupRotations, page } = session
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
@@ -572,6 +570,7 @@ export function PasskeysModal({
     }
     let cancelled = false
     readAccountKeys(
+      page,
       auth,
       device,
       obsidionWallet,
@@ -590,7 +589,7 @@ export function PasskeysModal({
     return () => {
       cancelled = true
     }
-  }, [auth, device, identity, contractService, obsidionWallet, reads])
+  }, [page, auth, device, identity, contractService, obsidionWallet, reads])
 
   const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -743,7 +742,7 @@ export function PasskeysModal({
           <BackupEntry
             keys={keys}
             wallet={obsidionWallet}
-            contractService={contractService}
+            contractService={contractService ?? null}
             attempt={attempt}
             onStarted={() => setCancelled(false)}
             onAction={onAction}

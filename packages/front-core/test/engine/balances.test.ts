@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { AUTH_TYPE } from "@obsidion/sdk"
 import { createAccountRecord } from "../../src/engine/account"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
@@ -178,9 +177,10 @@ describe("selectHomeMain", () => {
 })
 
 const ACCOUNT = {
+  type: "saved",
   completeAddress: "0xacct",
-  signKeyConfig: { type: AUTH_TYPE.WEB_AUTHN, webauthnData: { credentialId: "c", pubkey: "p" } },
-}
+  signer: { credentialId: "c", pubkey: "p" },
+} as const
 const ROW = { address: MAIN, name: "Main", symbol: WALLET_TOKEN_SYMBOL, decimals: 18 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -190,7 +190,7 @@ describe("createBalances", () => {
     seed: { account?: boolean; row?: boolean; symbol?: string; active?: string | null } = {},
   ) {
     const db = openDatabase(memoryBackend())
-    if (seed.account ?? true) await createAccountRecord({ db }).save(ACCOUNT)
+    if (seed.account ?? true) await createAccountRecord({ db }).apply(ACCOUNT)
     if (seed.row ?? true)
       await createTokenRows({ db }).put({ ...ROW, symbol: seed.symbol ?? ROW.symbol })
     const storage = createBalanceStore({ db })
@@ -260,7 +260,7 @@ describe("createBalances", () => {
     const { storage, accounts, balances } = await setup({ account: false })
     await storage.write(SCOPE, MAIN, 5n, 10)
     expect(balances.view.get()).toMatchObject({ main: null, known: false })
-    await accounts.save(ACCOUNT)
+    await accounts.apply(ACCOUNT)
     await settle()
     expect(balances.view.get()).toMatchObject({ main: { atomic: 5n }, known: true })
   })

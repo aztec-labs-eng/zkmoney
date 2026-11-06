@@ -1,18 +1,15 @@
 // @vitest-environment node
 // What an account session's tasks read from its deps when they run, not when they are built.
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { fixed, memoryBackend, openDatabase } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { sessionTasks } from "../../src/app/sessionTasks"
 import { openSession, type SessionDeps } from "../../src/session/session"
 import { testPage } from "../support/page"
-import { seedBootConfig } from "../support/seedBootConfig"
 
 type Core = Parameters<SessionDeps["features"]>[0]
 const WALLET = { networkId: "0xnet" }
 const ACCOUNT = { getAddress: () => ({ toString: () => `0x${"0a".repeat(32)}` }) }
-
-beforeAll(seedBootConfig)
 const ends: (() => void)[] = []
 afterEach(() => {
   for (const end of ends.splice(0)) end()
@@ -34,7 +31,6 @@ function open(names: string[]) {
     registeredAddress: async () => undefined,
     readHistory: async () => true,
   }
-  const activeSince = vi.fn(() => 5)
   const deps: SessionDeps = {
     ...page,
     database: openDatabase(memoryBackend()),
@@ -42,7 +38,7 @@ function open(names: string[]) {
     signIn: { ...page.signIn!, previousAccount: previous },
     features,
   }
-  Object.defineProperty(deps, "activeSince", { get: activeSince })
+  const activeSince = vi.spyOn(deps.page.activeSince, "get").mockReturnValue(5)
   const getSecretKey = vi.spyOn(deps.auth, "getSecretKey").mockResolvedValue(undefined as never)
   const session = openSession(deps)
   ends.push(session.close)

@@ -1,6 +1,6 @@
 import { createLogger } from "@aztec-labs/foundation/log"
 import { createNode, ObsidionWallet, type ObsidionAccount } from "@obsidion/sdk"
-import { getConfig } from "../config/env"
+import type { WebWalletConfig } from "../config/env"
 import { barretenbergWasm } from "./bbWasmPath"
 import { SessionChangedError } from "./auth/sessionErrors"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
@@ -22,13 +22,15 @@ const opened = new Map<string, Promise<SourceRollupWallet>>()
  * its own store, as the active node's `nodeEndpointDigest` gives it one.
  */
 export async function openSourceRollupWallet(
+  config: WebWalletConfig,
   nodeUrl: string,
-  account: ObsidionAccount,
+  active: SourceRollupWallet,
   auth: SessionKeys,
 ): Promise<SourceRollupWallet> {
+  const { account } = active
   let source = opened.get(nodeUrl)
   if (!source) {
-    const opening = open(nodeUrl, account, auth)
+    const opening = open(config, nodeUrl, active, auth)
     const offExit = beforePageExit(() => stopOnceOpen(opening))
     opened.set(nodeUrl, opening)
     opening.catch(() => {
@@ -77,13 +79,12 @@ async function signedAs(
 }
 
 async function open(
+  { proverEnabled, sourceRollupApiKey, sourceNodeEndpointDigest }: WebWalletConfig,
   nodeUrl: string,
-  account: ObsidionAccount,
+  { account, wallet: active }: SourceRollupWallet,
   auth: SessionKeys,
 ): Promise<SourceRollupWallet> {
   const { secretKey, authProvider } = await sessionPair(account, auth)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { proverEnabled, sourceRollupApiKey, sourceNodeEndpointDigest } = getConfig()
   const node = createNode(nodeUrl, sourceRollupApiKey)
   const { rollupAddress } = await node.getL1ContractAddresses()
   const store = await createPxeStore(rollupAddress.toString(), sourceNodeEndpointDigest)
@@ -92,6 +93,7 @@ async function open(
       node,
       { proverEnabled },
       { loggers: { pxe: createLogger("pxe:source") }, proverOrOptions: barretenbergWasm(), store },
+      { contractService: () => active.contractService },
     )
     return {
       wallet,

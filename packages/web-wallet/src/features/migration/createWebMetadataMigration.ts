@@ -4,6 +4,7 @@ import {
   pubkeyToR1KeyArg,
   readSavingsPrice,
   readSavingsVault,
+  readyValue,
   savingsValue,
   UpgradeActivity,
   WalletSyncCoordinator,
@@ -21,14 +22,7 @@ import {
 } from "@obsidion/sdk"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import { getConfig } from "../../config/env"
-import {
-  getFeeTokenBridgeTuple,
-  getOxideDeployment,
-  getOxideTuple,
-  getRetiredRollupSources,
-  l1MulticallClient,
-} from "../../config/oxideTuple"
+import { l1MulticallClient } from "../../config/oxideTuple"
 import { proverBackend } from "../../platform/noirProver"
 import { withSourceSigner } from "../../platform/sourceGeneration"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -55,17 +49,14 @@ export const webMetadataMigrationKey = (
 
 /** `accountRecordStale` with this session's key and the pinned deployment. */
 export async function webAccountRecordStale(
-  session: Pick<Session, "auth">,
+  session: Pick<Session, "auth" | "page">,
   account: ObsidionAccount,
 ) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config, chain: pageChain } = session.page
   const [keys, current, metadataCurrent] = await Promise.all([
     collectOnboardingKeys(session, account),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    getOxideTuple(config),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    getFeeTokenBridgeTuple(config),
+    readyValue(pageChain.oxideTuple),
+    readyValue(pageChain.feeTokenBridgeTuple),
   ])
   return accountRecordStale({
     account,
@@ -99,8 +90,7 @@ export async function createWebMetadataMigration(params: {
   /** Swept deposits the account's own scan misses, such as an address no `SIPA` event announced. */
   extraDeposits?: FrozenDepositDescriptor[]
 }) {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config, chain: pageChain } = params.own.page
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = l1MulticallClient(config)
   const keys = await collectOnboardingKeys(params, params.account)
@@ -119,6 +109,7 @@ export async function createWebMetadataMigration(params: {
   const hasSource = params.historic.portal.toLowerCase() !== params.current.portal.toLowerCase()
   const chain = hasSource
     ? await sourceChain(
+        config,
         { wallet: params.wallet, account: params.account },
         params.current,
         params.historic,
@@ -127,10 +118,11 @@ export async function createWebMetadataMigration(params: {
     : undefined
   const sourceContext =
     chain?.kind === "pxe"
-      ? await historicTokenContext(chain.wallet, chain.account, params.historic)
+      ? await historicTokenContext(pageChain, chain.wallet, chain.account, params.historic)
       : undefined
   const depositDescriptors = async () => {
     const scan = {
+      page: own.page,
       chain: chain!,
       tuple: params.historic,
       publicClient: client,
@@ -142,8 +134,7 @@ export async function createWebMetadataMigration(params: {
       sourceSweptDeposits(scan),
       sourceSavingsDeposits({
         ...scan,
-        // eslint-disable-next-line local/page-singleton -- ZKM-1778
-        sourceTuples: [params.historic, ...(await getRetiredRollupSources(config))],
+        sourceTuples: [params.historic, ...(await readyValue(pageChain.retiredRollupSources))],
       }),
     ])
     const all = [...sipas.descriptors, ...savings, ...(params.extraDeposits ?? [])]
@@ -155,8 +146,7 @@ export async function createWebMetadataMigration(params: {
    * reads as none: that source cannot move yet, and no other source is blocked.
    */
   const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const { deployment } = await getOxideDeployment(config).catch((error) => {
+    const { deployment } = await readyValue(pageChain.oxideDeployment).catch((error) => {
       throw new ManifestUnavailableError(error)
     })
     try {
@@ -194,13 +184,13 @@ export async function createWebMetadataMigration(params: {
     contracts: params.contractService,
     tokenService: params.toTokenService,
     current: params.current,
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    metadataCurrent: await getFeeTokenBridgeTuple(config).catch((error) => {
+    metadataCurrent: await readyValue(pageChain.feeTokenBridgeTuple).catch((error) => {
       throw new ManifestUnavailableError(error)
     }),
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
     network: config.network,
     client,
+    scans: pageChain.scans,
     secretKey: keys.secretKey,
     key,
     activity: UpgradeActivity.get(webStorage),
@@ -222,7 +212,7 @@ export async function createWebMetadataMigration(params: {
             )
       checkSession()
       await balances.write(
-        oldVersionScope(params.historic.portal, params.account.getAddress().toString()),
+        oldVersionScope(config, params.historic.portal, params.account.getAddress().toString()),
         params.historic.l2Token,
         value,
         anchor,
@@ -325,6 +315,7 @@ export async function createWebMetadataMigration(params: {
           sourceFrozenEscrows({
             chain:
               chain?.kind === "pxe" ? chain : { wallet: params.wallet, account: params.account },
+            contractService: params.contractService,
             tuple: params.historic,
             masterSecret: keys.secretKey,
             rows: await paylinkRows(),

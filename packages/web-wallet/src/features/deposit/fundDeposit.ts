@@ -16,7 +16,7 @@ import {
 } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError, type SipaDeposit, type SipaDeposits } from "@obsidion/front-core"
-import { getConfig, l1ChainFor } from "../../config/env"
+import { l1ChainFor, type WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
 import {
   DesktopSendUnresolvedError,
@@ -24,7 +24,7 @@ import {
 } from "../../platform/desktopBridge"
 import { isWalletRejection, type getL1Clients } from "../../session/l1Wallet"
 import { InsufficientL1BalanceError, type L1TokenBalance } from "./l1DepositTokenBalance"
-import type { loadDepositDisplayFacts } from "../sipa/loadDepositFacts"
+import type { DepositDisplayFacts, DepositTokenOption } from "../sipa/loadDepositFacts"
 import type { DepositStage } from "./sipaAddresses"
 import type { DepositAddress } from "../sipa/depositTarget"
 import { L1_RECEIPT_POLL_MS } from "../sipa/l1ExitChannels"
@@ -133,8 +133,9 @@ export interface FundDepositDeps {
   publicClient: Pick<PublicClient, "waitForTransactionReceipt">
   /** The page's: a receipt wait polls at its interval. */
   pace: Pick<Pace, "foreignMs">
+  config: WebWalletConfig
   tokenMetadata(token: Address): Promise<{ symbol: string; decimals: number }>
-  displayFacts: typeof loadDepositDisplayFacts
+  displayFacts(token?: Pick<DepositTokenOption, "settlesIn">): Promise<DepositDisplayFacts>
   balance(account: Address, token: Address): Promise<L1TokenBalance>
   l1Clients: (chainId: number, from?: Hex) => ReturnType<typeof getL1Clients>
   desktop: { active(): boolean; submit: typeof submitViaDesktopBridge }
@@ -150,9 +151,7 @@ export async function fundDeposit(
   params: FundDepositParams,
   deps: FundDepositDeps,
 ): Promise<{ txHash: Hex; address: Address; name: string }> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const { publicClient } = deps
+  const { config, publicClient } = deps
   const receiptPoll = deps.pace.foreignMs(L1_RECEIPT_POLL_MS)
   const onStage = params.onStage ?? (() => {})
   const { address, name } = params.target

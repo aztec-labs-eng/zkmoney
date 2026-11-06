@@ -3,7 +3,7 @@ import { isAddress, type Address } from "viem"
 import { isZeroAddress } from "../utils/validate"
 
 import { L1_PLACEHOLDER_NAME, isUserLabel, type Contact, type Contacts } from "./contacts"
-import { lookupEnsName, type GetEnsClient } from "../core/services/ens"
+import type { EnsNames } from "../core/services/ens"
 import { bestEffort, WalletError } from "./errors"
 
 const UNKNOWN_PROVIDER = "unknown"
@@ -96,7 +96,7 @@ const unnamedL1 = (entry: Contact): boolean =>
  */
 export function nameL1ContactsByEns(
   contacts: Pick<Contacts, "view" | "nameUnlabeledL1Contact">,
-  getClient: GetEnsClient,
+  names: EnsNames,
 ): () => void {
   const run = () => {
     const { records, loaded } = contacts.view.get()
@@ -105,7 +105,7 @@ export function nameL1ContactsByEns(
       "unknown",
       Promise.all(
         records.filter(unnamedL1).map(async ({ address, l1Wallet }) => {
-          const name = await lookupEnsName(getClient, address as Address)
+          const name = await names(address as Address)
           if (!name) return
           await contacts.nameUnlabeledL1Contact({ address, provider: l1Wallet!.provider }, name)
         }),

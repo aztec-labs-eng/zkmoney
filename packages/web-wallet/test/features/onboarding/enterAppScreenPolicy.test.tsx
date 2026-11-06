@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../support/fakeReads"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -20,7 +21,7 @@ const h = vi.hoisted(() => ({
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
   saveIdentity: vi.fn(),
-  getConfig: vi.fn(),
+  accountServiceTestMode: false,
   reservedNameHashes: vi.fn(),
   boundNameGrantOwner: vi.fn(),
   confirmTag: vi.fn(),
@@ -43,10 +44,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   const core = await importOriginal<typeof import("@obsidion/front-core")>()
   return { ...core, contractServiceResource: () => core.fixed("contractService", {}) }
 })
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: h.getConfig,
-}))
 vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
@@ -65,7 +62,6 @@ vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOrigin
   ...(await importOriginal<typeof import("../../../src/features/onboarding/findPasskeyByTag")>()),
   lookupPasskeyByTag: h.lookup,
 }))
-vi.mock("../../../src/config/oxideTuple", () => ({ getOxideTuple: h.getOxideTuple }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveSignInTag: vi.fn(),
   resolveSignInTagForCommit: vi.fn(),
@@ -217,20 +213,13 @@ async function openPage() {
   await saved.flush()
   await (await import("../../support/page")).reloadDevice()
   const { activateTab } = await import("../../../src/platform/storage/activeTab")
-  const { startPageWallet } = await import("../../../src/platform/wallet")
   const { namespaceOf, switchSession } = await import("../../../src/session/session")
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   const { sessionPage } = await import("../../support/session")
+  const { defaultConfig } = await import("../../support/page")
   const { contractServiceResource } = await import("@obsidion/front-core")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
-  const wallet = startPageWallet(
-    {} as never,
-    target,
-    async () => ({ wallet: true, node: {} } as never),
-  )
-  wallet.demand()
-  await vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
   const auth = {
     probePhoneReach: async () => h.reach,
     recoverFromCache: h.recoverFromCache,
@@ -238,7 +227,14 @@ async function openPage() {
   }
   // The session of the account the device names, as boot opens it; its account tasks left out.
   // The suite's stand-in contract service (the front-core mock above), as the page would build it.
-  const page = sessionPage(auth, { contractService: () => contractServiceResource({} as never) })
+  const page = sessionPage(auth, {
+    config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
+    contractService: contractServiceResource({} as never),
+  })
+  page.openWallet({} as never, target, async () => ({ wallet: true, node: {} } as never))
+  page.wallet.demand()
+  await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
+  assignReads(page.chain, { oxideTuple: h.getOxideTuple })
   const deps = pageSessionDeps(page)
   switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
     ...deps(namespace),
@@ -312,11 +308,7 @@ beforeEach(() => {
   h.claimStash = undefined
   h.recordsStale = false
   h.reach = "unknown"
-  h.getConfig.mockReturnValue({
-    rpId: "localhost",
-    campaignUrl: "https://launch.test.invalid",
-    accountServiceTestMode: false,
-  })
+  h.accountServiceTestMode = false
   leaveAssign.mockClear()
   vi.stubGlobal("location", addressed("/enter"))
   localStorage.clear()

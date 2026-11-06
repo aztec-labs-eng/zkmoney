@@ -6,9 +6,7 @@ import { openTestSession } from "../../../support/session"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
-await (await import("../../../support/seedBootConfig")).seedBootConfig()
 vi.mock("../../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({ swapEscrowFactoryV2: `0x${"11".repeat(20)}` }),
   requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
 }))
 const { EXECUTOR } = vi.hoisted(() => ({ EXECUTOR: `0x${"e8".repeat(20)}` }))
@@ -35,7 +33,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   decodePaylinkInline: () => ({ email: "a@example.com" }),
 }))
 vi.mock("../../../../src/features/paylink/emailClaim", () => ({
-  obtainEmailL1Proof: verify,
+  obtainEmailL1Proof: (_clientId: unknown, ...a: unknown[]) => verify(...a),
   emailL1Caller: caller,
 }))
 vi.mock("../../../../src/features/withdraw/withdrawQuote", () => ({
@@ -84,7 +82,7 @@ const button = (text: string) =>
 const click = (text: string) => act(async () => button(text).click())
 
 beforeEach(() => {
-  openTestSession()
+  openTestSession({ primed: { tuple: { swapEscrowFactoryV2: `0x${"11".repeat(20)}` } as never } })
   onConfirm.mockReset()
   planSwap.mockClear()
   verify.mockReset()

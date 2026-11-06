@@ -33,7 +33,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Hex } from "viem"
-import type { WebWalletConfig } from "../../config/env"
+import type { PageFacts } from "../../session/pageChain"
 import { depositAdmitted, depositShown, expectsEarned } from "./admission"
 import { readRegistrationStage } from "./openRegistration"
 import { askedTotal, signedSchedule, signedWithoutSchedule, termsUnpriced } from "./registrationAsk"
@@ -86,8 +86,8 @@ export function registrationDetection(
 /** Seeding runs once per session; it waits for the identity and the secret it derives under. */
 const SEEDING = { every: "once", backoff: { baseMs: 60_000, maxMs: 3_600_000 } } as const
 
-/** What a seeding task reads: the account's stores and key, and the page's config. */
-type SeedingDeps = RegistrationSeedStores & { config: () => WebWalletConfig }
+/** What a seeding task reads: the account's stores and key, and the page. */
+type SeedingDeps = RegistrationSeedStores & { page: PageFacts }
 
 async function unlocked(own: RegistrationSeedStores, signal: AbortSignal) {
   const identity = own.identity.get().value
@@ -112,7 +112,7 @@ export function registrationRederive(
     async run({ wallet, signal }) {
       const { handle, address, secret } = await unlocked(own, signal)
       const seeded = (candidates ?? registrationCandidates)(
-        own.config(),
+        own.page,
         wallet.networkId,
         secret,
         handle,
@@ -136,7 +136,7 @@ export function registrationHeal(
     after: { firstBalance: true },
     async run({ wallet, signal }) {
       await unlocked(own, signal)
-      const healed = (heal ?? healRegistrationDeposits)(own, own.config(), wallet.networkId)
+      const healed = (heal ?? healRegistrationDeposits)(own, own.page, wallet.networkId)
       await within(healed, "registrationHeal", { signal })
     },
   })

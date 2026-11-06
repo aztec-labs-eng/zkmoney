@@ -22,14 +22,13 @@ type ModalProps = {
 const h = vi.hoisted(() => ({
   verdict: { kind: "idle" } as { kind: string },
   etherfi: "rejected",
-  explorerUrl: undefined as string | undefined,
+  l1AddressUrl: (): string | undefined => undefined,
   cleared: true,
   hook: vi.fn(),
   fireEvent: vi.fn(),
   modal: vi.fn(),
 }))
 
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../../src/features/withdraw/freshAddressCheck", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/features/withdraw/freshAddressCheck")>()),
   useFreshAddressVerdict: (address: unknown) => (h.hook(address), h.verdict),
@@ -43,7 +42,7 @@ async function etherfiCheckMock(
   }
 }
 vi.mock("../../../../src/features/withdraw/etherfiCheck", etherfiCheckMock) // slice-check-ignore: unmigrated screen
-vi.mock("../../../../src/ui/detailRows", () => ({ l1AddressUrl: () => h.explorerUrl }))
+vi.mock("../../../../src/ui/detailRows", () => ({ useL1Links: () => h }))
 vi.mock("../../../../src/ui/screening", () => ({
   ScreeningNotice: () => <output data-screening />,
   useScreenedAddress: () => ({ verdict: null, cleared: h.cleared, rescreen: vi.fn() }),
@@ -128,7 +127,7 @@ describe("WithdrawFreshScreen", () => {
 
   it("contract verdict: error card, Continue open", async () => {
     h.verdict = { kind: "contract" }
-    h.explorerUrl = EXPLORER
+    h.l1AddressUrl = () => EXPLORER
     await render()
     await type(addressInput(), LOWER)
     const el = card()!

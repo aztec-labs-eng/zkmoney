@@ -19,7 +19,7 @@ async function openPage() {
   await resetModulesAsActiveTab()
   const { openTestSession } = await import("../support/session")
   const { stopPageWork } = await import("../../src/app/sessionDeps")
-  const { startPageWallet } = await import("../../src/platform/wallet")
+  const { createPageWallet } = await import("../../src/platform/wallet")
   const order: string[] = []
   const session = openTestSession()
   const close = session.close.bind(session)
@@ -27,6 +27,7 @@ async function openPage() {
     order.push("session")
     close()
   })
+  const pageWallet = createPageWallet({} as never)
   /** Starts the page's PXE boot, which finishes once `booted` resolves. */
   const boot = async (booted: Promise<void> = Promise.resolve()) => {
     const pxe = { stop: async () => void order.push("pxe") }
@@ -34,12 +35,12 @@ async function openPage() {
       await booted
       return { node: {}, pxe } as never
     })
-    const wallet = startPageWallet({} as AztecNode, pxeBoot, create)
-    wallet.demand()
+    pageWallet.openWallet({} as AztecNode, pxeBoot, create)
+    pageWallet.wallet.demand()
     await vi.waitFor(() => expect(create).toHaveBeenCalled())
-    return wallet
+    return pageWallet.wallet
   }
-  return { order, boot, stopPageWork }
+  return { order, boot, stopPageWork: () => stopPageWork(pageWallet) }
 }
 
 describe("stopPageWork", () => {

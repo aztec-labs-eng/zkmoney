@@ -22,7 +22,6 @@ import {
   type XmtpInbox,
   useResource,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
 import { useSession, type Session } from "../../session/session"
 import {
   createRequestBindingResolver,
@@ -65,10 +64,9 @@ async function createLeaderClient(
     contacts,
     xmtpCursors,
     xmtpInbox,
-  }: Pick<Session, "auth" | "device" | "identity"> & AccountStores,
+    page: { config, verifyTag },
+  }: Pick<Session, "auth" | "device" | "identity" | "page"> & AccountStores,
 ): Promise<XmtpClientHandle> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
   const allowNonContactRequests = () => device.get().allowNonContactRequests
   const msk = await auth.getSecretKey()
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
@@ -94,6 +92,8 @@ async function createLeaderClient(
       requests,
       contacts,
       xmtpCursors,
+      xmtpEnv: config.xmtpEnv,
+      verifyTag,
     })
   } catch (err) {
     setXmtpSender(null)
@@ -113,18 +113,21 @@ async function mountReceivePipeline(
     requests,
     contacts,
     xmtpCursors,
+    xmtpEnv,
+    verifyTag,
   }: {
     networkId: string
     identity: Session["identity"]
     requests: Session["requests"]
     contacts: Contacts
     xmtpCursors: XmtpCursors
+    xmtpEnv: Session["page"]["config"]["xmtpEnv"]
+    verifyTag: Session["page"]["verifyTag"]
   },
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
   // finish before the driver starts so its cursors still sit at zero. No history server on `local`.
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const deviceSyncAvailable = getConfig().xmtpEnv !== "local"
+  const deviceSyncAvailable = xmtpEnv !== "local"
   if (deviceSyncAvailable && client.isFirstInstallation) {
     await importHistory(client, console)
     if (signal.aborted) throw new Error("xmtp client construction abandoned")
@@ -141,7 +144,7 @@ async function mountReceivePipeline(
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(requests),
     receiverLogger,
-    createRequestBindingResolver(),
+    createRequestBindingResolver(verifyTag),
     createRequestSenderPolicy(contacts, allowNonContactRequests),
   )
 

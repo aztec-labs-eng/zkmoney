@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
 import {
   beforePageExit,
   closeWalletStore,
@@ -9,7 +8,6 @@ import {
   reloadPage,
   walletStorage,
 } from "../../../src/platform/storage/walletStorage"
-import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
 const dbs = testWalletDbs()
@@ -17,13 +15,11 @@ const ROLLUP = "1821665230"
 
 async function reopen() {
   await closeWalletStore()
-  setActiveRollup(ROLLUP)
   await openWalletStore(ROLLUP, { persistent: true })
 }
 
 afterEach(() => {
   localStorage.clear()
-  setActiveRollup(sandboxProfile().shared.rollupVersion)
 })
 
 describe("beforePageExit", () => {

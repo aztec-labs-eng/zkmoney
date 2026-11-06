@@ -32,11 +32,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useSavingsPosition: () => ({ position: { sharePrice: 105n * 10n ** 16n } }),
 }))
-vi.mock("../../../../src/config/env", () => ({
-  getConfig: () => ({ l1ChainId: 1, l1Chain: { name: "Ethereum" } }),
-}))
 vi.mock("../../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({ withdrawalSubsidy: "0xsubsidy" }),
   l1PublicClient: () => ({}),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -51,7 +47,7 @@ vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../../../../src/ui/detailRows", () => ({ HashRow: () => null, l1TxUrl: () => undefined }))
+vi.mock("../../../../src/ui/detailRows", () => ({ HashRow: () => null, useL1Links: () => ({}) }))
 vi.mock("../../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
@@ -66,7 +62,7 @@ vi.mock("../../../../src/features/migration/migrationDialog", () => ({
 }))
 vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
   noteOldVersionWithdrawn: vi.fn(),
-  openOldVersionExit: async (ws: { savings: boolean; source: { portal: string } }) => {
+  openOldVersionExit: async (_: unknown, ws: { savings: boolean; source: { portal: string } }) => {
     if (ws.source.portal === "0xdown") throw new Error("savings node down")
     return { runtime: { candidates: async () => ({}) }, symbol: ws.savings ? "sUSDS" : "DAI" }
   },
@@ -146,7 +142,7 @@ afterEach(() => {
 const { openTestSession } = await import("../../../support/session")
 const { closeSession } = await import("../../../../src/session/session")
 beforeEach(async () => {
-  openTestSession()
+  openTestSession({ primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never } })
   await setIdentity({ handle: "brave-otter-42" })
 })
 
