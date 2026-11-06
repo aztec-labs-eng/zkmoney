@@ -1,7 +1,7 @@
 /**
  * Isolation groups: which L1 requests may travel together. The Desktop build gives each group its
  * own transport, so a JSON-RPC batch never names two groups, and a client made without a group gets
- * a group of its own. Other builds ignore the group. Only long-lived pollers pin a named group.
+ * a new group of its own. Other builds ignore groups. Only long-running pollers use a named group.
  */
 export type IsolationGroup =
   | `deposit:${string}`

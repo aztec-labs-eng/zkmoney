@@ -10,7 +10,6 @@ import type { ReadonlyStore } from "./store"
 /** Longest one refund check may take; one that takes longer counts as failed. */
 export const REFUND_CHECK_TIMEOUT_MS = 60_000
 
-/** How often the sending withdrawals are checked. */
 export const REFUND_CHECK_MS = 15_000
 
 /** Checks each sending old-version withdrawal for its refunds every 15 s; `settle` saves them. */

@@ -1,6 +1,6 @@
 /**
- * Starts `run` for each item. A platform that keeps isolation groups apart starts them at random
- * times, so requests of different groups do not leave as one burst.
+ * Decides when `run` starts for each item. A platform that isolates request groups starts items at
+ * random times, so requests for different groups do not reach the server as one burst.
  */
 export type Spread = <T>(
   items: readonly T[],

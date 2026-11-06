@@ -433,7 +433,10 @@ export function l1PublicClient(config: WebWalletConfig, group?: IsolationGroup):
   }) as PublicClient
 }
 
-/** The Desktop build's per-SIPA reads: each address in its own group, started over `windowMs`. */
+/**
+ * In the Desktop build, reads each SIPA through its own group and spreads their start times over
+ * `windowMs`. Other builds get `{}`, which reads all SIPAs together.
+ */
 export function sipaReadsApart(
   config?: WebWalletConfig,
   windowMs = 5_000,
@@ -462,8 +465,8 @@ export function l1MulticallClient(config: WebWalletConfig): PublicClient {
 
 /**
  * The client for reads that each name one deposit, note or commitment. The Desktop build sends each
- * request in a group of its own, with no Multicall3, each started apart (`staggerStart`); other
- * builds fold contract reads into Multicall3 calls.
+ * request in a group of its own, without Multicall3, and spaces out their start times
+ * (`staggerStart`). Other builds fold contract reads into Multicall3 calls.
  */
 export function l1ApartClient(config: WebWalletConfig): PublicClient {
   if (!groupsIsolated()) return l1MulticallClient(config)

@@ -666,10 +666,9 @@ export async function fetchLiveProfilePortal(fetchImpl?: typeof fetch): Promise<
 }
 
 /**
- * The L1 transport for requests of `group` — one seam for endpoint policy. Same-tick requests
- * coalesce into one JSON-RPC batch, so parallel reads cost one round trip. The Desktop build keeps
- * one transport per group, whose batches hold that group alone, and a fresh one when no group is
- * given; other builds share one batch.
+ * The L1 transport for requests in `group`. Requests made in the same tick go out as one JSON-RPC
+ * batch. The Desktop build keeps one transport per group, so a batch never mixes groups, and gives
+ * a call without a group a new transport of its own. Other builds ignore the group.
  */
 export function l1Transport(config: WebWalletConfig, group?: IsolationGroup): HttpTransport {
   if (!groupsIsolated()) return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
@@ -687,14 +686,18 @@ export function l1Fetch(): typeof fetch {
   return groupsIsolated() ? groupFetch("l1") : fetch
 }
 
-/** The TEE registry reads' transport: unbatched under a 10 s bound outside the Desktop build. */
+/**
+ * The transport for TEE registry reads: a new group of its own in the Desktop build, else unbatched
+ * with a 10 s timeout.
+ */
 export function teeRegistryTransport(config: WebWalletConfig): HttpTransport {
   return groupsIsolated() ? l1Transport(config) : http(config.l1RpcUrl, { timeout: 10_000 })
 }
 
 /**
- * viem batches every transport of one URL and abort signal together, so each group's requests carry
- * a signal of their own that never aborts; a caller's signal makes its request unbatched.
+ * viem merges the batches of all transports that share a URL and abort signal. Each group's
+ * requests get their own signal, which never aborts, so groups never share a batch. A request that
+ * brings its own signal is sent unbatched.
  */
 function groupTransport(url: string): HttpTransport {
   const own = new AbortController().signal

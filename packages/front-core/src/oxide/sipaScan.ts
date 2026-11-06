@@ -176,11 +176,12 @@ export interface SipaFundingWalletDetected {
 export type RegistrationScheduleAnswer = RegistrationSchedule | "unsweepable" | null | undefined
 
 export interface SipaScanDeps {
-  /** Reads every SIPA's, unless `clientFor` is given; then only reads that name no SIPA. */
+  /** Makes every L1 read; with `clientFor`, only the reads that name no SIPA. */
   publicClient: PublicClient
   /**
-   * The client for reads that name one SIPA. With it, each SIPA (with the SIPAs that share its
-   * commitment) is read on its own, started by `spread`; without it, all in one pass.
+   * The client for reads that name one SIPA. With it, each SIPA and the SIPAs that share its
+   * commitment are read through their own client, at times `spread` picks. Without it,
+   * `publicClient` reads all SIPAs together.
    */
   clientFor?: (sipa: Address) => PublicClient
   spread?: Spread

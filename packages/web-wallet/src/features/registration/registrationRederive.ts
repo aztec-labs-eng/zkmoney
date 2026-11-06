@@ -48,8 +48,8 @@ export async function registrationCandidates(
     deposits,
     l1MulticallClient(config),
   )
-  // The Desktop build keeps the account's address out of the candidates' multicall, which commits to
-  // the name.
+  // In the Desktop build, the account address is read in a request of its own. The candidates'
+  // multicall carries the name, and one request with both would link the account to the name.
   const accountReader = groupsIsolated() ? createOxideL1Reader(l1PublicClient(config)) : deps.l1
   const [owner, scheduleFee, { resolver }] = await Promise.all([
     accountReader.predictAccountAddress(

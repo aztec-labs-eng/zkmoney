@@ -78,8 +78,9 @@ const ACTIVE_MS = 12_000
 /** A full pass once nothing is expected to change soon. */
 const IDLE_MS = 60_000
 /**
- * The longest a scan pass spreads its per-address reads, so a deposit screen's first check never
- * waits long behind an idle pass. Each of the pass's three spread phases gets a third.
+ * The longest a scan pass spends spreading out its per-address reads, so a deposit screen's first
+ * check never waits long behind an idle pass. A pass spreads its reads in three rounds, one after
+ * another, so each round gets a third of this.
  */
 const PASS_SPREAD_MS = 12_000
 /** How long one read of the resolver deployments serves the window. */
@@ -398,7 +399,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
               keys,
               keys.recipient,
               inputs,
-              // A watched screen's checks wait for this pass.
+              // An open deposit screen waits for this pass, so spread its reads over the short
+              // interval.
               watchers.get() > 0 ? WATCH_MS : scanEvery,
             ),
             discover: true,
