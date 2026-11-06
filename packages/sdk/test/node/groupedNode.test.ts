@@ -12,7 +12,7 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { Tx } from "@aztec-labs/stdlib/tx"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createGroupedNode } from "../../src/node/createNode.js"
-import { MIN_START_GAP_MS } from "../../src/utils/startSlots.js"
+import { MIN_START_GAP_MS } from "@obsidion/core/cadence"
 
 type Call = { group: string; method: string; args: unknown[]; at: number }
 

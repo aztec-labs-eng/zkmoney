@@ -5,7 +5,7 @@ import { isProtocolContract } from "@aztec-labs/protocol-contracts"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
-import { startSlots } from "../utils/startSlots.js"
+import { startSlots } from "@obsidion/core/cadence"
 
 /**
  * How long a client reuses one `getNodeInfo` answer.
