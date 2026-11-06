@@ -18,7 +18,6 @@ import {
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkKey,
 } from "@obsidion/sdk"
-import { getConfig } from "../../../src/config/env"
 import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import type { OperationHandle } from "../../../src/features/operations/operations"
 import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
@@ -32,8 +31,8 @@ import { closeSession, type Session } from "../../../src/session/session"
 import { requestAmountLabel } from "../../../src/ui/format"
 import { operationEntry, operationRecord } from "../../support/operations"
 import { openTestSession } from "../../support/session"
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
+import { defaultConfig } from "../../support/page"
 
 const FPC = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
 const USER = AztecAddress.fromStringUnsafe(`0x${"0b".repeat(32)}`)
@@ -115,8 +114,7 @@ const handle = (operationId = "op-1"): OperationHandle => ({
 })
 
 beforeAll(async () => {
-  await seedBootConfig()
-  primeOxideTuple(getConfig(), { rollupVersion: "1", ensDomain: "zk.money" } as never)
+  primeOxideTuple(defaultConfig, { rollupVersion: "1", ensDomain: "zk.money" } as never)
 })
 afterEach(closeSession)
 

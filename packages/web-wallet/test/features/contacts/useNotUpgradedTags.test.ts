@@ -1,11 +1,8 @@
 // @vitest-environment node
 /** The not-upgraded check shares a registry read still running, and reads again once it settles. */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { resolve } from "../../../src/features/contacts/useNotUpgradedTags"
 import { testPage } from "../../support/page"
-import { seedBootConfig } from "../../support/seedBootConfig"
-
-beforeAll(seedBootConfig)
 afterEach(() => vi.unstubAllGlobals())
 
 describe("resolve", () => {

@@ -19,7 +19,6 @@ import {
   type RequiredCredit,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
-import { getConfig } from "../../../src/config/env"
 import { primeOxideDeployment } from "../../../src/config/oxideTuple"
 import {
   capacityHold,
@@ -27,7 +26,7 @@ import {
   targetEligibility,
   type TargetCapacity,
 } from "../../../src/features/deposit/targetCapacity"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { defaultConfig } from "../../support/page"
 
 const DAI = getAddress(`0x${"da".repeat(20)}`)
 const SUSDS = getAddress(`0x${"5d".repeat(20)}`)
@@ -121,8 +120,7 @@ const SUSDS_BRIDGE: OxideBridge = {
 }
 
 beforeAll(async () => {
-  await seedBootConfig()
-  primeOxideDeployment(getConfig(), {
+  primeOxideDeployment(defaultConfig, {
     deployment: {
       label: "test",
       rollupVersion: "7",
@@ -140,7 +138,7 @@ describe("sipaPortalTerms", () => {
     const { calls } = node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
 
-    const terms = await sipaPortalTerms(getConfig(), route, DAI)
+    const terms = await sipaPortalTerms(defaultConfig, route, DAI)
 
     expect(terms).toEqual({
       portal: PORTAL,
@@ -149,10 +147,10 @@ describe("sipaPortalTerms", () => {
       txAmountCap: CAP,
     })
     const reads = calls.length
-    expect(sipaPortalTerms(getConfig(), { ...route }, DAI.toLowerCase())).toBe(
-      sipaPortalTerms(getConfig(), route, DAI),
+    expect(sipaPortalTerms(defaultConfig, { ...route }, DAI.toLowerCase())).toBe(
+      sipaPortalTerms(defaultConfig, route, DAI),
     )
-    await sipaPortalTerms(getConfig(), route, DAI)
+    await sipaPortalTerms(defaultConfig, route, DAI)
     expect(calls).toHaveLength(reads)
   })
 
@@ -160,8 +158,8 @@ describe("sipaPortalTerms", () => {
     node()
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     const [dai, susds] = await Promise.all([
-      sipaPortalTerms(getConfig(), route, DAI),
-      sipaPortalTerms(getConfig(), route, SUSDS),
+      sipaPortalTerms(defaultConfig, route, DAI),
+      sipaPortalTerms(defaultConfig, route, SUSDS),
     ])
     expect(dai).toMatchObject({ portal: PORTAL, token: DAI, depositFee: TIP + BENEFICIARY_FEE })
     expect(susds).toMatchObject({ portal: SUSDS_PORTAL, token: SUSDS, depositFee: BENEFICIARY_FEE })
@@ -170,7 +168,7 @@ describe("sipaPortalTerms", () => {
   it("settles on the intent's default row while no token is recorded", async () => {
     node()
     const terms = await sipaPortalTerms(
-      getConfig(),
+      defaultConfig,
       { forwardingTable: freshTable(), intent: SipaIntent.Deposit },
       undefined,
     )
@@ -180,11 +178,11 @@ describe("sipaPortalTerms", () => {
   it("drops a failed read, so the next call reads again", async () => {
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     node(Infinity)
-    const failed = sipaPortalTerms(getConfig(), route, DAI)
+    const failed = sipaPortalTerms(defaultConfig, route, DAI)
     await expect(failed).rejects.toThrow()
 
     node()
-    const retried = sipaPortalTerms(getConfig(), route, DAI)
+    const retried = sipaPortalTerms(defaultConfig, route, DAI)
     expect(retried).not.toBe(failed)
     await expect(retried).resolves.toMatchObject({ portal: PORTAL })
   })

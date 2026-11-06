@@ -101,10 +101,15 @@ const LAPTOP: GateResult = {
  */
 export async function openSignIn(
   search = "",
-  options: { start?: boolean; next?: string; wallet?: unknown } = {},
+  options: {
+    start?: boolean
+    next?: string
+    wallet?: unknown
+    accountServiceTestMode?: boolean
+  } = {},
 ) {
   const session = openTestSession({
-    config: { ...defaultConfig, accountServiceTestMode: false },
+    config: { ...defaultConfig, accountServiceTestMode: options.accountServiceTestMode ?? false },
     wallet: options.wallet ?? { networkId: "0xnet" },
     contractService: {},
     auth: { recoverFromCache: vi.fn(async () => undefined), recordsStale: () => false },

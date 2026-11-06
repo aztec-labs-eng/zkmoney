@@ -1,11 +1,10 @@
 // @vitest-environment node
 /** A deployment's withdrawal executor: read once per session, checked against the portal. */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { encodeAbiParameters, getAddress, toFunctionSelector, type Address, type Hex } from "viem"
 import { withdrawalExecutor } from "../../../src/features/withdraw/withdrawalFee"
 import { testPage } from "../../support/page"
-import { seedBootConfig } from "../../support/seedBootConfig"
 
 const PORTAL = getAddress(`0x${"0b".repeat(20)}`)
 const OTHER_PORTAL = getAddress(`0x${"0c".repeat(20)}`)
@@ -44,8 +43,6 @@ type RpcCall = { id: number; params: [{ data: Hex }] }
 
 const tuple = (executor: Address, portal = PORTAL) =>
   ({ plainWithdrawalExecutor: executor, portal } as unknown as OxideEnvTuple)
-
-beforeAll(seedBootConfig)
 afterEach(() => vi.unstubAllGlobals())
 
 describe("withdrawalExecutor", () => {

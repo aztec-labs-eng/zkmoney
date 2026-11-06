@@ -5,7 +5,6 @@ import { namehash } from "viem/ens"
 import { AccountServiceTimeoutError } from "@obsidion/front-core"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys } from "../../support/page"
-import { seedBootConfigWith } from "../../support/seedBootConfig"
 import { confirmResult, flush, L2, nameless } from "../../support/signIn"
 import { deferred, signInSuite } from "../../support/signInFlow"
 
@@ -16,8 +15,12 @@ const BOOTSTRAP = "0xE0A0000000000000000000000000000000000001"
 beforeEach(() => seedDeviceKeys({ storageId: "storage-a" }))
 
 /** The arrival probe recovers a nameless account whose claims hash to `held`. */
-async function arrive(search = "", held: Promise<string[]> | string[] = hashes("cris")) {
-  const opened = await open(search, { start: false })
+async function arrive(
+  search = "",
+  held: Promise<string[]> | string[] = hashes("cris"),
+  accountServiceTestMode = false,
+) {
+  const opened = await open(search, { start: false, accountServiceTestMode })
   const { io, session } = opened
   io.enterWithPasskey.mockResolvedValueOnce(nameless(session))
   if (held instanceof Promise) io.reservedNameHashes.mockReturnValueOnce(held)
@@ -75,8 +78,7 @@ describe("the reservation step", () => {
   })
 
   it("account-service test mode never confirms: a lookup it cannot answer leaves the signup card", async () => {
-    await seedBootConfigWith({ VITE_ACCOUNT_SERVICE_TEST_MODE: "true" })
-    const { flow, io } = await arrive("", Promise.reject(new Error("unreachable")))
+    const { flow, io } = await arrive("", Promise.reject(new Error("unreachable")), true)
     expect(io.reservedNameHashes).toHaveBeenCalledTimes(1)
     expect(flow.state.get().refusal?.name).toBe("GrantedRegistrationError")
   })
