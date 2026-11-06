@@ -1,63 +1,64 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import type { AnimationEvent } from "react"
 import styles from "./flow.module.css"
 
-/** The picker's exit, as `step-down` runs it. */
-const PICKER_EXIT_MS = 120
+/** A step swap's direction, as `ModalSteps` puts it on the card (`data-dir`); "" for none yet. */
+export type StepDir = "fwd" | "back" | "up" | "settle" | ""
 
-const reducedMotion = () =>
-  typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+/** The direction of a sheet's own step changes: forward to a deeper step, back to a shallower one. */
+export function useStepDir(key: string, depth: number): StepDir {
+  const [seen, setSeen] = useState<{ key: string; depth: number; dir: StepDir }>({
+    key,
+    depth,
+    dir: "",
+  })
+  if (seen.key !== key) setSeen({ key, depth, dir: depth < seen.depth ? "back" : "fwd" })
+  return seen.key === key ? seen.dir : depth < seen.depth ? "back" : "fwd"
+}
 
 /**
- * Picks how each step enters a flow card. Steps slide sideways by depth; the picker rises from
- * below and sinks on close, then the step under it fades in. `key` and `depth` are the step under
- * the picker; `picking` is whether the picker is open.
+ * Picks the direction of each step swap in a flow card; `ModalSteps` runs the swap's phases. Steps
+ * move sideways by depth, the picker rises over the step and sinks away. `key` and `depth` are the
+ * step under the picker; `picking` is whether the picker is open.
  */
 export function useFlowSteps({
   key,
   depth,
   picking,
+  opensOnPicker = false,
 }: {
   key: string
   depth: number
   picking: boolean
+  /** The first step is a network and coin picker, so the flow opens as the picker rises. */
+  opensOnPicker?: boolean
 }): {
-  /** The picker is open or still sliding out. */
+  /** The picker is open. */
   showPicker: boolean
   /** The shown step's key. */
   key: string
-  /** The card's direction class. */
-  dir: string
+  /** The swap's direction, for `ModalSteps`. */
+  dir: StepDir
 } {
-  // The closed picker stays on screen while it slides out; opening it again cancels the exit.
-  const [leaving, setLeaving] = useState(false)
-  const [wasPicking, setWasPicking] = useState(picking)
-  if (picking !== wasPicking) {
-    setWasPicking(picking)
-    setLeaving(!picking)
-  }
-  useEffect(() => {
-    if (!leaving) return
-    const id = setTimeout(() => setLeaving(false), reducedMotion() ? 0 : PICKER_EXIT_MS)
-    return () => clearTimeout(id)
-  }, [leaving])
-
-  const showPicker = picking || leaving
-  const shown = showPicker ? "picker" : key
-  const shownDepth = depth + (showPicker ? 1 : 0)
-  const [seen, setSeen] = useState({ key: shown, depth: shownDepth, dir: "" })
+  const shown = picking ? "picker" : key
+  const shownDepth = depth + (picking ? 1 : 0)
+  const [seen, setSeen] = useState<{ key: string; depth: number; dir: StepDir }>({
+    key: shown,
+    depth: shownDepth,
+    dir: picking || opensOnPicker ? "up" : "",
+  })
   if (seen.key !== shown) {
-    const dir =
+    const dir: StepDir =
       shown === "picker"
-        ? styles.up!
+        ? "up"
         : seen.key === "picker"
-        ? styles.settle!
+        ? "settle"
         : shownDepth < seen.depth
-        ? styles.back!
-        : styles.fwd!
+        ? "back"
+        : "fwd"
     setSeen({ key: shown, depth: shownDepth, dir })
   }
-  return { showPicker, key: shown, dir: leaving ? styles.down! : seen.dir }
+  return { showPicker: picking, key: shown, dir: seen.dir }
 }
 
 const ENTRANCES = new Set([

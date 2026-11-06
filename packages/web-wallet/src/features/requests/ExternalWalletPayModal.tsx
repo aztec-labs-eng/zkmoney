@@ -528,7 +528,6 @@ export function ExternalWalletPayModal({
             })}
             onChangeOrigin={nav.change}
             onChangeWallet={nav.changeWallet}
-            crumb={nav.crumb}
             onBack={endMock(() => setBridging(false))}
             onClose={close}
           />

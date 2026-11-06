@@ -51,6 +51,7 @@ describe("followOutcome", () => {
 
 describe("walletPillName", () => {
   const wallet = {
+    saved: false,
     savedName: undefined,
     connected: A,
     walletName: "Rainbow",
@@ -68,13 +69,17 @@ describe("walletPillName", () => {
   })
 
   it("names a saved wallet by its saved name, over the connected wallet's", () => {
-    expect(walletPillName(A, { ...wallet, savedName: "Savings" })).toBe("Savings")
-    expect(walletPillName(TYPED, { ...wallet, savedName: "Ledger" })).toBe("Ledger")
+    expect(walletPillName(A, { ...wallet, saved: true, savedName: "Savings" })).toBe("Savings")
+    expect(walletPillName(TYPED, { ...wallet, saved: true, savedName: "Ledger" })).toBe("Ledger")
+  })
+
+  it("names an unnamed saved wallet by the fallback, not the connected wallet's name", () => {
+    expect(walletPillName(TYPED, { ...wallet, saved: true })).toBe("Wallet")
   })
 
   it("gives the ether.fi Cash contact no pill", () => {
-    expect(walletPillName(A, { ...wallet, savedName: "ether.fi Cash", etherfi: true })).toBe(
-      undefined,
-    )
+    expect(
+      walletPillName(A, { ...wallet, saved: true, savedName: "ether.fi Cash", etherfi: true }),
+    ).toBe(undefined)
   })
 })

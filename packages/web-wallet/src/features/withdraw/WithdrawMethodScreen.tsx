@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { useL1Wallet } from "../../session/l1Wallet"
 import {
   WithdrawMockList,
   endWithdrawMock,
@@ -14,7 +16,7 @@ import { ChainStack } from "../../ui/flow/ChainStack/ChainStack"
 import { MethodOption } from "../../ui/MethodOption"
 import { shortL1Addr } from "../../ui/format"
 import { CoinIcon } from "../deposit/DepositAddressSheet/DepositAddressSheet"
-import { PrivacyBadge, PrivacyRatedModal } from "./PrivacyBadge"
+import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "./PrivacyBadge"
 import { useWalletPrivacy } from "./useWalletPrivacy"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "./withdrawAssets"
@@ -25,6 +27,7 @@ import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, isEtherfiContact, useEtherfiAvailable } from "./etherfi"
 import { WithdrawFlow } from "./WithdrawFlow/WithdrawFlow"
 import type { WithdrawFlowEntry } from "./WithdrawFlow/WithdrawFlow"
+import { connectedRecipient } from "./WithdrawFlow/walletRecipient"
 import copy from "./WithdrawMethodScreen.copy"
 
 /** How to add a history-free account in the wallets users most often already hold. */
@@ -189,6 +192,39 @@ function WithdrawLanding() {
   }, [requested, navigate, location.pathname, location.search])
   useReportPickerOpened()
 
+  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  /** For the connected account, the network its wallet is on, where the flow offers it. */
+  const walletStart = (address: string) =>
+    l1.account?.toLowerCase() === address.toLowerCase()
+      ? withdrawChains.find((c) => c.chainId === l1.chainId)?.chainId
+      : undefined
+  // A "Connect wallet" click waiting on the account the picker asks for; `from` is the one it left.
+  const [connecting, setConnecting] = useState<{ from: string | null }>()
+  /** Connects a new wallet, then opens the flow to it on the network and coin picker. */
+  const connectThenPick = () => {
+    // The desktop launcher has no wallet extension to connect: the address step takes one.
+    if (isDesktopL1SubmitActive()) return setFlow({})
+    setConnecting({ from: l1.account })
+    l1.connectAnother()
+  }
+  useEffect(() => {
+    if (!connecting) return
+    const account = l1.account
+    const fresh = !!account && account.toLowerCase() !== connecting.from?.toLowerCase()
+    const settled = !l1.pickerOpen && !l1.connecting
+    if (!fresh && !settled) return
+    setConnecting(undefined)
+    if (!account) return
+    const entry = saved.find((w) => w.address.toLowerCase() === account.toLowerCase())?.entry
+    setFlow({
+      ...connectedRecipient(account, saved, l1.walletName),
+      etherfi: !!entry && isEtherfiContact(entry),
+      atAmount: true,
+      pick: true,
+      startChainId: walletStart(account),
+    })
+  }, [connecting, l1.account, l1.pickerOpen, l1.connecting, l1.walletName, saved, walletStart])
+
   return (
     <div className="ww-move-landing">
       <h1>{copy.title}</h1>
@@ -248,28 +284,39 @@ function WithdrawLanding() {
               type="button"
               className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet"
               data-testid="withdraw-new-address"
-              onClick={() => setFlow({})}
+              onClick={connectThenPick}
             >
               <span className="ww-move-landing__plus">
-                <Icon name="plus" size={20} color="#fff" />
+                <Icon name="wallet" size={20} color="#fff" />
               </span>
               <span>
-                <b>{copy.newAddress}</b>
-                <small>
-                  <ChainStack
-                    chains={withdrawChains}
-                    size={13}
-                    label={`${routes.length + 1} ${routes.length > 0 ? "networks" : "network"}`}
-                  />
-                </small>
+                <b>{copy.connect}</b>
+                <small>{copy.connectDetail}</small>
               </span>
               <RowChevron />
             </button>
+            {/* Without a banner that opens it, the address step keeps its own row. */}
+            {!available && routes.length === 0 && (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet"
+                data-testid="withdraw-typed-address"
+                onClick={() => setFlow({})}
+              >
+                <span className="ww-move-landing__plus">
+                  <Icon name="plus" size={20} color="#fff" />
+                </span>
+                <span>
+                  <b>{copy.newAddress}</b>
+                </span>
+                <RowChevron />
+              </button>
+            )}
             {saved.length > 0 && (
               <div className="ww-move-landing__list">
                 {saved.map((wallet) => {
                   const privacy = rated.get(wallet.address.toLowerCase())
-                  return (
+                  const row = (
                     <ContactRow
                       key={wallet.address}
                       name={wallet.name}
@@ -281,18 +328,22 @@ function WithdrawLanding() {
                           name: wallet.name,
                           etherfi: isEtherfiContact(wallet.entry),
                           atAmount: true,
+                          startChainId: walletStart(wallet.address),
                         })
                       }
-                      trailing={
-                        privacy && (
-                          <PrivacyBadge
-                            privacy={privacy}
-                            onRated={() => setRatedOpen(true)}
-                            onFresh={available ? () => setFlow({}) : undefined}
-                          />
-                        )
-                      }
+                      trailing={privacy && <PrivacyBadge privacy={privacy} />}
                     />
+                  )
+                  if (!privacy) return row
+                  return (
+                    <div key={wallet.address} className="ww-privacy-row">
+                      {row}
+                      <PrivacyPopover
+                        privacy={privacy}
+                        onRated={() => setRatedOpen(true)}
+                        onFresh={available ? () => setFlow({}) : undefined}
+                      />
+                    </div>
                   )
                 })}
               </div>

@@ -22,7 +22,15 @@ export const seedDemo: typeof actual = async (scenario) => {
   const session = captureSession()
   const config = getConfig()
   if (scenario === "onboarding") installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
-  primeOxideTuple(getConfig(), { ...DEMO_OXIDE_TUPLE, l2Token: TOKEN, swapEscrowFactoryV2: SIPA })
+  // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
+  primeOxideTuple(getConfig(), {
+    ...DEMO_OXIDE_TUPLE,
+    l2Token: TOKEN,
+    swapEscrowFactoryV2: SIPA,
+    operationExecutor: "0x0e5e000000000000000000000000000000000e5e",
+    accountFactory: "0xacc0000000000000000000000000000000000fac",
+    l2Broadcaster: `0x${"b0".repeat(32)}`,
+  })
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
   if (registration) await seedRegistration(session, registration)

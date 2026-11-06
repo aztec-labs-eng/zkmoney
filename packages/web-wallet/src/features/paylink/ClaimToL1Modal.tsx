@@ -526,7 +526,7 @@ export function ClaimToL1Modal({
       .catch(() => {})
   const pick = (w: SavedL1Wallet) => {
     setRecipient(w.address)
-    setWalletName(w.name)
+    setWalletName(w.name ?? "")
   }
 
   const name = walletName.trim() || undefined

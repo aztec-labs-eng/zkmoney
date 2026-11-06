@@ -13,12 +13,7 @@ export interface PrivacyRing {
   identity: RingTone
 }
 
-export type PrivacyLevel =
-  | "Fully private"
-  | "Highly private"
-  | "Partly private"
-  | "Low privacy"
-  | "Exposed"
+export type PrivacyLevel = "High" | "Medium" | "Low"
 
 /** `activity` is undefined when the chain read did not answer. */
 export function privacyRing({
@@ -37,11 +32,22 @@ export function privacyRing({
   }
 }
 
-const LEVELS: PrivacyLevel[] = ["Low privacy", "Partly private", "Highly private", "Fully private"]
-
-/** Any direct link exposes the address; otherwise each clear segment raises the level by one. */
+/** Any direct link makes it low, any segment not clear (an unread one too) medium; else high. */
 export function privacyLevel(ring: PrivacyRing): PrivacyLevel {
   const tones = [ring.linked, ring.activity, ring.identity]
-  if (tones.includes("direct")) return "Exposed"
-  return LEVELS[tones.filter((tone) => tone === "clear").length]!
+  if (tones.includes("direct")) return "Low"
+  return tones.every((tone) => tone === "clear") ? "High" : "Medium"
+}
+
+/** The one line a ring's popover leads with: its worst finding, and the tone that shows it. */
+export function privacyHeadline(ring: PrivacyRing): {
+  line: "deposited" | "withdrew" | "transactions" | "named" | "unknown" | "clear"
+  tone: RingTone
+} {
+  if (ring.linked === "direct") return { line: "deposited", tone: "direct" }
+  if (ring.linked === "weak") return { line: "withdrew", tone: "weak" }
+  if (ring.activity === "weak") return { line: "transactions", tone: "weak" }
+  if (ring.identity === "weak") return { line: "named", tone: "weak" }
+  if (ring.activity === "unknown") return { line: "unknown", tone: "unknown" }
+  return { line: "clear", tone: "clear" }
 }

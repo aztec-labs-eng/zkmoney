@@ -1424,7 +1424,37 @@
   background: rgba(7, 7, 7, 0.65);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  animation: ww-fade-in 0.18s ease;
+  /* The card settles on a spring (stiffness 380, damping 34); every fade decelerates on one curve. */
+  --ease-spring: linear(
+    0,
+    0.061,
+    0.194,
+    0.349,
+    0.498,
+    0.629,
+    0.735,
+    0.818,
+    0.88,
+    0.924,
+    0.955,
+    0.975,
+    0.988,
+    0.996,
+    1.001,
+    1.003,
+    1.004,
+    1.004,
+    1.003,
+    1.003,
+    1.002,
+    1.002,
+    1.001,
+    1.001,
+    1.001,
+    1
+  );
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  animation: ww-fade-in 0.2s var(--ease-out);
 }
 
 /* Native <dialog> consent prompt — same dim/blur as .ww-modal-overlay. */
@@ -1451,7 +1481,7 @@
   border-radius: var(--radius-32);
   padding: var(--space-24);
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  animation: ww-modal-in 0.22s ease;
+  animation: ww-modal-in 0.5s var(--ease-spring);
 }
 /* Safari before 18.2 ignores scrollbar-width/color. */
 .ww-modal::-webkit-scrollbar {
@@ -1472,7 +1502,7 @@
 @keyframes ww-modal-in {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.98);
+    transform: translateY(20px) scale(0.97);
   }
   to {
     opacity: 1;
@@ -1485,6 +1515,27 @@
   }
   to {
     opacity: 1;
+  }
+}
+/* A closed sheet's ghost (`playClosing` in Modal.tsx): the card slides down and fades with the dim.
+   Specific enough to beat every card's own animation, a flow card's `none` among them. */
+dialog.ww-modal-overlay[data-closing] {
+  animation: ww-overlay-out 0.2s var(--ease-out) forwards;
+}
+.ww-modal-overlay[data-closing] > .ww-modal.ww-modal {
+  animation: ww-modal-out 0.18s var(--ease-out) forwards;
+}
+@keyframes ww-modal-out {
+  to {
+    opacity: 0;
+    transform: translateY(20px) scale(0.98);
+  }
+}
+@keyframes ww-overlay-out {
+  to {
+    background-color: transparent;
+    backdrop-filter: blur(0);
+    -webkit-backdrop-filter: blur(0);
   }
 }
 /* Each route's page fades in as it mounts. Opacity only: a transform would trap its fixed overlays.
@@ -2204,7 +2255,7 @@
   overflow: hidden;
   padding: 44px;
   border-radius: var(--radius-32);
-  animation: ww-modal-in 0.22s ease;
+  animation: ww-modal-in 0.5s var(--ease-spring);
 }
 .ww-modal.ww-modal--page-fit {
   height: auto;
@@ -3202,6 +3253,7 @@
 }
 .ww-deposit__input {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   height: 48px;
@@ -3741,6 +3793,16 @@
 .ww-deposit-sheet__head p.ww-deposit-sheet__sub--sm {
   font-size: 12px;
 }
+/* A spinner over a title and its line: the spinner stands off the words. */
+.ww-status-head {
+  gap: 16px;
+}
+.ww-status-head__text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
 /* A title with a one-line subtitle under it. */
 .ww-deposit-sheet__head.ww-deposit-sheet__head--tight {
   gap: 4px;
@@ -4112,7 +4174,8 @@
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
 }
-.ww-move-landing__list > .zkm-contact-row {
+.ww-move-landing__list > .zkm-contact-row,
+.ww-privacy-row > .zkm-contact-row {
   box-sizing: border-box;
   padding: 16px;
   border-radius: 12px;
@@ -4123,7 +4186,8 @@
   .zkm-btn-reset.ww-move-landing__new:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.08);
   }
-  .ww-move-landing__list > .zkm-contact-row:hover {
+  .ww-move-landing__list > .zkm-contact-row:hover,
+  .ww-privacy-row > .zkm-contact-row:hover {
     background: rgba(255, 255, 255, 0.06);
   }
   .zkm-btn-reset.ww-transfer__who-btn:hover,
@@ -4224,36 +4288,44 @@
 
 /* A destination's privacy ring and label; hovering shows what each segment found. */
 .ww-privacy {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--text-secondary);
+  color: #fdfdfd;
 }
 .ww-privacy__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
   white-space: nowrap;
 }
-.ww-privacy[data-level="Exposed"] .ww-privacy__label {
-  color: #fe708b;
+/* A phone row ends with the ring, then the chevron. */
+@media (max-width: 640px) {
+  .ww-privacy__label {
+    display: none;
+  }
 }
-.ww-privacy[data-level="Fully private"] .ww-privacy__label {
-  color: #56e79d;
+/* The popover sits beside the row's button, just under the badge. */
+.ww-privacy-row {
+  position: relative;
 }
 .ww-privacy__pop {
   position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
+  top: calc(50% + 17px);
+  right: 16px;
   z-index: 5;
   display: none;
   flex-direction: column;
-  gap: 8px;
-  width: 300px;
-  padding: 14px;
+  gap: 12px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 48px));
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   background: #2c2c2c;
-  box-shadow: inset 0 0 0 1px #3a3a3a, 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   cursor: default;
 }
 /* Spans the gap above the popover, so the pointer keeps the hover on its way in. */
@@ -4262,90 +4334,65 @@
   position: absolute;
   inset: -8px 0 100%;
 }
-.ww-privacy:hover .ww-privacy__pop,
-.ww-privacy:focus-within .ww-privacy__pop {
+.ww-privacy-row:has(.ww-privacy:hover) .ww-privacy__pop,
+.ww-privacy__pop:hover,
+.ww-privacy__pop:focus-within {
   display: flex;
+}
+/* A direct link's headline and answer. */
+.ww-privacy__pop [data-tone="direct"] {
+  color: #fe708b;
 }
 .ww-privacy__pop > b {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 13px;
+  font-weight: 600;
   color: #fdfdfd;
+}
+.ww-privacy__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .ww-privacy__row {
   display: flex;
   align-items: center;
   gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
   color: #fdfdfd;
 }
 .ww-privacy__row small {
   margin-left: auto;
-  color: var(--text-secondary);
+  padding-left: 12px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #bfc2d7;
 }
 .ww-privacy__actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-top: 4px;
-}
-.ww-privacy__legend {
-  display: flex;
-  gap: 16px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-privacy__legend span::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: #56e79d;
-}
-.ww-privacy__legend [data-tone="weak"]::before {
-  background: #f5c542;
-}
-.ww-privacy__legend [data-tone="direct"]::before {
-  background: #fe708b;
-}
-.ww-privacy__questions {
-  width: 100%;
-  box-sizing: border-box;
-  text-align: left;
-}
-.ww-privacy__question {
-  display: flex;
-  align-items: flex-start;
   gap: 12px;
 }
-.ww-privacy__question > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ww-privacy__question b {
-  font-size: 14px;
-  color: #fdfdfd;
-}
-.ww-privacy__question small,
-.ww-privacy__level small {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-privacy__level {
-  display: flex;
+.zkm-btn-reset.ww-privacy__rated {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: 6px;
+  padding: 5px 12px 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 11px;
+  font-weight: 600;
   color: #fdfdfd;
 }
-.ww-privacy__level small {
-  margin-left: auto;
-}
-.ww-privacy__level[data-tone="direct"] {
-  color: #fe708b;
+.zkm-btn-reset.ww-privacy__fresh {
+  font-size: 12px;
+  font-weight: 500;
+  color: #fdfdfd;
+  text-decoration: underline;
 }
 /* Entry banners of the deposit and withdraw pages: the glow names the kind of move. */
 .ww-method-banners {
@@ -6676,7 +6723,7 @@ details[open] .ww-withdraw__warning-chevron {
   overflow: hidden;
   border-radius: var(--radius-32);
   padding: 24px;
-  animation: ww-modal-in 0.22s ease;
+  animation: ww-modal-in 0.5s var(--ease-spring);
 }
 .ww-config-profile__errors-header {
   display: flex;

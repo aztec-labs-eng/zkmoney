@@ -1,6 +1,18 @@
-/* Every step's card: the deposit sheet, with its corner buttons 24px in. */
+/* Every step's card: the deposit sheet, with its corner buttons 24px in. Every phase of a step
+   swap decelerates on one easing. */
 .card.card {
+  --flow-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --flow-leave: 198ms;
+  --flow-resize: 264ms;
+  --flow-enter: 264ms;
   border-radius: 24px;
+}
+/* The picker's swaps run slower: the card grows to the picker's width. */
+.card.card[data-dir="up"],
+.card.card[data-dir="settle"] {
+  --flow-leave: 264ms;
+  --flow-resize: 396ms;
+  --flow-enter: 363ms;
 }
 /* The flow's own steps: one spacing between blocks, and 40px from the title to the content. */
 .card.card.step {
@@ -8,6 +20,10 @@
 }
 .step > :global(.ww-deposit-sheet__head) {
   margin-bottom: 24px;
+}
+/* A status head sits 24px from its card. */
+.step > :global(.ww-status-head) {
+  margin-bottom: 8px;
 }
 /* The title's box is the bar title's, whatever font loads. */
 .step > :global(.ww-deposit-sheet__head) > :global(.zkm-gradient-text) {
@@ -25,58 +41,12 @@
   right: 24px;
 }
 
-/* A step slides in from the side it came from, the picker rises in and sinks out; the card and its
-   corner buttons stay. */
-.fwd
-  > :not(
-    :global(.ww-deposit-warning__back),
-    :global(.ww-deposit-warning__close),
-    :global(.ww-modal__back),
-    :global(.ww-modal__close),
-    .crumbBar,
-    .bar,
-    .fade
-  ) {
-  animation: step-fwd 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.back
-  > :not(
-    :global(.ww-deposit-warning__back),
-    :global(.ww-deposit-warning__close),
-    :global(.ww-modal__back),
-    :global(.ww-modal__close),
-    .crumbBar,
-    .bar,
-    .fade
-  ) {
-  animation: step-back 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.up
-  > :not(
-    :global(.ww-deposit-warning__back),
-    :global(.ww-deposit-warning__close),
-    :global(.ww-modal__back),
-    :global(.ww-modal__close),
-    .crumbBar,
-    .bar,
-    .fade
-  ) {
-  animation: step-up 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.settle
-  > :not(
-    :global(.ww-deposit-warning__back),
-    :global(.ww-deposit-warning__close),
-    :global(.ww-modal__back),
-    :global(.ww-modal__close),
-    .crumbBar,
-    .bar,
-    .fade
-  ) {
-  animation: fade-in 0.12s ease both;
-}
-/* The swapped lists sink with the rest. */
-.down
+/* A step swap runs in three phases that `ModalSteps` sets on the card as `data-phase`: the old step
+   leaves (its card kept as a ghost), the card resizes with no step showing, then the new step
+   enters, in the direction on the card as `data-dir`. Forward leaves left and enters from the
+   right, Back the mirror; the picker rises over
+   the step and sinks away. The card and its corner buttons, crumb and title bar stay. */
+[data-dir="fwd"][data-phase="leave"]
   > :not(
     :global(.ww-deposit-warning__back),
     :global(.ww-deposit-warning__close),
@@ -85,13 +55,122 @@
     .crumbBar,
     .bar
   ) {
-  animation: step-down 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: step-out-left var(--flow-leave) var(--flow-ease) both;
 }
-.fwd.fwd,
-.back.back,
-.up.up,
-.settle.settle,
-.down.down {
+[data-dir="back"][data-phase="leave"]
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar,
+    .bar
+  ) {
+  animation: step-out-right var(--flow-leave) var(--flow-ease) both;
+}
+[data-dir="up"][data-phase="leave"]
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar,
+    .bar
+  ) {
+  animation: fade-out var(--flow-leave) var(--flow-ease) both;
+}
+[data-dir="settle"][data-phase="leave"]
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar,
+    .bar
+  ) {
+  animation: step-down var(--flow-leave) var(--flow-ease) both;
+}
+[data-phase="resize"]
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar,
+    .bar
+  ) {
+  visibility: hidden;
+}
+/* The flow's first card, when it opens on the picker: the step rises as the dialog opens. */
+[data-dir="up"][data-phase="open"]
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar,
+    .bar
+  ) {
+  animation: step-up var(--flow-enter) var(--flow-ease) both;
+}
+/* Moving content takes no pointer: no hover or click while a step leaves, resizes or enters. */
+[data-phase]
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar,
+    .bar
+  ) {
+  pointer-events: none;
+}
+[data-dir="fwd"][data-phase="enter"]
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar,
+    .bar
+  ) {
+  animation: step-fwd var(--flow-enter) var(--flow-ease) both;
+}
+[data-dir="back"][data-phase="enter"]
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar,
+    .bar
+  ) {
+  animation: step-back var(--flow-enter) var(--flow-ease) both;
+}
+[data-dir="up"][data-phase="enter"]
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar,
+    .bar
+  ) {
+  animation: step-up var(--flow-enter) var(--flow-ease) both;
+}
+[data-dir="settle"][data-phase="enter"]
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar,
+    .bar
+  ) {
+  animation: fade-in var(--flow-enter) var(--flow-ease) both;
+}
+/* A swapped-in card never replays the dialog's open animation; the first card plays it. */
+[data-dir][data-dir]:not([data-phase="open"]) {
   animation: none;
 }
 @keyframes step-fwd {
@@ -112,18 +191,31 @@
     transform: translateY(36px);
   }
 }
+@keyframes step-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+}
+@keyframes step-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+}
 @keyframes step-down {
   to {
     opacity: 0;
     transform: translateY(36px);
   }
 }
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .fwd > *,
-  .back > *,
-  .up > *,
-  .settle > *,
-  .down > * {
+  [data-phase] > * {
     animation: none;
   }
 }

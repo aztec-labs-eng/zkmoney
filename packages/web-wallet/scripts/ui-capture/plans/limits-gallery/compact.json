@@ -164,11 +164,7 @@
     },
     {
       "action": "goto",
-      "path": "/withdraw?flowFixture=success&balanceFixture=10000&allowanceFixture=available"
-    },
-    {
-      "action": "click",
-      "testId": "withdraw-new-address"
+      "path": "/withdraw/fresh?flowFixture=success&balanceFixture=10000&allowanceFixture=available"
     },
     {
       "action": "fill",

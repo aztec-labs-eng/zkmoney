@@ -15,6 +15,7 @@ const NAMES = [
   "receive",
   "scan",
   "qr-code",
+  "question-circle",
   "wallet",
   "bank",
   "link",

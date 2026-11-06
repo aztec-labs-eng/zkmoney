@@ -18,7 +18,7 @@ import {
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { useSession } from "../../../session/session"
 import { tokenName } from "../../token/tokenName"
-import { preferredBridgeChain } from "../bridgeChains"
+import { firstDepositNetwork } from "../bridgeChains"
 import type { BridgeRoute } from "../bridgeChains"
 import { CoinIcon, OriginTokenIcon } from "../DepositAddressSheet/DepositAddressSheet"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer"
@@ -95,6 +95,7 @@ export function DepositFlow({
   routes,
   saved,
   wallet,
+  walletChainId,
   intent,
   startChainId,
   startSymbol,
@@ -124,6 +125,8 @@ export function DepositFlow({
   saved?: SavedL1Wallet
   /** The connected wallet; named over the picker when the flow sends from it. */
   wallet?: { name: string; address: string }
+  /** The connected wallet's chain: a wallet's flow opens on it where offered. */
+  walletChainId?: number
   /** Unset, a pick moves on to the method. */
   intent?: DepositIntent
   /** The network the intro starts on; the L1 when unset. */
@@ -190,20 +193,13 @@ export function DepositFlow({
   const offered = coinsOn(network.chainId)
   const coin = offered.find((c) => c.symbol === symbol && !c.comingSoon) ?? offered[0]!
   const onL1 = network.chainId === l1ChainId
-  // The first step's network, never a coin: Ethereum for an address, else the last one picked here
-  // (never Ethereum for a bridge) or the preferred bridge chain.
-  const remembered = networks.find(
-    (n) => n.chainId === lastNetwork && !(intent === "bridge" && n.chainId === l1ChainId),
-  )?.chainId
-  const firstNetwork =
-    intent === "address"
-      ? l1ChainId
-      : remembered ??
-        preferredBridgeChain(
-          routes.map((r) => r.chain),
-          l1ChainId,
-        )?.chainId ??
-        l1ChainId
+  const firstNetwork = firstDepositNetwork({
+    intent,
+    networks,
+    l1ChainId,
+    lastNetwork,
+    walletChainId,
+  })
 
   /** Keeps the coin where the network offers it, else its first; an L1 coin is the screen's. */
   const pick = (nextChain: number, nextSymbol: string): DepositOrigin | undefined => {
@@ -281,6 +277,7 @@ export function DepositFlow({
     key: open?.key ?? step,
     depth: history.length + (open ? 1 : 0),
     picking: !!picking,
+    opensOnPicker: first === "pick",
   })
 
   /** Every step goes back; the first one closes the flow. */
@@ -368,7 +365,6 @@ export function DepositFlow({
         networks={networks}
         coinsOn={coinsOn}
         current={{ chainId: network.chainId, symbol: coin.symbol }}
-        keepsCoin={mode === "change"}
         onPick={choose}
         onBack={back}
         onClose={onClose}
@@ -450,7 +446,6 @@ export function DepositFlow({
           networks={networks}
           coinsOn={coinsOn}
           current={{ chainId: firstNetwork }}
-          keepsCoin={false}
           onPick={(chain, symbol) => {
             if (pick(chain, symbol)) proceed(chain)
           }}
@@ -503,7 +498,8 @@ export function DepositFlow({
     <ModalSteps
       label={copy.label}
       animateHeight
-      className={[flowStyles.card, dir].join(" ")}
+      className={flowStyles.card}
+      dir={dir}
       onAnimationEnd={settleStep}
     >
       <Fragment key={key}>{showPicker ? picker() : open ? open.node : own()}</Fragment>

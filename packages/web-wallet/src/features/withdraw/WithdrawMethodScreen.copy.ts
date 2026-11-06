@@ -10,4 +10,6 @@ export default {
   },
   savedWallets: "Saved wallets",
   newAddress: "Withdraw to a new address",
+  connect: "Connect wallet",
+  connectDetail: "Withdraw to your wallet on available chains",
 } as const

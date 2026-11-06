@@ -115,6 +115,8 @@ function SpeedCard({
         {card.lines.map((line) => (
           <small key={line}>{line}</small>
         ))}
+        {/* Every state keeps two lines, so the card's height never moves as the offer loads. */}
+        {card.lines.length < 2 && <small aria-hidden>{"\u00a0"}</small>}
         {card.note && <small>{card.note}</small>}
       </span>
       <span className={styles.radio} aria-hidden />

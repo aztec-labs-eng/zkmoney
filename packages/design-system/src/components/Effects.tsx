@@ -193,6 +193,44 @@ export function GradientSpinner({ size = 40, period = 1.4 }: GradientSpinnerProp
   )
 }
 
+/** Three-quarter stroked arc with round ends, purple→blue across; rotates via the spinner keyframes. */
+export function ArcSpinner({ size = 44, period = 1.4 }: GradientSpinnerProps) {
+  const gradId = `zkm-spinner-grad-${useId().replace(/:/g, "")}`
+  const strokeWidth = size * 0.1
+  const r = (size - strokeWidth) / 2
+  const circumference = 2 * Math.PI * r
+  return (
+    <span
+      className="zkm-spinner-icon"
+      style={{ width: size, height: size, animationDuration: `${period}s` }}
+    >
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        fill="none"
+        aria-label="Loading"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
+            <stop stopColor="#9c04ff" />
+            <stop offset="1" stopColor="#0693ff" />
+          </linearGradient>
+        </defs>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          stroke={`url(#${gradId})`}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={`${circumference * 0.75} ${circumference * 0.25}`}
+        />
+      </svg>
+    </span>
+  )
+}
+
 export interface GlassRowCardProps {
   children: ReactNode
   /** Gap between rows. Default 16. */

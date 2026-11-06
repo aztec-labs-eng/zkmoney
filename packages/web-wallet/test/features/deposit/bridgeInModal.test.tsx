@@ -138,7 +138,8 @@ function openTestSession() {
     milestones: { after: async () => true, reached: () => false },
     visible: core.memoryStore(true).readonly,
   })
-  return { bridgeIns, tasks: { bridgeInTracker: tracker }, wake: runtime.wake, runtime }
+  const contacts = core.createContacts({ db })
+  return { bridgeIns, contacts, tasks: { bridgeInTracker: tracker }, wake: runtime.wake, runtime }
 }
 
 const session = () => live.session as ReturnType<typeof openTestSession>
@@ -385,6 +386,12 @@ describe("BridgeInModal", () => {
     expect(request.outputAmount).toBeUndefined()
     const saved = await session().bridgeIns.get(DEPOSIT)
     expect(saved).toMatchObject({ inputAmount: "20000000", recipient: FRESH, symbol: "USDC" })
+    // The origin wallet joins the saved wallets.
+    await vi.waitFor(async () =>
+      expect(await session().contacts.all()).toMatchObject([
+        { address: ACCOUNT, l1Wallet: { provenance: "deposit-attested" } },
+      ]),
+    )
   })
 
   it("asks the bridge to land what the To side needs, and records what the review totals", async () => {
@@ -727,6 +734,7 @@ describe("BridgeInModal", () => {
       await settle()
       expect(onSent).toHaveBeenCalledWith(DEPOSIT)
       expect(await session().bridgeIns.all()).toEqual([])
+      expect(await session().contacts.all()).toEqual([])
       expect(document.body.textContent).toContain(statusCopy.waiting.bridging)
 
       provider.status = vi.fn(async () => ({

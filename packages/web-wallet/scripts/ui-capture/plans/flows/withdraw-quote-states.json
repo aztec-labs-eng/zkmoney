@@ -1,11 +1,7 @@
 {
   "scenario": "activity",
-  "path": "/withdraw?flowFixture=success&quoteFixture=loading",
+  "path": "/withdraw/fresh?flowFixture=success&quoteFixture=loading",
   "steps": [
-    {
-      "action": "click",
-      "testId": "withdraw-new-address"
-    },
     {
       "action": "fill",
       "testId": "withdraw-address",
@@ -44,6 +40,10 @@
     },
     {
       "action": "click",
+      "testId": "withdraw-chain-31337"
+    },
+    {
+      "action": "click",
       "testId": "picker-USDC"
     },
     {
@@ -71,19 +71,15 @@
     },
     {
       "action": "goto",
-      "path": "/withdraw?flowFixture=success&quoteFixture=amount-unavailable"
+      "path": "/withdraw/fresh?flowFixture=success&quoteFixture=amount-unavailable"
     },
     {
       "action": "waitFor",
-      "testId": "withdraw-new-address"
+      "testId": "withdraw-address"
     },
     {
       "action": "wait",
       "ms": 1500
-    },
-    {
-      "action": "click",
-      "testId": "withdraw-new-address"
     },
     {
       "action": "fill",
@@ -115,6 +111,10 @@
       "action": "screenshot",
       "file": "15-unavailable-asset-options.png",
       "state": "network and coin picker"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-chain-31337"
     },
     {
       "action": "click",

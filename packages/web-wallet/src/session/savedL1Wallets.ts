@@ -1,15 +1,24 @@
 import { useCallback } from "react"
 import type { Address } from "viem"
-import { useStore } from "@obsidion/front-core"
+import { isUserLabel, useStore } from "@obsidion/front-core"
 import type { Contact, RecordSet } from "@obsidion/front-core"
 import { contactBook } from "./contacts"
 import { useSession } from "./session"
 
 export interface SavedL1Wallet {
   address: Address
-  name: string
+  /** The user's label, else the wallet app it was funded from; unset when neither is known. */
+  name?: string
   entry: Contact
 }
+
+/** A saved wallet's display name: its label, else the connector name a deposit recorded. */
+const savedName = (entry: Contact): string | undefined =>
+  isUserLabel(entry.name)
+    ? entry.name.trim()
+    : isUserLabel(entry.l1Wallet?.walletName)
+    ? entry.l1Wallet!.walletName!.trim()
+    : undefined
 
 /** The `limit` most recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
 function savedL1Wallets(
@@ -24,7 +33,7 @@ function savedL1Wallets(
     })
     .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
     .slice(0, limit)
-    .map((e) => ({ address: e.address as Address, name: e.name, entry: e }))
+    .map((e) => ({ address: e.address as Address, name: savedName(e), entry: e }))
   // A failed read lists none, like an empty book.
   return { wallets, loaded: loaded || failed }
 }

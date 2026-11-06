@@ -34,7 +34,6 @@ export function NetworkCoinPicker({
   networks,
   coinsOn,
   current,
-  keepsCoin,
   onPick,
   onBack,
   onClose,
@@ -45,10 +44,8 @@ export function NetworkCoinPicker({
   /** At least one. */
   networks: readonly PickerNetwork[]
   coinsOn: (chainId: number) => Coin[]
-  /** Without a symbol, no coin starts picked. */
+  /** Without a symbol, no coin starts picked. A network tap clears it until a coin is tapped. */
   current: { chainId: number; symbol?: string }
-  /** A tap on another network that offers the current coin picks it straight away. */
-  keepsCoin: boolean
   onPick: (chainId: number, symbol: string) => void
   /** Leaves the picker; on a phone the coins go back to the networks first. */
   onBack?: () => void
@@ -71,9 +68,6 @@ export function NetworkCoinPicker({
     setPhoneCoins(next)
   }
   const showChain = (id: number) => {
-    const kept = current.symbol
-    const keeps = coinsOn(id).some((c) => c.symbol === kept && !c.comingSoon)
-    if (keepsCoin && kept && id !== currentNetwork.chainId && keeps) return onPick(id, kept)
     setPickChain(id)
     if (phone) showCoins(true)
   }
@@ -96,7 +90,7 @@ export function NetworkCoinPicker({
     <PickerList
       searchLabel={!phone || coins.length > PHONE_COIN_SEARCH ? copy.searchCoins : undefined}
       section={(count) => fmt(copy.coinsOn, { network: shownNetwork.name, count })}
-      selected={shownChain === currentNetwork.chainId ? current.symbol : undefined}
+      selected={pickChain === null ? current.symbol : undefined}
       items={coins.map((c) => ({
         id: c.symbol,
         icon: (

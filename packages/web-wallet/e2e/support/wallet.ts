@@ -93,11 +93,14 @@ export async function waitForDepositAddress(page: Page): Promise<string> {
   return sipa
 }
 
-/** Open the withdrawal sheet on a new address from the `/withdraw` landing and return it. */
+/**
+ * Open the withdrawal sheet on its address step from the `/withdraw` landing and return it: through
+ * the fresh-address banner, or the address row the landing shows when no banner opens that step.
+ */
 export async function startExistingWithdrawal(page: Page): Promise<Locator> {
-  const add = page.getByTestId("withdraw-new-address")
-  await expect(add).toBeVisible({ timeout: 60_000 })
-  await add.click()
+  const add = page.getByTestId("withdraw-fresh").or(page.getByTestId("withdraw-typed-address"))
+  await expect(add.first()).toBeVisible({ timeout: 60_000 })
+  await add.first().click()
   const sheet = page.getByRole("dialog", { name: "Withdraw", exact: true })
   await expect(sheet).toBeVisible({ timeout: 60_000 })
   return sheet

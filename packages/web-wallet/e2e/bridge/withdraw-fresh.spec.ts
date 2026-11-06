@@ -99,7 +99,7 @@ test("fresh address: one sponsored burn lands USDC and ETH for gas", async ({ co
   const sheet = page.getByRole("dialog", { name: "Withdraw", exact: true })
   await expect(sheet.getByTestId("withdraw-address")).toBeVisible({ timeout: 30_000 })
   await fillWithdrawalAddress(sheet, recipient, WALLET_NAME)
-  await expect(sheet.getByText("Fully private")).toBeVisible({ timeout: 60_000 })
+  await expect(sheet.getByText("High", { exact: true })).toBeVisible({ timeout: 60_000 })
   await continueToAmount(sheet)
 
   // Amount step: USDC picked over the DAI default from the To coin, then the typed amount; the gas

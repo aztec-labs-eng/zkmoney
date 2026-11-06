@@ -1,11 +1,7 @@
 {
   "scenario": "activity",
-  "path": "/withdraw?flowFixture=success&quoteFixture=unavailable",
+  "path": "/withdraw/fresh?flowFixture=success&quoteFixture=unavailable",
   "steps": [
-    {
-      "action": "click",
-      "testId": "withdraw-new-address"
-    },
     {
       "action": "fill",
       "testId": "withdraw-address",
@@ -31,6 +27,10 @@
     {
       "action": "click",
       "selector": "[data-testid=\"withdraw-to\"] [data-testid=\"transfer-asset\"]"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-chain-31337"
     },
     {
       "action": "click",

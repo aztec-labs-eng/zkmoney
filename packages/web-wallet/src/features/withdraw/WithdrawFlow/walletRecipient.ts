@@ -12,7 +12,7 @@ const same = (a?: string | null, b?: string | null) =>
 /** The connected account as the recipient, under its saved name before the wallet's own. */
 export const connectedRecipient = (
   account: string,
-  saved: readonly { address: string; name: string }[],
+  saved: readonly { address: string; name?: string }[],
   walletName: string | null | undefined,
 ): { recipient: Address; name?: string } => ({
   recipient: getAddress(account),
@@ -34,12 +34,14 @@ export function followOutcome(
 }
 
 /**
- * The name on a recipient's wallet pill: a saved wallet's name, else the connected wallet's. A typed
- * address that is neither, and the ether.fi Cash contact, get no pill.
+ * The name on a recipient's wallet pill: the recipient's own name (typed, saved or ENS), else the
+ * connected wallet's, else the fallback. A typed address that is neither saved nor connected, and
+ * the ether.fi Cash contact, get no pill.
  */
 export function walletPillName(
   recipient: string | null,
   wallet: {
+    saved: boolean
     savedName: string | undefined
     connected: string | null | undefined
     walletName: string | null | undefined
@@ -48,6 +50,7 @@ export function walletPillName(
   },
 ): string | undefined {
   if (!recipient || wallet.etherfi) return undefined
-  if (wallet.savedName === undefined && !same(recipient, wallet.connected)) return undefined
-  return wallet.savedName ?? wallet.walletName ?? wallet.fallback
+  const connected = same(recipient, wallet.connected)
+  if (!wallet.saved && !connected) return undefined
+  return wallet.savedName ?? (connected ? wallet.walletName : undefined) ?? wallet.fallback
 }

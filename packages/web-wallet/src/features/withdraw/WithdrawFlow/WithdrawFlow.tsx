@@ -4,7 +4,6 @@ import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
-  L1_PLACEHOLDER_NAME,
   NOMINAL_USD_VALUATION,
   exceedsBalance,
   upsertSavedL1WalletContact,
@@ -17,6 +16,7 @@ import {
 import type { BridgeOutQuote, BridgeOutToken } from "@obsidion/sdk"
 import {
   Card,
+  ArcSpinner,
   GradientText,
   Icon,
   NumberedStepRow,
@@ -102,6 +102,7 @@ import { networkHasSwapStack, useFreshAddressAvailable } from "../freshAddressAv
 import { freshDaiForGas, submitFreshAddressWithdrawal } from "../freshAddressGateway"
 import type { FreshQuote } from "../freshAddressGateway"
 import { PrivacyRingIcon } from "../PrivacyBadge"
+import privacyCopy from "../PrivacyBadge.copy"
 import type { PrivacyRing, RingTone } from "../privacyRing"
 import { useSpeedChoice, useSpeedOutcome } from "../speedChoice"
 import { useWithdrawals } from "../useWithdrawals"
@@ -137,6 +138,8 @@ export interface WithdrawFlowEntry {
   startChainId?: number
   /** Opens on the amount, `recipient` already chosen. */
   atAmount?: boolean
+  /** With `atAmount`, the network and coin picker opens over the amount first. */
+  pick?: boolean
   /** Opens on the ether.fi Cash address in place of the address step. */
   start?: "etherfi"
 }
@@ -273,12 +276,14 @@ function StatusHead({
   subtitle: string
 }) {
   return (
-    <div className="ww-deposit-sheet__head">
+    <div className="ww-deposit-sheet__head ww-status-head">
       {icon}
-      <GradientText size={24} weight={700}>
-        {title}
-      </GradientText>
-      <p>{subtitle}</p>
+      <div className="ww-status-head__text">
+        <GradientText size={24} weight={700}>
+          {title}
+        </GradientText>
+        <p>{subtitle}</p>
+      </div>
     </div>
   )
 }
@@ -330,7 +335,7 @@ export function WithdrawFlow({
   const [history, setHistory] = useState<Step[]>(
     seed?.history ?? (opensAtAmount ? [first, "amount"] : [first]),
   )
-  const [picking, setPicking] = useState(!!seed?.picker)
+  const [picking, setPicking] = useState(!!seed?.picker || (opensAtAmount && !!entry.pick))
   const [walletPicking, setWalletPicking] = useState(false)
   // The overlay last opened, still shown while it slides out.
   const [overlay, setOverlay] = useState<"network" | "wallet">("network")
@@ -414,11 +419,7 @@ export function WithdrawFlow({
     (!!entry.etherfi && same(entry.recipient, recipient)) ||
     (!!chosen?.etherfi && same(chosen.recipient, recipient)) ||
     (!!match && isEtherfiContact(match.entry))
-  const fieldName =
-    typedName.trim() ||
-    (match && match.name !== L1_PLACEHOLDER_NAME ? match.name : undefined) ||
-    ens.name ||
-    undefined
+  const fieldName = typedName.trim() || match?.name || ens.name || undefined
 
   // A mocked address answers from its fake reads; any other address reads for real.
   const fake = recipient ? mock?.reads.get(recipient.toLowerCase()) : undefined
@@ -843,7 +844,8 @@ export function WithdrawFlow({
   const who = name ? fmt(copy.amount.who, { name, address: short4 }) : short4
   // A saved wallet or the connected one: its pill names it and Change wallet can replace it.
   const pillName = walletPillName(recipient, {
-    savedName: match?.name,
+    saved: !!match,
+    savedName: fieldName,
     connected,
     walletName: l1.walletName,
     etherfi: etherfiContact,
@@ -1120,6 +1122,8 @@ export function WithdrawFlow({
     const summary = privacy && privacySummary(privacy.ring)
     const blocked = screenStatus === "blocked"
     const failed = screenFailed || readFailed
+    // Only a high rating tints the field.
+    const high = !!target && !reading && !blocked && !failed && privacy?.level === "High"
     const result = !reading && !blocked && !failed && privacy
     return card(
       copy.title,
@@ -1128,7 +1132,7 @@ export function WithdrawFlow({
         <div className="ww-fund__fields">
           <div className="ww-withdraw__field">
             <span>{copy.address.label}</span>
-            <span className={`ww-withdraw__box ${target ? styles.resolved : ""}`}>
+            <span className={`ww-withdraw__box ${high ? styles.resolved : ""}`}>
               {target && !ens.name ? (
                 <AddressParts address={target} />
               ) : (
@@ -1194,7 +1198,9 @@ export function WithdrawFlow({
                   ? screened.verdict?.reason?.message ?? copy.address.screening.blocked
                   : failed
                   ? copy.address.screening.unreachable
-                  : privacy?.level ?? copy.address.historyChecking}
+                  : privacy
+                  ? privacyCopy.level[privacy.level]
+                  : copy.address.historyChecking}
               </span>
               {failed && !blocked && !reading && (
                 <p className={styles.privacyRetry}>
@@ -1741,7 +1747,6 @@ export function WithdrawFlow({
       networks={networks}
       coinsOn={coinsOn}
       current={{ chainId: network.chainId, symbol: coin }}
-      keepsCoin
       onPick={choose}
       onBack={back}
       onClose={close}
@@ -1896,7 +1901,7 @@ export function WithdrawFlow({
       return (
         <>
           <StatusHead
-            icon={<Spinner size={44} />}
+            icon={<ArcSpinner size={44} />}
             title={fmt(copy.status.title, { chain })}
             subtitle={
               bridge
@@ -1949,7 +1954,8 @@ export function WithdrawFlow({
     <ModalSteps
       label={copy.label}
       animateHeight
-      className={[flowStyles.card, dir].join(" ")}
+      className={flowStyles.card}
+      dir={dir}
       onAnimationEnd={settleStep}
     >
       <Fragment key={key}>

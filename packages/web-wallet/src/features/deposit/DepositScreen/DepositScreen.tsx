@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits, parseUnits, type Address } from "viem"
 import {
@@ -1155,7 +1155,6 @@ function DepositScreenBody({
   type InFlow = {
     onBack: () => void
     onClose: () => void
-    crumb: (locked: boolean) => ReactNode
   }
   const addressSheet = (flow?: InFlow) => (
     <DepositAddressSheet
@@ -1347,7 +1346,6 @@ function DepositScreenBody({
         }}
         onChangeOrigin={flow?.nav.change}
         onChangeWallet={flow?.nav.changeWallet}
-        crumb={flow?.crumb}
         onBack={flow?.onBack}
         onClose={flow?.onClose ?? (() => setBridging(undefined))}
       />
@@ -1358,7 +1356,7 @@ function DepositScreenBody({
     // Granted, the effect above carries on; showing it for that render remounts the sheet under it.
     !permittedAccount(l1.accounts, switching.saved.address) && (
       <SwitchAccountModal
-        walletName={l1.walletName ?? switching.saved.name}
+        walletName={l1.walletName ?? switching.saved.name ?? sendCopy.walletFallback}
         saved={switching.saved.address}
         connected={l1.account}
         onUseConnected={() => {
@@ -1478,7 +1476,7 @@ function DepositScreenBody({
   }
   /** The sheet the deposit modal shows over its own steps, latest first. */
   const entrySheet = (nav: DepositFlowNav): DepositFlowSheet | undefined => {
-    const inFlow = (onBack: () => void) => ({ onBack, onClose: closeEntry, crumb: nav.crumb })
+    const inFlow = (onBack: () => void) => ({ onBack, onClose: closeEntry })
     const onL1 = (next: DepositOrigin) => next.chainId === l1ChainId
     const closeAddress = () => {
       clearTimeout(waitTimer.current)
@@ -1495,7 +1493,6 @@ function DepositScreenBody({
             record={sentRecord}
             network={chainName}
             minutes={arrivalMinutes}
-            crumb={nav.crumb}
             onClose={closeSent}
           />
         ),
@@ -1650,6 +1647,13 @@ function DepositScreenBody({
                     name: savedName ?? l1.walletName ?? sendCopy.walletFallback,
                     address: shortL1Addr(l1.account),
                   }
+                : undefined
+            }
+            // The wallet's chain, once the account the flow sends from is the connected one.
+            walletChainId={
+              l1.account &&
+              (!entry.saved || entry.saved.address.toLowerCase() === l1.account.toLowerCase())
+                ? l1.chainId ?? undefined
                 : undefined
             }
             intent={entry.intent}

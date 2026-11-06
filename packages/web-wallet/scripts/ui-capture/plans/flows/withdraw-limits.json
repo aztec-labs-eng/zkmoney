@@ -1,11 +1,7 @@
 {
   "scenario": "activity",
-  "path": "/withdraw?flowFixture=success&balanceFixture=10000",
+  "path": "/withdraw/fresh?flowFixture=success&balanceFixture=10000",
   "steps": [
-    {
-      "action": "click",
-      "testId": "withdraw-new-address"
-    },
     {
       "action": "fill",
       "testId": "withdraw-address",
@@ -95,6 +91,18 @@
       "action": "press",
       "testId": "withdraw-amount-continue",
       "key": "Enter"
+    },
+    {
+      "action": "waitFor",
+      "testId": "withdraw-gas-continue"
+    },
+    {
+      "action": "click",
+      "selector": "[role=\"group\"][aria-label=\"ETH for gas\"] button:has-text(\"None\")"
+    },
+    {
+      "action": "click",
+      "testId": "withdraw-gas-continue"
     },
     {
       "action": "reachable",

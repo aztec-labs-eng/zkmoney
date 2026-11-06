@@ -6,27 +6,23 @@ const deposited = { kind: "linked-deposit" as const }
 
 describe("privacyRing", () => {
   it.each([
-    ["a fresh, unnamed address", { local: null, activity: false, named: false }, "Fully private"],
-    ["one with transactions", { local: null, activity: true, named: false }, "Highly private"],
+    ["a fresh, unnamed address", { local: null, activity: false, named: false }, "High"],
+    ["one with transactions", { local: null, activity: true, named: false }, "Medium"],
     [
       "one the chain read could not answer for",
       { local: null, activity: undefined, named: false },
-      "Highly private",
+      "Medium",
     ],
-    [
-      "a named one with transactions",
-      { local: null, activity: true, named: true },
-      "Partly private",
-    ],
+    ["a named one with transactions", { local: null, activity: true, named: true }, "Medium"],
     [
       "a named one withdrawn to before, with transactions",
       { local: withdrew, activity: true, named: true },
-      "Low privacy",
+      "Medium",
     ],
     [
       "one that funded the account, however clear otherwise",
       { local: deposited, activity: false, named: false },
-      "Exposed",
+      "Low",
     ],
   ])("rates %s", (_, facts, level) => {
     expect(privacyLevel(privacyRing(facts))).toBe(level)

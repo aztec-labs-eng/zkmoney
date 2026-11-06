@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   createPublicClient,
   erc20Abi,
@@ -24,6 +24,7 @@ import {
   type BridgeInProvider,
   type BridgeInQuote,
   type BridgeInRecord,
+  upsertDepositL1WalletContact,
 } from "@obsidion/front-core"
 import type { ConfigBridge } from "@obsidion/config-client"
 import { useConfig } from "wagmi"
@@ -62,6 +63,14 @@ import { mockDeposit } from "../../dev/mockDeposit"
 import { mockPay } from "../../dev/mockPay"
 
 type Step = "amount" | "chain" | "token" | "progress" | "status"
+/** How deep each step sits, for the direction it swaps in from. */
+const STEP_DEPTH: Record<Step, number> = {
+  amount: 0,
+  chain: 1,
+  token: 2,
+  progress: 1,
+  status: 3,
+}
 
 /** A saved wallet's account is not the one connected: switch in the wallet, or bridge from the connected one. */
 export function SwitchAccountModal({
@@ -177,7 +186,6 @@ export function BridgeInModal({
   onEthereum,
   onChangeOrigin,
   depositMinutes,
-  crumb,
   onBack,
   onChangeWallet,
   onClose,
@@ -225,8 +233,6 @@ export function BridgeInModal({
   onChangeOrigin?: () => void
   /** Minutes the Ethereum deposit takes after the fill; unknown, the bridge leg shows alone. */
   depositMinutes?: number
-  /** A flow's network and coin, locked over a pending bridge's status. */
-  crumb?: (locked: boolean) => ReactNode
   /** Leaves the amount step for the step before this sheet. */
   onBack?: () => void
   /** Opens the flow's wallet picker from the From row. */
@@ -447,6 +453,13 @@ export function BridgeInModal({
     setSent(record)
     setStep("status")
     const saving = paying ? undefined : session.bridgeIns.create(record)
+    // The origin wallet joins the saved wallets, as a deposit's funder does. Never throws.
+    if (!paying && session.contacts)
+      void upsertDepositL1WalletContact(session.contacts, {
+        address: record.depositor,
+        walletName: l1?.walletName ?? undefined,
+        lastUsedAt: Date.now(),
+      })
     try {
       onSent(record.originTxHash)
     } catch (e) {
@@ -851,6 +864,8 @@ export function BridgeInModal({
       variant="bare"
       label={title}
       className="ww-deposit-warning ww-deposit-sheet ww-bridge-sheet"
+      step={step}
+      stepDepth={STEP_DEPTH[step]}
       onClose={onClose}
     >
       {back && (
@@ -861,7 +876,6 @@ export function BridgeInModal({
       <div className="ww-deposit-warning__close">
         <CornerButton kind="close" onClick={onClose} />
       </div>
-      {step === "status" && record?.status === "pending" && crumb?.(true)}
       {step === "amount" && amountStep}
       {step === "chain" && (
         <>

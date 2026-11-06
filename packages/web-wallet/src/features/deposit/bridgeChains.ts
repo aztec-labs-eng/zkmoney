@@ -89,6 +89,34 @@ export const preferredBridgeChain = <T extends { chainId: number }>(
   l1ChainId: number,
 ) => chains.find((chain) => chain.chainId !== l1ChainId)
 
+/**
+ * The deposit flow's first network, never a coin. An address deposits on the L1. A wallet's flow
+ * opens on the wallet's chain where offered. Then the last network picked here (never the L1 for a
+ * bridge), the preferred bridge chain, the L1.
+ */
+export function firstDepositNetwork({
+  intent,
+  networks,
+  l1ChainId,
+  lastNetwork,
+  walletChainId,
+}: {
+  intent?: "wallet" | "address" | "bridge"
+  /** The L1 first, then the bridge chains in profile order. */
+  networks: readonly { chainId: number }[]
+  l1ChainId: number
+  lastNetwork?: number
+  /** The connected wallet's chain. */
+  walletChainId?: number
+}): number {
+  if (intent === "address") return l1ChainId
+  const offered = (id: number | undefined) => networks.find((n) => n.chainId === id)?.chainId
+  const wallet = intent === "wallet" ? offered(walletChainId) : undefined
+  const remembered =
+    intent === "bridge" && lastNetwork === l1ChainId ? undefined : offered(lastNetwork)
+  return wallet ?? remembered ?? preferredBridgeChain(networks, l1ChainId)?.chainId ?? l1ChainId
+}
+
 let provider: BridgeInProvider | undefined
 export function bridgeInProvider(): BridgeInProvider | undefined {
   const bridge = profileBridge()

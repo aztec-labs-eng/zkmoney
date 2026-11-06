@@ -11,43 +11,29 @@ import { isEtherfiContact } from "./etherfi"
 import { privacyLevel, privacyRing } from "./privacyRing"
 import type { PrivacyLevel, PrivacyRing } from "./privacyRing"
 import { useWithdrawals } from "./useWithdrawals"
+import copy from "./PrivacyBadge.copy"
 import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 
-/** One wallet's ring, its label, and the answers behind each segment. */
+/** One wallet's ring, its level, and the public name behind its identity segment. */
 export interface WalletPrivacy {
   ring: PrivacyRing
   level: PrivacyLevel
-  used: string
-  transactions: string
-  named: string
+  /** Its ENS name, or the app that names it. */
+  name?: string
+  /** How many times this wallet withdrew to it. */
+  withdrawals: number
   /** Its ETH on L1; undefined when the read did not answer. */
   balance?: bigint
 }
-
-const ETHERFI_NAME = "App · ether.fi"
 
 /** Rates one address from its facts; an ether.fi address is named by the app. */
 export function ratePrivacy(facts: AddressFacts, etherfi: boolean): WalletPrivacy {
   const { local, nonce, balance, withdrawals } = facts
   const activity =
     nonce === undefined || balance === undefined ? undefined : nonce > 0 || balance > 0n
-  const name = etherfi ? ETHERFI_NAME : facts.ensName || undefined
+  const name = etherfi ? copy.etherfiName : facts.ensName || undefined
   const ring = privacyRing({ local, activity, named: !!name })
-  return {
-    ring,
-    level: privacyLevel(ring),
-    used:
-      local?.kind === "linked-deposit"
-        ? "Deposited from here"
-        : withdrawals > 0
-        ? `Withdrew here ${withdrawals}×`
-        : local
-        ? "Withdrew here"
-        : "No",
-    transactions: activity === undefined ? "Couldn't check" : activity ? "Yes" : "No",
-    named: name ?? "No",
-    balance,
-  }
+  return { ring, level: privacyLevel(ring), name, withdrawals, balance }
 }
 
 /** Rates one address from this wallet's own records, its L1 activity and its public name. */

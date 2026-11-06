@@ -96,7 +96,8 @@ export function TransferWidget({ from, to }: { from: TransferSide; to: TransferS
               ) : (
                 side.amount
               )}
-              {side.note && <small>{side.note}</small>}
+              {/* An empty note keeps its line, so a note arriving does not move the card. */}
+              <small>{side.note || "\u00a0"}</small>
             </span>
             <AssetChip asset={side.asset} />
           </div>

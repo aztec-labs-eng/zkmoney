@@ -9,7 +9,7 @@ dialog.ww-modal-overlay {
   border: 0;
   color: inherit;
 }
-dialog.ww-modal-overlay:not([open]) {
+dialog.ww-modal-overlay:not([open], :popover-open) {
   display: none;
 }
 dialog.ww-modal-overlay::backdrop {

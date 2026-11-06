@@ -399,10 +399,10 @@ const MOCKS: Record<string, MockDef> = {
   },
   "landing-no-bridge": { group: "Landing", about: "No bridge routes", noBridge: true },
   "address": { group: "Address", about: "Empty field", seed: address("", "") },
-  "address-fresh": { group: "Address", about: "Resolved, Fully private", seed: address() },
+  "address-fresh": { group: "Address", about: "Resolved, High privacy", seed: address() },
   "address-used": {
     group: "Address",
-    about: "Has transactions, Partly private",
+    about: "Has transactions, Medium privacy",
     reads: "used",
     seed: address(),
   },

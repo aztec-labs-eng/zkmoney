@@ -82,6 +82,6 @@ export default {
     moreSoon: "More networks soon",
     savedWallets: "Saved wallets",
     connect: "Connect wallet",
-    bridgeFrom: "Bridge from your wallet on available chains",
+    bridgeFrom: "Deposit from your wallet on available chains",
   },
 } as const

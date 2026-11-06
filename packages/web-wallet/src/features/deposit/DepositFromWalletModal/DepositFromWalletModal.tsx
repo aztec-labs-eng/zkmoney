@@ -60,7 +60,6 @@ import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { mockDeposit } from "../../../dev/mockDeposit"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
-  "connecting": "Connecting your wallet",
   "minting": "Minting test tokens",
   "sending": reviewCopy.approve,
   "awaiting-browser": "Approve the transfer in your browser",
@@ -356,6 +355,7 @@ export function DepositFromWalletModal({
       return
     }
     setPhase("depositing")
+    setStage(undefined)
     setSendingFrom(l1.account)
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
@@ -676,7 +676,7 @@ export function DepositFromWalletModal({
       network={{ hops: [config.l1Chain.name], arrivesInMinutes: minutes }}
       callout={
         phase === "depositing"
-          ? STAGE_LABEL[stage ?? "connecting"] ?? "Working…"
+          ? stage && STAGE_LABEL[stage]
           : phase === "switching" || phase === "switched"
           ? fmt(copy.progress.switchChain, { network })
           : undefined
@@ -701,6 +701,8 @@ export function DepositFromWalletModal({
       variant="bare"
       label={copy.title}
       className="ww-deposit-warning ww-deposit-sheet ww-bridge-sheet"
+      step={phase === "form" ? "form" : "review"}
+      stepDepth={phase === "form" ? 0 : 1}
       onClose={phase === "depositing" ? undefined : onClose}
     >
       {back && (

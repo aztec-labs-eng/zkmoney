@@ -4,6 +4,7 @@ import {
   bridgeFeeUsd,
   bridgeRoutes,
   bridgeUsdValue,
+  firstDepositNetwork,
   preferredBridgeChain,
 } from "../../../src/features/deposit/bridgeChains"
 import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
@@ -22,6 +23,28 @@ describe("preferredBridgeChain", () => {
     expect(preferredBridgeChain([ethereum, hyper, base], 1)).toBe(hyper)
     expect(preferredBridgeChain([ethereum], 1)).toBeUndefined()
     expect(preferredBridgeChain([], 1)).toBeUndefined()
+  })
+})
+
+describe("firstDepositNetwork", () => {
+  const L1 = 1
+  const networks = [{ chainId: L1 }, { chainId: 8453 }, { chainId: 42161 }]
+  const first = (over: Partial<Parameters<typeof firstDepositNetwork>[0]>) =>
+    firstDepositNetwork({ networks, l1ChainId: L1, ...over })
+
+  it("opens a wallet's flow on the wallet's chain over the remembered one", () => {
+    expect(first({ intent: "wallet", walletChainId: 42161, lastNetwork: 8453 })).toBe(42161)
+    expect(first({ intent: "wallet", walletChainId: L1, lastNetwork: 8453 })).toBe(L1)
+  })
+
+  it("falls back to the remembered, then the preferred chain when the wallet's is not offered", () => {
+    expect(first({ intent: "wallet", walletChainId: 10, lastNetwork: 42161 })).toBe(42161)
+    expect(first({ intent: "wallet", walletChainId: 10 })).toBe(8453)
+  })
+
+  it("keeps an address on the L1 and a bridge off it, whatever the wallet's chain", () => {
+    expect(first({ intent: "address", walletChainId: 8453, lastNetwork: 8453 })).toBe(L1)
+    expect(first({ intent: "bridge", walletChainId: 42161, lastNetwork: L1 })).toBe(8453)
   })
 })
 

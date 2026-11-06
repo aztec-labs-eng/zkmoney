@@ -99,6 +99,7 @@ export {
   DoubleCheckIcon,
   Spinner,
   ProgressSpinner,
+  ArcSpinner,
   GradientSpinner,
   GlassRowCard,
   TitledGlassRowCard,

@@ -1,4 +1,3 @@
-import type { ReactNode } from "react"
 import { depositAmounts, type SipaDeposit } from "@obsidion/front-core"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { CornerButton } from "../../ui/flow/CornerButton/CornerButton"
@@ -22,14 +21,12 @@ export function DepositSentSheet({
   record,
   network,
   minutes,
-  crumb,
   onClose,
 }: {
   record: SipaDeposit
   network: string
   /** How long the sweep and claim take, where known. */
   minutes?: number
-  crumb?: (locked: boolean) => ReactNode
   onClose: () => void
 }) {
   const depositTokens = useDepositTokens()
@@ -56,7 +53,6 @@ export function DepositSentSheet({
       <div className="ww-deposit-warning__close">
         <CornerButton kind="close" label={copy.arrived.close} onClick={onClose} />
       </div>
-      {waiting && crumb?.(true)}
       <div className="ww-deposit-sheet__head">
         {!waiting && <Icon name="check" size={44} color="var(--accent-green)" strokeWidth={2.5} />}
         <GradientText size={24} weight={700}>
