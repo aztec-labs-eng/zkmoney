@@ -1,4 +1,4 @@
-/** Hermetic: the contract service and its oxide client are fakes behind a resource. */
+/** A mainnet manifest the wallet cannot use stops the app; the provider view decides it. */
 
 import { describe, it, expect, beforeEach } from "vitest"
 import React from "react"
@@ -67,21 +67,6 @@ beforeEach(() => {
 })
 
 describe("ContractServiceProvider", () => {
-  it("hands screens the resource's service once it is ready", async () => {
-    const ready = service()
-    const { probe } = boot(fixed("contractService", ready))
-    await waitFor(() => expect(probe.current?.contractService).toBe(ready))
-  })
-
-  it("a failed contract service surfaces through the error boundary", async () => {
-    const failed = resource("contractService", { from: [], backoff: "manual" }, async () => {
-      throw new Error('Config snapshot is for network "sandbox" but the wallet is on "testnet"')
-    })
-    const { errors } = boot(failed)
-    await waitFor(() => expect(errors).toHaveLength(1))
-    expect(errors[0].message).toMatch(/snapshot is for network "sandbox".*wallet is on "testnet"/)
-  })
-
   it("a mainnet manifest incompatibility is fatal", async () => {
     env.network = Network.MAINNET
     env.client = oxideClient

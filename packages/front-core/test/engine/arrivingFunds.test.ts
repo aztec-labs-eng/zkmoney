@@ -220,7 +220,7 @@ describe("arrivingFunds beside an upgrade", () => {
   it("counts no deposit a backup passkey rotation pays itself", () => {
     const funds = arrivingFunds({
       ...none,
-      deposits: [swept({ sipaAddress: `0x${"c3".repeat(20)}`, intent: "user-op" })],
+      deposits: [swept({ sipaAddress: `0x${"c3".repeat(20)}`, intent: "add-passkey" })],
     })
 
     expect(funds.main).toBe(0n)

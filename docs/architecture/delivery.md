@@ -16,7 +16,7 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 
 ```mermaid
 flowchart LR
-  pr["Pull request"] --> ci["CI checks<br/>ci.yml"]
+  pr["Pull request"] --> ci["CI checks<br/>ci3.yml"]
   ci --> merge["Merge to main"]
   branch["Deployment branch"] -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
   branch -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
@@ -27,18 +27,15 @@ flowchart LR
 
 ## Pull request checks
 
-`ci.yml` runs a planner (`packages/tooling/ci-planner/ci-plan.mjs`) that picks the suites a change needs from the pnpm package graph. The required check is `ci / gate`.
+`ci3.yml` starts [CI3](https://github.com/aztec-labs-eng/ci3), which builds and tests everything on one EC2 instance: `ci-fast` on a pull request, `ci-full` with the `ci-full` label and on every push to `main`. [Running every test at once](../conventions/test-all.md) describes it and its goals. A newer push cancels a pull request's run in flight.
 
-Superseded runs are cancelled through GitHub's native concurrency groups. The gate and sandbox cleanup, summaries, and report uploads use `!cancelled()`: they still run after test failures, but skip workflow cancellation so obsolete runs release their concurrency slots sooner. Disposable runners provide process isolation after cancellation. Internal and step timeouts can still leave failure reports; a hard job timeout may prevent uploads.
-
-For infrastructure, `ci-infra.yml` adds:
+For infrastructure, CI3 runs `.github/scripts/tf-check.sh`, and `ci-infra.yml` adds:
 
 | Job | Runs when | Does | Credentials |
 | --- | --- | --- | --- |
-| `check` | Any `iac/**` change | `terraform fmt -check -recursive iac/`, then `init -backend=false` and `validate` on every root but `accounts/prod` | none |
-| `plan-staging-app` | Same | `deployctl infra plan --target staging --pr <n>`; posts the plan as a PR comment | `github-actions-plan-staging` (read-only) |
+| `plan-staging-app` | Any `iac/**` or `deployctl` change | `deployctl infra plan --target staging --pr <n>`; posts the plan as a PR comment | `github-actions-plan-staging` (read-only) |
 
-Prod is never planned on a pull request. Its only PR coverage is `check` plus the staging plan, which runs the same code.
+Prod is never planned on a pull request. Its only PR coverage is CI3's `tf-check` (fmt and validate of every root but `accounts/prod`) plus the staging plan, which runs the same code.
 
 ## Staging deployments
 

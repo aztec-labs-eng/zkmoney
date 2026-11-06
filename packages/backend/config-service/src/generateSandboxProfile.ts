@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs"
-import { dirname, join, resolve } from "path"
+import { dirname, join, relative, resolve } from "path"
 import { fileURLToPath } from "url"
 import { z } from "zod"
 import {
@@ -28,9 +28,18 @@ import { parseManifestEnvelope } from "./manifestSliceSchema.js"
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const BACKEND_DIR = resolve(PACKAGE_ROOT, "..")
 
-export const DEFAULT_MANIFEST_PATH = join(PACKAGE_ROOT, "generated/oxide/sandbox.json")
-export const DEFAULT_ACCOUNT_SERVICE_ENV = join(BACKEND_DIR, "account-service/.env.sandbox")
-export const DEFAULT_OUTPUT_DIR = join(PACKAGE_ROOT, "generated")
+/** In the checkout, or at the same place under SANDBOX_STATE_ROOT (sandbox-env's sandboxPaths.ts) when it is set. */
+const generatedPath = (path: string) =>
+  process.env.SANDBOX_STATE_ROOT
+    ? resolve(process.env.SANDBOX_STATE_ROOT, relative(resolve(BACKEND_DIR, "../.."), path))
+    : path
+export const DEFAULT_MANIFEST_PATH = generatedPath(
+  join(PACKAGE_ROOT, "generated/oxide/sandbox.json"),
+)
+export const DEFAULT_ACCOUNT_SERVICE_ENV = generatedPath(
+  join(BACKEND_DIR, "account-service/.env.sandbox"),
+)
+export const DEFAULT_OUTPUT_DIR = generatedPath(join(PACKAGE_ROOT, "generated"))
 
 export const SANDBOX_PROFILE_ID = "sandbox"
 /** A regenerated sandbox always starts over, so its one deployment is always the first. */

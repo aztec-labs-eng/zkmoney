@@ -167,7 +167,7 @@ describe("bridge entries", () => {
 
   it("leaves a backup passkey rotation's deposit and funding burn to the settings panel", () => {
     const s = sources({
-      deposits: loaded([deposit({ intent: "user-op" } as Partial<SipaDeposit>)]),
+      deposits: loaded([deposit({ intent: "add-passkey" } as Partial<SipaDeposit>)]),
       withdrawals: loaded([burn({ intent: "backup" } as Partial<WithdrawalRecord>)]),
     })
     expect(ids(s)).toEqual([])
@@ -175,7 +175,7 @@ describe("bridge entries", () => {
 
   it("leaves a backup passkey funding rebuilt from chain, which names no intent, to the panel too", () => {
     const s = sources({
-      deposits: loaded([deposit({ intent: "user-op" } as Partial<SipaDeposit>)]),
+      deposits: loaded([deposit({ intent: "add-passkey" } as Partial<SipaDeposit>)]),
       withdrawals: loaded([burn({ recipient: addr("d1"), rebuilt: true })]),
     })
     expect(ids(s)).toEqual([])

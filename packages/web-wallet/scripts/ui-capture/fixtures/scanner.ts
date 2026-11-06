@@ -26,7 +26,7 @@ export async function scannerCorpus() {
         xmtpHandle: deriveBootstrapKey(masterSecret).address,
         uuid: "00000000-0000-4000-8000-000000000001",
         time: Date.now(),
-        tag: "a".repeat(32),
+        tag: "a".repeat(31),
         l2Address: `0x${"17".repeat(32)}`,
       }),
     ),

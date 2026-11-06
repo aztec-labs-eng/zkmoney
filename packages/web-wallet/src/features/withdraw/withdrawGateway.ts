@@ -9,6 +9,7 @@
  * The tracker reads the L1 through sdk readers over the tuple's portal
  * ({@link withdrawalRails}); front-core originates no contract call.
  */
+import { foreignPollMs } from "@obsidion/core/cadence"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -83,7 +84,11 @@ export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "deci
   Partial<Pick<SwapSimulation, "gasOut">>
 
 function l1Client(config: WebWalletConfig = getConfig()) {
-  return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
+  return createPublicClient({
+    pollingInterval: foreignPollMs(4_000),
+    chain: config.l1Chain,
+    transport: l1Transport(config),
+  })
 }
 
 /** The live deployment's withdrawal coordinates and executor, stamped on every new record. */
@@ -284,7 +289,7 @@ export function submitSponsoredWithdrawal(
 ): Promise<WithdrawalRecord> {
   const summary = `${usdBalance(amountDisplay)} to ${recipientAlias?.trim() || "Ethereum"}`
   return runOperation(
-    deps.session.operations,
+    deps.session,
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     (op) =>
       submitSponsoredWithdrawalFlow(
@@ -677,12 +682,12 @@ export async function runSponsoredBurn(
 
 /** A sponsored burn mined: the subscription and the FPC's fuel are noted; nothing after the mine fails the burn. */
 export function noteSponsoredMine(
-  deps: Pick<AccountKit, "account" | "wallet" | "contractService">,
+  deps: Parameters<typeof noteSubscribed>[0] & Pick<AccountKit, "wallet" | "contractService">,
   sponsor: Awaited<ReturnType<typeof claimSponsorContext>>,
   what: string,
 ): void {
   try {
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   } catch (err) {
     console.warn(`[withdrawGateway] ${what} mined; sponsor bookkeeping failed:`, err)

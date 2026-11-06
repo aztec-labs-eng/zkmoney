@@ -72,7 +72,7 @@ export async function submitFreshAddressWithdrawal(
   const daiForGas = freshDaiForGas(fundsAsset, parseUnits(input.gasDisplay, decimals))
   const summary = `${usdBalance(input.fundsDisplay)} to ${recipientAlias?.trim() || "Ethereum"}`
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
-  const { record } = await runOperation(deps.session.operations, operation, async (op) => {
+  const { record } = await runOperation(deps.session, operation, async (op) => {
     onStage("building")
     assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
     const ctx = await burnContext(kit, recipient)

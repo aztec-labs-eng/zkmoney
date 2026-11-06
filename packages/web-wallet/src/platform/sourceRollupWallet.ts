@@ -1,6 +1,7 @@
 import { createLogger } from "@aztec-labs/foundation/log"
 import { createNode, ObsidionWallet, type ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
+import { barretenbergWasm } from "./bbWasmPath"
 import { SessionChangedError } from "./auth/sessionErrors"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
 import { createPxeStore } from "./storage/createPxeStore"
@@ -76,7 +77,7 @@ async function open(
     const wallet = await ObsidionWallet.create(
       node,
       { proverEnabled },
-      { loggers: { pxe: createLogger("pxe:source") }, store },
+      { loggers: { pxe: createLogger("pxe:source") }, proverOrOptions: barretenbergWasm(), store },
     )
     return {
       wallet,

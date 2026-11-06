@@ -32,6 +32,7 @@ import {
 import {
   openRegistration,
   registrationCustody,
+  registrationTagConfirmed,
 } from "../../../src/features/registration/openRegistration"
 import { useOwedRegistration } from "../../../src/features/registration/owedRegistration"
 import { holdAtSipa } from "../../support/sipaDeposits"
@@ -407,5 +408,22 @@ describe("openRegistration and custody", () => {
     await act(async () => void (await seed({ route: "random", phase: "funded" })))
     expect(owed).toMatchObject({ needsCheck: true })
     await act(async () => root.unmount())
+  })
+})
+
+describe("registrationTagConfirmed", () => {
+  beforeEach(() => open())
+
+  it("waits on the user for an unpublished random tag still owed its deposit", () => {
+    const random = { ...record, route: "random", broadcast: false } as const
+    expect(registrationTagConfirmed(openTestSession(), random)).toBe(false)
+    expect(registrationTagConfirmed(openTestSession(), { ...random, tagConfirmed: true })).toBe(
+      true,
+    )
+  })
+
+  it("is settled once the stage owes no deposit", () => {
+    const registered = { ...record, route: "random", broadcast: false, phase: "confirmed" } as const
+    expect(registrationTagConfirmed(openTestSession(), registered)).toBe(true)
   })
 })

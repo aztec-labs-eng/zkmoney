@@ -56,7 +56,7 @@ import {
 import { loadOxideGenerations } from "./oxideGenerations"
 import { generationAddresses } from "./generationAddresses"
 import { cacheNameClaimFromLog } from "./webRegistration"
-import type { Session } from "../../session/session"
+import type { Session, SponsorParts } from "../../session/session"
 
 export interface SponsorLegDeps {
   session: ClaimSponsorDeps["session"]
@@ -75,14 +75,8 @@ export interface ClaimSponsorRailDeps {
 }
 
 export interface ClaimSponsorDeps extends ClaimSponsorRailDeps {
-  session: Pick<Session, "auth" | "nameClaims" | "identity">
+  session: SponsorParts
   account: ObsidionAccount
-  /**
-   * The accounts a batch on the registered instance `sponsor` names: the payer, whose note it
-   * spends, and the acting account. Absent, the installed resolver answers; without one the
-   * account pays with its own note.
-   */
-  payerFor?: SponsorAccountsResolver
 }
 
 /** The payer and the acting account of a sponsored batch; one account when the wallet never rotated. */
@@ -96,19 +90,8 @@ export type SponsorAccountsResolver = (
   sponsor: ClaimSponsorContext,
 ) => Promise<SponsorAccounts>
 
-const selfPays: SponsorAccountsResolver = async (deps) => ({
-  payer: deps.account,
-  acting: deps.account,
-})
-let installedResolver: SponsorAccountsResolver = selfPays
-
-/** Installed once by the wallet's boot; the session's root record decides the payer per instance. */
-export function setSponsorAccountsResolver(resolver: SponsorAccountsResolver | undefined): void {
-  installedResolver = resolver ?? selfPays
-}
-
 const accountsFor = (deps: ClaimSponsorDeps, sponsor: ClaimSponsorContext) =>
-  (deps.payerFor ?? installedResolver)(deps, sponsor)
+  deps.session.page.sponsors.accounts(deps, sponsor)
 
 const sameAccount = (a: ObsidionAccount, b: ObsidionAccount) =>
   a.getAddress().toString() === b.getAddress().toString()
@@ -256,24 +239,25 @@ async function subscribedPayer(
 // One utility call per (account, FPC, rail), not per transaction. Keying on the FPC address is what
 // makes a redeploy re-ask instead of trusting an answer about a contract that no longer serves us;
 // keying on the rail is what keeps one rail's answer from standing in for another's.
-const subscriptionChecks = new Map<string, Promise<boolean>>()
-
 const subscriptionKey = (account: ObsidionAccount, fpcAddress: AztecAddress, railId: number) =>
   `${account.getAddress().toString()}|${fpcAddress.toString()}|${railId}`
 
 type SubscriptionReadDeps = Pick<
   SponsorLegDeps,
   "wallet" | "account" | "fpcAddress" | "fpcArtifact"
-> & { rail: Pick<ClaimFpcRailPolicy, "railId"> }
+> & { rail: Pick<ClaimFpcRailPolicy, "railId">; session: SubscriptionSession }
+
+type SubscriptionSession = Pick<Session, "subscriptionChecks">
 
 /** Whether `account` holds the rail's note on the registered instance `sponsor` names. */
 export async function holdsSubscription(
-  wallet: ObsidionWallet,
+  deps: { session: SubscriptionSession; wallet: ObsidionWallet },
   sponsor: ClaimSponsorContext,
   account: ObsidionAccount,
 ): Promise<boolean> {
   return !(await needsSubscription({
-    wallet,
+    session: deps.session,
+    wallet: deps.wallet,
     account,
     fpcAddress: sponsor.fpcAddress,
     fpcArtifact: sponsor.fpcArtifact,
@@ -284,6 +268,7 @@ export async function holdsSubscription(
 /** True when this account has no subscription note for this rail of the live ClaimFPC. */
 async function needsSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
   const key = subscriptionKey(deps.account, deps.fpcAddress, deps.rail.railId)
+  const { subscriptionChecks } = deps.session
   const cached = subscriptionChecks.get(key)
   if (cached) return cached
   // A failed read must not downgrade to `sponsor` against an FPC that would reject it: assume a
@@ -309,11 +294,12 @@ async function needsSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
 
 /** Record a landed subscribe so the next batch on this rail rides `sponsor` without re-reading. */
 export function noteSubscribed(
-  account: ObsidionAccount,
+  deps: { session: SubscriptionSession; account: ObsidionAccount },
   fpcAddress: AztecAddress,
   railId: number,
 ): void {
-  subscriptionChecks.set(subscriptionKey(account, fpcAddress, railId), Promise.resolve(false))
+  const key = subscriptionKey(deps.account, fpcAddress, railId)
+  deps.session.subscriptionChecks.set(key, Promise.resolve(false))
 }
 
 /**

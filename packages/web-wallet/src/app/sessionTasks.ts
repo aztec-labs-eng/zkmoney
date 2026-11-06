@@ -3,6 +3,7 @@
  * here through its deps, so `session/` imports no feature.
  */
 import {
+  BroadcastDeferred,
   TransferEventScanner,
   WalletSyncCoordinator,
   balanceScope,
@@ -17,6 +18,7 @@ import {
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
+  provingBusy,
   rebuildPaylinks,
   resource,
   reorg,
@@ -31,8 +33,10 @@ import {
   type OldVersionWithdrawal,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
+  type ProvingGate,
   type ReadonlyStore,
   type Resource,
+  type SipaBroadcastsDeps,
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import {
@@ -59,11 +63,7 @@ import {
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
-import {
-  createFundingStamps,
-  fundDeposit,
-  type FundDepositParams,
-} from "../features/deposit/fundDeposit"
+import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import {
@@ -217,17 +217,39 @@ function views(session: Core) {
   }
 }
 
+/**
+ * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
+ * local proving is single-flight, so an attempt never starts under another proof.
+ */
+const broadcastGate = (
+  proving: ProvingGate,
+): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
+  // Checked in the same synchronous block that registers the proof, so a user flow raised during
+  // the attempt's reads makes it wait instead of colliding with it.
+  runExclusive: async (attempt) => {
+    if (provingBusy(proving.state.get())) throw new BroadcastDeferred(Date.now())
+    let result!: Awaited<ReturnType<typeof attempt>>
+    await proving.runBackground(async () => {
+      result = await attempt()
+    })
+    return result
+  },
+  busy: () => provingBusy(proving.state.get()),
+  describe: (job) =>
+    job.kind === "pool"
+      ? undefined
+      : {
+          flow: "deposit",
+          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
+          background: true,
+        },
+})
+
 /** Builds the session's feature tasks, services and views over its core, `session`. */
-export function sessionTasks(
-  session: Core,
-  page: Pick<
-    Page,
-    "signup" | "pastUser" | "claims" | "wagmi" | "onboardingMock" | "demoDepositAddress"
-  >,
-) {
+export function sessionTasks(session: Core) {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = session
   const { namespace, wallet, contractService, signIn } = deps
-  const { account, token, wake, contacts, balanceStore } = session
+  const { account, token, wake, contacts, balanceStore, page } = session
   const stops: Array<() => void> = []
   const registrationPayloads: RegistrationPayloads = new Map()
   /** This page sends the address's broadcast itself: the task leaves it until released. */
@@ -265,6 +287,20 @@ export function sessionTasks(
     contacts: Contacts,
     balanceStore: BalanceStore,
   ) => {
+    const claim = ticketClaim(
+      { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
+      {
+        ...session,
+        auth: deps.auth,
+        database: deps.database,
+        device: deps.device,
+        namespace,
+        claims: page.claims,
+        signup: page.signup,
+        registrationPayloads,
+        holdBroadcast,
+      },
+    )
     const scan = transferScan({
       wallet,
       account,
@@ -348,20 +384,7 @@ export function sessionTasks(
         { ...session, namespace, device: deps.device, sessionLock: deps.sessionLock },
       ),
       paylinks.task,
-      ticketClaim(
-        { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
-        {
-          ...session,
-          auth: deps.auth,
-          database: deps.database,
-          device: deps.device,
-          namespace,
-          claims: page.claims,
-          signup: page.signup,
-          registrationPayloads,
-          holdBroadcast,
-        },
-      ),
+      claim,
     ]
     const previous = signIn.previousAccount
     if (previous) {
@@ -419,13 +442,12 @@ export function sessionTasks(
         }),
       )
     }
-    return { scan, savings, paylinks, tasks }
+    return { scan, savings, paylinks, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
       ? accountWork(signIn, account, token, contacts, balanceStore)
       : null
-  const fundingStamps = createFundingStamps(sipaDeposits)
   const sipaKeys = account
     ? sipaKeysResource(wallet, account, () => deps.auth.getSecretKey())
     : null
@@ -448,7 +470,6 @@ export function sessionTasks(
           visible: deps.visible,
           catchUp: deps.catchUp,
           custody: deps.custody(session.registrations.view, sipaDeposits.view, withdrawals.list),
-          stamps: fundingStamps,
           contacts,
           upgrades: session.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
@@ -479,7 +500,6 @@ export function sessionTasks(
       wakeBroadcasts,
       wake,
     })
-  const { onIdle, ...broadcasting } = deps.broadcasts
   const registrationBroadcasts = {
     registrationPayloads,
     sipaDeposits,
@@ -492,6 +512,8 @@ export function sessionTasks(
     identity: session.identity,
     auth: session.auth,
     signup: page.signup,
+    page,
+    subscriptionChecks: session.subscriptionChecks,
   }
   const registrationReads = resource(
     "registrationReads",
@@ -529,8 +551,9 @@ export function sessionTasks(
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
   })
+  const gate = broadcastGate(page.proving)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
-    ...broadcasting,
+    ...gate,
     executors: (wallet) => ({
       rotation: rotationExecutor(wallet, getConfig(), session),
       slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
@@ -597,7 +620,7 @@ export function sessionTasks(
     /** Called once the session's runtime runs these tasks. */
     started() {
       stops.push(
-        onIdle(() => void wake(broadcasts.task)),
+        page.proving.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
         followProving(session.operations),
         watchWithdrawReports({
           withdrawals,
@@ -605,6 +628,17 @@ export function sessionTasks(
           claims: session.owedClaims,
         }),
       )
+      // The ticket claim waits on this page's own state as well as the chain's: the signup's burn records, and the
+      // user's flows and the background proofs it yields to. It runs as soon as any changes, not on its next pass.
+      const claim = work?.claim
+      if (claim) {
+        const wakeClaim = () => void wake(claim)
+        stops.push(
+          page.proving.state.subscribe(wakeClaim),
+          withdrawals.list.subscribe(wakeClaim),
+          page.claims.state.subscribe(wakeClaim),
+        )
+      }
     },
     views: open,
     services: {
@@ -643,7 +677,7 @@ export function sessionTasks(
       fundDeposit(params: FundDepositParams) {
         const config = getConfig()
         return fundDeposit(params, {
-          fundingStamps,
+          deposits: sipaDeposits,
           wakeBroadcasts,
           tuple: () => getOxideTuple(config),
           publicClient: l1PublicClient(config),
@@ -679,6 +713,7 @@ type Services = ReturnType<typeof sessionTasks>["services"]
 declare module "../session/session" {
   interface SessionParts {
     features: ReturnType<typeof sessionTasks>
+    page: Page
   }
   /** Each by name: a `Pick` of the session resolves without building these services' types. */
   interface Session extends RegistrationPricing {

@@ -6,7 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import { TxInFlightError, trackSubmission, WalletError } from "@obsidion/front-core"
+import {
+  TxInFlightError,
+  trackSubmission,
+  userFlowActive,
+  WalletError,
+  type OperationRecord,
+} from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testWalletDbs } from "../../support/fakeWalletDb"
@@ -15,15 +21,15 @@ import {
   runBackgroundOperation,
   runListedOperation,
   runOperation,
+  tabLineOf,
   type OperationFlow,
   type OperationHandle,
   type RunOptions,
 } from "../../../src/features/operations/operations"
-import { userFlowActive } from "../../../src/features/provingGate"
 import { recoverInterrupted } from "../../../src/features/operations/operationsTasks"
 import { operationText } from "../../../src/features/operations/operationEntries"
 import { sponsorshipErrorCopy } from "../../../src/features/allowance/sponsorshipError"
-import { operationRecord, testOperations } from "../../support/operations"
+import { operationRecord, testOperations, testSession } from "../../support/operations"
 
 const hash = `0x${"ab".repeat(32)}`
 const flush = () => new Promise((r) => setTimeout(r, 0))
@@ -46,7 +52,7 @@ const sweepStores = () => ({ withdrawals: opened().withdrawals, operations: test
 describe("runOperation", () => {
   it("returns the flow's result even when the settle write fails, and stays unsettled", async () => {
     const result = await runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-full", flow: "send", summary: "$1 to @bob" },
       async () => {
         testWalletDbs().onApply = () => {
@@ -62,7 +68,7 @@ describe("runOperation", () => {
   it("is local until it holds the hash, then settles with the flow", async () => {
     let seen: string | undefined
     await runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-send", flow: "send", summary: "$25" },
       async (op) => {
         expect(operationRecord("op-send")?.state).toBe("local")
@@ -79,7 +85,7 @@ describe("runOperation", () => {
   it("refuses the send when the operation did not save the hash", async () => {
     let node = false
     const refused = runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-gone", flow: "send", summary: "$25" },
       async (op) => {
         await testOperations().remove("op-gone")
@@ -93,7 +99,7 @@ describe("runOperation", () => {
 
   it("drops the record when nothing was sent", async () => {
     const cancelled = runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-c", flow: "send", summary: "$1" },
       async () => {
         throw new Error("Cancelled")
@@ -106,7 +112,7 @@ describe("runOperation", () => {
   it("drops the record when the flow failed before proving began", async () => {
     const unregistered = new WalletError("contact.unregistered", "@bob", { data: { tag: "bob" } })
     const failed = runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-r", flow: "send", summary: "$1" },
       async () => {
         throw unregistered
@@ -123,7 +129,7 @@ describe("runOperation", () => {
     "fails, not drops, a send whose screen handed off before proving began: %s",
     async (refusal, copy) => {
       const failed = runOperation(
-        testOperations(),
+        testSession(),
         { operationId: "op-h", flow: "send", summary: "$1" },
         async () => {
           await testOperations().apply("op-h", { type: "handedOff", at: Date.now() })
@@ -144,7 +150,7 @@ describe("runOperation", () => {
   it("fails a local operation with the flow's error once proving began", async () => {
     const teeDown = new Error("TEE unavailable")
     const failed = runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-f", flow: "send", summary: "$1" },
       async () => {
         provingProgress.emitStageStart(ProvingStage.Simulating, "op-f")
@@ -163,7 +169,7 @@ describe("runOperation", () => {
   it("keeps the code a failure carries, its own or its cause's", async () => {
     const fail = (operationId: string, err: Error) =>
       expect(
-        runOperation(testOperations(), { operationId, flow: "send", summary: "$1" }, async () => {
+        runOperation(testSession(), { operationId, flow: "send", summary: "$1" }, async () => {
           provingProgress.emitStageStart(ProvingStage.Simulating, operationId)
           await flush()
           throw err
@@ -192,7 +198,7 @@ describe("runOperation", () => {
     ) =>
       expect(
         runOperation(
-          testOperations(),
+          testSession(),
           { operationId, flow: transfer.kind, summary: "$1" },
           async (op) => {
             await op.transfer(transfer)
@@ -221,7 +227,7 @@ describe("runOperation", () => {
   it("leaves a sent operation to the chain when the flow lost track of it", async () => {
     const store = testOperations()
     const lost = runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-l", flow: "send", summary: "$1" },
       async () => {
         await store.apply("op-l", { type: "sent", txHash: hash })
@@ -236,7 +242,7 @@ describe("runOperation", () => {
   it("marks an in-flight operation sent from its error when nothing announced the hash", async () => {
     const store = testOperations()
     const lost = runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-w", flow: "send", summary: "$1" },
       async () => {
         const submission = trackSubmission("op-w")
@@ -253,7 +259,7 @@ describe("runOperation", () => {
   it("leaves a burn that may still land to the chain with the hash it was sent under", async () => {
     const store = testOperations()
     await runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-b", flow: "withdraw", summary: "$1" },
       async (op) => {
         op.leaveToChain(hash)
@@ -267,7 +273,7 @@ describe("runOperation", () => {
   it("fails a sent operation with the flow's error when the chain turned it down", async () => {
     const turnedDown = new Error("The network dropped this payment")
     const dropped = runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-d", flow: "send", summary: "$1" },
       async (op) => {
         await op.sent(hash)
@@ -298,14 +304,14 @@ describe("runOperation", () => {
   it("holds the single-flight gate while it runs", async () => {
     let gated = false
     await runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-g", flow: "send", summary: "$1" },
       async () => {
-        gated = userFlowActive()
+        gated = userFlowActive(testSession().page.proving.state.get())
       },
     )
     expect(gated).toBe(true)
-    expect(userFlowActive()).toBe(false)
+    expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
   })
 })
 
@@ -314,11 +320,11 @@ describe("currentOperation", () => {
     const store = testOperations()
     let release!: () => void
     const parentDone = runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "parent", flow: "paylink-claim", summary: "$5 paylink" },
       () =>
         runOperation(
-          testOperations(),
+          testSession(),
           { operationId: "child", flow: "deposit", summary: "Deposit address", parent: "parent" },
           () => new Promise<void>((resolve) => (release = resolve)),
         ),
@@ -366,17 +372,17 @@ describe("runBackgroundOperation", () => {
   it("runs a background record outside the user's gate, and a user flow raised meanwhile waits it out", async () => {
     let release!: () => void
     const running = runBackgroundOperation(
-      testOperations(),
+      testSession(),
       step,
       () => new Promise<void>((r) => (release = r)),
     )
     await flush()
     expect(operationRecord("op-step")).toMatchObject({ state: "local", background: true })
-    expect(userFlowActive()).toBe(false)
+    expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
     expect(!!testOperations().tabBound.get()).toBe(false)
     let sent = false
     const user = runOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-user", flow: "send", summary: "$1" },
       async () => {
         sent = true
@@ -394,7 +400,7 @@ describe("runBackgroundOperation", () => {
     const store = testOperations()
     const relayerDown = new Error("relayer unavailable")
     await expect(
-      runBackgroundOperation(testOperations(), step, async () => {
+      runBackgroundOperation(testSession(), step, async () => {
         throw relayerDown
       }),
     ).rejects.toBe(relayerDown)
@@ -411,17 +417,17 @@ describe("runListedOperation", () => {
   it("lists the operation and keeps the tab, but raises no user flow, so a background step inside runs", async () => {
     const steps: boolean[] = []
     await runListedOperation(
-      testOperations(),
+      testSession(),
       { operationId: "op-listed", flow: "migration", summary: "Upgrade" },
       async () => {
-        expect(userFlowActive()).toBe(false)
+        expect(userFlowActive(testSession().page.proving.state.get())).toBe(false)
         expect(operationRecord("op-listed")).toMatchObject({ state: "local" })
         expect(operationRecord("op-listed")?.background).toBeFalsy()
         expect(!!testOperations().tabBound.get()).toBe(true)
         await runBackgroundOperation(
-          testOperations(),
+          testSession(),
           { operationId: "op-step", flow: "migration", summary: "Upgrade" },
-          async () => void steps.push(userFlowActive()),
+          async () => void steps.push(userFlowActive(testSession().page.proving.state.get())),
         )
       },
     )
@@ -432,7 +438,7 @@ describe("runListedOperation", () => {
   it("removes the record of a flow that stopped before anything was proven", async () => {
     await expect(
       runListedOperation(
-        testOperations(),
+        testSession(),
         { operationId: "op-stop", flow: "migration", summary: "Upgrade" },
         () => Promise.reject(new Error("stopped")),
       ),
@@ -485,5 +491,21 @@ describe("recoverInterrupted", () => {
     expect(operationRecord("other-scope")).toMatchObject({ state: "failed", cause: "interrupted" })
     expect(operationRecord("never-proved")).toBeUndefined()
     expect(operationRecord("new")?.state).toBe("local")
+  })
+})
+
+describe("tabLineOf", () => {
+  const record = (state: string) => ({ operationId: "t", flow: "send", state } as OperationRecord)
+
+  it("keeps the tab while this page proves the operation, and frees it once sent", () => {
+    expect(tabLineOf(record("local"), true)).toBe("keep")
+    expect(tabLineOf(record("sent"), true)).toBe("safe")
+    expect(tabLineOf(record("sent"), false)).toBe("safe")
+  })
+
+  it("says nothing for a record no flow in this page runs, one that ended, or none", () => {
+    expect(tabLineOf(record("local"), false)).toBeUndefined()
+    expect(tabLineOf(record("settled"), true)).toBeUndefined()
+    expect(tabLineOf(null, true)).toBeUndefined()
   })
 })

@@ -29,6 +29,7 @@ import {
   getRetiredRollupSources,
   l1MulticallClient,
 } from "../../config/oxideTuple"
+import { proverBackend } from "../../platform/noirProver"
 import { withSourceSigner } from "../../platform/sourceGeneration"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
@@ -307,6 +308,7 @@ export async function createWebMetadataMigration(params: {
           await usableRoute(context.destination.portal, context.destination.operationExecutor)
         ).deployment,
         wrapRefundSigner: savedRefundSigner,
+        startProver: proverBackend,
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,
         depositDescriptors,

@@ -7,10 +7,20 @@ import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import {
   WITHDRAWAL_PHASE_COPY,
+  upgradeRunsOf,
+  type ActivityItem,
   type SIPADepositPhase,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { depositRowAmount, depositRowStatusLabel } from "../../../src/ui/screens/activityView"
+import {
+  depositAttribution,
+  depositGrossFigure,
+  depositHeadline,
+  depositRowAmount,
+  depositRowStatusLabel,
+  upgradeRowStatusLabel,
+} from "../../../src/ui/screens/activityView"
+import { tokenAmount, usdFigure } from "../../../src/ui/format"
 import { depositStatus } from "../../../src/ui/screens/DepositDetailModal"
 import { statusBadgeStyle } from "@obsidion/web-ds"
 
@@ -136,5 +146,69 @@ describe("WITHDRAWAL_PHASE_LABEL", () => {
     expect(WITHDRAWAL_PHASE_LABEL.done).toBeUndefined()
     expect(WITHDRAWAL_PHASE_LABEL.submitting).toBe("Pending")
     expect(WITHDRAWAL_PHASE_LABEL.failed).toBe("Failed")
+  })
+})
+
+describe("upgradeRowStatusLabel", () => {
+  const batch = (state: "sent" | "received"): ActivityItem =>
+    ({
+      kind: "upgrade.batch",
+      batch: {
+        run: "run",
+        id: "remaining-0",
+        recipient: "0xr",
+        amount: "1",
+        state,
+        approved: true,
+        startTime: 1,
+      },
+    } as ActivityItem)
+
+  it("badges each step an unsettled upgrade shows", () => {
+    for (const state of ["sent", "received"] as const) {
+      const label = upgradeRowStatusLabel(upgradeRunsOf([batch(state)])[0]!)
+      expect(label, state).toBeDefined()
+      expect(statusBadgeStyle(label!), state).toBeDefined()
+    }
+  })
+})
+
+describe("a deposit's detail headline and gross", () => {
+  const FUNDER = `0x${"f0".repeat(20)}` as Hex
+  const WALLET = `0x${"a1".repeat(20)}` as Hex
+  const FUNDING_TX = `0x${"e6".repeat(32)}` as Hex
+
+  it("prefers the transfer's sender over the connected wallet, and names the wallet", () => {
+    const sent = { ...deposit("funded"), walletName: " Rainbow ", walletAddress: WALLET }
+    expect(depositHeadline(sent)).toEqual({ title: "Rainbow", address: WALLET })
+    expect(depositHeadline({ ...sent, walletName: "  ", fundingFromAddress: FUNDER })).toEqual({
+      title: undefined,
+      address: FUNDER,
+    })
+  })
+
+  it("takes a direct migration deposit's portal deposit as its funding tx", () => {
+    const direct: SipaDeposit = {
+      ...deposit("claimed", SWEEP_TX),
+      direct: { recipientCommitment: `0x${"c0".repeat(32)}` },
+    }
+    expect(depositAttribution(direct).fundingTxHash).toBe(SWEEP_TX)
+    expect(depositAttribution({ ...direct, fundingTxHash: FUNDING_TX }).fundingTxHash).toBe(
+      FUNDING_TX,
+    )
+    expect(depositAttribution(deposit("claimed", SWEEP_TX)).fundingTxHash).toBeUndefined()
+  })
+
+  it("shows a stable in dollars and ETH in ETH, trimmed only on a row", () => {
+    expect(depositGrossFigure(deposit("funded"))).toBe(usdFigure("18"))
+    const eth: SipaDeposit = {
+      ...deposit("funded"),
+      amount: "0.123456789",
+      tokenAddress: "0x0000000000000000000000000000000000000000",
+    }
+    expect(depositGrossFigure(eth)).toContain(eth.amount)
+    expect(depositGrossFigure(eth)).toMatch(/ETH$/)
+    expect(depositGrossFigure(eth, "row")).toBe(`${tokenAmount("0.123456789")} ETH`)
+    expect(depositGrossFigure(eth, "row")).not.toBe(depositGrossFigure(eth))
   })
 })

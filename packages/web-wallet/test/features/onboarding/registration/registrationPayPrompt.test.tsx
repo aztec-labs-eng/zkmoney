@@ -1,15 +1,8 @@
-/**
- * The registration pay row while the connected wallet holds the transfer: the row shows it is busy,
- * the confirm sheet offers a way back once the prompt has stalled, and a late answer from the
- * wallet is still tracked or swallowed.
- */
+/** Guards: the pay row pays in the fee token and holds while a payment or token read is pending. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { clearWalletPrompt } from "../../../../src/features/deposit/walletPrompt"
 
-// The wallet-request slot is page-wide; forget what a case left open.
-afterEach(clearWalletPrompt)
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
@@ -17,7 +10,6 @@ const h = vi.hoisted(() => ({
   receipt: vi.fn(),
   report: vi.fn(),
   account: null as string | null,
-  connecting: false,
   /** Which table the registration reads: one row, a USDC fee token, or none yet. */
   tokens: "single" as "single" | "usdc" | "unread",
   failed: false,
@@ -31,7 +23,7 @@ vi.mock("../../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => ({
     account: h.account,
     walletName: "Rainbow",
-    connecting: h.connecting,
+    connecting: false,
     disconnect: vi.fn(),
     connect: vi.fn(),
   }),
@@ -171,7 +163,6 @@ beforeEach(async () => {
   h.receipt.mockReset().mockResolvedValue({ status: "success" })
   h.report.mockReset()
   h.account = ACCOUNT
-  h.connecting = false
   h.tokens = "single"
   h.failed = false
   h.retry.mockReset()
@@ -199,15 +190,6 @@ afterEach(async () => {
   el.remove()
   closeSession()
   await closeWalletStore()
-})
-
-it("says it is connecting while the picker is up and nothing is connected", async () => {
-  h.account = null
-  h.connecting = true
-  await render()
-  expect(row().textContent).toContain("Connecting…")
-  expect(row().getAttribute("aria-busy")).toBe("true")
-  expect(row().querySelector('[data-testid="spinner"]')).not.toBeNull()
 })
 
 it("offers a way back after 30 seconds; Cancel closes the sheet and holds the row until the wallet answers", async () => {

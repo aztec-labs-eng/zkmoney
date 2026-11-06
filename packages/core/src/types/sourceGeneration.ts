@@ -49,6 +49,8 @@ export interface SourceGenerationOpenParams {
    */
   artifacts?: SourceArtifactManifest
   proverEnabled: boolean
+  /** The bb.js memory maximum and SRS size that the host gives this device, when it sets them. */
+  bb?: { memory?: { maximum?: number }; srsSize?: number }
 }
 
 export interface SourceRefundCandidates {

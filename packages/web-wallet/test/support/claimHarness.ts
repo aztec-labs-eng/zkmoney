@@ -112,7 +112,6 @@ export function claimHarness(session: Session, tag = "demo") {
         readUserAddress: h.registeredOwner,
         readNameOf: h.heldName,
         readAccountMetadataRegistry: h.metadataRegistry,
-        getUserOpHash: async () => HASH,
         readR1InstallGas: async () => ({
           verification: 50_000n,
           callBase: 85_000n,
@@ -122,6 +121,7 @@ export function claimHarness(session: Session, tag = "demo") {
         getCode: async () => undefined,
       } as never,
       deriveRegistrationSipa: h.derive,
+      turn: session.page.registrationTurn,
       seedSipaDeposit: makeRegistrationDepositSeeder(session.sipaDeposits, {
         feeToken: TOKEN,
         l1ChainId: ENV.l1ChainId,

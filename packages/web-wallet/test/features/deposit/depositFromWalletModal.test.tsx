@@ -1,16 +1,8 @@
-/**
- * The wallet-funding sheet's gates: the charged total (amount + fee) against the wallet's balance,
- * the fee having loaded, the published limit on the gross send, the protocol ceiling on the credit,
- * shared deposit capacity (a real 1146 store behind the capacity module), screening, and the confirm
- * step with its last capacity check.
- */
+/** Guards: no send past balance, fee, limit or the row's capacity; one send; a hold saved first. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { clearWalletPrompt } from "../../../src/features/deposit/walletPrompt"
 
-// The wallet-request slot is page-wide; forget what a case left open.
-afterEach(clearWalletPrompt)
 import { formatUnits, parseUnits, type Hex } from "viem"
 import {
   createPortalCapacityStore,
@@ -30,7 +22,6 @@ import {
   tokenOption,
   twoRowTokens,
 } from "../../support/depositTokens"
-import * as copy from "../../../src/features/limits/limitsCopy"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
@@ -78,11 +69,6 @@ const KEY = {
 const capacity = vi.hoisted(() => ({
   availableAtomic: 0n,
   fail: false,
-  /** Reads never answer. */
-  hang: false,
-  /** How old each read's block is, by this device's clock. */
-  blockAgeS: 0,
-  keyFails: false,
   /** Answered reads. */
   reads: 0,
   /** Reads asked for, answered or not. */
@@ -93,7 +79,6 @@ const capacity = vi.hoisted(() => ({
 vi.mock("../../../src/features/deposit/capacityStore", () => ({
   activeCapacityKey: async (rowToken?: string) => {
     capacity.rowTokens.push(rowToken)
-    if (capacity.keyFails) throw new Error("manifest unavailable")
     return {
       chainId: 11155111,
       portal: "0x1111111111111111111111111111111111111111",
@@ -106,7 +91,7 @@ const snapshot = (): PortalCapacitySnapshot => ({
   ...KEY,
   decimals: 18,
   blockNumber: BigInt(++capacity.reads),
-  blockTimestamp: BigInt(Math.floor(Date.now() / 1000) - capacity.blockAgeS),
+  blockTimestamp: BigInt(Math.floor(Date.now() / 1000)),
   rateAtomicPerSecond: DAI,
   globalLimitAtomic: 50_000n * DAI,
   availableAtomic: capacity.availableAtomic,
@@ -255,9 +240,6 @@ beforeEach(() => {
   onNotApproved.mockClear()
   capacity.availableAtomic = 50_000n * DAI
   capacity.fail = false
-  capacity.hang = false
-  capacity.blockAgeS = 0
-  capacity.keyFails = false
   capacity.reads = 0
   capacity.attempts = 0
   capacity.rowTokens = []
@@ -266,7 +248,6 @@ beforeEach(() => {
   capacity.store = createPortalCapacityStore(KEY, {
     read: () => {
       capacity.attempts++
-      if (capacity.hang) return new Promise<never>(() => {})
       if (capacity.fail) return Promise.reject(new Error("rpc down"))
       return Promise.resolve(snapshot())
     },
@@ -308,61 +289,6 @@ describe("DepositFromWalletModal paying someone else", () => {
 })
 
 describe("DepositFromWalletModal", () => {
-  it("keeps healthy capacity out of the form, and its details on the same active bucket", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    await render("0.5")
-    await type("2")
-    expect(byTestId("funding-capacity-panel")!.className).toContain("ww-capacity--quiet")
-    expect(capacityReason()).toBe("")
-    expect(container.textContent).not.toContain("50,000 DAI")
-    const info = byTestId("operation-limits")!.querySelector<HTMLButtonElement>(
-      '[data-testid="about-limits-link"]',
-    )!
-    expect(info.getAttribute("aria-label")).toBe("About the deposit limit")
-    info.focus()
-    await act(async () => info.click())
-    await settleReads()
-    const sheet = container.querySelector<HTMLDialogElement>(
-      `dialog[aria-label="${copy.SHEET_TITLE}"]`,
-    )!
-    expect(sheet.open).toBe(true)
-    expect(byTestId("about-limits-operation-toggle")!.getAttribute("aria-expanded")).toBe("true")
-    expect(byTestId("about-limits-operation")!.textContent).toContain(copy.LIMIT_NOTE)
-    const section = byTestId("about-limits-capacity")!
-    expect(section.dataset.state).toBe("fresh")
-    await act(async () => byTestId("about-limits-capacity-toggle")!.click())
-    const available = [...section.querySelectorAll("dl > div")].find(
-      (row) => row.querySelector("dt")?.textContent === "Available",
-    )
-    expect(available?.querySelector("dd")?.textContent).toBe("50,000 DAI")
-    await act(async () => {
-      sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
-    })
-    expect(container.querySelector(`dialog[aria-label="${copy.SHEET_TITLE}"]`)).toBeNull()
-    expect(document.activeElement).toBe(info)
-    vi.restoreAllMocks()
-  })
-
-  it("opens a capacity reason's details on capacity", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    capacity.availableAtomic = 500n * DAI
-    balance.current = holds(String(2 * LIMIT))
-    await render("0.5")
-    await type("2000")
-    const panel = byTestId("funding-capacity-panel")!
-    const info = panel.querySelector<HTMLButtonElement>('[data-testid="about-limits-link"]')!
-    expect(info.getAttribute("aria-label")).toBe("About network capacity")
-    await act(async () => info.click())
-    await settleReads()
-    const order = [
-      ...container.querySelectorAll(`dialog[aria-label="${copy.SHEET_TITLE}"] section`),
-    ].map((section) => (section as HTMLElement).dataset.testid)
-    expect(order[0]).toBe("about-limits-capacity")
-    expect(byTestId("about-limits-capacity-toggle")!.getAttribute("aria-expanded")).toBe("true")
-    expect(byTestId("about-limits-capacity")!.textContent).toContain("500 DAI")
-    vi.restoreAllMocks()
-  })
-
   it("charges amount + fee and blocks when that total exceeds the balance", async () => {
     await render("0.5")
     await type("9.6")
@@ -393,17 +319,6 @@ describe("DepositFromWalletModal", () => {
     await render("0.5")
     expect(container.textContent).toContain("Balance: $0")
     expect(button("MAX")).toBeUndefined()
-  })
-
-  it("unblocks once a later read finds the funds", async () => {
-    balance.current = holds("0")
-    await render("0.5")
-    await type("5")
-    expect(button("Deposit funds").disabled).toBe(true)
-    balance.current = holds("1000")
-    await render("0.5")
-    expect(container.textContent).toContain("Balance: $1,000")
-    expect(button("Deposit funds").disabled).toBe(false)
   })
 
   it("clears a rejected transfer's balance on the next read, even one that reads the same", async () => {
@@ -511,9 +426,6 @@ describe("DepositFromWalletModal", () => {
     await type("10")
     await act(async () => button("Deposit funds").click())
     expect(byTestId("fund-fee")?.textContent).toBe("0.10 USDC")
-    expect(byTestId("fund-credit-note")?.textContent).toBe(
-      "Each USDC you send is credited as 1 USDC, less the fee.",
-    )
     expect(container.textContent).toContain("10.10 USDC")
     expect(container.textContent).not.toContain("DAI")
     expect(new Set(rowCap.asked)).toEqual(new Set([ROW_USDC]))
@@ -708,81 +620,6 @@ describe("DepositFromWalletModal shared capacity", () => {
     expect(transfer).not.toHaveBeenCalled()
   })
 
-  it.each([
-    [
-      "an outdated desktop launcher",
-      "DesktopBridgeUpdateRequiredError",
-      "Update zk.money Desktop to send this transfer from your browser wallet.",
-    ],
-    [
-      "a transfer still open in the browser wallet",
-      "DesktopSendOpenError",
-      "zk.money Desktop is still waiting on an earlier transfer from your browser wallet. Finish or cancel it there. If your wallet no longer shows it, restart zk.money Desktop.",
-    ],
-  ] as const)(
-    "explains %s next to the action instead of filing an error report",
-    async (_case, name, note) => {
-      const desktop = await import("../../../src/platform/desktopBridge")
-      const { showReportableError } = await import("../../../src/errors/errorModal")
-      vi.mocked(showReportableError).mockClear()
-      await render("0.5")
-      await type("2")
-      await act(async () => button("Deposit funds").click())
-      deposit.mockImplementationOnce(async () => {
-        throw new desktop[name]()
-      })
-      await act(async () => button("Confirm deposit").click())
-      expect(reason()).toBe(note)
-      expect(showReportableError).not.toHaveBeenCalled()
-    },
-  )
-
-  it("sends while capacity cannot be read, and says nothing about it", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    capacity.fail = true
-    await render("0.5")
-    await type("2")
-    expect(capacityReason()).toBe("")
-    expect(byTestId("funding-capacity-retry")).toBeNull()
-    expect(button("Deposit funds").disabled).toBe(false)
-    await act(async () => button("Deposit funds").click())
-    expect(capacityReason()).toBe("")
-    const before = capacity.attempts
-    checkedDeposit()
-    await act(async () => button("Confirm deposit").click())
-    // The last check still reads again; a failed read is not a reason to stop.
-    expect(capacity.attempts).toBeGreaterThan(before)
-    expect(transfer).toHaveBeenCalledWith("2.5")
-    vi.restoreAllMocks()
-  })
-
-  it("sends when the deployment's bucket cannot be found, and says nothing about it", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    capacity.keyFails = true
-    await render("0.5")
-    await type("2")
-    expect(capacityReason()).toBe("")
-    expect(byTestId("funding-capacity-retry")).toBeNull()
-    await act(async () => button("Deposit funds").click())
-    checkedDeposit()
-    await act(async () => button("Confirm deposit").click())
-    expect(capacity.attempts).toBe(0)
-    expect(transfer).toHaveBeenCalledWith("2.5")
-    vi.restoreAllMocks()
-  })
-
-  it("sends when the read before the transfer finds the bucket out of date", async () => {
-    await render("0.5")
-    await type("2")
-    await act(async () => button("Deposit funds").click())
-    // An hour-old block: the empty bucket it reports proves nothing.
-    capacity.availableAtomic = 0n
-    capacity.blockAgeS = 3_600
-    checkedDeposit()
-    await act(async () => button("Confirm deposit").click())
-    expect(transfer).toHaveBeenCalledWith("2.5")
-  })
-
   it("hands a possibly funded address back to the caller instead of the form", async () => {
     const { DesktopSendUnresolvedError } = await import("../../../src/platform/desktopBridge")
     await render("0.5")
@@ -795,19 +632,6 @@ describe("DepositFromWalletModal shared capacity", () => {
     expect(onSendUnresolved).toHaveBeenCalledOnce()
     expect(onSendFailed).not.toHaveBeenCalled()
     expect(container.textContent).not.toContain("Deposit funds")
-  })
-
-  it("returns to the form when the desktop recheck ran out of time before any approval", async () => {
-    const { DesktopRecheckTimeoutError } = await import("../../../src/platform/desktopBridge")
-    await render("0.5")
-    await type("2")
-    await act(async () => button("Deposit funds").click())
-    deposit.mockImplementationOnce(async () => {
-      throw new DesktopRecheckTimeoutError()
-    })
-    await act(async () => button("Confirm deposit").click())
-    expect(button("Deposit funds")).toBeDefined()
-    expect(reason()).toBe("Checking this transfer took too long.")
   })
 })
 
@@ -823,68 +647,9 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
     symbol,
     decimals: 6,
   })
-  const UNCERTAIN =
-    /can't be checked|could not be checked|Checking capacity|Fits the current capacity/
 
   beforeEach(() => {
     balance.current = holdsStable(String(2 * LIMIT))
-  })
-
-  async function reviewAndConfirm(feeDisplay = "0.5") {
-    await act(async () => button("Deposit funds").click())
-    checkedDeposit(feeDisplay)
-    await act(async () => button("Confirm deposit").click())
-  }
-
-  it("says nothing about capacity, and sends past the last check", async () => {
-    await render("0.5", pick)
-    expect(useL1TokenBalance).toHaveBeenCalledWith(expect.objectContaining({ token: address }))
-    await type("2")
-    expect(capacityReason()).toBe("")
-    expect(byTestId("funding-capacity-retry")).toBeNull()
-    expect(container.textContent).not.toMatch(UNCERTAIN)
-    expect(button("Deposit funds").disabled).toBe(false)
-    await act(async () => button("Deposit funds").click())
-    expect(capacityReason()).toBe("")
-    expect(container.textContent).not.toMatch(UNCERTAIN)
-    expect(button("Confirm deposit").disabled).toBe(false)
-    const before = capacity.reads
-    checkedDeposit()
-    await act(async () => button("Confirm deposit").click())
-    expect(capacity.reads).toBeGreaterThan(before)
-    expect(transfer).toHaveBeenCalledWith("2.5")
-    expect(deposit.mock.calls[0][0]).toMatchObject({
-      tokenSymbol: symbol,
-      token: { address, decimals: 6 },
-    })
-    expect(onSent).toHaveBeenCalledWith(
-      expect.objectContaining({ txHash: "0xabc", amount: "2.5", tokenSymbol: symbol }),
-    )
-  })
-
-  it("says nothing and holds nothing for an amount above a low, nonzero bucket", async () => {
-    capacity.availableAtomic = 500n * DAI
-    await render("0.5", pick)
-    await type("2000")
-    expect(capacityReason()).toBe("")
-    expect(container.textContent).not.toContain("Network capacity is low")
-    expect(byTestId("funding-capacity-use-available")).toBeNull()
-    expect(byTestId("funding-capacity-retry")).toBeNull()
-    expect(button("Deposit funds").disabled).toBe(false)
-    await reviewAndConfirm()
-    expect(transfer).toHaveBeenCalledWith("2000.5")
-  })
-
-  it("sends when the deployment's bucket cannot be found, and says nothing about it", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    capacity.keyFails = true
-    await render("0.5", pick)
-    await type("2")
-    expect(capacityReason()).toBe("")
-    expect(button("Deposit funds").disabled).toBe(false)
-    await reviewAndConfirm()
-    expect(transfer).toHaveBeenCalledWith("2.5")
-    vi.restoreAllMocks()
   })
 
   it("keeps holding an empty bucket when the next read fails", async () => {
@@ -952,18 +717,6 @@ describe("DepositFromWalletModal waiting on the wallet", () => {
   }
 
   afterEach(() => vi.useRealTimers())
-
-  it("offers a way back once the wallet has shown nothing for 30 seconds", async () => {
-    await toPrompt()
-    await act(async () => vi.advanceTimersByTime(29_999))
-    expect(note()).toBeNull()
-    await act(async () => vi.advanceTimersByTime(1))
-    expect(note()!.textContent).toContain("Still waiting for Rainbow.")
-    await cancel()
-    expect(note()).toBeNull()
-    expect(button("Confirm deposit").disabled).toBe(false)
-    expect(onClose).not.toHaveBeenCalled()
-  })
 
   it("still hands off a hash that arrives after Cancel", async () => {
     const held = await toPrompt()

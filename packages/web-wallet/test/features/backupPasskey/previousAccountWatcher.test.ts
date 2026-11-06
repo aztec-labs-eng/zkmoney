@@ -365,7 +365,7 @@ describe("finding and registering the previous account", () => {
     signIn(ROOT)
     const create = (pxe.wallet as { createObsidionAccount: ReturnType<typeof vi.fn> })
       .createObsidionAccount
-    const real = create.getMockImplementation()!
+    const real = create.getMockImplementation()! as (...args: unknown[]) => unknown
     const gate = deferred()
     create.mockImplementationOnce(async (...args: unknown[]) => {
       await gate.promise

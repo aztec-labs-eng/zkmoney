@@ -4,6 +4,7 @@
  * real work — threshold check, L1 skim-deposit discovery, the `refuel` send — and debounces
  * internally, so call sites stay one fire-and-forget line. Nothing here may throw into a user flow.
  */
+import { foreignPollMs } from "@obsidion/core/cadence"
 import { createPublicClient } from "viem"
 import {
   FpcRefuelService,
@@ -38,7 +39,11 @@ export function maybeRefuelFpc(deps: {
       deps.wallet,
       deps.wallet.node,
       () => resolveFpc(deps.contractService),
-      createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
+      createPublicClient({
+        pollingInterval: foreignPollMs(4_000),
+        chain: l1ChainFor(config.l1ChainId),
+        transport: l1Transport(config),
+      }),
       { threshold: config.fpcRefuelThreshold },
     )
     void service.maybeRefuel(deps.fpc)

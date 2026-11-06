@@ -1,13 +1,7 @@
-import { useEffect, useState } from "react"
-import { normalizeTag } from "@obsidion/front-core"
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { fireOnboardingEvent } from "../../../lib/analytics"
-import { Modal } from "../../../ui/Modal"
-import { PAY_PRICE, useReportHandleCheck } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
-import { useNameAvailability } from "../../registration/nameAvailability"
-import { TagAvailabilityNotes } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
+import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
 import { useSession } from "../../../session/session"
-import { errorMessage } from "../../../errors/catalog"
 import copy from "./OwnTagSheet.copy"
 import styles from "./OwnTagSheet.module.css"
 
@@ -26,123 +20,75 @@ export function OwnTagSheet(props: {
   current?: string
 }) {
   const { signup } = useSession()
-  const [typed, setTyped] = useState(() => signup.state.get().tagDraft)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
-  const name = normalizeTag(typed)
-  const fresh = name !== null && name !== props.current
-  const { status, checking } = useNameAvailability(typed, fresh)
-  const available = fresh && !checking && status === "available"
-  useReportHandleCheck(name, fresh, checking, status)
-  useEffect(() => {
-    fireOnboardingEvent("name_sheet_opened", { screen: "activation" })
-  }, [])
   return (
-    <Modal
-      variant="bare"
+    <TagPickSheet
+      flow={{ screen: "activation", current: props.current, signup }}
       className={`ww-deposit-warning ww-deposit-sheet ${styles.sheet}`}
       label={copy.label}
-      onClose={busy ? undefined : props.onClose}
-    >
-      <div className="ww-deposit-warning__close">
-        <TopNavIconButton
-          icon="x"
-          ariaLabel={copy.close}
-          onClick={busy ? undefined : props.onClose}
-        />
-      </div>
-      <span className={styles.icon}>
-        <Icon name="user-search" size={32} color="#fff" />
-      </span>
-      <GradientText size={24} weight={700}>
-        {copy.title.lead}
-        <br />
-        {copy.title.tag}
-      </GradientText>
-      <label className="ww-choose-name__name">
-        <span className="ww-invite-field__label">{copy.tagLabel}</span>
-        <span className="ww-invite-field__input ww-choose-name__field">
-          <span>{copy.at}</span>
-          <input
-            aria-label={copy.tagLabel}
-            placeholder={copy.tagPlaceholder}
-            value={typed}
-            autoFocus
-            disabled={busy}
-            onChange={(e) => {
-              const next = e.target.value.replace(/^@/, "").toLowerCase()
-              setTyped(next)
-              signup.setTagDraft(next)
-            }}
-          />
+      art={
+        <span className={styles.icon}>
+          <Icon name="user-search" size={32} color="#fff" />
+        </span>
+      }
+      title={
+        <>
+          {copy.title.lead}
+          <br />
+          {copy.title.tag}
+        </>
+      }
+      fieldLabel={copy.tagLabel}
+      input={{ label: copy.tagLabel, placeholder: copy.tagPlaceholder }}
+      adornment={({ available }) => (
+        <>
           {available && <Icon name="check-circle" size={16} color="var(--accent-green)" />}
           <span>{copy.domain}</span>
           <b className={styles.price} data-free={props.free || undefined}>
             {props.free ? copy.free : PAY_PRICE}
           </b>
-        </span>
-        {available ? (
-          <p className="ww-choose-name__ok">{copy.available}</p>
-        ) : (
-          <TagAvailabilityNotes
-            typed={typed}
-            valid={name !== null}
-            availability={status}
-            checking={checking}
-            resuming={false}
+        </>
+      )}
+      available={() => copy.available}
+      onClose={props.onClose}
+    >
+      {({ available, busy, pick }) => (
+        <>
+          <PrimaryGradientButton
+            title={props.submitLabel}
+            testId="own-tag-sign-up"
+            isDisabled={!available}
+            isLoading={busy}
+            onClick={() => void pick(props.onPick)}
           />
-        )}
-        {error && (
-          <p className="ww-invite__error" role="alert">
-            {error}
-          </p>
-        )}
-      </label>
-      <PrimaryGradientButton
-        title={props.submitLabel}
-        testId="own-tag-sign-up"
-        isDisabled={!available}
-        isLoading={busy}
-        onClick={async () => {
-          if (!available || busy) return
-          setBusy(true)
-          setError(undefined)
-          try {
-            await props.onPick(name)
-          } catch (e) {
-            setError(errorMessage(e))
-          } finally {
-            setBusy(false)
-          }
-        }}
-      />
-      {props.onVerify && !props.free && (
-        <p className="ww-invite-modal-foot">
-          {copy.usedBefore}{" "}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-invite__link"
-            data-testid="own-tag-verify"
-            disabled={busy}
-            onClick={props.onVerify}
-          >
-            {copy.verify}
-          </button>
-        </p>
+          {props.onVerify && !props.free && (
+            <p className="ww-invite-modal-foot">
+              {copy.usedBefore}{" "}
+              <button
+                type="button"
+                className="zkm-btn-reset ww-invite__link"
+                data-testid="own-tag-verify"
+                disabled={busy}
+                onClick={props.onVerify}
+              >
+                {copy.verify}
+              </button>
+            </p>
+          )}
+          {props.onLogIn && (
+            <p className="ww-invite-modal-foot">
+              {copy.haveAccount}{" "}
+              <button
+                type="button"
+                className="zkm-btn-reset ww-invite__link"
+                disabled={busy}
+                onClick={props.onLogIn}
+              >
+                {copy.signIn}
+              </button>
+            </p>
+          )}
+        </>
       )}
-      {props.onLogIn && (
-        <p className="ww-invite-modal-foot">
-          {copy.haveAccount}{" "}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-invite__link"
-            disabled={busy}
-            onClick={props.onLogIn}
-          >
-            {copy.signIn}
-          </button>
-        </p>
-      )}
-    </Modal>
+    </TagPickSheet>
   )
 }

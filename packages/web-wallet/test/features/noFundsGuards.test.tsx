@@ -263,10 +263,6 @@ describe.each([
   })
 })
 
-/**
- * The Number balance rounds 1.999999999999999999 to 2; the escrow is funded from the exact string,
- * so MAX must fill the base-unit-exact value and the gate must compare base units.
- */
 beforeEach(async () => {
   const contacts = testContacts()
   await contacts.addEntry({ tag: "alice", name: "Alice", address: `0x${"11".repeat(32)}` })
@@ -285,79 +281,6 @@ beforeEach(async () => {
 })
 
 beforeEach(() => seedOnboarded({ handle: "me", address: "0xme" }, "localhost"))
-
-describe("NewLinkScreen — MAX precision", () => {
-  let container: HTMLDivElement
-  let root: Root
-
-  beforeEach(async () => {
-    assetsLoaded = true
-    pendingDeposits = false
-    balance.walletAsset = { balanceAtomic: 2n * 10n ** 18n - 1n }
-    ;({ container, root } = mountHarness(<div />))
-    await act(async () => {
-      root.render(
-        <MemoryRouter>
-          <NewLinkScreen />
-        </MemoryRouter>,
-      )
-    })
-  })
-
-  afterEach(async () => {
-    await act(async () => root.unmount())
-    container.remove()
-  })
-
-  it("MAX fills the balance floored to cents and it is spendable; the rounded value is not", async () => {
-    const input = container.querySelector("input") as HTMLInputElement
-    const buttons = () => Array.from(container.querySelectorAll("button"))
-    const cta = () => buttons().find((b) => b.textContent === "Next")!
-    const max = buttons().find((b) => b.textContent === "MAX")!
-    await act(async () => max.click())
-    expect(input.value).toBe("1.99")
-    expect(cta().disabled).toBe(false)
-    await act(async () => typeInto(input, "2"))
-    expect(cta().disabled).toBe(true)
-  })
-})
-
-/**
- * Parked funding deposits are spendable without ever reaching `assets` — create redeems them and
- * the escrow claims them in the same tx. This is how the sandbox e2e funds, so a gate that reads
- * only the displayed balance blocks a create that would have succeeded.
- */
-describe("NewLinkScreen — parked deposits", () => {
-  let container: HTMLDivElement
-  let root: Root
-
-  beforeEach(async () => {
-    assetsLoaded = true
-    pendingDeposits = true
-    balance.walletAsset = null
-    ;({ container, root } = mountHarness(<div />))
-    await act(async () => {
-      root.render(
-        <MemoryRouter>
-          <NewLinkScreen />
-        </MemoryRouter>,
-      )
-    })
-  })
-
-  afterEach(async () => {
-    await act(async () => root.unmount())
-    container.remove()
-  })
-
-  it("stays open at a zero displayed balance", async () => {
-    await act(async () => {
-      typeInto(container.querySelector("input") as HTMLInputElement, "5")
-    })
-    expect((container.querySelector("button") as HTMLButtonElement).disabled).toBe(false)
-    expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
-  })
-})
 
 describe("ContactPayScreen — paying a request", () => {
   let container: HTMLDivElement

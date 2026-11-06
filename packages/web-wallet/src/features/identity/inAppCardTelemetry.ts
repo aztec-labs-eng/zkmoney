@@ -59,8 +59,3 @@ export function inAppCardTapped(context: InAppCardContext, control: InAppCardCon
     control,
   })
 }
-
-/** Test seam: forgets which moments this page load has counted. */
-export function resetInAppCardCountsForTests(): void {
-  shown.clear()
-}

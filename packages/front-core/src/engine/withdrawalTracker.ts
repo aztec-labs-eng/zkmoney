@@ -69,14 +69,12 @@ import { logger } from "../utils/logger"
 import { makeLimiter } from "../utils/makeLimiter"
 import type { Database, Write } from "./database"
 import type { Operations } from "./operations"
+import type { ReadonlyStore } from "./store"
 import { bestEffort, WalletError } from "./errors"
 import type { Resource } from "./resource"
 import { task, within, type Task } from "./runtime"
 import type { Withdrawals } from "./withdrawals"
 import type { WithdrawalPatch } from "./withdrawalTransition"
-
-/** Records a live in-process submission owns, so the tracker stands off until it releases. */
-const liveSubmissions = new Set<string>()
 
 /**
  * {@link trackSubmission} over a withdrawal record. `stamp` is the burn's `onTxHash`: it saves the
@@ -124,7 +122,6 @@ export function trackWithdrawalSubmission(
   operationId: string,
   own?: { db: Database; operations: Pick<Operations, "apply"> },
 ) {
-  liveSubmissions.add(localId)
   const submission = trackSubmission(operationId)
   const stampIn = (txHash: string, w?: Write): Promise<void> =>
     stampRecord(store, localId, operationId, own?.operations, txHash, w)
@@ -141,10 +138,7 @@ export function trackWithdrawalSubmission(
       if (!(await submission.survived(node))) return null
       return (await store.get(localId)) ?? null
     },
-    stop() {
-      submission.stop()
-      liveSubmissions.delete(localId)
-    },
+    stop: () => submission.stop(),
   }
 }
 
@@ -211,6 +205,8 @@ export interface TrackerRails {
 
 export interface TrackerWiring extends TrackerRails {
   node: WithdrawalTrackerNode
+  /** The operations a flow in this page runs: their `submitting` records are the flow's. */
+  live: ReadonlyStore<ReadonlySet<string>>
   /** A burn's withdrawal ids; `fetchWithdrawalIds` unless given. */
   withdrawalIds?: typeof fetchWithdrawalIds
 }
@@ -236,6 +232,7 @@ export function withdrawalStepper(
 ): () => Promise<void> {
   const {
     node,
+    live,
     finalizationReader,
     deployment,
     readerForDeployment,
@@ -302,8 +299,8 @@ export function withdrawalStepper(
     const { reader, l2Token } = bindingsFor(record)
 
     if (record.phase === "submitting") {
-      // Mining publishes the hash before sendTx; don't race the live submission.
-      if (liveSubmissions.has(record.localId)) return
+      // Mining publishes the hash before sendTx; don't race the flow that sends it.
+      if (record.operationId && live.get().has(record.operationId)) return
       const receipt = await node.getTxReceipt(txHash)
       if (isFailedSubmission(receipt)) {
         await patch(record.localId, {
@@ -482,6 +479,7 @@ export function withdrawalStepper(
 export interface WithdrawalTrackerDeps {
   wallet: Resource<Pick<ObsidionWallet, "node">>
   store: Withdrawals
+  operations: Pick<Operations, "live">
   /** The manifest's withdrawal rails; null where it has none. */
   rails(): Promise<TrackerRails | null>
   now?: () => number
@@ -491,7 +489,8 @@ export interface WithdrawalTrackerDeps {
  * Steps the session's withdrawals every 20 s, and every minute while hidden: a burn already on L2
  * keeps advancing with nobody watching.
  */
-export function withdrawalTracker({ wallet, store, rails, now }: WithdrawalTrackerDeps): Task {
+export function withdrawalTracker(deps: WithdrawalTrackerDeps): Task {
+  const { wallet, store, rails, now } = deps
   let built:
     | { rails: TrackerRails; node: WithdrawalTrackerNode; pass: () => Promise<void> }
     | undefined
@@ -507,7 +506,8 @@ export function withdrawalTracker({ wallet, store, rails, now }: WithdrawalTrack
       const wired = await within(rails(), "withdrawal rails", { signal })
       if (!wired) return
       if (built?.rails !== wired || built.node !== wallet.node) {
-        const pass = withdrawalStepper(store, { ...wired, node: wallet.node }, now)
+        const wiring = { ...wired, node: wallet.node, live: deps.operations.live }
+        const pass = withdrawalStepper(store, wiring, now)
         built = { rails: wired, node: wallet.node, pass }
       }
       await within(built.pass(), "withdrawal pass", { signal })

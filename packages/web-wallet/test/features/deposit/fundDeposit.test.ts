@@ -36,9 +36,9 @@ const USDT = `0x${"da".repeat(20)}` as Address
 // The DAI row, with the USDC and USDT its SIPA swaps into DAI.
 const DECIMALS: Record<Address, number> = { [TOKEN]: 18, [USDC]: 6, [USDT]: 6 }
 
-const stamp = vi.fn(async () => {})
+const stamp = vi.fn(async () => undefined)
 const deps: FundDepositDeps = {
-  fundingStamps: { stamp, drain: async () => {} },
+  deposits: { apply: stamp },
   wakeBroadcasts: () => {},
   tuple: async () => ({ token: TOKEN, portal: `0x${"70".repeat(20)}` } as OxideEnvTuple),
   publicClient: {

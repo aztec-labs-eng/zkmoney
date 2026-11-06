@@ -33,14 +33,14 @@ import {
 } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { shortRequestUrl } from "../shortLinks"
-import { useSession } from "../../session/session"
+import { useSession, type Session } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
 export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">
 
 /** A code's fragment as the bytes its short link announces, or undefined when they don't fit. */
-function codePayload(code: ShareableRequest): Uint8Array | undefined {
+export function codePayload(code: ShareableRequest): Uint8Array | undefined {
   const fragment = code.url.slice(code.url.indexOf("#") + 1)
   const bytes = base64UrlToBytes(fragment)
   return bytes.length > 0 && bytes.length <= MAX_LINK_PAYLOAD_BYTES ? bytes : undefined
@@ -50,7 +50,7 @@ function codePayload(code: ShareableRequest): Uint8Array | undefined {
  * Publish a code signed by its short link's key: one sponsored call, no passkey. The FPC
  * subscription pays, folded into this tx when the account has none yet.
  */
-async function announceCode(
+export async function announceCode(
   deps: ClaimSponsorDeps,
   key: LinkKey,
   bytes: Uint8Array,
@@ -95,7 +95,7 @@ async function announceCode(
   } finally {
     submission.stop()
   }
-  if (subscribe) noteSubscribed(account, fpcAddress, railId)
+  if (subscribe) noteSubscribed({ session: deps.session, account }, fpcAddress, railId)
 }
 
 /** Resolves once the chain settles a sent operation; rejects once it fails. */
@@ -115,8 +115,8 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
 }
 
 /** Publish a code as an operation the bell lists; resolves once the chain includes it. */
-async function publishCode(
-  operations: Operations,
+export async function publishCode(
+  session: Pick<Session, "operations" | "page">,
   deps: ClaimSponsorDeps,
   requestId: string,
   key: LinkKey,
@@ -125,8 +125,9 @@ async function publishCode(
 ): Promise<void> {
   const operationId = requestLinkOperationId(requestId)
   const summary = `Request for ${amount > 0 ? requestAmountLabel(amount) : "any amount"}`
+  const { operations } = session
   try {
-    await runOperation(operations, { operationId, flow: "request-link", summary }, async (op) => {
+    await runOperation(session, { operationId, flow: "request-link", summary }, async (op) => {
       // No screen waits on it, so the bell reports how it ends.
       await operations.apply(operationId, { type: "handedOff", at: Date.now() })
       await announceCode(deps, key, bytes, op)
@@ -190,7 +191,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     if (!current || current.status === "publishing" || current.status === "ready") return
     current.status = "publishing"
     changed()
-    void publishCode(session.operations, deps, requestId, current.key, bytes, code.amount).then(
+    void publishCode(session, deps, requestId, current.key, bytes, code.amount).then(
       () => {
         current.status = "ready"
         changed()

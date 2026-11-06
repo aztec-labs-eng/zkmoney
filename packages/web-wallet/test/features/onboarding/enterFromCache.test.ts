@@ -429,6 +429,23 @@ describe("an account the previous factory holds, after the factory roll", () => 
     expect(gate).not.toHaveBeenCalled()
   })
 
+  it("the cached key, which carries no name, enters under the name a reload carried", async () => {
+    await rolledOver()
+    const options = { signIn: signInDeps, contractService: {} as never, gate, tiers: [] }
+
+    expect(await enterWithPasskey(wallet, config, undefined, options)).toMatchObject({
+      entered: false,
+      reason: "confirm",
+    })
+    expect(
+      await enterWithPasskey(wallet, config, undefined, { ...options, named: "alice" }),
+    ).toMatchObject({ entered: true, handle: "alice", address: ADDR })
+    // A carried name is checked against the claim like any other.
+    expect(
+      await enterWithPasskey(wallet, config, undefined, { ...options, named: "bob" }),
+    ).toMatchObject({ entered: false, reason: "confirm" })
+  })
+
   it("refuses the name when the record names another L2 address, and adopts nothing", async () => {
     await rolledOver()
     h.recordedL2.mockReturnValue(`0x${"cc".repeat(32)}`)

@@ -10,7 +10,7 @@ let sequence = 0
 /** `extra.rawAmount` carries the burn's gross where it is not the typed amount — a paylink cash-out
  *  types the net and burns the link's whole escrow. */
 export async function captureWithdrawal(
-  session: Pick<Session, "withdrawals" | "operations">,
+  session: Pick<Session, "withdrawals" | "operations" | "page">,
   recipient: Address,
   amount: string,
   onStage?: (stage: "building" | "proving" | "submitting") => void,

@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { FeedContext, FeedItem } from "../../src/engine/activityFeed"
-import { selectActivity, selectHome, selectRequests } from "../../src/engine/activityFeed"
+import {
+  nonContactInbox,
+  selectActivity,
+  selectHome,
+  selectRequests,
+} from "../../src/engine/activityFeed"
 import { resolveRequests } from "../../src/engine/requests"
 import type { SIPADepositPhase, SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { OperationRecord } from "../../src/engine/operationTransition"
@@ -426,6 +431,28 @@ describe("selectors over the feed", () => {
       ["request:mine"],
       ["request:req"],
       3,
+    ])
+  })
+})
+
+describe("nonContactInbox", () => {
+  it("lists pending, unexpired requests from non-contacts, newest first", () => {
+    const requests = [
+      request({ id: "old", contactTag: "mina", createdAt: NOW - 3 * HOUR }),
+      request({ id: "new", contactTag: "mina", createdAt: NOW - HOUR }),
+      request({ id: "contact", contactTag: "ADA" }),
+      request({ id: "auto", contactTag: "bo" }),
+      request({ id: "mine", contactTag: "mina", direction: "outgoing" }),
+      request({ id: "paid", contactTag: "mina", status: "fulfilled" }),
+      request({ id: "expired", contactTag: "mina", expiresAt: NOW - 1 }),
+      request({ id: "open", contactTag: "mina", expiresAt: NOW + 1, createdAt: NOW - 4 * HOUR }),
+    ]
+    const contacts = [ada, { ...ada, id: "bo", tag: "bo", autoAdded: true }]
+    expect(nonContactInbox(requests, contacts, NOW).map((r) => r.id)).toEqual([
+      "new",
+      "auto",
+      "old",
+      "open",
     ])
   })
 })

@@ -171,7 +171,7 @@ async function broadcastSipa(
   record: SipaDeposit,
   slot: { day: number; nonce: number } | undefined,
   opts: {
-    discovery: SlotSession["sipaDiscovery"]
+    session: Pick<SlotSession, "sipaDiscovery" | "subscriptionChecks">
     sponsor: ClaimSponsorContext
     operationId?: string
     onTxHash?: (txHash: string) => Promise<void>
@@ -222,7 +222,7 @@ async function broadcastSipa(
   const scopes = payer.equals(user) ? [user] : [payer, user]
   // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
   const token = await getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
-  const { broadcaster } = await readyValue(opts.discovery)
+  const { broadcaster } = await readyValue(opts.session.sipaDiscovery)
   const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: user,
     sharedSecretSalt: messageSecret,
@@ -267,7 +267,7 @@ async function broadcastSipa(
     operationId: opts.operationId,
     ...(opts.onTxHash ? { onTxHash: opts.onTxHash } : {}),
   })
-  if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
+  if (subscribe) noteSubscribed({ ...opts, account: keys.account }, fpcAddress, railId)
   maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
   return receipt.txHash.toString()
 }
@@ -312,7 +312,7 @@ export function slotExecutor(
       if (job.kind === "pool" && record.slot?.deployment !== sipaPoolDeployment(tuple))
         throw new WalletError("deposit.addressRetired")
       return broadcastSipa(wallet, tuple, keys.value, record, record.slot, {
-        discovery: session.sipaDiscovery,
+        session,
         sponsor,
         operationId: attempt.operationId,
         onTxHash: attempt.onTxHash,

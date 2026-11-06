@@ -1,8 +1,19 @@
 import { http } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
-import { memoryStore, openDatabase, resource, type Database } from "@obsidion/front-core"
+import {
+  createProvingGate,
+  createTurn,
+  memoryStore,
+  openDatabase,
+  resource,
+  type Database,
+} from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
+import { createWalletPrompt } from "../../src/session/walletPrompt"
+import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
+import { createPreBoot } from "../../src/session/preBoot"
+import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
@@ -76,6 +87,15 @@ export function testPage(auth?: unknown): Page {
     pastUser: createPastUser(tabStash, testWagmi, pageAuth),
     claims: createClaims(),
     rollup: rollupMigrationStores(),
+    proving: createProvingGate(),
+    walletPrompt: createWalletPrompt(),
+    registrationTurn: createTurn(),
+    sponsors: pageSponsors(pageAuth),
+    preBoot: createPreBoot(),
+    preparedTicket: createPreparedTicket(),
+    switchTo: () => {
+      throw new Error("testPage switches no session")
+    },
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
     wagmi: testWagmi,

@@ -11,6 +11,7 @@ import {
 } from "@obsidion/front-core"
 import { PortalCapacityUnsupportedError, type PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
+  FundingPreflightError,
   runFundingPreflight,
   PROCEED_READ_WAIT_MS,
 } from "../../../src/features/deposit/fundingPreflight"
@@ -179,6 +180,23 @@ describe("runFundingPreflight under proceed", () => {
     expect(error).toMatchObject({ reason: "capacity", eligibility: { kind: "unavailable" } })
     await expect(proceed(withReference(KEY.chainId, false), UNKNOWN)).resolves.toBeUndefined()
     await expect(proceed(withReference(KEY.chainId), UNKNOWN)).resolves.toBeUndefined()
+  })
+})
+
+describe("runFundingPreflight on a fee change", () => {
+  it("stops before any capacity read when the fresh fee differs from the one shown", async () => {
+    const read = vi.fn(async () => snapshot(50_000n * DAI))
+    const error = await refusal(
+      runFundingPreflight({
+        store: storeWith(read),
+        required: known(10n),
+        shownFee: "0.5",
+        freshFee: "0.6",
+      }),
+    )
+    expect(error).toBeInstanceOf(FundingPreflightError)
+    expect(error).toMatchObject({ reason: "quote-changed", eligibility: undefined })
+    expect(read).not.toHaveBeenCalled()
   })
 })
 

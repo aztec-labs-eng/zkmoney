@@ -7,7 +7,7 @@ import { resolveTagViaRegistry } from "./registryResolution"
 const resolutions = new Map<string, Promise<RegistryTagResolution | undefined>>()
 
 /** Shares a read still running; each list visit reads again. A failed read gives undefined. */
-function resolve(tag: string): Promise<RegistryTagResolution | undefined> {
+export function resolve(tag: string): Promise<RegistryTagResolution | undefined> {
   let read = resolutions.get(tag)
   if (!read) {
     read = resolveTagViaRegistry(tag)

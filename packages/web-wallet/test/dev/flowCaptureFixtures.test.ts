@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testCore, testPage } from "../support/page"
+import { testCore } from "../support/page"
+import { sessionPage } from "../support/session"
 import { operationRows, type PaylinkTransaction } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession, type Session } from "../../src/session/session"
-import { pageSessionDeps } from "../../src/app/sessionDeps"
+import { activeNamespace, closeSession, type Session } from "../../src/session/session"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
@@ -66,9 +66,9 @@ describe("capture service boundary contracts", () => {
     events.length = 0
     provingProgress.on("signing-start", start)
     provingProgress.on("signing-end", end)
-    const page = testPage()
+    const page = sessionPage()
     captureOn(page)
-    session = switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
+    session = page.switchTo(activeNamespace(testCore().device))
   })
 
   afterEach(() => {

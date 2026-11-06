@@ -13,7 +13,7 @@ import {
 import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { pause } from "../migration/freezeWatch"
+import { pollWait } from "@obsidion/core/cadence"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
 import type { FrozenExitRead } from "./frozenExitRun"
 import {
@@ -84,7 +84,7 @@ async function inFlight() {
 }
 
 async function settled(moves: SavingsMoves, id: string) {
-  for (const end = Date.now() + CONFIRM_TIMEOUT_MS; ; await pause(POLL_MS)) {
+  for (const end = Date.now() + CONFIRM_TIMEOUT_MS; ; await pollWait(POLL_MS)) {
     const record = await settleOldVersionWithdrawal(moves, id)
     if (record?.phase === "done") return record
     if (record?.phase === "failed")
