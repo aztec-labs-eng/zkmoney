@@ -12,9 +12,9 @@ import type {
   YieldHolding,
   YieldSource,
 } from "../../../engine/holdings"
-import type { HoldingRoute, MoveQuote } from "@obsidion/sdk"
+import type { MoveQuote } from "@obsidion/sdk"
 import { readSavingsApy } from "../savings/savingsRate"
-import type { MoveRoutes } from "../moves/types"
+import type { MoveRoute, MoveRoutes } from "../moves/types"
 import type { ReadyHolding } from "./listHoldings"
 
 export interface HoldingFigure {
@@ -74,7 +74,7 @@ export async function readHoldingFigure(
   routes: Pick<MoveRoutes, "assetsOf" | "token" | "usdPerAsset" | "wrapsNative">,
   yields: HoldingYields | undefined,
   holding: ReadyHolding,
-  route: HoldingRoute,
+  route: MoveRoute,
   now: number,
   head?: bigint,
 ): Promise<HoldingFigure> {

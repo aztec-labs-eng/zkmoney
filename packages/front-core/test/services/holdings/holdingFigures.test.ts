@@ -50,7 +50,7 @@ describe("openMoves figures", () => {
     await service.readFigures()
     const kept = service.figures.get()
     const down = new Error("down")
-    h.deps.routes.assetsOf = () => Promise.reject(down)
+    h.routes.assetsOf = () => Promise.reject(down)
     await expect(service.readFigures()).rejects.toBe(down)
     expect(service.figures.get()).toEqual(kept)
   })

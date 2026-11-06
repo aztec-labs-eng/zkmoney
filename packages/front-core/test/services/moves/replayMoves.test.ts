@@ -14,12 +14,19 @@ import { holdingCatalog } from "../../../src/engine/holdings"
 import {
   DAI_PORTAL,
   deposited,
+  ESCROW,
   ETH_VAULT_PORTAL,
   ETH_YIELD_DEPLOYMENT,
   ETH_YIELD_LISTING,
   EXECUTOR,
   harness,
   PSM_PORTAL,
+  SKY_DEPLOYMENT,
+  SKY_ESCROW_LISTING,
+  SKY_EXECUTOR,
+  SKY_FACTORY,
+  SKY_LISTING,
+  SUSDS_PORTAL,
   VAULT_PORTAL,
   WETH_LISTING,
   WETH_PORTAL,
@@ -160,6 +167,80 @@ describe("replayMoves", () => {
     h.l1.deposit = deposited(55n)
     await settleMoves(h.deps)
     expect((await h.deps.moves.get(id))?.phase).toBe("claimed")
+  })
+})
+
+describe("replayMoves: the escrow rail", () => {
+  const escrowBurn = (byte: string, over: Partial<MoveBurn> = {}): MoveBurn =>
+    burn(byte, {
+      executor: SKY_EXECUTOR,
+      calls: [{ target: SKY_FACTORY, call: "deployAndExecute" }],
+      payloadBytes: 64,
+      destination: DAI_PORTAL,
+      escrow: { factory: SKY_FACTORY, address: ESCROW, tip: 1n },
+      ...over,
+    })
+  const skyHarness = (listings = [SKY_ESCROW_LISTING, SKY_LISTING]) =>
+    harness(undefined, undefined, holdingCatalog(SKY_DEPLOYMENT, { portal: DAI_PORTAL }, listings))
+
+  it("rebuilds an escrow move out from the escrow port's burns, with its escrow", async () => {
+    const h = skyHarness()
+    h.account.escrowBurns.set(SUSDS_PORTAL, [escrowBurn("11")])
+    h.l1.released = true
+    h.l1.escrowRan = true
+    h.l1.deposit = deposited(19n)
+
+    expect(await replayMoves(h.deps)).toBe(1)
+    expect(await h.deps.moves.get(`replayed-0x${"11".repeat(32)}`)).toMatchObject({
+      featureId: "fea-sky-sandbox",
+      rail: "skyEscrow",
+      escrow: { factory: SKY_FACTORY, address: ESCROW, tip: 1n },
+      direction: "out",
+      phase: "depositSeen",
+      route: { steps: ["deployAndExecute"], payloadBytes: 64 },
+    })
+    await settleMoves(h.deps)
+    expect(h.account.balances.get(DAI_PORTAL)).toBe(519n)
+  })
+
+  it("keeps a spent escrow move burned until its escrow runs", async () => {
+    const h = skyHarness()
+    h.account.escrowBurns.set(SUSDS_PORTAL, [escrowBurn("12")])
+    h.l1.released = true
+
+    await replayMoves(h.deps)
+    const id = `replayed-0x${"12".repeat(32)}`
+    expect((await h.deps.moves.get(id))?.phase).toBe("burned")
+    await settleMoves(h.deps)
+    expect((await h.deps.moves.get(id))?.phase).toBe("burned")
+
+    h.l1.escrowRan = true
+    h.l1.deposit = deposited(19n)
+    await settleMoves(h.deps)
+    expect((await h.deps.moves.get(id))?.phase).toBe("claimed")
+  })
+
+  it("passes over another port's burns, and an escrow of another factory", async () => {
+    const h = skyHarness()
+    // The executor port reads the executor burns of the sUSDS bridge; an escrow burn is not its.
+    h.account.burns.set(SUSDS_PORTAL, [escrowBurn("13")])
+    // The escrow port reads its burns; one on an executor route, or another factory, is not its.
+    h.account.escrowBurns.set(SUSDS_PORTAL, [
+      burn("14", { destination: DAI_PORTAL }),
+      escrowBurn("15", { escrow: { factory: `0x${"fb".repeat(20)}`, address: ESCROW, tip: 1n } }),
+    ])
+
+    expect(await replayMoves(h.deps)).toBe(0)
+  })
+
+  it("reads no escrow burn where no port serves the rail", async () => {
+    const h = skyHarness()
+    h.deps.routesFor = (rail) => (rail === "executor" ? h.routes : undefined)
+    h.account.escrowBurns.set(SUSDS_PORTAL, [escrowBurn("16")])
+    const reads = vi.spyOn(h.account, "moveBurns")
+
+    expect(await replayMoves(h.deps)).toBe(0)
+    expect(reads.mock.calls.every(([, rail]) => rail === "executor")).toBe(true)
   })
 })
 

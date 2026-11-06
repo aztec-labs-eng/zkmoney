@@ -9,7 +9,17 @@ import { holdingCatalog } from "../../../src/engine/holdings"
 import { DAI_PORTAL, deposited, harness, RELEASE_TX, VAULT_PORTAL } from "./fixtures"
 import { ETH_VAULT_PORTAL, ETH_YIELD_DEPLOYMENT, ETH_YIELD_LISTING } from "./fixtures"
 import { WETH_LISTING, WETH_PORTAL } from "./fixtures"
+import { ESCROW, SKY_DEPLOYMENT, SKY_ESCROW_LISTING, SKY_EXECUTOR, SUSDS_PORTAL } from "./fixtures"
 import type { Harness } from "./fixtures"
+import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moveState"
+
+/** The escrow's holding alone: the retired Sky escrow, with no engine holding on its shares. */
+const escrowHarness = () =>
+  harness(
+    undefined,
+    undefined,
+    holdingCatalog(SKY_DEPLOYMENT, { portal: DAI_PORTAL }, [SKY_ESCROW_LISTING]),
+  )
 
 async function move(
   h: Harness,
@@ -125,7 +135,7 @@ describe("settleMoves", () => {
     await track(h, id, { phase: "done", l1TxHash: RELEASE_TX })
     h.l1.head = 7n + 2n * MOVE_SCAN_SPAN
     h.l1.deposit = { ...deposited(98n), blockNumber: 7n + MOVE_SCAN_SPAN + 1n }
-    const searches = vi.spyOn(h.deps.routes, "findDeposit")
+    const searches = vi.spyOn(h.routes, "findDeposit")
 
     await settleMoves(h.deps)
     expect(await h.deps.moves.get(id)).toMatchObject({
@@ -144,7 +154,7 @@ describe("settleMoves", () => {
     const h = harness()
     const { id } = await move(h, "out", 40n)
     await track(h, id, { phase: "done", l1TxHash: RELEASE_TX })
-    const searches = vi.spyOn(h.deps.routes, "findDeposit")
+    const searches = vi.spyOn(h.routes, "findDeposit")
     h.l1.head = 3n
     await settleMoves(h.deps)
     expect(searches).not.toHaveBeenCalled()
@@ -233,6 +243,45 @@ describe("settleMoves", () => {
     await expect(settleMoves(second.deps)).rejects.toMatchObject({ code: "holding.unknown" })
     expect((await second.deps.moves.get(kept.id))?.phase).toBe("claimed")
     expect((await second.deps.moves.get(gone.id))?.phase).toBe("burning")
+  })
+
+  it("keeps an escrow move burned until its escrow runs, then claims its deposit", async () => {
+    const h = escrowHarness()
+    const { id } = await move(h, "out", 30n, "fea-sky-sandbox")
+    expect(h.account.burned).toEqual([[SUSDS_PORTAL, "out", ESCROW]])
+    expect(await h.deps.withdrawals.get(id)).toMatchObject({
+      recipient: ESCROW,
+      deployment: { portal: SUSDS_PORTAL, executor: SKY_EXECUTOR },
+    })
+    const record = (await h.deps.moves.get(id))!
+    expect(record).toMatchObject({
+      rail: "skyEscrow",
+      escrow: { address: ESCROW, tip: 1n },
+      route: { steps: ["deployAndExecute"], payloadBytes: 64 },
+    })
+    // The release paid the escrow; nobody has run it yet.
+    await track(h, id, { phase: "done", l1TxHash: RELEASE_TX, minedAt: 1_000 })
+    h.l1.deposit = deposited(28n)
+    await settleMoves(h.deps)
+    const waiting = await stateOf(h, id, 1_000 + RELAYER_MAX_PENDING_AGE_MS)
+    expect(waiting.move).toMatchObject({ phase: "burned", observed: { at: 1_000 } })
+    expect(waiting.state).toEqual({ kind: "delayed", reason: "relayerDropped", dropped: true })
+
+    h.l1.escrowRan = true
+    await settleMoves(h.deps)
+    expect((await stateOf(h, id)).move).toMatchObject({
+      phase: "claimed",
+      l1: { releaseTx: RELEASE_TX, depositTx: RELEASE_TX },
+    })
+    expect(h.account.balances.get(DAI_PORTAL)).toBe(528n)
+    expect(h.account.claimed.has(3n)).toBe(true)
+  })
+
+  it("refuses a move in through the escrow", async () => {
+    const h = escrowHarness()
+    await expect(move(h, "in", 10n, "fea-sky-sandbox")).rejects.toMatchObject({
+      code: "holding.exitOnly",
+    })
   })
 
   it("settles a move another instance opened, from the same database", async () => {

@@ -110,8 +110,8 @@ export async function runSwapEscrowExecute(deps: SwapEscrowExitDeps): Promise<He
   return hash
 }
 
-/** What an escrow recovery is signed with: everything in `SwapEscrowRecoveryDeps` but the record. */
-export type EscrowRecoverySigning = Omit<SwapEscrowRecoveryDeps, "record" | "store">
+/** What an escrow recovery is signed with: everything in `SwapEscrowRecoveryDeps` but the record and its channel. */
+export type EscrowRecoverySigning = Omit<SwapEscrowRecoveryDeps, "record" | "store" | "channel">
 
 /**
  * The recovery account's signature over the escrow's `recoverERC20` of its DAI to `deps.target`,

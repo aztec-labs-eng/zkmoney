@@ -185,6 +185,7 @@ describe("holdingCatalog", () => {
     expect(catalogOf([]).all.map((p) => p.featureId)).toEqual([
       "fea-vault-sky-v6",
       "fea-vault-morpho-v6",
+      "fea-sky-v6",
     ])
   })
 
@@ -210,12 +211,29 @@ describe("holdingCatalog", () => {
     expect(error?.detail).toContain(unknown)
   })
 
-  it("lists no retired Sky escrow feature", () => {
-    const catalog = catalogOf([{ ...SKY, featureId: "fea-sky-v6" }])
+  it("lists the Sky escrow as an exit-only holding on its rail, under the engine's on the same shares", () => {
+    const ESCROW = { ...SKY, featureId: "fea-sky-v6" }
+    const catalog = catalogOf([ESCROW])
 
-    expect(catalog.listed).toEqual([])
-    expect(catalog.errors).toEqual([
-      { featureId: "fea-sky-v6", kind: "yield", code: "holding.unlisted" },
+    expect(catalog.errors).toEqual([])
+    expect(catalog.listed.map((p) => [p.featureId, p.rail, p.exitOnly, p.executor])).toEqual([
+      ["fea-sky-v6", "skyEscrow", true, undefined],
+    ])
+    expect(catalog.listed[0]).toMatchObject({
+      kind: "yield",
+      terms: "erc4626",
+      conversion: "DaiUsds",
+      escrow: { factory: SKY_FACTORY },
+      held: { portal: SUSDS_PORTAL },
+    })
+    expect(yieldsOf(catalog).holdings.map((p) => p.featureId)).toEqual(["fea-sky-v6"])
+    // The engine's holding on the same zk-sUSDS wins, listed or merely held.
+    expect(yieldsOf(catalogOf([ESCROW, SKY])).holdings.map((p) => p.featureId)).toEqual([
+      "fea-vault-sky-v6",
+    ])
+    expect(selectHoldings(catalog, () => true).holdings.map((p) => p.featureId)).toEqual([
+      "fea-vault-sky-v6",
+      "fea-vault-morpho-v6",
     ])
   })
 
@@ -238,7 +256,7 @@ describe("holdingCatalog", () => {
   it("keeps a holding whose base is neither Main nor a spot holding on Main out", () => {
     const catalog = catalogOf([SKY], deployment({ main: "brg-vault-v6", position: "brg-susds-v6" }))
 
-    expect(catalog.all.map((p) => p.featureId)).toEqual(["fea-vault-morpho-v6"])
+    expect(catalog.all.map((p) => p.featureId)).toEqual(["fea-vault-morpho-v6", "fea-sky-v6"])
     expect(catalog.errors).toEqual([
       { featureId: "fea-vault-sky-v6", kind: "yield", code: "holding.unlisted" },
     ])

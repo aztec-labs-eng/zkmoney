@@ -1,8 +1,14 @@
 // The profile's holdings, joined with the deployment through the wallet registry's own join.
-import type { ConversionKind, HoldingKind, MultiStepFeature } from "@obsidion/core/oxide"
+import type {
+  ConversionKind,
+  HoldingKind,
+  MoveRail,
+  MultiStepFeature,
+  SkyEscrow,
+} from "@obsidion/core/oxide"
 import type { HoldingAdapters } from "@obsidion/sdk"
 import { WalletError } from "../../../engine/errors"
-import type { Holding, HoldingCatalog, SpotHolding } from "../../../engine/holdings"
+import type { Holding, HoldingCatalog, SpotHolding, YieldHolding } from "../../../engine/holdings"
 
 /**
  * `ready`: a listed holding whose route, conversion and terms have an implementation. `noRoute`: a
@@ -24,8 +30,10 @@ export interface HoldingSummary {
   detail?: string
 }
 
-/** A holding a move reaches through the executor's routes. */
-export type ReadyHolding = Holding & { executor: MultiStepFeature }
+/** A holding a move reaches: through the executor's routes, or the Sky escrow's. */
+export type ReadyHolding =
+  | (Holding & { rail: "executor"; executor: MultiStepFeature })
+  | (YieldHolding & { rail: "skyEscrow"; escrow: SkyEscrow })
 
 export interface ListedHolding {
   summary: HoldingSummary
@@ -33,11 +41,20 @@ export interface ListedHolding {
   holding?: ReadyHolding
 }
 
-const isRouted = (holding: Holding): holding is ReadyHolding => holding.executor !== undefined
+const isRouted = (holding: Holding): holding is ReadyHolding =>
+  holding.rail === "skyEscrow"
+    ? holding.kind === "yield" && holding.escrow !== undefined
+    : holding.executor !== undefined
 
 /** Why no move reaches `holding`, if none does. */
-function noRoute(holding: Holding, adapters: HoldingAdapters): string | undefined {
+function noRoute(
+  holding: Holding,
+  adapters: HoldingAdapters,
+  bound: (rail: MoveRail) => boolean,
+): string | undefined {
+  if (!bound(holding.rail)) return `no port serves the ${holding.rail} rail`
   if (!isRouted(holding)) return `the ${holding.kind} holding has no executor`
+  if (holding.rail === "skyEscrow") return undefined
   if (!adapters.conversions[holding.conversion]) {
     return `conversion ${holding.conversion} has no implementation`
   }
@@ -47,20 +64,28 @@ function noRoute(holding: Holding, adapters: HoldingAdapters): string | undefine
   return undefined
 }
 
-function listed(holding: Holding, adapters: HoldingAdapters): ListedHolding {
+function listed(
+  holding: Holding,
+  adapters: HoldingAdapters,
+  bound: (rail: MoveRail) => boolean,
+): ListedHolding {
   const { featureId, display, kind, conversion, exitOnly } = holding
   const summary = { featureId, kind, name: display?.name, conversion, exitOnly }
-  const detail = noRoute(holding, adapters)
+  const detail = noRoute(holding, adapters, bound)
   if (detail || !isRouted(holding)) {
     return { summary: { ...summary, availability: "noRoute", ...(detail ? { detail } : {}) } }
   }
   return { summary: { ...summary, availability: "ready" }, holding }
 }
 
-/** The catalog's listed holdings, then the entries it left out. */
-export function listHoldings(catalog: HoldingCatalog, adapters: HoldingAdapters): ListedHolding[] {
+/** The catalog's listed holdings, then the entries it left out; `bound` says which rails have a port. */
+export function listHoldings(
+  catalog: HoldingCatalog,
+  adapters: HoldingAdapters,
+  bound: (rail: MoveRail) => boolean = () => true,
+): ListedHolding[] {
   return [
-    ...catalog.listed.map((holding) => listed(holding, adapters)),
+    ...catalog.listed.map((holding) => listed(holding, adapters, bound)),
     ...catalog.errors.map(({ featureId, kind, code, detail }) => ({
       summary: {
         featureId,

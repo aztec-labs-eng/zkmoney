@@ -3,9 +3,10 @@ export * from "./moveFlows"
 export * from "./settleMoves"
 export * from "./replayMoves"
 export * from "./sdkMoveRoutes"
+export * from "./skyEscrowRoutes"
 export * from "./openMoves"
 export * from "./waitForMoveState"
-export { deriveMoveSalts } from "../../../oxide/oxideAccountKeys"
+export { deriveMoveSalts, deriveSkyEscrowSalts } from "../../../oxide/oxideAccountKeys"
 
 // What a front composing Moves builds them from, without the React parts of the package root.
 export { openDatabase } from "../../../engine/database"

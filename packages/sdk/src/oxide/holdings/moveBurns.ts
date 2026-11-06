@@ -31,6 +31,13 @@ const ADAPTER_ABI = [
   ...UniswapV3AdapterAbi,
 ]
 
+/** The escrow a Sky escrow move's burn pays, and the DAI tip it pays whoever runs it. */
+export interface MoveBurnEscrow {
+  factory: Address
+  address: Address
+  tip: bigint
+}
+
 /** One move's burn, as its recovery events carry it. */
 export interface MoveBurn {
   txHash: string
@@ -38,7 +45,7 @@ export interface MoveBurn {
   timestampMs: number
   /** The burn's withdrawal on L1, whose release the portal records as spent. */
   withdrawalId: Hex
-  /** The `MultiStepExecutor` the burn pays. */
+  /** The withdrawal executor the burn pays: the `MultiStepExecutor`, or a Sky escrow move's. */
   executor: Address
   amount: bigint
   /** With the master secret, derives the deposit's claim secret. */
@@ -48,7 +55,12 @@ export interface MoveBurn {
   /** The portal the route deposits into, and what that deposit commits to. */
   destination: Address
   recipientCommitment: Hex
+  /** Set on a Sky escrow move's burn. */
+  escrow?: MoveBurnEscrow
 }
+
+/** What a burn's recovery events carry, before its tx is read. */
+export type ReadBurn = Omit<MoveBurn, "txHash" | "timestampMs">
 
 /**
  * The move a recovered burn made: a burn whose memo carries a move nonce and whose route ends in a
@@ -56,7 +68,7 @@ export interface MoveBurn {
  */
 export function readMoveBurn(
   recovered: Pick<RecoveredWithdrawal, "finalizationData" | "memo">,
-): Omit<MoveBurn, "txHash" | "timestampMs" | "withdrawalId"> | undefined {
+): Omit<ReadBurn, "withdrawalId"> | undefined {
   const nonce = decodeWithdrawalMemo(recovered.memo).vaultMove?.nonce
   if (!nonce) return undefined
   const { userPayload, executor, amount } = recovered.finalizationData
@@ -83,15 +95,26 @@ export function readMoveBurn(
   }
 }
 
-/**
- * The account's move burns of `portal`'s token. Reading the events syncs PXE first, so a fresh
- * device sees every burn once its sync reaches it.
- */
-export async function recoverMoveBurns(args: {
+export interface RecoverBurnsArgs {
   wallet: ObsidionWallet
   portal: PortalDomain
   owner: AztecAddress
-}): Promise<MoveBurn[]> {
+}
+
+/**
+ * The account's burns of `portal`'s token that `read` reads as a move, with each burn's time and
+ * withdrawal id. Reading the events syncs PXE first, so a fresh device sees every burn once its
+ * sync reaches it.
+ */
+export async function recoverBurns(
+  args: RecoverBurnsArgs,
+  read: (
+    recovered: Pick<RecoveredWithdrawal, "finalizationData" | "memo">,
+  ) =>
+    | Promise<Omit<ReadBurn, "withdrawalId"> | undefined>
+    | Omit<ReadBurn, "withdrawalId">
+    | undefined,
+): Promise<MoveBurn[]> {
   const node = args.wallet.node
   const { withdrawals } = await recoverWithdrawals({
     wallet: args.wallet,
@@ -102,7 +125,7 @@ export async function recoverMoveBurns(args: {
   })
   const burns: MoveBurn[] = []
   for (const withdrawal of withdrawals) {
-    const move = readMoveBurn(withdrawal)
+    const move = await read(withdrawal)
     if (!move) continue
     const { blockNumber } = await node.getTxReceipt(withdrawal.txHash)
     if (blockNumber === undefined) continue
@@ -121,3 +144,7 @@ export async function recoverMoveBurns(args: {
   }
   return burns
 }
+
+/** The account's executor move burns of `portal`'s token. */
+export const recoverMoveBurns = (args: RecoverBurnsArgs): Promise<MoveBurn[]> =>
+  recoverBurns(args, readMoveBurn)

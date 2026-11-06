@@ -36,6 +36,15 @@ const vaultFeature = (overrides = {}) => ({
 
 const multiStep = (contracts = EXECUTOR) => ({ project: "multi_step", bridges: {}, contracts })
 
+const SKY_EXECUTOR = "0x00000000000000000000000000000000000000e5"
+const skyFeature = (overrides = {}) => ({
+  project: "sky",
+  bridges: { sUsds: "brg-vault-v6", dai: "brg-dai-v6" },
+  contracts: { skyEscrowFactory: FACTORY, skyWithdrawalExecutor: SKY_EXECUTOR },
+  variables: {},
+  ...overrides,
+})
+
 const manifest = (features) => ({
   schemaVersion: "5",
   deployments: [
@@ -97,6 +106,61 @@ test("yield and spot holdings read their bridges and conversion; contracts are i
       ["fea-token-weth-v6", "spot", "UniswapV3", DAI_PORTAL, WETH_PORTAL, WETH, undefined],
     ],
   )
+})
+
+test("a sky feature reads as a yield holding on the escrow rail, needing no executor", () => {
+  const { holdings, rejected } = holdingFeatures(
+    deployment({ "fea-sky-v6": skyFeature(), "fea-vault-a-v6": vaultFeature() }),
+  )
+
+  assert.deepEqual(rejected, [
+    { id: "fea-vault-a-v6", problem: "missing-executor", detail: "multi_step" },
+  ])
+  assert.deepEqual(holdings, [
+    {
+      id: "fea-sky-v6",
+      kind: "yield",
+      terms: "erc4626",
+      conversion: "DaiUsds",
+      base: holdings[0].base,
+      held: holdings[0].held,
+      rail: "skyEscrow",
+      escrow: { factory: FACTORY, withdrawalExecutor: SKY_EXECUTOR },
+    },
+  ])
+  assert.deepEqual([holdings[0].base.portal, holdings[0].held.portal], [DAI_PORTAL, VAULT_PORTAL])
+  assert.equal(read({ "fea-vault-morpho-v6": vaultFeature() }).holdings[0].rail, "executor")
+})
+
+test("a sky feature without a bridge in a role or a usable contract is rejected", () => {
+  const cases = [
+    [skyFeature({ bridges: { sUsds: "brg-vault-v6" } }), "missing-role", "dai"],
+    [
+      skyFeature({ bridges: { sUsds: "brg-vault-v5", dai: "brg-dai-v6" } }),
+      "unknown-bridge",
+      "sUsds brg-vault-v5",
+    ],
+    [
+      skyFeature({ contracts: { skyWithdrawalExecutor: SKY_EXECUTOR } }),
+      "unusable-address",
+      "skyEscrowFactory",
+    ],
+    [
+      skyFeature({
+        contracts: { skyEscrowFactory: FACTORY, skyWithdrawalExecutor: `0x${"0".repeat(40)}` },
+      }),
+      "unusable-address",
+      "skyWithdrawalExecutor",
+    ],
+  ]
+  for (const [bad, problem, detail] of cases) {
+    const { holdings, rejected } = read({ "fea-sky-v6": bad, "fea-vault-good-v6": vaultFeature() })
+    assert.deepEqual(
+      holdings.map((p) => p.id),
+      ["fea-vault-good-v6"],
+    )
+    assert.deepEqual(rejected, [{ id: "fea-sky-v6", problem, detail }])
+  }
 })
 
 test("a malformed holding is rejected with its reason beside a good one", () => {

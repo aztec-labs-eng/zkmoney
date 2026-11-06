@@ -1,6 +1,7 @@
 // A fresh device has no record of the account's past moves, so the deposits they made into a base or
 // a holding count in no balance until each is claimed again. The burns' recovery events carry each
 // move's nonce, and the nonce derives the deposit's claim secret.
+import { MOVE_RAILS } from "@obsidion/core/oxide"
 import type { OxideBridge } from "@obsidion/core/oxide"
 import type { MoveBurn } from "@obsidion/sdk"
 import { isAddressEqual } from "viem"
@@ -9,8 +10,9 @@ import type { MoveDirection, MoveEvent, MoveRecord } from "../../../engine/moveT
 import type { ReadyHolding } from "../holdings/listHoldings"
 import type { MovesDeps } from "./moveFlows"
 import { scanRange, scannedTo } from "./scanCursor"
+import type { MoveRoute, MoveRoutes } from "./types"
 
-export type ReplayDeps = Pick<MovesDeps, "listed" | "adapters" | "routes" | "account" | "moves">
+export type ReplayDeps = Pick<MovesDeps, "listed" | "adapters" | "routesFor" | "account" | "moves">
 
 /** An L2 block's timestamp may run ahead of L1's clock; the deposit search starts this much before. */
 export const REPLAY_CLOCK_MARGIN_MS = 60 * 60_000
@@ -49,50 +51,62 @@ function moveOf(
 
 /**
  * One pass: every move the account's burns made that no record holds is written, one write each.
- * The source portal says whether the relayer released each; a released move gets its deposit when
- * the first bounded search finds it, else the settle pass goes on from where this one stopped.
- * Resolves to the moves written.
+ * Each bound port reads the burns of its rail's holdings and says which are its own. The source
+ * portal says whether the relayer released each; a released move gets its deposit when the first
+ * bounded search finds it, else the settle pass goes on from where this one stopped. Resolves to
+ * the moves written.
  */
 export async function replayMoves(deps: ReplayDeps, signal?: AbortSignal): Promise<number> {
-  const { routes, account, moves } = deps
+  const { account, moves } = deps
   await moves.ready
   const known = new Set(moves.list.get().records.map((r) => r.nonce.toLowerCase()))
-  const ready = deps.listed.flatMap((l) => (l.holding ? [l.holding] : []))
+  const served = deps.listed.flatMap((l) => (l.holding ? [l.holding] : []))
   let head: bigint | undefined
   let written = 0
-  for (const bridge of moveSources(ready)) {
-    for (const burn of await account.moveBurns(bridge)) {
-      if (signal?.aborted) return written
-      const nonce = burn.nonce.toLowerCase() as Hex
-      if (known.has(nonce)) continue
-      const found = moveOf(ready, bridge, burn)
-      if (!found) continue
-      const { holding, direction } = found
-      // `moveOf` matched the bridges the burn left and entered, which fix the tokens it moved.
-      const route = await routes.read(holding, deps.adapters)
-      if (!same(route.deployment.executor, burn.executor)) continue
-      const commitment = await routes.commitment(account.salts(nonce).recipient, account.address)
-      // Another account's move: its deposit opens to a secret this one does not hold.
-      if (commitment.toLowerCase() !== burn.recipientCommitment.toLowerCase()) continue
-      const scanFrom = await routes.blockAt(burn.timestampMs - REPLAY_CLOCK_MARGIN_MS)
-      const record = {
-        id: `replayed-${burn.txHash}`,
-        featureId: holding.featureId,
-        direction,
-        amount: burn.amount,
-        route: { steps: burn.calls.map((c) => c.call), payloadBytes: burn.payloadBytes },
-        nonce,
-        recipientCommitment: burn.recipientCommitment,
-        scanFrom,
-        withdrawalId: burn.withdrawalId,
-        startTime: burn.timestampMs,
-        replayedFrom: burn.txHash,
+  for (const rail of MOVE_RAILS) {
+    const routes = deps.routesFor(rail)
+    if (!routes) continue
+    const ready = served.filter((h) => h.rail === rail)
+    for (const bridge of moveSources(ready)) {
+      for (const burn of await account.moveBurns(bridge, rail)) {
+        if (signal?.aborted) return written
+        const nonce = burn.nonce.toLowerCase() as Hex
+        if (known.has(nonce)) continue
+        const found = moveOf(ready, bridge, burn)
+        if (!found) continue
+        const { holding, direction } = found
+        // `moveOf` matched the bridges the burn left and entered, which fix the tokens it moved.
+        const route = await routes.read(holding, deps.adapters)
+        if (!routes.owns(route, burn)) continue
+        const salts = account.salts(nonce, rail)
+        const commitment = await routes.commitment(salts.recipient, account.address)
+        // Another account's move: its deposit opens to a secret this one does not hold.
+        if (commitment.toLowerCase() !== burn.recipientCommitment.toLowerCase()) continue
+        const scanFrom = await routes.blockAt(burn.timestampMs - REPLAY_CLOCK_MARGIN_MS)
+        const record = {
+          id: `replayed-${burn.txHash}`,
+          featureId: holding.featureId,
+          rail,
+          ...(burn.escrow ? { escrow: burn.escrow } : {}),
+          direction,
+          amount: burn.amount,
+          route: { steps: burn.calls.map((c) => c.call), payloadBytes: burn.payloadBytes },
+          nonce,
+          recipientCommitment: burn.recipientCommitment,
+          scanFrom,
+          withdrawalId: burn.withdrawalId,
+          startTime: burn.timestampMs,
+          replayedFrom: burn.txHash,
+        }
+        const released =
+          (await routes.released(route, direction, burn.withdrawalId)) &&
+          (await routes.ran(route, record))
+        const event = released
+          ? await releasedEvent(routes, route, record, (head ??= await routes.head()))
+          : { type: "replayed" as const, record: { ...record, phase: "burned" as const } }
+        if (await moves.apply(record.id, event)) written++
+        known.add(nonce)
       }
-      const event = (await routes.released(route, direction, burn.withdrawalId))
-        ? await releasedEvent(routes, route, record, (head ??= await routes.head()))
-        : { type: "replayed" as const, record: { ...record, phase: "burned" as const } }
-      if (await moves.apply(record.id, event)) written++
-      known.add(nonce)
     }
   }
   return written
@@ -104,8 +118,8 @@ type Rebuilt = Omit<MoveRecord, "phase" | "replayedFrom" | "scannedTo" | "deposi
 
 /** A released move: with its deposit when the first search finds it, else where the search stopped. */
 async function releasedEvent(
-  routes: ReplayDeps["routes"],
-  route: Awaited<ReturnType<ReplayDeps["routes"]["read"]>>,
+  routes: MoveRoutes,
+  route: MoveRoute,
   record: Rebuilt,
   head: bigint,
 ): Promise<MoveEvent> {

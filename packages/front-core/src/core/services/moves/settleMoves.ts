@@ -1,38 +1,53 @@
+import { MOVE_RAILS } from "@obsidion/core/oxide"
+import type { Hash } from "viem"
+import { WalletError } from "../../../engine/errors"
 import type { MoveEvent, MoveRecord } from "../../../engine/moveTransition"
 import { task } from "../../../engine/runtime"
 import type { Needs, RunCtx, Task } from "../../../engine/runtime"
 import type { After, Milestones } from "../../../engine/milestones"
+import { routesOf } from "./moveFlows"
 import type { MovesDeps } from "./moveFlows"
 import { readyHolding } from "../holdings/listHoldings"
 import { replayMoves } from "./replayMoves"
 import { scanRange, scannedTo } from "./scanCursor"
+import type { MoveRoutes } from "./types"
 
 export type SettleDeps = Pick<
   MovesDeps,
-  "listed" | "adapters" | "routes" | "account" | "moves" | "withdrawals"
+  "listed" | "adapters" | "routesFor" | "account" | "moves" | "withdrawals"
 >
 
 export const MOVES_SETTLE_EVERY_MS = 10_000
 
+/** Any bound port: every port reads the same L1. */
+export function somePort(deps: Pick<MovesDeps, "routesFor">): MoveRoutes {
+  for (const rail of MOVE_RAILS) {
+    const routes = deps.routesFor(rail)
+    if (routes) return routes
+  }
+  throw new WalletError("invariant", "no move port is bound")
+}
+
 /** Carries one move through every phase the chain allows; `head` bounds its deposit search. */
 async function settleMove(deps: SettleDeps, move: MoveRecord, head: bigint): Promise<void> {
-  const { routes, account, moves } = deps
+  const { account, moves } = deps
   let record = move
   const apply = async (event: MoveEvent) => {
     record = (await moves.apply(move.id, event)) ?? record
   }
   const holding = readyHolding(deps.listed, move.featureId)
+  const routes = routesOf(deps, holding)
   const { direction } = move
   let releasing = false
   if (record.phase === "burning" || record.phase === "burned") {
+    // Spent: the release paid the target. On the escrow rail the route runs only when someone
+    // runs the escrow, so until then the move waits as burned, where a stalled one reads.
+    let spent = false
+    let releaseTx: Hash | undefined
     if (record.replayedFrom !== undefined && record.withdrawalId !== undefined) {
       // Burned on another device: no withdrawal record; the source portal says if it released.
       const route = await routes.read(holding, deps.adapters)
-      if (!(await routes.released(route, direction, record.withdrawalId))) {
-        await apply({ type: "observed", limits: await routes.limits(route) })
-        return
-      }
-      await apply({ type: "released" })
+      spent = await routes.released(route, direction, record.withdrawalId)
     } else {
       const withdrawal = await deps.withdrawals.get(move.id)
       // The burn sequence drops a seed it never sent. A burn a reorg dropped can still revive.
@@ -43,10 +58,22 @@ async function settleMove(deps: SettleDeps, move: MoveRecord, head: bigint): Pro
       }
       if (withdrawal.phase === "failed") return
       if (withdrawal.blockNumber !== undefined) await apply({ type: "burned" })
-      if (withdrawal.phase === "done") {
-        await apply({ type: "released", txHash: withdrawal.l1TxHash })
-      }
+      spent = withdrawal.phase === "done"
+      releaseTx = withdrawal.l1TxHash
       releasing = withdrawal.phase === "finalizing_l1"
+    }
+    if (spent) {
+      const route = await routes.read(holding, deps.adapters)
+      if (await routes.ran(route, record)) {
+        await apply({ type: "released", ...(releaseTx ? { txHash: releaseTx } : {}) })
+      } else {
+        await apply({ type: "observed", limits: await routes.limits(route) })
+        return
+      }
+    } else if (record.replayedFrom !== undefined) {
+      const route = await routes.read(holding, deps.adapters)
+      await apply({ type: "observed", limits: await routes.limits(route) })
+      return
     }
   }
   if (releasing || record.phase === "released") {
@@ -73,7 +100,7 @@ async function settleMove(deps: SettleDeps, move: MoveRecord, head: bigint): Pro
   if (record.phase === "depositSeen" && record.deposit) {
     await account.claim({ in: holding.held, out: holding.base }[direction], {
       ...record.deposit,
-      secret: account.salts(move.nonce).recipient,
+      secret: account.salts(move.nonce, holding.rail).recipient,
     })
     await apply({ type: "claimed" })
   }
@@ -87,7 +114,7 @@ export async function settleMoves(deps: SettleDeps, signal?: AbortSignal): Promi
   await Promise.all([deps.moves.ready, deps.withdrawals.ready])
   const open = await deps.moves.open()
   if (open.length === 0) return
-  const head = await deps.routes.head()
+  const head = await somePort(deps).head()
   let failure: { error: unknown } | undefined
   for (const move of open) {
     if (signal?.aborted) return

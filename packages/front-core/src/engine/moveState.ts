@@ -24,6 +24,8 @@ export type MoveState =
   | { kind: "delayed"; reason: MoveDelay; dropped: boolean }
   | { kind: "done" }
   | { kind: "failed"; failure?: Failure }
+  /** The funds went back to an L1 address before the route ran. */
+  | { kind: "recovered" }
 
 export type MoveStateKind = MoveState["kind"]
 
@@ -37,6 +39,7 @@ export function selectMoveState(
   move: Pick<
     MoveRecord,
     | "phase"
+    | "rail"
     | "direction"
     | "amount"
     | "quote"
@@ -53,6 +56,7 @@ export function selectMoveState(
   // A migrated move's funds follow the upgrade, which Activity shows on its own row.
   if (move.phase === "claimed" || move.phase === "migrated") return { kind: "done" }
   if (move.phase === "failed") return { kind: "failed", failure: move.failure }
+  if (move.phase === "recovered") return { kind: "recovered" }
   // Released: the destination deposit's claim follows.
   if (move.phase !== "burning" && move.phase !== "burned") return PENDING
   if (!withdrawal) {
@@ -65,7 +69,9 @@ export function selectMoveState(
   if (withdrawal.phase === "submitting") {
     return withdrawal.l2TxHash ? { kind: "submitting" } : { kind: "proving" }
   }
-  if (withdrawal.phase !== "finalizing_l1") return PENDING
+  // A spent escrow burn still waits, on whoever runs the escrow.
+  const spent = withdrawal.phase === "done" && move.rail === "skyEscrow"
+  if (withdrawal.phase !== "finalizing_l1" && !spent) return PENDING
   return waiting(move, withdrawal.minedAt ?? withdrawal.startTime, now)
 }
 

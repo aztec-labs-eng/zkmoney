@@ -111,9 +111,19 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
   // persisted withdrawal keeps the factory it was built against, so both names are read.
   async executedTxHash(factory: Address, escrow: Address): Promise<Hex | undefined> {
     const hit = await this.findLog(async (fromBlock, toBlock) => {
-      const range = { address: factory, args: { escrow }, fromBlock, toBlock, strict: true } as const
+      const range = {
+        address: factory,
+        args: { escrow },
+        fromBlock,
+        toBlock,
+        strict: true,
+      } as const
       const [current, legacy] = await Promise.all([
-        this.client.getContractEvents({ ...range, abi: SwapEscrowFactoryAbi, eventName: "EscrowExecuted" }),
+        this.client.getContractEvents({
+          ...range,
+          abi: SwapEscrowFactoryAbi,
+          eventName: "EscrowExecuted",
+        }),
         this.client.getContractEvents({
           ...range,
           abi: LegacySwapEscrowEventsAbi,
@@ -129,7 +139,11 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
     const hit = await this.findLog(async (fromBlock, toBlock) => {
       const range = { address: escrow, fromBlock, toBlock, strict: true } as const
       const [current, legacy] = await Promise.all([
-        this.client.getContractEvents({ ...range, abi: SwapEscrowAbi, eventName: "EscrowRecovered" }),
+        this.client.getContractEvents({
+          ...range,
+          abi: SwapEscrowAbi,
+          eventName: "EscrowRecovered",
+        }),
         this.client.getContractEvents({
           ...range,
           abi: LegacySwapEscrowEventsAbi,

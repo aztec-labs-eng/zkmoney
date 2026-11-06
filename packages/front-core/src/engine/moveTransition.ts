@@ -1,4 +1,5 @@
-import type { Hash, Hex } from "viem"
+import type { MoveRail } from "@obsidion/core/oxide"
+import type { Address, Hash, Hex } from "viem"
 import type { Failure } from "./errors"
 
 export type MoveDirection = "in" | "out"
@@ -7,7 +8,8 @@ export type MoveDirection = "in" | "out"
  * `burning`: the burn's withdrawal record exists and its burn is not yet mined. `burned`: mined.
  * `released`: the release ran the route. `depositSeen`: the route's portal deposit is on L1.
  * `migrated`: a retired rollup's move that never settled there, whose funds only the upgrade
- * moves. `claimed`, `failed` and `migrated` are terminal.
+ * moves. `recovered`: the funds went back to an L1 address before the route ran. `claimed`,
+ * `failed`, `migrated` and `recovered` are terminal.
  */
 export type MovePhase =
   | "burning"
@@ -17,6 +19,7 @@ export type MovePhase =
   | "claimed"
   | "failed"
   | "migrated"
+  | "recovered"
 
 /** What a move was priced at when built, in base units. */
 export interface MoveRecordQuote {
@@ -47,11 +50,22 @@ export const recordQuote = (quote: MoveRecordQuote): MoveRecordQuote => ({
   minOut: quote.minOut,
 })
 
-/** One move: a burn to the deployment's `MultiStepExecutor`, keyed by its withdrawal's id. */
+/** The escrow a Sky escrow move's burn pays, and the DAI tip it pays whoever runs it. */
+export interface MoveEscrow {
+  factory: Address
+  address: Address
+  tip: bigint
+}
+
+/** One move: a burn to its rail's L1 target, keyed by its withdrawal's id. */
 export interface MoveRecord {
   id: string
   /** The holding's feature. */
   featureId: string
+  /** The port the move runs on; `executor` where absent. */
+  rail?: MoveRail
+  /** Set on a `skyEscrow` move. */
+  escrow?: MoveEscrow
   direction: MoveDirection
   /** What left the source: the base's token moving in, the holding's moving out. */
   amount: bigint
@@ -73,7 +87,9 @@ export interface MoveRecord {
   endTime?: number
   /** The terms' limits, read while the release waits. */
   observed?: { at: number } & MoveLimits
-  l1?: { releaseTx?: Hash; depositTx?: Hash }
+  l1?: { releaseTx?: Hash; depositTx?: Hash; recoveryTx?: Hash }
+  /** Where a recovered move's funds went. */
+  recoveredTo?: Address
   deposit?: { inboxIndex: bigint; amount: bigint; messageKey: Hex }
   failure?: Failure
   /** The burn's L2 tx, on a move rebuilt from the burn's recovery events. */
@@ -107,10 +123,12 @@ export type MoveEvent =
   /** The deposit search reached `to` without finding it. */
   | { type: "scanned"; to: bigint }
   | { type: "failed"; failure: Failure }
+  /** The funds went back to `to` on L1, before the route ran. */
+  | { type: "recovered"; txHash: Hash; to: Address }
   /** A record from a retired rollup's database, carried into this rollup's store. */
   | { type: "migrated"; record: MoveRecord }
 
-const TERMINAL: ReadonlySet<MovePhase> = new Set(["claimed", "failed", "migrated"])
+const TERMINAL: ReadonlySet<MovePhase> = new Set(["claimed", "failed", "migrated", "recovered"])
 const BEFORE_RELEASE: ReadonlySet<MovePhase> = new Set(["burning", "burned"])
 
 export const isMoveSettled = (record: Pick<MoveRecord, "phase">) => TERMINAL.has(record.phase)
@@ -119,8 +137,9 @@ export const isMoveSettled = (record: Pick<MoveRecord, "phase">) => TERMINAL.has
  * The one place a move record changes; `undefined` leaves it as it is. `built`, `replayed` and
  * `migrated` alone create one, and a record keeps only {@link recordQuote}'s figures of its quote.
  * A migrated record keeps a terminal phase and takes `migrated` over any other, since nothing on
- * this rollup can finish it. Terminal phases take nothing. Only a move not yet released can fail:
- * after the release its funds sit in the destination portal, and only their claim remains.
+ * this rollup can finish it. Terminal phases take nothing. Only a move not yet released can fail
+ * or be recovered: after the release its funds sit in the destination portal, and only their
+ * claim remains.
  */
 export function moveTransition(
   record: MoveRecord | undefined,
@@ -182,5 +201,14 @@ export function moveTransition(
     case "failed":
       if (!BEFORE_RELEASE.has(record.phase)) return undefined
       return { ...record, phase: "failed", failure: event.failure, endTime: now }
+    case "recovered":
+      if (!BEFORE_RELEASE.has(record.phase)) return undefined
+      return {
+        ...record,
+        phase: "recovered",
+        recoveredTo: event.to,
+        l1: { ...record.l1, recoveryTx: event.txHash },
+        endTime: now,
+      }
   }
 }

@@ -20,7 +20,7 @@ export interface MoveDeposit {
 /** The deposit the move's route made, once its release has run, in `fromBlock..toBlock`. */
 export async function findMoveDeposit(
   client: Pick<PublicClient, "getContractEvents">,
-  deployment: HoldingDeployment,
+  deployment: Pick<HoldingDeployment, "base" | "held">,
   args: { direction: MoveDirection; recipientCommitment: Hex; fromBlock: bigint; toBlock?: bigint },
 ): Promise<MoveDeposit | undefined> {
   const [log] = await client.getContractEvents({

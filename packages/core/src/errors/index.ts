@@ -140,6 +140,8 @@ export type ErrorCode =
   | "move.feedBound"
   /** A move's route takes more recovery data than a sponsored withdrawal is budgeted for. */
   | "move.routeTooLong"
+  /** The move's rail has no recovery, or the move is past the phase one can take it back from. */
+  | "move.noRecovery"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

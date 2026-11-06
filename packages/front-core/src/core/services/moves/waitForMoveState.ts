@@ -21,7 +21,8 @@ export function waitForMoveState(
       const withdrawal = moves.withdrawals.get().records.find((r) => r.localId === id)
       if (!move) return
       const state = selectMoveState(move, withdrawal, now())
-      if (state.kind === kind || state.kind === "done" || state.kind === "failed") resolve(state)
+      const settled = state.kind === "done" || state.kind === "failed" || state.kind === "recovered"
+      if (state.kind === kind || settled) resolve(state)
     }
     offs.push(moves.records.subscribe(check), moves.withdrawals.subscribe(check))
     check()

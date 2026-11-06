@@ -6,9 +6,11 @@ import type {
   ConversionKind,
   HoldingFeature,
   HoldingKind,
+  MoveRail,
   MultiStepFeature,
   OxideBridge,
   OxideDeployment,
+  SkyEscrow,
   SpotPair,
   TermsKind,
 } from "@obsidion/core/oxide"
@@ -63,7 +65,9 @@ interface HoldingCommon {
   base: OxideBridge
   held: OxideBridge
   conversion: ConversionKind
-  /** Set on every yield holding: core rejects one without it. */
+  /** The port the holding's moves run on. */
+  rail: MoveRail
+  /** Set on every holding of the `executor` rail: core rejects a yield one without it. */
   executor: MultiStepFeature | undefined
   /** Users can only move out. */
   exitOnly: boolean
@@ -72,6 +76,8 @@ interface HoldingCommon {
 export interface YieldHolding extends HoldingCommon {
   kind: "yield"
   terms: TermsKind
+  /** Set on the `skyEscrow` rail: the factory its moves out run through. */
+  escrow?: SkyEscrow
   /** The spot holding the base is, with its price; absent when the base is Main. */
   baseHolding?: { featureId: string; price?: PriceSource }
   /** Absent on a held holding the profile does not list. */
@@ -85,7 +91,7 @@ export interface SpotHolding extends HoldingCommon {
   display?: SpotDisplay
 }
 
-/** A holding feature, whose moves route through the deployment's `multi_step` executor. */
+/** A holding feature, whose moves route through its rail's port. */
 export type Holding = YieldHolding | SpotHolding
 
 export interface HoldingConfigError extends Failure {
@@ -118,10 +124,16 @@ export interface Holdings {
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/** The escrow rail only moves out: new moves in go through the engine's holding. */
 const featureHolding = (
   { id, ...feature }: HoldingFeature,
   executor: MultiStepFeature | undefined,
-): Holding => ({ ...feature, featureId: id, executor, exitOnly: false })
+): Holding => ({
+  ...feature,
+  featureId: id,
+  executor: feature.rail === "executor" ? executor : undefined,
+  exitOnly: feature.rail === "skyEscrow",
+})
 
 /**
  * The holdings of `deployment` whose base is `pinned`, Main, or a spot holding whose base is Main;
@@ -154,7 +166,7 @@ function mismatch(listing: HoldingListing, holding: Holding): string | undefined
 }
 
 function listed(listing: HoldingListing, holding: Holding): Holding {
-  const exitOnly = !!listing.exitOnly
+  const exitOnly = holding.exitOnly || !!listing.exitOnly
   const { name, riskText } = listing
   if (listing.kind === "spot" && holding.kind === "spot") {
     const { symbol, price } = listing
@@ -216,7 +228,29 @@ export function holdingCatalog(
   return { all, listed: joined.map((holding) => withBasePrice(holding, joined)), errors }
 }
 
-/** The listed holdings, then every other one `held` names, as exit-only; only `kind`'s if given. */
+/** The listed holdings, then every other one `held` names, as exit-only. */
+function joinHoldings(catalog: HoldingCatalog, held: (holding: Holding) => boolean): Holding[] {
+  const shown = new Set(catalog.listed.map((p) => p.featureId))
+  const kept = catalog.all.filter((p) => !shown.has(p.featureId) && held(p))
+  return [...catalog.listed, ...kept.map((p) => ({ ...p, exitOnly: true }))]
+}
+
+/** Every holding of the catalog, listed or not, in one list: what a service serves. */
+export const catalogHoldings = (catalog: HoldingCatalog): Holding[] =>
+  joinHoldings(catalog, () => true)
+
+/**
+ * An escrow holding whose token an executor holding of the list also holds is not shown: the
+ * engine's holding moves the same shares, at no escrow tip.
+ */
+const superseded = (holding: Holding, all: readonly Holding[]) =>
+  holding.rail === "skyEscrow" &&
+  all.some((o) => o.rail === "executor" && sameAddress(o.held.l2Token, holding.held.l2Token))
+
+/**
+ * The listed holdings, then every other one `held` names, as exit-only; only `kind`'s if given.
+ * One line per token: an escrow holding the engine's holding supersedes is left out.
+ */
 export function selectHoldings(
   catalog: HoldingCatalog,
   held: (holding: Holding) => boolean,
@@ -232,10 +266,9 @@ export function selectHoldings(
   kind?: HoldingKind,
 ): HoldingsRegistry {
   const ofKind = (h: { kind: HoldingKind }) => kind === undefined || h.kind === kind
-  const shown = new Set(catalog.listed.map((p) => p.featureId))
-  const kept = catalog.all.filter((p) => !shown.has(p.featureId) && held(p))
+  const joined = joinHoldings(catalog, held)
   return {
-    holdings: [...catalog.listed, ...kept.map((p) => ({ ...p, exitOnly: true }))].filter(ofKind),
+    holdings: joined.filter((h) => ofKind(h) && !superseded(h, joined)),
     errors: catalog.errors.filter(ofKind),
   }
 }

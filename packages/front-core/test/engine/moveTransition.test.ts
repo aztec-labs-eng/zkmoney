@@ -43,7 +43,9 @@ const PHASES: MovePhase[] = [
   "claimed",
   "failed",
   "migrated",
+  "recovered",
 ]
+const TO = `0x${"42".repeat(20)}` as const
 const EVENTS: Record<Exclude<MoveEvent["type"], "built" | "migrated">, MoveEvent> = {
   burned: { type: "burned" },
   released: { type: "released", txHash: TX },
@@ -52,6 +54,7 @@ const EVENTS: Record<Exclude<MoveEvent["type"], "built" | "migrated">, MoveEvent
   observed: { type: "observed", limits: { maxDeposit: 1n, maxRedeem: 1n } },
   scanned: { type: "scanned", to: 9n },
   failed: { type: "failed", failure: { code: "withdrawal.dropped" } },
+  recovered: { type: "recovered", txHash: TX, to: TO },
 }
 
 /** The phase each event leaves each phase in; `null` where it changes nothing. */
@@ -64,6 +67,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     claimed: null,
     failed: null,
     migrated: null,
+    recovered: null,
   },
   released: {
     burning: "released",
@@ -73,6 +77,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     claimed: null,
     failed: null,
     migrated: null,
+    recovered: null,
   },
   depositSeen: {
     burning: "depositSeen",
@@ -82,6 +87,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     claimed: null,
     failed: null,
     migrated: null,
+    recovered: null,
   },
   claimed: {
     burning: null,
@@ -91,6 +97,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     claimed: null,
     failed: null,
     migrated: null,
+    recovered: null,
   },
   observed: {
     burning: "burning",
@@ -100,6 +107,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     claimed: null,
     failed: null,
     migrated: null,
+    recovered: null,
   },
   scanned: {
     burning: "burning",
@@ -109,6 +117,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     claimed: null,
     failed: null,
     migrated: null,
+    recovered: null,
   },
   failed: {
     burning: "failed",
@@ -118,6 +127,17 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     claimed: null,
     failed: null,
     migrated: null,
+    recovered: null,
+  },
+  recovered: {
+    burning: "recovered",
+    burned: "recovered",
+    released: null,
+    depositSeen: null,
+    claimed: null,
+    failed: null,
+    migrated: null,
+    recovered: null,
   },
 }
 
@@ -166,6 +186,7 @@ describe("moveTransition", () => {
     claimed: "claimed",
     failed: "failed",
     migrated: "migrated",
+    recovered: "recovered",
   }
   it.each(PHASES)("migrated from %s creates a record, and never over one", (phase) => {
     const event = { type: "migrated", record: record(phase) } as const
@@ -179,6 +200,16 @@ describe("moveTransition", () => {
     const seen = moveTransition(record("released"), EVENTS.depositSeen, NOW)!
     expect(seen).toMatchObject({ deposit: DEPOSIT, l1: { releaseTx: TX, depositTx: TX } })
     expect(moveTransition(seen, EVENTS.claimed, NOW)).toMatchObject({ endTime: NOW })
+    expect(moveTransition(record("burned"), EVENTS.recovered, NOW)).toMatchObject({
+      recoveredTo: TO,
+      l1: { recoveryTx: TX },
+      endTime: NOW,
+    })
+  })
+
+  it("takes a record without a rail: an executor move written before rails", () => {
+    expect(record("burned").rail).toBeUndefined()
+    expect(moveTransition(record("burned"), EVENTS.released, NOW)?.rail).toBeUndefined()
   })
 })
 

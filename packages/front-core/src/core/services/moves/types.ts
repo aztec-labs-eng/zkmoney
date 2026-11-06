@@ -1,21 +1,21 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { HoldingKind, MultiStepFeature, OxideBridge } from "@obsidion/core/oxide"
+import type { HoldingKind, MoveRail, OxideBridge } from "@obsidion/core/oxide"
 import type {
-  BuiltMove,
   findMoveDeposit,
   HoldingAdapters,
-  HoldingRoute,
   MoveArgs,
   MoveBurn,
   MoveDeposit,
   MoveQuote,
+  MoveStep,
   SendArgs,
   SendQuote,
   TermsLimits,
+  WithdrawalOptions,
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
-import type { MoveDirection, MoveRecord } from "../../../engine/moveTransition"
+import type { MoveDirection, MoveEscrow, MoveRecord } from "../../../engine/moveTransition"
 import type { Loaded } from "../../../engine/recordSource"
 import type { ReadonlyStore } from "../../../engine/store"
 import type { WithdrawalBurnResult } from "../bridge/runWithdrawalBurn"
@@ -42,37 +42,85 @@ export interface QuoteOptions {
   tipsOnTop?: boolean
 }
 
-/** The L1 side of a move: the sdk's route module by default. */
-export interface MoveRoutes {
-  /** Throws `holding.unsupported` when `adapters` lack the holding's conversion or terms. */
-  read(holding: ReadyHolding, adapters: HoldingAdapters): Promise<HoldingRoute>
+/** What every port's route carries: the two bridges a move runs between, on L1. */
+export interface MoveRoute {
+  deployment: {
+    base: { portal: Address; token: Address }
+    held: { portal: Address; token: Address; asset: Address }
+  }
+}
+
+/** A move's burn as a port built it: where it pays and what rides it. */
+export interface BuiltMove {
+  /** The L1 address the burn pays: the executor's route, or the move's escrow. */
+  target: Address
+  /** The withdrawal executor the burn pays. */
+  executor: Address
+  calls: MoveStep[]
+  payloadBytes: number
+  /** What rides the burn: the route on the executor, or the escrow's run. */
+  withdrawal: Pick<WithdrawalOptions, "multiStep" | "escrow">
+  /** Set on a `skyEscrow` move. */
+  escrow?: MoveEscrow
+}
+
+export interface L1Call {
+  to: Address
+  data: Hex
+}
+
+/** What a move's recovery is signed with. */
+export interface RecoveryKeys {
+  /** The move's salts, from its nonce. */
+  salts: { recipient: Fr; recovery: Fr }
+  /** The recovery account. */
+  account: Address
+  /** The recovery account's signature over `digest`. */
+  sign(digest: Hex): Promise<Hex>
+}
+
+/**
+ * The L1 side of a move, one per rail: the sdk's executor routes, and the Sky escrow's. A port's
+ * route type is its own; the engine reads `deployment` of it.
+ */
+export interface MoveRoutes<R extends MoveRoute = MoveRoute> {
+  /** Throws `holding.noRoute` on another rail's holding, `holding.unsupported` on one `adapters` cannot bind. */
+  read(holding: ReadyHolding, adapters: HoldingAdapters): Promise<R>
   quote(
-    route: HoldingRoute,
+    route: R,
     direction: MoveDirection,
     amount: bigint,
     options?: QuoteOptions,
   ): Promise<MoveQuote>
-  build(route: HoldingRoute, args: MoveArgs): BuiltMove
+  /** The burn `quote` priced; a port reads its own figures off `quote`. */
+  build(route: R, args: MoveArgs, quote: MoveQuote): BuiltMove
   /** Whether the holding's token is the chain's wrapped native token, which leaves as ETH. */
   wrapsNative(holding: ReadyHolding): Promise<boolean>
   /** The tip, in the holding's token, of `amount` sent as `send` asks, and its swap's floor. */
-  quoteSend(
-    route: HoldingRoute,
-    holding: ReadyHolding,
-    send: HoldingSend,
-    amount: bigint,
-  ): Promise<SendQuote>
+  quoteSend(route: R, holding: ReadyHolding, send: HoldingSend, amount: bigint): Promise<SendQuote>
   /** The burn that pays `send.recipient` what `quote` priced. */
-  buildSend(route: HoldingRoute, send: HoldingSend, quote: SendQuote, args: SendArgs): BuiltMove
+  buildSend(route: R, send: HoldingSend, quote: SendQuote, args: SendArgs): BuiltMove
   findDeposit(
-    route: HoldingRoute,
+    route: R,
     args: Parameters<typeof findMoveDeposit>[2],
   ): Promise<MoveDeposit | undefined>
-  /** Whether the source portal spent the burn's withdrawal: its release ran the route. */
-  released(route: HoldingRoute, direction: MoveDirection, withdrawalId: Hex): Promise<boolean>
-  limits(route: HoldingRoute): Promise<TermsLimits>
+  /** Whether the source portal spent the burn's withdrawal: the release paid the target. */
+  released(route: R, direction: MoveDirection, withdrawalId: Hex): Promise<boolean>
+  /**
+   * Whether the released funds went on into the destination portal: an executor's route runs in
+   * its release; an escrow runs when someone runs it, or never.
+   */
+  ran(route: R, move: Pick<MoveRecord, "escrow">): Promise<boolean>
+  /** Whether `burn` is one of this port's moves of `route`. */
+  owns(route: R, burn: MoveBurn): boolean
+  /**
+   * The call that sends a move's funds back to `to`, signed with `keys`, while the route has not
+   * run. Absent on a port whose moves have no recovery.
+   */
+  recover?(route: R, move: MoveRecord, keys: RecoveryKeys, to: Address): Promise<L1Call>
+  limits(route: R): Promise<TermsLimits>
   /** What `amount` of the held token redeems for now. */
-  assetsOf(route: HoldingRoute, amount: bigint): Promise<bigint>
+  assetsOf(route: R, amount: bigint): Promise<bigint>
   /** USD per whole asset, 18 decimals: the listed price, the base's on a spot base, else one USD. */
   usdPerAsset(holding: ReadyHolding): Promise<bigint>
   /** The token a move burns. */
@@ -94,8 +142,10 @@ export interface BurnRequest {
   direction: MoveDirection
   /** The holding moved: what a front calls the burn. */
   kind: HoldingKind
-  /** The withdrawal `buildMove` built, on the executor `feature` names; a send's pays `payee`. */
-  multiStep: { feature: MultiStepFeature; operation: BuiltMove["operation"]; payee?: Address }
+  /** The L1 address the burn pays. */
+  target: Address
+  /** What rides the burn, as the port built it. */
+  withdrawal: BuiltMove["withdrawal"]
 }
 
 export interface DepositClaim {
@@ -128,8 +178,14 @@ export interface MovesAccount {
   networkId: string
   /** Signs a move's recovery. */
   recoveryAccount: Address
-  /** A move's deposit secret and recovery salt, from the master secret and the move's nonce. */
-  salts(nonce: Hex): { recipient: Fr; recovery: Fr }
+  /** Signs a recovery as `recoveryAccount` and sends its call; absent on a front that cannot. */
+  recovery?: {
+    sign(digest: Hex): Promise<Hex>
+    /** Resolves to the tx hash once the call is mined; throws on a revert. */
+    send(call: L1Call): Promise<Hex>
+  }
+  /** A move's deposit secret and recovery salt, from the master secret and the move's nonce, as its rail derives them. */
+  salts(nonce: Hex, rail: MoveRail): { recipient: Fr; recovery: Fr }
   /** The account's private balance on `bridge`. */
   balance(bridge: OxideBridge): Promise<bigint>
   /**
@@ -142,8 +198,8 @@ export interface MovesAccount {
   ): Promise<WithdrawalBurnResult>
   /** Waits for the deposit's L1→L2 message and claims it; resolves too when it was claimed. */
   claim(bridge: OxideBridge, deposit: DepositClaim): Promise<void>
-  /** The account's move burns on `bridge`, read back from their recovery events. */
-  moveBurns(bridge: OxideBridge): Promise<MoveBurn[]>
+  /** The account's burns on `bridge` that are `rail`'s moves, read back from their recovery events. */
+  moveBurns(bridge: OxideBridge, rail: MoveRail): Promise<MoveBurn[]>
 }
 
 /** One account's moves between its holdings and their bases, by the profile's feature ids. */
@@ -168,6 +224,13 @@ export interface Moves {
    * burn is on L2. Its withdrawal record tracks it.
    */
   send(holding: string, order: SendOrder): Promise<WithdrawalRecord>
+  /** Whether this account can take the move's funds back while its route has not run. */
+  recoverable(move: Pick<MoveRecord, "rail">): boolean
+  /**
+   * Sends a move's funds back to `to` on L1, signed by the recovery account; resolves to the L1
+   * tx hash once mined. Throws `move.noRecovery` on a rail without one or a move past its release.
+   */
+  recover(holding: string, id: string, to: Address): Promise<Hex>
   /** The move records, newest first. */
   readonly records: ReadonlyStore<Loaded<MoveRecord>>
   /** The burns' records, which the moves' states read. */

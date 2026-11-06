@@ -1,9 +1,10 @@
-// A move is one burn to the deployment's `MultiStepExecutor`, whose route the relayer runs into the
-// other bridge's portal. The move and its burn's withdrawal are seeded in one write.
+// A move is one burn to its rail's L1 target, whose route the relayer runs into the other bridge's
+// portal. The move and its burn's withdrawal are seeded in one write.
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
-import type { BuiltMove, HoldingAdapters, HoldingRoute, MoveQuote, SendQuote } from "@obsidion/sdk"
+import type { MoveRail } from "@obsidion/core/oxide"
+import type { HoldingAdapters, MoveQuote, SendQuote } from "@obsidion/sdk"
 import { bytesToHex } from "viem"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import type { Database } from "../../../engine/database"
 import { toFailure, WalletError } from "../../../engine/errors"
 import type { SpotHolding } from "../../../engine/holdings"
@@ -15,13 +16,21 @@ import { runWithdrawalBurn } from "../bridge/runWithdrawalBurn"
 import type { WithdrawalRecord } from "../bridge/types"
 import { readyHolding, readySpot } from "../holdings/listHoldings"
 import type { ListedHolding, ReadyHolding } from "../holdings/listHoldings"
-import type { HoldingSend, MovesAccount, MoveRoutes, SendOrder } from "./types"
+import type {
+  BuiltMove,
+  HoldingSend,
+  MovesAccount,
+  MoveRoute,
+  MoveRoutes,
+  SendOrder,
+} from "./types"
 
 export interface MovesDeps {
   listed: readonly ListedHolding[]
   /** What a holding's route resolves its conversion and terms through. */
   adapters: HoldingAdapters
-  routes: MoveRoutes
+  /** The port of each rail; undefined where the front binds none. */
+  routesFor(rail: MoveRail): MoveRoutes | undefined
   account: MovesAccount
   /** The account's database, which holds both stores. */
   db: Database
@@ -36,9 +45,18 @@ export interface MovesDeps {
   now?: () => number
 }
 
+/** The port `holding`'s moves run on; a `WalletError` where the front binds none. */
+export function routesOf(deps: Pick<MovesDeps, "routesFor">, holding: ReadyHolding): MoveRoutes {
+  const routes = deps.routesFor(holding.rail)
+  if (!routes) {
+    throw new WalletError("holding.noRoute", `no port serves the ${holding.rail} rail`)
+  }
+  return routes
+}
+
 export interface HoldingMovePlan {
   holding: ReadyHolding
-  route: HoldingRoute
+  route: MoveRoute
   direction: MoveDirection
   amount: bigint
   quote: MoveQuote
@@ -55,13 +73,14 @@ const moveSource = (holding: ReadyHolding, direction: MoveDirection) =>
 
 /** Prices the move on L1 and builds its route, committed to this account's derived salts. */
 export async function planHoldingMove(
-  deps: Pick<MovesDeps, "listed" | "adapters" | "routes" | "account">,
+  deps: Pick<MovesDeps, "listed" | "adapters" | "routesFor" | "account">,
   featureId: string,
   direction: MoveDirection,
   amount: bigint,
 ): Promise<HoldingMovePlan> {
-  const { routes, account } = deps
+  const { account } = deps
   const holding = readyHolding(deps.listed, featureId)
+  const routes = routesOf(deps, holding)
   const route = await routes.read(holding, deps.adapters)
   const source = moveSource(holding, direction)
   const [quote, scanFrom, token] = await Promise.all([
@@ -70,20 +89,24 @@ export async function planHoldingMove(
     routes.token(source.underlying as Hex),
   ])
   const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-  const salts = account.salts(nonce)
+  const salts = account.salts(nonce, holding.rail)
   const recipientCommitment = await routes.commitment(salts.recipient, account.address)
-  const move = routes.build(route, {
-    direction,
-    minOut: quote.minOut,
-    conversionMinOut: quote.conversionMinOut,
-    recipientCommitment,
-    from: account.address,
-    amount,
-    proverTip: quote.proverTip,
-    relayerTip: quote.relayerTip,
-    recovery: { salt: salts.recovery, account: account.recoveryAccount },
-    nonce,
-  })
+  const move = routes.build(
+    route,
+    {
+      direction,
+      minOut: quote.minOut,
+      conversionMinOut: quote.conversionMinOut,
+      recipientCommitment,
+      from: account.address,
+      amount,
+      proverTip: quote.proverTip,
+      relayerTip: quote.relayerTip,
+      recovery: { salt: salts.recovery, account: account.recoveryAccount },
+      nonce,
+    },
+    quote,
+  )
   return {
     holding,
     route,
@@ -103,7 +126,6 @@ export async function runMove(deps: MovesDeps, plan: HoldingMovePlan): Promise<M
   const { account, moves } = deps
   const { holding, direction, amount, move } = plan
   const source = moveSource(holding, direction)
-  const executor = plan.route.deployment.executor
   const id = newWithdrawalLocalId()
   const operationId = deps.operationId()
   await runWithdrawalBurn({
@@ -113,7 +135,7 @@ export async function runMove(deps: MovesDeps, plan: HoldingMovePlan): Promise<M
     operationId,
     localId: id,
     record: {
-      recipient: executor,
+      recipient: move.target,
       recipientProvenance: "saved-recipient",
       amount: amount.toString(),
       rawAmount: amount.toString(),
@@ -123,7 +145,7 @@ export async function runMove(deps: MovesDeps, plan: HoldingMovePlan): Promise<M
       deployment: {
         portal: source.portal as Hex,
         l2Token: source.l2Token,
-        executor,
+        executor: move.executor,
       },
       phase: "submitting",
       startTime: (deps.now ?? Date.now)(),
@@ -138,12 +160,14 @@ export async function runMove(deps: MovesDeps, plan: HoldingMovePlan): Promise<M
             record: {
               id,
               featureId: holding.featureId,
+              rail: holding.rail,
+              ...(move.escrow ? { escrow: move.escrow } : {}),
               direction,
               amount,
               quote: plan.quote,
               route: {
                 steps: move.calls.map((step) => step.call),
-                payloadBytes: move.operation.userPayload.length,
+                payloadBytes: move.payloadBytes,
               },
               nonce: plan.nonce,
               recipientCommitment: plan.recipientCommitment,
@@ -164,7 +188,8 @@ export async function runMove(deps: MovesDeps, plan: HoldingMovePlan): Promise<M
           amount,
           direction,
           kind: holding.kind,
-          multiStep: { feature: holding.executor, operation: move.operation },
+          target: move.target,
+          withdrawal: move.withdrawal,
         },
         onTxHash,
       ),
@@ -181,27 +206,38 @@ export async function runMove(deps: MovesDeps, plan: HoldingMovePlan): Promise<M
 
 /** A spot holding, `featureId`'s, sent as `order` asks. */
 async function planSend(
-  deps: Pick<MovesDeps, "listed" | "adapters" | "routes">,
+  deps: Pick<MovesDeps, "listed" | "adapters" | "routesFor">,
   featureId: string,
   order: SendOrder,
-): Promise<{ holding: ReadyHolding & SpotHolding; route: HoldingRoute; send: HoldingSend }> {
+): Promise<{
+  holding: ReadyHolding & SpotHolding
+  routes: MoveRoutes
+  route: MoveRoute
+  send: HoldingSend
+}> {
   const holding = readySpot(deps.listed, featureId)
+  const routes = routesOf(deps, holding)
   const as = order.as ? readySpot(deps.listed, order.as) : holding
-  if (order.native && !(await deps.routes.wrapsNative(as))) {
+  if (order.native && !(await routes.wrapsNative(as))) {
     throw new WalletError("holding.notNative", as.featureId)
   }
-  const route = await deps.routes.read(holding, deps.adapters)
-  return { holding, route, send: { recipient: order.recipient, as, native: !!order.native } }
+  const route = await routes.read(holding, deps.adapters)
+  return {
+    holding,
+    routes,
+    route,
+    send: { recipient: order.recipient, as, native: !!order.native },
+  }
 }
 
 /** What {@link runHoldingSend} tips and pays. */
 export async function quoteHoldingSend(
-  deps: Pick<MovesDeps, "listed" | "adapters" | "routes">,
+  deps: Pick<MovesDeps, "listed" | "adapters" | "routesFor">,
   featureId: string,
   order: SendOrder,
 ): Promise<SendQuote> {
-  const { holding, route, send } = await planSend(deps, featureId, order)
-  return deps.routes.quoteSend(route, holding, send, order.amount)
+  const { holding, routes, route, send } = await planSend(deps, featureId, order)
+  return routes.quoteSend(route, holding, send, order.amount)
 }
 
 /** Burns `order.amount` of a spot holding, paid to `order.recipient` on L1. */
@@ -210,9 +246,9 @@ export async function runHoldingSend(
   featureId: string,
   order: SendOrder,
 ): Promise<WithdrawalRecord> {
-  const { routes, account } = deps
+  const { account } = deps
   const { amount } = order
-  const { holding, route, send } = await planSend(deps, featureId, order)
+  const { holding, routes, route, send } = await planSend(deps, featureId, order)
   const recipient = send.recipient
   const [quote, token] = await Promise.all([
     routes.quoteSend(route, holding, send, amount),
@@ -220,7 +256,7 @@ export async function runHoldingSend(
   ])
   const { relayerTip } = quote
   const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-  const salts = account.salts(nonce)
+  const salts = account.salts(nonce, holding.rail)
   const move = routes.buildSend(route, send, quote, {
     from: account.address,
     amount,
@@ -249,7 +285,7 @@ export async function runHoldingSend(
       deployment: {
         portal: source.portal as Hex,
         l2Token: source.l2Token,
-        executor: route.deployment.executor,
+        executor: move.executor,
       },
       phase: "submitting",
       startTime: (deps.now ?? Date.now)(),
@@ -262,7 +298,8 @@ export async function runHoldingSend(
           amount,
           direction: "out",
           kind: "spot",
-          multiStep: { feature: holding.executor, operation: move.operation, payee: recipient },
+          target: move.target,
+          withdrawal: move.withdrawal,
         },
         onTxHash,
       ),
@@ -275,4 +312,41 @@ export async function runHoldingSend(
   const record = await deps.withdrawals.get(id)
   if (!record) throw new WalletError("invariant", `withdrawal ${id} was not saved`)
   return record
+}
+
+/** Whether this account can take `move`'s funds back: its rail's port recovers, and the front signs. */
+export const canRecoverMove = (
+  deps: Pick<MovesDeps, "routesFor" | "account">,
+  move: Pick<MoveRecord, "rail">,
+): boolean => !!deps.routesFor(move.rail ?? "executor")?.recover && !!deps.account.recovery
+
+/**
+ * Sends the move's funds back to `to`, signed by the recovery account, and settles the move as
+ * recovered once the call is mined.
+ */
+export async function recoverMove(
+  deps: Pick<MovesDeps, "listed" | "adapters" | "routesFor" | "account" | "moves">,
+  featureId: string,
+  id: string,
+  to: Address,
+): Promise<Hex> {
+  const { account, moves } = deps
+  const holding = readyHolding(deps.listed, featureId)
+  const routes = routesOf(deps, holding)
+  const move = await moves.get(id)
+  if (!move || move.featureId !== featureId) {
+    throw new WalletError("move.noRecovery", `${featureId} has no move ${id}`)
+  }
+  if (!routes.recover || !account.recovery) {
+    throw new WalletError("move.noRecovery", `the ${holding.rail} rail has no recovery`)
+  }
+  if (move.phase !== "burning" && move.phase !== "burned") {
+    throw new WalletError("move.noRecovery", `${id} is ${move.phase}`)
+  }
+  const route = await routes.read(holding, deps.adapters)
+  const salts = account.salts(move.nonce, holding.rail)
+  const keys = { salts, account: account.recoveryAccount, sign: account.recovery.sign }
+  const txHash = await account.recovery.send(await routes.recover(route, move, keys, to))
+  await moves.apply(id, { type: "recovered", txHash, to })
+  return txHash
 }

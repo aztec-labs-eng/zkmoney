@@ -1,8 +1,8 @@
 // A sandbox-shaped deployment with one yield holding, and in-memory fakes of the moves' ports.
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
-import type { OxideBridge } from "@obsidion/core/oxide"
+import type { MoveRail, OxideBridge } from "@obsidion/core/oxide"
 import type {
   ConversionAdapter,
   HoldingAdapters,
@@ -26,7 +26,8 @@ import { createWithdrawals } from "../../../src/engine/withdrawals"
 import { listHoldings } from "../../../src/core/services/holdings/listHoldings"
 import type { MovesDeps } from "../../../src/core/services/moves/moveFlows"
 import type { MoveDirection } from "../../../src/engine/moveTransition"
-import type { MovesAccount, MoveRoutes } from "../../../src/core/services/moves/types"
+import { WalletError } from "../../../src/engine/errors"
+import type { L1Call, MovesAccount, MoveRoutes } from "../../../src/core/services/moves/types"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 export const VAULT = "0x00000000000000000000000000000000000000b1" as Address
@@ -40,7 +41,13 @@ export const WETH_PORTAL = "0x5E6142c98D83c8D14b09668d90583E940A646458"
 export const ETH_VAULT = "0x00000000000000000000000000000000000000b3" as Address
 export const ETH_VAULT_PORTAL = "0x6E6142c98D83c8D14b09668d90583E940A646458"
 export const RELEASE_TX = `0x${"de".repeat(32)}` as Hash
+export const RECOVERY_TX = `0x${"ce".repeat(32)}` as Hash
 export const BURN_TX = `0x${"bb".repeat(32)}`
+export const SUSDS = "0x00000000000000000000000000000000000000d2" as Address
+export const SUSDS_PORTAL = "0x2E6142c98D83c8D14b09668d90583E940A646458"
+export const SKY_FACTORY = "0x00000000000000000000000000000000000000fa" as Address
+export const SKY_EXECUTOR = "0x00000000000000000000000000000000000000e5" as Address
+export const ESCROW = "0x00000000000000000000000000000000000000ec" as Address
 
 const bridge = (id: string, underlying: string, portal: string, byte: string) => ({
   bridgeId: id,
@@ -49,6 +56,8 @@ const bridge = (id: string, underlying: string, portal: string, byte: string) =>
   portal,
   l2Token: `0x${byte.repeat(32)}`,
   plainWithdrawalExecutor: `0x${byte.repeat(20)}`,
+  l2Broadcaster: `0x${"b0".repeat(32)}`,
+  operationExecutor: `0x${"0e".repeat(20)}`,
 })
 
 const manifest = (bridges: object[] = [], features: object = {}) => ({
@@ -141,7 +150,30 @@ export const listing = (
   portal: string,
 ): HoldingListing => ({ featureId, kind, held, portal, name: featureId, riskText: "test" })
 
+/** The retired escrow beside the sUSDS bridge, and the engine's holding on the same shares. */
+const SKY_FEATURES = {
+  "fea-sky-sandbox": {
+    project: "sky",
+    bridges: { sUsds: "brg-susds", dai: "brg-dai" },
+    contracts: { skyEscrowFactory: SKY_FACTORY, skyWithdrawalExecutor: SKY_EXECUTOR },
+  },
+  "fea-vault-sky": {
+    project: "position",
+    bridges: { main: "brg-dai", position: "brg-susds" },
+    contracts: {},
+    variables: { conversion: "None" },
+  },
+}
+
+/** {@link DEPLOYMENT} with the sUSDS bridge: the escrow's holding, and the engine's on the same token. */
+export const SKY_DEPLOYMENT = pinnedOxideDeployment(
+  manifest([bridge("brg-susds", SUSDS, SUSDS_PORTAL, "b2")], SKY_FEATURES),
+  { portal: DAI_PORTAL },
+).deployment
+
 export const WETH_LISTING = listing("fea-token-weth", "spot", WETH, WETH_PORTAL)
+export const SKY_LISTING = listing("fea-vault-sky", "yield", SUSDS, SUSDS_PORTAL)
+export const SKY_ESCROW_LISTING = listing("fea-sky-sandbox", "yield", SUSDS, SUSDS_PORTAL)
 export const ETH_YIELD_LISTING = listing("fea-vault-eth", "yield", ETH_VAULT, ETH_VAULT_PORTAL)
 
 /** The profile's holdings: one ready, one with no route, one the manifest lacks, one wrong. */
@@ -189,11 +221,52 @@ export function fakeL1() {
     head: 7n,
     /** Whether the relayer released every burn's withdrawal; none until a test says so. */
     released: false,
+    /** Whether every escrow has run; none until a test says so. */
+    escrowRan: false,
+    /** Each recovery call the escrow fake built: the move, where to, and the signer. */
+    recoveries: [] as { id: string; to: Address; account: Address }[],
   }
 }
 
-export function fakeRoutes(l1: ReturnType<typeof fakeL1>): MoveRoutes {
+const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** What every fake port reads the same way. */
+function fakeReads(l1: ReturnType<typeof fakeL1>) {
   return {
+    findDeposit: async (
+      _route: unknown,
+      args: { direction: MoveDirection; fromBlock: bigint; toBlock?: bigint },
+    ) => {
+      const deposit = l1.deposits[args.direction] ?? l1.deposit
+      if (!deposit || deposit.blockNumber < args.fromBlock) return undefined
+      if (args.toBlock !== undefined && deposit.blockNumber > args.toBlock) return undefined
+      return deposit
+    },
+    released: async () => l1.released,
+    limits: async () => l1.limits,
+    usdPerAsset: async () => 10n ** 18n,
+    assetsOf: async (_route: unknown, shares: bigint) => shares * 2n,
+    token: async () => ({ symbol: "DAI", decimals: 18 }),
+    commitment: async () => `0x${"0c".repeat(32)}` as Hex,
+    head: async () => l1.head,
+    blockAt: async (timeMs: number) => {
+      const block = BigInt(Math.floor(timeMs / 1000))
+      return block < l1.head ? block : l1.head
+    },
+  } satisfies Partial<MoveRoutes>
+}
+
+/** The executor rail's fake. */
+export function fakeRoutes(l1: ReturnType<typeof fakeL1>): MoveRoutes {
+  const built = (amount: bigint, calls: { target: Address; call: string }[]) => ({
+    target: EXECUTOR,
+    executor: EXECUTOR,
+    calls,
+    payloadBytes: 3,
+    withdrawal: { multiStep: { operation: { amount } } as never },
+  })
+  return {
+    ...fakeReads(l1),
     read: async ({ base, held }) =>
       ({
         deployment: {
@@ -209,17 +282,10 @@ export function fakeRoutes(l1: ReturnType<typeof fakeL1>): MoveRoutes {
       routed: amount - QUOTE.relayerTip,
     }),
     build: (_route, args) =>
-      ({
-        operation: {
-          executor: EthAddress.fromString(EXECUTOR),
-          amount: args.amount,
-          userPayload: Buffer.from([1, 2, 3]),
-        },
-        calls: [
-          { target: EXECUTOR, call: "erc4626Deposit" },
-          { target: EXECUTOR, call: "portalDeposit" },
-        ],
-      } as never),
+      built(args.amount, [
+        { target: EXECUTOR, call: "erc4626Deposit" },
+        { target: EXECUTOR, call: "portalDeposit" },
+      ]),
     wrapsNative: async () => false,
     quoteSend: async (_route, _holding, _send, amount) => ({
       relayerTip: QUOTE.relayerTip,
@@ -228,30 +294,56 @@ export function fakeRoutes(l1: ReturnType<typeof fakeL1>): MoveRoutes {
       minOut: 0n,
     }),
     buildSend: (_route, _send, _quote, args) =>
+      built(args.amount, [{ target: EXECUTOR, call: "unwrapWeth" }]),
+    ran: async () => true,
+    owns: (_route, burn) => !burn.escrow && sameAddress(burn.executor, EXECUTOR),
+  }
+}
+
+const noRoute = (what: string) => new WalletError("holding.noRoute", `the escrow ${what}`)
+
+/** The escrow rail's fake: moves out only, into one escrow, which `l1.escrowRan` runs. */
+export function fakeEscrowRoutes(l1: ReturnType<typeof fakeL1>): MoveRoutes {
+  return {
+    ...fakeReads(l1),
+    read: async ({ base, held }) =>
       ({
-        operation: {
-          executor: EthAddress.fromString(EXECUTOR),
-          amount: args.amount,
-          userPayload: Buffer.from([1, 2, 3]),
+        deployment: {
+          held: { portal: held.portal, token: held.underlying, asset: DAI },
+          base: { portal: base.portal, token: base.underlying },
         },
-        calls: [{ target: EXECUTOR, call: "unwrapWeth" }],
+        factory: SKY_FACTORY,
       } as never),
-    findDeposit: async (_route, args) => {
-      const deposit = l1.deposits[args.direction] ?? l1.deposit
-      if (!deposit || deposit.blockNumber < args.fromBlock) return undefined
-      if (args.toBlock !== undefined && deposit.blockNumber > args.toBlock) return undefined
-      return deposit
+    quote: async (_route, direction, amount) => {
+      if (direction !== "out") throw new WalletError("holding.exitOnly", "the escrow")
+      return {
+        ...QUOTE,
+        direction,
+        amount,
+        routed: amount - QUOTE.relayerTip,
+        escrowTips: { release: 1n, escrow: 1n },
+      }
     },
-    released: async () => l1.released,
-    limits: async () => l1.limits,
-    usdPerAsset: async () => 10n ** 18n,
-    assetsOf: async (_route, shares) => shares * 2n,
-    token: async () => ({ symbol: "DAI", decimals: 18 }),
-    commitment: async () => `0x${"0c".repeat(32)}` as Hex,
-    head: async () => l1.head,
-    blockAt: async (timeMs) => {
-      const block = BigInt(Math.floor(timeMs / 1000))
-      return block < l1.head ? block : l1.head
+    build: () => ({
+      target: ESCROW,
+      executor: SKY_EXECUTOR,
+      calls: [{ target: SKY_FACTORY, call: "deployAndExecute" }],
+      payloadBytes: 64,
+      withdrawal: { escrow: { escrow: ESCROW } as never },
+      escrow: { factory: SKY_FACTORY, address: ESCROW, tip: 1n },
+    }),
+    wrapsNative: async () => false,
+    quoteSend: async () => {
+      throw noRoute("sends nowhere")
+    },
+    buildSend: () => {
+      throw noRoute("sends nowhere")
+    },
+    ran: async (_route, move) => !!move.escrow && l1.escrowRan,
+    owns: (_route, burn) => !!burn.escrow && sameAddress(burn.escrow.factory, SKY_FACTORY),
+    recover: async (_route, move, keys, to) => {
+      l1.recoveries.push({ id: move.id, to, account: keys.account })
+      return { to: SKY_FACTORY, data: `0x${"ff".repeat(4)}` as Hex }
     },
   }
 }
@@ -264,20 +356,31 @@ export const deposited = (amount = 98n): MoveDeposit => ({
   blockNumber: 7n,
 })
 
+/** The salts each rail derives from a nonce: the executor's and the escrow's differ. */
+export const SALTS: Record<MoveRail, { recipient: Fr; recovery: Fr }> = {
+  executor: { recipient: new Fr(1n), recovery: new Fr(2n) },
+  skyEscrow: { recipient: new Fr(3n), recovery: new Fr(4n) },
+}
+
 /** An account whose bridges hold balances and whose claims credit them. */
 export function fakeAccount(): MovesAccount & {
   balances: Map<string, bigint>
   claimed: Set<bigint>
   sent: string[]
-  /** Each burn's source portal and direction, in order. */
-  burned: [string, string][]
+  /** Each burn's source portal, direction and target, in order. */
+  burned: [string, string, string][]
   burnFails?: Error
-  /** The burns each bridge's recovery events carry, by portal. */
+  /** The executor burns each bridge's recovery events carry, by portal. */
   burns: Map<string, MoveBurn[]>
+  /** The escrow burns, by portal. */
+  escrowBurns: Map<string, MoveBurn[]>
+  /** Each recovery call sent. */
+  recovered: L1Call[]
 } {
   const balances = new Map<string, bigint>([
     [DAI_PORTAL, 500n],
     [VAULT_PORTAL, 40n],
+    [SUSDS_PORTAL, 30n],
   ])
   const claimed = new Set<bigint>()
   const account = {
@@ -287,16 +390,25 @@ export function fakeAccount(): MovesAccount & {
     balances,
     claimed,
     sent: [] as string[],
-    burned: [] as [string, string][],
+    burned: [] as [string, string, string][],
     burnFails: undefined as Error | undefined,
     burns: new Map<string, MoveBurn[]>(),
-    salts: () => ({ recipient: new Fr(1n), recovery: new Fr(2n) }),
+    escrowBurns: new Map<string, MoveBurn[]>(),
+    recovered: [] as L1Call[],
+    recovery: {
+      sign: async (digest: Hex) => `0x${"5e".repeat(8)}${digest.slice(2)}` as Hex,
+      send: async (call: L1Call) => {
+        account.recovered.push(call)
+        return RECOVERY_TX
+      },
+    },
+    salts: (_nonce: Hex, rail: MoveRail) => SALTS[rail],
     balance: async (b: OxideBridge) => balances.get(b.portal) ?? 0n,
     async burn(burn: Parameters<MovesAccount["burn"]>[0], onTxHash: (h: string) => Promise<void>) {
       if (account.burnFails) throw account.burnFails
       await onTxHash(BURN_TX)
       account.sent.push(burn.operationId)
-      account.burned.push([burn.source.portal, burn.direction])
+      account.burned.push([burn.source.portal, burn.direction, burn.target])
       balances.set(burn.source.portal, (balances.get(burn.source.portal) ?? 0n) - burn.amount)
       return { txHash: BURN_TX, blockNumber: 12 }
     },
@@ -305,7 +417,8 @@ export function fakeAccount(): MovesAccount & {
       claimed.add(deposit.inboxIndex)
       balances.set(b.portal, (balances.get(b.portal) ?? 0n) + deposit.amount)
     },
-    moveBurns: async (b: OxideBridge) => account.burns.get(b.portal) ?? [],
+    moveBurns: async (b: OxideBridge, rail: MoveRail) =>
+      (rail === "executor" ? account.burns : account.escrowBurns).get(b.portal) ?? [],
   }
   return account
 }
@@ -315,6 +428,10 @@ export interface Harness {
   db: Database
   l1: ReturnType<typeof fakeL1>
   account: ReturnType<typeof fakeAccount>
+  /** The executor rail's port. */
+  routes: MoveRoutes
+  /** The escrow rail's. */
+  escrowRoutes: MoveRoutes
   deps: MovesDeps
 }
 
@@ -328,11 +445,12 @@ export function harness(
   const l1 = fakeL1()
   const account = fakeAccount()
   const routes = fakeRoutes(l1)
+  const escrowRoutes = fakeEscrowRoutes(l1)
   let operations = 0
   const deps: MovesDeps = {
     listed: listHoldings(catalog, ADAPTERS),
     adapters: ADAPTERS,
-    routes,
+    routesFor: (rail) => (rail === "executor" ? routes : escrowRoutes),
     account,
     db,
     moves: createMoveStore({ db, now }),
@@ -342,5 +460,5 @@ export function harness(
     wake: () => {},
     now,
   }
-  return { backend, db, l1, account, deps }
+  return { backend, db, l1, account, routes, escrowRoutes, deps }
 }

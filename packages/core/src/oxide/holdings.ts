@@ -1,6 +1,7 @@
 // A holding is a private balance on its own bridge, beside its base's. The pinned deployment's
 // `position` features say which exist and bind their bridges; its one `multi_step` feature supplies
-// the executor and adapters a move routes through. The profile picks which holdings to show.
+// the executor and adapters a move routes through. A `sky` feature is the holding of the Sky escrow
+// rail, which moves out only. The profile picks which holdings to show.
 
 import { isWellFormedNonZeroL1Address } from "./address.js"
 import { featureBridge } from "./deployment.js"
@@ -27,8 +28,24 @@ export type TermsKind = (typeof TERMS_KINDS)[number]
 export const CONVERSION_KINDS = ["None", "DaiUsds", "Psm", "UniswapV3"] as const
 export type ConversionKind = (typeof CONVERSION_KINDS)[number]
 
+/** What runs a holding's moves on L1: the deployment's executor, or a per-move Sky escrow. */
+export const MOVE_RAILS = ["executor", "skyEscrow"] as const
+export type MoveRail = (typeof MOVE_RAILS)[number]
+
 /** The Etherplan project of oxide's shared `MultiStepExecutor` feature. */
 export const MULTI_STEP_PROJECT = "multi_step"
+
+/** The Etherplan project of oxide's Sky escrow feature: sUSDS reached through a per-move escrow. */
+export const SKY_ESCROW_PROJECT = "sky"
+
+/** The roles a Sky escrow feature binds its bridges in: the DAI bridge, and the sUSDS bridge. */
+export const SKY_ESCROW_ROLES = { base: "dai", held: "sUsds" } as const
+
+/** A holding's Sky escrow rail: the factory that runs each move's escrow, and the executor that redeems a move out's shares. */
+export interface SkyEscrow {
+  factory: string
+  withdrawalExecutor: string
+}
 
 /** The adapters every move routes through: the ERC-4626 terms and the portal deposit. */
 export const MOVE_ADAPTERS = ["erc4626", "portalDeposit"] as const
@@ -45,18 +62,21 @@ export interface MultiStepFeature {
 }
 
 interface HoldingFeatureBase {
-  /** `fea-<segment>-<tag>`: `vault` for a yield holding, `token` for a spot one. */
+  /** `fea-<segment>-<tag>`: `vault` for a yield holding, `token` for a spot one, `sky` for the escrow's. */
   id: string
   conversion: ConversionKind
   /** The bridge moves go to and from. */
   base: OxideBridge
   /** Its `underlying` is the token the holding holds. */
   held: OxideBridge
+  rail: MoveRail
 }
 
 export interface YieldFeature extends HoldingFeatureBase {
   kind: "yield"
   terms: TermsKind
+  /** Set on the `skyEscrow` rail. */
+  escrow?: SkyEscrow
 }
 
 /** The pools a spot holding swaps through. */
@@ -220,7 +240,7 @@ function readHolding(
   if (pairs !== undefined && !(typeof pairs === "string" && PAIRS.test(pairs))) {
     return { problem: "unusable-variable", detail: `pairs ${String(pairs)}` }
   }
-  const common = { id: feature.id, conversion, base, held }
+  const common = { id: feature.id, conversion, base, held, rail: "executor" as const }
   if (of.kind === "yield") return { ...common, ...of }
   return {
     ...common,
@@ -233,19 +253,49 @@ function readHolding(
   }
 }
 
+/** The Sky escrow's holding: sUSDS on its bridge, moved out through the factory's escrows. */
+function readSkyEscrow(deployment: OxideDeployment, feature: OxideFeature): YieldFeature | Problem {
+  const base = roleBridge(deployment, feature, SKY_ESCROW_ROLES.base)
+  if ("problem" in base) return base
+  const held = roleBridge(deployment, feature, SKY_ESCROW_ROLES.held)
+  if ("problem" in held) return held
+  const { skyEscrowFactory: factory, skyWithdrawalExecutor: withdrawalExecutor } = feature.contracts
+  if (!isWellFormedNonZeroL1Address(factory)) {
+    return { problem: "unusable-address", detail: "skyEscrowFactory" }
+  }
+  if (!isWellFormedNonZeroL1Address(withdrawalExecutor)) {
+    return { problem: "unusable-address", detail: "skyWithdrawalExecutor" }
+  }
+  return {
+    id: feature.id,
+    kind: "yield",
+    terms: "erc4626",
+    conversion: "DaiUsds",
+    base,
+    held,
+    rail: "skyEscrow",
+    escrow: { factory, withdrawalExecutor },
+  }
+}
+
 /**
- * Every holding feature of `deployment`. A malformed one is rejected with its reason and never
- * fails the others: a holding serves only its own bridges. A yield holding needs the deployment's
- * usable `multi_step` feature.
+ * Every holding feature of `deployment`: the `position` features, then the `sky` ones. A malformed
+ * one is rejected with its reason and never fails the others: a holding serves only its own
+ * bridges. A yield holding on the executor needs the deployment's usable `multi_step` feature.
  */
 export function holdingFeatures(deployment: OxideDeployment): HoldingFeatures {
   const hasExecutor = multiStepFeature(deployment).executor !== undefined
   const holdings: HoldingFeature[] = []
   const rejected: RejectedHoldingFeature[] = []
-  for (const feature of featuresOf(deployment, HOLDING_PROJECT)) {
-    const read = readHolding(deployment, feature, hasExecutor)
+  const take = (feature: OxideFeature, read: HoldingFeature | Problem) => {
     if ("problem" in read) rejected.push({ id: feature.id, ...read })
     else holdings.push(read)
+  }
+  for (const feature of featuresOf(deployment, HOLDING_PROJECT)) {
+    take(feature, readHolding(deployment, feature, hasExecutor))
+  }
+  for (const feature of featuresOf(deployment, SKY_ESCROW_PROJECT)) {
+    take(feature, readSkyEscrow(deployment, feature))
   }
   return { holdings, rejected }
 }

@@ -45,7 +45,7 @@ export interface MoveEnd {
 
 /** The bridge a move withdraws from and the one it deposits into. */
 export function moveEnds(
-  deployment: HoldingDeployment,
+  deployment: Pick<HoldingDeployment, "base" | "held">,
   direction: MoveDirection,
 ): { source: MoveEnd; destination: MoveEnd } {
   const { base } = deployment

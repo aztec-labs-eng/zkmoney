@@ -8,15 +8,22 @@ import { settleMoves } from "../../../src/core/services/moves/settleMoves"
 import { waitForMoveState } from "../../../src/core/services/moves/waitForMoveState"
 import { later, periodicSteps, sessions, table } from "../../engine/taskTable"
 import { DAI, DAI_PORTAL, DEPLOYMENT, deposited, harness, LISTINGS, VAULT } from "./fixtures"
+import { EXECUTOR, RECOVERY_TX, SKY_DEPLOYMENT, SKY_ESCROW_LISTING, SKY_FACTORY } from "./fixtures"
+import { SKY_LISTING } from "./fixtures"
+import { selectMoveState } from "../../../src/engine/moveState"
+
+/** What `SKY_DEPLOYMENT` lists after the Sky holding: its other holdings, exit-only. */
+const LIST_REST = ["fea-vault-mock", "fea-vault-psm"]
 import { ETH_YIELD_DEPLOYMENT, ETH_YIELD_LISTING, WETH_DEPLOYMENT, WETH_LISTING } from "./fixtures"
 import { WETH_PORTAL } from "./fixtures"
 import type { Harness } from "./fixtures"
 
 function open(h: Harness, listings = LISTINGS, deployment = DEPLOYMENT): MovesService {
-  const { adapters, routes, account, db, moves, withdrawals, node, operationId, wake, now } = h.deps
+  const { adapters, routesFor, account, db, moves, withdrawals, node, operationId, wake, now } =
+    h.deps
   return openMoves({
     adapters,
-    routes,
+    routesFor,
     account,
     db,
     moves,
@@ -66,14 +73,14 @@ describe("openMoves", () => {
       ["fea-vault-eth", "yield", "ready"],
     ])
     await moves.add("fea-vault-eth", 10n)
-    expect(h.account.burned).toEqual([[WETH_PORTAL, "in"]])
+    expect(h.account.burned).toEqual([[WETH_PORTAL, "in", EXECUTOR]])
     expect(h.account.balances.get(WETH_PORTAL)).toBe(40n)
     expect(h.account.balances.get(DAI_PORTAL)).toBe(500n)
   })
 
   it("quotes with the tips on top through its routes", async () => {
     const h = harness()
-    const quote = vi.spyOn(h.deps.routes, "quote")
+    const quote = vi.spyOn(h.routes, "quote")
     await open(h).quote("fea-vault-mock", "in", 100n, { tipsOnTop: true })
     expect(quote).toHaveBeenCalledWith(expect.anything(), "in", 100n, { tipsOnTop: true })
   })
@@ -92,10 +99,55 @@ describe("openMoves", () => {
     await expect(service.send("fea-token-weth", order)).rejects.toMatchObject({
       code: "holding.notNative",
     })
-    vi.spyOn(h.deps.routes, "wrapsNative").mockResolvedValue(true)
+    vi.spyOn(h.routes, "wrapsNative").mockResolvedValue(true)
     const record = await service.send("fea-token-weth", order)
     expect(record).toMatchObject({ recipient: order.recipient, amount: "10", tokenSymbol: "DAI" })
     expect(h.deps.moves.list.get().records).toEqual([])
+  })
+})
+
+describe("openMoves: recovery", () => {
+  const sky = () =>
+    holdingCatalog(SKY_DEPLOYMENT, { portal: DAI_PORTAL }, [SKY_ESCROW_LISTING, SKY_LISTING])
+
+  it("recovers an escrow move the relayer dropped, to the address given", async () => {
+    const h = harness(undefined, undefined, sky())
+    const service = open(h, [SKY_ESCROW_LISTING, SKY_LISTING], SKY_DEPLOYMENT)
+    const move = await service.withdraw("fea-sky-sandbox", 30n)
+    expect(service.recoverable(move)).toBe(true)
+    await h.deps.withdrawals.apply(move.id, { type: "patch", fields: { phase: "done" } })
+
+    const to = `0x${"7a".repeat(20)}` as const
+    expect(await service.recover("fea-sky-sandbox", move.id, to)).toBe(RECOVERY_TX)
+    expect(h.l1.recoveries).toEqual([{ id: move.id, to, account: h.account.recoveryAccount }])
+    expect(h.account.recovered).toEqual([{ to: SKY_FACTORY, data: `0x${"ff".repeat(4)}` }])
+    const recovered = (await h.deps.moves.get(move.id))!
+    expect(recovered).toMatchObject({ phase: "recovered", recoveredTo: to })
+    expect(selectMoveState(recovered, undefined, 0)).toEqual({ kind: "recovered" })
+    await expect(service.recover("fea-sky-sandbox", move.id, to)).rejects.toMatchObject({
+      code: "move.noRecovery",
+    })
+  })
+
+  it("has no recovery for an executor move, or on a front that cannot sign", async () => {
+    const h = harness(undefined, undefined, sky())
+    const service = open(h, [SKY_ESCROW_LISTING, SKY_LISTING], SKY_DEPLOYMENT)
+    const move = await service.add("fea-vault-sky", 100n)
+    expect(service.recoverable(move)).toBe(false)
+    expect(service.recoverable({ rail: undefined })).toBe(false)
+    await expect(
+      service.recover("fea-vault-sky", move.id, `0x${"7a".repeat(20)}`),
+    ).rejects.toMatchObject({ code: "move.noRecovery" })
+
+    delete h.account.recovery
+    expect(service.recoverable({ rail: "skyEscrow" })).toBe(false)
+  })
+
+  it("lists one line per token: the engine's holding over the escrow's, which it still serves", async () => {
+    const h = harness(undefined, undefined, sky())
+    const service = open(h, [SKY_ESCROW_LISTING, SKY_LISTING], SKY_DEPLOYMENT)
+    expect(service.list().map((p) => p.featureId)).toEqual(["fea-vault-sky", ...LIST_REST])
+    expect((await service.balance("fea-sky-sandbox")).amount).toBe(30n)
   })
 })
 
