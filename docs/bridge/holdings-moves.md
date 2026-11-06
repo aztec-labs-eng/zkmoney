@@ -21,11 +21,12 @@ Oxide lists each holding as a feature of the deployment with project `position`,
 
 ## The transition
 
-`moveTransition(record, event, now)` is the one place a move record changes. Its phases run `burning → burned → released → depositSeen → claimed`, with `failed` as the other terminal phase:
+`moveTransition(record, event, now)` is the one place a move record changes. Its phases run `burning → burned → released → depositSeen → claimed`, with `failed` and `migrated` as the other terminal phases:
 
 - `built` creates the record when this device builds the move; `replayed` creates one rebuilt from chain.
 - `burned`: the burn is mined. `released`: the release ran the route. `depositSeen`: the route's portal deposit is on L1, with its inbox index, amount and message key. `claimed`: the deposit is claimed into the destination bridge.
 - `observed` stores the terms' limits read while the release waits; the state selector reads them, never a stored conclusion.
+- `migrated` creates the record of a retired version's move the upgrade imports. A settled one keeps its phase; any other is `migrated`, its funds moved by the upgrade.
 - Only a move not yet released can fail. After the release its funds sit in the destination portal, and only their claim remains.
 
 `runMove` (`moveFlows.ts`) seeds the move with its burn's withdrawal record and writes both in one `db.write`, before the node takes the burn. A burn that never went out, because the node refused it for notes an earlier burn spends, drops the seed and the move in one write. Each move's nonce derives the deposit's claim secret and the route's recovery salt from the master secret.
