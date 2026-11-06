@@ -118,7 +118,8 @@ When a test flakes, add a retry entry, in the PR where it flaked or in a PR of i
 `channel: *ci_channel`, and yourself under `owners`. Link the flake's Linear issue in the PR body
 with "Part of ZKM-<n>". `.github/workflows/label-flaky-test.yml` labels each PR that adds a retry
 entry `flaky-test`. When that PR merges, LabsBox starts a session that finds the flake's cause and
-opens a draft PR that fixes it and removes the entry.
+opens a draft PR that fixes it and removes the entry. `.github/workflows/ping-deflake.yml` pings a person in
+#obsidion-ci when the session starts.
 
 When a CI3 run on `main` fails, `.github/scripts/file-main-failures.mjs` files each failed test command in
 Linear ZKM, from the `ci/<command>` failure statuses that CI3 posts. Each command has one open

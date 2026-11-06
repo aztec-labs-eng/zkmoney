@@ -114,7 +114,7 @@ async function fileFailures(env) {
   const text = `${who}: ${filed.length} test(s) failed on main at ${sha.slice(
     0,
     10,
-  )} (${run}). Assigned to you:\n${filed.join("\n")}`
+  )} (${run}). LabsBox is looking into it. Assigned to you:\n${filed.join("\n")}`
   if (!env.SLACK_BOT_TOKEN) return console.log(`slack (no token): ${text}`)
   const response = await fetch("https://slack.com/api/chat.postMessage", {
     method: "POST",
