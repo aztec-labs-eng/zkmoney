@@ -1,4 +1,4 @@
-# A LabsBox PR that fixes a flaky-test or test-failure issue asks that issue's assignee to review it
+# A LabsBox PR that fixes a CI-filed Linear issue asks that issue's assignee to review it
 # (scripts/request_fix_review.py). pull_request_target runs this file as it is on the base branch, and
 # the job checks out only the base commit, so nothing from the PR runs with the write token.
 name: Request review of a LabsBox fix
@@ -23,13 +23,17 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.base.sha }}
-          sparse-checkout: scripts
+          sparse-checkout: |
+            /scripts/
+            /.github/ci-people.json
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Request review
         env:
           GH_TOKEN: ${{ github.token }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: python3 -I -B scripts/request_fix_review.py
+        run: python3 -B scripts/request_fix_review.py # -I would drop scripts/ from the import path
