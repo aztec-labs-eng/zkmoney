@@ -1,0 +1,141 @@
+{
+  "scenario": "activity",
+  "viewport": "402x879,1280x832",
+  "path": "/settings?flowFixture=success&backupFixture=keys",
+  "ready": {
+    "selector": ".ww-settings__user"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Passkeys",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "html[data-backup-screen=keys]"
+    },
+    {
+      "action": "screenshot",
+      "file": "a1-keys.png",
+      "state": "A1: one passkey, the add ready"
+    },
+    {
+      "action": "goto",
+      "path": "/settings?flowFixture=success&backupFixture=keys-two"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-settings__user"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Passkeys",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "html[data-backup-screen=keys]"
+    },
+    {
+      "action": "screenshot",
+      "file": "a1-keys-two.png",
+      "state": "A1: two passkeys, no add"
+    },
+    {
+      "action": "goto",
+      "path": "/settings?flowFixture=success&backupFixture=keys-unregistered"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-settings__user"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Passkeys",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "html[data-backup-screen=keys]"
+    },
+    {
+      "action": "screenshot",
+      "file": "a1-keys-unregistered.png",
+      "state": "A1: the account is not registered yet"
+    },
+    {
+      "action": "goto",
+      "path": "/settings?flowFixture=success&backupFixture=keys-blocked"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-settings__user"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Passkeys",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "html[data-backup-screen=keys]"
+    },
+    {
+      "action": "screenshot",
+      "file": "a1-keys-blocked.png",
+      "state": "A1 today: a withdrawal in flight holds the add (B1's line)"
+    },
+    {
+      "action": "goto",
+      "path": "/settings?flowFixture=success&backupFixture=keys-unavailable"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-settings__user"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Passkeys",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "html[data-backup-screen=keys]"
+    },
+    {
+      "action": "screenshot",
+      "file": "a1-keys-unavailable.png",
+      "state": "A1 today: no route on this network (B2's line)"
+    },
+    {
+      "action": "goto",
+      "path": "/settings?flowFixture=success&backupFixture=keys-first-passkey"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-settings__user"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Passkeys",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "html[data-backup-screen=keys]"
+    },
+    {
+      "action": "screenshot",
+      "file": "a1-keys-first-passkey.png",
+      "state": "A1 today: signed in with another key (B4's line)"
+    }
+  ],
+  "finalScreenshot": false
+}

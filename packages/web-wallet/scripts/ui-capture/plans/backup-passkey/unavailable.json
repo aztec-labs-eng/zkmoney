@@ -1,0 +1,26 @@
+{
+  "scenario": "activity",
+  "viewport": "402x879,1280x832",
+  "path": "/settings?flowFixture=success&backupFixture=unavailable",
+  "ready": {
+    "selector": ".ww-settings__user"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Passkeys",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "html[data-backup-screen=unavailable]"
+    },
+    {
+      "action": "screenshot",
+      "file": "b2-unavailable.png",
+      "state": "B2: no route on this network"
+    }
+  ],
+  "finalScreenshot": false
+}

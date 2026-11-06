@@ -28,6 +28,8 @@ export function flowFixturePlugin(walletDir) {
     ["features/identity/passkeyAccount.ts", "passkey-account.ts"],
     ["features/registration/nameAvailability.ts", "name-availability.ts"],
     ["features/invite/useInvite.ts", "invite.ts"],
+    ["features/backupPasskey/backupScreen.ts", "backup-screen.ts"],
+    ["features/registration/oxideGenerations.ts", "oxide-generations.ts"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
   const contextConsumers = new Set([
     "features/contacts/ContactPayScreen/ContactPayScreen.tsx",
@@ -51,6 +53,10 @@ export function flowFixturePlugin(walletDir) {
       const owner = importer.split("?")[0]
       if (source === "@obsidion/front-core" && contextConsumers.has(owner)) {
         return path.join(fixtures, "contexts.ts")
+      }
+      // The Passkeys sheet reads its keys through the backup fixture.
+      if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/ui/PasskeysModal.tsx")) {
+        return path.join(fixtures, "passkey-keys.ts")
       }
       // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
       if (source === "@obsidion/sdk" && owner === path.join(walletDir, "src/features/deposit/addressCapacity.ts")) {

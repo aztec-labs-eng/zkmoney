@@ -13,6 +13,8 @@ import { WalletError } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtures"
 import { saveIdentity } from "../../../src/session/account"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { backupFixture, keyPubkey, sessionPubkeyHex } from "./backup-passkey"
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => {
   const tuple = { ...DEMO_OXIDE_TUPLE, l2Token: TOKEN, swapEscrowFactoryV2: SIPA }
@@ -49,6 +51,15 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
     const scope = `${config.network}:${DEMO_COMPLETE_ADDRESS}`
     const atomic = parseUnits(balance, 18)
     await balanceStore.write(scope, DEMO_L2_TOKEN, atomic, undefined, undefined, WALLET_TOKEN_SYMBOL)
+  }
+  // `?backupFixture=<name>`: the names the fixture's keys carry on this device.
+  const backup = backupFixture()
+  if (backup && typeof backup.keys === "object") {
+    const own = await sessionPubkeyHex()
+    const names = Object.fromEntries(
+      backup.keys.flatMap((key) => (key.name ? [[keyPubkey(key, own), key.name]] : [])),
+    )
+    await writeDeviceKeys(seeded.database, { passkeyNames: JSON.stringify(names) })
   }
   if (desktopState()) {
     installDesktopBridge()
