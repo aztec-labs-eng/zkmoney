@@ -93,7 +93,8 @@ Do these things today:
 
 - Make sure your passkey provider syncs your passkey to more than one device.
 - Add a [backup passkey](/docs/passkeys#backup-passkeys) in **Settings > Passkeys**. If your
-  passkey is on a security key or in Windows Hello, that device holds the only copy until you do.
+  passkey is on a security key or in Windows Hello, the backup is your way back in should you lose
+  that device.
 - Test the sign-in on a second device before you put in a large amount.
 - Keep your passkey provider account safe. That account is now the root of your wallet.
 

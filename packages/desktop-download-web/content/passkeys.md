@@ -9,11 +9,13 @@ something goes wrong.
 Your passkey gives zk.money two keys: one for your funds and one for your privacy.
 
 - **Signing key.** Approves every payment. It is the passkey's own key, and it never leaves your
-  passkey. Your account accepts only this key, and it is built into your account's address.
+  passkey. Your account accepts only the signing keys of its own passkeys, and they are built into
+  your account's address.
 - **Secret key.** Reads your balance and your payment history. Your passkey makes it with the
   [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension), which gives a secret
-  value that only this passkey can produce. zk.money keeps it in your browser until you sign out;
-  see [Trust model](/docs/trust) for what that means.
+  value that only this passkey can produce. A [backup passkey](#backup-passkeys) unlocks the same
+  secret key. zk.money keeps it in your browser until you sign out; see [Trust model](/docs/trust)
+  for what that means.
 
 ## <span id="which-passkeys-work"></span>Which passkeys work
 
@@ -30,13 +32,13 @@ The passkey you make at sign-up, your first passkey, must meet stricter rules th
 | Windows Hello | Yes, on Windows 11 | Yes, on Windows 11 | This computer only |
 | YubiKey 5 | Yes | Yes | The key only |
 | Trezor or Ledger | Yes, from a computer | Yes, from a computer | The device, restorable from its recovery phrase |
-| Another security key | No | Yes, if it supports PRF | The key only |
+| Another security key | Not supported yet | Yes, if it supports PRF | The key only |
 
 Proton Pass and Samsung Pass work only when the passkey is made on the device itself, never
 through the QR code. On a computer, choose **Proton Pass** on the sign-up screen. It appears when
 the Proton Pass extension is recognized in Chrome, Edge, Brave or Safari 26.4 or later; Firefox
-cannot reach it. Proton Pass's iPhone app does not give zk.money your secret key, so a wallet made
-with Proton Pass cannot be opened on an iPhone. For Samsung Pass, sign up on the Galaxy phone
+cannot reach it. Proton Pass's iPhone app does not give zk.money your secret key, so it cannot open
+your wallet; a backup passkey in another manager can. For Samsung Pass, sign up on the Galaxy phone
 itself, in any browser. A computer may not reach a Samsung Pass passkey through the QR code, so
 expect to open that wallet on the phone.
 
@@ -44,9 +46,11 @@ zk.money refuses other passkey managers, such as Bitwarden, LastPass, Dashlane a
 Windows Hello on Windows 10. It has not confirmed that they give the same secret key on every
 device, and a secret key that changes would lock you out of your wallet.
 
-A password manager that syncs keeps a copy of your passkey on each of your devices. A security key
-and Windows Hello each hold a single copy: lose the key, or reset or replace the computer, and that
-passkey is gone. Whichever you use, add a [backup passkey](#backup-passkeys).
+A password manager that syncs keeps a copy of your passkey on each of your devices. A YubiKey or
+other security key, and Windows Hello, each hold a single copy: lose the key, or reset or replace
+the computer, and that passkey is gone. A Trezor or Ledger can be restored from its recovery phrase
+(see [Trezor and Ledger](#trezor-ledger)). Whichever you use, add a
+[backup passkey](#backup-passkeys).
 
 ## <span id="trezor-ledger"></span>Trezor and Ledger
 
@@ -70,7 +74,7 @@ it. A backup passkey still lets you into your wallet while the device is out of 
 ## <span id="backup-passkeys"></span>Backup passkeys
 
 A backup passkey is a second passkey that opens the same wallet. If you lose the device that holds
-your first passkey, you sign in with the backup instead.
+your first passkey, you sign in with the backup instead. A wallet can have one backup passkey.
 
 Keep the backup apart from your first passkey: on another device, in another password manager, or
 on a security key. A synced passkey benefits from a backup too, in case you lose access to your
@@ -79,11 +83,11 @@ key or Windows Hello, the home screen reminds you to add one.
 
 ### <span id="add-backup"></span>Adding a backup passkey
 
-Open **Settings > Passkeys > Add a backup passkey** once your tag is active, then follow the steps
-on screen:
+Open **Settings > Passkeys** once your tag is active. On a computer, choose where the backup
+passkey should live under **Where should your backup passkey live?** Then choose
+**Add a backup passkey** and follow the steps on screen:
 
-1. **Create the backup.** zk.money asks **Where should your backup passkey live?** Pick a place and
-   save the new passkey there.
+1. **Create the backup.** Save the new passkey when your browser or phone asks.
 2. **Approve it with your current passkey.** Only a passkey already on your account can add
    another, so this is the passkey you signed in with.
 3. **Fund the change.** Adding a backup moves your wallet to a new account that both passkeys open.
@@ -103,9 +107,8 @@ needed.
 
 ### <span id="sign-in-with-backup"></span>Signing in with a backup passkey
 
-On any device, open zk.money, type your tag on the sign-in screen, and pick your backup passkey. To
-add another backup, or to move funds found at your earlier address, sign in with your first
-passkey.
+On a device that can reach your backup passkey, open zk.money, type your tag on the sign-in screen,
+and pick the backup. To move funds found at your earlier address, sign in with your first passkey.
 
 ## <span id="reaching-your-passkey"></span>Reaching your passkey
 
@@ -363,13 +366,13 @@ it does not open your wallet. See [A passkey is left over](#leftover-passkey) to
 - **"… can't make a backup key on this device."** Use another passkey manager or a security key.
 - **"Your security key answered, but this device couldn't get the key material a backup
   needs."** Try another security key, or this device's passkey manager.
-- **"The passkey was saved without checking it was you."** Try again, and unlock with your face,
-  fingerprint or PIN when asked.
+- **"The passkey was saved without checking it was you, so it can't be a backup."** Try again, and
+  unlock with your face, fingerprint or PIN when asked.
 - **"A different passkey answered than the one just made."** Try again, and pick the new passkey.
 - **"This passkey can't be a backup: its credential id is longer than the account can store."**
   Cancel, and use another passkey.
-- **"Use your first passkey to add a backup."** You signed in with a backup. Sign out, then sign
-  in with your first passkey.
-- **"You need at least … to add a backup."** Add funds until your balance covers the amount shown.
+- **"Use your first passkey to add a backup"**. Sign out, then sign in with the passkey you made at
+  sign-up.
+- **"You need at least … to add a backup"**. Add funds until your balance covers the amount shown.
 - **"Finish your withdrawal first"**, **"Finish your Savings move first"**, or a line about a
   payment link. Complete or cancel that action, then add the backup.

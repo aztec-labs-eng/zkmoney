@@ -109,9 +109,10 @@ soundness fault in the Aztec Network *and* a compromised enclave at the same tim
 
 ## Losing your passkey
 
-**If you lose your passkey, you lose the wallet.** Both your [keys](/docs/passkeys#two-keys) come
-from the passkey and from nothing else. zk.money holds no copy, there is no escrow, and no one can
-restore your account.
+**If you lose every passkey on your account, you lose the wallet.** Both your
+[keys](/docs/passkeys#two-keys) come from your passkeys and from nothing else. zk.money holds no
+copy, there is no escrow, and no one can restore your account. A
+[backup passkey](/docs/passkeys#backup-passkeys) keeps one lost device from costing you the wallet.
 
 zk.money works out your secret key from your passkey each time you sign in, and holds it in your
 browser, unencrypted, until you sign out. Someone who gets it, for example through a harmful browser
