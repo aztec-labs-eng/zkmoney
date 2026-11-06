@@ -13,6 +13,7 @@ import {
   type PersistentStore,
   type ProvingGate,
   type Turn,
+  createClock,
   memoryStore,
   type ReadonlyStore,
   type Store,
@@ -124,6 +125,8 @@ export interface Page extends PageSessions, PageWallet {
   visible: ReadonlyStore<boolean>
   /** Every poll on outside state waits on it; a test world wakes it. */
   pace: Pace
+  /** Wall time each second, ticking while a countdown reads it. */
+  seconds: ReadonlyStore<number>
   /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
   leaving: Store<boolean>
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
@@ -232,6 +235,7 @@ export function openPage(
     auth,
     visible: documentVisible,
     pace,
+    seconds: createClock(1000),
     leaving: memoryStore(false),
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
     activeSince: memoryStore(performance.timeOrigin),
