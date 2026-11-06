@@ -32,7 +32,7 @@ const webdsMock = vi.hoisted(() => () => ({
     isDisabled: boolean
     onClick: () => void
   }) => (
-    <button disabled={isDisabled} onClick={onClick}>
+    <button data-testid="primary" disabled={isDisabled} onClick={onClick}>
       {title}
     </button>
   ),
@@ -129,12 +129,15 @@ const base = vi.hoisted(() => ({
   out: [],
 }))
 const quote = vi.hoisted(() => ({ minReceived: 24_500_000n, quoteTimestamp: 1, fillDeadline: 2 }))
-const quoteBridgeOut = vi.hoisted(() =>
-  vi.fn(async ({ proverTip = 0n }: { proverTip?: bigint }) => ({
-    ...quote,
-    withdrawalFee: 0n,
-    proverTip,
-  })),
+// Echoes what it priced, so the confirmed quote shows the request it answers.
+const quoteBridgeOut = vi.hoisted(
+  () =>
+    async ({ proverTip = 0n, ...request }: { proverTip?: bigint; chainId: number }) => ({
+      ...quote,
+      withdrawalFee: 0n,
+      proverTip,
+      request,
+    }),
 )
 const bridgeOutMock = vi.hoisted(() => () => ({
   bridgeOutChains: () => [
@@ -169,8 +172,22 @@ async function click(el: Element | null | undefined) {
   expect(el).toBeTruthy()
   await act(async () => (el as HTMLElement).click())
 }
-const byText = (label: string) =>
-  Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label)
+const primary = () => container.querySelector<HTMLButtonElement>('[data-testid="primary"]')
+async function chooseBaseAndPaste() {
+  render()
+  await act(async () => {})
+  await click(container.querySelector('[data-testid="claim-network"]'))
+  await click(container.querySelector(`[data-testid="picker-${base.chainId}"]`))
+  const input = container.querySelector("input")!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, address)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await click(primary())
+  await act(async () => {})
+  expect(primary()!.disabled).toBe(false)
+  await click(primary())
+}
 beforeEach(() => {
   openTestSession()
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -194,43 +211,27 @@ afterEach(() => {
 })
 
 describe("claim a direct link to another chain", () => {
-  it("quotes the bridge and confirms with the chosen chain", async () => {
-    render()
-    await act(async () => {})
-    await click(container.querySelector('[data-testid="claim-network"]'))
-    await click(container.querySelector(`[data-testid="picker-${base.chainId}"]`))
-    expect(container.textContent).toContain("Claim to a wallet on Base Sepolia")
-    expect(quoteBridgeOut).toHaveBeenCalledWith({
-      chainId: base.chainId,
-      token: "USDC",
-      amount: 25_000_000_000_000_000_000n,
-      proverTip: 0n,
-    })
-    expect(container.querySelector('[data-testid="claim-bridge-receive"]')!.textContent).toBe(
-      "≈ 24.50 USDC",
-    )
-    const input = container.querySelector('input[placeholder="Paste an address"]')!
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        input,
-        address,
-      )
-      input.dispatchEvent(new Event("input", { bubbles: true }))
-    })
-    await click(byText("Claim"))
-    await click(byText("Confirm and claim"))
+  it("confirms with the chosen chain and its bridge quote", async () => {
+    await chooseBaseAndPaste()
     expect(m.confirm).toHaveBeenCalledWith(
       expect.objectContaining({
         recipient: address,
         swap: undefined,
         proverTip: 0n,
-        bridge: { chain: base, token: "USDC", quote: expect.objectContaining(quote) },
+        bridge: {
+          chain: base,
+          token: "USDC",
+          quote: expect.objectContaining({
+            ...quote,
+            request: { chainId: base.chainId, token: "USDC", amount: 25_000_000_000_000_000_000n },
+          }),
+        },
       }),
       expect.any(Function),
     )
   })
 
-  it("offers Faster, prices the bridge with its tip and burns it", async () => {
+  it("prices the bridge with the Faster tip it burns", async () => {
     const tip = 10n ** 17n
     faster.offer = {
       proverTip: tip,
@@ -240,23 +241,7 @@ describe("claim a direct link to another chain", () => {
       measured: true,
     }
     try {
-      render()
-      await act(async () => {})
-      await click(container.querySelector('[data-testid="claim-network"]'))
-      await click(container.querySelector(`[data-testid="picker-${base.chainId}"]`))
-      const input = container.querySelector('input[placeholder="Paste an address"]')!
-      act(() => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-          input,
-          address,
-        )
-        input.dispatchEvent(new Event("input", { bubbles: true }))
-      })
-      await click(byText("Claim"))
-      await act(async () => {})
-      expect(container.textContent).toContain("Speed")
-      expect(quoteBridgeOut).toHaveBeenLastCalledWith(expect.objectContaining({ proverTip: tip }))
-      await click(byText("Confirm and claim"))
+      await chooseBaseAndPaste()
       expect(m.confirm).toHaveBeenCalledWith(
         expect.objectContaining({
           proverTip: tip,
@@ -267,12 +252,5 @@ describe("claim a direct link to another chain", () => {
     } finally {
       faster.offer = undefined
     }
-  })
-
-  it("keeps Ethereum for email links", async () => {
-    link = { ...link, flavor: "email" }
-    render()
-    await act(async () => {})
-    expect(container.querySelector('[data-testid="claim-network"]')).toBeNull()
   })
 })

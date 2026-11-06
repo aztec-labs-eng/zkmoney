@@ -3,13 +3,8 @@ import {
   createPublicClient,
   erc20Abi,
   formatUnits,
-  BaseError,
   http,
-  HttpRequestError,
   isAddressEqual,
-  LimitExceededRpcError,
-  TimeoutError,
-  parseUnits,
   type Address,
   type Hex,
 } from "viem"
@@ -33,7 +28,7 @@ import { CornerButton } from "../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../ui/Modal"
 import { PickerList } from "../../ui/PickerList"
 import { ChainIcon } from "../../ui/ChainIcon"
-import { amountError, floorTo, shortL1Addr, usdFigure } from "../../ui/format"
+import { floorTo, shortL1Addr, usdFigure } from "../../ui/format"
 import { coinFigure, displayDecimals } from "../../ui/coinDecimals"
 import { showReportableError } from "../../errors/errorModal"
 import { useSession } from "../../session/session"
@@ -45,11 +40,15 @@ import reviewCopy from "./DepositReview/DepositReview.copy"
 import { BridgeInStatus, bridgeInUnits, type BridgeInWatch } from "./BridgeInStatus/BridgeInStatus"
 import {
   bridgeChainFor,
+  bridgeCharged,
   bridgeFeeUsd,
   bridgeLanding,
+  bridgeRefusedFee,
+  bridgeSize,
   bridgeUsdValue,
   bridgeRoutes,
   isNativeToken,
+  isUnreachable,
   originChainReader,
   tokenAddress,
 } from "./bridgeChains"
@@ -142,16 +141,6 @@ export function SwitchAccountModal({
     </Modal>
   )
 }
-
-/** An RPC that refused, rate-limited or timed out a read. */
-const isUnreachable = (e: unknown) =>
-  e instanceof BaseError &&
-  !!e.walk(
-    (c) =>
-      c instanceof HttpRequestError ||
-      c instanceof TimeoutError ||
-      c instanceof LimitExceededRpcError,
-  )
 
 /** How far the send's fresh quote may be worse than the review before the review shows it. */
 const REPRICE_PERCENT = 1n
@@ -299,31 +288,30 @@ export function BridgeInModal({
   // The quote's input and fee are in the origin token's units; what lands is in the landing's.
   const inDecimals = originDecimals ?? originCoin?.decimals ?? 6
   const outDecimals = landing?.decimals ?? 18
-  // A request fixes what lands. Typed in From, the amount leaves the wallet, fee included; typed in
-  // To, it reaches the private balance and the quote asks for what must land for that.
-  const toTyped = fixedAmount === undefined && side === "to"
-  const exactOutput = fixedAmount !== undefined || toTyped
+  const size = bridgeSize({
+    amount,
+    side,
+    fixedAmount,
+    maxed,
+    balance,
+    inDecimals,
+    outDecimals,
+    needed: landing && needed ? (atomic) => needed(landing, atomic) : undefined,
+  })
+  const {
+    toTyped,
+    exactOutput,
+    sendsAll,
+    error: typedError,
+    typed: typedAtomic,
+    output: outputAtomic,
+  } = size
   const fromPlaces = displayDecimals(symbol ?? "")
   // MAX shows the balance to the coin's display decimals and sends all of it.
   const maxText = balance !== undefined ? floorTo(balance, inDecimals, fromPlaces) : undefined
-  const sendsAll = maxed && !exactOutput && balance !== undefined
   if (sendsAll && maxText !== amount) setAmount(maxText!)
-  const typedError = amountError(amount, exactOutput ? outDecimals : inDecimals)
-  const typed = amount && !typedError ? Number(amount) : NaN
-  const typedAtomic = sendsAll
-    ? balance
-    : Number.isFinite(typed) && typed > 0
-    ? parseUnits(amount, exactOutput ? outDecimals : inDecimals)
-    : undefined
-  // Typed in To, nothing is quoted until the deposit fee is known.
-  const outputAtomic =
-    toTyped && typedAtomic && landing && needed ? needed(landing, typedAtomic) : typedAtomic
-  const sized = () =>
-    exactOutput ? { outputAmount: outputAtomic! } : { inputAmount: typedAtomic! }
-  // The most the wallet is charged, which the review shows as From. A request pays its exact
-  // amount, so the bridge may pull up to its slippage; a deposit sends its quote's input exactly.
-  const charged = (q: BridgeInQuote) =>
-    fixedAmount !== undefined ? q.maxInputAmount : q.inputAmount
+  // The most the wallet is charged, which the review shows as From.
+  const charged = (q: BridgeInQuote) => bridgeCharged(q, fixedAmount !== undefined)
   const lands = exactOutput ? outputAtomic : quote?.outputAmount
   const routeChain = route?.chain
   const originChain = useMemo(() => routeChain && bridgeChainFor(routeChain), [routeChain])
@@ -377,7 +365,7 @@ export function BridgeInModal({
       inputToken: originAddress!,
       destinationChainId: l1ChainId,
       outputToken: landing!.address as Address,
-      ...sized(),
+      ...size.request!,
       depositor,
       recipient: depositor,
     })
@@ -690,17 +678,17 @@ export function BridgeInModal({
     quote ?? (quoting && lastQuote && lastQuote.origin === feeOrigin ? lastQuote.quote : undefined)
 
   const fixed = fixedAmount !== undefined
-  // Across refusing an amount under its fees names both in one unit: the fee is the typed amount
-  // times their ratio, in dollars at the landing coin or the last quote's rate.
-  const refused = quoteError && acrossBelowFee(quoteError.error)
-  const refusedFee = (() => {
-    if (!refused || !typedAtomic || refused.amount === 0n) return undefined
-    const share = (atomic: bigint) => (atomic * refused.fee) / refused.amount
-    if (exactOutput) return usdFigure(formatUnits(share(outputAtomic ?? typedAtomic), outDecimals))
-    if (dollars) return usdFigure(formatUnits(share(typedAtomic), inDecimals))
-    const usd = lastQuote && bridgeUsdValue(lastQuote.quote, share(typedAtomic), outDecimals)
-    return usd !== undefined ? usdFigure(usd) : inFigure(share(typedAtomic))
-  })()
+  const refusedFee = bridgeRefusedFee({
+    refused: quoteError && acrossBelowFee(quoteError.error),
+    typed: typedAtomic,
+    output: outputAtomic,
+    exactOutput,
+    dollars,
+    inDecimals,
+    outDecimals,
+    rate: lastQuote?.quote,
+    symbol: symbol ?? "",
+  })
   // The amount cannot cover the bridge's fee: nothing lands, or Across says so.
   const belowFee = (!!quote && quote.outputAmount <= 0n) || refusedFee !== undefined
   const belowFeeFigure = refusedFee ?? (quote && feeValue(quote))

@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest"
+import { BaseError, HttpRequestError, LimitExceededRpcError, TimeoutError } from "viem"
+import type { BridgeInQuote } from "@obsidion/front-core"
 import type { ConfigBridge } from "@obsidion/config-client"
 import {
+  bridgeCharged,
   bridgeFeeUsd,
+  bridgeRefusedFee,
   bridgeRoutes,
+  bridgeSize,
   bridgeUsdValue,
   firstDepositNetwork,
+  isUnreachable,
   preferredBridgeChain,
 } from "../../../src/features/deposit/bridgeChains"
 import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
@@ -100,5 +106,117 @@ describe("bridgeRoutes", () => {
 
   it("lists none without a landing coin", () => {
     expect(bridgeRoutes(bridge, undefined)).toEqual([])
+  })
+})
+
+describe("bridgeSize", () => {
+  const size = (over: Partial<Parameters<typeof bridgeSize>[0]>) =>
+    bridgeSize({ amount: "", side: "from", maxed: false, inDecimals: 6, outDecimals: 18, ...over })
+  const fee = (atomic: bigint) => atomic + 5n * 10n ** 17n
+
+  it.each([
+    [
+      "From sends the typed amount, fee included",
+      { amount: "500.5" },
+      { inputAmount: 500_500_000n },
+    ],
+    [
+      "MAX sends the whole balance, the fee coming out of it",
+      { amount: "999.99", maxed: true, balance: 1_000_000_000n },
+      { inputAmount: 1_000_000_000n },
+    ],
+    [
+      "a request lands its fixed amount exactly, the fee on top",
+      { amount: "20", fixedAmount: "20", maxed: true, balance: 1n },
+      { outputAmount: 20n * 10n ** 18n },
+    ],
+    [
+      "To lands what the private balance needs",
+      { amount: "100", side: "to" as const, needed: fee },
+      { outputAmount: 1005n * 10n ** 17n },
+    ],
+    [
+      "To quotes nothing until the deposit fee is known",
+      { amount: "100", side: "to" as const, needed: () => undefined },
+      undefined,
+    ],
+    ["zero quotes nothing", { amount: "0" }, undefined],
+    ["more decimals than the coin quotes nothing", { amount: "1.1234567" }, undefined],
+  ])("%s", (_, over, request) => {
+    expect(size(over).request).toEqual(request)
+  })
+})
+
+describe("bridgeCharged", () => {
+  const quote = { inputAmount: 20_500_000n, maxInputAmount: 20_600_000n }
+
+  it("charges a deposit its quote's input and a request the most the bridge may pull", () => {
+    expect(bridgeCharged(quote, false)).toBe(20_500_000n)
+    expect(bridgeCharged(quote, true)).toBe(20_600_000n)
+  })
+})
+
+describe("bridgeRefusedFee", () => {
+  // Across: "Bridge amount 3000000 is too low to cover bridge fees 3313944".
+  const refused = { amount: 3_000_000n, fee: 3_313_944n }
+  const base = {
+    refused,
+    typed: 3_000_000n,
+    output: 3_000_000n,
+    exactOutput: false,
+    dollars: true,
+    inDecimals: 6,
+    outDecimals: 18,
+    symbol: "USDC",
+  }
+  const rate = {
+    inputAmount: 1n * 10n ** 18n,
+    fee: 0n,
+    outputAmount: 3000n * 10n ** 18n,
+  } as BridgeInQuote
+
+  it.each([
+    ["a dollar coin's fee in dollars", {}, "$3.31"],
+    [
+      "an exact output's fee at the landing coin",
+      { exactOutput: true, output: 3n * 10n ** 18n },
+      "$3.31",
+    ],
+    [
+      "another coin's fee at the last quote's rate",
+      { dollars: false, inDecimals: 18, typed: 10n ** 15n, symbol: "ETH", rate },
+      "$3.31",
+    ],
+    [
+      "another coin's fee in that coin without a quote",
+      { dollars: false, inDecimals: 18, typed: 10n ** 15n, symbol: "ETH" },
+      "0.0011 ETH",
+    ],
+    ["nothing without a refusal", { refused: undefined }, undefined],
+    ["nothing for a zero amount", { refused: { amount: 0n, fee: 1n } }, undefined],
+    ["nothing before an amount is typed", { typed: undefined }, undefined],
+  ])("names %s", (_, over, figure) => {
+    expect(bridgeRefusedFee({ ...base, ...over })).toBe(figure)
+  })
+})
+
+describe("isUnreachable", () => {
+  it.each([
+    [
+      "a refused request",
+      new HttpRequestError({ url: "https://mainnet.base.org", status: 429 }),
+      true,
+    ],
+    ["a timeout", new TimeoutError({ body: {}, url: "https://mainnet.base.org" }), true],
+    ["a rate limit", new LimitExceededRpcError(new Error("limit")), true],
+    [
+      "a wrapped refusal",
+      new BaseError("read failed", { cause: new HttpRequestError({ url: "x" }) }),
+      true,
+    ],
+    ["another viem error", new BaseError("reverted"), false],
+    ["a plain error", new Error("rpc down"), false],
+  ])("%s is unreachable: %s", (_, error, unreachable) => {
+    expect(isUnreachable(error)).toBe(unreachable)
   })
 })

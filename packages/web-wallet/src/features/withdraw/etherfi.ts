@@ -71,8 +71,8 @@ export function useEtherfiAvailable(enabled = true): boolean | undefined {
   return !!tuple?.swapEscrowFactoryV2?.trim() && !!tuple?.operationExecutor?.trim()
 }
 
-/** The most recently used saved ether.fi Cash address of `book`; undefined while it reads. */
-function savedEtherfiAddress({
+/** The most recently used live ether.fi Cash address of `book`; undefined while it reads. */
+export function savedEtherfiAddress({
   records,
   loaded,
   failed,

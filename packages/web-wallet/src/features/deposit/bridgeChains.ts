@@ -1,8 +1,13 @@
 import {
+  BaseError,
   createPublicClient,
   erc20Abi,
   http,
+  HttpRequestError,
   isAddressEqual,
+  LimitExceededRpcError,
+  parseUnits,
+  TimeoutError,
   TransactionNotFoundError,
   TransactionReceiptNotFoundError,
   type Address,
@@ -17,6 +22,7 @@ import {
   WalletError,
   type BridgeInDepositLookup,
   type BridgeInProvider,
+  type BridgeInQuote,
   type FillReader,
   type OriginChain,
 } from "@obsidion/front-core"
@@ -24,6 +30,8 @@ import type { ConfigBridge, ConfigBridgeChain } from "@obsidion/config-client"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { isDemoMode } from "../../dev/demoFlag"
+import { amountError, usdFigure } from "../../ui/format"
+import { coinFigure } from "../../ui/coinDecimals"
 import { bridgeChainFor, profileBridge } from "../../session/walletChains"
 import type { DepositTokenOption } from "../sipa/loadDepositFacts"
 
@@ -82,6 +90,103 @@ export function bridgeUsdValue(
 /** The L1 coin every bridge-in lands as: the one the sweep deposits unswapped. */
 export const bridgeLanding = (coins: DepositTokenOption[]) =>
   coins.find((c) => !c.swapped && c.address.toLowerCase() === c.settlesIn.toLowerCase())
+
+/** An RPC that refused, rate-limited or timed out a read. */
+export const isUnreachable = (e: unknown) =>
+  e instanceof BaseError &&
+  !!e.walk(
+    (c) =>
+      c instanceof HttpRequestError ||
+      c instanceof TimeoutError ||
+      c instanceof LimitExceededRpcError,
+  )
+
+/**
+ * What a bridge-in quotes for the typed amount. A request fixes what lands. Typed in From, the
+ * amount leaves the wallet, fee included; typed in To, it reaches the private balance and the quote
+ * asks for what must land for that. MAX sends the whole balance.
+ */
+export function bridgeSize({
+  amount,
+  side,
+  fixedAmount,
+  maxed,
+  balance,
+  inDecimals,
+  outDecimals,
+  needed,
+}: {
+  amount: string
+  side: "from" | "to"
+  fixedAmount?: string
+  maxed: boolean
+  balance?: bigint
+  inDecimals: number
+  outDecimals: number
+  /** What must land for `amount` to reach the private balance; unknown until the fee is. */
+  needed?: (amount: bigint) => bigint | undefined
+}) {
+  const toTyped = fixedAmount === undefined && side === "to"
+  const exactOutput = fixedAmount !== undefined || toTyped
+  const sendsAll = maxed && !exactOutput && balance !== undefined
+  const error = amountError(amount, exactOutput ? outDecimals : inDecimals)
+  const n = amount && !error ? Number(amount) : NaN
+  const typed = sendsAll
+    ? balance
+    : Number.isFinite(n) && n > 0
+    ? parseUnits(amount, exactOutput ? outDecimals : inDecimals)
+    : undefined
+  const output = toTyped && typed && needed ? needed(typed) : typed
+  const request =
+    typed && output ? (exactOutput ? { outputAmount: output } : { inputAmount: typed }) : undefined
+  return { toTyped, exactOutput, sendsAll, error, typed, output, request }
+}
+
+/**
+ * The most a quote charges the wallet. A request pays its exact amount, so the bridge may pull up
+ * to its slippage; a deposit sends its quote's input exactly.
+ */
+export const bridgeCharged = (
+  quote: Pick<BridgeInQuote, "inputAmount" | "maxInputAmount">,
+  request: boolean,
+) => (request ? quote.maxInputAmount : quote.inputAmount)
+
+/**
+ * The fee Across names when refusing an amount under it, as a figure: the typed amount times their
+ * ratio, in dollars at the landing coin or `rate`'s, else in the origin coin.
+ */
+export function bridgeRefusedFee({
+  refused,
+  typed,
+  output,
+  exactOutput,
+  dollars,
+  inDecimals,
+  outDecimals,
+  rate,
+  symbol,
+}: {
+  refused: { amount: bigint; fee: bigint } | undefined
+  typed: bigint | undefined
+  output: bigint | undefined
+  exactOutput: boolean
+  /** The origin coin is a dollar coin. */
+  dollars: boolean
+  inDecimals: number
+  outDecimals: number
+  /** The last quote, for its rate into the landing coin. */
+  rate?: BridgeInQuote
+  symbol: string
+}): string | undefined {
+  if (!refused || !typed || refused.amount === 0n) return undefined
+  const share = (atomic: bigint) => (atomic * refused.fee) / refused.amount
+  if (exactOutput) return usdFigure(formatUnits(share(output ?? typed), outDecimals))
+  if (dollars) return usdFigure(formatUnits(share(typed), inDecimals))
+  const usd = rate && bridgeUsdValue(rate, share(typed), outDecimals)
+  return usd !== undefined
+    ? usdFigure(usd)
+    : coinFigure(formatUnits(share(typed), inDecimals), symbol)
+}
 
 /** Where bridging opens: the profile's first chain that is not the L1. */
 export const preferredBridgeChain = <T extends { chainId: number }>(

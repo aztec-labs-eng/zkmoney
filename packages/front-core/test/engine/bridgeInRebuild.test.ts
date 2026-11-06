@@ -244,26 +244,35 @@ describe("bridgeInRebuild task", () => {
   })
 
   it("leaves alone deposits this device sent, unfunded ones, ones not plain, and transfers", async () => {
-    const h = harness([
+    const deposits = [
       replayed({ replayed: undefined }),
       replayed({ fundingTxHash: undefined }),
       replayed({ intent: "registration" }),
       replayed({ direct: { recipientCommitment: "0x01" } }),
       replayed({ funding: "transfer" }),
-    ])
+    ]
+    const h = harness(deposits)
     await run(h)()
     expect(h.deps.fills.fill).not.toHaveBeenCalled()
+    expect(h.store.get().records).toEqual(deposits)
+    expect(await h.deps.bridgeIns.all()).toEqual([])
   })
 
   it("leaves alone a deposit a bridge-in already pays, and waits for the deposits to load", async () => {
     const h = harness()
     await rebuildBridgeIn(replayed(), h.deps)
+    const paid = await h.deps.bridgeIns.all()
+    const deposits = h.store.get().records
     h.deps.fills.fill.mockClear()
     await run(h)()
     expect(h.deps.fills.fill).not.toHaveBeenCalled()
+    expect(h.store.get().records).toEqual(deposits)
+    expect(await h.deps.bridgeIns.all()).toEqual(paid)
     const loading = harness()
     loading.store.set({ records: [replayed()], loaded: false, failed: false })
     await run(loading)()
     expect(loading.deps.fills.fill).not.toHaveBeenCalled()
+    expect(fundingOf(loading)).toBeUndefined()
+    expect(await loading.deps.bridgeIns.all()).toEqual([])
   })
 })

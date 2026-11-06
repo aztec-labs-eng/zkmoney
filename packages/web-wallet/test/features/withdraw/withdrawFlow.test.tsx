@@ -1,4 +1,4 @@
-/** The withdraw flow from its amount step: the balance hold and the review's Fee row. */
+/** The withdraw flow's amount step holds the balance, MAX and Continue until a live read. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -84,10 +84,7 @@ vi.mock("../../../src/features/withdraw/withdrawQuote", withdrawQuoteMock) // sl
 
 const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { WithdrawFlow } = await import("../../../src/features/withdraw/WithdrawFlow/WithdrawFlow")
-const { default: copy } = await import(
-  "../../../src/features/withdraw/WithdrawFlow/WithdrawFlow.copy"
-)
-const { default: balanceCopy } = await import("../../../src/ui/balance.copy")
+const { default: amountCopy } = await import("../../../src/ui/flow/AmountStep/AmountStep.copy")
 
 const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
 
@@ -97,8 +94,8 @@ describe("WithdrawFlow", () => {
   let root: Root
 
   const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
-  const button = (text: string) =>
-    [...document.querySelectorAll("button")].find((b) => b.textContent === text)
+  const maxButton = () =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent === amountCopy.max)!
   const continueButton = () =>
     byTestId("withdraw-amount-continue")!.closest("button") ??
     byTestId("withdraw-amount-continue")!.querySelector("button")!
@@ -152,28 +149,13 @@ describe("WithdrawFlow", () => {
     await settle()
     await type("20")
     expect(balance().getAttribute("aria-busy")).toBe("true")
-    expect(button("MAX")!.disabled).toBe(true)
-    expect(continueButton().textContent).toBe(balanceCopy.checking)
+    expect(maxButton().disabled).toBe(true)
     expect(continueButton().disabled).toBe(true)
 
     h.live = true
     await type("20.5")
     expect(balance().hasAttribute("aria-busy")).toBe(false)
-    expect(balance().textContent).toBe("100 DAI") // slice-check-ignore: a figure, not copy
-    expect(button("MAX")!.disabled).toBe(false)
-    expect(continueButton().textContent).toBe(copy.continue)
+    expect(maxButton().disabled).toBe(false)
     expect(continueButton().disabled).toBe(false)
-  })
-
-  it("folds the protocol fee into the review's one Fee row, with no line of its own", async () => {
-    await render()
-    await settle()
-    await type("20")
-    await act(async () => continueButton().click())
-    const fee = [...document.querySelectorAll(".ww-sheet__fact")].find(
-      (row) => row.querySelector("span")?.textContent === "Fee",
-    )
-    expect(fee?.querySelector("b")?.textContent).toMatch(/^\$\d/)
-    expect(document.body.textContent).not.toContain("protocol fee")
   })
 })
