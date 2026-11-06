@@ -6,7 +6,7 @@ export type GroupService = "l1"
 const TIMEOUT_MS: Record<GroupService, number> = { l1: 15_000 }
 
 /** Statuses a `Response` may not carry a body with. */
-const NULL_BODY = new Set([204, 205, 304])
+const NULL_BODY: ReadonlySet<number> = new Set([204, 205, 304])
 
 /**
  * The `fetch` an isolation group's requests to `service` use, one per group's transport. It fails

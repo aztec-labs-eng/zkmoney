@@ -22,6 +22,7 @@ export function spreadOver(windowMs: number, random: () => number = Math.random)
 
 const MIN_GAP_MS = 200
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let nextStart = 0
 
 /**
