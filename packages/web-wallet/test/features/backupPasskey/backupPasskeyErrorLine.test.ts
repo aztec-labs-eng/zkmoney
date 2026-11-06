@@ -42,7 +42,7 @@ describe("errorLine", () => {
   it("says why a passkey can't be a backup, in the refusal's own words", () => {
     for (const kind of BACKUP_REFUSAL_KINDS) {
       const refusal = markPasskeyWritten(new BackupPasskeyRefusedError(kind))
-      expect(errorLine(refusal)).toBe(`${refusal.message} ${panelCopy.leftoverPasskey}`)
+      expect(errorLine(refusal)).toBe([refusal.message, panelCopy.leftoverPasskey].join(" "))
       expect(errorLine(new LeftoverPasskeyError(refusal))).toBe(errorLine(refusal))
     }
   })

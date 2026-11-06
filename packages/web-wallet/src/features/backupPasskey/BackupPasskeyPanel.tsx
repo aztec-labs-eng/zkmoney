@@ -21,6 +21,7 @@ import {
 import { BackupPasskeyRefusedError, passkeyWritten } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
+import { errorMessage } from "../../errors/catalog"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { shortAddr, tokenFigure, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
@@ -100,7 +101,7 @@ const refusalLine: Partial<Record<FlowRefusal, string>> = {
 }
 
 function failureLine(error: unknown): string {
-  if (error instanceof BackupPasskeyRefusedError) return error.message
+  if (error instanceof BackupPasskeyRefusedError) return errorMessage(error)
   if (error instanceof DepositReadError) return error.message
   if (error instanceof RotationRouteNotLiveError) return panelCopy.routeNotLive
   if (error instanceof BackupCredentialIdLengthError) return panelCopy.credentialIdTooLong
