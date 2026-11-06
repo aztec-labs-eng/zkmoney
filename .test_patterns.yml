@@ -13,4 +13,9 @@ channels:
 names:
   - gregorio: &gregorio "U0689QRCE9L"
 
-tests: []
+tests:
+  # The paylink spec's claim countdown at times does not appear within the spec's wait; a rerun passes.
+  - regex: "scripts/run_test\\.sh packages/web-wallet e2e/payments/paylink\\.spec\\.ts"
+    error_regex: "getByText\\('Ready to claim in'\\)"
+    retry: true
+    channel: *ci_channel
