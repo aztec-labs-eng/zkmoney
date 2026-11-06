@@ -327,6 +327,7 @@ export default migrated({
     "src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.tsx",
     "src/features/backupPasskey/screens/AddTracker/AddTracker.tsx",
     "src/features/backupPasskey/screens/AddingScreen/AddingScreen.tsx",
+    "src/features/backupPasskey/screens/DelayedSheet/DelayedSheet.tsx",
     "src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.tsx",
     "src/features/backupPasskey/screens/DoneScreen/DoneScreen.tsx",
     "src/features/backupPasskey/screens/FinishScreen/FinishScreen.tsx",

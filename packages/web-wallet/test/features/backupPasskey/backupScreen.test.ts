@@ -154,6 +154,7 @@ describe("selectBackupScreen, a saved rotation", () => {
         sent: 2n * DAI,
         fees: { withdrawal: DAI / 5n, accountChange: (4n * DAI) / 10n },
         credited: (14n * DAI) / 10n,
+        cost: (6n * DAI) / 10n,
         takesMs: BACKUP_ADD_TAKES_MS,
         approvals: 1,
         refunds: 0,
@@ -227,12 +228,12 @@ describe("selectBackupScreen, a saved rotation", () => {
   })
 
   it("names where the backup was saved, and what the add charged once paid", () => {
-    expect(at(createdRecord())).not.toHaveProperty("saved")
+    expect(at(createdRecord())).not.toHaveProperty("savedIn")
     expect(at(createdRecord(), null)).not.toHaveProperty("paid")
     const key = createdRecord({ backup: { ...createdRecord().backup, securityKey: true } })
-    expect(at(key, null)).toMatchObject({ saved: { securityKey: true } })
+    expect(at(key, null)).toMatchObject({ savedIn: { securityKey: true } })
     const manager = createdRecord({ backup: { ...createdRecord().backup, prfAaguid: BITWARDEN } })
-    expect(at(manager, null)).toMatchObject({ saved: { manager: providerNameFor(BITWARDEN) } })
+    expect(at(manager, null)).toMatchObject({ savedIn: { manager: providerNameFor(BITWARDEN) } })
     expect(at(signedRecord({ phase: "funded", ...landing }))).toMatchObject({
       paid: (6n * DAI) / 10n,
     })
@@ -252,7 +253,23 @@ describe("selectBackupScreen, a saved rotation", () => {
       timing: { leftMs: 0 },
       delay: "late",
     })
+    // Reopened long after paying: the driver's first answer may find the add done.
+    expect(at(record, null, { now: 60 * MIN })).not.toHaveProperty("delay")
+    // A funding sent before the clock's tick never reads as more than the quote.
+    expect(at(record, {}, { now: -MIN })).toMatchObject({ timing: { leftMs: 40 * MIN } })
     expect(at(signedRecord({ phase: "published", ...landing }))).not.toHaveProperty("timing")
+  })
+
+  it("keeps the pay step while the funding's prompt or proof is out, with nothing paid", () => {
+    const unsent = sent(5)
+    const paying = signedRecord({
+      phase: "published",
+      fundings: unsent.fundings.map(({ txHash: _, ...f }) => f),
+    })
+    const screen = at(paying, null)
+    expect(screen).toMatchObject({ id: "approve", progress: { step: 2, stage: "pay" } })
+    expect(screen).toHaveProperty("pay")
+    expect(screen).not.toHaveProperty("paid")
   })
 
   it("says how long ago the driver last read the chain for the attempt", () => {
@@ -268,13 +285,22 @@ describe("selectBackupScreen, a saved rotation", () => {
     expect(checked(3 * MIN + 10)).toMatchObject({ checkedAgoMs: 0 })
   })
 
-  it("shows the added backup with the keys, and an answer for another attempt is not shown", () => {
-    expect(at(signedRecord({ phase: "done" }))).toEqual({ id: "done", keys: KEYS.keys })
-    expect(at(signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }) }))).toEqual({
+  it("shows the added backup with the keys, named from the attempt while the read predates it", () => {
+    const done = signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }) })
+    const backup = { pubkeyHex: `0x${done.backup.pubkeyHex.toUpperCase()}`, signsHere: false }
+    const both = { keys: [...KEYS.keys, { ...backup, role: "backup" as const }], count: 2 }
+    expect(at(done, {}, { keys: both })).toEqual({
       id: "done",
-      keys: KEYS.keys,
+      keys: both.keys,
       paid: (6n * DAI) / 10n,
     })
+    expect(at(signedRecord({ phase: "done" }))).toEqual({
+      id: "done",
+      keys: KEYS.keys,
+      unlisted: {},
+    })
+    const onKey = { ...done, backup: { ...done.backup, securityKey: true } }
+    expect(at(onKey)).toMatchObject({ unlisted: { savedIn: { securityKey: true } } })
     const record = signedRecord({ phase: "published" })
     const other = { ...record, attemptId: "attempt-0" }
     expect(

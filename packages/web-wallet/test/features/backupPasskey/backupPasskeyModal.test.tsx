@@ -149,7 +149,6 @@ import {
 } from "@obsidion/front-core"
 import type { RailPending } from "../../../src/features/registration/sponsoredRailReadiness"
 import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
-import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
 import type { AuthenticatorRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import {
@@ -453,7 +452,7 @@ describe("the Passkeys modal's add entry", () => {
     expect(panel()).not.toBeNull()
     expect(entry()).toBeNull()
     expect(approveButton()?.textContent).toBe(
-      fmt(approveCopy.approve, { approver: trackerCopy.yourPasskey }),
+      fmt(trackerCopy.approve, { approver: trackerCopy.yourPasskey }),
     )
   })
 

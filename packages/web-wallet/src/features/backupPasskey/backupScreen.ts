@@ -129,6 +129,8 @@ export interface BackupProgress {
 export type BackupDelay = "route" | "uses" | "late"
 
 export interface BackupPayFacts extends BackupFundingQuote {
+  /** The funding less what lands on the two-key account. */
+  cost: bigint
   /** The most the add takes once paid. */
   takesMs: number
   /** The two-key account the funds move to. */
@@ -153,12 +155,18 @@ export type BackupRead = "keys" | "records" | "deps" | "entry"
 /** Where the new backup was saved, as far as its creation said. */
 export type BackupSaved = { securityKey: true } | { manager: string }
 
+/** A paid add's quoted time and what is left of it. */
+export interface BackupTiming {
+  takesMs: number
+  leftMs: number
+}
+
 /** What the attempt's tracker screens share. */
 export interface Tracked {
   progress: BackupProgress
   /** The approving passkey's name, where it has one. */
   approver?: string
-  saved?: BackupSaved
+  savedIn?: BackupSaved
   /** What the add charged, once a funding went out. */
   paid?: bigint
   /** How long ago the driver last read the chain for the attempt in full. */
@@ -208,7 +216,7 @@ export type BackupScreen =
   /** A5 and C6. `timing` while the add waits on the chain after paying. */
   | ({
       id: "adding"
-      timing?: { takesMs: number; leftMs: number }
+      timing?: BackupTiming
       delay?: BackupDelay
     } & Tracked)
   /** A6 and C7. `paused` when part of the balance could not move. */
@@ -223,11 +231,11 @@ export type BackupScreen =
       linkExpiring: boolean
       delay?: BackupDelay
     } & Tracked)
-  /** A7: the backup is added. `saved` names the backup while the key read predates it. */
+  /** A7: the backup is added. `unlisted` while the key read predates it. */
   | {
       id: "done"
       keys: readonly BackupKey[]
-      saved?: BackupSaved
+      unlisted?: { savedIn?: BackupSaved }
       paid?: bigint
       failure?: BackupFailure
     }
@@ -330,7 +338,11 @@ type TrackedPhase = (typeof TRACKED)[number]
 const tracked = (phase: BackupRotationPhase | undefined): phase is TrackedPhase =>
   (TRACKED as readonly (BackupRotationPhase | undefined)[]).includes(phase)
 
-const landing = (record: BackupRotationRecord) => record.fundings.some(fundingLanding)
+/** A funding is sent once it has a hash; before that its passkey prompt or proof is still out. */
+const landing = (record: BackupRotationRecord) =>
+  record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f))
+const paying = (record: BackupRotationRecord) =>
+  record.fundings.some((f) => f.txHash === undefined && fundingLanding(f))
 
 const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
 
@@ -523,13 +535,14 @@ function recordScreen(
   if (recovery) return recoveryScreen(record, recovery, input)
   const signer = rowsOf(input.keys).find((key) => key.signsHere)
   const approver = signer && (signer.name || signer.provider)
-  const saved = savedOf(record)
-  const paid = backupAddCharged(record)
+  const savedIn = savedOf(record)
+  const amount = record.fundings.some((f) => f.txHash) ? backupAddCharged(record) : undefined
+  const paid = amount === undefined ? {} : { paid: amount }
   const at = (phase: TrackedPhase): Tracked => ({
     progress: progressAt(record, phase),
     ...(approver && { approver }),
-    ...(saved && { saved }),
-    ...(paid !== undefined && { paid }),
+    ...(savedIn && { savedIn }),
+    ...paid,
     // The clock is floored to its tick, so a check within the tick reads as now.
     ...(answer.checkedAt !== undefined && {
       checkedAgoMs: Math.max(0, input.now - answer.checkedAt),
@@ -539,7 +552,7 @@ function recordScreen(
   const waiting = (phase: TrackedPhase): Extract<BackupScreen, { id: "adding" }> => ({
     id: "adding",
     ...at(phase),
-    ...timingOf(record, input.now),
+    ...timingOf(record, input.now, context.checking),
   })
   const failed = (kind: "changed" | "route" | "corrupt"): RotationScreen => ({
     id: "failed",
@@ -560,7 +573,8 @@ function recordScreen(
       return {
         id: "approve",
         ...at("published"),
-        ...(answer.wait === "funding" && record.plan && { pay: payFacts(record.plan) }),
+        ...((answer.wait === "funding" || paying(record)) &&
+          record.plan && { pay: payFacts(record.plan) }),
       }
     case "funded":
     case "swept":
@@ -569,13 +583,16 @@ function recordScreen(
     case "rerooted":
     case "moved":
       return finish(at(record.phase), answer, false)
-    case "done":
+    case "done": {
+      const keys = rowsOf(input.keys)
+      const listed = keys.some((key) => hexKey(key.pubkeyHex) === hexKey(record.backup.pubkeyHex))
       return {
         id: "done",
-        keys: rowsOf(input.keys),
-        ...(saved && { saved }),
-        ...(paid !== undefined && { paid }),
+        keys,
+        ...(!listed && { unlisted: savedIn ? { savedIn } : {} }),
+        ...paid,
       }
+    }
     case "conflict":
       return failed("changed")
     case "recovered":
@@ -631,29 +648,38 @@ function recoveryScreen(
   }
 }
 
-/** Where the new backup was saved: a security key, or the manager its creation named. */
 function savedOf({ backup }: BackupRotationRecord): BackupSaved | undefined {
   if (backup.securityKey) return { securityKey: true }
   const manager = providerNameFor(backup.prfAaguid)
   return manager ? { manager } : undefined
 }
 
-/** A paid add's time against its quote, delayed once well past it. */
+/**
+ * A paid add's time against its quote, delayed once well past it. A sheet reopened long after
+ * paying waits for the driver's first answer: the chain may have moved on meanwhile.
+ */
 function timingOf(
   record: BackupRotationRecord,
   now: number,
-): { timing?: { takesMs: number; leftMs: number }; delay?: BackupDelay } {
+  checking: boolean,
+): { timing?: BackupTiming; delay?: BackupDelay } {
   const timing = backupAddTiming(record, now)
   if (!timing) return {}
+  const takesMs = takesOf(record.plan)
   return {
-    timing: { takesMs: record.plan?.takesMs ?? BACKUP_ADD_TAKES_MS, leftMs: timing.leftMs },
-    ...(timing.delayed && { delay: "late" as const }),
+    timing: { takesMs, leftMs: Math.min(timing.leftMs, takesMs) },
+    ...(timing.delayed && !checking && { delay: "late" as const }),
   }
 }
 
+const takesOf = (plan?: BackupRotationPlan) => plan?.takesMs ?? BACKUP_ADD_TAKES_MS
+
+const hexKey = (hex: string) => hex.toLowerCase().replace(/^0x/, "")
+
 const payFacts = (plan: BackupRotationPlan): BackupPayFacts => ({
   ...backupFundingQuote(plan),
-  takesMs: plan.takesMs ?? BACKUP_ADD_TAKES_MS,
+  cost: BigInt(plan.fundingAmount) - BigInt(plan.credited),
+  takesMs: takesOf(plan),
   address: plan.address,
   approvals: plan.approvals,
   refunds: plan.refunds ?? 0,

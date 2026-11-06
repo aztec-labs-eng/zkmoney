@@ -1,18 +1,18 @@
 import { SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import type { BackupProgress, BackupScreenProps } from "../../backupScreen"
-import { AddTracker, approverOf, failedLine } from "../AddTracker/AddTracker"
-import { closeAction, DelayedSheet } from "../AddingScreen/AddingScreen"
+import trackerCopy from "../AddTracker/AddTracker.copy"
+import { AddTracker, approverOf, closeAction, retryAction } from "../AddTracker/AddTracker"
+import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
 import copy from "./FinishScreen.copy"
 
 /**
- * The prompts step 4 still asks for. Refunds come before the move, whose parts are counted once it
- * is planned.
+ * The prompts step 4 still asks for. Paylinks are taken back before the move, whose parts are
+ * counted only once it is planned.
  */
-function promptsLeft({ refunds, moved }: BackupProgress): string {
-  if (refunds) return copy.several
-  const left = moved ? moved.total - moved.included : 1
-  return left > 1 ? fmt(copy.count, { count: left }) : copy.one
+function promptsLeft({ refunds, moved }: BackupProgress): number | "several" {
+  if (refunds) return "several"
+  return moved ? moved.total - moved.included : 1
 }
 
 /**
@@ -21,46 +21,47 @@ function promptsLeft({ refunds, moved }: BackupProgress): string {
  */
 export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
   const approver = approverOf(screen)
-  const { ask, failure, progress } = screen
+  const approve = fmt(trackerCopy.approve, { approver })
+  const { ask, failure } = screen
   const loading = screen.busy || screen.approving
   if (screen.delay && !ask) return <DelayedSheet screen={screen} actions={actions} />
-  if (screen.declined || screen.paused)
+  if (screen.declined || screen.paused) {
+    const held = screen.declined
+      ? { lead: copy.closed, detail: trackerCopy.closed, label: approve }
+      : { lead: copy.paused.lead, detail: copy.paused.detail, label: trackerCopy.tryAgain }
     return (
       <SheetShell
         hero="warning"
         title={copy.title}
-        lead={screen.declined ? copy.closed.lead : copy.paused.lead}
+        lead={held.lead}
         primary={{
-          label: screen.declined ? fmt(copy.approve, { approver }) : copy.tryAgain,
+          label: held.label,
           onClick: actions.retryMove,
           loading: loading || screen.checking,
           testId: "backup-move-retry",
         }}
       >
-        <AddTracker
-          screen={screen}
-          line={{
-            detail: screen.declined ? copy.closed.detail : copy.paused.detail,
-            tone: "warning",
-          }}
-        />
+        <AddTracker screen={screen} line={{ detail: held.detail, tone: "warning" }} />
       </SheetShell>
     )
+  }
   if (ask === "approve" || screen.approving) {
-    const prompts = promptsLeft(progress)
+    const left = promptsLeft(screen.progress)
+    const prompts =
+      left === "several" ? copy.several : left > 1 ? fmt(copy.count, { count: left }) : copy.one
     return (
       <SheetShell
         hero={failure ? "warning" : "key"}
         title={copy.title}
-        lead={fmt(prompts === copy.one ? copy.lead : copy.leadMore, { approver })}
+        lead={fmt(left === 1 ? copy.lead : copy.leadMore, { approver })}
         primary={{
-          label: fmt(copy.approve, { approver }),
+          label: approve,
           onClick: actions.approveMove,
           loading,
           testId: "backup-move-approve",
         }}
       >
-        <AddTracker screen={screen} line={failure ? failedLine(failure) : { detail: prompts }} />
+        <AddTracker screen={screen} line={{ detail: prompts }} />
       </SheetShell>
     )
   }
@@ -70,23 +71,17 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
         hero="warning"
         title={copy.title}
         lead={copy.working.lead}
-        primary={{
-          label: copy.tryAgain,
-          onClick: actions.check,
-          loading: screen.checking,
-          testId: "backup-watch-retry",
-        }}
+        primary={retryAction(screen, actions)}
       >
-        <AddTracker screen={screen} line={failedLine(failure)} />
+        <AddTracker screen={screen} />
       </SheetShell>
     )
-  const close = closeAction(actions)
   return (
     <SheetShell
       hero="key"
       title={copy.working.title}
       lead={copy.working.lead}
-      primary={close && { ...close, style: "plain" }}
+      primary={closeAction(actions, "plain")}
     >
       <AddTracker
         screen={screen}

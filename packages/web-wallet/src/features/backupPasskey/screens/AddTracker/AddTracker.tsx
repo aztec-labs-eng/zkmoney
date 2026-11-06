@@ -1,26 +1,33 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { StepTracker, type TrackerStep } from "@obsidion/web-ds"
+import { StepTracker, type SheetAction, type TrackerStep } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { fmt } from "../../../../lib/fmt"
 import { usdFigure } from "../../../../ui/format"
 import { failureLine, type BackupFailure } from "../../backupFailure"
-import type { BackupSaved, Tracked } from "../../backupScreen"
+import type { BackupActions, BackupSaved, Tracked } from "../../backupScreen"
 import copy from "./AddTracker.copy"
+import styles from "./AddTracker.module.css"
 
 const MINUTE = 60_000
 
-/** Dollars, as the balance and the add's Activity row show them. */
-export const usd = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
+/** Dollars, as the add's Activity row shows them. */
+export const dollars = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
+
+/** Whole minutes, rounded up the way the time left is, so it never reads past its bound. */
+export const minutes = (ms: number) => Math.ceil(ms / MINUTE)
 
 /** The passkey that approves, by the key list's name for it. */
 export const approverOf = ({ approver }: Pick<Tracked, "approver">) => approver ?? copy.yourPasskey
 
-/** The current step's line, and its tone where something holds the step up. */
-export type StepLine = Pick<TrackerStep, "detail" | "tone">
+/**
+ * The current step's line. `quiet` keeps a line that changes every minute out of the screen
+ * reader's announcements.
+ */
+export type StepLine = Pick<TrackerStep, "detail" | "tone"> & { quiet?: true }
 
-/** A failure shown on the step it stopped. */
-export const failedLine = (failure: BackupFailure): StepLine => ({
-  detail: failureLine(failure),
+/** A closed prompt names the step to retry; other failures say what stopped it. */
+const failedLine = (failure: BackupFailure): StepLine => ({
+  detail: failure.kind === "declined" ? copy.closed : failureLine(failure),
   tone: "warning",
 })
 
@@ -32,8 +39,28 @@ export function delayedLine({ checkedAgoMs }: Pick<Tracked, "checkedAgoMs">): St
       : checkedAgoMs < MINUTE
       ? copy.checkedNow
       : fmt(copy.checkedAgo, { minutes: Math.floor(checkedAgoMs / MINUTE) })
-  return { detail, tone: "warning" }
+  return { detail, tone: "warning", quiet: true }
 }
+
+/** Closes the sheet, where the host can; the add goes on without it. */
+export const closeAction = (
+  actions: BackupActions,
+  style?: "plain",
+): (SheetAction & { style?: "plain" }) | undefined =>
+  actions.close && {
+    label: copy.close,
+    onClick: actions.close,
+    testId: "backup-close",
+    ...(style && { style }),
+  }
+
+/** Asks the driver about the attempt again, after its last read failed. */
+export const retryAction = (screen: Tracked, actions: BackupActions): SheetAction => ({
+  label: copy.tryAgain,
+  onClick: actions.check,
+  loading: screen.checking,
+  testId: "backup-watch-retry",
+})
 
 const savedLine = (saved?: BackupSaved) =>
   !saved
@@ -42,22 +69,22 @@ const savedLine = (saved?: BackupSaved) =>
     ? copy.savedOnKey
     : fmt(copy.savedIn, { manager: saved.manager })
 
-/**
- * The add's four steps, with `line` on the current one. Step 1 is done once an attempt exists, and
- * step 2 holds both the approval and the payment.
- */
+/** The add's four steps, the current one showing the attempt's failure, else `line`. */
 export function AddTracker({ screen, line }: { screen: Tracked; line?: StepLine }) {
   const { step } = screen.progress
   const approver = approverOf(screen)
+  const shown = screen.failure ? failedLine(screen.failure) : line
   const at = (n: number): Pick<TrackerStep, "state" | "detail" | "tone"> =>
-    n < step ? { state: "done" } : n === step ? { state: "current", ...line } : { state: "todo" }
+    n === step ? { state: "current", detail: shown?.detail, tone: shown?.tone } : { state: "todo" }
   const steps: TrackerStep[] = [
-    { label: copy.saved, detail: savedLine(screen.saved), state: "done" },
+    { label: copy.saved, detail: savedLine(screen.savedIn), state: "done" },
     step > 2
       ? {
           label: fmt(copy.approved, { approver }),
           detail:
-            screen.paid === undefined ? undefined : fmt(copy.paid, { amount: usd(screen.paid) }),
+            screen.paid === undefined
+              ? undefined
+              : fmt(copy.paid, { amount: dollars(screen.paid) }),
           state: "done",
         }
       : { label: fmt(copy.approve, { approver }), ...at(2) },
@@ -66,5 +93,14 @@ export function AddTracker({ screen, line }: { screen: Tracked; line?: StepLine 
       : { label: step === 3 ? copy.waiting : copy.wait, ...at(3) },
     { label: copy.finish, ...at(4) },
   ]
-  return <StepTracker label={copy.label} progress={fmt(copy.progress, { step })} steps={steps} />
+  return (
+    <>
+      <StepTracker label={copy.label} progress={fmt(copy.progress, { step })} steps={steps} />
+      {shown?.tone && shown.tone !== "progress" && !shown.quiet && (
+        <p className={styles.announce} role="alert">
+          {shown.detail}
+        </p>
+      )}
+    </>
+  )
 }

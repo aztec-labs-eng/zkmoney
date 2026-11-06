@@ -246,6 +246,8 @@ describe("BackupPasskeyScreens", () => {
     await render(made, false)
     await flush(3)
     expect(current()).toContain(panelCopy.unverifiable)
+    // Announced, since the tracker's own line is not a live region.
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(panelCopy.unverifiable)
     expect(button("Try again")).toBeDefined()
     expect(button("Cancel")).toBeDefined()
     await click("Cancel")
