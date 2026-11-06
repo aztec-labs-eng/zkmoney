@@ -153,7 +153,7 @@ describe("failureLine", () => {
   })
 
   it("says why a passkey can't be a backup, in the refusal's own words", () => {
-    for (const kind of BACKUP_REFUSAL_KINDS) {
+    for (const kind of BACKUP_REFUSAL_KINDS.filter((k) => k !== "key-no-prf")) {
       const refusal = markPasskeyWritten(new BackupPasskeyRefusedError(kind))
       expect(line(refusal)).toBe([refusal.message, panelCopy.leftoverPasskey].join(" "))
       expect(line(new LeftoverPasskeyError(refusal))).toBe(line(refusal))
@@ -164,6 +164,7 @@ describe("failureLine", () => {
     for (const refusal of [
       new BackupPasskeyRefusedError("no-prf", { providerName: WINDOWS_HELLO }),
       new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS, userAgent: IPHONE }),
+      new BackupPasskeyRefusedError("key-no-prf"),
     ])
       expect(line(markPasskeyWritten(refusal))).toBe(refusal.message)
   })
