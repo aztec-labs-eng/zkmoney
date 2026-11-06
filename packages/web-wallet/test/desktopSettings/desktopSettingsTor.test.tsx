@@ -125,8 +125,12 @@ describe("the Tor setting", () => {
     expect(byId("dsettings-tor-test-result")!.textContent).toBe(copy.unreachable)
   })
 
-  it("a reset turns it off", async () => {
-    await mount(state({ tor: ON }))
+  // A page opened with Tor off still sends off: another window may have saved on since.
+  it.each([
+    ["on", ON],
+    ["off", OFF],
+  ])("a reset turns it off on a page opened with it %s", async (_, tor) => {
+    await mount(state({ tor }))
     act(() => (byId("dsettings-reset") as HTMLElement).click())
     expect(torSwitch().checked).toBe(false)
     await save()

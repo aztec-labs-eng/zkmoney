@@ -245,8 +245,8 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       const answer = await post("/desktop-settings/save", {
         configProfileUrl: typedUrl,
         bootFromBakedProfile: shipped,
-        // Only a change the user made; the launcher keeps the file value otherwise.
-        ...(state.tor && tor !== saved.tor ? { torEnabled: tor } : {}),
+        // Only a change the user made, or a reset; the launcher keeps the file value otherwise.
+        ...(state.tor && (resetAsked || tor !== saved.tor) ? { torEnabled: tor } : {}),
         ...(state.tor && typedProxy !== saved.torProxy ? { torProxy: typedProxy } : {}),
       })
       if (answer === "no-answer") {
