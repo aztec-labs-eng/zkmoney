@@ -985,14 +985,11 @@ export async function createLightNode(
   const enqueue = (txs: Tx[], minTimestamp?: bigint) => {
     const run = queue.then(() => buildBlock(txs, minTimestamp))
     // The tail only orders the blocks; each caller's promise carries its own block's failure.
-    queue = run.then(
-      () => undefined,
-      () => undefined,
-    )
-    void run.then(
-      () => node.blockListeners.forEach((listener) => listener()),
-      () => {},
-    )
+    const settled = Promise.allSettled([run])
+    queue = settled.then(() => undefined)
+    void settled.then(([built]) => {
+      if (built.status === "fulfilled") node.blockListeners.forEach((listener) => listener())
+    })
     return run
   }
 
@@ -1028,10 +1025,7 @@ export async function createLightNode(
     (min) => enqueue([], min),
     (to, repool) => {
       const run = queue.then(() => unwindInner(to, repool))
-      queue = run.then(
-        () => undefined,
-        () => undefined,
-      )
+      queue = Promise.allSettled([run]).then(() => undefined)
       return run
     },
     l1,

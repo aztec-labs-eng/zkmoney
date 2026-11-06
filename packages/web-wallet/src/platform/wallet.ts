@@ -82,6 +82,7 @@ function clearDownloadReloads(): void {
 export const createWallet =
   (pace: Pace): CreateWallet =>
   (node, { store, identity }, bb) => {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     const pxeConfig = {
       proverEnabled: config.proverEnabled,
@@ -133,6 +134,7 @@ async function boot(node: AztecNode, target: PxeTarget, create: CreateWallet) {
   }
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const demanded = memoryStore(false)
 /** A screen asked for the wallet. */
 export const walletDemanded: ReadonlyStore<boolean> = demanded.readonly
@@ -143,8 +145,8 @@ const NO_WALLET = resource(
   { from: [], lazy: true, backoff: "manual" },
   () => new Promise<ObsidionWallet>(() => {}),
 )
-let page: Resource<ObsidionWallet> | undefined
-let booting: Promise<ObsidionWallet | undefined> | undefined
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+let page: (Resource<ObsidionWallet> & { stop(): Promise<void> }) | undefined
 
 /** Builds the page's wallet over the active tab's store; the first call wins. */
 export function startPageWallet(
@@ -153,6 +155,7 @@ export function startPageWallet(
   create: CreateWallet,
 ): Resource<ObsidionWallet> {
   if (page) return page
+  let booting: Promise<ObsidionWallet | undefined> | undefined
   const built = resource(
     "wallet",
     { from: [], lazy: true, backoff: "manual" },
@@ -164,6 +167,10 @@ export function startPageWallet(
       demanded.set(true)
       built.demand()
     },
+    async stop() {
+      const [booted] = await Promise.allSettled([booting])
+      if (booted.status === "fulfilled") await booted.value?.pxe.stop()
+    },
   }
   return page
 }
@@ -172,6 +179,5 @@ export const pageWallet = (): Resource<ObsidionWallet> => page ?? NO_WALLET
 
 /** Stops the page's PXE, after a boot still running: a booting PXE writes its store too. */
 export async function stopPageWallet(): Promise<void> {
-  const [booted] = await Promise.allSettled([booting])
-  if (booted.status === "fulfilled") await booted.value?.pxe.stop()
+  await page?.stop()
 }

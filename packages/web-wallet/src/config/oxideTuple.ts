@@ -29,6 +29,7 @@ import {
 } from "@obsidion/core/oxide"
 import { l1Transport, type WebWalletConfig } from "./env"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
 
 /** What every per-profile cache of the manifest is keyed by. */
@@ -62,6 +63,7 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   return cached.tuple
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let deploymentCached: { key: string; deployment: Promise<PinnedOxideDeployment> } | undefined
 
 /** Dev demo seam, as {@link primeOxideTuple}. */
@@ -70,6 +72,7 @@ export function primeOxideDeployment(config: WebWalletConfig, pinned: PinnedOxid
 }
 
 /** A read after an invalidation revalidates with the host, so a host `max-age` cannot delay a feature. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let revalidate = false
 
 /**
@@ -118,6 +121,7 @@ export async function getFeeTokenBridgeTuple(config: WebWalletConfig): Promise<O
 /** How long a read of the table's rows is reused. The owner can change a row at any time. */
 export const DEPLOYMENT_TABLE_TTL_MS = 30_000
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let tableCached: { key: string; at: number; table: Promise<OxideDeploymentTable> } | undefined
 
 /**
@@ -169,8 +173,10 @@ export async function getSipaDeploymentTable(
   })
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let retiredCached: { key: string; deployments: Promise<OxideEnvTuple[]> } | undefined
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const portalTuples = new Map<string, Promise<OxideEnvTuple>>()
 
 /** How long one manifest tuple fetch may take before a later read fetches again. */
@@ -207,6 +213,7 @@ export async function getRetiredRollupSources(config: WebWalletConfig): Promise<
   return retiredCached.deployments
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let othersCached: { key: string; deployments: Promise<OxideEnvTuple[]> } | undefined
 
 /**
@@ -233,6 +240,7 @@ export function getOtherManifestSources(config: WebWalletConfig): Promise<OxideE
   return othersCached.deployments
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let bridgesCached: { key: string; bridges: Promise<OxideEnvTuple[]> } | undefined
 
 /**
@@ -282,6 +290,7 @@ async function loadManifestBridges(manifestUrl: string): Promise<OxideEnvTuple[]
   })
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let deploymentsCached: { key: string; deployments: Promise<OxideDeployment[]> } | undefined
 
 /**
@@ -469,6 +478,7 @@ export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
 
 type ResolverRecord = Awaited<ReturnType<typeof fetchSignupResolverRecord>>
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let operatorCached:
   | { tuple: OxideEnvTuple; at: number; record: Promise<ResolverRecord> }
   | undefined

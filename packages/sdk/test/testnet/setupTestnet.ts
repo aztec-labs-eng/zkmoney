@@ -245,7 +245,6 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // for our SponsorFPC) to mark the FPC as fee payer.
   // We override the FULL completeFeeOptions because the test wallet's
   // current override hardcodes Aztec's SponsoredFPC.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ;(wallet as any).completeFeeOptions = async function (config: any): Promise<any> {
     const { gasSettings: configGas, feePayer } = config
     const maxFeesPerGas =
@@ -293,9 +292,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // "SponsoredFPC not deployed." Route the no-options default through Obsidion's
   // own FPC: the PasswordFPC when FPC_PASSWORD is set, else the fee-juice
   // sponsorFPC. Explicit-options calls defer to the original behavior.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const origGetDefaultSendOptions = (wallet as any).getDefaultSendOptions.bind(wallet)
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ;(wallet as any).getDefaultSendOptions = async function (from: AztecAddress, opts?: any) {
     if (opts) return origGetDefaultSendOptions(from, opts)
     return {

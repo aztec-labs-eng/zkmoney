@@ -74,6 +74,7 @@ export function ClaimLinkModal({
   /** Open the external-wallet claim sheet instead of claiming into the wallet. */
   onClaimToL1?: () => void
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const closed = closedLinkMessage(link.status)
   const busy = useUserFlowActive()

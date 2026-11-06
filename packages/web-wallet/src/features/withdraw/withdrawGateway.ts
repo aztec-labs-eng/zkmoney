@@ -83,6 +83,7 @@ export type WithdrawStage = "building" | "proving" | "submitting"
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
   Partial<Pick<SwapSimulation, "gasOut">>
 
+// eslint-disable-next-line local/page-singleton -- ZKM-1778
 function l1Client(config: WebWalletConfig = getConfig()) {
   return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
 }
@@ -91,7 +92,9 @@ function l1Client(config: WebWalletConfig = getConfig()) {
 export async function currentDeployment(
   source?: OxideEnvTuple,
 ): Promise<WithdrawalDeployment | undefined> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = source ?? (await getOxideTuple(config))
   const wiring = resolveWithdrawalWiring(tuple)
   return wiring
@@ -99,6 +102,7 @@ export async function currentDeployment(
     : undefined
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let rails: { tuple: OxideEnvTuple; value: TrackerRails | null } | undefined
 
 /**
@@ -106,6 +110,7 @@ let rails: { tuple: OxideEnvTuple; value: TrackerRails | null } | undefined
  * lacks the oxide-rails coordinates, where withdrawals are unavailable.
  */
 export async function withdrawalRails(config: WebWalletConfig): Promise<TrackerRails | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   if (rails?.tuple === tuple) return rails.value
   const wiring = resolveWithdrawalWiring(tuple)
@@ -471,6 +476,7 @@ export async function planSwapLeg(
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = source ?? (await getOxideTuple(getConfig()))
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
@@ -503,6 +509,7 @@ export async function planSwapLeg(
 
 /** How a burn from `tuple` settles: the deployment, and the swap leg the burn pays. */
 export function withdrawalOptions(tuple: OxideEnvTuple, swap?: SwapLeg): WithdrawalOptions {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const l1 = l1PublicClient(getConfig())
   return { tuple, l1, ...(swap ? { swap: swap.plan } : {}) }
 }
@@ -557,6 +564,7 @@ async function submitSponsoredWithdrawalFlow(
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
   const { decimals } = await kit.tokenService.fetchTokenInformation()
   const amount = parseUnits(amountDisplay, decimals)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
   const ctx = await burnContext(kit, recipient)
   const swap = await planSwapLeg(
@@ -587,7 +595,9 @@ export async function burnContext(deps: WithdrawKit, recipient: Address) {
   const token = await deps.tokenService.fetchTokenInformation()
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(getConfig())
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const unit = await tokenMetadata(getConfig(), bridgeUnderlying(tuple) as Address)
   return {
     tokenSymbol: unit.symbol,
@@ -709,6 +719,7 @@ export async function sessionSwapRecoverer(
   const msk = secret ?? (await session.auth.getSecretKey())
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const account = await predictAccountAddress(
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     l1PublicClient(getConfig()),
     requireTupleField(tuple, "accountFactory") as Address,
     deriveBootstrapKey(msk).address,

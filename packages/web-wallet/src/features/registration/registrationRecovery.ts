@@ -20,11 +20,14 @@ export function registrationRecovery(
   return createRegistrationRecovery({
     registrations: own.registrations,
     sipaDeposits: own.sipaDeposits,
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     l1: () => l1PublicClient(getConfig()),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     fundingTokens: (fee) => sipaFundingTokens(getConfig(), fee, "registration"),
     // The listed decimals when the table reads, the token's own otherwise: a failed table read
     // must not leave a confirmed refund unsized.
     decimalsOf: async (token) => {
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const config = getConfig()
       const listed = await bestEffort("unknown", loadDepositTokens(config, "registration"))
       const row = listed?.options.find((t) => t.address.toLowerCase() === token.toLowerCase())
@@ -32,6 +35,7 @@ export function registrationRecovery(
     },
     admissionFloor,
     entryFor: refundedEntry,
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     heal: (networkId) => healRegistrationDeposits(own, getConfig(), networkId),
   })
 }

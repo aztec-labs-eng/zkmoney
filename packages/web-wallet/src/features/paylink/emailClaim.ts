@@ -69,6 +69,7 @@ export async function obtainEmailL1Proof(
   signal?: AbortSignal,
 ): Promise<CachedZkProof> {
   if (!params.commitment) throw new Error("This link's escrow has not been read yet — try again")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const clientId = getConfig().googleClientId
   if (!clientId) throw new Error("Google sign-in is not configured here")
   const preimage = Fr.random().toBigInt()
@@ -118,6 +119,7 @@ export async function obtainEmailClaimProof(
   const saved = await own.zkJwtProofs.find(sealer, caller, commitment)
   if (saved) return claimProof(saved)
 
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const clientId = getConfig().googleClientId
   if (!clientId) {
     throw new Error("Google sign-in is not configured here — claim this link in the zk.money app")

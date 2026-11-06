@@ -27,6 +27,7 @@ interface ZkJwtCircuit {
 }
 
 // Lazy: the compiled circuit is a multi-MB JSON — fetched on the first proof, not at page load.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let _circuit: Promise<ZkJwtCircuit> | null = null
 
 function getZkJwtCircuit(): Promise<ZkJwtCircuit> {
@@ -36,6 +37,7 @@ function getZkJwtCircuit(): Promise<ZkJwtCircuit> {
   return _circuit
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let wasmReady: Promise<void> | null = null
 
 function initWasm(): Promise<void> {

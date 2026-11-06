@@ -12,6 +12,7 @@ import { getConfig } from "../../config/env"
 
 /** Request links land on this deploy's pay page, unless a scanner would refuse its origin. */
 export function requestLinkOrigin(): string {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return mintableOrigin(location.origin, getConfig().network)
 }
 

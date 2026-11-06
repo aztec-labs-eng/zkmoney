@@ -220,10 +220,14 @@ export function followProving(operations: Pick<Operations, "apply">): () => void
 }
 
 const NONE: Pick<Operations, "view" | "live" | "running" | "tabBound"> = {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   view: memoryStore<RecordSet<OperationRecord>>({ records: [], loaded: false, failed: false })
     .readonly,
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   tabBound: memoryStore<OperationRecord | undefined>(undefined).readonly,
 }
 

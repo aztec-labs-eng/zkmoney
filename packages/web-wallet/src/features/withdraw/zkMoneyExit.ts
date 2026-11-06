@@ -128,6 +128,7 @@ export function zkMoneyExit(moves: SavingsMoves, pace: Pick<Pace, "wait">): ZkMo
         startTime: Date.now(),
         to,
         feeUsd: "0",
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         fromBlock: String(await l1PublicClient(getConfig()).getBlockNumber()),
         refunds: [],
         phase: "sending",

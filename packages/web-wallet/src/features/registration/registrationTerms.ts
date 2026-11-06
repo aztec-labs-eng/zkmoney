@@ -252,18 +252,17 @@ export async function scheduleSource(
   config: WebWalletConfig,
   client: PublicClient,
 ): Promise<Address> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const registry = requireTupleField(await getOxideTuple(config), "registry") as Address
-  try {
-    const controller = await client.readContract({
+  const controller = await bestEffort(
+    "unknown",
+    client.readContract({
       address: registry,
       abi: REGISTRY_CONTROLLER_ABI,
       functionName: "registrationController",
-    })
-    if (controller && controller !== zeroAddress) return controller
-  } catch {
-    // Pre-split registry: it holds the immutables itself.
-  }
-  return registry
+    }),
+  )
+  return controller && controller !== zeroAddress ? controller : registry
 }
 
 const BENEFICIARY_ABI = parseAbi([
@@ -340,16 +339,4 @@ export function registrationDepositCredit(input: {
   if (gross === undefined || floor === undefined || feeOwed === undefined) return { short: false }
   if (gross < floor) return { short: true }
   return { credit: gross > feeOwed ? gross - feeOwed : 0n, short: false }
-}
-
-/** "3 days", "5 hours", "40 minutes" left until `deadlineMs`, or "" once it has passed. */
-export function formatRemaining(deadlineMs: number, nowMs: number): string {
-  const left = deadlineMs - nowMs
-  if (left <= 0) return ""
-  const minutes = Math.ceil(left / 60_000)
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`
-  const hours = Math.round(left / 3_600_000)
-  if (hours < 48) return `${hours} hour${hours === 1 ? "" : "s"}`
-  const days = Math.round(left / 86_400_000)
-  return `${days} day${days === 1 ? "" : "s"}`
 }

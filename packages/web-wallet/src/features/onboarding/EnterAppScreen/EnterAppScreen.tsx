@@ -68,6 +68,7 @@ export function EnterAppScreen() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const nextRoute = useNextRoute()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const opened = useSession()
   const { device } = opened

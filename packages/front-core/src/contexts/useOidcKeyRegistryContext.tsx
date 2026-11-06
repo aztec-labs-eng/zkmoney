@@ -34,11 +34,13 @@ export const OidcKeyRegistryProvider = ({
     useState<OidcKeyRegistryService | null>(null)
   const [oidcKeyRegistryAddress, setOidcKeyRegistryAddress] = useState<AztecAddress | null>(null)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const init = async () => {
       if (!obsidionWallet || !obsidionAccount) return
 
       try {
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         const contractAddress = await ContractService.getInstance().getContractAddress(
           DEFAULT_CONTRACTS.oidcKeyRegistry,
         )
@@ -52,6 +54,7 @@ export const OidcKeyRegistryProvider = ({
     init()
   }, [obsidionWallet, obsidionAccount])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const fetchAddress = async () => {
       if (!oidcKeyRegistryService) return

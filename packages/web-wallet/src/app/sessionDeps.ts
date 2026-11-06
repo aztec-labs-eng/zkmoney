@@ -98,6 +98,7 @@ async function createToken(
 /** The wallet token's row, so the next cold boot names Main's cached balance before the token builds. */
 async function seedTokenRow(token: TokenService, rows: PersistentStore<Token>) {
   const address = token.tokenAddressOrNull?.toString()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const entry = resolveAssetConstants(getConfig().network)[WALLET_TOKEN_SYMBOL]
   if (!address || !entry) return
   const row = { address, name: entry.name, symbol: entry.symbol, decimals: entry.decimals }
@@ -162,6 +163,7 @@ export function openPage(
   // The Main token's co-signer, built on first demand; it shares every token's fleet signers.
   let oxideSource: TeeSignerSource | undefined
   const oxideSigner = (): TeeSignerSource => {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     return (oxideSource ??= createOxideTeeSignerSource({
       l1RpcUrl: config.l1RpcUrl,
@@ -205,12 +207,15 @@ export function openPage(
         service = contractServiceResource({
           wallet,
           get network() {
+            // eslint-disable-next-line local/page-singleton -- ZKM-1778
             return getConfig().network
           },
           get storage() {
+            // eslint-disable-next-line local/page-singleton -- ZKM-1778
             return new BrowserContractServiceStorage(getConfig().network)
           },
           get options() {
+            // eslint-disable-next-line local/page-singleton -- ZKM-1778
             return getContractServiceOptions()
           },
           // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
@@ -236,6 +241,7 @@ export async function stopPageWork(): Promise<void> {
 export const pageSessionDeps =
   (page: Page): PageSessionDeps =>
   (namespace, handoff) => {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const wallet = pageWallet()
     return {
       namespace,
@@ -249,16 +255,20 @@ export const pageSessionDeps =
       visible: page.visible,
       pace: page.pace,
       get network() {
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         return getConfig().network
       },
       get endpointScope() {
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         return getConfig().nodeEndpointDigest
       },
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
       get activeSince() {
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         return activeTabSince()
       },
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       withdrawalRails: () => withdrawalRails(getConfig()),
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),

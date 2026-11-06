@@ -33,6 +33,7 @@ export async function saveIdentity(
   if (identity.pending || !handle || !credentialId) return
   await bestEffort(
     "unknown",
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     rememberUsertag(database, getConfig().rpId, credentialId, handle, stillOwns),
   )
 }
@@ -49,6 +50,7 @@ export function enteredIdentity(
   identity: IdentityView,
   passkeyMap: string | null,
 ): WalletIdentity | null | undefined {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   if (!hasOpeningBreadcrumb(passkeyMap, getConfig().rpId)) return null
   return identity.loaded && !identity.failed ? identity.value : undefined
 }

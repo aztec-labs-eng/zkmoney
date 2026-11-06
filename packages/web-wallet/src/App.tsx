@@ -6,7 +6,6 @@ import {
   PredicateScreeningService,
   ScreeningProvider,
   passThroughScreener,
-  setNodeApiKey,
   useContractServiceContext,
   useStore,
   type ReadonlyStore,
@@ -85,6 +84,7 @@ import "@rainbow-me/rainbowkit/styles.css"
 import "./features/deposit/rainbowkit.css"
 import { rainbowkitTheme } from "./session/wagmi"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const queryClient = new QueryClient()
 
 // The profiling overlay and everything it pulls in (canvas waterfall, the interceptors) sit behind
@@ -121,9 +121,9 @@ export interface ActiveTabBoot {
  * lifetime.
  */
 function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   TokenService.setImmutablesSource(oxideTokenImmutablesOf)
-  setNodeApiKey(config.nodeApiKey)
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => device.get().analyticsConsent)
   wireTxTimingAnalytics()
@@ -141,6 +141,7 @@ function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) 
 /** The PXE and the contract service are up. Demo mode never boots a PXE, so it has no service. */
 function useBootReady(): boolean {
   const { bootStatus } = usePxeBoot()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { contractService } = useContractServiceContext()
   return bootStatus === "ready" && (Boolean(contractService) || isDemoMode())
 }
@@ -149,6 +150,7 @@ function useBootReady(): boolean {
 export function BootHold() {
   const { bootStatus, bootError, retryBoot, demandBoot } = usePxeBoot()
   const ready = useBootReady()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(demandBoot, [demandBoot])
   if (bootStatus === "error")
     return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen />
@@ -275,6 +277,7 @@ export function ActionGate({ action }: { action: WalletAction }) {
 
 /** Leaves an action's route for `to`, asking for the upgrade first. */
 function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => openMigrationDialog({ action }), [action])
   return <Navigate to={to} replace />
 }

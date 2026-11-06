@@ -32,6 +32,7 @@ const KEPT: ReadonlySet<string> = new Set([
 export function removeOldWalletKeys(names?: readonly string[]): void {
   if (typeof localStorage === "undefined") return
   const store = localStorage
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const relay = `${PREFIX}${activeRollup()}.${RELAY_FAMILY}`
   const keys = Object.keys(store)
   const expired = expiredRelays(store, keys, relay)

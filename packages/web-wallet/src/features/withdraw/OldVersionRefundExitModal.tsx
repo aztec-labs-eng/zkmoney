@@ -21,6 +21,7 @@ export function OldVersionRefundExitModal({
   refund: OldVersionRefund
   onClose: () => void
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const { savingsMoves } = useSession()
   const amount = usdAtomicFloor(BigInt(refund.usd))

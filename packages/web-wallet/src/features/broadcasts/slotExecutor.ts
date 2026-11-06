@@ -125,6 +125,7 @@ async function recordedPublishInputs(
   const recorded = publishInputsFromRecord(record)
   if (!recorded || !record) return null
   if (!isKnownSipaSet(recorded.candidate, tuple)) return null
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const predicted = await predictSipaCandidate(l1PublicClient(getConfig()), recorded.candidate)
   return predicted.toLowerCase() === record.sipaAddress.toLowerCase() ? recorded : null
 }
@@ -145,6 +146,7 @@ async function broadcastLanded(
   const salt = record?.messageSecret
   if (!salt || keys?.status !== "ready") return false
   await readyValue(sipaDiscovery)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(getConfig())
   const events = await fetchSipaEvents(
     wallet,
@@ -177,8 +179,10 @@ async function broadcastSipa(
     onTxHash?: (txHash: string) => Promise<void>
   },
 ): Promise<string> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const publicClient = l1PublicClient(config)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const contractService = ContractService.getInstance()
   const derived = slot && (await deriveSipa(wallet, tuple, keys, slot.day, slot.nonce))
   // The user already holds the address and may have shared it. Broadcasting anything else strands
@@ -296,7 +300,9 @@ export function slotExecutor(
       // The broadcast pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.value.recipient.toString()))
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const tuple = await getOxideTuple(getConfig())
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       const contractService = ContractService.getInstance()
       let sponsor: ClaimSponsorContext
       try {
@@ -328,6 +334,7 @@ export async function broadcastTxHashes(
   user: AztecAddress,
   fromBlock: number,
 ): Promise<Set<string>> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(getConfig())
   await readyValue(session.sipaDiscovery)
   const token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))

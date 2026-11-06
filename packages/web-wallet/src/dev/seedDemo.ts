@@ -220,6 +220,7 @@ function demoHelp(): string {
  * untouched.
  */
 export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const page = openPage(config, { onboardingMock, demoDepositAddress })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's

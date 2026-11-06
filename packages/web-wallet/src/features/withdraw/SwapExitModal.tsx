@@ -96,6 +96,7 @@ export function SwapExitModal({
   pace: Pick<Pace, "foreignMs">
   onClose: () => void
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })

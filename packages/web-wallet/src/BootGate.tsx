@@ -16,6 +16,7 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<PageBoot>
   const [attempt, setAttempt] = React.useState(0)
   const bootAttempt = React.useRef<Promise<PageBoot> | undefined>(undefined)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   React.useEffect(() => {
     let live = true
     // StrictMode's repeated effect shares the same configuration attempt.

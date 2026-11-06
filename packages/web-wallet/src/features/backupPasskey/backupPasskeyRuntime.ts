@@ -261,6 +261,7 @@ export async function buildBackupFlowDeps(input: {
 }): Promise<BackupFlowDeps> {
   const { session, wallet, owner } = input
   const store = accountRotations(session)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const client = l1PublicClient(config)
   const { auth, device } = session
@@ -268,13 +269,16 @@ export async function buildBackupFlowDeps(input: {
   if (!credentialId) throw new Error("wallet locked")
   const rootKey = await sessionRootKey(session, wallet)
   const { keys, rootPubkeyHex } = rootKey
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const envTuple = await getFeeTokenBridgeTuple(config)
   const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     oxideEnvFor(config),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const contractService = ContractService.getInstance()
   const sponsorDeps = { session, wallet, account: keys.account, contractService }
 
@@ -418,6 +422,7 @@ export async function buildBackupFlowDeps(input: {
     store,
     now: Date.now,
     mintAttemptId: () => crypto.randomUUID(),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     activeSince: activeTabSince(),
     session: WALLET_LIFE,
 

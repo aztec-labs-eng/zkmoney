@@ -100,6 +100,7 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
 
   const getClient = () => {
     try {
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       return ContractService.getInstance().getOxideClient()
     } catch {
       // getInstance throws before the provider constructs the singleton.

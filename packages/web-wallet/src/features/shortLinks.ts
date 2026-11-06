@@ -7,6 +7,7 @@ import { requestLinkOrigin } from "./requests/requestLinkCreation"
 /** The zk.money apex for this network, once it routes short links. */
 function apex(): string | undefined {
   if (!zkMoneyLinkHostEnabled) return undefined
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return getConfig().network === Network.MAINNET ? "https://zk.money" : "https://staging.zk.money"
 }
 
@@ -64,6 +65,7 @@ export function useShortLinkLookup(
   const latest = useRef({ open, refusal })
   latest.current = { open, refusal }
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!resolve) return
     let timer: ReturnType<typeof setTimeout> | undefined

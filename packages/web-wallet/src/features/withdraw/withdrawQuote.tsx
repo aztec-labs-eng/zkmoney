@@ -108,6 +108,7 @@ const echoEstimate = (amountAtomic?: bigint): SwapEstimate | undefined =>
     : undefined
 
 // Caches the deployment reads (escrow implementation, feed, balance slot) across simulations.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let simulatorCache: { key: string; simulator: SwapOnWithdrawSimulator } | undefined
 
 function swapSimulator(client: PublicClient, tuple: OxideEnvTuple): SwapOnWithdrawSimulator {
@@ -149,12 +150,14 @@ function routeFee(
  * no amount at all prices the route on a reference amount.
  */
 const simulateSwap: SimulateSwap = async (args) =>
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   simulateSwapForTuple(args, await getOxideTuple(getConfig()))
 
 export async function simulateSwapForTuple(
   args: Parameters<SimulateSwap>[0],
   tuple: OxideEnvTuple,
 ): Promise<SwapQuote> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const simulator = swapSimulator(l1PublicClient(getConfig()), tuple)
   const proverTip = args.proverTip ?? 0n
   const daiForGas = args.daiForGas ?? 0n
@@ -207,6 +210,7 @@ export function useSwapSimulation({
   network,
   sourceKey = "active",
   simulate = simulateSwap,
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   readExecutor = activeWithdrawalExecutor,
   proverTip = 0n,
   daiForGas = 0n,
@@ -250,6 +254,7 @@ export function useSwapSimulation({
     state: WithdrawalQuoteState
   }>({ key: requestKey, scope, route, state: { status: "idle" } })
   const [executorRead, setExecutorRead] = useState<{ scope: string; executor?: ExecutorTerms }>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let active = true
     readExecutor().then(
@@ -272,6 +277,7 @@ export function useSwapSimulation({
           estimate: echoEstimate(amount),
         }
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const setState = (state: WithdrawalQuoteState) =>
       setSnapshot({ key: requestKey, scope, route, state })

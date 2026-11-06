@@ -14,6 +14,7 @@ import {
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let service: FpcRefuelService | undefined
 
 async function resolveFpc(contractService: ContractService): Promise<FpcRefuelTarget | undefined> {
@@ -33,6 +34,7 @@ export function maybeRefuelFpc(deps: {
   fpc?: FpcRefuelTarget
 }): void {
   try {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     service ??= new FpcRefuelService(
       deps.wallet,

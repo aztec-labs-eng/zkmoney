@@ -5,6 +5,7 @@ import {
   readyValue,
   TxInFlightError,
   valueOf,
+  WalletError,
   type RegistrationTerms,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
@@ -450,9 +451,9 @@ export function openClaimFlow(
     claimToL1(choice: ClaimToL1Choice, onStage: (stage: WithdrawStage) => void) {
       const { link } = state.get()
       if (!link || running()) return Promise.resolve()
-      if (!claimable(link)) return Promise.reject(new Error(copy.notClaimable))
+      if (!claimable(link)) return Promise.reject(new WalletError("invariant", copy.notClaimable))
       const deps = live().claimDeps
-      if (!deps) return Promise.reject(new Error(copy.loading))
+      if (!deps) return Promise.reject(new WalletError("invariant", copy.loading))
       // Running like an ordinary claim, so a remount mid-burn shows nothing instead of Accept. The
       // withdrawal record's own row reports the burn; the stash clears only once it mined.
       begin()

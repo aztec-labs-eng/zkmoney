@@ -178,6 +178,7 @@ export async function claimSponsorContext(
   opts: ClaimSponsorRailOptions = {},
 ): Promise<ClaimSponsorContext> {
   const { sponsor, rail } = await claimSponsorRail(deps, railName, opts)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   if (opts.tuple && rail.gate !== "registration") {
     throw new WalletError(
@@ -321,6 +322,7 @@ async function recoverNameClaim(
   { address, tag }: { address: string; tag: string },
   config: WebWalletConfig,
 ): Promise<NameClaimRecord | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const accountFactory = resolveOxideAccountFactory({ tuple })
   const registry = requireTupleField(tuple, "registry") as Hex
@@ -335,19 +337,6 @@ async function recoverNameClaim(
     tag,
     l2Address: address,
   })
-}
-
-/**
- * The subscribe leg for this batch, or undefined when the account already holds this rail's
- * subscription (or holds no witness the rail's gate accepts). Requires the unlocked wallet: both
- * gates' witnesses carry a binding signature derived from the MSK, minted fresh here — no extra
- * user assertion, the flow's own covers the batch.
- */
-export async function subscribeContext(
-  deps: SponsorLegDeps,
-): Promise<ClaimSubscribeContext | undefined> {
-  if (!(await needsSubscription(deps))) return undefined
-  return subscribeLeg(deps)
 }
 
 /** The leg for an account read as holding no note. */
@@ -467,6 +456,7 @@ async function registrationSponsor(
   },
 ): Promise<ClaimSponsorContext> {
   const token = AztecAddress.fromStringUnsafe(
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     ctx.tuple?.l2Token ?? (await getOxideTuple(ctx.config)).l2Token,
   )
   const { acting } = ctx.accounts

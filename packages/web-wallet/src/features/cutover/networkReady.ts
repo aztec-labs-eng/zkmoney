@@ -10,7 +10,9 @@ import { useSession } from "../../session/session"
 
 const POLL_MS = 30_000
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const ready = createExternalState(false)
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let polling = false
 
 type ProvenReader = { getCheckpointNumber: (tag: "proven") => Promise<number | bigint> }
@@ -35,14 +37,9 @@ function poll(node: ProvenReader, pace: Pick<Pace, "after">) {
 export function useNetworkReady(): boolean {
   const { wallet, pace } = useSession()
   const node = useResource(wallet)?.node as ProvenReader | undefined
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (node) poll(node, pace)
   }, [node, pace])
   return useSyncExternalStore(ready.subscribe, ready.get)
-}
-
-/** For tests. */
-export const __resetNetworkReady = () => {
-  ready.set(false)
-  polling = false
 }

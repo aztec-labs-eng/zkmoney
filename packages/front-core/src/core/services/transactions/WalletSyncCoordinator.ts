@@ -66,7 +66,9 @@ export interface SyncLink {
 
 export class WalletSyncCoordinator {
   // ponytail: one session per process (one wallet at a time); key by account if that changes
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   private static session: { coordinator: WalletSyncCoordinator; link: SyncLink } | null = null
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   private static pending: { promise: Promise<void>; settle: () => void } | null = null
 
   private static live(): { coordinator: WalletSyncCoordinator; link: SyncLink } | null {

@@ -1,3 +1,5 @@
+import { WalletError } from "@obsidion/core/errors"
+
 /**
  * The active rollup, which names the wallet database, and the `localStorage` side of the wallet:
  * device keys, this browser's rather than a rollup's. `resolveBootConfig` sets the rollup once;
@@ -22,6 +24,7 @@ export type DeviceStorageKey = (typeof DEVICE_STORAGE_KEYS)[number]
 /** One active rollup per page, shared by every instance of this module. */
 const PARTITION_STATE = Symbol.for("zk.money/rollup-partition")
 type PartitionState = { version?: string }
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const state: PartitionState = ((globalThis as { [PARTITION_STATE]?: PartitionState })[
   PARTITION_STATE
 ] ??= {})
@@ -34,7 +37,8 @@ export function setActiveRollup(version: string): void {
 
 export function activeRollup(): string {
   if (!state.version) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       "rollup partition read before resolveBootConfig() — the wallet boots from a config profile, " +
         "and no partition exists until it has resolved.",
     )

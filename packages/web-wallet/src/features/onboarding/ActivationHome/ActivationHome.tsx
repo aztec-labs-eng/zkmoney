@@ -327,6 +327,7 @@ export function ActivationHome() {
   const verifying = useStore(session.pastUser.state, (s) => s.open)
   const free = usePastUserCheck().state.step === "confirmed"
   const obsidionAccount = useResource(session.account)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const [own, setOwn] = useState(false)
   const [depositing, setDepositing] = useState(false)
@@ -336,6 +337,7 @@ export function ActivationHome() {
   const { route } = record
   const pastUser = route === "past_user"
   const verifiedAccount = verified?.tag === record.tag ? verified.account : undefined
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   // A paid tag waiting on activation: a past-user pass makes it free.
   const paidPending = route === "paid" && !confirmed

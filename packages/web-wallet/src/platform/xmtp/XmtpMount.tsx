@@ -67,6 +67,7 @@ async function createLeaderClient(
     xmtpInbox,
   }: Pick<Session, "auth" | "device" | "identity"> & AccountStores,
 ): Promise<XmtpClientHandle> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const allowNonContactRequests = () => device.get().allowNonContactRequests
   const msk = await auth.getSecretKey()
@@ -122,6 +123,7 @@ async function mountReceivePipeline(
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
   // finish before the driver starts so its cursors still sit at zero. No history server on `local`.
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const deviceSyncAvailable = getConfig().xmtpEnv !== "local"
   if (deviceSyncAvailable && client.isFirstInstallation) {
     await importHistory(client, console)
@@ -203,7 +205,9 @@ const AFTER: After = { firstBalance: true }
 export function XmtpMount(): null {
   const session = useSession()
   const ready = useAfter(session.milestones, AFTER)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const networkId = useResource(session.wallet)?.networkId
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (messagingCapability() !== "ok") {
       setXmtpUiState("unsupported")

@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { decimalInput, floorToCents } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
+import { useDomLayoutEffect } from "../../ui/useDomEffect"
 
 export const CALCULATOR_HORIZONS = [1, 5, 10] as const
 export type CalculatorHorizon = (typeof CALCULATOR_HORIZONS)[number]
@@ -166,13 +167,15 @@ export function EarningsCalculator({
   const [start, setStart] = useState(() => calculatorStart(balances))
   // A balance read after the sheet opened still fills the field, until the user has typed in it.
   const touched = useRef(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!touched.current) setStart(calculatorStart(balances))
-  }, [balances?.savings, balances?.main]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [balances?.savings, balances?.main])
   const [monthly, setMonthly] = useState(50)
   // The assumed rate follows the live APY until the user types one; Reset hands it back.
   const [rate, setRate] = useState(apy)
   const [rateTouched, setRateTouched] = useState(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!rateTouched) setRate(apy)
   }, [apy, rateTouched])
@@ -187,7 +190,7 @@ export function EarningsCalculator({
   // The chart's width decides how many bars it holds; until measured, a phone's five.
   const chart = useRef<HTMLDivElement>(null)
   const [chartWidth, setChartWidth] = useState<number>()
-  useLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     const element = chart.current
     if (!element || typeof ResizeObserver === "undefined") return
     const measure = () => setChartWidth(element.clientWidth || undefined)

@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "rm -rf dist && NODE_OPTIONS=--max-old-space-size=8192 vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit && eslint",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit && eslint --max-warnings 0",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:scan-qr": "vitest run --config vitest.scan-qr.config.ts",

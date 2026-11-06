@@ -58,10 +58,13 @@ export async function webAccountRecordStale(
   session: Pick<Session, "auth">,
   account: ObsidionAccount,
 ) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const [keys, current, metadataCurrent] = await Promise.all([
     collectOnboardingKeys(session, account),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getOxideTuple(config),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getFeeTokenBridgeTuple(config),
   ])
   return accountRecordStale({
@@ -96,6 +99,7 @@ export async function createWebMetadataMigration(params: {
   /** Swept deposits the account's own scan misses, such as an address no `SIPA` event announced. */
   extraDeposits?: FrozenDepositDescriptor[]
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = l1MulticallClient(config)
@@ -138,6 +142,7 @@ export async function createWebMetadataMigration(params: {
       sourceSweptDeposits(scan),
       sourceSavingsDeposits({
         ...scan,
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         sourceTuples: [params.historic, ...(await getRetiredRollupSources(config))],
       }),
     ])
@@ -150,6 +155,7 @@ export async function createWebMetadataMigration(params: {
    * reads as none: that source cannot move yet, and no other source is blocked.
    */
   const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const { deployment } = await getOxideDeployment(config).catch((error) => {
       throw new ManifestUnavailableError(error)
     })
@@ -188,6 +194,7 @@ export async function createWebMetadataMigration(params: {
     contracts: params.contractService,
     tokenService: params.toTokenService,
     current: params.current,
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     metadataCurrent: await getFeeTokenBridgeTuple(config).catch((error) => {
       throw new ManifestUnavailableError(error)
     }),

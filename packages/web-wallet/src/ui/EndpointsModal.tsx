@@ -36,6 +36,7 @@ function EndpointsDialog({
   reload = () => void reloadPage(),
   losesTransaction,
 }: EndpointsModalProps & { losesTransaction: boolean }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const [saveError, setSaveError] = useState<string>()
   const [saving, setSaving] = useState(false)

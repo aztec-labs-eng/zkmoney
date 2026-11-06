@@ -4,6 +4,7 @@ import { recipientUpgraded } from "./contactPay"
 /** {@link recipientUpgraded} for a page: `undefined` while it reads, and `true` without a tag. */
 export function useRecipientUpgraded(tag: string | undefined): boolean | undefined {
   const [answer, setAnswer] = useState<{ tag: string; upgraded: boolean }>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!tag) return
     let live = true

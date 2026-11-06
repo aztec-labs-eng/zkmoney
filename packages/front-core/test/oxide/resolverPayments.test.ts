@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { keccak256, type Address, type Hex } from "viem"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { encodeDepositIntentData } from "@oxide/l1-contracts"
 import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
@@ -32,6 +33,7 @@ import {
   RESOLVER_LOOKBACK_DAYS,
   RESOLVER_MAX_NONCES_PER_DAY,
   RESOLVER_NONCE_LOOKAHEAD as LOOKAHEAD,
+  RESOLVER_SLOTS,
   type ResolverDeployment,
   type ResolverDeploymentSource,
 } from "../../src/oxide/resolverPayments"
@@ -62,7 +64,7 @@ const STEALTH_SCALAR = 0x1f2e3d4c5b6a79881726354453627180918273645546372819a0b1c
 const RESOLVER_SCALAR = 0x0a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526272829n
 const STEALTH_PUBLIC = point(STEALTH_SCALAR)
 const RESOLVER_PUBLIC = point(RESOLVER_SCALAR)
-const KEYS = { stealthScalar: STEALTH_SCALAR, recipient: RECIPIENT }
+const KEYS = { stealthScalar: STEALTH_SCALAR, selfSipaKey: new Fr(9n), recipient: RECIPIENT }
 
 const NOW = Date.UTC(2026, 0, 15, 12)
 const TODAY = Math.floor(NOW / 1000 / 86_400)
@@ -122,9 +124,13 @@ async function handedOut(d: ResolverDeployment, day: number, nonces: number[]) {
 
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i)
 
-/** A held record at `address` under `salt`. */
+/** The account's held record at `address` under `salt`. */
 const held = (address: string, salt: { toString(): string }) =>
-  ({ sipaAddress: address, messageSecret: salt.toString() } as SipaDeposit)
+  ({
+    sipaAddress: address,
+    messageSecret: salt.toString(),
+    recipientL2Address: RECIPIENT.toString(),
+  } as SipaDeposit)
 
 const addresses = (candidates: { sipaAddress: string }[]) =>
   candidates.map((c) => c.sipaAddress.toLowerCase())
@@ -141,7 +147,7 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
     (await Promise.all(days(today).map((day) => handedOut(d, day, range(0, LOOKAHEAD))))).flat()
 
   it("names the addresses each deployment's resolver hands out over the look-back days", async () => {
-    const window = createResolverWindow()
+    const window = createResolverWindow(RESOLVER_SLOTS)
     const [dai, susds] = [deployment("DAI"), deployment("sUSDS")]
 
     const candidates = await window(KEYS, [dai, susds], [], NOW)
@@ -169,7 +175,7 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
     const dai = deployment("DAI")
     const used = await resolverHandsOut(dai, TODAY, 2)
 
-    const candidates = await createResolverWindow()(
+    const candidates = await createResolverWindow(RESOLVER_SLOTS)(
       KEYS,
       [dai],
       [held(used.address, used.salt)],
@@ -194,7 +200,7 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
       }),
     )
 
-    const candidates = await createResolverWindow()(KEYS, [dai], records, NOW)
+    const candidates = await createResolverWindow(RESOLVER_SLOTS)(KEYS, [dai], records, NOW)
 
     expect(candidates.filter((c) => c.day === TODAY)).toEqual([])
     expect(candidates).toHaveLength((RESOLVER_LOOKBACK_DAYS - 1) * LOOKAHEAD)
@@ -203,13 +209,13 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
   it("moves to the next day with the time it is given, and drops the oldest", async () => {
     const dai = deployment("DAI")
 
-    const candidates = await createResolverWindow()(KEYS, [dai], [], NOW + DAY_MS)
+    const candidates = await createResolverWindow(RESOLVER_SLOTS)(KEYS, [dai], [], NOW + DAY_MS)
 
     expect(addresses(candidates)).toEqual(await daysOf(dai, TODAY + 1))
   })
 
   it("derives new addresses when a refreshed deployment changes an input", async () => {
-    const window = createResolverWindow()
+    const window = createResolverWindow(RESOLVER_SLOTS)
     const dai = deployment("DAI")
     await window(KEYS, [dai], [], NOW)
     const changed = { ...dai, implementation: SUSDS_IMPLEMENTATION as Address }
@@ -223,7 +229,7 @@ describe("createResolverWindow", { timeout: 30_000 }, () => {
     const dai = deployment("DAI")
     const paid = await resolverHandsOut(dai, TODAY, 0)
 
-    const candidates = await createResolverWindow()(
+    const candidates = await createResolverWindow(RESOLVER_SLOTS)(
       KEYS,
       [dai],
       [held("0x1111111111111111111111111111111111111111", paid.salt)],
