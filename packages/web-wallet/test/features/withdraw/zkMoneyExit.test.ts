@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { configurePolling } from "@obsidion/core/cadence"
+import { createPace } from "@obsidion/core/cadence"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 
 type Refund = { ids: string[]; usd: string; l1TxHash?: string }
@@ -27,7 +27,7 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
 }))
 // Ethereum is read again at once rather than after a live network's interval.
-configurePolling({ maxMs: 0 })
+const exit = () => zkMoneyExit({} as never, createPace({ maxMs: 0 }))
 vi.mock("../../../src/features/withdraw/oldVersionWithdrawals", () => ({
   getOldVersionWithdrawalStore: () => ({
     load: async () => {},
@@ -111,12 +111,7 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     const savings = source("s", true, [5n * TIP])
     const main = source("m", false, [3n * TIP])
 
-    const result = await zkMoneyExit({} as never).run(
-      [savings.ws, main.ws],
-      TO,
-      (stage) => m.order.push(stage),
-      usd,
-    )
+    const result = await exit().run([savings.ws, main.ws], TO, (stage) => m.order.push(stage), usd)
 
     // Safe to close only once every refund is broadcast.
     expect(m.order).toEqual(["preparing", "register", "refund m", "refund s", "sending"])
@@ -140,7 +135,7 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     m.register.mockResolvedValue({ phase: "needsAttention", error: "The record update failed" })
     const main = source("m", false, [3n * TIP])
 
-    await expect(zkMoneyExit({} as never).run([main.ws], TO, () => {}, usd)).rejects.toThrow(
+    await expect(exit().run([main.ws], TO, () => {}, usd)).rejects.toThrow(
       "The record update failed",
     )
     expect(main.frozen.refundTo).not.toHaveBeenCalled()
@@ -153,13 +148,13 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     const main = source("m", false, [3n * TIP])
     const stages: string[] = []
 
-    expect(await zkMoneyExit({} as never).fee([main])).toEqual({
+    expect(await exit().fee([main])).toEqual({
       moving: { main: 0n, savings: 0n },
       tips: { main: 0n, savings: 0n },
     })
-    await expect(
-      zkMoneyExit({} as never).run([main.ws], TO, (stage) => stages.push(stage), usd),
-    ).rejects.toThrow("Nothing is left to send")
+    await expect(exit().run([main.ws], TO, (stage) => stages.push(stage), usd)).rejects.toThrow(
+      "Nothing is left to send",
+    )
     expect(stages).toEqual(["preparing"])
   })
 
@@ -167,7 +162,7 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     const main = source("m", false, [3n * TIP, TIP, 2n * TIP])
     const savings = source("s", true, [5n * TIP])
 
-    expect(await zkMoneyExit({} as never).fee([main, savings])).toEqual({
+    expect(await exit().fee([main, savings])).toEqual({
       moving: { main: 5n * TIP, savings: 5n * TIP },
       tips: { main: 2n * TIP, savings: TIP },
     })

@@ -5,6 +5,7 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import { TxInFlightError } from "@obsidion/front-core"
 import {
   bundledLinkLocator,
@@ -297,7 +298,7 @@ describe("publishCode", () => {
       await session.operations.apply(id, { type: "failed", error: "reverted", at: Date.now() })
       await done
       expect(settled).not.toHaveBeenCalled()
-      expect(failed).toHaveBeenCalledWith(new Error("reverted"))
+      expect(failed).toHaveBeenCalledWith(new WalletError("tx.failed", "reverted"))
     })
   })
 })

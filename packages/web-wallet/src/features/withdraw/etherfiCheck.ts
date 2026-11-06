@@ -6,8 +6,8 @@
  * still passes. A refusal from both blocks the sheet: funds sent elsewhere never reach the Cash
  * balance.
  */
-import { foreignPollMs } from "@obsidion/core/cadence"
 import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"
 import { mainnet, optimism } from "viem/chains"
@@ -99,24 +99,17 @@ export const PUBLIC_OPTIMISM_RPC_URL = "https://optimism-rpc.publicnode.com"
  * `VITE_ETHEREUM_MAINNET_RPC_URL` names that RPC; the public one stands in otherwise.
  */
 export function etherfiFactoryClient(): Reader {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   if (config.network === Network.MAINNET) return l1PublicClient(config)
   const url = import.meta.env.VITE_ETHEREUM_MAINNET_RPC_URL || PUBLIC_MAINNET_RPC_URL
-  return createPublicClient({
-    pollingInterval: foreignPollMs(4_000),
-    chain: mainnet,
-    transport: http(url, { timeout: 15_000 }),
-  })
+  return createPublicClient({ chain: mainnet, transport: http(url, { timeout: 15_000 }) })
 }
 
 /** `VITE_OPTIMISM_RPC_URL` names the Optimism RPC; the public one stands in otherwise. */
 export function etherfiOptimismClient(): Reader {
   const url = import.meta.env.VITE_OPTIMISM_RPC_URL || PUBLIC_OPTIMISM_RPC_URL
-  return createPublicClient({
-    pollingInterval: foreignPollMs(4_000),
-    chain: optimism,
-    transport: http(url, { timeout: 15_000 }),
-  })
+  return createPublicClient({ chain: optimism, transport: http(url, { timeout: 15_000 }) })
 }
 
 const liveDeps = (): EtherfiCheckDeps => ({
@@ -135,12 +128,13 @@ export function useEtherfiAddressVerdict(
 ): EtherfiAddressVerdict {
   const [result, setResult] = useState<{ address: Address; verdict: EtherfiAddressVerdict }>()
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!address) return
     let active = true
     const timer = setTimeout(() => {
-      checkEtherfiAddress(address, liveDeps())
-        .catch((): EtherfiAddressVerdict => ({ kind: "unknown" }))
+      bestEffort("unknown", checkEtherfiAddress(address, liveDeps()))
+        .then((verdict): EtherfiAddressVerdict => verdict ?? { kind: "unknown" })
         .then((verdict) => {
           if (active) setResult({ address, verdict })
         })

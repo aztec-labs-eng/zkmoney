@@ -70,7 +70,7 @@ export async function sourceSipaScanParams(
       {
         forwardingTable: tuple.forwardingTable ?? tuple.portal,
         resolverGatewayUrl: tuple.resolverGatewayUrl,
-        ...resolverSelectionPolicy(getConfig().network),
+        ...resolverSelectionPolicy(getConfig().network), // eslint-disable-line local/page-singleton -- ZKM-1778
       },
     )
   ).map((record) => record.l2Address)
@@ -161,6 +161,7 @@ async function pxeSipaEvents(o: SourceSipaScan & { chain: Extract<SourceChain, {
     node: chain.wallet.node as never,
     publicClient,
     tuple,
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     network: getConfig().network,
     historical: true,
     sponsorFpc: tuple.fpcBeneficiary

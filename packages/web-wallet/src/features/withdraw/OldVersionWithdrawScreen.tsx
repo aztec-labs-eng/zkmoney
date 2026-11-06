@@ -3,6 +3,7 @@
  * Ethereum sends them privately to any address. Withdraw with my own wallet sends each refund from
  * the user's Ethereum wallet, which pays the gas. Funds on this version stay.
  */
+import type { Pace } from "@obsidion/core/cadence"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { isAddress, type Address, type Hex } from "viem"
@@ -89,7 +90,9 @@ async function scanSources(sources: readonly WithdrawableSource[]) {
 
 /** The own-wallet route's gas, in USD: every refund it sends, at the withdrawal subsidy's model. */
 async function refundGasUsd(reads: readonly SourceRead[]) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const subsidy = (await getOxideTuple(config)).withdrawalSubsidy
   if (!subsidy) return undefined
   const kinds = reads.flatMap(({ read }) => planFrozenSelfRefunds(read).map((batch) => batch.kind))
@@ -97,7 +100,9 @@ async function refundGasUsd(reads: readonly SourceRead[]) {
   return (await estimateFrozenSelfRefundCost(l1PublicClient(config), subsidy as Address, kinds)).usd
 }
 
-export function OldVersionWithdrawScreen() {
+/** `pace`: the page's, which the zk.money route's settle wait reads on. */
+export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "foreignMs"> }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const navigate = useNavigate()
   const sources = useWithdrawableSources()
@@ -117,7 +122,7 @@ export function OldVersionWithdrawScreen() {
   const [view, setView] = useState<"choose" | "destination" | "zk-review" | "review">("choose")
   const session = useSession()
   const { savingsMoves } = session
-  const [zk] = useState(() => zkMoneyExit(savingsMoves))
+  const [zk] = useState(() => zkMoneyExit(savingsMoves, pace))
   const [route, setRoute] = useState<"zk-money" | "wallet">("zk-money")
   const [typed, setTyped] = useState("")
   const [checked, setChecked] = useState(false)
@@ -138,6 +143,7 @@ export function OldVersionWithdrawScreen() {
   const networkReady = useNetworkReady()
   const funds = scanned?.funds
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     let live = true
     setScanned(undefined)
@@ -175,6 +181,7 @@ export function OldVersionWithdrawScreen() {
     }
   }, [zk, scan])
   // Withdraw stops offering what no batch refunds, such as a note above the portal's cap.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!funds || done) return
     if (!funds.main.refundable)
@@ -184,12 +191,14 @@ export function OldVersionWithdrawScreen() {
   }, [funds, done])
   // Read again once the user leaves: before that, the gate would replace this screen.
   const mounted = useRef(true)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(
     () => () => {
       mounted.current = false
     },
     [],
   )
+  // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (done || zkDone) return noteOldVersionWithdrawn
   }, [done, zkDone])
@@ -254,8 +263,14 @@ export function OldVersionWithdrawScreen() {
                 publicClient: l1PublicClient(config),
                 display: { title: "Withdraw from zk.money", lines: [["To", to]] },
                 onStage: setStage,
+                pace,
               })
-            : await injectedWalletChannel(config, { wagmi: l1.wagmi, from: to, onStage: setStage })
+            : await injectedWalletChannel(config, {
+                wagmi: l1.wagmi,
+                from: to,
+                onStage: setStage,
+                pace,
+              })
           // Main first, then Savings, which pays out its own token.
           const order = [
             ...opened.current.filter((s) => !s.savings),

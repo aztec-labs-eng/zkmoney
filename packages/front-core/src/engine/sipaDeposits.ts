@@ -189,7 +189,10 @@ export interface SipaDeposit {
   claimLanded?: { inboxIndex: string; at: number }
   /** Sweeps seen and not yet claimed, in inbox order. */
   pendingSweeps?: SIPAPendingSweep[]
-  /** ms epoch the rail last asked for this funded, overdue SIPA to be published again. */
+  /**
+   * ms epoch the rail last asked for this SIPA to be published again, once paid again or overdue.
+   * The stuck clock runs from it.
+   */
   republishAskedAt?: number
   /**
    * The largest balance the rail last observed at the SIPA across its accepted tokens, raw units of

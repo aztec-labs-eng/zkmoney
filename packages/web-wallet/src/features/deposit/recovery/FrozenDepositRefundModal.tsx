@@ -29,11 +29,12 @@ export function FrozenDepositRefundModal({
   found: StrandedFrozenDeposit
   onClose: () => void
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const session = useSession()
-  const { savingsMoves } = session
+  const { savingsMoves, pace } = session
   const [typed, setTyped] = useState("")
   const [paid, setPaid] = useState<{ amount: bigint; to: Address }>()
   const typedValid = isAddress(typed.trim())
@@ -112,8 +113,9 @@ export function FrozenDepositRefundModal({
                   display: { title: copy.helperTitle, lines: [[copy.to, to]] },
                   onHelperOpened,
                   onStage,
+                  pace,
                 })
-              : await injectedWalletChannel(config, { wagmi, from, onStage })
+              : await injectedWalletChannel(config, { wagmi, from, onStage, pace })
             const result = await refundFrozenDeposit(savingsMoves, frozen, to, channel, nextRequest)
             setPaid({ amount: result.refunded, to })
             return result.hashes

@@ -13,11 +13,13 @@ import { getRotationDriver, ownsRotation } from "./rotationDrive"
 
 const AFTER: After = { firstBalance: true }
 export function BackupRotationMount(): null {
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
   const booted = usePxeBoot().bootStatus === "ready"
   const session = useSession()
-  const { milestones, identity, backupRotations } = session
+  const { milestones, identity, backupRotations, pace } = session
   const ready = useAfter(milestones, AFTER)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!booted || !ready || !obsidionWallet || !backupRotations) return
     const driver = getRotationDriver()
@@ -32,6 +34,7 @@ export function BackupRotationMount(): null {
         }),
       owns: (record) => ownsRotation(record, identity.get().value?.address),
       report: warnFailure,
+      pace,
     })
     return () => driver.stop()
   }, [booted, ready, obsidionWallet, identity, backupRotations, session])

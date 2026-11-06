@@ -42,6 +42,7 @@ export async function registrationBroadcastSeen(
   const salt = (await deposits.get(record.sipaAddress))?.messageSecret
   if (!salt)
     throw new WalletError("unknown", `registration deposit ${record.sipaAddress} is not seeded`)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   const events = await fetchSipaEvents(
     wallet,

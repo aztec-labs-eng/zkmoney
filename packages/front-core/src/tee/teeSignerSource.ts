@@ -1,4 +1,3 @@
-import { foreignPollMs } from "@obsidion/core/cadence"
 import { createPublicClient, fallback, http, type Chain, type Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { ContractService, loadTeeSigner, type RegisteredTeeSigner } from "@obsidion/sdk"
@@ -34,7 +33,6 @@ export function fleetSignerConnector(l1RpcUrl: string, l1Chain: Chain): FleetSig
   // domain and the `TeeRegistry` registration) that `FleetSigner.connect()` makes outside its own AbortController.
   const client = () =>
     createPublicClient({
-      pollingInterval: foreignPollMs(4_000),
       chain: l1Chain,
       transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
     }) as unknown as Parameters<typeof loadTeeSigner>[2]
@@ -102,6 +100,7 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
 
   const getClient = () => {
     try {
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       return ContractService.getInstance().getOxideClient()
     } catch {
       // getInstance throws before the provider constructs the singleton.

@@ -4,7 +4,6 @@
  * real work — threshold check, L1 skim-deposit discovery, the `refuel` send — and debounces
  * internally, so call sites stay one fire-and-forget line. Nothing here may throw into a user flow.
  */
-import { foreignPollMs } from "@obsidion/core/cadence"
 import { createPublicClient } from "viem"
 import {
   FpcRefuelService,
@@ -15,6 +14,7 @@ import {
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let service: FpcRefuelService | undefined
 
 async function resolveFpc(contractService: ContractService): Promise<FpcRefuelTarget | undefined> {
@@ -34,16 +34,13 @@ export function maybeRefuelFpc(deps: {
   fpc?: FpcRefuelTarget
 }): void {
   try {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     service ??= new FpcRefuelService(
       deps.wallet,
       deps.wallet.node,
       () => resolveFpc(deps.contractService),
-      createPublicClient({
-        pollingInterval: foreignPollMs(4_000),
-        chain: l1ChainFor(config.l1ChainId),
-        transport: l1Transport(config),
-      }),
+      createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
       { threshold: config.fpcRefuelThreshold },
     )
     void service.maybeRefuel(deps.fpc)

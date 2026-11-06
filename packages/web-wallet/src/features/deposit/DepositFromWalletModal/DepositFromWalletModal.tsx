@@ -163,6 +163,7 @@ export function DepositFromWalletModal({
   // The picked token's row: its cap, its capacity bucket and the token it credits.
   const txAmountCap = useRowTxAmountCap(token.settlesIn)
   const depositTokens = useDepositTokens()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
   const [amount, setAmount] = useState(fixedAmount ?? "")
@@ -182,8 +183,10 @@ export function DepositFromWalletModal({
     account: l1.account,
     wrongChain: l1.wrongChain,
     token: token.address,
+    pace: useSession().pace,
   })
   // A later read supersedes the balance a rejected transfer reported.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => setShortfall(undefined), [balance])
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const prompt = useWalletPrompt()

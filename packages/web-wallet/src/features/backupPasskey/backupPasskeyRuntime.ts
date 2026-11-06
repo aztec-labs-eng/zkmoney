@@ -53,7 +53,8 @@ import {
   type RotationIntent,
 } from "@obsidion/sdk"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
-import { bytesToHex, formatUnits, type Address, type Hex, type PublicClient } from "viem"
+import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import {
@@ -260,6 +261,7 @@ export async function buildBackupFlowDeps(input: {
 }): Promise<BackupFlowDeps> {
   const { session, wallet, owner } = input
   const store = accountRotations(session)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const client = l1PublicClient(config)
   const { auth, device } = session
@@ -267,13 +269,16 @@ export async function buildBackupFlowDeps(input: {
   if (!credentialId) throw new Error("wallet locked")
   const rootKey = await sessionRootKey(session, wallet)
   const { keys, rootPubkeyHex } = rootKey
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const envTuple = await getFeeTokenBridgeTuple(config)
   const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     oxideEnvFor(config),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const contractService = ContractService.getInstance()
   const sponsorDeps = { session, wallet, account: keys.account, contractService }
 
@@ -417,6 +422,7 @@ export async function buildBackupFlowDeps(input: {
     store,
     now: Date.now,
     mintAttemptId: () => crypto.randomUUID(),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     activeSince: activeTabSince(),
     session: WALLET_LIFE,
 
@@ -483,6 +489,13 @@ export async function buildBackupFlowDeps(input: {
           finalizedBlock(),
         ])
         return at.hash === blockHash && finalized.number >= BigInt(blockNumber)
+      },
+      txBlock: async (hash) => {
+        const receipt = await client.getTransactionReceipt({ hash }).catch((err) => {
+          if (err instanceof TransactionReceiptNotFoundError) return undefined
+          throw err
+        })
+        return receipt && { blockNumber: Number(receipt.blockNumber), blockHash: receipt.blockHash }
       },
       sipaBalance: (sipa, at = "finalized") => readTokenBalanceAt(client, tuple.token, sipa, at),
       sweep: async (sipa, fromBlock) => {

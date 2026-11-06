@@ -2,6 +2,7 @@
  * When this tab became the active one. Set once by the app from the active-tab gate; read by flows
  * that judge whether a row another page seeded can still have a live send behind it.
  */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let since: number | undefined
 
 export function setActiveTabSince(at: number): void {

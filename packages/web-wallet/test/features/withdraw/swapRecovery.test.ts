@@ -197,9 +197,9 @@ describe("swapExitReasonFor", () => {
 
 describe("executeSwapWithdrawal", () => {
   it("signs over the injected wallet and hands the runner the escrow reader and store", async () => {
-    await expect(executeSwapWithdrawal(record(), { session, wagmi: WAGMI, from: WALLET })).resolves.toBe(
-      HASH,
-    )
+    await expect(
+      executeSwapWithdrawal(record(), { session, wagmi: WAGMI, from: WALLET }),
+    ).resolves.toBe(HASH)
     expect(h.injectedWalletChannel).toHaveBeenCalledWith(
       expect.objectContaining({ l1ChainId: 11155111 }),
       expect.objectContaining({ from: WALLET }),
@@ -215,9 +215,9 @@ describe("executeSwapWithdrawal", () => {
 describe("recoverSwapWithdrawal", () => {
   it("opens the escrow's commitment and signs with the account's installed passkey", async () => {
     h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
-    await expect(recoverSwapWithdrawal(record(), { session, wagmi: WAGMI, from: WALLET })).resolves.toBe(
-      HASH,
-    )
+    await expect(
+      recoverSwapWithdrawal(record(), { session, wagmi: WAGMI, from: WALLET }),
+    ).resolves.toBe(HASH)
     expect(h.oxideAccountPasskey).toHaveBeenCalledWith(h.provider)
     expect(h.readAuthKeys).toHaveBeenCalledWith(ACCOUNT, 64)
     expect(h.sign).toHaveBeenCalledOnce()
@@ -233,9 +233,9 @@ describe("recoverSwapWithdrawal", () => {
   it("refuses an account still on its bootstrap key before any transaction", async () => {
     h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
     h.getCode.mockResolvedValue("0x")
-    await expect(recoverSwapWithdrawal(record(), { session, wagmi: WAGMI, from: WALLET })).rejects.toThrow(
-      /Finish setting up your account's passkey/,
-    )
+    await expect(
+      recoverSwapWithdrawal(record(), { session, wagmi: WAGMI, from: WALLET }),
+    ).rejects.toThrow(/Finish setting up your account's passkey/)
     expect(h.sign).not.toHaveBeenCalled()
     expect(h.sendTransaction).not.toHaveBeenCalled()
   })
@@ -249,7 +249,12 @@ describe("recoverSwapWithdrawal", () => {
     it("is signed by the connected recipient wallet, with no account or passkey", async () => {
       h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
       await expect(
-        recoverSwapWithdrawal(visitor(), { session, wagmi: WAGMI, from: RECIPIENT, linkFragment: LINK }),
+        recoverSwapWithdrawal(visitor(), {
+          session,
+          wagmi: WAGMI,
+          from: RECIPIENT,
+          linkFragment: LINK,
+        }),
       ).resolves.toBe(HASH)
       expect(h.signMessage).toHaveBeenCalledWith({
         account: RECIPIENT,
@@ -268,7 +273,12 @@ describe("recoverSwapWithdrawal", () => {
       h.runSwapEscrowRecovery.mockImplementation(runRecoveryForReal)
       h.connected.current = OTHER_ACCOUNT
       await expect(
-        recoverSwapWithdrawal(visitor(), { session, wagmi: WAGMI, from: OTHER_ACCOUNT, linkFragment: LINK }),
+        recoverSwapWithdrawal(visitor(), {
+          session,
+          wagmi: WAGMI,
+          from: OTHER_ACCOUNT,
+          linkFragment: LINK,
+        }),
       ).rejects.toThrow(new RegExp(`Connect ${RECIPIENT}`))
       expect(h.signMessage).not.toHaveBeenCalled()
       expect(h.sendTransaction).not.toHaveBeenCalled()

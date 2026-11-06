@@ -109,7 +109,7 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 
 ### 1e. Acquisition
 
-Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `unknown` is an older build.
+Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `site` is a wallet link on zk.money's own website, which marks it `via=site`; its `source` is still the website visit's own. `unknown` is an older build.
 
 | Panel | Insight | Events |
 | --- | --- | --- |
@@ -504,6 +504,19 @@ Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value
 
 Panels: the funnel by `source`, prompt answers by `action`, median and p90 duration, median time to each stage, failures by `step`, `kind` and `code`, and restarts.
 
+### 10. Marketing site
+
+The zk.money page (`packages/marketing-web/src/metrics.ts`) sends four identifier-free pings with `platform = marketing-web`: no id, cookie or stored value, no consent prompt, and only closed values, the same terms as the paylink-web landing beacon. The apex `zk.money` and `www.zk.money` report to production; every other host, previews and localhost included, reports to staging. They carry no geography. The page keeps working when a ping fails or JavaScript is off; with JavaScript off it sends nothing.
+
+`marketing_landing_view.source` is the wallet's traffic source rule (`packages/web-wallet/src/lib/trafficSource.ts`): a known `utm_source`, any other tag as `other`, else the referrer's site. The page also copies the visit's `utm_*` tags, or without a `utm_source` the referrer's host as `ref`, onto its wallet links, so the wallet's `landing_viewed` attributes the arrival to the original source. The wallet treats zk.money hosts as a hand-off, so a visit with neither shows as `direct` there.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Page views by source | Trends, breakdown `source`. Page loads, not visitors | `marketing_landing_view` |
+| Clicks by call to action | Trends, breakdown `cta`: the link's place on the page and where it leads (`data-cta` in `index.html`). Every link that leaves the page has one | `marketing_cta_clicked` |
+| Film opens | Trends | `marketing_film_opened` |
+| Sections reached | Trends, breakdown `section` (`data-section` in `index.html`): page loads that showed each section, once per load, when half of it is on screen or it fills half the screen. How far down visitors get | `marketing_section_viewed` |
+
 ### Health (pinned to every dashboard)
 
 | Panel                     | Insight                                                                                                                                                                                                                                     | Events                         |
@@ -617,4 +630,4 @@ Deployments that ran the report export worker left `error_reported` events and s
 
 ### Verification
 
-`pnpm test` in `packages/backend/zkmoney-api` checks report validation, `env` storage, environment routing and the seed specification without Docker. Three suites need Docker and `python3`: `pnpm test:pg` in the same package, and `pnpm test:reports` in `packages/web-wallet` and in `packages/launch-campaign-web`. They run the real zkmoney-api app for staging and production with both capture keys set, submit reports, and assert zero report exports and continued usage and paylink exports. The two report suites also read each accepted report back through that environment's `cloud_console_error_reports` view. By default the three suites use the same Postgres container name and port, and each suite removes an existing container with that name when it starts. Run them one at a time, or give each run its own `ZKMONEY_API_TEST_DB_CONTAINER` and `ZKMONEY_API_TEST_DB_PORT`; [Tests](../cloud-console-read-contract.md#tests) lists the defaults. The Postgres CI workflow runs all three suites, and before the report suites it runs `pnpm typecheck:reports` in `packages/launch-campaign-web`, because the campaign's `typecheck` does not cover its report suite. The PostHog capture endpoint in these tests is a local test server, so the tests do not show live PostHog behavior. Hosted verification for each environment is part of the [cutover record](../cloud-console-cutover.md#per-environment-cutover-record).
+`pnpm test` in `packages/backend/zkmoney-api` checks report validation, `env` storage, environment routing and the seed specification without Docker. Two suites need a disposable Postgres and `python3`: `scripts/run_test.sh packages/backend/zkmoney-api test:pg` and `scripts/run_test.sh packages/web-wallet test:reports`, each of which starts Postgres beside the suite as a CI3 compose project (`scripts/postgres-suite.sh`), so they need Docker but run none themselves. They run the real zkmoney-api app for staging and production with both capture keys set, submit reports, and assert zero report exports and continued usage and paylink exports. The report suite also reads each accepted report back through that environment's `cloud_console_error_reports` view. Each run gets its own server on a free port, so the suites can run at once. CI3 runs both. The PostHog capture endpoint in these tests is a local test server, so the tests do not show live PostHog behavior. Hosted verification for each environment is part of the [cutover record](../cloud-console-cutover.md#per-environment-cutover-record).

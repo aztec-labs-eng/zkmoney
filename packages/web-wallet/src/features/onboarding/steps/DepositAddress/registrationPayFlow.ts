@@ -31,6 +31,7 @@ import type { WalletPromptToken } from "../../../../session/walletPrompt"
 import type { DepositTokenOption } from "../../../sipa/loadDepositFacts"
 import type { PayTarget } from "./DepositAddress"
 import copy from "./DepositAddress.copy"
+import { L1_RECEIPT_POLL_MS } from "../../../sipa/l1ExitChannels"
 
 /** The row's own run, the check's refusal, and whether the confirmation is open. */
 interface PayState {
@@ -54,6 +55,7 @@ export type PayInputs = PayTarget & {
 export const PAY_IO = {
   /** The configured chain's client; a row on another chain refuses. */
   chain(chainId: number) {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     if (config.l1ChainId !== chainId) throw new WalletError("deposit.switchNetwork")
     return l1PublicClient(config)
@@ -168,6 +170,7 @@ export function openRegistrationPayFlow(session: Session, live: () => PayInputs,
       set({ run: { stage: "confirming", hash }, confirming: false })
       const receipt = await publicClient.waitForTransactionReceipt({
         hash,
+        pollingInterval: session.pace.foreignMs(L1_RECEIPT_POLL_MS),
         onReplaced: ({ reason, transaction }) => {
           hash = transaction.hash
           failed = reason !== "repriced"

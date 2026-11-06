@@ -90,6 +90,7 @@ export function PaylinkVisitorScreen({
   const navigate = useNavigate()
   const { state: routeState } = useLocation()
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const device = useStore(session.device)
   // A claim is offered only once the window is known to be open; the chain refuses one before.
@@ -111,6 +112,7 @@ export function PaylinkVisitorScreen({
   // The manual exits open on elapsed time, not on a record write, so the page re-reads the clock.
   const [now, setNow] = useState(Date.now)
   const burned = !!withdrawal?.l2TxHash
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!burned) return
     const id = setInterval(() => setNow(Date.now()), 30_000)
@@ -123,9 +125,11 @@ export function PaylinkVisitorScreen({
   // A ticket this browser already saw refused as spent is no ticket.
   const offer = offered && ticketKnownSpent(device, link.fragment) ? null : offered
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     stashClaimLink(tabStash, link.fragment)
   }, [link.fragment])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => reportLanding("paylink"), [])
 
   // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
@@ -135,6 +139,7 @@ export function PaylinkVisitorScreen({
   // the session the page holds then.
   const held = useRef(session)
   held.current = session
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!ticketSignup) return
     return () => {
@@ -183,6 +188,7 @@ export function PaylinkVisitorScreen({
   // Either signup mode is picked only once the voucher read has answered: the link pays for the
   // account, ticket or name price, only through it.
   const voucherUnread = !known
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   // The note's amount as this page read it: it decides whether a new ticket signup may start, and
   // prices the signup's split at once.
@@ -263,6 +269,7 @@ export function PaylinkVisitorScreen({
   const resumable = ticketSignupResumable(session, link.fragment)
   const sentHere = receivesToAccount(routeState)
   const resumed = useRef(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (resumed.current || signup || tracking) return
     if (offer === undefined || voucherUnread) return
@@ -279,6 +286,7 @@ export function PaylinkVisitorScreen({
     }
   })
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!tracking && ticketOffered === true) reportTicketStart()
   })
@@ -449,6 +457,7 @@ export function PaylinkVisitorScreen({
           record={withdrawal}
           reason={exit}
           linkFragment={link.fragment}
+          pace={session.pace}
           onClose={() => setExit(null)}
         />
       )}

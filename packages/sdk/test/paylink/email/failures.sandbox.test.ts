@@ -434,17 +434,17 @@ describe("PaylinkEmail: failure cases", () => {
 
     // Second claim should fail — the error may surface at claimPaylink() or at
     // txPromise resolution.
-    try {
-      const secondClaimResult = await receiverPaylinkService.claimPaylink(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams,
-        toZkProofClaimInput(fixture),
-        { profile },
-      )
-      await expect(secondClaimResult.txPromise).rejects.toThrow()
-    } catch {
-      // claimPaylink itself threw — double claim prevented
-    }
+    await expect(
+      (async () => {
+        const secondClaimResult = await receiverPaylinkService.claimPaylink(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+          toZkProofClaimInput(fixture),
+          { profile },
+        )
+        await secondClaimResult.txPromise
+      })(),
+    ).rejects.toThrow()
   })
 
   // =============================================

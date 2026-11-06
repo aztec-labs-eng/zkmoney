@@ -70,6 +70,21 @@ describe("logout", () => {
     closeSession()
   })
 
+  it("stops the session's work before the PXE, so no task runs against a stopped PXE", async () => {
+    await writeDeviceKeys(deviceDb, { storageId: "aaa" })
+    const open = openTestSession()
+    const pending = Symbol("pending")
+    let stopped: boolean | symbol = pending
+    stopPxe.mockImplementationOnce(async () => {
+      const waits = open.milestones.after({ firstBalance: true })
+      const later = new Promise<symbol>((resolve) => setTimeout(() => resolve(pending), 0))
+      stopped = await Promise.race([waits, later])
+    })
+    await logout(page, stopPxe)
+    expect(stopped).toBe(false)
+    closeSession()
+  })
+
   it("a store that refuses the removal is reported and nothing reloads", async () => {
     await writeDeviceKeys(deviceDb, { storageId: "aaa", msk: CACHE })
     await walletStorage.flush()

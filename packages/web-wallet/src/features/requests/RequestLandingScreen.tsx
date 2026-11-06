@@ -13,7 +13,6 @@
  * No XMTP signal is sent (no account) — the requester's wallet joins the claimed deposit to the
  * minted row by address instead.
  */
-import { foreignPollMs } from "@obsidion/core/cadence"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
 import { createPublicClient, formatUnits, type PublicClient } from "viem"
@@ -109,6 +108,7 @@ function tagWarningCopy(warning: TagWarning, tag: string): string {
  * identity the boot would: L1's, with the default node standing in when L1 gives no answer.
  */
 async function rollupAddressOf(node: AztecNode, identity?: ChainIdentity): Promise<string> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   return (identity ?? (await verifiedIdentity(getConfig(), node))).rollupAddress
 }
 
@@ -149,6 +149,7 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
   const navigate = useNavigate()
   const location = useLocation()
   // A browser with no account has no contract service; the bundled class still finds the link.
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const classes = useContractServiceContext().contractService ?? bundledLinkLocator
   const resolve = useMemo(
     () => () => resolveShortRequest(node, classes, seed),
@@ -249,12 +250,14 @@ function SignedInRequest({
   const [problem, setProblem] = useState<PayProblem | null>(null)
   const [error, setError] = useState<string>()
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let cancelled = false
     ;(async () => {
       try {
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
           rollupAddressOf(node, chainIdentity),
+          // eslint-disable-next-line local/page-singleton -- ZKM-1778
           getOxideTuple(getConfig()),
           standing ? standingProblem(resolveTagForCommit(packet.requesterTag)) : null,
         ])
@@ -383,22 +386,24 @@ function AccountlessRequest({
 
   // The signed-in path reports its open from the contact send screen; this covers the
   // accountless surface (usually a no-op — a visitor with no account granted no consent).
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!own && !signedIn) reportLanding(standing ? "pay_page" : "request_link")
     if (!own) fireRequestOpened(source, packet.requestId, amount, packet.requesterTag)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
   }, [])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (inFlight.current?.packet !== packet || inFlight.current.attempt !== attempt) {
       const result = (async (): Promise<PanelState> => {
         try {
+          // eslint-disable-next-line local/page-singleton -- ZKM-1778
           const config = getConfig()
           const publicClient = createPublicClient({
-            pollingInterval: foreignPollMs(4_000),
             chain: config.l1Chain,
             transport: l1Transport(config),
           }) as PublicClient
+          // eslint-disable-next-line local/page-singleton -- ZKM-1778
           const tupleRead = getOxideTuple(config)
           // A standing packet's one check is its payee, which the resolve pins too, so both start at
           // once. A link's checks come first: an expired link must not reach the CCIP resolver.

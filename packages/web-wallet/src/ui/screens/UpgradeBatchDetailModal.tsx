@@ -30,6 +30,7 @@ export function UpgradeBatchDetailModal({
   onBack?: () => void
   onClose: () => void
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const figure = (amount: string) => usdFigure(formatUnits(BigInt(amount), DEFAULT_DECIMALS))
   return (

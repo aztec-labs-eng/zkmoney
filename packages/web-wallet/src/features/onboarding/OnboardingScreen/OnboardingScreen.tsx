@@ -40,7 +40,7 @@ import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
-import { type SignupStage } from "../oxideOnboarding"
+import type { SignupStage } from "../oxideOnboarding"
 import { registrationAddressPublished } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
@@ -196,9 +196,11 @@ export function OnboardingScreen({
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const next = useNextRoute()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const rendered = useSession()
   const { pastUser, device } = rendered
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(rendered.wallet)
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
   // The paylink's hooks below fill in the ticket signup's hold and speed.
@@ -342,6 +344,7 @@ export function OnboardingScreen({
         min: BigInt(ticketStash.schedule.minDeposit),
       }
     : undefined
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const ticketWithdrawalFee = useActiveWithdrawalFee(!mock && ticketStash !== null)
   const ticketSpeed = useRegistrationSpeed({
     active: !mock && ticketStash !== null,

@@ -67,6 +67,7 @@ import {
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
+import type { Pace } from "@obsidion/core/cadence"
 import type {
   AlphaAuthService,
   CommitSecretInput,
@@ -101,7 +102,7 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
   /** The session these parts are of: its keys sign and its record names the account. */
-  session: SponsorParts
+  session: SponsorParts & Pick<Session, "pace">
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -153,6 +154,8 @@ export interface SessionDeps {
   /** The page's, over `wallet`. */
   contractService: Resource<ContractService>
   visible: ReadonlyStore<boolean>
+  /** The page's: the runtime's cadences and the views' polls wait on it. */
+  pace: Pace
   network: Network
   /** Keys the scan's cursor to a non-default node endpoint. */
   endpointScope: string | undefined
@@ -198,7 +201,6 @@ export interface PageSessions {
  * `app/sessionTasks.ts` adds its builder's result here as `features` and the page as `page`, so
  * `session/` names those types without importing `app/`.
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an augmentation target
 export interface SessionParts {}
 type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 type SessionPage = SessionParts extends { page: infer P } ? P : never
@@ -263,6 +265,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const opened = () => {
     const { storageId, passkeyMap, credentialId } = deps.device.get()
     if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     return recordAddress(passkeyMap, getConfig().rpId, credentialId)
   }
   const identity = createIdentity({ db, legacy: deps.database, opened })
@@ -272,6 +275,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     // Older builds kept the hold under the page's root, by network and account.
     legacyKey: () => {
       const address = opened()?.toLowerCase()
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       return address && `webwallet.deposit.unresolved-send.${getConfig().network}.${address}`
     },
   })
@@ -308,6 +312,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     deps,
     ended,
     db,
+    /** The page's: every poll on outside state waits on it. */
+    pace: deps.pace,
     wallet,
     contractService,
     transfers,
@@ -399,6 +405,7 @@ export function openSession(deps: SessionDeps): Session {
     db,
     milestones,
     visible: deps.visible,
+    pace: deps.pace,
   })
   features.started()
   return {
@@ -410,6 +417,7 @@ export function openSession(deps: SessionDeps): Session {
     device: deps.device,
     sessionLock: deps.sessionLock,
     leaving: deps.leaving,
+    pace: deps.pace,
     get network() {
       return deps.network
     },
@@ -538,8 +546,10 @@ export function openSession(deps: SessionDeps): Session {
   }
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const current = memoryStore<Session | null>(null)
 /** The first account this page served: no other account's stores open before it reloads. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let pageAccount: string | undefined
 
 /** The open session: null before boot opens one and once sign-out closes it. */
@@ -701,6 +711,7 @@ export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 /** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useAssetDemand(ready: boolean): void {
   const { token, teeSigner } = useSession()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!ready) return
     token?.demand()

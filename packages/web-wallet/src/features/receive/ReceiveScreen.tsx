@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -23,6 +23,7 @@ import { RequestContactPicker } from "./RequestContactPicker/RequestContactPicke
 import { useCodeForm } from "./useCodeForm"
 import { useReceiveCode } from "./useReceiveCode"
 import { useSession } from "../../session/session"
+import { useDomEffect } from "../../ui/useDomEffect"
 
 /**
  * New request, routed at /receive: the amount and note, then who from. A contact gets it in their
@@ -69,11 +70,11 @@ export function ReceiveScreen() {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
   }
   // A payment closes full screen onto the paid state; the next code shows only after Show code.
-  useEffect(() => {
+  useDomEffect(() => {
     if (payment) exitFull()
   }, [payment])
   // Leaving browser full screen leaves ours too, and Escape closes ours where there is none.
-  useEffect(() => {
+  useDomEffect(() => {
     if (!full) return
     const onChange = () => !document.fullscreenElement && setFull(false)
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFull(false)
@@ -93,6 +94,7 @@ export function ReceiveScreen() {
   const card = useSaveCard(tag ?? "")
   const session = useSession()
   const tokenService = useResource(session.token)
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const wallet = useResource(session.wallet)
   const [who, setWho] = useState<"contact" | "anyone">("anyone")
   const [sending, setSending] = useState<string>()

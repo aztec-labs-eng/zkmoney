@@ -3,7 +3,7 @@ import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { portalContract } from "../token/oxideToken"
-import { pollEvery } from "@obsidion/core/cadence"
+import type { Pace } from "@obsidion/core/cadence"
 
 /** How often a live portal of another generation is checked for its freeze. */
 export const FREEZE_POLL_MS = 30_000
@@ -15,8 +15,10 @@ export const FREEZE_POLL_MS = 30_000
 export function watchForFreeze(
   tuples: readonly OxideEnvTuple[],
   onFrozen: () => void,
+  pace: Pick<Pace, "every">,
   intervalMs = FREEZE_POLL_MS,
   isFrozen = (tuple: OxideEnvTuple) =>
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     portalContract(l1PublicClient(getConfig()), tuple.portal as Address).isFrozen(),
 ): () => void {
   let stopped = false
@@ -26,7 +28,7 @@ export function watchForFreeze(
     stop()
     onFrozen()
   }
-  const id = pollEvery(intervalMs, poll)
+  const id = pace.every(intervalMs, poll)
   const stop = () => {
     stopped = true
     id()
@@ -73,6 +75,7 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
 export function watchForFeature(
   routed: () => Promise<boolean>,
   onRoute: () => void,
+  pace: Pick<Pace, "every">,
   intervalMs = FREEZE_POLL_MS,
 ): () => void {
   let stopped = false
@@ -88,7 +91,7 @@ export function watchForFeature(
       reading = false
     }
   }
-  const id = pollEvery(intervalMs, poll)
+  const id = pace.every(intervalMs, poll)
   return () => {
     stopped = true
     id()

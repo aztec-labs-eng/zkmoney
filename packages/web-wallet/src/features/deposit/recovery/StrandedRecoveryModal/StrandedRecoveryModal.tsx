@@ -28,6 +28,7 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string>()
   const [found, setFound] = useState<Awaited<ReturnType<typeof readStrandedToken>>>()
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const networkId = useResource(session.wallet)?.networkId
 
   if (found && "frozen" in found)

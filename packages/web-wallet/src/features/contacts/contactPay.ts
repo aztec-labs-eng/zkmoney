@@ -160,6 +160,7 @@ async function sendResolved(
 
   onStage("proving")
   const { operationId } = op
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const walletAsset = resolveAssetConstants(getConfig().network).DAI
   await op.transfer({
     kind: "send",

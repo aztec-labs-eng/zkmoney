@@ -74,18 +74,36 @@ const extensionsOn = (
   withdrawn,
   ...(chromeTip ? { chromeTip } : {}),
 })
+/** The other-Chromium row of Windows 11: Windows Hello and the extensions, Chrome tipped while it has GPM. */
+const helloOn = (chromeTip: "gpm" | false = "gpm"): LaptopCreation => ({
+  local: true,
+  os: "windows",
+  row: "windowsEdgeBrave",
+  managers: ["windows_hello", "1password", "proton"],
+  withdrawn: [],
+  ...(chromeTip ? { chromeTip } : {}),
+})
 /**
- * Firefox's row of Windows or Linux with nothing withdrawn: the extensions alone, Chrome tipped
- * while it has GPM.
+ * Firefox's row of Windows or Linux with nothing withdrawn: the extensions, with Windows Hello first
+ * on Windows, Chrome tipped while it has GPM.
  */
 const firefoxOn = (os: "windows" | "linux", chromeTip: "gpm" | false = "gpm"): LaptopCreation => ({
   local: true,
   os,
   row: os === "windows" ? "windowsFirefox" : "linuxFirefox",
-  managers: ["1password", "proton"],
+  managers: os === "windows" ? ["windows_hello", "1password", "proton"] : ["1password", "proton"],
   withdrawn: [],
   ...(chromeTip ? { chromeTip } : {}),
 })
+/** Firefox's Windows row as shipped: Windows Hello alone, its extensions withdrawn. */
+const FIREFOX_WINDOWS: LaptopCreation = {
+  local: true,
+  os: "windows",
+  row: "windowsFirefox",
+  managers: ["windows_hello"],
+  withdrawn: ["1password", "proton"],
+  chromeTip: "gpm",
+}
 
 describe("laptopCreationFor", () => {
   /** macOS 15 and later, the synced-copy floors' inside and outside alike. */
@@ -157,13 +175,28 @@ describe("laptopCreationFor", () => {
     })
   })
 
-  it("admits Windows Hello on no other row: other Windows browsers are unmeasured", () => {
+  it("offers another Chromium on Windows 11 Windows Hello and the extensions, with the Chrome tip", () => {
+    for (const brand of [edge, brave, chromium]) {
+      expect(laptopCreationFor(windows(brand))).toEqual(helloOn())
+    }
+  })
+
+  it("keeps Windows Hello off another Chromium on Windows 10 or without hints, with no Windows 10 mark", () => {
+    for (const brand of [edge, brave, chromium]) {
+      expect(laptopCreationFor(windows(brand, "10.0.0"))).toEqual(extensionsOn("windows"))
+    }
+    expect(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_CHROME_UA }))).toEqual(tipsChrome)
+  })
+
+  it("lists Windows Hello on no Linux or Mac row", () => {
     const others = [
-      windows(edge),
-      windows(brave),
-      windows(chromium),
-      parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
-      parseUserAgent({ userAgent: WINDOWS_CHROME_UA }),
+      linux(),
+      linux(brave),
+      parseUserAgent({ userAgent: LINUX_FIREFOX_UA }),
+      mac("26.4.1"),
+      mac("26.4.1", edge),
+      safari(),
+      firefox("155.0"),
     ]
     for (const ua of others) {
       for (const withdrawn of [WITHDRAWN, FIREFOX_ADMITTED]) {
@@ -171,21 +204,20 @@ describe("laptopCreationFor", () => {
         expect(creation.local && creation.managers).not.toContain("windows_hello")
       }
     }
-    expect(laptopCreationFor(linux())).toMatchObject({ managers: ["gpm", "1password", "proton"] })
   })
 
-  it("offers another Chromium on Windows the extensions alone, with the Chrome tip", () => {
-    for (const brand of [edge, chromium]) {
-      expect(laptopCreationFor(windows(brand))).toEqual(extensionsOn("windows"))
-    }
-  })
-
-  it("offers Firefox on Windows and Linux the extensions from its user-agent string, with the Chrome tip", () => {
-    const hinted = parseUserAgent({
-      userAgent: WINDOWS_FIREFOX_UA,
-      userAgentData: { platform: "Windows", platformVersion: "15.0.0" },
-    })
-    for (const ua of [hinted, parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA })]) {
+  it("offers Firefox on Windows Windows Hello and the extensions, on Linux the extensions, from its user-agent string", () => {
+    // Firefox sends no Client Hints; a Windows 10 claim in them changes nothing.
+    const hinted = (platformVersion: string) =>
+      parseUserAgent({
+        userAgent: WINDOWS_FIREFOX_UA,
+        userAgentData: { platform: "Windows", platformVersion },
+      })
+    for (const ua of [
+      hinted("15.0.0"),
+      hinted("10.0.0"),
+      parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
+    ]) {
       expect(laptopCreationFor(ua, FIREFOX_ADMITTED)).toEqual(firefoxOn("windows"))
     }
     expect(
@@ -324,7 +356,8 @@ describe("laptopCreationFor", () => {
     it("names in a Chrome tip only what that system's Chrome row still admits", () => {
       const noGpm = (key: "windowsChrome" | "linuxChrome" | "macChrome") =>
         withdrawing({ [key]: ["gpm"] })
-      expect(laptopCreationFor(windows(edge), noGpm("windowsChrome"))).toEqual(
+      expect(laptopCreationFor(windows(edge), noGpm("windowsChrome"))).toEqual(helloOn(false))
+      expect(laptopCreationFor(windows(edge, "10.0.0"), noGpm("windowsChrome"))).toEqual(
         extensionsOn("windows", [], false),
       )
       expect(
@@ -342,13 +375,19 @@ describe("laptopCreationFor", () => {
       expect(
         laptopCreationFor(
           windows(edge),
-          withdrawing({ windowsChrome: ["gpm"], windowsEdgeBrave: ["1password", "proton"] }),
+          withdrawing({
+            windowsChrome: ["gpm"],
+            windowsEdgeBrave: ["windows_hello", "1password", "proton"],
+          }),
         ),
       ).toEqual(phone)
       expect(
         laptopCreationFor(
           parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
-          withdrawing({ windowsChrome: ["gpm"], windowsFirefox: ["1password", "proton"] }),
+          withdrawing({
+            windowsChrome: ["gpm"],
+            windowsFirefox: ["windows_hello", "1password", "proton"],
+          }),
         ),
       ).toEqual(phone)
     })
@@ -356,10 +395,16 @@ describe("laptopCreationFor", () => {
     it("keeps the Chrome tip on the phone once the extensions are withdrawn from a row they had alone", () => {
       expect(
         laptopCreationFor(
-          windows(edge),
+          windows(edge, "10.0.0"),
           withdrawing({ windowsEdgeBrave: ["1password", "proton"] }),
         ),
       ).toEqual(tipsChrome)
+      expect(
+        laptopCreationFor(
+          windows(edge),
+          withdrawing({ windowsEdgeBrave: ["1password", "proton"] }),
+        ),
+      ).toEqual({ ...helloOn(), managers: ["windows_hello"], withdrawn: ["1password", "proton"] })
       expect(
         laptopCreationFor(
           mac("14.6", edge),
@@ -395,7 +440,7 @@ describe("laptopCreationFor", () => {
 
     it("ships with 1Password withdrawn from Firefox on Windows, admitted on Linux, and Proton Pass withdrawn on both", () => {
       expect(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }))).toEqual(
-        tipsChrome,
+        FIREFOX_WINDOWS,
       )
       expect(laptopCreationFor(parseUserAgent({ userAgent: LINUX_FIREFOX_UA }))).toEqual({
         ...firefoxOn("linux"),
@@ -473,6 +518,21 @@ describe("withoutManager", () => {
   it("falls back to the phone when the row has nothing left", () => {
     expect(withoutManager(macFirefox(["1password"]), "1password")).toEqual(phone)
     expect(withoutManager(macEdgeBrave(["1password"], [], "gpm"), "1password")).toEqual(tipsChrome)
+  })
+
+  it("keeps the Chrome tip where a build takes Windows Hello and Proton Pass off a Windows row", () => {
+    const strip = (creation: LaptopCreation) =>
+      withoutManager(withoutManager(creation, "windows_hello"), "proton")
+    expect(strip(laptopCreationFor(windows(edge)))).toEqual({
+      ...extensionsOn("windows"),
+      managers: ["1password"],
+    })
+    expect(strip(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA })))).toEqual(
+      tipsChrome,
+    )
+    expect(
+      strip(laptopCreationFor(windows(edge), withdrawing({ windowsChrome: ["gpm"] }))),
+    ).toEqual({ ...extensionsOn("windows", [], false), managers: ["1password"] })
   })
 
   it("leaves a row without the manager, and phone creation, as they are", () => {

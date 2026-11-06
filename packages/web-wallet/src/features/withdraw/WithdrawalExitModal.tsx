@@ -48,6 +48,7 @@ export function WithdrawalExitModal({
   deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }>
   onClose: () => void
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const amount = `${record.amount} ${record.tokenSymbol}`
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
@@ -55,6 +56,7 @@ export function WithdrawalExitModal({
   const swap = viaEscrow ? record.swapOutput : undefined
   const releasedTo = viaEscrow ? truncateMiddle(release, 12) : recipient
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const obsidionAccount = useResource(session.account)
   const teeSigner = useResource(session.teeSigner)

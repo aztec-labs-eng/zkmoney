@@ -157,5 +157,4 @@ rank features/savings/SavingsMoveDetailModal.tsx -> features/migration/oldVersio
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/migrationDialog.ts
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/oldVersionWithdraw.ts
 rank features/withdraw/oldVersionSelfRefund.ts -> features/migration/oldVersionWithdraw.ts
-rank features/withdraw/zkMoneyExit.ts -> features/migration/freezeWatch.ts
 rank features/withdraw/zkMoneyExit.ts -> features/migration/oldVersionWithdraw.ts

@@ -168,6 +168,7 @@ export function DepositAddressRow({
   const [warning, setWarning] = useState(false)
   const held = overLimit ?? hold
   // An address that becomes known not to fit is no longer offered: an open warning closes.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (held) setWarning(false)
   }, [held])
@@ -265,6 +266,7 @@ function ConnectedWalletPay(target: PayTarget) {
   const feeToken = registrationTokens?.settlement ?? {
     address: token,
     symbol: "",
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     decimals: tokenDecimalsForNetwork(getConfig().network),
     icon: ethIcon,
     settlesIn: token,

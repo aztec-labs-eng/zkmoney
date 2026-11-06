@@ -57,6 +57,7 @@ export function WithdrawEtherfiScreen() {
   const [keep, setKeep] = useState(true)
   const [chosen, setChosen] = useState<Address>()
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     fireEvent("withdraw_opened", { method: "etherfi" })
   }, [])

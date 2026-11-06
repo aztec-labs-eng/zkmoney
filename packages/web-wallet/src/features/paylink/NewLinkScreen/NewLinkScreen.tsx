@@ -103,6 +103,7 @@ export function NewLinkScreen() {
   const left = useRef(false)
   const link = useRef<PaymentLink | null>(null)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => fireEvent("paylink_create_opened"), [])
   const outcome = useProvingOutcome("paylink-create")
 
@@ -140,6 +141,7 @@ export function NewLinkScreen() {
   const busyLabel = useBusyLabel()
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   // Resolved on the review sheet, so the row promises exactly what the create will do.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (phase !== "confirm" || !deps) return
     let stale = false

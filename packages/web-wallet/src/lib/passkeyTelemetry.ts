@@ -12,6 +12,7 @@ const PASSKEY_MISMATCH: PasskeyClassification = { outcome: "refused", reason: "p
 const SESSION_LOST: PasskeyClassification = { outcome: "failed", reason: "session_lost" }
 
 /** The page's last passkey environment, from its device keys once the page binds them. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let lastEnvironment = (): PasskeyEnvironment | null => null
 
 export function bindPasskeyEnvironment(read: () => PasskeyEnvironment | null): void {
@@ -45,12 +46,7 @@ const walletTracker = () =>
  * signup flow opened identifier-free and holds every other one behind the analytics answer.
  * A mismatched passkey reads the same on every path.
  */
-export let passkeyTelemetry = walletTracker()
-
-/** Test-only seam: the tracker a fresh page load would hold, with none of its counts or dedupes. */
-export function __resetPasskeyTelemetryForTests(): void {
-  passkeyTelemetry = walletTracker()
-}
+export const passkeyTelemetry = walletTracker()
 
 const SIGNING_FLOWS: readonly PasskeyFlow[] = [
   "send",

@@ -14,7 +14,6 @@
  * and the TEE signer live in React context, so the call site hands them in — or hands in nothing,
  * which is what a locked or still-connecting wallet looks like from here.
  */
-import { foreignPollMs } from "@obsidion/core/cadence"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
@@ -186,7 +185,7 @@ export interface SelfFinalizeOptions {
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
   /** The session whose burn this is. */
-  session: Pick<Session, "withdrawals">
+  session: Pick<Session, "withdrawals" | "pace">
 }
 
 /**
@@ -210,6 +209,7 @@ export async function finalizeChannel(params: {
   const { config, record, opts } = params
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {
+      pace: opts.session.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -229,6 +229,7 @@ export async function finalizeChannel(params: {
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
+    pace: opts.session.pace,
   })
 }
 
@@ -251,13 +252,12 @@ export async function selfFinalize(
   wallet: FinalizeWallet | null,
   opts: SelfFinalizeOptions,
 ): Promise<Hex> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
-  const publicClient = createPublicClient({
-    pollingInterval: foreignPollMs(4_000),
-    transport: l1Transport(config),
-  })
+  const publicClient = createPublicClient({ transport: l1Transport(config) })
   const wiring =
     recordWiring(record) ??
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await getOxideTuple(config))))
   if (!wiring) {
     throw new Error("Finalizing by hand isn't available on this network.")

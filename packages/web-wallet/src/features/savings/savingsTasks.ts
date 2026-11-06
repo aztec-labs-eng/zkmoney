@@ -35,6 +35,7 @@ export const savingsResource = (
   )
 
 /** The latest replay on this page: the account it ran for and whether it ended clean. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
 const replayed = createExternalState<{ account: string; complete: boolean } | undefined>(undefined)
 
 /**
@@ -72,12 +73,13 @@ export function savingsMovesReplay(
       let complete = false
       try {
         if (savings) {
+          const owner = account.getAddress().toString()
           const rebuilt = Promise.all([
-            chain.rescan(wallet, account, [{ tokenService: token }]),
+            chain.rescan(wallet, owner, [{ tokenService: token }]),
             chain
               .savingsToken(wallet, account)
               .then((savingsToken) =>
-                savingsToken ? chain.rescan(wallet, account, [savingsToken]) : [],
+                savingsToken ? chain.rescan(wallet, owner, [savingsToken]) : [],
               ),
           ])
           await within(rebuilt, "savingsMovesReplay", { signal })

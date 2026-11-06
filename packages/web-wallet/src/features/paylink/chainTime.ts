@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
-import { pollEvery } from "@obsidion/core/cadence"
+import type { Pace } from "@obsidion/core/cadence"
+import { useSession } from "../../session/session"
 
 /**
  * Chain timestamps move per block, not per wall-clock second — poll the tip so time gates stay
@@ -41,6 +42,7 @@ interface Clock {
  * One clock per node, so N mounted surfaces cost one poll rather than N. Keyed weakly: switching
  * network builds a new client, and its clock replaces this one rather than accumulating beside it.
  */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const clocks = new WeakMap<AztecNode, Clock>()
 
 /**
@@ -68,7 +70,11 @@ async function readTip(node: AztecNode, clock: Clock): Promise<void> {
   }
 }
 
-export function subscribeToChainSeconds(node: AztecNode, notify: Subscriber): () => void {
+export function subscribeToChainSeconds(
+  node: AztecNode,
+  notify: Subscriber,
+  pace: Pick<Pace, "every">,
+): () => void {
   const clock: Clock = clocks.get(node) ?? {
     subscribers: new Set(),
     timer: null,
@@ -93,7 +99,8 @@ export function subscribeToChainSeconds(node: AztecNode, notify: Subscriber): ()
     // Paused while the tab is hidden: the value's only consumer is a label on screen, and a read
     // on return means nothing renders against a stale tip.
     const hidden = () => document.visibilityState === "hidden"
-    const stopPolling = pollEvery(CHAIN_POLL_MS, () => (hidden() ? undefined : readTip(node, clock)))
+    const tick = () => (hidden() ? undefined : readTip(node, clock))
+    const stopPolling = pace.every(CHAIN_POLL_MS, tick) // slice-check-ignore: ZKM-1778
     // The handler also runs at once with the current state, which the read above already covers.
     let returning = false
     const stopWatching = whenVisibilityChanges({
@@ -121,9 +128,11 @@ export function subscribeToChainSeconds(node: AztecNode, notify: Subscriber): ()
  */
 export function usePolledChainSeconds(node: AztecNode | undefined): number | undefined {
   const [chainNow, setChainNow] = useState<number>()
+  const { pace } = useSession()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!node) return
-    return subscribeToChainSeconds(node, setChainNow)
-  }, [node])
+    return subscribeToChainSeconds(node, setChainNow, pace)
+  }, [node, pace])
   return chainNow
 }

@@ -9,7 +9,6 @@
  * The tracker reads the L1 through sdk readers over the tuple's portal
  * ({@link withdrawalRails}); front-core originates no contract call.
  */
-import { foreignPollMs } from "@obsidion/core/cadence"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -55,6 +54,7 @@ import {
   type Resource,
   type Task,
   type WithdrawalDeployment,
+  type WithdrawalRescanDeps,
   type AddressScreener,
   type FieldLike,
   type TrackerRails,
@@ -83,19 +83,18 @@ export type WithdrawStage = "building" | "proving" | "submitting"
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
   Partial<Pick<SwapSimulation, "gasOut">>
 
+// eslint-disable-next-line local/page-singleton -- ZKM-1778
 function l1Client(config: WebWalletConfig = getConfig()) {
-  return createPublicClient({
-    pollingInterval: foreignPollMs(4_000),
-    chain: config.l1Chain,
-    transport: l1Transport(config),
-  })
+  return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
 }
 
 /** The live deployment's withdrawal coordinates and executor, stamped on every new record. */
 export async function currentDeployment(
   source?: OxideEnvTuple,
 ): Promise<WithdrawalDeployment | undefined> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = source ?? (await getOxideTuple(config))
   const wiring = resolveWithdrawalWiring(tuple)
   return wiring
@@ -103,6 +102,7 @@ export async function currentDeployment(
     : undefined
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let rails: { tuple: OxideEnvTuple; value: TrackerRails | null } | undefined
 
 /**
@@ -110,6 +110,7 @@ let rails: { tuple: OxideEnvTuple; value: TrackerRails | null } | undefined
  * lacks the oxide-rails coordinates, where withdrawals are unavailable.
  */
 export async function withdrawalRails(config: WebWalletConfig): Promise<TrackerRails | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(config)
   if (rails?.tuple === tuple) return rails.value
   const wiring = resolveWithdrawalWiring(tuple)
@@ -148,7 +149,7 @@ export interface RescanToken {
 }
 
 /** What a session's rescans read and write beside the wallet and account each call names. */
-export interface RescanDeps {
+export interface RescanDeps extends Pick<WithdrawalRescanDeps, "keep"> {
   store: Withdrawals
   /** Main's deployment, for a token that names none. */
   deployment(): Promise<OxideEnvTuple>
@@ -156,10 +157,12 @@ export interface RescanDeps {
   l1Symbol(token: Address): Promise<string>
   /** Runs the tracker over the records a rescan rebuilt. */
   wake(): void
+  /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
+  strict?: boolean
 }
 
 /**
- * Once per session and token: rebuild the records this browser lost from the account's own
+ * Once per session and token: rebuild the records this browser lost from an account's own
  * recovery events on every token it holds, Savings' included, and wake the tracker for them.
  * Reading the events syncs PXE first, so a fresh device gets its whole history. Tokens run one at a
  * time; a token missing from an earlier call is scanned when a later call names it. A failed pass,
@@ -170,7 +173,8 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
   const passes = new Map<string, Promise<WithdrawalRecord[]>>()
   return async (
     wallet: ObsidionWallet,
-    account: ObsidionAccount,
+    /** The account whose burns are read. */
+    owner: string,
     tokens: RescanToken[],
   ): Promise<WithdrawalRecord[]> => {
     const rebuilt: WithdrawalRecord[] = []
@@ -178,11 +182,16 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
       const key = token.tuple?.l2Token ?? "main"
       let pass = passes.get(key)
       if (!pass) {
+        let skipped = false
         const forget = () => {
           if (passes.get(key) === made) passes.delete(key)
         }
-        const made = scan(deps, wallet, account, token, forget).then((records) => {
-          if (token.partial)
+        const skip = () => {
+          skipped = true
+          forget()
+        }
+        const made = scan(deps, wallet, owner, token, skip).then((records) => {
+          if (token.partial || (deps.strict && skipped))
             throw new WalletError(
               "scan.incomplete",
               `rescan ${token.label ?? key} ran without every executor`,
@@ -213,7 +222,8 @@ export function withdrawalRescan(
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
     every: "once",
     async run({ wallet, account, token, signal }) {
-      await within(rescan(wallet, account, [{ tokenService: token }]), "withdrawalRescan", {
+      const owner = account.getAddress().toString()
+      await within(rescan(wallet, owner, [{ tokenService: token }]), "withdrawalRescan", {
         signal,
       })
     },
@@ -223,7 +233,7 @@ export function withdrawalRescan(
 async function rescanToken(
   deps: RescanDeps,
   wallet: ObsidionWallet,
-  account: ObsidionAccount,
+  owner: string,
   { tokenService, tuple, label, executorKind = () => "plain" }: RescanToken,
   forget: () => void,
 ): Promise<WithdrawalRecord[]> {
@@ -239,7 +249,7 @@ async function rescanToken(
     source: createWithdrawEventSource({
       wallet,
       portal: await portalDomainOfToken(deployment.l2Token),
-      accountAddress: account.getAddress().toString(),
+      accountAddress: owner,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
         withdrawalExecutorAt(address, executorKind(address)).catch((err) => {
@@ -248,6 +258,7 @@ async function rescanToken(
         }),
     }),
     store: deps.store,
+    keep: deps.keep,
     tokenSymbol,
     tokenDecimals: token.decimals,
     networkId: wallet.networkId,
@@ -465,6 +476,7 @@ export async function planSwapLeg(
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = source ?? (await getOxideTuple(getConfig()))
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
@@ -497,6 +509,7 @@ export async function planSwapLeg(
 
 /** How a burn from `tuple` settles: the deployment, and the swap leg the burn pays. */
 export function withdrawalOptions(tuple: OxideEnvTuple, swap?: SwapLeg): WithdrawalOptions {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const l1 = l1PublicClient(getConfig())
   return { tuple, l1, ...(swap ? { swap: swap.plan } : {}) }
 }
@@ -551,6 +564,7 @@ async function submitSponsoredWithdrawalFlow(
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
   const { decimals } = await kit.tokenService.fetchTokenInformation()
   const amount = parseUnits(amountDisplay, decimals)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
   const ctx = await burnContext(kit, recipient)
   const swap = await planSwapLeg(
@@ -581,7 +595,9 @@ export async function burnContext(deps: WithdrawKit, recipient: Address) {
   const token = await deps.tokenService.fetchTokenInformation()
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getOxideTuple(getConfig())
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const unit = await tokenMetadata(getConfig(), bridgeUnderlying(tuple) as Address)
   return {
     tokenSymbol: unit.symbol,
@@ -703,6 +719,7 @@ export async function sessionSwapRecoverer(
   const msk = secret ?? (await session.auth.getSecretKey())
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const account = await predictAccountAddress(
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     l1PublicClient(getConfig()),
     requireTupleField(tuple, "accountFactory") as Address,
     deriveBootstrapKey(msk).address,

@@ -321,6 +321,54 @@ describe("POST /events", () => {
         },
       ])
 
+      // marketing-web's pings: identifier-free, closed props; an off-list cta drops alone.
+      capture.mockClear()
+      await post2({
+        event: "marketing_landing_view",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { source: "search" },
+      })
+      await post2({
+        event: "marketing_cta_clicked",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { cta: "hero_wallet" },
+      })
+      await post2({
+        event: "marketing_cta_clicked",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { cta: "https://evil.example" },
+      })
+      await post2({ event: "marketing_film_opened", platform: "marketing-web", app_version: "1" })
+      await post2({
+        event: "marketing_section_viewed",
+        platform: "marketing-web",
+        app_version: "1",
+        props: { section: "faq" },
+      })
+      const envelope = { platform: "marketing-web", app_version: "1" }
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "marketing_landing_view",
+          distinctId: "anonymous",
+          properties: { source: "search", ...envelope },
+        },
+        {
+          event: "marketing_cta_clicked",
+          distinctId: "anonymous",
+          properties: { cta: "hero_wallet", ...envelope },
+        },
+        { event: "marketing_cta_clicked", distinctId: "anonymous", properties: envelope },
+        { event: "marketing_film_opened", distinctId: "anonymous", properties: envelope },
+        {
+          event: "marketing_section_viewed",
+          distinctId: "anonymous",
+          properties: { section: "faq", ...envelope },
+        },
+      ])
+
       // The in-app browser card: shown and tapped forward every value of their closed props; a
       // value outside a set is dropped and the event still forwards.
       capture.mockClear()

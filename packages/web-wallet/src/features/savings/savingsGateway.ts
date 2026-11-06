@@ -82,10 +82,12 @@ import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 import { l2TokenService } from "../token/l2TokenService"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
 const savingsAvailable = createExternalState(false)
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
 let skySavingsCached: { key: string; sky: Promise<SkySavings | undefined> } | undefined
 
 /**
@@ -98,10 +100,13 @@ export function getSkySavings(config: WebWalletConfig): Promise<SkySavings | und
   if (skySavingsCached?.key !== key) {
     const read = async () => {
       const [{ deployment }, pinned] = await Promise.all([
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         getOxideDeployment(config),
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         getOxideTuple(config),
       ])
       const found = await resolveSkySavings(l1PublicClient(config), deployment, () =>
+        // eslint-disable-next-line local/page-singleton -- ZKM-1778
         getManifestDeployments(config),
       )
       if (!found) return undefined
@@ -133,6 +138,7 @@ export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple 
 }
 
 export async function readLiveSavingsApy(): Promise<number | undefined> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const tuple = await getSavingsTuple(config)
   if (!tuple) return undefined
@@ -145,7 +151,9 @@ export async function readLiveSavingsApy(): Promise<number | undefined> {
 const LIVE_APY_WAIT_MS = 2_000
 
 type LiveApy = { settled: false } | { settled: true; apy: number | undefined }
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
 export const liveApy = createExternalState<LiveApy>({ settled: false })
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
 let liveApyStarted = false
 
 /**
@@ -176,6 +184,7 @@ export async function savingsRescanToken(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
 ): Promise<(RescanToken & { tokenService: TokenService }) | undefined> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const tuple = await getSavingsTuple(config)
   if (!tuple) return undefined
@@ -202,6 +211,7 @@ async function knownSkyExecutors(
   let complete = true
   const [sky, deployments] = await Promise.all([
     getSkySavings(config),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getManifestDeployments(config).catch((err: unknown) => {
       console.warn(
         "[savingsGateway] manifest read failed; the rescan knows today's Sky executor only",
@@ -241,6 +251,7 @@ export interface SavingsDeps {
 }
 
 export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const tuple = await getSavingsTuple(getConfig())
   return tuple
     ? createSavingsSource({ ...deps, ...(await accountKitOf(deps.session)) }, tuple)
@@ -311,13 +322,14 @@ export async function connectSavingsSigner(savings: OxideEnvTuple): Promise<Regi
 export async function savingsFinalizeDeployment(
   burn: Pick<WithdrawalRecord, "deployment">,
 ): Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const current = await getSavingsTuple(config)
   // The burn's own deployment, which an older move keeps after Savings moves to a new portal.
   const portal = burn.deployment?.portal
   const tuple =
     portal && portal.toLowerCase() !== current?.portal.toLowerCase()
-      ? await getPortalTuple(config, portal)
+      ? await getPortalTuple(config, portal) // eslint-disable-line local/page-singleton -- ZKM-1778
       : current
   if (!tuple) throw new Error("Savings isn't available on this network.")
   return { tuple, signer: await connectSavingsSigner(tuple) }
@@ -327,6 +339,7 @@ export function createSavingsSource(
   deps: SavingsDeps & AccountKit,
   savings: OxideEnvTuple,
 ): SavingsSource {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const client = l1PublicClient(config)
   const { savingsMoves: moves } = deps.session
@@ -575,6 +588,7 @@ export function createSavingsSource(
           // A read that fails or stalls fails this move's search; the pass settles the others.
           const bridges = await skyBridgesOfFactory(
             client,
+            // eslint-disable-next-line local/page-singleton -- ZKM-1778
             await getManifestDeployments(config),
             move.factory,
           )

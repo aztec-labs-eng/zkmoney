@@ -323,6 +323,7 @@ function PayAtAddress({
     terms?: DepositTerms
   }
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { network } = getConfig()
   const decimals = tokenDecimalsForNetwork(network)
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? pay.tokenSymbol
@@ -401,6 +402,7 @@ export function ManualSweepAction({
 }) {
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
@@ -408,6 +410,7 @@ export function ManualSweepAction({
   // sweep, whether it is at a prompt or adopting the key this tab already holds. The close has
   // already marked that cancel; any other removal is only an unmount.
   const op = useRef<AbortController | undefined>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(
     () => () => {
       attempt.current?.unmounted()
@@ -490,6 +493,7 @@ export function ManualSweepAction({
         wagmi: l1.wagmi,
         keys,
         ...opts,
+        pace: session.pace,
         screen: (a) => screener.screen(a),
         onStage,
         onNotice: setNotice,

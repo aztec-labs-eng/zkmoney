@@ -1,3 +1,4 @@
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BackupRotationRecord } from "../../../src/engine/backupRotations"
 import type { RecordSet } from "../../../src/engine/persistentStore"
@@ -65,6 +66,7 @@ function start(records: BackupRotationRecord[], over: Partial<RotationDriveSourc
     owns: () => true,
     report: vi.fn(),
     pollMs: POLL,
+    pace: createPace(),
     ...over,
   }
   driver.start(source)

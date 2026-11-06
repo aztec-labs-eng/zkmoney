@@ -14,12 +14,14 @@ const BUNDLES: Readonly<Record<string, string>> = { "5": "generations/v5/index.j
 
 const majorOf = (version: string) => version.replace(/^v/, "").split(".")[0]!
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const identities = new Map<string, Promise<{ major: string; rollupAddress: string }>>()
 
 /** The Aztec major version and L1 rollup a node runs. `getNodeInfo` reads the same on every version. */
 function nodeIdentity(nodeUrl: string) {
   let identity = identities.get(nodeUrl)
   if (!identity) {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     const apiKey = nodeUrl === config.nodeUrl ? config.nodeApiKey : config.sourceRollupApiKey
     identity = createNode(nodeUrl, apiKey)
@@ -46,9 +48,11 @@ export function nodeAztecMajor(nodeUrl: string): Promise<string> {
  */
 export async function retiredRollupMajor(rollupAddress: string): Promise<string | undefined> {
   const address = rollupAddress.toLowerCase()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   for (const { nodeUrl } of getConfig().sourceRollups ?? []) {
     const identity = await nodeIdentity(nodeUrl).catch(() => undefined)
     if (identity?.rollupAddress !== address) continue
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const active = await nodeAztecMajor(getConfig().nodeUrl).catch(() => undefined)
     return identity.major !== active ? identity.major : undefined
   }
@@ -59,11 +63,13 @@ export async function retiredRollupMajor(rollupAddress: string): Promise<string 
 export async function isOtherGeneration(nodeUrl: string): Promise<boolean> {
   const [source, active] = await Promise.all([
     nodeAztecMajor(nodeUrl),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     nodeAztecMajor(getConfig().nodeUrl),
   ])
   return source !== active
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const modules = new Map<string, Promise<SourceGenerationModule>>()
 
 /** The bundle built for Aztec `major`, loaded once. */
@@ -102,7 +108,9 @@ export function checkedModule(major: string, module: SourceGenerationModule) {
 
 type SourceSign = SourceAccountKeys["passkey"]["sign"]
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let signThrough: ((sign: SourceSign) => SourceSign) | undefined
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let signerTurn: Promise<unknown> = Promise.resolve()
 
 /**
@@ -148,6 +156,7 @@ export async function sourceAccountKeys(
   }
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const sessions = new Map<string, Promise<SourceGenerationSession>>()
 
 /** The account on another generation's rollup: one session per node for the page's lifetime. */
@@ -167,6 +176,7 @@ export function openSourceGenerationSession(
 }
 
 async function open(nodeUrl: string, account: ObsidionAccount, auth: SecretKey) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const rollup = config.sourceRollups?.find((r) => r.nodeUrl === nodeUrl)
   if (!rollup) throw new Error(`No profile version names the node ${nodeUrl}`)

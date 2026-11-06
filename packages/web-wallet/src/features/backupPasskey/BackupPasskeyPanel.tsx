@@ -424,6 +424,7 @@ export function BackupPasskeyPanel({
   const drive = useRotationDrive(record.owner)
   // Closing the panel withdraws its taps: a send that has not asked for the passkey yet stops.
   const open = useRef<AbortController>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const controller = new AbortController()
     open.current = controller

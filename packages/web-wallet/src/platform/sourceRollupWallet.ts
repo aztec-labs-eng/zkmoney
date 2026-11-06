@@ -11,6 +11,7 @@ export interface SourceRollupWallet {
   account: ObsidionAccount
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const opened = new Map<string, Promise<SourceRollupWallet>>()
 
 /**
@@ -69,6 +70,7 @@ async function open(
   auth: SessionKeys,
 ): Promise<SourceRollupWallet> {
   const { secretKey, authProvider } = await sessionPair(account, auth)
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { proverEnabled, sourceRollupApiKey, sourceNodeEndpointDigest } = getConfig()
   const node = createNode(nodeUrl, sourceRollupApiKey)
   const { rollupAddress } = await node.getL1ContractAddresses()

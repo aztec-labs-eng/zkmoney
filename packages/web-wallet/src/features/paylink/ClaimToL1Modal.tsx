@@ -114,6 +114,7 @@ export function ClaimToL1Modal({
   const txAmountCap = useTxAmountCap()
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const saved = useSavedL1Wallets()
@@ -151,6 +152,7 @@ export function ClaimToL1Modal({
     { debounceMs: 300 },
   )
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     emailAbort.current?.abort()
     attempt.current++
@@ -288,6 +290,7 @@ export function ClaimToL1Modal({
       ? swapLeg?.leg.plan.escrow ?? (receiveOption.direct ? getAddress(recipient) : undefined)
       : undefined
   const caller = emailCaller && emailCaller.payee === emailPayee ? emailCaller.caller : undefined
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!emailPayee) return
     let live = true
@@ -308,6 +311,7 @@ export function ClaimToL1Modal({
 
   // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
   const replan = !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip > 0n)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!replan) return
     emailAbort.current?.abort()
@@ -322,6 +326,7 @@ export function ClaimToL1Modal({
 
   // A failed plan stays failed until the address or asset changes: re-planning on every quote
   // refresh would loop on a persistent error.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
     if (!swapCommit || belowSwapFloor || amountAtomic === undefined || overLimit) return

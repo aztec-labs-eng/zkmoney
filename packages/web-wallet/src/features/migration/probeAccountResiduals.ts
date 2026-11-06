@@ -126,6 +126,7 @@ export interface FeatureWait {
  */
 export async function migrationFeatureListed(waiting: readonly FeatureWait[]): Promise<boolean> {
   invalidateOxideDeployment()
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const { deployment } = await getOxideDeployment(getConfig())
   return waiting.some(({ source, destination }) =>
     hasMigrationRoute(deployment, source, destination),
@@ -156,6 +157,7 @@ export async function probeAccountResiduals(
   /** The chain tip was unreadable, so no paylink was judged against its claim window. */
   chainTimeUnknown: boolean
 } | null> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   // A previous generation whose profile boot could not read is missing from the config, so its
   // sources would read as no history too. Only a reload reads its profile again.
@@ -172,9 +174,11 @@ export async function probeAccountResiduals(
   const publicClient = l1MulticallClient(config)
   const storageId = session.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const otherSources = await getOtherManifestSources(config).catch((error) => {
     throw new ManifestUnavailableError(error)
   })
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const savings = await getSavingsTuple(config).catch((error) => {
     console.warn("[migration] the Savings deployment failed to load:", error)
     return undefined
@@ -384,7 +388,7 @@ export async function probeAccountResiduals(
   let pinned: Promise<Parameters<typeof hasMigrationRoute>[0]> | undefined
   const pinnedDeployment = () =>
     (pinned ??= Promise.resolve()
-      .then(() => getOxideDeployment(config))
+      .then(() => getOxideDeployment(config)) // eslint-disable-line local/page-singleton -- ZKM-1778
       .then(({ deployment }) => deployment)
       .catch((error) => {
         throw new ManifestUnavailableError(error)

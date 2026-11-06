@@ -34,7 +34,7 @@ import {
   openWalletStore,
   reloadPage,
 } from "../platform/storage/walletStorage"
-import { startPageWallet } from "../platform/wallet"
+import { createWallet, startPageWallet } from "../platform/wallet"
 import { BootErrorScreen } from "../ui/BootErrorScreen"
 import {
   BootSplash,
@@ -63,7 +63,9 @@ const isBusy = (e: unknown): boolean =>
 const PXE_OPEN_BACKOFF_S = [1, 1, 2]
 
 /** `performance.now()` when this page first tried to open its databases. */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let bootStartedAt: number | undefined
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let pxeOpenAttempts = 0
 
 /** Under the rollup L1 names, and a custom node's under its own digest, so no two nodes share one. */
@@ -85,6 +87,7 @@ async function openPxeStore(
 }
 
 function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
   let reads: ReturnType<typeof identityReads> | undefined
@@ -107,6 +110,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       if (!isPayPath(location.pathname)) warmPxe()
       // The fresh-origin check must not see this page's own database.
       await originWasFresh()
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       await openWalletStore(activeRollup(), { persistent: await opfsAvailable() })
       try {
         // A retired database's preferences first: the device load carries older builds'
@@ -156,7 +160,8 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         stageIdentity(w, activeNamespace(page.device).prefix, null),
       )
       await page.auth.findRetiredSession()
-      bindWalletAuth(page.auth, startPageWallet(opened.node, opened.pxeBoot), accountsOfSession)
+      const wallet = startPageWallet(opened.node, opened.pxeBoot, createWallet(page.pace))
+      bindWalletAuth(page.auth, wallet, accountsOfSession)
       const session = page.switchTo(activeNamespace(page.device))
       // The tag's pending state derives from these stores, and the first render reads them. A
       // failed open is the store's `failed` view.
@@ -170,6 +175,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   }
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let lifecycle: ActiveTabLifecycle<OpenedWallet> | undefined
 
 /** One per page, so StrictMode's replayed effects share it. */
@@ -191,6 +197,7 @@ export function ActiveTabGate({ boot }: { boot: PageBoot }) {
  */
 function DemoWallet({ boot }: { boot: PageBoot }) {
   const [activeTab] = useState<ActiveTabBoot>(() => {
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     const config = getConfig()
     return {
       node: createNode(config.nodeUrl, config.nodeApiKey),
@@ -204,6 +211,7 @@ function DemoWallet({ boot }: { boot: PageBoot }) {
 function ActiveTabWallet({ boot }: { boot: PageBoot }) {
   const tab = walletLifecycle(boot.page)
   const state = useSyncExternalStore(tab.subscribe, tab.getState)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => tab.start(), [tab])
 
   switch (state.kind) {
@@ -291,6 +299,7 @@ function TabNotice({ title, children }: { title: string; children: ReactNode }) 
 
 function BootFailure({ error }: { error: unknown }) {
   const shown = useRef(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (shown.current) return
     shown.current = true

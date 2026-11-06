@@ -8,6 +8,7 @@
  * approved on a helper page in the user's default browser. The recovery's destination is typed and
  * starts as the withdrawal's own recipient — the address the user already chose to be paid at.
  */
+import type { Pace } from "@obsidion/core/cadence"
 import { useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
 import { truncateMiddle, type SavingsMoveRecord, type WithdrawalRecord } from "@obsidion/front-core"
@@ -82,6 +83,7 @@ export function SwapExitModal({
   reason,
   linkFragment,
   move,
+  pace,
   onClose,
 }: {
   record: WithdrawalRecord
@@ -90,8 +92,11 @@ export function SwapExitModal({
   linkFragment?: string
   /** A Savings move whose escrow `record`'s release funded: its run goes on to the move's destination. */
   move?: SavingsMoveRecord
+  /** The page's: the L1 receipt wait polls at its interval. */
+  pace: Pick<Pace, "foreignMs">
   onClose: () => void
 }) {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -151,6 +156,7 @@ export function SwapExitModal({
       linkFragment,
       session,
       onHelperOpened: setSubmitUrl,
+      pace,
       // Confirming means the wallet answered; the slot frees before the receipt lands.
       onStage: (next: L1ExitStage) => {
         setStage(next)

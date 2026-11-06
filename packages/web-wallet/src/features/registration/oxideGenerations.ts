@@ -24,9 +24,11 @@ export async function loadOxideGenerations(
   config: WebWalletConfig,
 ): Promise<OxideIdentityDeps> {
   const [tuple, identity, bindings, retired] = await Promise.all([
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     getOxideTuple(config),
     wallet.getNodeIdentity(),
     readClaimFpcIdentityCatalog(wallet, contractService),
+    // eslint-disable-next-line local/page-singleton -- ZKM-1778
     bestEffort("unknown", getRetiredRollupSources(config)),
   ])
   const rollupVersion = String(identity.rollupVersion)

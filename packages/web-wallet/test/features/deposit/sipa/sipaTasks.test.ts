@@ -3,6 +3,7 @@
  * The pipeline's tasks under the runtime. No config boots here, so every pass fails at its first
  * read, and the backoff each task saves counts the runs it made.
  */
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   createCatchUp,
@@ -57,7 +58,12 @@ function start() {
     wakeBroadcasts: () => {},
     upgrades: { directBatches: async () => [] },
   })
-  const runtime = startRuntime([pipeline.check, pipeline.scan], { db, milestones, visible })
+  const runtime = startRuntime([pipeline.check, pipeline.scan], {
+    db,
+    milestones,
+    visible,
+    pace: createPace(),
+  })
   stops.push(
     () => runtime.stop(),
     () => milestones.stop(),

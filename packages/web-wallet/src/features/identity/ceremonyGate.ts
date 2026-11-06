@@ -178,6 +178,7 @@ export function useCeremonyGate(
     attempt.current?.abort()
   }, [dismiss])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     mounted.current = true
     return () => {

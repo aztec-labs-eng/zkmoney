@@ -24,6 +24,7 @@ export class WalletPromptOpenError extends Error {
 /** True once `waiting` has held for `ms` without a break. */
 export function useWalletPromptStall(waiting: boolean, ms = WALLET_PROMPT_STALL_MS): boolean {
   const [stalled, setStalled] = useState(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!waiting) {
       setStalled(false)

@@ -1,4 +1,3 @@
-import { foreignPollMs } from "@obsidion/core/cadence"
 import { createPublicClient, erc20Abi, formatUnits, parseUnits, type Address } from "viem"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
@@ -40,6 +39,7 @@ export function amountExceedsBalance(amountDisplay: string, balance: L1TokenBala
  * L1 again is the balance. Keyed by chain as well as token: the same address on another chain is
  * another contract.
  */
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const tokenMetadata = new Map<string, Promise<{ decimals: number; symbol: string }>>()
 
 function readTokenMetadata(
@@ -66,11 +66,10 @@ export async function readL1DepositTokenBalance(
   account: Address,
   token?: Address,
 ): Promise<L1TokenBalance> {
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const config = getConfig()
-  const publicClient = createPublicClient({
-    pollingInterval: foreignPollMs(4_000),
-    transport: l1Transport(config),
-  })
+  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   token ??= requireTupleField(await getOxideTuple(config), "token") as Address
   const [raw, { decimals, symbol }] = await Promise.all([
     publicClient.readContract({

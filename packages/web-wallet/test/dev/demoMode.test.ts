@@ -8,6 +8,7 @@
  * Each test re-imports the module graph: the front-core stores are singletons that cache their
  * loaded records, so two scenarios in one graph would see each other's rows.
  */
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 import type { Hex } from "viem"
@@ -19,6 +20,7 @@ import {
 } from "../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { testWalletDbs } from "../support/fakeWalletDb"
+const pace = createPace()
 
 // Every test, and the hook closing its session, re-imports the aztec + front-core graph; the first
 // one pays the cold transform.
@@ -1068,6 +1070,7 @@ describe("withdrawal self-finalize", () => {
     // viem's HTTP transport cannot run under jsdom, so the receipt poll reads through the
     // injected demo wallet rather than the app's RPC.
     const base = await injectedWalletChannel(getConfig(), {
+      pace,
       wagmi: testWagmi,
       onStage: (s) => stages.push(s),
       readClient: createPublicClient({ transport: custom(window.ethereum!) }),
