@@ -119,8 +119,8 @@ function torDirectory() {
     : path.join(app.getAppPath(), "tor", bundleKey())
 }
 
-// Starts Tor until it bootstraps, asking to retry on a failure. Resolves to the running Tor, or
-// null when the user quits. `onExit` runs when a bootstrapped Tor exits on its own.
+// Starts Tor and waits for it to connect, asking the user to retry after each failure. Resolves to
+// the running Tor, or null when the user quits. `onExit` runs if a connected Tor exits on its own.
 async function startTorUntilReady({ dataDirectory, socksPort, onProgress, onExit }) {
   const directory = torDirectory()
   for (;;) {
@@ -241,8 +241,8 @@ async function start() {
     if (useDock) app.dock.setBadge(status && status !== "connected" ? status : "")
   }
 
-  // Before any listener: the wallet never runs with Tor on and not bootstrapped. One SOCKS port
-  // per launch, so a restarted Tor keeps the port its consumers hold.
+  // Start Tor before any local server listens, so the wallet never runs with Tor on but not yet
+  // connected. The SOCKS port is picked once per launch, so a restarted Tor keeps the same port.
   if (config.tor.enabled) {
     const quit = async () => {
       await stopEverything()

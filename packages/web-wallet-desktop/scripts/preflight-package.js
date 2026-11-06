@@ -144,7 +144,7 @@ function assertPackagingInputs(root) {
 const ARCH_NAMES = ["ia32", "x64", "armv7l", "arm64", "universal"]
 
 // Every package carries the Tor client for its target, unpacked by scripts/fetch-tor.js from the
-// bundle package.json pins. The setting decides at runtime whether it runs.
+// bundle pinned in package.json `torBundle`. The Tor setting decides at runtime whether it runs.
 function assertTorBundle(root, platform, arch) {
   const target = `${platform}-${arch}`
   const pin = readJson(path.join(root, "package.json")).torBundle
