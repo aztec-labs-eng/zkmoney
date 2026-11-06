@@ -64,7 +64,10 @@ def file_failures(env, gh):
                  "--body", body, "--label", LABEL, "--label", ci_owners.LABSBOX_LABEL[0]).strip()
         print(f"test-failure {url}: {cmd}")
         if suspect:
-            ci_owners.assign(repo, url.rsplit("/", 1)[-1], suspect, gh)
+            try:
+                ci_owners.assign(repo, url.rsplit("/", 1)[-1], suspect, gh)
+            except subprocess.CalledProcessError as error:
+                print(f"file_main_failures: could not assign {url}: {error.stderr}", file=sys.stderr)
         new.append(f"• `{cmd}`: {url} (log: {log or 'none'})")
     if new:
         ci_owners.post_slack(f"{ci_owners.mention(suspect)}: {len(new)} test(s) failed on main at {sha[:10]} "

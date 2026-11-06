@@ -54,6 +54,11 @@ class FileMainFailuresTest(SlackCase):
         f.main(MAIN, gh)
         self.assertEqual((gh.issues, self.posts), ({}, []))
 
+    def test_a_refused_assignment_still_files_every_failure_and_pings(self):
+        gh = github(fail=lambda args: args[-1].startswith("assignees[]="))
+        f.main(MAIN, gh)
+        self.assertEqual((len(gh.opened(f.LABEL)), len(self.posts)), (2, 1))
+
     def test_a_github_failure_does_not_fail_the_job(self):
         self.assertEqual(f.main(MAIN, github(fail=True)), 0)
 
