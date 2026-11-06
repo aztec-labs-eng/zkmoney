@@ -8,7 +8,6 @@ import {
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
@@ -49,8 +48,7 @@ export function RegistrationRefundAction({
   const restart = !holdsFunds && (recovered || unfunded)
   const earnedAsk = formatDepositDue(
     askedTotal("earned_tag"),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    tokenDecimalsForNetwork(getConfig().network),
+    tokenDecimalsForNetwork(session.page.config.network),
   )
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => cancel, [cancel])

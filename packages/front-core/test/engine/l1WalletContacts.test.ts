@@ -9,7 +9,7 @@ import {
   upsertSavedL1WalletContact,
 } from "../../src/engine/l1WalletContacts"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import type { EnsClient } from "../../src/core/services/ens"
+import { ensNames, type EnsClient } from "../../src/core/services/ens"
 
 const ADDR = "0xabcdef0123456789abcdef0123456789abcdef01"
 const COLD = "Cold wallet"
@@ -190,7 +190,7 @@ describe("nameL1ContactsByEns", () => {
     const LABELED = "0x1111111111111111111111111111111111111111"
     await upsertSavedL1WalletContact(contacts, { address: ADDR })
     await upsertSavedL1WalletContact(contacts, { address: LABELED, name: SAVINGS })
-    const stop = nameL1ContactsByEns(contacts, getClient)
+    const stop = nameL1ContactsByEns(contacts, ensNames(getClient))
 
     await vi.waitFor(async () => {
       const names = (await contacts.all()).map((e) => [e.address, e.name])
@@ -205,7 +205,6 @@ describe("nameL1ContactsByEns", () => {
 
 describe("nameL1ContactsByEns, racing the user", () => {
   it("leaves a contact the user renamed while its ENS name was being looked up", async () => {
-    // Its own address: ENS lookups are cached per address across tests.
     const ADDR = "0x2222222222222222222222222222222222222222"
     await upsertSavedL1WalletContact(contacts, { address: ADDR })
     const renaming = async () => {
@@ -219,7 +218,7 @@ describe("nameL1ContactsByEns, racing the user", () => {
     }
     const stop = nameL1ContactsByEns(
       contacts,
-      () => ({ getEnsName: renaming } as unknown as EnsClient),
+      ensNames(() => ({ getEnsName: renaming } as unknown as EnsClient)),
     )
 
     await vi.waitFor(async () => expect((await contacts.all())[0].name).toBe(SAVINGS))

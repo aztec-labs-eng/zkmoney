@@ -1,6 +1,7 @@
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
+import type { PageFacts } from "../../session/pageChain"
 import { useCallback, useEffect, useState } from "react"
-import { erc20Abi, formatUnits, type Address } from "viem"
+import { formatUnits, type Address } from "viem"
 import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
 import {
   bridgeByToken,
@@ -8,11 +9,17 @@ import {
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import { depositRows, depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
+import {
+  depositRows,
+  depositTokenRoutes,
+  readyValue,
+  type SipaFundingToken,
+} from "@obsidion/front-core"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
-import { getConfig, type WebWalletConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
+import { useSession } from "../../session/session"
 import { isDemoMode } from "../../dev/demoFlag"
-import { getDeploymentTable, getOxideDeployment, l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
 import daiIcon from "../../assets/deposit/dai.svg"
 import usdcIcon from "../../assets/deposit/USDCToken.svg"
 import usdtIcon from "../../assets/deposit/USDTToken.svg"
@@ -49,29 +56,9 @@ export function settlementOf(tokens: DepositTokens, token: DepositTokenOption): 
   return tokens.options.find((t) => sameAddress(t.address, token.settlesIn)) ?? tokens.settlement
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const metadata = new Map<string, Promise<{ symbol: string; decimals: number }>>()
-
-/** A token's ERC-20 symbol and decimals, read once per token: both are immutable. */
-export function tokenMetadata(
-  config: WebWalletConfig,
-  token: Address,
-): Promise<{ symbol: string; decimals: number }> {
-  const key = `${config.l1ChainId}:${token.toLowerCase()}`
-  let read = metadata.get(key)
-  if (!read) {
-    const client = l1PublicClient(config)
-    read = Promise.all([
-      client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
-      client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
-    ]).then(([symbol, decimals]) => ({ symbol, decimals }))
-    metadata.set(key, read)
-    void bestEffort("unknown", read).then((value) => {
-      if (value === undefined && metadata.get(key) === read) metadata.delete(key)
-    })
-  }
-  return read
-}
+/** A token's ERC-20 symbol and decimals, off the page's read. */
+export const tokenMetadata = ({ chain }: Pick<PageFacts, "chain">, token: Address) =>
+  readyValue(chain.tokenMetadata(token))
 
 /** The chain whose SIPA swap rule applies. A dev demo shows the mainnet shape on any chain. */
 function swapChainId(config: WebWalletConfig): bigint {
@@ -84,15 +71,12 @@ function swapChainId(config: WebWalletConfig): bigint {
  * the named ones, and an asset with no row adds nothing.
  */
 export async function loadDepositTokens(
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  config: WebWalletConfig = getConfig(),
+  { config, chain }: PageFacts,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositTokens> {
   const [{ pinned }, table] = await Promise.all([
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    getOxideDeployment(config),
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    getDeploymentTable(config),
+    readyValue(chain.oxideDeployment),
+    readyValue(chain.deploymentTable),
   ])
   const routes = depositTokenRoutes(table, swapChainId(config), intent)
   if (routes.length === 0) {
@@ -108,7 +92,7 @@ export async function loadDepositTokens(
   const ordered = [...routes].sort((a, b) => rank(a.row) - rank(b.row))
   const options = await Promise.all(
     ordered.map(async (route): Promise<DepositTokenOption> => {
-      const read = await tokenMetadata(config, route.token)
+      const read = await tokenMetadata({ chain }, route.token)
       const named = route.swapped
         ? undefined
         : config.assets.find((asset) => sameAddress(asset.portal, route.row.bridge.portal))
@@ -147,10 +131,10 @@ export interface DepositTokensRead {
 /** {@link loadDepositTokens} for a component, with its loading and failure states. */
 export function useDepositTokensRead(
   intent: SipaIntentName = "deposit",
-  load: (intent: SipaIntentName) => Promise<DepositTokens> = (i) =>
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    loadDepositTokens(getConfig(), i),
+  load?: (intent: SipaIntentName) => Promise<DepositTokens>,
 ): DepositTokensRead {
+  const { page } = useSession()
+  const loader = load ?? ((i: SipaIntentName) => loadDepositTokens(page, i))
   // Each result names its intent: one read for another intent is never this one's.
   const [read, setRead] = useState<{ intent: SipaIntentName; tokens: DepositTokens }>()
   const [failedFor, setFailedFor] = useState<SipaIntentName>()
@@ -160,7 +144,7 @@ export function useDepositTokensRead(
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const next = () =>
-      load(intent).then(
+      loader(intent).then(
         (tokens) => {
           if (!live) return
           setRead({ intent, tokens })
@@ -228,14 +212,14 @@ export function fundingTokensFrom(
  * caller knows them; otherwise the table's listing does.
  */
 export async function sipaFundingTokens(
-  config: WebWalletConfig,
+  page: PageFacts,
   head: Address | SipaFundingToken,
   intent: SipaIntentName = "deposit",
 ): Promise<[SipaFundingToken, ...SipaFundingToken[]]> {
-  const tokens = await loadDepositTokens(config, intent)
+  const tokens = await loadDepositTokens(page, intent)
   if (typeof head !== "string") return fundingTokensFrom(tokens, head)
   const listed = tokens.options.find((t) => sameAddress(t.address, head))
-  const decimals = listed?.decimals ?? (await tokenMetadata(config, head)).decimals
+  const decimals = listed?.decimals ?? (await tokenMetadata(page, head)).decimals
   return fundingTokensFrom(tokens, { address: head, symbol: listed?.symbol ?? "", decimals })
 }
 
@@ -244,11 +228,11 @@ export async function sipaFundingTokens(
  * Without the table it is `head` alone, so a recovery still moves the token it names.
  */
 export async function recoveryProbeTokens(
-  config: WebWalletConfig,
+  page: PageFacts,
   head: Address,
 ): Promise<[SipaFundingToken, ...SipaFundingToken[]]> {
   const reads = await Promise.allSettled(
-    SIPA_INTENT_NAMES.map((intent) => loadDepositTokens(config, intent)),
+    SIPA_INTENT_NAMES.map((intent) => loadDepositTokens(page, intent)),
   )
   const options: DepositTokenOption[] = []
   for (const read of reads) {
@@ -259,7 +243,7 @@ export async function recoveryProbeTokens(
         if (!options.some((t) => sameAddress(t.address, option.address))) options.push(option)
   }
   const listed = options.find((t) => sameAddress(t.address, head))
-  const decimals = listed?.decimals ?? (await tokenMetadata(config, head)).decimals
+  const decimals = listed?.decimals ?? (await tokenMetadata(page, head)).decimals
   return fundingTokensFrom({ options }, { address: head, symbol: listed?.symbol ?? "", decimals })
 }
 
@@ -280,13 +264,11 @@ export interface DepositDisplayFacts {
  * fee is stamped on the record a deposit creates, so the detail sheet can reproduce it.
  */
 export async function loadDepositDisplayFacts(
+  { config, chain }: PageFacts,
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositDisplayFacts> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { deployment, pinned } = await getOxideDeployment(config)
+  const { deployment, pinned } = await readyValue(chain.oxideDeployment)
   const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
   const bridge = bridgeByToken(deployment, settlesIn)
   if (!bridge || !deployment.forwardingTable) {
@@ -298,7 +280,7 @@ export async function loadDepositDisplayFacts(
       token: settlesIn,
       intent: sipaIntentOf(intent),
     }),
-    tokenMetadata(config, settlesIn),
+    tokenMetadata({ chain }, settlesIn),
   ])
   if (!sameAddress(terms.portal, bridge.portal)) {
     throw new WalletError(

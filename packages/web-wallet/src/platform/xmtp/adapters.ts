@@ -20,7 +20,6 @@ import {
   type RequestStoreWrites,
   type RequestTagBindingResolver,
 } from "@obsidion/front-core"
-import { verifyTag } from "../../features/contacts/registryResolution"
 
 /** The book, read once. */
 type ContactReads = { all(): Promise<readonly Contact[]> }
@@ -80,7 +79,7 @@ export function createContactsByL2(
  * manifest. Tag not resolvable → null (skip); transport throw propagates so the receiver defers.
  */
 export function createRequestBindingResolver(
-  verify: (tag: string) => Promise<{ xmtpAddress?: string } | null> = verifyTag,
+  verify: (tag: string) => Promise<{ xmtpAddress?: string } | null>,
 ): RequestTagBindingResolver {
   return {
     async resolveXmtpBinding(tag: string): Promise<string | null> {

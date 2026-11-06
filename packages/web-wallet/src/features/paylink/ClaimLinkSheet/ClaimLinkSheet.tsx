@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
 import { bestEffort, useResource, useStore } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { getConfig } from "../../../config/env"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
@@ -76,8 +75,7 @@ export function ClaimLinkSheet({
   const guard = useActionGuard()
   const claimVerdict = useActionVerdict("claim")
   const navigate = useNavigate()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const decimals = tokenDecimalsForNetwork(session.page.config.network)
   const inputs: ClaimInputs = {
     requested,
     onDone,
@@ -157,7 +155,6 @@ export function ClaimLinkSheet({
   const quoting = reviewing && !!link && !s.l1Open && !running && !submitted
   const reviewRecord = continuation?.record
   const reviewTerms = useRegistrationTerms(reviewRecord?.account, reviewRecord?.tag)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const liveFee = useActiveWithdrawalFee(
     quoting || (reviewing && reviewTerms?.withdrawalFee === undefined),
   )
@@ -174,7 +171,6 @@ export function ClaimLinkSheet({
   // that commits the tip. A link with no voucher, or a note short of the split, claims as any other.
   const voucher = useLinkVoucher(unfunded ? link : null)
   const fundSchedule = unfunded?.schedule
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   const fundFee = useActiveWithdrawalFee(!!unfunded)
   const fundSpeed = useRegistrationSpeed({
     active: !!unfunded && voucher.uses !== 0,

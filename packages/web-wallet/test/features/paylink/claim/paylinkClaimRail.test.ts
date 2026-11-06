@@ -6,7 +6,6 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-await (await import("../../../support/seedBootConfig")).seedBootConfig()
 const VOUCHER = { fpcAddress: {}, fpcArtifact: {}, railId: 2 }
 const REGISTERED = { fpcAddress: {}, fpcArtifact: {}, railId: 1 }
 const { claimSponsorRail, claimSponsorContext } = vi.hoisted(() => ({

@@ -39,14 +39,14 @@ export function pastAddressOf(
  * still on an older zk.money opens at the address its past transfers used, so its history shows.
  */
 export async function lookUpUnsavedContact(
-  session: Pick<Session, "transfers" | "reads">,
+  session: Pick<Session, "transfers" | "reads" | "page">,
   idOrTag: string,
   self: string | undefined,
 ): Promise<Contact | null> {
   const tag = normalizeTag(idOrTag)
   if (!tag || (self && normalizeTag(self) === tag)) return null
   try {
-    const resolution = await resolveTagViaRegistry(tag)
+    const resolution = await resolveTagViaRegistry(session.page, tag)
     if (resolution.status === "resolved") return unsavedContact(tag, resolution.l2Address)
     if (resolution.status === "notFound") return null
     const { transfers, reads } = session
@@ -68,12 +68,13 @@ export async function lookUpUnsavedContact(
  * confirms. "changed" means the registry moved on since the page resolved it.
  */
 export async function saveUnsavedContact(
+  session: Pick<Session, "page">,
   contacts: Pick<Contacts, "all" | "addEntry">,
   contact: Contact,
 ): Promise<"added" | "changed"> {
   const tag = contact.tag
   if (!tag) return "changed"
-  const fresh = await resolveTagForCommit(tag)
+  const fresh = await resolveTagForCommit(session.page, tag)
   if (fresh.status !== "resolved" || fresh.l2Address !== contact.address) return "changed"
   const entries = await contacts.all()
   // A row the wallet added is approved by the add below.

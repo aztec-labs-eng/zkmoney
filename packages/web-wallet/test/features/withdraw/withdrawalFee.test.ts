@@ -1,13 +1,11 @@
 // @vitest-environment node
 /** A deployment's withdrawal executor: read once per session, checked against the portal. */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { readyValue } from "@obsidion/front-core"
 import { encodeAbiParameters, getAddress, toFunctionSelector, type Address, type Hex } from "viem"
-import {
-  withdrawalExecutor,
-  withdrawalExecutorAt,
-} from "../../../src/features/withdraw/withdrawalFee"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { withdrawalExecutor } from "../../../src/features/withdraw/withdrawalFee"
+import { testPage } from "../../support/page"
 
 const PORTAL = getAddress(`0x${"0b".repeat(20)}`)
 const OTHER_PORTAL = getAddress(`0x${"0c".repeat(20)}`)
@@ -46,15 +44,14 @@ type RpcCall = { id: number; params: [{ data: Hex }] }
 
 const tuple = (executor: Address, portal = PORTAL) =>
   ({ plainWithdrawalExecutor: executor, portal } as unknown as OxideEnvTuple)
-
-beforeAll(seedBootConfig)
 afterEach(() => vi.unstubAllGlobals())
 
 describe("withdrawalExecutor", () => {
   it("reads the executor's portal, fee and beneficiary once for the session", async () => {
+    const reads = testPage().chain
     const { calls } = node(PORTAL)
     const address = executorAddress()
-    const executor = await withdrawalExecutor(tuple(address))
+    const executor = await withdrawalExecutor(reads, tuple(address))
     expect(executor).toEqual({
       address,
       kind: "plain",
@@ -62,32 +59,39 @@ describe("withdrawalExecutor", () => {
       fee: FEE,
       beneficiary: BENEFICIARY,
     })
-    await expect(withdrawalExecutor(tuple(address))).resolves.toBe(executor)
+    await expect(withdrawalExecutor(reads, tuple(address))).resolves.toBe(executor)
     expect(calls).toHaveLength(3)
   })
 
   it("refuses an executor that serves another portal", async () => {
+    const reads = testPage().chain
     node(OTHER_PORTAL)
-    await expect(withdrawalExecutor(tuple(executorAddress()))).rejects.toThrow(OTHER_PORTAL)
+    await expect(withdrawalExecutor(reads, tuple(executorAddress()))).rejects.toThrow(OTHER_PORTAL)
   })
 })
 
 describe("withdrawalExecutorAt", () => {
   it("reads each kind under its own key, whatever the address's case", async () => {
+    const reads = testPage().chain
     const { calls } = node(PORTAL)
     const address = executorAddress()
-    const plain = await withdrawalExecutorAt(address)
-    await expect(withdrawalExecutorAt(address.toLowerCase() as Address)).resolves.toBe(plain)
-    const sky = await withdrawalExecutorAt(address, "sky")
+    const plain = await readyValue(reads.withdrawalExecutorAt(address))
+    await expect(
+      readyValue(reads.withdrawalExecutorAt(address.toLowerCase() as Address)),
+    ).resolves.toBe(plain)
+    const sky = await readyValue(reads.withdrawalExecutorAt(address, "sky"))
     expect([plain.kind, sky.kind, sky.fee]).toEqual(["plain", "sky", 0n])
     expect(calls).toHaveLength(4)
   })
 
   it("drops a failed read, so the next call reads again", async () => {
+    const reads = testPage().chain
     const address = executorAddress()
     node(PORTAL, Infinity)
-    await expect(withdrawalExecutorAt(address, "sky")).rejects.toThrow()
+    await expect(readyValue(reads.withdrawalExecutorAt(address, "sky"))).rejects.toThrow()
     node(PORTAL)
-    await expect(withdrawalExecutorAt(address, "sky")).resolves.toMatchObject({ portal: PORTAL })
+    await expect(readyValue(reads.withdrawalExecutorAt(address, "sky"))).resolves.toMatchObject({
+      portal: PORTAL,
+    })
   })
 })

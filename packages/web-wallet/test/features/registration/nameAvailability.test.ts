@@ -1,10 +1,9 @@
 // @vitest-environment node
 /** The tag probe over the real account-service client, with `fetch` standing in for the service. */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { memoryStore } from "@obsidion/front-core"
+import { fixed, memoryStore } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { getConfig } from "../../../src/config/env"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
+import type { PageFacts, PageChain } from "../../../src/session/pageChain"
 import {
   drawTag,
   nameCheck,
@@ -14,7 +13,7 @@ import {
   type NameKey,
   type TagField,
 } from "../../../src/features/registration/nameAvailability"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { sandboxConfig } from "../../support/seedBootConfig"
 
 const ENS = "obsidion.eth"
 
@@ -23,9 +22,11 @@ const answering = (body: unknown, status = 200) =>
     async () => new Response(JSON.stringify(body), { status }),
   )
 
+let page: PageFacts
 beforeAll(async () => {
-  await seedBootConfig()
-  primeOxideTuple(getConfig(), { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple)
+  const tuple = { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple
+  const chain = { oxideTuple: fixed("oxideTuple", tuple) } as PageChain
+  page = { config: await sandboxConfig(), chain }
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -38,9 +39,9 @@ describe("drawTag", () => {
     const fetchMock = answering(drawn)
     vi.stubGlobal("fetch", fetchMock)
 
-    expect(await drawTag()).toEqual(drawn)
+    expect(await drawTag(page)).toEqual(drawn)
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe(`${getConfig().accountServiceUrl}/domain/draw`)
+    expect(url).toBe(`${page.config.accountServiceUrl}/domain/draw`)
     expect(JSON.parse(String(init?.body))).toEqual({ ensDomain: ENS })
   })
 })
@@ -49,23 +50,23 @@ describe("probeNameAvailability", () => {
   it("folds the tag itself, so a caller that forgets cannot probe a stray node", async () => {
     const fetchMock = answering({ status: "available" })
     vi.stubGlobal("fetch", fetchMock)
-    await probeNameAvailability("ABC-DEF")
-    await probeNameAvailability("abc-def")
+    await probeNameAvailability(page, "ABC-DEF")
+    await probeNameAvailability(page, "abc-def")
     const [a, b] = fetchMock.mock.calls.map((c) => new URL(c[0]).searchParams.get("nameHash"))
     expect(a).toBe(b)
   })
 
   it("reads a refusal, an unrecognized status and a dead network as unknown", async () => {
     vi.stubGlobal("fetch", answering({ error: "down" }, 503))
-    expect((await probeNameAvailability("satoshi")).status).toBe("unknown")
+    expect((await probeNameAvailability(page, "satoshi")).status).toBe("unknown")
 
     vi.stubGlobal("fetch", answering({ status: "maybe" }))
-    expect((await probeNameAvailability("satoshi")).status).toBe("unknown")
+    expect((await probeNameAvailability(page, "satoshi")).status).toBe("unknown")
 
     vi.stubGlobal("fetch", async () => {
       throw new Error("offline")
     })
-    expect((await probeNameAvailability("satoshi")).status).toBe("unknown")
+    expect((await probeNameAvailability(page, "satoshi")).status).toBe("unknown")
   })
 
   it("answers unknown within one timeout, however many reads the client retries", async () => {
@@ -77,7 +78,7 @@ describe("probeNameAvailability", () => {
           init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
         ),
     )
-    const probe = probeNameAvailability("satoshi")
+    const probe = probeNameAvailability(page, "satoshi")
     await vi.advanceTimersByTimeAsync(2000)
     expect((await probe).status).toBe("unknown")
   })
@@ -94,7 +95,7 @@ describe("nameCheck", () => {
     })
     vi.stubGlobal("fetch", fetchMock)
     const key = memoryStore<NameKey | undefined>(undefined)
-    const names = nameCheck(key)
+    const names = nameCheck(page, key)
     names.start(new AbortController().signal)
     expect(names.check.get()).toMatchObject({ status: "unknown", checking: false })
 

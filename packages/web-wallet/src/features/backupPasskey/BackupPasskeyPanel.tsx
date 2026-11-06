@@ -21,7 +21,7 @@ import {
 import { passkeyWritten } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, RotationRouteNotLiveError } from "@obsidion/sdk"
 import { formatUnits } from "viem"
-import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
+import { useL1Links, whenLabel } from "../../ui/detailRows"
 import { shortAddr, tokenFigure, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
@@ -287,6 +287,7 @@ function RecoveryCard({
   onRecover: () => void
   onDone: () => void
 }) {
+  const { l1TxUrl, l1AddressUrl } = useL1Links()
   // A funding that landed after the backup was added: the backup stands, only that funding is held.
   const extra = record.suspended === "done"
   const line =

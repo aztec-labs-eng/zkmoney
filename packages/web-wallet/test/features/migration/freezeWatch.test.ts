@@ -15,7 +15,7 @@ describe("watchForFreeze", () => {
       .mockRejectedValueOnce(new Error("rpc down"))
       .mockResolvedValue(true)
     const onFrozen = vi.fn()
-    watchForFreeze([tuple("0xa")], onFrozen, createPace(), 1_000, isFrozen)
+    watchForFreeze({} as never, [tuple("0xa")], onFrozen, createPace(), 1_000, isFrozen)
     await vi.advanceTimersByTimeAsync(1_000)
     await vi.advanceTimersByTimeAsync(1_000)
     expect(onFrozen).not.toHaveBeenCalled()
@@ -28,7 +28,14 @@ describe("watchForFreeze", () => {
   it("reports nothing after it is stopped", async () => {
     vi.useFakeTimers()
     const onFrozen = vi.fn()
-    const stop = watchForFreeze([tuple("0xa")], onFrozen, createPace(), 1_000, async () => true)
+    const stop = watchForFreeze(
+      {} as never,
+      [tuple("0xa")],
+      onFrozen,
+      createPace(),
+      1_000,
+      async () => true,
+    )
     stop()
     await vi.advanceTimersByTimeAsync(5_000)
     expect(onFrozen).not.toHaveBeenCalled()

@@ -77,7 +77,7 @@ async function rebuild(
   const signDeps = await buildRetrySignDeps(
     session.signup.grantToken(record.tag),
     keys,
-    config,
+    session.page,
     networkId,
     session.sipaDeposits,
     session.accountRecord,
@@ -146,7 +146,7 @@ export function registrationExecutor(
       return registrationBroadcastSeen(
         session.sipaDeposits,
         record,
-        config,
+        session.page,
         wallet,
         job.republishSince,
       )

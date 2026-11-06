@@ -1,23 +1,7 @@
 import { useEffect, useState } from "react"
-import type { RegistryTagResolution } from "@obsidion/front-core"
+import { readyValue } from "@obsidion/front-core"
 import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
-import { resolveTagViaRegistry } from "./registryResolution"
-
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1628
-const resolutions = new Map<string, Promise<RegistryTagResolution | undefined>>()
-
-/** Shares a read still running; each list visit reads again. A failed read gives undefined. */
-export function resolve(tag: string): Promise<RegistryTagResolution | undefined> {
-  let read = resolutions.get(tag)
-  if (!read) {
-    read = resolveTagViaRegistry(tag)
-      .catch(() => undefined)
-      .finally(() => resolutions.delete(tag))
-    resolutions.set(tag, read)
-  }
-  return read
-}
 
 /**
  * The tags among `tags` still on a retired rollup. A contact carried over from one keeps its old
@@ -33,7 +17,10 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
     let live = true
     void Promise.all(
       key.split("\n").map(async (tag) => {
-        const resolution = await resolve(tag)
+        // Each list visit reads again. A failed read gives undefined.
+        const resolution = await readyValue(session.page.chain.tagResolution(tag)).catch(
+          () => undefined,
+        )
         if (resolution?.status === "resolved") {
           await accountContacts(session)
             .updateL2Address(tag, resolution.l2Address)

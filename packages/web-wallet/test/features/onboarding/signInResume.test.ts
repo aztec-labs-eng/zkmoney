@@ -7,7 +7,6 @@ import { PasskeySetUnreadError } from "../../../src/features/onboarding/oxideOnb
 import { closeSession } from "../../../src/session/session"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys } from "../../support/page"
-import { seedBootConfigWith } from "../../support/seedBootConfig"
 import {
   confirmResult,
   flush,
@@ -41,10 +40,7 @@ const boundGrant = () => {
   sessionStorage.setItem("obsidion.name-grant-handle", "alice")
 }
 
-beforeEach(async () => {
-  await seedBootConfigWith({ VITE_ACCOUNT_SERVICE_TEST_MODE: "false" })
-  sessionStorage.clear()
-})
+beforeEach(() => sessionStorage.clear())
 afterEach(() => {
   for (const end of ended) end.abort()
   ended = []

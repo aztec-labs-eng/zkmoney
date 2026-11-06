@@ -11,31 +11,10 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: { service: true } }),
   useScreener: () => ({ screen: async () => ({ compliant: true }) }),
-}))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({
-    network: "testnet",
-    l1ChainId: 11155111,
-    l1RpcUrl: "http://127.0.0.1:8545",
-    accountServiceUrl: "http://127.0.0.1:5060",
-    accountServiceTestMode: false,
-    campaignUrl: "",
-    rpId: "localhost",
-    rpName: "zk.money",
-    l1Chain: { name: "Sepolia" },
-    endpoints: {
-      node: { source: "default", isDefault: true },
-      l1Rpc: { source: "default", isDefault: true },
-      enclave: { source: "default", isDefault: true },
-    },
-  }),
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: vi.fn(async () => ({ registry: "0x00000000000000000000000000000000000000e4" })),
   l1PublicClient: () => ({ readContract: async () => 0n }),
 }))
 vi.mock("../../../src/session/l1Wallet", () => ({

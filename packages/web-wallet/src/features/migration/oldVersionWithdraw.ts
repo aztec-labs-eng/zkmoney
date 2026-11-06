@@ -8,7 +8,7 @@ import { erc20Abi, type Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { FrozenMetadataMigrationSource } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
 import type { FrozenExitRuntime } from "../withdraw/frozenExitRun"
@@ -86,11 +86,11 @@ export interface OldVersionExit {
 
 /** A source's refund runtime. Without `recipient`, which submits each refund, it only reads. */
 export async function openOldVersionExit(
+  config: WebWalletConfig,
   { source, open }: Pick<WithdrawableSource, "source" | "open">,
   recipient?: Address,
 ): Promise<OldVersionExit> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const client = l1PublicClient(getConfig())
+  const client = l1PublicClient(config)
   const token = bridgeUnderlying(source) as Address
   const [session, symbol, decimals] = await Promise.all([
     open(recipient),

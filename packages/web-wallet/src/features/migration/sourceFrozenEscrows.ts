@@ -15,16 +15,15 @@ import {
   type Transaction,
 } from "@obsidion/front-core"
 import {
-  ContractService,
   createTransferEventSource,
   discoverFrozenEscrows,
   PaylinkService,
   TokenService,
+  type ContractService,
   type FrozenEscrow,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { Session } from "../../session/session"
@@ -34,6 +33,7 @@ import { isHistoricPaylinkRow } from "./historicResiduals"
 /** The escrows of the source's links, registered in the source chain's wallet. */
 export async function sourceFrozenEscrows(o: {
   chain: { wallet: ObsidionWallet; account: ObsidionAccount }
+  contractService: ContractService
   tuple: OxideEnvTuple
   masterSecret: Fr
   /** The source's link rows, from {@link sourceLinkRows}. */
@@ -42,8 +42,7 @@ export async function sourceFrozenEscrows(o: {
   const { wallet, account } = o.chain
   const token = AztecAddress.fromStringUnsafe(o.tuple.l2Token)
   const tokenService = await TokenService.create(wallet, account, token)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const contractService = ContractService.getInstance()
+  const { contractService } = o
   return discoverFrozenEscrows({
     paylinkService: new PaylinkService(wallet, account, tokenService, contractService),
     escrows: { wallet, contractService },
@@ -112,8 +111,7 @@ export async function sourceLinkRows(o: {
     const [link] = await creatorLinksFromRows([row])
     if (
       link &&
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      link.chainId === getConfig().l1ChainId &&
+      link.chainId === o.own.page.config.l1ChainId &&
       link.rollupVersion === Number(o.tuple.rollupVersion)
     )
       onSource.push(row)

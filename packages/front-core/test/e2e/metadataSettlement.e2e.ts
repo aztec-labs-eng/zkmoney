@@ -146,13 +146,13 @@ const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
  * The frozen source's rollup, read through its own test wallet: another node on the same L1, the sandbox's second
  * network or the light world's other rollup.
  */
-async function sourceRollupChain(): Promise<SourceChain> {
+async function sourceRollupChain({ contractService }: OxideTokenSandbox): Promise<SourceChain> {
   const world = lightWorld() as World | undefined
   const nodeUrl = process.env.METADATA_SOURCE_NODE_URL ?? (await world?.otherRollup())?.nodeUrl
   if (!nodeUrl) throw new Error("Set METADATA_SOURCE_NODE_URL, or run on the light node")
   const node = createAztecNodeClient(nodeUrl)
   const { rollupVersion } = await node.getNodeInfo()
-  const chain = await setupAdditionalPXE(node, `pxe-source-${Date.now()}`)
+  const chain = await setupAdditionalPXE({ node, contractService }, `pxe-source-${Date.now()}`)
   return { ...chain, node, nodeUrl, rollupVersion: BigInt(rollupVersion) }
 }
 
@@ -194,7 +194,7 @@ describe("metadata migration through the real relayer", () => {
       const { wallet, accounts, sponsoredFeePaymentMethod, oxideStack } = sandbox
       const { publicClient, relayerWallet, l1Deployment: d } = oxideStack
       const admin = accounts[0]!
-      const sourceChain = TWO_ROLLUP ? await sourceRollupChain() : undefined
+      const sourceChain = TWO_ROLLUP ? await sourceRollupChain(sandbox) : undefined
       sourceWallet = sourceChain?.wallet
       // One secret and passkey set: the account on the destination and on a fresh device, and its own address on
       // Aztec v5.
@@ -654,7 +654,7 @@ describe("metadata migration through the real relayer", () => {
         expect(await sandbox.tokenService.getBalance(user)).toBe(frozenFunds.total)
         expect(sourceBefore! - (await sourceBalance())).toBe(frozenFunds.total)
         // A fresh device, holding only the account's keys, rebuilds the same balance from chain data alone.
-        const device = await setupAdditionalPXE(wallet.node, `pxe-fresh-${Date.now()}`)
+        const device = await setupAdditionalPXE(sandbox, `pxe-fresh-${Date.now()}`)
         try {
           const [fresh] = await createPasskeyUsers(
             [{ wallet: device.wallet, node: wallet.node }],

@@ -22,10 +22,6 @@ const CTX = {
     | undefined,
   cs: { contractService: { _id: "cs" } },
 }
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => CTX.cs,
-}))
 
 const { useLinkVoucher, useLinkWithdrawal } = await import(
   "../../../src/features/paylink/usePaylinkDeps"
@@ -36,7 +32,11 @@ const { openTestSession } = await import("../../support/session")
 /** A visitor's session over the wallet and signer `CTX` holds; one left out is not up yet. */
 const openSession = () => {
   closeSession()
-  openTestSession({ wallet: CTX.wallet, teeSigner: CTX.teeSigner })
+  openTestSession({
+    wallet: CTX.wallet,
+    contractService: CTX.cs.contractService,
+    teeSigner: CTX.teeSigner,
+  })
 }
 
 const link = (fragment: string, over: Record<string, unknown> = {}) =>
