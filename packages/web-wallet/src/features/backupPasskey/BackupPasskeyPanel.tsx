@@ -711,8 +711,8 @@ export function BackupStandIn({
     case "keys":
       return <EntryStandIn screen={screen} actions={actions} failure={failure} />
     case "unreadable":
-      if (screen.read === "keys" || screen.read === "entry")
-        return screen.cancelled ? <CancelledLine /> : null
+      if (screen.read === "keys") return screen.cancelled ? <CancelledLine /> : null
+      if (screen.read === "entry") return null
       return (
         <p className="ww-sheet__note" aria-live="polite">
           {entryCopy.unreadable}{" "}
@@ -733,7 +733,7 @@ export function BackupStandIn({
     case "recovery":
     case "failed":
       return <RotationStandIn screen={screen} actions={actions} failure={failure} />
-    // Reached only from the start screens' own buttons, or raised over a step.
+    // Reached only from the start screens' own buttons, which today's add row does not have.
     case "unavailable":
     case "firstPasskey":
     case "intro":

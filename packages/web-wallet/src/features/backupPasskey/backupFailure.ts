@@ -153,7 +153,7 @@ export function warnFailure(what: string, error: unknown): void {
   console.warn(`[backup-passkey] ${what}: ${name}${code}`)
 }
 
-/** Today's line for each kind; the rest read as a check that could not finish. */
+/** The line each kind shows; the rest read as a check that could not finish. */
 const LINES: Partial<Record<BackupFailureKind, string>> = {
   "route-not-live": panelCopy.routeNotLive,
   "credential-too-long": panelCopy.credentialIdTooLong,

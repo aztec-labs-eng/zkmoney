@@ -65,6 +65,8 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
 import { BackupPasskeyScreens } from "../../../src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
 import { recoveryCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
+import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
 import { EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
@@ -419,6 +421,22 @@ describe("BackupPasskeyScreens", () => {
     await flush(2)
     expect(text()).not.toContain(recoveryCopy.nothingYet)
     expect(text()).toContain(recoveryCopy.gas)
+  })
+
+  it("says an attempt was dropped while the key read is out, and once it failed", async () => {
+    openTestSession()
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+    const idle = new Proxy({}, { get: () => () => {} }) as BackupActions
+    const cancelled = () => container.querySelector('[data-testid="backup-cancelled"]')
+    for (const screen of [
+      { id: "loading", rotation: false, cancelled: true },
+      { id: "unreadable", read: "keys", cancelled: true },
+    ] as const) {
+      await act(async () => root.render(<BackupStandIn screen={screen} actions={idle} />))
+      expect(cancelled()).not.toBeNull()
+    }
   })
 
   it("offers a declined move's retry only once no earlier chunk is back in flight", async () => {

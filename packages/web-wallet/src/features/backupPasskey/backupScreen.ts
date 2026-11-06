@@ -311,9 +311,9 @@ export const entryShows = ({ addable, keys, saved }: BackupScreenInput): boolean
   (keys === "unverified" || (typeof keys === "object" && keys.count === 1)) &&
   saved === null
 
-/** What the user last found the deposit address empty under: its recovery, or none sent yet. */
+/** What the user last found the deposit address empty under: the attempt and its recovery. */
 export const recoveryKey = (record: BackupRotationRecord): string =>
-  record.recovery?.txHash ?? "held"
+  `${record.attemptId}:${record.recovery?.txHash ?? "held"}`
 
 /** The saved record to act on: none while the key read is out, so another account's never is. */
 export const pendingRecord = (

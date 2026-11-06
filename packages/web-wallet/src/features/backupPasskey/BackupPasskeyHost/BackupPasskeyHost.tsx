@@ -183,7 +183,8 @@ export function BackupPasskeyScreens({
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
-  const [recovering, setRecovering] = useState<StrandedToken>()
+  // Tagged with its attempt: a read that lands after the attempt changed opens nothing.
+  const [recovering, setRecovering] = useState<{ attemptId: string; token: StrandedToken }>()
   const [emptyUnder, setEmptyUnder] = useState<string>()
   const [cancelled, setCancelled] = useState(false)
   const [start, setStart] = useState<"intro" | "place">()
@@ -278,7 +279,7 @@ export function BackupPasskeyScreens({
           if (err instanceof EmptyDepositError) return setEmptyUnder(recoveryKey(record))
           throw err
         }
-        setRecovering(found)
+        setRecovering({ attemptId: record.attemptId, token: found })
       }),
     finish: () =>
       onRecord("finish", async (deps, record) => {
@@ -320,12 +321,12 @@ export function BackupPasskeyScreens({
       ) : (
         <Screen screen={selectBackupScreen(input)} actions={actions} />
       )}
-      {recovering && record && (
+      {recovering && recovering.attemptId === record?.attemptId && (
         <DepositExitModal
-          record={recovering.record}
+          record={recovering.token.record}
           reason="stranded"
           canSweep={false}
-          stranded={recovering}
+          stranded={recovering.token}
           onRecovered={(hash) =>
             onRecord("recover", (deps, pending) => noteRecovery(deps, pending, hash))
           }
@@ -345,16 +346,22 @@ function useFlowDeps(
   wallet: ObsidionWallet | undefined,
 ): FlowDeps {
   const session = useSession()
-  // In the record's casing, which the flow keeps.
-  const owner = record?.owner
-  const [built, setBuilt] = useState<{ owner: string; flow: BackupFlowDeps }>()
+  const [built, setBuilt] = useState<{
+    owner: string
+    wallet: ObsidionWallet
+    flow: BackupFlowDeps
+  }>()
   const [failed, setFailed] = useState(false)
   const [runs, setRuns] = useState(0)
-  const current = owner !== undefined && built && sameOwner(built.owner, owner)
+  const current =
+    record && wallet && built && built.wallet === wallet && sameOwner(built.owner, record.owner)
+  // Every write of the record builds again after a failed build, as the chain may have answered.
   useEffect(() => {
-    if (owner === undefined || !wallet || current) return
+    if (!record || !wallet || current) return
     let stale = false
     setFailed(false)
+    // In the record's casing, which the flow keeps.
+    const owner = record.owner
     buildBackupFlowDeps({
       session,
       wallet,
@@ -362,7 +369,7 @@ function useFlowDeps(
       switchAccount: (account) => handOffAccount(session, account),
     }).then(
       (flow) => {
-        if (!stale) setBuilt({ owner, flow })
+        if (!stale) setBuilt({ owner, wallet, flow })
       },
       (err: unknown) => {
         warnFailure("dependencies failed", err)
@@ -372,9 +379,9 @@ function useFlowDeps(
     return () => {
       stale = true
     }
-  }, [owner, wallet, current, runs, session])
+  }, [record, wallet, current, runs, session])
   return {
-    state: current ? "ready" : !wallet ? "none" : failed ? "failed" : "building",
+    state: !wallet ? "none" : current ? "ready" : failed ? "failed" : "building",
     ...(current && { deps: built.flow }),
     retry: () => setRuns((n) => n + 1),
   }
