@@ -11,7 +11,8 @@ aws ec2 describe-instances --region us-east-2 --filters "Name=tag:Name,Values=$C
   jq -c --arg since "$CI3_REQUESTED_AT" '.Reservations[].Instances[]
     | select(.LaunchTime[0:19] >= $since)
     | {id: .InstanceId, type: .InstanceType, lifecycle: (.InstanceLifecycle // "on-demand"), launched_at: .LaunchTime,
-       state: .State.Name, state_reason: .StateReason.Code, transition: .StateTransitionReason}' >>"$CI3_INSTANCES_FILE"
-[ "${1:-}" = snapshot ] && exit 0
+       state: .State.Name, state_reason: .StateReason.Code, transition: .StateTransitionReason}' >>"$CI3_INSTANCES_FILE" ||
+  echo "::warning::Could not read the build instances from EC2; reporting the saved views only."
+[ "${1:-}" = snapshot ] || [ ! -s "$CI3_INSTANCES_FILE" ] && exit 0
 jq -c -s 'reverse | unique_by(.id)[]' "$CI3_INSTANCES_FILE" |
   while read -r instance; do echo "::notice title=ci3 instance::$instance"; done
