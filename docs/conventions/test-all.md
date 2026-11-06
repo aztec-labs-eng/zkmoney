@@ -120,7 +120,7 @@ with "Part of ZKM-<n>". `.github/workflows/label-flaky-test.yml` labels each PR 
 entry `flaky-test`. When that PR merges, LabsBox starts a session that finds the flake's cause and
 opens a draft PR that fixes it and removes the entry.
 
-When a CI3 run on `main` fails, `scripts/file_main_failures.py` files each failed test command in
+When a CI3 run on `main` fails, `.github/scripts/file-main-failures.mjs` files each failed test command in
 Linear ZKM, from the `ci/<command>` failure statuses that CI3 posts. Each command has one open
 issue, found by the command's key at the end of its description, and a later failure adds a comment
 to it. A new issue is labeled `test-failure` and assigned to the commit's author, who is pinged in
@@ -135,7 +135,7 @@ says "Fixes ZKM-<n>".
 from the repository root: `scripts/run_test.sh` with a package and a test file or package script,
 such as `scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts` or
 `scripts/run_test.sh packages/core typecheck`, or with one of the repository's own checks
-(`graph-check`, `tf-check`, `stand-ins-only`, `ci-scripts`). A file runs under the package's vitest and a script
+(`graph-check`, `tf-check`, `stand-ins-only`). A file runs under the package's vitest and a script
 through pnpm, unless the package has a `scripts/run_test.sh` of its own: the few with needs of
 their own (a config per kind of file, a database) do, and pass on what they do not handle.
 `scripts/run_vitest.sh` holds the flags every vitest file runs with. `test-all.sh` runs the commands
