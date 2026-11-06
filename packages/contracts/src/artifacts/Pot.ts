@@ -172,7 +172,7 @@ executed: {
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** open(config: struct, invites: array, tag: field, amount: integer, meta: array, transfer_nonce: field) */
-    open: ((config: { creator: AztecAddressLike, token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), invites_hash: FieldLike }, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    open: ((config: { creator: AztecAddressLike, token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), expires_at: (bigint | number), invites_hash: FieldLike }, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** propose(member: struct, proposal: struct, authwit_nonce: field) */
     propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

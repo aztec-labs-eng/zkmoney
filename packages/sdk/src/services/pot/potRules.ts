@@ -24,6 +24,8 @@ export interface PotConfig {
   threshold: number
   /** The creator plus one per invite. */
   maxMembers: number
+  /** Unix seconds from which the pot only refunds. */
+  expiresAt: bigint
   invitesHash: Fr
 }
 
@@ -34,6 +36,7 @@ export interface PotConfigArgs {
   min_contribution: bigint
   threshold: number
   max_members: number
+  expires_at: bigint
   invites_hash: Fr
 }
 
@@ -86,6 +89,7 @@ export function potConfigArgs(config: PotConfig): PotConfigArgs {
     min_contribution: config.minContribution,
     threshold: config.threshold,
     max_members: config.maxMembers,
+    expires_at: config.expiresAt,
     invites_hash: config.invitesHash,
   }
 }

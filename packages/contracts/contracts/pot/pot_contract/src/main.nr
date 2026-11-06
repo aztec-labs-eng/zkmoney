@@ -5,8 +5,8 @@ mod test;
 /// A private escrow a group of friends pays into. Nothing is set up on chain but `open`. Each
 /// friend claims an invite by joining with at least the minimum contribution, and every unit
 /// contributed is one share. A proposal pays from the pot as a whole once enough members approve,
-/// each in their own transaction. The funds stay in until a proposal closes the pot; then anyone
-/// can refund a member their shares' part of what is left.
+/// each in their own transaction. The funds stay in until a proposal closes the pot or it expires;
+/// then anyone can refund a member their shares' part of what is left.
 ///
 /// A member who joins or contributes accepts the payouts already made. A share costs one unit
 /// whatever the pot has spent, so every share bears the same part of every payout, including
@@ -117,6 +117,13 @@ pub contract Pot {
         context.get_anchor_block_header().timestamp()
     }
 
+    /// From the expiry only refunds land.
+    #[contract_library_method]
+    fn before_expiry(context: &mut PrivateContext, expires_at: u64) {
+        assert(anchor_timestamp(context) < expires_at, "pot has expired");
+        context.set_expiration_timestamp(expires_at - 1);
+    }
+
     /// A contribution to an open pot: one share per unit. Only contributions add to the balance,
     /// so it never exceeds the shares, and the cap holds both.
     #[contract_library_method]
@@ -156,6 +163,7 @@ pub contract Pot {
             "invites do not match this pot",
         );
         check_config(config, invites);
+        before_expiry(self.context, config.expires_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
         assert(amount <= MAX_SHARES, "the pot is full");
 
@@ -198,6 +206,7 @@ pub contract Pot {
         // The pot's transfer to itself needs no authwit and moves no funds.
         assert(account != self.address, "the pot cannot be a member");
         let config = self.storage.config.get_note();
+        before_expiry(self.context, config.expires_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
         assert(
             compute_invites_hash(invites) == config.invites_hash,
@@ -262,6 +271,7 @@ pub contract Pot {
         transfer_nonce: Field,
     ) {
         let config = self.storage.config.get_note();
+        before_expiry(self.context, config.expires_at);
         assert(amount > 0, "amount required");
 
         self
@@ -330,6 +340,7 @@ pub contract Pot {
     fn execute(proposal: Proposal, approvers: [AztecAddress; MAX_MEMBERS]) {
         let paid = check_proposal(proposal, self.address);
         let config = self.storage.config.get_note();
+        before_expiry(self.context, config.expires_at);
         assert(anchor_timestamp(self.context) < proposal.valid_until, "proposal has expired");
         self.context.set_expiration_timestamp(proposal.valid_until - 1);
 
@@ -401,11 +412,12 @@ pub contract Pot {
     // WITHDRAW
     // =============================================
 
-    /// Refunds every share of `account` once the pot is closed: the floor of their part of the
-    /// balance. Anyone can send it: the funds go only to `account`.
+    /// Refunds every share of `account` once the pot is closed or expired: the floor of their part
+    /// of the balance. Anyone can send it: the funds go only to `account`.
     #[external("private")]
     fn withdraw(account: AztecAddress) {
         let config = self.storage.config.get_note();
+        let expired = anchor_timestamp(self.context) >= config.expires_at;
 
         let mut held: u128 = 0;
         let held_out = &mut held;
@@ -431,7 +443,7 @@ pub contract Pot {
             .state
             .replace(
                 |state: StateNote| {
-                    assert(state.closed, "pot is open");
+                    assert(state.closed | expired, "pot is open");
                     let amount = refund(shares, state.shares, state.balance);
                     *refunded_out = amount;
                     StateNote {

@@ -168,6 +168,7 @@ pub unconstrained fn pot_config(
         min_contribution: MIN,
         threshold,
         max_members,
+        expires_at: now(w) + 30 * DAY,
         invites_hash: compute_invites_hash(invites),
     }
 }
@@ -184,7 +185,7 @@ pub unconstrained fn deploy_pot(
     PotSetup { address, config, invites }
 }
 
-/// Alice's 2-of-5 pot with a minimum of 20, not yet opened.
+/// Alice's 2-of-5 pot with a minimum of 20, expiring 30 days out, not yet opened.
 pub unconstrained fn cast_pot(w: &mut World, secret: Field) -> PotSetup {
     let invites = cast_invites(*w);
     let config = pot_config(*w, w.alice, 2, 5, invites);

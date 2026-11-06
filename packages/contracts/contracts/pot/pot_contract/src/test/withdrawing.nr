@@ -1,6 +1,6 @@
 use crate::test::utils::{
-    Cast, cast, closing, contribute, DAY, join, MIN, now, pay, proposal, run, shares, state,
-    vendor_bill, wallet, withdraw, withdraw_as,
+    Cast, cast, closing, pay, proposal, run, shares, state, vendor_bill, wallet, withdraw,
+    withdraw_as,
 };
 
 /// After the vendor bill: 30 left over 60 shares, closed.
@@ -87,25 +87,4 @@ unconstrained fn spent_pot_refunds_nothing() {
     let s = state(w, c.pot);
     assert_eq(s.shares, 40);
     assert_eq(s.balance, 0);
-}
-
-// No date lets the funds out: only a closing proposal does.
-#[test(should_fail_with = "pot is open")]
-unconstrained fn no_withdrawal_a_year_on() {
-    let c = cast();
-    c.w.env.mine_block_at(now(c.w) + 365 * DAY);
-    withdraw(c.w, c.pot, c.w.bob);
-}
-
-// 90 in, 30 paid: 60 over 90 shares, so Dave's 20 refund 13.
-#[test]
-unconstrained fn pot_runs_a_year_on() {
-    let c = cast();
-    let w = c.w;
-    w.env.mine_block_at(now(w) + 365 * DAY);
-    join(w, c.setup, w.dave, MIN);
-    contribute(w, c.pot, w.bob, 10);
-    run(w, c.pot, vendor_bill(w));
-    withdraw(w, c.pot, w.dave);
-    assert_eq(wallet(w, w.dave), 93);
 }

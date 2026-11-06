@@ -37,6 +37,7 @@ describe("pot rules", () => {
       minContribution: 20n,
       threshold: 2,
       maxMembers: 5,
+      expiresAt: 1_800_000_000n,
       invitesHash,
     }
     expect(potConfigArgs(config)).toEqual({
@@ -45,6 +46,7 @@ describe("pot rules", () => {
       min_contribution: 20n,
       threshold: 2,
       max_members: 5,
+      expires_at: 1_800_000_000n,
       invites_hash: invitesHash,
     })
   })
