@@ -173,7 +173,7 @@ export function SidebarLayout({
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const finishLogout = useCallback(
-    () => logout(session, () => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
+    () => logout(session.page, () => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
     [session, obsidionWallet],
   )
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
@@ -188,7 +188,7 @@ export function SidebarLayout({
     unlocked &&
     !!identity?.handle &&
     !tagPending &&
-    !!enteredIdentity(identityView, passkeyMap) &&
+    !!enteredIdentity(identityView, passkeyMap, session.page.config.rpId) &&
     getDesktopL1Bridge() === null
   const scanShare = useScanShare({
     routeKey: location.key,
@@ -203,6 +203,7 @@ export function SidebarLayout({
       const currentIdentity = enteredIdentity(
         session.identity.get(),
         session.device.get().passkeyMap,
+        session.page.config.rpId,
       )
       if (
         !currentIdentity?.handle ||

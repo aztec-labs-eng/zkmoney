@@ -151,7 +151,7 @@ describe("PaylinkEmail: failure cases", () => {
       teeSigner,
     )
 
-    const receiverSetup = await setupAdditionalPXE(node)
+    const receiverSetup = await setupAdditionalPXE(wallet)
     recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]!
     receiverWallet = receiverSetup.wallet
     receiverTokenService = await TokenService.create(

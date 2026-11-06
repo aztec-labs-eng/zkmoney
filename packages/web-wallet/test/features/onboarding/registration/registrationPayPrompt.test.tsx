@@ -71,7 +71,6 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: () => null,
 }))
 vi.mock("../../../../src/config/env", () => ({
-  getConfig: () => ({ l1ChainId: 11155111, network: "testnet" }),
   l1ChainFor: () => ({ name: "Sepolia" }),
 }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
@@ -95,7 +94,7 @@ import { closeSession } from "../../../../src/session/session"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../../support/fakeWalletDb"
-import { seedDeviceKeys } from "../../../support/page"
+import { defaultConfig, seedDeviceKeys } from "../../../support/page"
 import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
 import { openTestSession } from "../../../support/session"
 
@@ -176,7 +175,7 @@ beforeEach(async () => {
   }
   await seedDeviceKeys({ storageId: "a1" })
   await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })
-  await openTestSession().registrations.ready
+  await openTestSession({ config: { ...defaultConfig, l1ChainId: 11155111 } }).registrations.ready
   await seedRegistration(pendingRecord({ sipaAddress: props.address }))
   el = document.createElement("div")
   document.body.appendChild(el)

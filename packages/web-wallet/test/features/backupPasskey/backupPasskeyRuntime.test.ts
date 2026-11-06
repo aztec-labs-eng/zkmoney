@@ -7,11 +7,12 @@ import {
   runBackupPasskeyCreation,
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
-import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
+import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
 import type { Address } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys } from "../../support/page"
+import { fakeReads } from "../../support/fakeReads"
 import { openTestSession } from "../../support/session"
 import { savedIdentity, setIdentity } from "../../support/identity"
 import {
@@ -62,26 +63,9 @@ const SAVINGS_PORTAL = `0x${"5b".repeat(20)}`
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
 const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
 const fakeAuth = () => h.auth
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({
-    network: "sandbox",
-    l1ChainId: 11155111,
-    oxideProfile: { portal: `0x${"0e".repeat(20)}` },
-  }),
-}))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getFeeTokenBridgeTuple: async () => ({
-    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
-    l2Token: `0x${"2a".repeat(32)}`,
-    portal: `0x${"b0".repeat(20)}`,
-  }),
   l1PublicClient: () => fakes.client,
-  oxideEnvFor: async () => ({
-    resolver: { owner: `0x${"0d".repeat(20)}` },
-    env: { factory: fakes.envFactory },
-  }),
 }))
 vi.mock("../../../src/features/registration/oxideGenerations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/registration/oxideGenerations")>()),
@@ -109,19 +93,6 @@ vi.mock("../../../src/features/registration/registrationResume", async (importOr
       fakes.keys ?? real.unlockedSessionKeys(...args)) as typeof real.unlockedSessionKeys,
   }
 })
-vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/token/oxideToken")>()),
-  bridgeOfToken: async (token: string) => ({
-    portal: token === SAVINGS_TOKEN ? SAVINGS_PORTAL : `0x${"b0".repeat(20)}`,
-  }),
-  txAmountCap: async (_client: unknown, portal: string) =>
-    portal === SAVINGS_PORTAL ? 7n * DAI : 2n * DAI,
-  teeSignerOfToken: async () => ({}),
-}))
-vi.mock("../../../src/features/savings/savingsGateway", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/savings/savingsGateway")>()),
-  getSavingsTuple: () => fakes.savings,
-}))
 vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
   getWebOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
@@ -160,9 +131,28 @@ const {
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
 
+/** The page reads this file drives. */
+const READS = fakeReads({
+  feeTokenBridgeTuple: async () => ({
+    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+    l2Token: `0x${"2a".repeat(32)}`,
+    portal: `0x${"b0".repeat(20)}`,
+  }),
+  oxideEnv: async () => ({
+    resolver: { owner: `0x${"0d".repeat(20)}` },
+    env: { factory: fakes.envFactory },
+  }),
+  bridgeOfToken: async (token: string) => ({
+    portal: token === SAVINGS_TOKEN ? SAVINGS_PORTAL : `0x${"b0".repeat(20)}`,
+  }),
+  txAmountCap: async (portal: string) => (portal === SAVINGS_PORTAL ? 7n * DAI : 2n * DAI),
+  teeSignerOfToken: async () => ({}),
+  savingsTuple: () => fakes.savings,
+})
+
 beforeEach(async () => {
   await seedDeviceKeys({ credentialId: "root-credential" })
-  openTestSession({ auth: fakeAuth() })
+  Object.assign(openTestSession({ auth: fakeAuth() }).page.chain, READS)
 })
 
 const view = (records: () => unknown[]) => ({
@@ -326,7 +316,7 @@ describe("the move's send", () => {
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
     const contractService = { contractService: true }
-    vi.spyOn(ContractService, "getInstance").mockReturnValue(contractService as never)
+    openTestSession({ contractService: contractService })
     // The one-key account is the signed change's source; the two-key address is the plan's.
     const wallet = {
       deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
@@ -397,7 +387,7 @@ describe("the move's paylinks", () => {
     const store = testRotations()
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
-    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    openTestSession({ contractService: {} })
     const wallet = {
       deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
         toString: () => (set.length === 1 ? source : PLAN.address),
@@ -514,7 +504,7 @@ describe("the move's tokens", () => {
     await store.put(signedRecord({ phase: "rerooted" }))
     fakes.store = store
     fakes.client = { getBlockNumber: async () => 99n }
-    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    openTestSession({ contractService: {} })
     const wallet = {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
       node: { getL1Constants: async () => ({ epochDuration: 32, slotDuration: 36 }) },
@@ -544,7 +534,7 @@ describe("the move's tokens", () => {
   it("plans the sends over Main Account's balance and Savings' shares, and the add's time over the rollup's epoch", async () => {
     // The suite's session outlives each test; a fresh one loads the identity this test saves.
     closeSession()
-    openTestSession({ auth: fakeAuth() })
+    Object.assign(openTestSession({ auth: fakeAuth() }).page.chain, READS)
     await setIdentity({ address: storedRotation().builtOver.l2Address })
     const deps = await flowDeps(Promise.resolve({ l2Token: SAVINGS_TOKEN }))
     const held = { [MAIN_TOKEN]: 3n * DAI, [SAVINGS_TOKEN]: 10n * DAI }
@@ -606,7 +596,7 @@ describe("the stranded deposit's recovery", () => {
     fakes.seed.mockReset().mockResolvedValue({ sipaAddress: SIPA })
     fakes.readStrandedToken.mockReset().mockResolvedValue({ balance: "1.4" })
     fakes.generations.mockReset()
-    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    openTestSession({ contractService: {} })
     return buildBackupFlowDeps({
       wallet: {} as ObsidionWallet,
       owner,
@@ -694,7 +684,7 @@ describe("the re-root", () => {
   it("points the identity at the two-key account, keeping its tag", async () => {
     const source = storedRotation().builtOver.l2Address
     await seedDeviceKeys({ storageId: "rotating", credentialId: "root-credential" })
-    openTestSession({ auth: fakeAuth() })
+    Object.assign(openTestSession({ auth: fakeAuth() }).page.chain, READS)
     await setIdentity({ handle: "taga", address: source })
     const root = storedRotation().expectedKeys[0]!.key
     fakes.keys = {
@@ -704,7 +694,7 @@ describe("the re-root", () => {
       authProvider: {},
     }
     fakes.store = testRotations()
-    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    openTestSession({ contractService: {} })
     Object.assign(h.auth, {
       accountRecord: async () => undefined,
       recordRecoveryMetadata: async () => {},

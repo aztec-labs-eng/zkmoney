@@ -12,13 +12,11 @@ import {
   useStore,
   type AddressRoute,
   type UnresolvedSend,
-  useContractServiceContext,
   useResource,
 } from "@obsidion/front-core"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
-import { getConfig } from "../../../config/env"
 import { useUserFlowActive } from "../../operations/operations"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { amountBucket, failureCode, fireEvent, fireOnboardingEvent } from "../../../lib/analytics"
@@ -202,11 +200,10 @@ function DepositScreenBody({
   const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const { contractService } = useContractServiceContext()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
   const { sipaAddresses } = session
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = session.page
   const { l1Chain, l1ChainId, l1RpcUrl, oxideProfile } = config
   const manifestUrl = oxideProfile.manifestUrl
   const chainName = l1ChainId === 1 ? "Ethereum Mainnet" : l1Chain.name
@@ -326,7 +323,7 @@ function DepositScreenBody({
     let stale = false
     setFacts(undefined)
     setFactsFailed(false)
-    void loadDepositDisplayFacts(token, intent)
+    void loadDepositDisplayFacts(session.page, token, intent)
       .then((next) => {
         if (!stale) setFacts(next)
       })

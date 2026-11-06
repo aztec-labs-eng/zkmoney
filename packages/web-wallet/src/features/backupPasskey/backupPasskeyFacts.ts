@@ -7,6 +7,7 @@ import {
   fundingFits,
   isSavingsMoveSettled,
   operationIndex,
+  readyValue,
   unreadDeposits,
   useAfter,
   useStore,
@@ -34,8 +35,7 @@ import {
   type SpendShape,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { getConfig } from "../../config/env"
-import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { wallClock } from "../../lib/clock"
 import { useSession, type Session } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
@@ -100,17 +100,15 @@ export function chainFacts(
 
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
-  session: Pick<Session, "auth" | "burnDurations">,
+  session: Pick<Session, "auth" | "burnDurations" | "page">,
   wallet: ObsidionWallet,
   contractService: ContractService,
 ): Promise<ChainReads & { token: string }> {
   const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new WalletError("account.locked", "wallet locked")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config, chain } = session.page
   const client = l1PublicClient(config)
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const envTuple = await getFeeTokenBridgeTuple(config)
+  const envTuple = await readyValue(chain.feeTokenBridgeTuple)
   const [funding, takesMs, [main, ...others]] = await Promise.all([
     readBridgeDestination(client, envTuple).then((tuple) =>
       fundingAmount(client, {
@@ -122,8 +120,8 @@ export async function readChainReads(
         throw err
       }),
     ),
-    readBackupAddTakesMs(session.burnDurations, config.network, wallet.node, client),
-    readMoveBalances(wallet, contractService, keys.account.getAddress()),
+    readBackupAddTakesMs(session.burnDurations, session.page, wallet.node, client),
+    readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
   ])
   return { funding, takesMs, ...main!, others }
 }
@@ -218,7 +216,7 @@ export function useBackupEntryFacts(
   const [run, setRun] = useState(0)
   const withdrawals = useWithdrawals()
   const holdings = useOldVersionHoldings()
-  const { auth, burnDurations } = useSession()
+  const { auth, burnDurations, page } = useSession()
   const identity = useStore(useSession().identity, (s) => s.value?.address)
   const upgrade = useUpgradeLock(identity).state
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
@@ -230,7 +228,7 @@ export function useBackupEntryFacts(
     if (!active || !wallet || !contractService || !synced) return
     let stale = false
     setChain("checking")
-    readChainReads({ auth, burnDurations }, wallet, contractService).then(
+    readChainReads({ auth, burnDurations, page }, wallet, contractService).then(
       (facts) => {
         if (!stale) setChain(facts)
       },
@@ -242,7 +240,7 @@ export function useBackupEntryFacts(
     return () => {
       stale = true
     }
-  }, [active, auth, burnDurations, wallet, contractService, synced, run])
+  }, [active, auth, burnDurations, page, wallet, contractService, synced, run])
   const sweep = useSession().paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)

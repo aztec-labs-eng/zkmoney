@@ -3,7 +3,7 @@
  * the release ETA the withdrawal flow's estimator gives for a burn landing at a given time.
  */
 import { useEffect, useState } from "react"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { bestEffort } from "@obsidion/core/errors"
 import {
   estimateWithdrawalSpeedup,
   type SavingsMoveEta,
@@ -11,26 +11,23 @@ import {
   useResource,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { loadArrivalGrid } from "../deposit/depositArrival"
 import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
 import { speedupEstimator } from "../withdraw/useFasterWithdrawal"
-import { useSession } from "../../session/session"
+import { useSession, type Session } from "../../session/session"
 
 /** A burn that has landed: its release is estimated from where it sits in its epoch. */
 const LANDED = { expected: 0, earliest: 0, latest: 0 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
-let loading: Promise<SavingsMoveTiming> | undefined
+/** The page's one timing load, kept once it lands. */
+export type SavingsMoveTimingLoad = { loading?: Promise<SavingsMoveTiming> }
 
 type SavingsNode = ObsidionWallet["node"]
+type TimingPage = Pick<Session["page"], "config" | "speedupEstimators">
 
-async function loadTiming(node: SavingsNode | undefined): Promise<SavingsMoveTiming> {
-  if (!node) throw new WalletError("invariant", "Savings timing needs the node")
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const estimator = speedupEstimator(config.network, node, l1PublicClient(config))
+async function loadTiming(page: TimingPage, node: SavingsNode): Promise<SavingsMoveTiming> {
+  const estimator = speedupEstimator(page, node, l1PublicClient(page.config))
   const [grid, constants, calibration] = await Promise.all([
     loadArrivalGrid(node),
     node.getL1Constants(),
@@ -46,17 +43,18 @@ async function loadTiming(node: SavingsNode | undefined): Promise<SavingsMoveTim
 
 /** The timing every move's note shares; undefined while it loads or where a read failed. */
 export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const node = useResource(useSession().wallet)?.node
+  const { page, wallet } = useSession()
+  const node = useResource(wallet)?.node
   const [timing, setTiming] = useState<SavingsMoveTiming>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!node) return
     let live = true
-    loading ??= loadTiming(node).catch((err) => {
-      loading = undefined
+    const load = page.savingsMoveTiming
+    const loading = (load.loading ??= loadTiming(page, node).catch((err) => {
+      load.loading = undefined
       throw err
-    })
+    }))
     void bestEffort(
       "unknown",
       loading.then((loaded) => live && setTiming(loaded)),
@@ -64,7 +62,7 @@ export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {
     return () => {
       live = false
     }
-  }, [node])
+  }, [page, node])
   return timing
 }
 

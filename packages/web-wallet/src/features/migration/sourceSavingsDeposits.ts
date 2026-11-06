@@ -1,17 +1,14 @@
 import type { OxideEnvTuple, SourceSavingsMove } from "@obsidion/core/types"
-import {
-  deploymentScanRange,
-  savingsRoute,
-  refundableSavingsDeposits,
-  type FieldLike,
-} from "@obsidion/front-core"
+import { savingsRoute, refundableSavingsDeposits, type FieldLike } from "@obsidion/front-core"
 import { createWithdrawEventSource, readWithdrawalExecutor } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { portalContract } from "../token/oxideToken"
 import type { SourceChain } from "./historicTokenContext"
+import type { PageFacts } from "../../session/pageChain"
 
 /** Recover the deposits of Savings moves between the retired rollup's tokens. */
 export async function sourceSavingsDeposits(o: {
+  page: PageFacts
   chain: SourceChain
   tuple: OxideEnvTuple
   sourceTuples: readonly OxideEnvTuple[]
@@ -64,7 +61,7 @@ export async function sourceSavingsDeposits(o: {
       )
     }
   }
-  const range = await deploymentScanRange(o.publicClient, o.tuple, o.scanHead)
+  const range = await o.page.chain.scans.range(o.publicClient, o.tuple, o.scanHead)
   return refundableSavingsDeposits({
     publicClient: o.publicClient,
     portal: o.tuple.portal as Address,

@@ -12,10 +12,6 @@ const h = vi.hoisted(() => ({
 const wallet = { sendTx: h.sendTx }
 const account = { getAddress: () => "0xuser" }
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   buildClaimSponsorPayload: async () => ({}),
@@ -39,7 +35,6 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: () => {}
 vi.mock("../../../src/features/requests/requestLinkCreation", () => ({
   requestLinkOrigin: () => "https://wallet.zk.money",
 }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "mainnet" }) }))
 
 const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { useShortRequestLink } = await import("../../../src/features/requests/shortRequestLink")
@@ -83,7 +78,7 @@ describe("useShortRequestLink", () => {
     h.announced.length = 0
     h.sendTx.mockReset()
     h.enabled = true
-    openTestSession({ wallet, account })
+    openTestSession({ wallet, account, contractService: {} })
   })
   afterEach(async () => {
     await act(async () => roots.splice(0).forEach((root) => root.unmount()))

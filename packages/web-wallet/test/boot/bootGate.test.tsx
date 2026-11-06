@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { PageBoot } from "../../src/app/sessionDeps"
 import type { WebBootConfig } from "../../src/config/env"
 import { ACTIVE_TAB_LOCK } from "../../src/platform/storage/activeTabLifecycle"
-import { activeRollup } from "../../src/platform/storage/rollupStorage"
+import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { FakeLocks } from "../support/fakeLocks"
 
 const h = vi.hoisted(() => ({
@@ -55,24 +55,8 @@ vi.mock("../../src/platform/storage/walletStorage", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   reloadPage: h.reload,
 }))
-vi.mock("../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  getConfig: () => ({
-    rpId: "auth.zk.money",
-    nodeUrl: "http://node",
-    l1RpcUrl: "http://rpc",
-    l1ChainId: 31337,
-    oxideProfile: { portal: "0xportal" },
-    profileRollupVersion: h.profileRollup,
-    nodeEndpointDigest: h.nodeDigest,
-    endpoints: {
-      node: { source: "default", isDefault: true },
-      l1Rpc: { source: "default", isDefault: true },
-      enclave: { source: "default", isDefault: true },
-    },
-  }),
-}))
 
+const ROLLUP = sandboxProfile().shared.rollupVersion
 const boot = { config: { rpId: "auth.zk.money" } } as WebBootConfig
 const locks = Object.getOwnPropertyDescriptor(navigator, "locks")!
 let container: HTMLDivElement
@@ -90,8 +74,8 @@ beforeEach(() => {
   h.app.mockClear()
   h.reload.mockClear()
   h.createPxeStore.mockReset().mockResolvedValue(h.store)
-  h.nodeRollup = activeRollup()
-  h.profileRollup = activeRollup()
+  h.nodeRollup = ROLLUP
+  h.profileRollup = ROLLUP
   h.nodeDigest = undefined
   // L1 names the rollup the profile does.
   h.readPortal.mockReset().mockImplementation(async () => ({
@@ -140,15 +124,24 @@ const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 /** How the OPFS pool refuses a database another tab holds. */
 const busyError = () => Object.assign(new Error("pool is busy"), { name: "SqlitePoolBusyError" })
 
+/** A page from this test's module graph, on this test's node and profile rollup. */
+async function testPage() {
+  const { defaultConfig } = await import("../support/page")
+  const config = {
+    ...defaultConfig,
+    nodeUrl: "http://node",
+    nodeEndpointDigest: h.nodeDigest,
+    profileRollupVersion: h.profileRollup,
+  }
+  return (await import("../support/session")).sessionPage(undefined, { config })
+}
+
 /** The boot over a page from this test's module graph. */
-const booted = async (): Promise<PageBoot> => ({
-  ...boot,
-  page: (await import("../support/session")).sessionPage(),
-})
+const booted = async (): Promise<PageBoot> => ({ ...boot, page: await testPage() })
 
 async function render(resolveBoot?: () => Promise<PageBoot>) {
   const { BootGate } = await import("../../src/BootGate")
-  const page = (await import("../support/session")).sessionPage()
+  const page = await testPage()
   const resolve = resolveBoot ?? (async () => ({ ...boot, page }))
   await act(async () => {
     root.render(
@@ -180,7 +173,7 @@ describe("BootGate", () => {
   describe("old wallet keys in localStorage", () => {
     const oldKeys = () => [
       "webwallet.msk",
-      `rollup.${activeRollup()}.webwallet.msk`,
+      `rollup.${ROLLUP}.webwallet.msk`,
       "rollup.8.webwallet.identity",
     ]
     const seed = () => {
@@ -209,7 +202,7 @@ describe("BootGate", () => {
     it("stay when the boot fails before the tab is ready", async () => {
       stubLocks(new FakeLocks())
       vi.spyOn(console, "error").mockImplementation(() => {})
-      h.nodeRollup = `${activeRollup()}9`
+      h.nodeRollup = `${ROLLUP}9`
       seed()
       await render()
       expect(button("Retry")).toBeDefined()
@@ -245,7 +238,7 @@ describe("BootGate", () => {
   it("refuses a node L1 disagrees with before the PXE store opens, and offers the editor", async () => {
     stubLocks(new FakeLocks())
     vi.spyOn(console, "error").mockImplementation(() => {})
-    h.nodeRollup = `${activeRollup()}9`
+    h.nodeRollup = `${ROLLUP}9`
     await render()
     const screen = container.querySelector<HTMLElement>('[data-testid="boot-error"]')
     expect(screen?.dataset.kind).toBe("mismatch")
@@ -261,10 +254,10 @@ describe("BootGate", () => {
 
   it("refuses a profile L1 disagrees with before the PXE store opens", async () => {
     stubLocks(new FakeLocks())
-    h.profileRollup = `${activeRollup()}9`
+    h.profileRollup = `${ROLLUP}9`
     h.readPortal.mockResolvedValue({
       l1ChainId: 31337,
-      rollupVersion: activeRollup(),
+      rollupVersion: ROLLUP,
       rollupAddress: "0xrollup",
       inboxAddress: "0xinbox",
     })

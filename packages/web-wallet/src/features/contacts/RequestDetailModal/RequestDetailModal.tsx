@@ -8,7 +8,6 @@ import {
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
 import cancelArt from "../../../assets/contacts/cancel-request.webp"
-import { getConfig } from "../../../config/env"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { l2TxUrl } from "../../../lib/explorer"
@@ -161,8 +160,7 @@ export function RequestDetailModal({
     )
   }
 
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
+  const { config } = session.page
   const status = STATUS_VIEW[row.status]
   const txHash = row.fulfillmentTxHash
   const handle = tag ?? row.contactTag

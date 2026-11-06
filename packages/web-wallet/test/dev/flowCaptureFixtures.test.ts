@@ -18,10 +18,6 @@ import { DesktopSendUnresolvedError } from "../../src/platform/desktopBridge"
 
 const demo = vi.hoisted(() => ({ enabled: true }))
 vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => demo.enabled }))
-vi.mock("../../src/config/env", async (importOriginal) => ({
-  ...await importOriginal<object>(),
-  getConfig: () => ({ network: "sandbox" }),
-}))
 
 let session: Session
 const deps = {

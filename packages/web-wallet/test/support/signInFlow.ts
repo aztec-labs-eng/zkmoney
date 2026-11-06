@@ -1,20 +1,18 @@
 // The node sign-in suites' setup: a tab's storage, the boot config, and every flow ended after its test.
 import { afterEach, beforeEach, vi } from "vitest"
 import { closeSession } from "../../src/session/session"
-import { seedBootConfigWith } from "./seedBootConfig"
 import { openSignIn } from "./signIn"
 
 /** Registers the suite's hooks; the returned `open` is `openSignIn`, ended after each test. */
 export function signInSuite() {
   let opened: Awaited<ReturnType<typeof openSignIn>>[] = []
-  beforeEach(async () => {
+  beforeEach(() => {
     const tab = new Map<string, string>()
     vi.stubGlobal("sessionStorage", {
       getItem: (key: string) => tab.get(key) ?? null,
       setItem: (key: string, value: string) => void tab.set(key, value),
       removeItem: (key: string) => void tab.delete(key),
     })
-    await seedBootConfigWith({ VITE_ACCOUNT_SERVICE_TEST_MODE: "false" })
   })
   afterEach(() => {
     for (const { ended } of opened) ended.abort()

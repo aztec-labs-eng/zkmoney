@@ -63,9 +63,14 @@ async function page(create: CreateWallet) {
   await storage.openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: false })
   const wallet = await import("../../src/platform/wallet")
   const tab = await import("../../src/platform/storage/activeTab")
-  const built = wallet.startPageWallet({} as AztecNode, TARGET, create)
-  built.demand()
-  return { built, revokeTab: tab.revokeTab, NodeUnreachableError: wallet.NodeUnreachableError }
+  const pageWallet = wallet.createPageWallet({} as never)
+  pageWallet.openWallet({} as AztecNode, TARGET, create)
+  pageWallet.wallet.demand()
+  return {
+    built: pageWallet.wallet,
+    revokeTab: tab.revokeTab,
+    NodeUnreachableError: wallet.NodeUnreachableError,
+  }
 }
 
 /** Boots one page to a final state, or to the reload a failed download asks for. */

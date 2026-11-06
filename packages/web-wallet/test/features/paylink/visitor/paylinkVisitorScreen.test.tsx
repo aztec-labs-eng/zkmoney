@@ -75,7 +75,6 @@ const chain: { now: number | undefined } = { now: 1_000 }
 vi.mock("../../../../src/features/paylink/chainTime", () => ({
   usePolledChainSeconds: () => chain.now,
 }))
-await (await import("../../../support/seedBootConfig")).seedBootConfig()
 /** The router state the page opened with: a signup elsewhere may have chosen its account. */
 const route = vi.hoisted(() => ({ state: null as unknown }))
 vi.mock("react-router-dom", () => ({

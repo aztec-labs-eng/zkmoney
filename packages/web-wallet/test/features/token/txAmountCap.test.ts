@@ -1,8 +1,16 @@
 // @vitest-environment node
-/** The portal's per-operation cap: read with retries, cached per portal, dropped when a read fails. */
+/** The portal's per-operation cap: read with retries, kept per portal, read again after a failure. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, PublicClient } from "viem"
-import { txAmountCap } from "../../../src/features/token/oxideToken"
+import { readyValue } from "@obsidion/front-core"
+import { createPageChain } from "../../../src/app/pageChain"
+import { defaultConfig } from "../../support/page"
+
+const txAmountCap = (
+  reads: ReturnType<typeof createPageChain>,
+  client: PublicClient,
+  portal: Address,
+) => readyValue(reads.txAmountCap(portal, client))
 
 let next = 1
 const portal = (): Address => `0x${(next++).toString(16).padStart(40, "a")}`
@@ -24,7 +32,7 @@ afterEach(() => vi.useRealTimers())
 describe("txAmountCap", () => {
   it("retries a failed read twice before it answers", async () => {
     const { client: c, readContract } = client(new Error("rpc"), new Error("rpc"), 5n)
-    const cap = txAmountCap(c, portal())
+    const cap = txAmountCap(createPageChain(defaultConfig), c, portal())
     await vi.runAllTimersAsync()
     await expect(cap).resolves.toBe(5n)
     expect(readContract).toHaveBeenCalledTimes(3)
@@ -32,21 +40,23 @@ describe("txAmountCap", () => {
 
   it("reads a portal once, whatever its case", async () => {
     const { client: c, readContract } = client(7n)
+    const reads = createPageChain(defaultConfig)
     const at = portal()
-    await expect(txAmountCap(c, at)).resolves.toBe(7n)
-    await expect(txAmountCap(c, at.toUpperCase() as Address)).resolves.toBe(7n)
+    await expect(txAmountCap(reads, c, at)).resolves.toBe(7n)
+    await expect(txAmountCap(reads, c, at.toUpperCase() as Address)).resolves.toBe(7n)
     expect(readContract).toHaveBeenCalledOnce()
   })
 
-  it("rejects after the third failure and reads again on the next call", async () => {
+  it("rejects after the third failure and reads again on the next demand", async () => {
     const failure = new Error("rpc")
     const { client: c, readContract } = client(failure, failure, failure, 9n)
+    const reads = createPageChain(defaultConfig)
     const at = portal()
-    const cap = txAmountCap(c, at)
+    const cap = txAmountCap(reads, c, at)
     const settled = expect(cap).rejects.toBe(failure)
     await vi.runAllTimersAsync()
     await settled
-    await expect(txAmountCap(c, at)).resolves.toBe(9n)
+    await expect(txAmountCap(reads, c, at)).resolves.toBe(9n)
     expect(readContract).toHaveBeenCalledTimes(4)
   })
 })

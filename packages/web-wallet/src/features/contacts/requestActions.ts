@@ -4,7 +4,6 @@
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
 import { resolveAssetConstants, valueOf } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import type { Session } from "../../session/session"
@@ -12,11 +11,14 @@ import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { verifyTag } from "./registryResolution"
 import { announceOutgoingRequest, declineIncomingRequest } from "./requestFlow"
 
-export async function resolveXmtpAddress(tag: string): Promise<string | null> {
-  return (await verifyTag(tag))?.xmtpAddress ?? null
+export async function resolveXmtpAddress(
+  session: Pick<Session, "page">,
+  tag: string,
+): Promise<string | null> {
+  return (await verifyTag(session.page, tag))?.xmtpAddress ?? null
 }
 
-type RequestSession = Pick<Session, "requests" | "wallet">
+type RequestSession = Pick<Session, "requests" | "wallet" | "network" | "page">
 
 export async function declineRequestById(session: RequestSession, id: string): Promise<boolean> {
   const { requests, wallet } = session
@@ -27,7 +29,7 @@ export async function declineRequestById(session: RequestSession, id: string): P
   const declined = await declineIncomingRequest(id, {
     store: requests,
     broadcaster: getRequestBroadcaster(),
-    resolveXmtpAddress,
+    resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
     networkId,
   })
   if (declined) {
@@ -64,12 +66,10 @@ export async function remindRequestById(
   const broadcaster = getRequestBroadcaster()
   const networkId = valueOf(session.wallet)?.networkId
   if (!target || !broadcaster || !requesterTag || !tokenAddress || !networkId) return false
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  const walletAsset = resolveAssetConstants(config.network).DAI
+  const walletAsset = resolveAssetConstants(session.network).DAI
   const delivered = await announceOutgoingRequest(target, {
     broadcaster,
-    resolveXmtpAddress,
+    resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
     requesterTag,
     networkId,
     token: { address: tokenAddress, symbol: walletAsset.symbol, decimals: walletAsset.decimals },

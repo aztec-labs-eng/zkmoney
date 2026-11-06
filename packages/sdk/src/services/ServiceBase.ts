@@ -1,5 +1,5 @@
 import { EventEmitter } from "eventemitter3"
-import { ContractService, type ContractName } from "@obsidion/contracts"
+import type { ContractName, ContractService } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
@@ -278,9 +278,8 @@ export class ServiceBase extends EventEmitter {
 }
 
 export abstract class ServiceContractBase extends ServiceBase {
-  private static registrationPromises: Map<ContractName, Promise<void>> = new Map()
-
   protected contractService: ContractService
+  private readonly registration: Promise<void>
   private deploymentInProgress: Promise<ContractBase | undefined> | null = null
   protected contractAddress: AztecAddress | undefined
   protected contractName: ContractName
@@ -296,12 +295,11 @@ export abstract class ServiceContractBase extends ServiceBase {
     teeSigner?: RegisteredTeeSigner,
   ) {
     super(wallet, teeSigner)
-    this.contractService = contractService ?? ContractService.getInstance()
+    this.contractService = contractService ?? wallet.contractService
     this.contractName = contractName
     this.contractAddress = contractAddress
     this.deployer = deployer
-
-    this.registerContract()
+    this.registration = this.contractService.registerContractOnce(contractName)
   }
 
   protected getDeployer(): AztecAddress {
@@ -311,26 +309,8 @@ export abstract class ServiceContractBase extends ServiceBase {
     return this.deployer.getAddress()
   }
 
-  private registerContract(): void {
-    if (ServiceContractBase.registrationPromises.has(this.contractName)) {
-      return
-    }
-
-    const promise = this.contractService
-      .registerContractWithName(this.contractName)
-      .catch((error) => {
-        console.error(`Error registering contract ${this.contractName}:`, error)
-        ServiceContractBase.registrationPromises.delete(this.contractName)
-      })
-
-    ServiceContractBase.registrationPromises.set(this.contractName, promise)
-  }
-
-  protected async ensureContractsRegistered(): Promise<void> {
-    const promise = ServiceContractBase.registrationPromises.get(this.contractName)
-    if (promise) {
-      await promise
-    }
+  protected ensureContractsRegistered(): Promise<void> {
+    return this.registration
   }
 
   public async getContractAddress(): Promise<AztecAddress> {

@@ -10,6 +10,8 @@ vi.mock("../../../../src/features/deposit/l1DepositTokenBalance", () => ({
   readL1DepositTokenBalance: () => readL1DepositTokenBalance(),
 }))
 
+const { closeSession } = await import("../../../../src/session/session")
+const { openTestSession } = await import("../../../support/session")
 const { L1_BALANCE_REFRESH_MS, useL1TokenBalance } = await import(
   "../../../../src/features/deposit/useL1TokenBalance"
 )
@@ -33,10 +35,12 @@ let root: Root
 beforeEach(() => {
   vi.useFakeTimers()
   readL1DepositTokenBalance.mockReset().mockImplementation(async () => holds(0n))
+  openTestSession()
   root = createRoot(document.createElement("div"))
 })
 afterEach(() => {
   act(() => root.unmount())
+  closeSession()
   vi.useRealTimers()
 })
 
