@@ -27,6 +27,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { http } from "viem"
 import { sepolia } from "viem/chains"
 import {
   benchmarkRegistry,
@@ -78,7 +79,7 @@ const skip = skipUnlessTestnet() || process.env.RUN_PAYLINK_TEE_SMOKE !== "1" ||
 
 const loadTeeSigner = (l1RpcUrl: string, contractService: ContractService) =>
   createOxideTeeSignerSource({
-    l1RpcUrl,
+    l1Transport: http(l1RpcUrl, { timeout: 10_000 }),
     l1Chain: sepolia,
     oxideClient: () => contractService.getOxideClient(),
   }).load()
