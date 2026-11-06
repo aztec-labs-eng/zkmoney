@@ -196,7 +196,7 @@ const session = {
       l1ChainId: 11155111,
       assets: [],
     },
-    pageChain,
+    chain: pageChain,
   },
   namespace: { id: "acct" },
   device: { get: () => ({ storageId: "acct" }) },
