@@ -52,8 +52,8 @@ export interface RefundableDepositScan {
 }
 
 /**
- * Where one retired deployment's observation reads: its portal, its token and its window. With
- * `clientFor`, each SIPA is read apart (`SipaScanDeps`).
+ * The L1 portal, token and block range to scan for one retired deployment. With `clientFor`, each
+ * SIPA is read through its own client (see `SipaScanDeps`).
  */
 export interface RefundScanTarget extends Pick<SipaScanDeps, "clientFor" | "spread"> {
   publicClient: PublicClient

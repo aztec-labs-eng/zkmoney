@@ -216,9 +216,9 @@ export async function observeSipas(
 }
 
 /**
- * {@link observeSipas} with no read naming two SIPAs that share no commitment: the SIPAs of one
- * commitment are read together in the client `clientFor` gives the first of them, each holding is
- * read alone, and `spread` starts the sets.
+ * {@link observeSipas}, but no single L1 request names two SIPAs with different commitments. SIPAs
+ * that share a commitment are read together, through the client `clientFor` gives the first one.
+ * Each address in `holdings` is read on its own. `spread` decides when each of these reads starts.
  */
 export async function observeSipasApart(
   clientFor: (address: Address) => PublicClient,

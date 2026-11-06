@@ -93,7 +93,8 @@ const unnamedL1 = (entry: Contact): boolean =>
 /**
  * Names each unlabeled L1 contact (stored as the placeholder, so shown by its address) after its
  * ENS primary name, now and after every change of the book. A label the user typed is never
- * replaced. `spread` starts the lookups. Returns the stop, which also drops lookups not started.
+ * replaced. `spread` decides when each lookup starts. Returns a function that stops the naming and
+ * cancels the lookups that have not started yet.
  */
 export function nameL1ContactsByEns(
   contacts: Pick<Contacts, "view" | "nameUnlabeledL1Contact">,

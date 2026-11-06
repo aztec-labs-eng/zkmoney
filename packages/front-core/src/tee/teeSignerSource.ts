@@ -27,8 +27,9 @@ export interface TeeSignerSource {
 export type FleetSignerConnector = (fleetUrl: string, portal: Hex) => Promise<RegisteredTeeSigner>
 
 /**
- * Connects fresh `FleetSigner`s, reading each portal's `TeeRegistry` over `l1Transport`, whose
- * timeout bounds the L1 reads `FleetSigner.connect()` makes outside its own AbortController.
+ * Connects a new `FleetSigner` per call, reading each portal's `TeeRegistry` over `l1Transport`.
+ * That transport's timeout is the only limit on the L1 reads `FleetSigner.connect()` makes, since
+ * its own AbortController does not cover them.
  */
 export function fleetSignerConnector(
   l1Transport: HttpTransport,

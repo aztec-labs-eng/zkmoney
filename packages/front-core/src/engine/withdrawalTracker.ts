@@ -202,7 +202,7 @@ export interface TrackerRails {
   /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
    *  reader's default look-back, which misses an older release. */
   l1BlockAt?: (ms: number) => Promise<bigint | undefined>
-  /** The rails one record reads through, so its requests travel apart from other records'. */
+  /** The L1 readers for one record, so its requests never go out with another record's. */
   forRecord?: (localId: string) => TrackerRails
 }
 
@@ -236,7 +236,7 @@ export function withdrawalStepper(
   now: () => number = Date.now,
 ): (signal?: AbortSignal) => Promise<void> {
   const { node, live, deployment, withdrawalIds = fetchWithdrawalIds, spread = allAtOnce } = wiring
-  /** Per-portal readers built from each rails' `readerForDeployment`. */
+  /** Readers by portal address, cached for each `TrackerRails`. */
   const deploymentReaders = new WeakMap<TrackerRails, Map<string, WithdrawalFinalizationReader>>()
 
   /** `fields` on the record, or the record as it stands when the transition refused them. */
@@ -486,7 +486,7 @@ export interface WithdrawalTrackerDeps {
   spread?: Spread
 }
 
-/** How often a visible session steps its withdrawals. */
+/** How often the tracker checks each withdrawal while the wallet is visible. */
 export const WITHDRAWAL_STEP_MS = 20_000
 
 /**
