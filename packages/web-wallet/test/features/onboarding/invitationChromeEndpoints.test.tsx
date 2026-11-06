@@ -22,10 +22,7 @@ const { InvitationChrome } = await import("../../../src/features/onboarding/Invi
 const config = () =>
   ({
     endpoints: Object.fromEntries(
-      Object.entries(h.sources).map(([kind, source]) => [
-        kind,
-        { source, isDefault: h.defaults[kind] ?? source === "default" },
-      ]),
+      ["node", "l1Rpc", "enclave"].map((kind) => [kind, { source: "default", isDefault: true }]),
     ),
   } as never)
 

@@ -29,13 +29,16 @@ function service(credited: number) {
   return fetch
 }
 
-const unlocked = { auth: { getSecretKey: async () => new Fr(123n) } } as never
-const locked = { auth: { getSecretKey: async () => undefined } } as never
+/** A session over the seeded page, whose auth holds `secretKey`. */
+const session = (secretKey: Fr | undefined) =>
+  ({ page: { config: getConfig() }, auth: { getSecretKey: async () => secretKey } } as never)
+const unlocked = () => session(new Fr(123n))
+const locked = () => session(undefined)
 
 describe("loadInvite", () => {
   it("reads the code and a referral not yet credited", async () => {
     const fetch = service(0)
-    await expect(loadInvite(unlocked)).resolves.toEqual({ code: "k7q2m9x", credited: false })
+    await expect(loadInvite(unlocked())).resolves.toEqual({ code: "k7q2m9x", credited: false })
     const paths = fetch.mock.calls.map(([url]) => url.split("?")[0])
     expect(paths.sort()).toEqual([
       `${getConfig().accountServiceUrl}/domain/invite`,
@@ -45,12 +48,12 @@ describe("loadInvite", () => {
 
   it("reports a credited referral", async () => {
     service(1)
-    await expect(loadInvite(unlocked)).resolves.toEqual({ code: "k7q2m9x", credited: true })
+    await expect(loadInvite(unlocked())).resolves.toEqual({ code: "k7q2m9x", credited: true })
   })
 
   it("reads nothing while the wallet is locked", async () => {
     const fetch = service(1)
-    await expect(loadInvite(locked)).resolves.toEqual({ credited: false })
+    await expect(loadInvite(locked())).resolves.toEqual({ credited: false })
     expect(fetch).not.toHaveBeenCalled()
   })
 })

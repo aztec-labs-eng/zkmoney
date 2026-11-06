@@ -9,7 +9,9 @@ describe("readChainReads", () => {
   it("refuses to read while the session holds no keys, and reads nothing off the wallet", async () => {
     const auth = { sessionKeys: async () => undefined } as unknown as Session["auth"]
     const wallet = { createObsidionAccount: vi.fn() } as unknown as ObsidionWallet
-    await expect(readChainReads({ auth }, wallet, {} as ContractService)).rejects.toThrow("locked")
+    await expect(
+      readChainReads({ auth, page: {} as Session["page"] }, wallet, {} as ContractService),
+    ).rejects.toThrow("locked")
     expect(wallet.createObsidionAccount).not.toHaveBeenCalled()
   })
 })

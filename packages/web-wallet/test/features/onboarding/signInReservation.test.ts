@@ -33,6 +33,7 @@ describe("the reservation step", () => {
     const { flow, io, navigate } = await arrive()
     expect(io.reservedNameHashes).toHaveBeenCalledWith(
       expect.objectContaining({ address: BOOTSTRAP }),
+      expect.anything(),
     )
     expect(flow.state.get()).toMatchObject({ confirming: true, reserved: { tag: "" } })
     flow.confirm("cris")

@@ -15,7 +15,9 @@ export interface GoldenTicketOffer {
  * schedule in `/domain/info`: without the schedule the wallet cannot price the slice before
  * spending a ticket, so the link is claimed on Home after an ordinary signup instead.
  */
-async function fetchGoldenTicketOffer(config: WebWalletConfig): Promise<GoldenTicketOffer | null> {
+export async function fetchGoldenTicketOffer(
+  config: WebWalletConfig,
+): Promise<GoldenTicketOffer | null> {
   const info = await new AccountServiceClient(config.accountServiceUrl, {
     readOnly: true,
   }).domainInfo()

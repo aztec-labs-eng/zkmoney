@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { PageBoot } from "../../src/app/sessionDeps"
 import type { WebBootConfig } from "../../src/config/env"
 import { ACTIVE_TAB_LOCK } from "../../src/platform/storage/activeTabLifecycle"
-import { activeRollup } from "../../src/platform/storage/rollupStorage"
+import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { FakeLocks } from "../support/fakeLocks"
 
 const h = vi.hoisted(() => ({
