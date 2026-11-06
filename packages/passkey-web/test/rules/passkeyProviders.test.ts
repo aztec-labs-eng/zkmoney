@@ -192,7 +192,7 @@ describe("providerAllowed", () => {
     expect(providerAllowed(UNMEASURED, false, [UNMEASURED.toUpperCase()])).toBe(true)
   })
 
-  describe("Samsung Pass, admitted only in Google Chrome on its own phone", () => {
+  describe("Samsung Pass, admitted only on its own Android phone", () => {
     const ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko)"
     const chromeAndroid = parseUserAgent({
       userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36`,
@@ -218,6 +218,37 @@ describe("providerAllowed", () => {
     const unbrandedChromium = parseUserAgent({
       userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36`,
     })
+    const edgeAndroid = parseUserAgent({
+      userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36 EdgA/155.0.0.0`,
+      userAgentData: {
+        platform: "Android",
+        brands: [
+          { brand: "Chromium", version: "155" },
+          { brand: "Microsoft Edge", version: "155" },
+        ],
+      },
+    })
+    const braveAndroid = parseUserAgent({
+      userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36`,
+      userAgentData: {
+        platform: "Android",
+        brands: [
+          { brand: "Chromium", version: "155" },
+          { brand: "Brave", version: "155" },
+        ],
+      },
+    })
+    const firefoxAndroid = parseUserAgent({
+      userAgent: "Mozilla/5.0 (Android 14; Mobile; rv:132.0) Gecko/132.0 Firefox/132.0",
+    })
+    const unnamedAndroid = parseUserAgent({
+      userAgent: "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko)",
+    })
+    const iphone = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+    })
+    const empty = parseUserAgent({ userAgent: "" })
     const chromeMac = parseUserAgent({
       userAgent:
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
@@ -234,8 +265,29 @@ describe("providerAllowed", () => {
       userAgent: chromeMac,
     }
 
-    it("in Google Chrome on an Android phone", () => {
-      expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], phone(chromeAndroid))).toBe(true)
+    it("in every Android phone browser", () => {
+      const browsers = [
+        chromeAndroid,
+        samsungInternet,
+        unbrandedChromium,
+        edgeAndroid,
+        braveAndroid,
+        firefoxAndroid,
+        unnamedAndroid,
+      ]
+      expect(browsers.map((ua) => ua.browserFamily)).toEqual([
+        "chrome",
+        "samsung",
+        "chrome",
+        "edge",
+        "brave",
+        "firefox",
+        "unknown",
+      ])
+      for (const ua of browsers) {
+        expect(ua.osFamily).toBe("android")
+        expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], phone(ua))).toBe(true)
+      }
       expect(
         providerAllowed(SAMSUNG_PASS_AAGUID.toUpperCase(), false, [], phone(chromeAndroid)),
       ).toBe(true)
@@ -248,22 +300,22 @@ describe("providerAllowed", () => {
       }
     })
 
-    it("refused in any other phone browser, or where the browser made no claims", () => {
-      for (const ua of [samsungInternet, unbrandedChromium, undefined]) {
+    it("refused on a phone that isn't Android or made no claims", () => {
+      expect(empty.osFamily).toBe("unknown")
+      for (const ua of [iphone, empty, undefined]) {
         expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], phone(ua))).toBe(false)
       }
     })
 
-    it("refused as a laptop's own passkey, as a key's id, and with no route", () => {
+    it("refused as a laptop's own passkey, as a key's id, another device's on a phone, and with no route", () => {
       const laptopLocal: CreationRoute = { ...overQr, attachment: "platform" }
       expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], laptopLocal)).toBe(false)
       expect(providerAllowed(SAMSUNG_PASS_AAGUID, true, [], phone(chromeAndroid))).toBe(false)
-      expect(
-        providerAllowed(SAMSUNG_PASS_AAGUID, false, [], {
-          ...phone(chromeAndroid),
-          attachment: undefined,
-        }),
-      ).toBe(false)
+      for (const attachment of [undefined, "cross-platform"] as const) {
+        expect(
+          providerAllowed(SAMSUNG_PASS_AAGUID, false, [], { ...phone(chromeAndroid), attachment }),
+        ).toBe(false)
+      }
       // The backup gate asks with no route; its own candidates admit Samsung Pass there.
       expect(providerAllowed(SAMSUNG_PASS_AAGUID, false)).toBe(false)
     })

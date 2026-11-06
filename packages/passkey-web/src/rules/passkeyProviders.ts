@@ -24,8 +24,8 @@ import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js
  * how an unmeasured provider derives that material is unknown, and a wallet bound to it may be one
  * no other browser can ever reproduce. A security key is checked against the key set and a phone
  * passkey against the managers, so a class and an id that contradict each other are refused too.
- * Windows Hello and Proton Pass pass beside this set under rules of their own: the laptop rows, and
- * `protonPassAdmitted`.
+ * Windows Hello, Proton Pass and Samsung Pass pass beside this set under rules of their own: the
+ * laptop rows, `protonPassAdmitted` and `samsungPassRouteAdmitted`.
  *
  * An absent or all-zero id passes either check. iCloud reports zeros on iOS and Chromium zeros
  * every security key's, so refusing a missing id would refuse two of the providers we support. The
@@ -143,22 +143,16 @@ export type CreationRoute = {
 }
 
 /**
- * The one route Samsung Pass is admitted on: its own phone in Google Chrome on Android. Over QR it
- * failed for a tester's Mac, in Safari and in Chrome. Samsung Internet and other Android browsers
- * are unmeasured.
+ * The one route Samsung Pass is admitted on: its own Android phone, in any browser. Over QR it
+ * failed for a tester's Mac, in Safari and in Chrome. Measured in Chrome on the phone; other
+ * Android browsers reach the same Samsung Pass and are admitted without a run of their own.
  */
 export function samsungPassRouteAdmitted({
   posture,
   attachment,
   userAgent,
 }: CreationRoute): boolean {
-  return (
-    posture === "phone" &&
-    attachment === "platform" &&
-    userAgent?.osFamily === "android" &&
-    userAgent.browserFamily === "chrome" &&
-    userAgent.browserFromHints === true
-  )
+  return posture === "phone" && attachment === "platform" && userAgent?.osFamily === "android"
 }
 
 /**

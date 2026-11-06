@@ -45,11 +45,7 @@ import {
   refusalKindFor,
 } from "./rules/passkeyProviders.js"
 import { creationProvenanceFor } from "./rules/provenance.js"
-import {
-  SAMSUNG_PASS_CHROME_COPY,
-  SAMSUNG_PASS_PHONE_COPY,
-  bitwardenLineFor,
-} from "./refusals/refusalCopy.js"
+import { SAMSUNG_PASS_PHONE_COPY, bitwardenLineFor } from "./refusals/refusalCopy.js"
 import {
   LAPTOP_CREATION_HINTS,
   LAPTOP_LOCAL_HINTS,
@@ -173,11 +169,12 @@ function bitwardenAdvice(posture: DevicePosture, bitwarden: boolean): string | u
   return host ? bitwardenLineFor(host) : undefined
 }
 
-/** Samsung Pass works only in Google Chrome on its own phone, so its refusals point there. */
+/** Samsung Pass works only on its own phone, so a laptop's QR refusal points there. */
 function samsungPassAdvice(route: CreationRoute, aaguid: string | undefined): string | undefined {
   if (providerSlugFor(aaguid) !== "samsung_pass") return undefined
-  if (route.posture === "phone") return SAMSUNG_PASS_CHROME_COPY
-  return route.attachment === "cross-platform" ? SAMSUNG_PASS_PHONE_COPY : undefined
+  return route.posture === "laptop" && route.attachment === "cross-platform"
+    ? SAMSUNG_PASS_PHONE_COPY
+    : undefined
 }
 
 /** On a related origin Bitwarden refuses before it creates anything; that refusal keeps the line. */
