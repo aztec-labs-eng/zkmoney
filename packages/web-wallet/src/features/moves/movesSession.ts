@@ -28,7 +28,6 @@ import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { runOperation } from "../operations/operations"
-import { trackBackgroundProve } from "../provingGate"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { l2TokenService } from "../token/l2TokenService"
@@ -127,16 +126,15 @@ function browserAccount(
       })
     },
     async claim(bridge, deposit) {
-      // A claim proves; the gate queues it behind the user's own flows.
-      const token = await tokenOf(bridge.l2Token)
-      await trackBackgroundProve(() =>
-        token.ensureSweptDeposit({
-          inboxIndex: deposit.inboxIndex,
-          amount: deposit.amount,
-          recipient: account.getAddress(),
-          sharedSecretSalt: deposit.secret,
-        }),
-      )
+      // A local `store_deposit` simulation: no transaction, no proof. A later spend consumes it.
+      await (
+        await tokenOf(bridge.l2Token)
+      ).ensureSweptDeposit({
+        inboxIndex: deposit.inboxIndex,
+        amount: deposit.amount,
+        recipient: account.getAddress(),
+        sharedSecretSalt: deposit.secret,
+      })
       await refreshBalance()
     },
     async moveBurns(bridge) {
