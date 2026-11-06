@@ -482,7 +482,7 @@ describe("BackupPasskeyPanel", () => {
       if (call === 2) await resumePlanned
       return made.world.shape
     })
-    const send = made.deps.move.send as ReturnType<typeof vi.fn>
+    const send = vi.mocked(made.deps.move.send)
     const live = send.getMockImplementation()!
     send.mockImplementationOnce(async (...args: Parameters<typeof live>) => {
       resumePlans()

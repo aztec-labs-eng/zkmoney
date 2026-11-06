@@ -1,0 +1,8 @@
+# How CI3 treats the tests whose command matches an entry's "regex" (ci3/filter_test_cmds, ci3/internal/run_test_cmd).
+# With an optional error_regex, the test's output must also match for the entry to apply.
+#   skip: true       Never run the test.
+#   retry: true      Retry a failing test once; a pass on the retry is a flake and does not fail the build.
+#   notify_on: [...] The events that post to Slack: flake, fail, or both. Default: [flake].
+#   channel: "#..."  The Slack channel those posts go to.
+#   owners: [...]    Who those posts tag, by Slack member id.
+tests: []

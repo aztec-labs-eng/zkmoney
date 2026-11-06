@@ -17,7 +17,7 @@ import {
 } from "@aztec-labs/aztec.js/contracts"
 import type { Account } from "@aztec-labs/aztec.js/account"
 import { type TxReceipt, TxHash, type TxProfileResult } from "@aztec-labs/stdlib/tx"
-import { waitForTx } from "@aztec-labs/aztec.js/node"
+import { waitForTx } from "../utils/waitForTx.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "@obsidion/core/constants"
 import { createAsyncTransaction } from "../utils/helper.js"

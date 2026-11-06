@@ -20,11 +20,9 @@
 name: CI — Web Wallet Preview
 
 on:
-  # The warm job restores the contract-artifacts cache the CI workflow saves for the same commit,
-  # so it runs after that workflow completes — on a plain `push` the two race and every key
-  # rotation missed.
+  # The warm job fills the preview dependency cache for each main commit that passes CI3.
   workflow_run:
-    workflows: [CI]
+    workflows: [CI3]
     types: [completed]
     branches: [main]
   pull_request:

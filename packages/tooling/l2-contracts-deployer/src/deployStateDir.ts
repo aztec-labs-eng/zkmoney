@@ -1,15 +1,20 @@
 import { existsSync, mkdirSync, renameSync } from "fs"
-import { dirname, resolve as resolvePath } from "node:path"
+import { dirname, relative, resolve as resolvePath } from "node:path"
 import { fileURLToPath } from "node:url"
 import { BOOTSTRAP_CLAIM_FILE } from "./fpc/bootstrapClaimStore.js"
 import { deploymentScope } from "./deploymentScope.js"
 
 const PACKAGE_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..")
 const REPO_ROOT = resolvePath(PACKAGE_ROOT, "../../..")
-export const DEPLOY_STATE_ROOT = resolvePath(PACKAGE_ROOT, ".deploy-state")
+/** In the checkout, or at the same place under SANDBOX_STATE_ROOT (sandbox-env's sandboxPaths.ts) when it is set. */
+const stateRoot = (path: string) =>
+  process.env.SANDBOX_STATE_ROOT
+    ? resolvePath(process.env.SANDBOX_STATE_ROOT, relative(REPO_ROOT, path))
+    : path
+export const DEPLOY_STATE_ROOT = stateRoot(resolvePath(PACKAGE_ROOT, ".deploy-state"))
 export const LEGACY_DEPLOY_STATE_ROOTS = [
-  resolvePath(REPO_ROOT, "packages/backend/.deploy-state"),
-  resolvePath(REPO_ROOT, "packages/backend/address-registry/.deploy-state"),
+  stateRoot(resolvePath(REPO_ROOT, "packages/backend/.deploy-state")),
+  stateRoot(resolvePath(REPO_ROOT, "packages/backend/address-registry/.deploy-state")),
 ]
 /** The off-chain halves of a bridge claim: the graph's funding and the PasswordFPC bootstrap. */
 export const RESUME_STATE_FILES = ["state.json", BOOTSTRAP_CLAIM_FILE]
