@@ -31,9 +31,15 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
       {title}
     </button>
   ),
-  GlassCircleButton: ({ ariaLabel, onClick }: { ariaLabel?: string; onClick?: () => void }) => (
-    <button aria-label={ariaLabel} onClick={onClick} />
-  ),
+  GlassCircleButton: ({
+    ariaLabel,
+    onClick,
+    testId,
+  }: {
+    ariaLabel?: string
+    onClick?: () => void
+    testId?: string
+  }) => <button aria-label={ariaLabel} onClick={onClick} data-testid={testId} />,
   StatusPill: ({ label }: { label: string }) => <span>{label}</span>,
   SettingsRow: ({ label, trailing }: { label: string; trailing?: React.ReactNode }) => (
     <div>
@@ -114,6 +120,8 @@ const text = () => container.textContent ?? ""
 /** A saved attempt's step tracker. */
 const panel = () => container.querySelector('[aria-current="step"]')
 const entry = () => byTestId("backup-add")
+/** The modal's own key list. */
+const rename = () => byTestId("passkey-rename")
 
 beforeEach(() => {
   rotations = testRotations()
@@ -173,6 +181,7 @@ describe("the Passkeys modal with the backup flag off", () => {
     })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).not.toBeNull()
+    expect(rename()).not.toBeNull()
     expect(entry()).toBeNull()
     expect(h.depsBuilt).toBe(1)
     expect(flow.deps.node.getTxReceipt).toHaveBeenCalledWith(word(0x101))
@@ -190,6 +199,7 @@ describe("the Passkeys modal with the backup flag off", () => {
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).toBeNull()
     expect(entry()).toBeNull()
+    expect(rename()).not.toBeNull()
     expect(byTestId("backup-store-retry")).not.toBeNull()
   })
 })

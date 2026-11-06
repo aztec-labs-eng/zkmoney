@@ -339,10 +339,21 @@ export const BACKUP_REFUSAL_KINDS = [
 ] as const
 export type BackupRefusalKind = (typeof BACKUP_REFUSAL_KINDS)[number]
 
-/** A passkey that cannot be a backup passkey. Screens may branch on `kind` for their own copy. */
+/**
+ * What a refusal sheet says: `title` names what failed, `fix` what to do instead, and `cleanup` where
+ * to delete the passkey the attempt left, in that device's own terms.
+ */
+export interface BackupRefusalCopy {
+  title: string
+  fix: string
+  cleanup?: string
+}
+
+/** A passkey that cannot be a backup passkey, with the words its sheet shows. */
 export class BackupPasskeyRefusedError extends PasskeyPolicyError {
   readonly providerName?: string
-  /** The message already says where to remove the passkey this attempt left. */
+  readonly copy: BackupRefusalCopy
+  /** `copy` says where to delete the leftover passkey. */
   readonly removalAdvice: boolean
 
   constructor(
@@ -354,83 +365,85 @@ export class BackupPasskeyRefusedError extends PasskeyPolicyError {
       overQr?: boolean
     } = {},
   ) {
-    super(backupRefusalMessage(kind, options.providerName, options.userAgent, options.overQr))
+    const copy = backupRefusalCopy(kind, options.providerName, options.userAgent, options.overQr)
+    super([`${copy.title}.`, copy.fix, copy.cleanup].filter(Boolean).join(" "))
     this.providerName = options.providerName
-    this.removalAdvice = refusalNamesRemoval(kind, options.providerName, options.userAgent)
+    this.copy = copy
+    this.removalAdvice = copy.cleanup !== undefined
     this.name = "BackupPasskeyRefusedError"
   }
 }
 
-/** Whether a refusal's copy names where to remove the passkey, in that manager's own terms. */
-function refusalNamesRemoval(
-  kind: BackupRefusalKind,
-  providerName: string | undefined,
-  userAgent: UserAgentInfo | undefined,
-): boolean {
-  if (kind === "provider") return providerName === PROTON_PASS && userAgent?.osFamily === "ios"
-  return kind === "no-prf" && providerName === WINDOWS_HELLO
-}
+const WINDOWS_CLEANUP =
+  "If Windows kept a zk.money passkey from this attempt, remove it in Settings > Accounts > Passkeys."
 
 /** Windows Hello returns key material only on Windows 11 with the February 2026 update or later. */
-function windowsHelloNoPrfMessage(userAgent: UserAgentInfo | undefined): string {
-  const lead =
-    userAgent && windowsReleaseFromHints(userAgent) === "10"
-      ? "Windows Hello on Windows 10 can't make a backup passkey. Try again with a security key, " +
-        "Google Password Manager in Chrome, or 1Password."
-      : "Windows Hello on this PC didn't give the key a backup needs. It needs Windows 11 with the " +
-        "February 2026 update or later. Open Settings > Windows Update, install updates, restart, " +
-        "and try again. Or use a security key, Google Password Manager in Chrome, or 1Password."
-  return (
-    `${lead} If Windows kept a zk.money passkey from this attempt, remove it in Settings > ` +
-    "Accounts > Passkeys."
-  )
+function windowsHelloNoPrfCopy(userAgent: UserAgentInfo | undefined): BackupRefusalCopy {
+  if (userAgent && windowsReleaseFromHints(userAgent) === "10")
+    return {
+      title: "Windows Hello on Windows 10 can't make a backup passkey",
+      fix: "Try again with a security key, Google Password Manager in Chrome, or 1Password.",
+      cleanup: WINDOWS_CLEANUP,
+    }
+  return {
+    title: "Windows Hello on this PC didn't give the key a backup needs",
+    fix:
+      "It needs Windows 11 with the February 2026 update or later. Open Settings > Windows " +
+      "Update, install updates, restart, and try again. Or use a security key, Google Password " +
+      "Manager in Chrome, or 1Password.",
+    cleanup: WINDOWS_CLEANUP,
+  }
 }
 
-function backupRefusalMessage(
+// key-no-prf is the designer's. Proposed copy, pending review: the others' split into title and fix.
+function backupRefusalCopy(
   kind: BackupRefusalKind,
   providerName: string | undefined,
   userAgent: UserAgentInfo | undefined,
   overQr: boolean | undefined,
-): string {
+): BackupRefusalCopy {
+  const manager = providerName ?? "This passkey manager"
   switch (kind) {
     case "provider":
-      if (refusalNamesRemoval(kind, providerName, userAgent)) {
-        return (
-          "Proton Pass's iPhone app can't make a backup passkey: it doesn't return the key a " +
-          "backup needs. Try again with iCloud Keychain or 1Password. If Proton Pass kept a " +
-          "zk.money passkey from this attempt, delete it in the app."
-        )
+      if (providerName === PROTON_PASS && userAgent?.osFamily === "ios")
+        return {
+          title: "Proton Pass's iPhone app can't make a backup passkey",
+          fix: "It doesn't return the key a backup needs. Try again with iCloud Keychain or 1Password.",
+          cleanup: "If Proton Pass kept a zk.money passkey from this attempt, delete it in the app.",
+        }
+      if (overQr)
+        return {
+          title: `${manager} can't hold a backup passkey from a phone over QR`,
+          fix: "Try again with iCloud Keychain, Google Password Manager, or 1Password on your phone.",
+        }
+      return {
+        title: `${manager} can't hold a backup passkey yet`,
+        fix: "Try again with iCloud Keychain, Google Password Manager, 1Password, or a security key.",
       }
-      if (overQr) {
-        return (
-          `${providerName ?? "This passkey manager"} can't hold a backup passkey from a phone ` +
-          "over QR. Try again with iCloud Keychain, Google Password Manager, or 1Password on " +
-          "your phone."
-        )
-      }
-      return (
-        `${providerName ?? "This passkey manager"} can't hold a backup passkey yet. Try again ` +
-        "with iCloud Keychain, Google Password Manager, 1Password, or a security key."
-      )
     case "no-prf":
-      if (refusalNamesRemoval(kind, providerName, userAgent))
-        return windowsHelloNoPrfMessage(userAgent)
-      return (
-        `${providerName ?? "This passkey manager"} can't make a backup key on this device. Try ` +
-        "again with a different passkey manager, or a security key."
-      )
+      if (providerName === WINDOWS_HELLO) return windowsHelloNoPrfCopy(userAgent)
+      return {
+        title: `${manager} can't make a backup key on this device`,
+        fix: "Try again with a different passkey manager, or a security key.",
+      }
     case "key-no-prf":
-      return (
-        "Your security key answered, but this device couldn't get the key material a backup " +
-        "needs. Try another security key, or this device's passkey manager."
-      )
+      return {
+        title: "Your security key can't hold a backup",
+        fix: "It's missing a feature backups need. Most people use their phone instead.",
+        cleanup:
+          "There's now a passkey on your security key that isn't linked to this account. You can " +
+          "delete it in the key's settings.",
+      }
     case "unverified":
-      return (
-        "The passkey was saved without checking it was you, so it can't be a backup. Try again " +
-        "and unlock with your face, fingerprint, or PIN when asked."
-      )
+      return {
+        title: "The passkey was saved without checking it was you",
+        fix: "It can't be a backup. Try again and unlock with your face, fingerprint, or PIN when asked.",
+      }
     case "other-credential":
-      return "A different passkey answered than the one just made. Try again and pick the new one."
+      return {
+        title: "A different passkey answered than the one just made",
+        fix: "Try again and pick the new one.",
+      }
   }
 }
 

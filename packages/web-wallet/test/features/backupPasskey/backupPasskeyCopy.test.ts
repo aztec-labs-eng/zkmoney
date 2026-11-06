@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest"
 import {
   approveCopy,
   fundCopy,
-  linksCopy,
   moveCopy,
   stepDetail,
   stepIndex,
@@ -90,13 +89,6 @@ describe("moveCopy.line", () => {
     expect(figures(moveCopy.line(at("moving", moved(1, 3))))).toEqual(["2", "3"])
     expect(moveCopy.line(at("moving", moved(0, 1)))).toBe(whole)
     expect(whole).not.toBe(moveCopy.line(at("moving", refunds(0, 1))))
-  })
-})
-
-describe("linksCopy", () => {
-  it("counts several links and names a single one", () => {
-    expect(figures(linksCopy(3))).toEqual(["3"])
-    expect(figures(linksCopy(1))).toEqual([])
   })
 })
 

@@ -15,6 +15,7 @@ import {
   recoveryState,
   refundProgress,
   type AllowanceSnapshot,
+  type BackupAddQuote,
   type BackupFunding,
   type BackupFundingQuote,
   type BackupRotationPhase,
@@ -195,8 +196,15 @@ export type BackupScreen =
       busy: boolean
       cancelled: boolean
     }
-  /** A2: before the add starts. */
-  | { id: "intro"; links: number; device?: UserAgentInfo }
+  /** A2: before the add starts. `picker` when A3 follows; without it Continue starts the add. */
+  | {
+      id: "intro"
+      links: number
+      quote?: BackupAddQuote
+      picker: boolean
+      device?: UserAgentInfo
+      busy: boolean
+    }
   /** A3: where the backup lives. */
   | { id: "place"; place: BackupAddOptions; device?: UserAgentInfo; busy: boolean }
   /** B1: what holds the add. */
@@ -414,7 +422,16 @@ function startScreen(
   }
   if (input.start === "place" && place)
     return { id: "place", place, ...(device && { device }), busy: input.busy }
-  return { id: "intro", links: add.links, ...(device && { device }) }
+  const facts = input.entry?.facts
+  const quote = typeof facts === "object" ? facts.quote : undefined
+  return {
+    id: "intro",
+    links: add.links,
+    ...(quote && { quote }),
+    picker: place !== undefined,
+    ...(device && { device }),
+    busy: input.busy,
+  }
 }
 
 function addState(

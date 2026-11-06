@@ -1,6 +1,12 @@
 .ww-passkeys {
   max-height: 76dvh;
 }
+.ww-passkeys__host {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+}
 .ww-passkeys__head {
   display: flex;
   flex-direction: column;
@@ -28,31 +34,6 @@
 }
 .ww-shell .ww-passkeys__name:focus-visible {
   outline: 2px solid var(--purple-400);
-}
-.ww-shell .ww-passkeys__add {
-  color: var(--text-primary);
-  text-align: left;
-}
-.ww-passkeys__add .zkm-settings-row__label {
-  font-size: 16px;
-}
-.ww-shell .ww-passkeys__add:disabled {
-  cursor: default;
-}
-.ww-passkeys__add:disabled .zkm-settings-row__label {
-  color: rgba(255, 255, 255, 0.4);
-}
-.ww-passkeys__links {
-  display: flex;
-  gap: 16px;
-  font-size: 13px;
-}
-/* Over the backup picker; the section's own gap spaces it. */
-.ww-passkeys__picker-label {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
 }
 .ww-backup__steps {
   display: flex;
