@@ -83,8 +83,8 @@ test("a lost runner is told apart from a test failure", () => {
   assert.equal(jobRecords(run, [failed], opts)[0].runner_lost, false)
 })
 
-// The notices follow describe-instances output: a reclaimed spot instance, which CI3 terminates itself, then the
-// on-demand retry.
+// The notices follow describe-instances output: a reclaimed spot instance, which CI3 terminates
+// itself, then the on-demand retry.
 test("a CI3 run's build instances count as self-hosted time", () => {
   const ci3 = { ...run, name: "CI3", updated_at: "2026-11-06T01:03:30Z" }
   const job = { id: 9, started_at: "2026-11-06T00:54:35Z", runner_id: 1 }
