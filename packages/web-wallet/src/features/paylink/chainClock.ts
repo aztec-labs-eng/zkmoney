@@ -39,6 +39,8 @@ function nodeClock(node: AztecNode, pace: Pick<Pace, "every">): ReadonlyStore<nu
   /** Block `seconds` was read from; `null` until the first header lands. */
   let block: number | null = null
   let reading = false
+  /** Counts starts, so a watch begun while a read ran gets a read of its own. */
+  let starts = 0
   let watchers = 0
   let stop = () => {}
 
@@ -51,6 +53,7 @@ function nodeClock(node: AztecNode, pace: Pick<Pace, "every">): ReadonlyStore<nu
     // A node slower than the tick must not accumulate overlapping reads.
     if (reading) return
     reading = true
+    const since = starts
     // A failed read is transient; the next tick retries.
     await bestEffort(
       "unknown",
@@ -65,12 +68,16 @@ function nodeClock(node: AztecNode, pace: Pick<Pace, "every">): ReadonlyStore<nu
       })(),
     )
     reading = false
+    // A watch that started during this read had its own read skipped. Read for it: a signalled
+    // pace reads again only on the next wake.
+    if (starts !== since && watchers > 0) void readTip()
   }
 
   const start = () => {
     // Start cold: forgetting the block makes the first read fetch the header, so the value arrives
     // without waiting for the chain to move.
     block = null
+    starts++
     void readTip()
     // Paused while the tab is hidden: the value's only consumer is a label on screen, and a read
     // on return means nothing renders against a stale tip.
