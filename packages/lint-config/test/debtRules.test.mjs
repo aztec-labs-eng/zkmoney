@@ -237,3 +237,61 @@ test("an inline config cannot turn the disable checks off", async () => {
   assert.ok(messages.includes(UNTAGGED), messages.join("\n"))
   assert.ok(messages.includes("Do not configure rules in a comment."), messages.join("\n"))
 })
+
+const STORAGE = "Read and write through a persistent store on the Database, or the platform storage helpers."
+const touches = (messages) => messages.filter((m) => m.endsWith(STORAGE)).length
+test("source outside platform storage, migrations and dev touches no browser storage", async () => {
+  for (const code of [
+    'localStorage.getItem("a")\n',
+    "export const s = () => window.sessionStorage\n",
+    "export const has = () => typeof indexedDB\n",
+  ]) {
+    assert.equal(touches(await lintAt("src/feature.ts", code)), 1, code)
+    assert.equal(touches(await lintAt("src/storageMigrations/old.ts", `/** Storage migration: a. Remove when b. */\n${code}`)), 0, code)
+  }
+  const none = 'export const labels = { localStorage: "Sign-in" }\nexport const k = (d: any) => [d.sessionStorage(), "indexedDB"]\n'
+  assert.equal(touches(await lintAt("src/feature.ts", none)), 0)
+})
+
+const HEADER = 'Open a storage migration with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
+test("a storage migration opens with a comment that names it and when it goes", async () => {
+  const file = "src/storageMigrations/transfers.ts"
+  const stated = "/** Storage migration: the transfer rows. Remove when no device holds them. */"
+  for (const code of [
+    "export {}\n",
+    "/** The transfer rows. */\n// Remove when x\nexport {}\n",
+    `import { a } from "./a"\n${stated}\nexport { a }\n`,
+    "/** Remove when x. */\nexport {}\n",
+    "// Storage migration: the rows. Remove when gone.\nexport {}\n",
+  ])
+    assert.equal(count(await lintAt(file, code), HEADER), 1, code)
+  for (const code of [
+    `${stated}\nexport {}\n`,
+    "/**\n * Storage migration: the transfer rows. Remove\n * when no device holds them.\n */\nexport {}\n",
+    "\n/**\n * The transfer rows. Storage\n * migration: Remove when no device holds them.\n */\nexport {}\n",
+  ])
+    assert.equal(count(await lintAt(file, code), HEADER), 0, code)
+  assert.equal(count(await lintAt("src/transfers.ts", "export {}\n"), HEADER), 0)
+})
+
+test("platform storage and the listed dev code may touch browser storage", async () => {
+  const exempt = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: import.meta.dirname,
+      debt: true,
+      react: ["src/probe.ts"],
+      platformStorage: ["src/platform/storage/**"],
+      browserStorage: ["src/dev/**/*.ts"],
+    }),
+  })
+  const use = 'localStorage.getItem("a")\n'
+  const at = async (file) => {
+    const [result] = await exempt.lintText(use, { filePath: `${import.meta.dirname}/${file}` })
+    return touches(result.messages.map((m) => m.message))
+  }
+  assert.equal(await at("src/platform/storage/tabStash.ts"), 0)
+  assert.equal(await at("src/dev/configDraft.ts"), 0)
+  assert.equal(await at("src/features/foo.ts"), 1)
+})

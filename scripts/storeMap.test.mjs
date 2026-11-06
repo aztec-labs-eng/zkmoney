@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { after, test } from "node:test"
 import { fileURLToPath } from "node:url"
-import { directUses, lacksRemovalCondition, storeChannels } from "./storeMap.mjs"
+import { storeChannels } from "./storeMap.mjs"
 
 const WEB = "packages/web-wallet/src/features/x/store.ts"
 const CORE = "packages/front-core/src/core/x/store.ts"
@@ -167,44 +167,6 @@ test("exclusions: tests, storage migrations, channel implementations, declaratio
     "packages/sdk/src/store.ts",
   ])
     assert.deepEqual(storeChannels(file, text), [], file)
-})
-
-test("direct browser storage: uses, and what is not a use", () => {
-  const uses =
-    `localStorage.getItem("a")\nconst s = window.sessionStorage\n` + `if (typeof indexedDB) {}`
-  assert.deepEqual(directUses(WEB, uses), [
-    "direct:indexedDB",
-    "direct:localStorage",
-    "direct:sessionStorage",
-  ])
-  const none =
-    `const labels = {\n  localStorage: "Sign-in",\n}\n` +
-    `deps.sessionStorage()\n// localStorage\nconst k = "indexedDB"`
-  assert.deepEqual(directUses(WEB, none), [])
-  for (const file of [
-    "packages/web-wallet/src/platform/storage/tabStash.ts",
-    "packages/web-wallet/src/dev/configDraft.ts",
-    "packages/web-wallet/src/storageMigrations/old.ts",
-  ])
-    assert.deepEqual(directUses(file, uses), [], file)
-})
-
-test("a storage migration opens with a comment that names it and its removal condition", () => {
-  const file = "packages/front-core/src/storageMigrations/transfers.ts"
-  const stated = "/** Storage migration: the transfer rows. Remove when no device holds them. */"
-  assert.equal(lacksRemovalCondition(file, `${stated}\nexport {}`), false)
-  const wrapped =
-    "/**\n * Storage migration: the transfer rows. Remove\n * when no device holds them.\n */"
-  assert.equal(lacksRemovalCondition(file, `${wrapped}\nexport {}`), false)
-  assert.equal(lacksRemovalCondition(file, `/** The transfer rows. */\n// Remove when x\n`), true)
-  const imports = `import { a } from "./a"\n${stated}\nexport {}`
-  assert.equal(lacksRemovalCondition(file, imports), true)
-  assert.equal(lacksRemovalCondition(file, `/** Remove when x. */\nexport {}`), true)
-  const split =
-    "/**\n * The transfer rows. Storage\n * migration: Remove when no device holds them.\n */"
-  assert.equal(lacksRemovalCondition(file, `\n${split}\nexport {}`), false)
-  assert.equal(lacksRemovalCondition(file, `export {}`), true)
-  assert.equal(lacksRemovalCondition(WEB, `export {}`), false)
 })
 
 test("store-map reads the repository's tree from a subdirectory", () => {

@@ -7,19 +7,13 @@
 // (see countFrom).
 // The layout check reads the web wallet's imports at HEAD and fails on each one the baseline does not
 // list; `--write-layout-baseline` rewrites the baseline from HEAD. The storage check does the
-// same for legacy stores and banned browser storage, but `--write-store-baseline` only prunes.
+// same for legacy stores, but `--write-store-baseline` only prunes.
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { commentsByLine } from "./comments.mjs"
 import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
-import {
-  directUses,
-  isWalletSource,
-  lacksRemovalCondition,
-  readTree,
-  storeChannels,
-} from "./storeMap.mjs"
+import { isWalletSource, readTree, storeChannels } from "./storeMap.mjs"
 
 // Paths are the repository's, wherever the caller runs.
 process.chdir(execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim())
@@ -390,15 +384,12 @@ const layoutFlag = "--write-layout-baseline"
 for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layoutFlag))
   hits.push(`${SRC} layout-${entry}`)
 
-// Storage (preamble "Lint and format"): each legacy store channel (storeMap.mjs) and each direct
-// use of browser storage outside platform storage, storage migrations and dev/ is an entry, which
-// fails unless the store baseline lists it. A storage migration states its removal condition.
+// Storage (preamble "Lint and format"): each legacy store channel (storeMap.mjs) is an entry, which
+// fails unless the store baseline lists it.
 const STORE_BASELINE = "scripts/store-map-baseline.txt"
 const storage = new Set()
 for (const [file, text] of readTree("HEAD", isWalletSource)) {
-  for (const channel of [...storeChannels(file, text), ...directUses(file, text)])
-    storage.add(`storage ${file} ${channel}`)
-  if (lacksRemovalCondition(file, text)) hits.push(`${file} storage-migration-without-remove-when`)
+  for (const channel of storeChannels(file, text)) storage.add(`storage ${file} ${channel}`)
 }
 const storeFlag = "--write-store-baseline"
 for (const entry of unlisted(STORE_BASELINE, storage, writeStoreBaseline, storeFlag, true))
