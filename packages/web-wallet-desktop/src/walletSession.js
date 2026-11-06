@@ -28,7 +28,8 @@ function createWalletSession({
   // (enabled) => void — called when the settings entry turns on or off.
   onMenuChange,
   onSpawnError,
-  // The wallet's Chrome exited with no relaunch pending, or while quitting.
+  // (byClose) => void — the wallet's Chrome exited with no relaunch pending, or while quitting;
+  // `byClose` is true when the exit follows a `close()`.
   onClosed,
   isQuitting,
   log = console,
@@ -98,8 +99,9 @@ function createWalletSession({
     if (current === child) current = null
     refreshMenu()
     if (!pending || isQuitting()) {
+      const byClose = closing
       closing = false
-      onClosed()
+      onClosed(byClose)
       return
     }
     const [startPath] = await Promise.all([chooseStartPath(), endHandoffs()])
@@ -154,7 +156,8 @@ function createWalletSession({
     return "accepted"
   }
 
-  // Closes Chrome the way relaunch does, then `onClosed` runs: the launcher quits or restarts.
+  // Closes Chrome the way relaunch does, then `onClosed(true)` runs. A second call answers
+  // "already-relaunching" and leaves the first in place.
   async function close() {
     if (pending || closing) return "already-relaunching"
     if (current === null || isQuitting()) throw new Error("The wallet is not running")

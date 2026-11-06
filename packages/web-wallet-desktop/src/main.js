@@ -235,9 +235,6 @@ async function start() {
   })
 
   const settingsToken = crypto.randomBytes(16).toString("hex")
-  // Set when a settings relaunch changes Tor: once the wallet's Chrome closes, the launcher
-  // restarts.
-  let restartOnClose = false
   let localPort = null
   // { state, detail, overridden, bakedExpired } from the startup profile probe; null when no URL
   // is known.
@@ -281,14 +278,8 @@ async function start() {
       const torChanged =
         next.enabled !== torOn || (torOn && next.proxy.address !== tor.proxy.address)
       if (!torChanged) return walletSession.relaunch()
-      restartOnClose = true
-      let status
-      try {
-        status = await walletSession.close()
-      } finally {
-        // Only a close this call started may restart the launcher.
-        restartOnClose = status === "accepted"
-      }
+      // Chrome's exit after this close restarts the launcher.
+      const status = await walletSession.close()
       return status === "accepted" ? "restarting" : status
     },
   }
@@ -448,8 +439,8 @@ async function start() {
       await stopEverything()
       app.quit()
     },
-    onClosed: async () => {
-      if (restartOnClose) requestRestart()
+    onClosed: async (byClose) => {
+      if (byClose) requestRestart()
       await stopEverything()
       app.quit()
     },

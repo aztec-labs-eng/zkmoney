@@ -87,7 +87,10 @@ function harness() {
       h.menu = enabled
     },
     onSpawnError: (error) => h.spawnErrors.push(error),
-    onClosed: () => h.closed++,
+    onClosed: (byClose) => {
+      h.closed++
+      h.byClose = byClose
+    },
     isQuitting: () => h.quitting,
     log: { warn: (...args) => h.warnings.push(args) },
   })
@@ -190,7 +193,7 @@ test("a Chrome that hands its launch to another and exits never turns the entry 
   assert.equal(h.closed, 1)
 })
 
-test("a close sends Browser.close and ends the session at Chrome's exit, starting nothing", async () => {
+test("a close sends Browser.close, survives a second close, and reports itself at Chrome's exit, starting nothing", async () => {
   const h = harness()
   const first = await started(h)
 
@@ -207,6 +210,7 @@ test("a close sends Browser.close and ends the session at Chrome's exit, startin
   first.emit("exit", 0, null)
   await settle()
   assert.equal(h.closed, 1)
+  assert.equal(h.byClose, true)
   assert.equal(h.probes.length, 0)
   assert.equal(h.chromes.length, 1)
   assert.deepEqual(first.kills, [])
@@ -503,6 +507,7 @@ test("closing the wallet's Chrome with no relaunch pending quits the app", async
   h.chromes[0].emit("exit", 0, null)
   await settle()
   assert.equal(h.closed, 1)
+  assert.equal(h.byClose, false)
   assert.equal(h.probes.length, 0)
   assert.equal(h.menu, false)
 })
