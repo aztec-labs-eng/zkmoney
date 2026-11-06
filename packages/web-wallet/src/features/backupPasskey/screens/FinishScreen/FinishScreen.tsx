@@ -2,7 +2,7 @@ import { SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import type { BackupProgress, BackupScreenProps } from "../../backupScreen"
 import { AddTracker, approverOf, failedLine } from "../AddTracker/AddTracker"
-import { DelayedSheet } from "../AddingScreen/AddingScreen"
+import { closeAction, DelayedSheet } from "../AddingScreen/AddingScreen"
 import copy from "./FinishScreen.copy"
 
 /**
@@ -80,12 +80,13 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
         <AddTracker screen={screen} line={failedLine(failure)} />
       </SheetShell>
     )
+  const close = closeAction(actions)
   return (
     <SheetShell
       hero="key"
       title={copy.working.title}
       lead={copy.working.lead}
-      primary={actions.close && { label: copy.close, onClick: actions.close, style: "plain" }}
+      primary={close && { ...close, style: "plain" }}
     >
       <AddTracker
         screen={screen}

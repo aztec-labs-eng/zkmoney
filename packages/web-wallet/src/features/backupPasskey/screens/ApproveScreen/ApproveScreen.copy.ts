@@ -22,7 +22,7 @@ export default {
     timeValue: "Up to {minutes} min",
     pay: "Pay {amount}",
   },
-  // Proposed: C3 words a wrong pick; a closed prompt gets its own words.
+  // Proposed: the prompt offers only the sign-up passkey, so a wrong pick ends as a closed prompt.
   closed: {
     lead: "The window closed before you approved. When it opens again, pick your sign-up passkey, not the new one.",
     detail: "Prompt closed, try again",
