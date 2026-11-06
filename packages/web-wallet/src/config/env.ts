@@ -607,20 +607,13 @@ export async function resolveBootConfig(
 
 /**
  * The L1 transport for requests in `group`. Requests made in the same tick go out as one JSON-RPC
- * batch. The Desktop build keeps one transport per group, so a batch never mixes groups, and gives
- * a call without a group a new transport of its own. Other builds ignore the group.
+ * batch. In the Desktop build each call returns a new transport that batches only its own requests,
+ * so a batch never mixes groups. Other builds ignore the group.
  */
-export function l1Transport(config: WebWalletConfig, group?: IsolationGroup): HttpTransport {
+export function l1Transport(config: WebWalletConfig, _group?: IsolationGroup): HttpTransport {
   if (!groupsIsolated()) return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
-  if (!group) return groupTransport(config.l1RpcUrl)
-  const key = `${config.l1RpcUrl}|${group}`
-  let transport = groupTransports.get(key)
-  if (!transport) groupTransports.set(key, (transport = groupTransport(config.l1RpcUrl)))
-  return transport
+  return groupTransport(config.l1RpcUrl)
 }
-
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const groupTransports = new Map<string, HttpTransport>()
 
 /** The `fetch` for one L1 request made outside viem: on a group of its own in the Desktop build. */
 export function l1Fetch(): typeof fetch {

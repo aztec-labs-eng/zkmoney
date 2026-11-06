@@ -45,11 +45,12 @@ const config = { l1RpcUrl: RPC } as WebWalletConfig
 const client = (group?: IsolationGroup) =>
   createPublicClient({ chain: foundry, transport: l1Transport(config, group) })
 
-/** Two reads about A in its group, and one each about B and C in clients made without a group. */
+/** Two reads on A's group client, and one each about B and C in clients made without a group. */
 async function sameTick() {
+  const a = client(depositGroup(A))
   await Promise.all([
-    client(depositGroup(A)).getBalance({ address: A }),
-    client(depositGroup(A)).getTransactionCount({ address: A }),
+    a.getBalance({ address: A }),
+    a.getTransactionCount({ address: A }),
     client().getBalance({ address: B }),
     client().getBalance({ address: C }),
   ])
