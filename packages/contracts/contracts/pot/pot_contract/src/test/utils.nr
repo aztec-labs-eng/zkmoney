@@ -38,7 +38,7 @@ pub struct World {
     pub vendor: AztecAddress,
     pub relayer: AztecAddress,
     minter: AztecAddress,
-    /// Every contract account, so a roster can be read back from the pot.
+    /// Every contract account, so `members_of` can read the members back from the pot.
     people: BoundedVec<AztecAddress, 16>,
     pots: BoundedVec<PotSetup, 4>,
 }
@@ -202,8 +202,8 @@ unconstrained fn setup_of(w: World, pot: AztecAddress) -> PotSetup {
     found.expect(f"unknown pot")
 }
 
-/// Whoever claimed each invite: what a wallet reads from the members' notes.
-pub unconstrained fn roster(w: World, pot: AztecAddress) -> [AztecAddress; MAX_MEMBERS] {
+/// The account that claimed each invite: what a wallet reads from the members' notes.
+pub unconstrained fn members_of(w: World, pot: AztecAddress) -> [AztecAddress; MAX_MEMBERS] {
     let setup = setup_of(w, pot);
     let mut members = [AztecAddress::zero(); MAX_MEMBERS];
     for p in 0..w.people.len() {
@@ -405,10 +405,10 @@ pub unconstrained fn expire(w: World, pot: AztecAddress) {
 
 /// A relayer closes the pot down: anyone can.
 pub unconstrained fn close_down(w: World, pot: AztecAddress) {
-    close_down_with(w, pot, roster(w, pot));
+    close_down_with(w, pot, members_of(w, pot));
 }
 
-/// Closes down with `members` in place of the pot's roster.
+/// Closes down with `members` in place of the pot's members.
 pub unconstrained fn close_down_with(
     w: World,
     pot: AztecAddress,

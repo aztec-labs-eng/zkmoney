@@ -9,15 +9,15 @@ import {
   potLinkInvitee,
   potProposalArgs,
   potProposalHash,
+  potCloseDownArgs,
   potRefund,
-  potRoster,
   potInvitesArgs,
   potInvitesHash,
 } from "../../../src/services/pot/potRules.js"
 import type { PotProposal } from "../../../src/services/pot/potRules.js"
 
 // The vectors `pot/lib`'s Noir tests pin (config.nr, proposal.nr).
-const INVITES_VECTOR = "0x19cee9273aec75b3f3234e665de5c338b93e353f822d25eb1859a07a5f79f832"
+const INVITES_VECTOR = "0x22af6f91b27732462a7fbf86ec2d69db5f541fecc7088a45c48b2eed77025ca2"
 const LINK_VECTOR = "0x0ce32087dbbe408032f015ec587f6b0b5c858138537c09dc3152ca367a0ce6b0"
 const PROPOSAL_VECTOR = "0x0d001e250cd22c85b2b794a42cf03ced9bcfa98dce0864149543c226eaf3adc9"
 
@@ -81,7 +81,7 @@ describe("pot rules", () => {
     expect(invites).toHaveLength(POT_MAX_MEMBERS)
     expect(invites[4]).toEqual(Fr.ZERO)
     const tooMany = Array.from({ length: POT_MAX_MEMBERS + 1 }, () => fourInvites[0])
-    expect(() => potInvitesArgs(tooMany)).toThrow("at most 10 invites")
+    expect(() => potInvitesArgs(tooMany)).toThrow("at most 8 invites")
   })
 
   it("orders and pads approvers", () => {
@@ -96,17 +96,18 @@ describe("pot rules", () => {
     expect(potApprovalMet(3, 3)).toBe(true)
   })
 
-  it("lists each invite's member", () => {
-    const roster = potRoster(fourInvites, [
+  it("lists each invite's member for `close_down`", () => {
+    const args = potCloseDownArgs(fourInvites, [
       { account: address(7n), invitee: fourInvites[2] },
       { account: address(5n), invitee: fourInvites[0] },
     ])
-    expect(roster.map((a) => a.toBigInt())).toEqual([5n, 0n, 7n, 0n, 0n, 0n, 0n, 0n, 0n, 0n])
-    expect(() => potRoster(fourInvites, [{ account: address(5n), invitee: new Fr(9n) }])).toThrow(
-      "does not list",
-    )
+    expect(args.members.map((a) => a.toBigInt())).toEqual([5n, 0n, 7n, 0n, 0n, 0n, 0n, 0n])
+    expect(args.invites).toEqual(potInvitesArgs(fourInvites))
     expect(() =>
-      potRoster(fourInvites, [
+      potCloseDownArgs(fourInvites, [{ account: address(5n), invitee: new Fr(9n) }]),
+    ).toThrow("does not list")
+    expect(() =>
+      potCloseDownArgs(fourInvites, [
         { account: address(5n), invitee: fourInvites[0] },
         { account: address(6n), invitee: fourInvites[0] },
       ]),

@@ -6,7 +6,7 @@
 pub global MAX_SHARES: u128 = 0x1000000000000000000000000000000;
 
 /// 2^116, the cap on one member's shares. Each member is capped alone, so no join or contribution
-/// reads the others, and 10 members stay under `MAX_SHARES`.
+/// reads the others, and 8 members stay under `MAX_SHARES`.
 pub global MAX_MEMBER_SHARES: u128 = 0x100000000000000000000000000000;
 
 /// What `shares` of `total` take of `balance` when they leave: the floor of their part. Each

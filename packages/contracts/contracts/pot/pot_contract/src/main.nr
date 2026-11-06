@@ -44,9 +44,6 @@ pub contract Pot {
 
     global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
 
-    /// The slots one `finalize_shares` call takes.
-    global FRAME: u32 = MAX_MEMBERS / 2;
-
     #[event]
     pub struct Invites {
         pub invites: [Field; MAX_MEMBERS],
@@ -384,18 +381,7 @@ pub contract Pot {
         let paid = state.get_note().paid;
         state.deliver(to_pot(self.address));
 
-        let mut first_members = [AztecAddress::zero(); FRAME];
-        let mut first_invitees = [0; FRAME];
-        let mut rest_members = [AztecAddress::zero(); FRAME];
-        let mut rest_invitees = [0; FRAME];
-        for i in 0..FRAME {
-            first_members[i] = members[i];
-            first_invitees[i] = invites[i];
-            rest_members[i] = members[FRAME + i];
-            rest_invitees[i] = invites[FRAME + i];
-        }
-        let total = self.call_self.finalize_shares(first_members, first_invitees)
-            + self.call_self.finalize_shares(rest_members, rest_invitees);
+        let total = self.call_self.finalize_shares(members, invites);
 
         let balance = if paid < total { total - paid } else { 0 };
         self
@@ -405,16 +391,19 @@ pub contract Pot {
             .deliver(to_pot(self.address));
     }
 
-    /// Finalizes or burns a frame of the roster and returns its shares. Its own call: ten
-    /// finalized notes, each a nullifier and a constrained delivery, would pass the limit of 16
-    /// nullifiers.
+    /// Finalizes each member's note, burns each unclaimed invite and returns the members' shares.
+    /// Its own call: a finalized note spends two nullifiers, its own and its delivery's, so a full
+    /// pot takes all 16 a call holds.
     #[external("private")]
     #[only_self]
-    fn finalize_shares(members: [AztecAddress; FRAME], invitees: [Field; FRAME]) -> u128 {
+    fn finalize_shares(
+        members: [AztecAddress; MAX_MEMBERS],
+        invites: [Field; MAX_MEMBERS],
+    ) -> u128 {
         let mut total: u128 = 0;
-        for i in 0..FRAME {
+        for i in 0..MAX_MEMBERS {
             let account = members[i];
-            let invitee = invitees[i];
+            let invitee = invites[i];
             if !account.is_zero() {
                 let mut held: u128 = 0;
                 let held_out = &mut held;

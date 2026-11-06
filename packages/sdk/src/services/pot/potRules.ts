@@ -13,7 +13,7 @@ import {
 } from "@obsidion/core/constants"
 
 /** One member per invite. */
-export const POT_MAX_MEMBERS = 10
+export const POT_MAX_MEMBERS = 8
 
 /** The pot's terms. */
 export interface PotConfig {
@@ -116,19 +116,22 @@ export interface PotMember {
   invitee: Fr
 }
 
-/**
- * The roster as `close_down` takes it: the account that claimed each invite, zero where none did.
- */
-export function potRoster(invitees: Fr[], members: PotMember[]): AztecAddress[] {
+/** `close_down`'s arguments: the invites, and the account that claimed each, zero if none did. */
+export interface PotCloseDownArgs {
+  members: AztecAddress[]
+  invites: Fr[]
+}
+
+export function potCloseDownArgs(invitees: Fr[], members: PotMember[]): PotCloseDownArgs {
   const invites = potInvitesArgs(invitees)
-  const roster = Array<AztecAddress>(POT_MAX_MEMBERS).fill(AztecAddress.ZERO)
+  const accounts = Array<AztecAddress>(POT_MAX_MEMBERS).fill(AztecAddress.ZERO)
   for (const member of members) {
-    const slot = invites.findIndex((invite) => !invite.isZero() && invite.equals(member.invitee))
-    if (slot < 0) throw new Error("a member holds an invite the pot does not list")
-    if (roster[slot]?.isZero() === false) throw new Error("two members hold one invite")
-    roster[slot] = member.account
+    const index = invites.findIndex((invite) => !invite.isZero() && invite.equals(member.invitee))
+    if (index < 0) throw new Error("a member holds an invite the pot does not list")
+    if (accounts[index]?.isZero() === false) throw new Error("two members hold one invite")
+    accounts[index] = member.account
   }
-  return roster
+  return { members: accounts, invites }
 }
 
 /**

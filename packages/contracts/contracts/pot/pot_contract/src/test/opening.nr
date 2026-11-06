@@ -84,9 +84,9 @@ unconstrained fn open_rejects_threshold_above_cap() {
     open_bad(6, 5, MIN);
 }
 
-#[test(should_fail_with = "member cap above 10")]
-unconstrained fn open_rejects_cap_above_ten() {
-    open_bad(2, 11, MIN);
+#[test(should_fail_with = "member cap above 8")]
+unconstrained fn open_rejects_cap_above_eight() {
+    open_bad(2, 9, MIN);
 }
 
 #[test(should_fail_with = "minimum contribution required")]

@@ -8,9 +8,8 @@ pub mod notes;
 pub mod proposal;
 pub mod shares;
 
-/// One member per invite. An event holds at most 10 fields, so one `Invites` event carries every
-/// invite.
-pub global MAX_MEMBERS: u32 = 10;
+/// One member per invite, capped so the pot's `finalize_shares` takes them all in one call.
+pub global MAX_MEMBERS: u32 = 8;
 
 /// "POTI", "POTL", "POTP". `@obsidion/core/constants` pins the same values.
 pub global DOM_SEP__POT_INVITES: u32 = 0x504f5449;

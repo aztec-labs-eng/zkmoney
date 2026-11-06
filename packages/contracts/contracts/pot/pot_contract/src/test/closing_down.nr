@@ -1,6 +1,6 @@
 // `close_down` finalizes every member's shares and burns every unclaimed invite.
 use crate::test::utils::{
-    Cast, cast, close_down, close_down_with, expire, invite_claimed, link, roster, run, shares,
+    Cast, cast, close_down, close_down_with, expire, invite_claimed, link, members_of, run, shares,
     state, vendor_bill,
 };
 
@@ -43,7 +43,7 @@ unconstrained fn pot_closes_down_once() {
 #[test(should_fail_with = "duplicate nullifiers")]
 unconstrained fn close_down_cannot_leave_a_member_out() {
     let c = expired();
-    let mut members = roster(c.w, c.pot);
+    let mut members = members_of(c.w, c.pot);
     members[2] = std::mem::zeroed();
     close_down_with(c.w, c.pot, members);
 }
@@ -51,7 +51,7 @@ unconstrained fn close_down_cannot_leave_a_member_out() {
 #[test(should_fail_with = "member listed under another invite")]
 unconstrained fn close_down_takes_each_member_under_their_invite() {
     let c = expired();
-    let mut members = roster(c.w, c.pot);
+    let mut members = members_of(c.w, c.pot);
     members[1] = c.w.carol;
     members[2] = c.w.bob;
     close_down_with(c.w, c.pot, members);
@@ -61,7 +61,7 @@ unconstrained fn close_down_takes_each_member_under_their_invite() {
 #[test(should_fail_with = "member listed under another invite")]
 unconstrained fn close_down_lists_nobody_past_the_invites() {
     let c = expired();
-    let mut members = roster(c.w, c.pot);
+    let mut members = members_of(c.w, c.pot);
     members[6] = c.w.alice;
     close_down_with(c.w, c.pot, members);
 }
