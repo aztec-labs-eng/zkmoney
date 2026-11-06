@@ -49,3 +49,16 @@ index 8f92ead7a0e0563659041538e171408773197618..881f7fe385b623c608cb1acb8d96bfb9
              this.#encoder.pack(val)
          ]);
          return changes > 0;
+diff --git a/dest/sqlite-opfs/worker.js b/dest/sqlite-opfs/worker.js
+index 148909e..18ed15f 100644
+--- a/dest/sqlite-opfs/worker.js
++++ b/dest/sqlite-opfs/worker.js
+@@ -30,6 +30,8 @@ async function ensurePool(directory) {
+             directory,
+             initialCapacity: 8
+         });
++        // initialCapacity fills only an empty pool, and a first open cut short by a navigation leaves it short.
++        await pool.reserveMinimumCapacity(8);
+         // Register a sqlite3mc-wrapped VFS pointing at our SAH Pool VFS.
+         // Encrypted DBs must be opened through this wrapper so sqlite3mc can
+         // intercept file I/O; plain DBs continue using the SAH Pool VFS directly.
