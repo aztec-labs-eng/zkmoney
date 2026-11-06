@@ -1,33 +1,23 @@
 /**
  * In-browser zkJWT prover — the `IZkJwtProver` behind email-locked paylink claims on web.
  *
- * Witness generation goes through the ACVM/noirc_abi WASM builds directly (the `web/` entrypoints;
- * the packages' default export is the Node build, which reaches for `fs`), and proving through
- * bb.js's UltraHonk on the `noir-recursive` target — the settings PaylinkEmail's
+ * It proves with bb.js's UltraHonk on the `noir-recursive` target — the settings PaylinkEmail's
  * `verify_proof_with_type` expects. The vkey is NOT
  * derived here: it is pinned in `@obsidion/core/constants` (`getZkJwtVkey`, hash-checked against
  * the per-deposit `ZKJWT_VKEY_HASH` binding), and deriving it would cost a second proving-length
  * operation.
  */
-import { compressWitness, executeCircuit } from "@aztec-foundation/noir-acvm_js/web/acvm_js.js"
-import { abiEncode } from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
-import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getZkJwtVkey, type JwtInput } from "@obsidion/sdk"
 import { PROOF_FIELD_COUNT } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { IZkJwtProver, ZkJwtProofResult } from "@obsidion/front-core"
-import { barretenbergWasm } from "../../platform/barretenberg"
-import type { NoirWasm } from "../../platform/noirProver"
-
-interface ZkJwtCircuit {
-  bytecode: string
-  abi: unknown
-}
+import { proveNoirCircuit, type NoirCircuit, type NoirWasm } from "../../platform/noirProver"
 
 // Lazy: the compiled circuit is a multi-MB JSON — fetched on the first proof, not at page load.
-const getZkJwtCircuit = (): Promise<ZkJwtCircuit> =>
+const getZkJwtCircuit = (): Promise<NoirCircuit> =>
   import("../../../../contracts/src/artifacts/target/zkJWT/zkJWT.json").then(
-    (m) => (m.default ?? m) as unknown as ZkJwtCircuit,
+    (m) => (m.default ?? m) as unknown as NoirCircuit,
   )
 
 /** The circuit's `main(jwt, caller)` parameters as an ABI InputMap — the Prover.toml layout
@@ -51,44 +41,28 @@ function zkJwtInputMap(input: JwtInput, caller: string) {
 }
 
 async function proveZkJwtInBrowser(jwtInput: JwtInput, caller: string, wasm: NoirWasm) {
-  const started = performance.now()
   const [circuit, vkeyFields] = await Promise.all([getZkJwtCircuit(), getZkJwtVkey(), wasm()])
-
-  const witnessMap = abiEncode(circuit.abi as never, zkJwtInputMap(jwtInput, caller) as never)
-  const bytecode = Uint8Array.from(atob(circuit.bytecode), (c) => c.charCodeAt(0))
-  const solved = await executeCircuit(bytecode, witnessMap, () => {
-    throw new Error("zkJWT has no oracles — a foreign call means the wrong circuit")
-  })
-  const witnessMs = Math.round(performance.now() - started)
-
-  const api = await Barretenberg.new(barretenbergWasm())
-  try {
-    const backend = new UltraHonkBackend(circuit.bytecode, api)
-    const { proof, publicInputs } = await backend.generateProof(compressWitness(solved), {
-      verifierTarget: "noir-recursive",
-    })
-    // The public-input count is validated by generateZkJwtProof, which owns the canonical constant.
-    const fields: string[] = []
-    for (let i = 0; i < proof.length; i += 32) {
-      fields.push(Fr.fromBuffer(Buffer.from(proof.subarray(i, i + 32))).toString())
-    }
-    if (fields.length < PROOF_FIELD_COUNT) {
-      throw new Error(
-        `zkJWT proof too short: need ${PROOF_FIELD_COUNT} fields, got ${fields.length}`,
-      )
-    }
-    console.log(
-      `[zkjwt-prover] proof in ${Math.round(
-        performance.now() - started,
-      )}ms (witness ${witnessMs}ms)`,
+  const { proof, publicInputs } = await proveNoirCircuit(
+    circuit,
+    zkJwtInputMap(jwtInput, caller),
+    "zkJWT",
+    { wasm, verifierTarget: "noir-recursive" },
+  )
+  // The public-input count is validated by generateZkJwtProof, which owns the canonical constant.
+  const fields: string[] = []
+  for (let i = 0; i < proof.length; i += 32) {
+    fields.push(Fr.fromBuffer(Buffer.from(proof.subarray(i, i + 32))).toString())
+  }
+  if (fields.length < PROOF_FIELD_COUNT) {
+    throw new WalletError(
+      "invariant",
+      `zkJWT proof too short: need ${PROOF_FIELD_COUNT} fields, got ${fields.length}`,
     )
-    return {
-      proof: fields.slice(0, PROOF_FIELD_COUNT),
-      vkey: vkeyFields.map((f) => f.toString()),
-      publicInputs: publicInputs.map((hex) => Fr.fromHexString(hex).toString()),
-    }
-  } finally {
-    await api.destroy().catch(() => {})
+  }
+  return {
+    proof: fields.slice(0, PROOF_FIELD_COUNT),
+    vkey: vkeyFields.map((f) => f.toString()),
+    publicInputs: publicInputs.map((hex) => Fr.fromHexString(hex).toString()),
   }
 }
 
