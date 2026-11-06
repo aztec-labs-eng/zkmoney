@@ -168,7 +168,12 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const node = useResource(session.wallet)?.node
   const chainNow = usePolledChainSeconds(stashedLink === null ? undefined : node)
   const opensAt = stashedLink?.claimableFrom ?? undefined
-  const countdown = useClaimCountdown(claimWaitSeconds(opensAt, chainNow), chainNow, node)
+  const countdown = useClaimCountdown(
+    claimWaitSeconds(opensAt, chainNow),
+    chainNow,
+    node,
+    session.page.seconds,
+  )
   const claimOpen = useActionVerdict("claim") === "open"
   const linkFunding = claims.funding
   const terms = useRegistrationTerms(record?.account, record?.tag)

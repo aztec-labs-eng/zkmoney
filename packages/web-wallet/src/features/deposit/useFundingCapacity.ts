@@ -54,11 +54,12 @@ export function useFundingCapacity(input: {
   const { page } = useSession()
 
   // Another row is another bucket: neither the last key nor its failure carries over.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
+  const [keyRow, setKeyRow] = useState(rowToken)
+  if (keyRow !== rowToken) {
+    setKeyRow(rowToken)
     setKey(undefined)
     setKeyFailed(false)
-  }, [rowToken])
+  }
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {

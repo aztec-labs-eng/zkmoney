@@ -170,6 +170,37 @@ export function freshToasts(
   )
 }
 
+/** A bell's toasts: the listed entries' keys, the queue (head first) and whether the panel is open. */
+export interface Toasts {
+  /** Null until the list first hydrates. */
+  seen: Set<string> | null
+  queue: NotificationEntry[]
+  open: boolean
+}
+
+/**
+ * The toasts after the bell reads its list: fresh entries join the queue, opening the panel empties
+ * it, and an entry that left the list leaves the queue. Returns `toasts` itself when nothing changed.
+ * `seen` holds the listed entries' keys only, so an entry forgotten and listed again toasts again.
+ */
+export function nextToasts(
+  toasts: Toasts,
+  list: { entries: NotificationEntry[]; hydrated: boolean; open: boolean; since: number },
+): Toasts {
+  let { seen, queue } = toasts
+  if (list.hydrated) {
+    const keys = new Set(list.entries.map(toastKey))
+    const fresh = seen ? freshToasts(list.entries, seen, list.since) : []
+    if (fresh.length) queue = [...queue, ...fresh]
+    if (!seen || keys.size !== seen.size || [...keys].some((k) => !seen?.has(k))) seen = keys
+  }
+  if (list.open && !toasts.open && queue.length) queue = []
+  const listed = new Set(list.entries.map((e) => e.id))
+  if (queue.some((e) => !listed.has(e.id))) queue = queue.filter((e) => listed.has(e.id))
+  if (seen === toasts.seen && queue === toasts.queue && list.open === toasts.open) return toasts
+  return { seen, queue, open: list.open }
+}
+
 /**
  * What one bell shows, for a page that is not the wallet: the entries and running operations it may
  * list, count and toast. Everything else in the store is left untouched by that bell.
