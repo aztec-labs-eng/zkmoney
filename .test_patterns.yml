@@ -13,4 +13,9 @@ channels:
 names:
   - gregorio: &gregorio "U0689QRCE9L"
 
-tests: []
+tests:
+  # Smoke test of label-flaky-test.yml. Never merge.
+  - regex: 'zkm-1661-smoke-matches-no-command'
+    error_regex: 'zkm-1661-smoke-matches-no-log'
+    retry: true
+    channel: *ci_channel
