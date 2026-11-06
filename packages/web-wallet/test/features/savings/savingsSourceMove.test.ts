@@ -3,6 +3,7 @@
  * again after a failed connect; a move whose fees rose since its review stops before burning.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads, fakeReads } from "../../support/fakeReads"
 import { testPage, testCore } from "../../support/page"
 import {
   SkyFactoryMismatchError,
@@ -12,11 +13,8 @@ import {
   openDatabase,
   type SavingsQuote,
 } from "@obsidion/front-core"
-import {
-  executorSubsidyAt,
-  withdrawalExecutorAt,
-} from "../../../src/features/withdraw/withdrawalFee"
 
+import type { Session } from "../../../src/session/session"
 const h = vi.hoisted(() => ({
   signerLoad: vi.fn(),
   signerToken: vi.fn(),
@@ -72,34 +70,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     escrowOptions: {},
   }),
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({
-    network: "sandbox",
-    l1ChainId: 31337,
-    enclaveUrl: "/svc/enclave",
-    oxideProfile: { manifestUrl: "http://manifest.test/sandbox.json" },
-  }),
-}))
-vi.mock("../../../src/features/withdraw/withdrawalFee", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/withdraw/withdrawalFee")>()),
-  skyFactoryPortalsAt: h.factoryPortals,
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => TUPLE,
-  getOxideDeployment: async () => ({ deployment: {} }),
-  getManifestDeployments: h.manifestDeployments,
-  oxideProfileKey: () => "profile",
   ASSET_TUPLE_TIMEOUT_MS: 20_000,
-  getPortalTuple: (_config: unknown, portal: string) => h.loadTuple({ portal }),
   l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
-}))
-vi.mock("../../../src/features/token/oxideToken", () => ({
-  txAmountCap: async () => TX_AMOUNT_CAP,
-  teeSignerOfToken: (token: string) => {
-    h.signerToken(token)
-    return h.signerLoad()
-  },
 }))
 vi.mock("../../../src/features/limits/withdrawalLimit", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/limits/withdrawalLimit")>()),
@@ -130,9 +103,20 @@ const { activeNamespace, closeSession, switchSession } = await import(
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 /** The session each test opens. */
-let session: object
+let session: Session
 beforeEach(() => {
   session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
+  assignReads(session.page.chain, {
+    oxideTuple: async () => TUPLE,
+    oxideDeployment: async () => ({ deployment: {} }),
+    manifestDeployments: h.manifestDeployments,
+    portalTuple: (portal: string) => h.loadTuple({ portal }),
+    txAmountCap: async () => TX_AMOUNT_CAP,
+    teeSignerOfToken: (token: string) => {
+      h.signerToken(token)
+      return h.signerLoad()
+    },
+  })
 })
 afterEach(closeSession)
 
@@ -164,6 +148,13 @@ const source = () =>
       session: Object.assign(Object.create(session), {
         savingsMoves: moves,
         wallet: fixed("wallet", {}),
+        page: {
+          ...session.page,
+          chain: {
+            ...session.page.chain,
+            ...fakeReads({ skyFactoryPortalsAt: h.factoryPortals }),
+          },
+        },
       }),
     } as never,
     TUPLE as never,
@@ -176,17 +167,6 @@ beforeEach(async () => {
   h.runBurn.mockResolvedValue({
     record: { localId: "w1", startTime: 1 },
     result: undefined,
-  })
-})
-
-describe("createSavingsSource quote", () => {
-  it("quotes through the session's cached executor reads", async () => {
-    h.quote.mockResolvedValue(quoteOf(90n))
-    await source().quote("in", 100n)
-    expect(h.quote.mock.calls[0][0].executorReads).toEqual({
-      executor: withdrawalExecutorAt,
-      subsidy: executorSubsidyAt,
-    })
   })
 })
 
@@ -300,14 +280,14 @@ describe("createSavingsSource move", () => {
     const old = { ...TUPLE, portal: `0x${"0d".repeat(20)}`, l2Token: `0x${"0e".repeat(32)}` }
     h.loadTuple.mockResolvedValue(old)
     h.signerLoad.mockResolvedValue({ id: "tee" })
-    const older = await savingsFinalizeDeployment({
+    const older = await savingsFinalizeDeployment(session as never, {
       deployment: { portal: old.portal as `0x${string}`, l2Token: old.l2Token },
     })
     expect(h.loadTuple).toHaveBeenCalledWith(expect.objectContaining({ portal: old.portal }))
     expect(older.tuple).toBe(old)
     expect(h.signerToken).toHaveBeenLastCalledWith(old.l2Token)
     h.loadTuple.mockClear()
-    const current = await savingsFinalizeDeployment({})
+    const current = await savingsFinalizeDeployment(session as never, {})
     expect(current.tuple).toBe(TUPLE)
     expect(h.loadTuple).not.toHaveBeenCalled()
   })

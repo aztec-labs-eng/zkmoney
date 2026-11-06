@@ -5,11 +5,11 @@
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { formatUnits } from "viem"
-import { readSipaPortalTerms, type SipaPortalTerms } from "@obsidion/sdk"
+import type { SipaPortalTerms } from "@obsidion/sdk"
 import {
   evaluateCapacityEligibility,
   portalCapacityKey,
-  sipaIntentName,
+  readyValue,
   sipaRecordRoute,
   sipaRequiredCredit,
   sipaRouteKey,
@@ -22,10 +22,7 @@ import {
   type SipaDeposit,
   type SipaRecordRoute,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
 import { useSession } from "../../session/session"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { loadDepositTokens, settlementToken } from "../sipa/loadDepositFacts"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
 
 export type CapacityTarget =
@@ -61,36 +58,9 @@ const UNPROVEN: CapacityEligibility = {
   detail: "The portal this address forwards to can't be confirmed.",
 }
 
-const terms = new Map<string, Promise<SipaPortalTerms>>()
-
 /** A recorded SIPA's row: its route, and the token its funds are in, which names the row they settle on. */
 const recordedRowKey = (route: SipaRecordRoute, token: string | undefined) =>
   `${sipaRouteKey(route)}|${token?.toLowerCase() ?? ""}`
-
-/**
- * The terms of the row a recorded SIPA's funds settle on: the row of the token they are in, or the intent's
- * settlement row while no token is recorded. One read per row serves every surface for the session; a failed read is
- * dropped.
- */
-function sipaPortalTerms(
-  route: SipaRecordRoute,
-  token: string | undefined,
-): Promise<SipaPortalTerms> {
-  const id = recordedRowKey(route, token)
-  let read = terms.get(id)
-  if (!read) {
-    const config = getConfig()
-    read = loadDepositTokens(config, sipaIntentName(route.intent)).then((tokens) =>
-      readSipaPortalTerms(l1PublicClient(config), {
-        ...route,
-        token: settlementToken(tokens, token) ?? tokens.settlement.address,
-      }),
-    )
-    read.catch(() => terms.delete(id))
-    terms.set(id, read)
-  }
-  return read
-}
 
 const noSubscribe = () => () => {}
 const noState = () => undefined
@@ -98,7 +68,9 @@ const noState = () => undefined
 type Resolved = { id: string; key?: PortalCapacityKey; terms?: SipaPortalTerms; error?: unknown }
 
 export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
-  const { records, loaded, failed } = useStore(useSession().sipaDeposits.view)
+  const { page, sipaDeposits } = useSession()
+  const { config } = page
+  const { records, loaded, failed } = useStore(sipaDeposits.view)
   const sipa = target.kind === "recorded" ? target.sipaAddress.toLowerCase() : undefined
   const record = sipa ? records.find((r) => r.sipaAddress.toLowerCase() === sipa) : undefined
   // Until the stored records load, a missing record is not yet evidence of a missing origin.
@@ -114,15 +86,16 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
 
   const [resolved, setResolved] = useState<Resolved>()
   const [attempt, setAttempt] = useState(0)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!id) return
     let stale = false
     const load: Promise<Omit<Resolved, "id">> = id.startsWith("active|")
-      ? activeCapacityKey(activeToken).then((key) => ({ key }))
-      : sipaPortalTerms(route!, record?.tokenAddress).then((read) => ({
+      ? activeCapacityKey(page, activeToken).then((key) => ({ key }))
+      : readyValue(page.chain.sipaPortalTerms(route!, record?.tokenAddress)).then((read) => ({
           terms: read,
           key: portalCapacityKey({
-            chainId: getConfig().l1ChainId,
+            chainId: config.l1ChainId,
             portal: read.portal,
             token: read.token,
           }),
@@ -139,11 +112,11 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     return () => {
       stale = true
     }
-  }, [id, route, activeToken, attempt])
+  }, [id, route, activeToken, attempt, config, page])
 
   const current = resolved?.id === id ? resolved : undefined
   const key = current?.key
-  const store = useMemo(() => (key ? depositCapacityStore(key) : undefined), [key])
+  const store = useMemo(() => (key ? depositCapacityStore(page, key) : undefined), [key, page])
   const state: PortalCapacityState | undefined = useSyncExternalStore(
     store ? store.subscribe : noSubscribe,
     store ? store.getState : noState,

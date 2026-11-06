@@ -28,7 +28,8 @@ export interface VerifyInputs {
 }
 
 export function openVerifyPastUserFlow(deps: VerifyDeps, live: () => VerifyInputs) {
-  const { session, wagmi, lookup: isPastUser = lookupPastUser } = deps
+  const { session, wagmi } = deps
+  const isPastUser = deps.lookup ?? ((a: Hex) => lookupPastUser(session.page.config, a))
   const { pastUser } = session
   const account = () => (session.account ? valueOf(session.account) : undefined)
   const owner = () => account()?.getAddress().toString()

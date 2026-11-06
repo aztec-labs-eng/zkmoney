@@ -9,17 +9,15 @@
  * the per-deposit `ZKJWT_VKEY_HASH` binding), and deriving it would cost a second proving-length
  * operation.
  */
-import initACVM, {
-  compressWitness,
-  executeCircuit,
-} from "@aztec-foundation/noir-acvm_js/web/acvm_js.js"
-import initABI, { abiEncode } from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
+import { compressWitness, executeCircuit } from "@aztec-foundation/noir-acvm_js/web/acvm_js.js"
+import { abiEncode } from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getZkJwtVkey, zkJwtInputMap, type JwtInput } from "@obsidion/sdk"
 import { PROOF_FIELD_COUNT } from "@obsidion/core/constants"
 import type { IZkJwtProver, ZkJwtProofResult } from "@obsidion/front-core"
 import { barretenbergWasm } from "../../platform/bbWasmPath"
+import type { NoirWasm } from "../../platform/noirProver"
 
 interface ZkJwtCircuit {
   bytecode: string
@@ -27,25 +25,14 @@ interface ZkJwtCircuit {
 }
 
 // Lazy: the compiled circuit is a multi-MB JSON — fetched on the first proof, not at page load.
-let _circuit: Promise<ZkJwtCircuit> | null = null
-
-function getZkJwtCircuit(): Promise<ZkJwtCircuit> {
-  _circuit ??= import("../../../../contracts/src/artifacts/target/zkJWT/zkJWT.json").then(
+const getZkJwtCircuit = (): Promise<ZkJwtCircuit> =>
+  import("../../../../contracts/src/artifacts/target/zkJWT/zkJWT.json").then(
     (m) => (m.default ?? m) as unknown as ZkJwtCircuit,
   )
-  return _circuit
-}
 
-let wasmReady: Promise<void> | null = null
-
-function initWasm(): Promise<void> {
-  wasmReady ??= Promise.all([initACVM(), initABI()]).then(() => undefined)
-  return wasmReady
-}
-
-async function proveZkJwtInBrowser(jwtInput: JwtInput, caller: string): Promise<ZkJwtProofResult> {
+async function proveZkJwtInBrowser(jwtInput: JwtInput, caller: string, wasm: NoirWasm) {
   const started = performance.now()
-  const [circuit, vkeyFields] = await Promise.all([getZkJwtCircuit(), getZkJwtVkey(), initWasm()])
+  const [circuit, vkeyFields] = await Promise.all([getZkJwtCircuit(), getZkJwtVkey(), wasm()])
 
   const witnessMap = abiEncode(circuit.abi as never, zkJwtInputMap(jwtInput, caller) as never)
   const bytecode = Uint8Array.from(atob(circuit.bytecode), (c) => c.charCodeAt(0))
@@ -86,7 +73,9 @@ async function proveZkJwtInBrowser(jwtInput: JwtInput, caller: string): Promise<
 }
 
 export class WebZkJwtProver implements IZkJwtProver {
+  constructor(private readonly wasm: NoirWasm) {}
+
   prove(jwtInput: JwtInput, caller: string): Promise<ZkJwtProofResult> {
-    return proveZkJwtInBrowser(jwtInput, caller)
+    return proveZkJwtInBrowser(jwtInput, caller, this.wasm)
   }
 }

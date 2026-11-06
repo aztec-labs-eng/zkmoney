@@ -27,6 +27,8 @@ export async function logout(
     showReportableError(e, "identity:logout", { message: FAILED })
     return
   }
+  // Before the PXE stops: a task that ran against a stopped PXE would fail and save a backoff.
+  stopSession()
   await leave(stopPxe)
 }
 
@@ -40,6 +42,5 @@ async function leave(stopPxe: () => Promise<void>): Promise<void> {
     })
     return
   }
-  stopSession()
   await leavePage("/claim")
 }

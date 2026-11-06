@@ -122,6 +122,24 @@ async function readyTab(options?: TabOptions) {
 }
 
 describe("ActiveTabLifecycle", () => {
+  it("tells a subscriber each state change until it unsubscribes", async () => {
+    const tab = createTab(locks, db)
+    const seen: string[] = []
+    const unsubscribe = tab.lifecycle.subscribe(() => seen.push(tab.state().kind))
+    tab.lifecycle.start()
+    await settle()
+    expect(seen.at(-1)).toBe("ready")
+    unsubscribe()
+    const count = seen.length
+    const other = createTab(locks, db)
+    other.lifecycle.start()
+    await settle()
+    other.lifecycle.takeOver()
+    await settle()
+    expect(tab.state().kind).not.toBe("ready")
+    expect(seen).toHaveLength(count)
+  })
+
   it("keeps a second tab inactive without opening anything", async () => {
     await readyTab()
     const b = createTab(locks, db)

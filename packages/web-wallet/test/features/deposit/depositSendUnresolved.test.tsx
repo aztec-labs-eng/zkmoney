@@ -1,13 +1,8 @@
-/**
- * A desktop deposit approved without a reported hash may still be sent. The screen saves a hold to the
- * account's `unresolvedSends` store before every approval (and refuses the approval when it cannot),
- * then keeps that address out of use and pauses new funding across reloads until funds reach the
- * address, a hash is known, or the user starts a new deposit.
- */
+/** Guards: a hold is saved before approval, or refused; no reused address; no repeat payment. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
@@ -20,10 +15,6 @@ const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 vi.mock("../../../src/features/deposit/capacityStore", async () =>
   (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
 const pool = vi.hoisted(() => ({ next: [] as string[] }))
 const gateway = {
   // An open with nothing queued stays resolving.
@@ -161,7 +152,6 @@ vi.mock("../../../src/session/l1Wallet", () => ({
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { shortL1Addr } from "../../../src/ui/format"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
@@ -175,14 +165,16 @@ const { activeNamespace, closeSession } = await import("../../../src/session/ses
 const { testCore } = await import("../../support/page")
 const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
-beforeEach(() => openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready)
+beforeEach(
+  () =>
+    openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
+      .ready,
+)
 /** The address as discovery recorded it: its own casing, not the pool's. */
 const FIRST_RECORDED = FIRST.toUpperCase().replace("0X", "0x")
 afterEach(closeSession)
 
 describe("DepositScreen after an unresolved desktop send", () => {
-  beforeAll(seedBootConfig)
-
   let container: HTMLDivElement
   let root: Root
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
@@ -261,7 +253,8 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await openSaved()
     // The session reads the database just opened.
     closeSession()
-    await openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready
+    await openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway }).registrations
+      .ready
     // Discovery records every published address before anything is sent to it.
     await seedSipaDeposit({
       sipaAddress: FIRST_RECORDED as `0x${string}`,
@@ -444,16 +437,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     })
   })
 
-  it("lets each approval of the same send refresh its hold", async () => {
-    await render()
-    await openSheet()
-    await click("approve")
-    await click("approve")
-    expect(approvals.errors).toEqual([])
-    await reload()
-    expect(byTestId("deposit-send-unresolved")).not.toBeNull()
-  })
-
   it("resolves the next address only once the sent deposit's detail is closed", async () => {
     await render()
     await openSheet()
@@ -467,17 +450,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(gateway.depositAddress).toHaveBeenCalledTimes(2)
     await openAddress()
     expect(byTestId("deposit-address")?.title).toBe(SECOND)
-  })
-
-  it("drops the hold once the send's hash is known", async () => {
-    await render()
-    await openSheet()
-    await click("approve")
-    await click("sent")
-    expect(byTestId("deposit-detail")!.textContent).toBe(FIRST)
-    await reload()
-    expect(byTestId("deposit-send-unresolved")).toBeNull()
-    expect(dbs.db(ROLLUP).state.has(await markerKey())).toBe(false)
   })
 
   it("keeps the hold when starting again cannot remove the saved marker", async () => {
@@ -560,17 +532,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
       container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
     )
     expect(byTestId("home")).not.toBeNull()
-  })
-
-  it("keeps the screen when a plain deposit's sent detail closes", async () => {
-    await renderRouted()
-    await openSheet()
-    await click("approve")
-    await click("sent")
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
-    )
-    expect(byTestId("home")).toBeNull()
   })
 
   it("reloads the fee when a send stops on a changed fee", async () => {

@@ -7,34 +7,31 @@ import { readSipaPortalTerms } from "@obsidion/sdk"
 import {
   createSipaProcessingObserver,
   type ReadonlyStore,
+  readyValue,
   type RecordSet,
   type SipaDeposit,
   type SipaProcessingObserver,
 } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { Session } from "../../session/session"
 import { depositCapacityStore } from "./capacityStore"
 
-/** Undefined until the config profile has booted, and in demo mode: neither has an L1 chain to read. */
+/** Undefined in demo mode, which has no L1 chain to read. */
 export function sipaProcessingObserver(
+  page: Pick<Session["page"], "config" | "chain" | "capacity">,
   deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
 ): SipaProcessingObserver | undefined {
   if (import.meta.env.DEV && isDemoMode()) return undefined
-  let config: ReturnType<typeof getConfig>
-  try {
-    config = getConfig()
-  } catch {
-    return undefined
-  }
+  const { config, chain } = page
   let client: ReturnType<typeof l1PublicClient> | undefined
   return createSipaProcessingObserver({
     deposits,
-    capacity: depositCapacityStore,
+    capacity: (key) => depositCapacityStore(page, key),
     readTerms: async (route) =>
       readSipaPortalTerms((client ??= l1PublicClient(config)), {
         ...route,
-        token: requireTupleField(await getOxideTuple(config), "token") as Address,
+        token: requireTupleField(await readyValue(chain.oxideTuple), "token") as Address,
       }),
     l1ChainId: config.l1ChainId,
   })

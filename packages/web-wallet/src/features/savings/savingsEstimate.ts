@@ -55,6 +55,7 @@ export function useSavingsEstimate(
 ): SavingsEstimate {
   const ticking = enabled && position !== null && position.shares > 0n && (position.apy ?? 0) > 0
   const [now, setNow] = useState(Date.now)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!ticking) return
     setNow(Date.now())

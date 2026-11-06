@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { carryRetiredConfig } from "../../../src/platform/storage/retiredConfig"
-import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
   openWalletStore,
@@ -25,7 +24,6 @@ const seedPrefs = (version: string, prefs: Record<string, string>) =>
 
 async function boot() {
   await closeWalletStore()
-  setActiveRollup(ACTIVE)
   await openWalletStore(ACTIVE, { persistent: true })
   await carryRetiredConfig(testCore().database)
 }

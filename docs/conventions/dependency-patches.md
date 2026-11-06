@@ -12,7 +12,8 @@ applying, and an owner who closes the gap. This page records each of them.
 
 Every patch is keyed to one exact version. A version bump leaves the patch behind, and the tests
 named below fail until it is redone or removed. Patches that exist for tests change nothing unless
-a test-only switch is set, so the shipped wallet behaves as the unpatched package does.
+a test-only switch is set or proving is off, so the shipped wallet, which proves, behaves as the
+unpatched package does. The PXE's expiration rule is the exception, as its section says.
 
 ## `@aztec-labs/aztec@6.0.0`
 
@@ -29,24 +30,28 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Upstream**: [aztec-node#602](https://github.com/aztec-labs-eng/aztec-node/pull/602).
 - **Removal**: drop the hunk when the pinned PXE release includes #602.
 
-### Simulated kernels for a light node
+### Kernelless proving when proving is off
 
-- **What**: with proving off and `PXE_SIMULATED_KERNELS` (Node) or `__PXE_SIMULATED_KERNELS` (a
-  page) set, the PXE takes the kernels' outputs from its simulator instead of running the kernel
-  circuits, and still makes the checks only the kernels make: gas against limits, a static call's
-  side effects, key validation requests and a fee payer. In the same mode the simulator takes the
-  transaction's expiration as the kernels do, the minimum over every call.
-- **Why**: the SDK's light node and the web wallet's in-process E2E world check no proofs, and the
-  kernel circuits are most of a transaction's CPU time. Without this a chain suite or an E2E test
-  spends minutes proving.
-- **Gate**: off unless one of the two switches is set; the light node's vitest config and the E2E
-  world set them.
-- **Test**: every SDK light-node suite and every web wallet E2E test runs with the switch, and
+- **What**: with proving off (`proverEnabled` false, from the PXE config or the node's
+  `realProofs`), `#proveTx` proves kernelless. The kernels' outputs come from the simulator, as
+  `#simulateTx` takes them with `skipKernels`, and the proof is the random one the kernel prover
+  returns with fake proofs. The PXE still makes the checks only the kernels make: gas against
+  limits, a static call's side effects, key validation requests and a fee payer. The simulator also
+  takes a transaction's expiration as the private kernels do: the minimum over every call, 0
+  included (`private_kernel_batch_validator.nr`). Unpatched, it skips a call's 0.
+- **Why**: proving off means no proof is checked, so the kernel circuits' witness generation is
+  most of a transaction's CPU time for nothing. A chain suite or an E2E test would spend minutes on
+  it.
+- **Gate**: `proverEnabled`. Every production build proves: the web wallet proves unless
+  `VITE_PROVER_ENABLED=false`, which only CI and E2E builds set, and the backend tools turn it off
+  only on the sandbox network.
+  The expiration rule has no gate: a production simulation takes it too, so a call that sets 0
+  fails its simulation as the kernels would fail its proof.
+- **Test**: every SDK light-node suite and every web wallet E2E test runs with proving off, and
   `test/paylink/email/failures.sandbox.test.ts` covers the expiration rule.
-- **Upstream**: an issue asking for a PXE option that takes simulated kernel outputs when proving
-  is off.
-- **Owner and removal**: the in-process test world's owner. Drop the hunks when the PXE has the
-  option.
+- **Upstream**: [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 3.
+- **Owner and removal**: nventuro, through the upstream issue. Drop the hunks when the PXE proves
+  kernelless with proving off and its simulator takes the expiration as the kernels do.
 
 ## `@aztec-labs/kv-store@6.0.0`
 
@@ -56,11 +61,11 @@ The deployment planner (`planDeployment`) has a page of its own:
   instead). The multi-map, which looks rows up by value hash, is unchanged.
 - **Why**: `ohash` walks the whole value in JavaScript, which takes seconds for a contract artifact
   and dominates an E2E test's onboarding.
-- **Gate**: off unless the page sets the switch; the E2E world's init script does.
+- **Gate**: off unless the page sets the switch; the E2E world's init script does. Every web wallet build but an E2E one (`VITE_E2E_WALLET_HOOK`) replaces the switch with `false` (`define` in `vite.config.ts`), so no other bundle can turn it on.
 - **Test**: the web wallet E2E tests, whose onboarding times out without it on a loaded host.
-- **Upstream**: an issue proposing the same change for every store, since the column carries
+- **Upstream**: [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 2: the same change for every store, since the column carries
   nothing for these row kinds.
-- **Owner and removal**: the in-process test world's owner. Drop it when kv-store stops hashing
+- **Owner and removal**: nventuro, through the upstream issue. Drop it when kv-store stops hashing
   these rows.
 
 ## `@aztec-labs/sqlite3mc-wasm@6.0.0`
@@ -73,9 +78,9 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Gate**: none; this is a product fix and ships.
 - **Test**: the claim recovery E2E test (`e2e/onboarding/claim.spec.ts`) fails without it.
 - **Upstream**: fixed in SQLite (forum post b2fbb61642; check-ins 9168a6f1be on trunk and
-  ea1d55e202e6 on branch-3.53), not yet released. An issue asks Aztec to rebuild sqlite3mc-wasm on
-  a SQLite release with the fix.
-- **Owner and removal**: drop it when the pinned `@aztec-labs/sqlite3mc-wasm` is built on a SQLite
+  ea1d55e202e6 on branch-3.53), not yet released. [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 4, asks Aztec to rebuild
+  sqlite3mc-wasm on a SQLite release with the fix.
+- **Owner and removal**: nventuro, through the upstream issue. Drop it when the pinned `@aztec-labs/sqlite3mc-wasm` is built on a SQLite
   release that includes those check-ins.
 
 ## `@ethereumjs/vm@10.1.3`
@@ -89,9 +94,9 @@ Outside the boundary rule, recorded here so every patch is in one place.
   suites that send from a contract account.
 - **Removal**: drop it if `@ethereumjs/vm` gains an option for exempt senders.
 
-## The E2E world's copies of `@oxide/*` seams
+## The E2E world's copy of an `@oxide/*` seam
 
-Not pnpm patches, but the same boundary rule applies, so they are recorded here too. Oxide took both seams in oxide#1460 and reverted it in oxide#1512: the enclave image is built from all of `oxide-lib-tee` and `tee-enclave`, so any change there moves its PCR0, and a new PCR0 needs a migration.
+Not a pnpm patch, but the same boundary rule applies, so it is recorded here too. Oxide took this seam in oxide#1460 and reverted it in oxide#1512: the enclave image is built from all of `oxide-lib-tee` and `tee-enclave`, so any change there moves its PCR0, and a new PCR0 needs a migration.
 
 ### The mock enclave's seeded, in-process start
 
@@ -101,10 +106,24 @@ Not pnpm patches, but the same boundary rule applies, so they are recorded here 
 - **Upstream**: none is possible without a PCR0 migration.
 - **Owner and removal**: ZKM-1807. Delete the copy when an enclave release that migrates PCR0 anyway takes the seed and the in-process start.
 
-### The resolver's in-process rate limiter
+## Copies of `@aztec-labs/aztec.js@6.0.0` code
 
-- **What**: `packages/tooling/sandbox-env/resolver-service/patches/memory-rate-limiter.patch` is oxide#1460's resolver half: with `OXIDE_RESOLVER_REDIS_URL=memory:`, a resolver in `all` mode keeps its request limits in process. `resolver-service/run.sh` applies it to the resolver's runtime copy, never to `vendor/oxide`.
-- **Why**: the world's resolver has no Redis, and at the pinned oxide its `all` mode always builds the Redis limiter.
-- **Test**: the patch fails to apply, and the runtime build stops, when the pinned resolver changes. The web wallet E2E tests resolve names through the patched resolver.
-- **Upstream**: [oxide#1514](https://github.com/aztec-labs-eng/oxide/pull/1514) re-adds the same change without the enclave half. It changes nothing the enclave image is built from.
-- **Owner and removal**: ZKM-1807. Drop the patch when the wallet pins an oxide main that includes it.
+Not a patch, but the same boundary rule applies, so the copies are recorded here too.
+
+- **What**: `packages/sdk/src/utils/waitForTx.ts` is aztec.js's `waitForTx`, and
+  `waitForRegistrationMessage` in `packages/sdk/src/services/name/registrationMessage.ts` is its
+  `waitForL1ToL2MessageReady` at the latest tip. Each copy waits between reads on the page's
+  `Pace` (`@obsidion/core/cadence`) where aztec.js calls its own `sleep`. Everything else is
+  aztec.js's: the options and their defaults, the order of the status checks, the grace for
+  DROPPED receipts, and the errors. The receipt read decides whether a send is mined, dropped or
+  reverted, so the copies must not drift.
+- **Why**: a test world mines at once and wakes every poll when its chain moves. aztec.js's waits
+  sleep on a timer that no wake reaches, so each wait would cost a full interval.
+- **Test**: `packages/sdk/test/utils/waitParity.test.ts` runs each copy and the installed aztec.js
+  over the same scripted node and fake clock: pending then mined, a status below the one asked
+  for, DROPPED inside and past the grace, a revert, a timeout, no timeout, an interval and an
+  initial delay. Each case must read at the same times and end the same way. It fails when a new
+  aztec.js changes its waits.
+- **Upstream**: [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 1.
+- **Owner and removal**: nventuro, through the upstream issue. Delete both copies when the pinned
+  aztec.js lets a caller supply the wait between reads, and pass the pace there.

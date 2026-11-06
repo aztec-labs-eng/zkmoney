@@ -87,7 +87,7 @@ export type GateOptions = {
   reopened?: SheetReopen
 }
 
-const sameList = (a: readonly string[], b: readonly string[]) =>
+export const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i])
 
 export type CeremonyGate = (options?: GateOptions) => Promise<GateResult>
@@ -178,6 +178,7 @@ export function useCeremonyGate(
     attempt.current?.abort()
   }, [dismiss])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     mounted.current = true
     return () => {

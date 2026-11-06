@@ -7,10 +7,10 @@
  * Both sources are read on every check. The L1 client answers nonce, balance and code; the
  * withdrawal store and the L1 contacts answer what this wallet has already done with the address.
  */
-import { useEffect, useState } from "react"
+import { useLookup } from "@obsidion/front-core"
+import { bestEffort } from "@obsidion/core/errors"
 import type { Address, PublicClient } from "viem"
 import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { useSession, type Session } from "../../session/session"
 
@@ -134,9 +134,9 @@ export async function checkFreshAddress(
   return { kind: answered ? "fresh" : "unknown" }
 }
 
-function liveDeps(open: Pick<Session, "withdrawals" | "contacts">): FreshAddressCheckDeps {
+function liveDeps(open: Pick<Session, "withdrawals" | "contacts" | "page">): FreshAddressCheckDeps {
   return {
-    client: l1PublicClient(getConfig()),
+    client: l1PublicClient(open.page.config),
     withdrawals: () => open.withdrawals.all(),
     contacts: async () => (open.contacts ? open.contacts.all() : []),
   }
@@ -153,35 +153,15 @@ export function useFreshAddressVerdict(
   waitMs?: number,
 ): FreshAddressVerdict {
   const session = useSession()
-  const [result, setResult] = useState<{ address: Address; verdict: FreshAddressVerdict }>()
-
-  useEffect(() => {
-    if (!address) return
-    let active = true
-    const timer = setTimeout(() => {
-      checkFreshAddress(address, liveDeps(session))
-        .catch((): FreshAddressVerdict => ({ kind: "unknown" }))
-        .then((verdict) => {
-          if (active) setResult({ address, verdict })
-        })
-    }, DEBOUNCE_MS)
-    const cap =
-      waitMs &&
-      setTimeout(
-        () =>
-          setResult((r) =>
-            r?.address === address ? r : { address, verdict: { kind: "unknown" } },
-          ),
-        waitMs,
-      )
-    return () => {
-      active = false
-      clearTimeout(timer)
-      clearTimeout(cap)
-    }
-  }, [address, waitMs, session])
-
-  // Keyed by address, so the render that brings a new address never carries the last one's verdict.
+  const lookup = useLookup(
+    address ?? undefined,
+    (a): Promise<FreshAddressVerdict> =>
+      bestEffort("unknown", checkFreshAddress(a, liveDeps(session))).then(
+        (v) => v ?? { kind: "unknown" },
+      ),
+    { delayMs: DEBOUNCE_MS, lateMs: waitMs },
+  )
   if (!address) return { kind: "idle" }
-  return result?.address === address ? result.verdict : { kind: "checking" }
+  if (lookup.status === "answered") return lookup.value
+  return lookup.status === "waiting" && lookup.late ? { kind: "unknown" } : { kind: "checking" }
 }

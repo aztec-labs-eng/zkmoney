@@ -6,6 +6,7 @@
  * The burn's withdrawal ids come from an injected fake of `fetchWithdrawalIds`.
  */
 
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
@@ -1219,6 +1220,7 @@ describe("withdrawalTracker task", () => {
         db,
         milestones: { after: async () => true, reached: () => false },
         visible: visible.readonly,
+        pace: createPace(),
       })
       runtimes.push(runtime)
       return runtime

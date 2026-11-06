@@ -1,56 +1,11 @@
-/**
- * The wait on a connected wallet's prompt: when a sheet calls it stalled, and how the page's one
- * request refuses a second while the wallet holds the first.
- */
-import { act } from "react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createRoot, type Root } from "react-dom/client"
+// @vitest-environment node
+/** How the page's one wallet request refuses a second while the wallet holds the first. */
+import { beforeEach, describe, expect, it } from "vitest"
 import {
   createWalletPrompt,
-  useWalletPromptStall,
-  WALLET_PROMPT_STALL_MS,
   WalletPromptOpenError,
   type WalletPrompt,
 } from "../../src/session/walletPrompt"
-
-let container: HTMLDivElement
-let root: Root
-
-beforeEach(() => {
-  container = document.createElement("div")
-  document.body.appendChild(container)
-  root = createRoot(container)
-})
-afterEach(async () => {
-  await act(async () => root.unmount())
-  container.remove()
-  vi.useRealTimers()
-})
-
-describe("useWalletPromptStall", () => {
-  function Probe({ waiting }: { waiting: boolean }) {
-    return <span>{useWalletPromptStall(waiting) ? "stalled" : "waiting"}</span>
-  }
-  const show = (waiting: boolean) => act(async () => root.render(<Probe waiting={waiting} />))
-  const pass = (ms: number) => act(async () => vi.advanceTimersByTime(ms))
-
-  it("flips once the wait held for the stall window, and resets when the wait ends", async () => {
-    vi.useFakeTimers()
-    await show(true)
-    await pass(WALLET_PROMPT_STALL_MS - 1)
-    expect(container.textContent).toBe("waiting")
-    await pass(1)
-    expect(container.textContent).toBe("stalled")
-    await show(false)
-    expect(container.textContent).toBe("waiting")
-    // A new wait runs its own clock from the start.
-    await show(true)
-    await pass(WALLET_PROMPT_STALL_MS - 1)
-    expect(container.textContent).toBe("waiting")
-    await pass(1)
-    expect(container.textContent).toBe("stalled")
-  })
-})
 
 describe("the page's wallet request", () => {
   let prompt: WalletPrompt

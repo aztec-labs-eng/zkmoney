@@ -1,6 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
+import {
+  deploymentScans,
+  type RegistryTagResolution,
+  type RequestInlinePacket,
+} from "@obsidion/front-core"
 import type { PublicClient } from "viem"
 import { SipaNameUndepositableError } from "@obsidion/sdk"
 import {
@@ -131,6 +135,7 @@ function deps(
     tuple,
     // The token contract reports the decimals the packets below declare.
     publicClient: l1(6, {}, () => SIPA, history),
+    scans: deploymentScans(),
     resolveRequester,
     chainId: 11155111,
     acceptedTokens: [TOKEN],

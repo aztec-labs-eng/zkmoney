@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   CLAIM_STASH_KEY,
+  RECEIVE_TO_ACCOUNT,
   TICKET_STASH_KEY,
   clearClaimStash,
   clearTicketSignup,
   peekClaimStash,
   peekTicketSignup,
+  receivesToAccount,
   stashClaimLink,
   stashTicketSignup,
 } from "../../../../src/features/paylink/claimStash"
@@ -40,5 +42,14 @@ describe("claim stash — the ticket-funded signup marker", () => {
     clearTicketSignup(stash)
     expect(peekClaimStash(stash)).toBe("frag-a")
     expect(peekTicketSignup(stash)).toBeNull()
+  })
+})
+
+describe("receivesToAccount", () => {
+  it("is true only for the router state that chose to receive to an account", () => {
+    expect(receivesToAccount(RECEIVE_TO_ACCOUNT)).toBe(true)
+    expect(receivesToAccount({ receive: "l1" })).toBe(false)
+    expect(receivesToAccount(null)).toBe(false)
+    expect(receivesToAccount(undefined)).toBe(false)
   })
 })

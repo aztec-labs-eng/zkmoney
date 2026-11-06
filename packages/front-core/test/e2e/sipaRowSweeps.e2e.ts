@@ -511,7 +511,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     after.forEach((balance, i) => expect(balance - before[i]!).toBe(BigInt(credited[i]!.netAmount)))
 
     // A fresh device: another PXE holding only the account's keys, and no records.
-    const fresh = await setupAdditionalPXE(setup.node)
+    const fresh = await setupAdditionalPXE(setup)
     try {
       await fresh.wallet.createSchnorrAccount(recipientKeys.secret, recipientKeys.salt)
       await fresh.wallet.registerSender(setup.accounts[0]!.getAddress())
@@ -678,7 +678,7 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
   it.runIf(process.env.SIPA_ROWS_PROFILE === "1")(
     "profiles one row against two: gates, proving time and gas",
     async () => {
-      const prover = await setupAdditionalPXE(setup.node, undefined, { proverEnabled: true })
+      const prover = await setupAdditionalPXE(setup, undefined, { proverEnabled: true })
       const from = prover.accounts[0]!.getAddress()
       for (const [label, routes] of shapes()) {
         const sipa = await resolve(deployment.forwardingTable!)
