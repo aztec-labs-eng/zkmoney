@@ -13,4 +13,10 @@ channels:
 names:
   - gregorio: &gregorio "U0689QRCE9L"
 
-tests: []
+tests:
+  # The fresh-device slot spec still fails now and then on main after ZKM-1834 and ZKM-1835; a rerun passes (ZKM-1690).
+  # The error_regex is the spec's failures seen so far: a click timeout, a visibility check, and the slot list check.
+  - regex: "scripts/run_test\\.sh packages/web-wallet e2e/bridge/fresh-device-nonce\\.spec\\.ts"
+    error_regex: "locator\\.click: Timeout|expect\\(locator\\)\\.toBeVisible\\(\\) failed|expect\\(received\\)\\.toEqual\\(expected\\)"
+    retry: true
+    channel: *ci_channel
