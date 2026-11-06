@@ -305,6 +305,7 @@ export default migrated({
     "src/features/savings/savingsMoveTiming.ts",
     "src/features/withdraw/withdrawAssets.ts",
     "src/platform/noirProver.ts",
+    "src/features/paylink/zkJwtProver.ts",
     "src/platform/storage/activeTab.ts",
     "src/platform/storage/rollupStorage.ts",
     "src/features/scan/cameraSession.ts",

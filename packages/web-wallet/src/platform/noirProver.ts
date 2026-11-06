@@ -1,4 +1,4 @@
-/** Proves a plain Noir circuit in the browser, on bb.js UltraHonk's default verifier target. */
+/** Proves a plain Noir circuit in the browser, on bb.js UltraHonk. */
 import initACVM, {
   compressWitness,
   executeCircuit,
@@ -9,6 +9,7 @@ import initABI, {
   abiEncode,
 } from "@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { UltraHonkBackend } from "@aztec-foundation/bb.js"
+import type { VerifierTarget } from "@aztec-foundation/bb.js"
 import { WalletError } from "@obsidion/core/errors"
 import { proverBackend } from "./barretenberg"
 import type { IosSettings } from "./barretenberg"
@@ -50,7 +51,12 @@ export async function proveNoirCircuit(
   circuit: NoirCircuit,
   inputs: Record<string, unknown>,
   label: string,
-  { wasm, onLap, ios }: { wasm: NoirWasm; onLap?: OnLap; ios?: IosSettings },
+  {
+    wasm,
+    onLap,
+    ios,
+    verifierTarget,
+  }: { wasm: NoirWasm; onLap?: OnLap; ios?: IosSettings; verifierTarget?: VerifierTarget },
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
   const started = performance.now()
   await wasm()
@@ -75,7 +81,7 @@ export async function proveNoirCircuit(
   step("witness", "witness solved")
   const backend = new UltraHonkBackend(circuit.bytecode, await proverBackend(ios))
   step("backend", "backend ready")
-  const result = await backend.generateProof(compressWitness(solved))
+  const result = await backend.generateProof(compressWitness(solved), { verifierTarget })
   console.log(`[${label}] proof in ${lap("proof")}ms`)
   return result
 }
