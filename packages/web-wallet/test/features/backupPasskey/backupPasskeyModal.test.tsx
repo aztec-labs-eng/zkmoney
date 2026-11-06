@@ -1,6 +1,7 @@
 /** Guards: only a one-key account whose reads allow it starts an add, and a pending one stays. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
+import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 
@@ -106,10 +107,13 @@ import {
   loadRecords,
   memoryBackend,
   memoryStore,
+  RootPasskeyRequiredError,
   type BackupRotations,
   type MemoryBackend,
   type Store,
 } from "@obsidion/front-core"
+import { RotationRouteNotLiveError } from "@obsidion/sdk"
+import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
 import type { RailPending } from "../../../src/features/registration/sponsoredRailReadiness"
 import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import type { AuthenticatorRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
@@ -128,6 +132,7 @@ import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/Key
 import { fmt } from "../../../src/lib/fmt"
 import { usdAtomic } from "../../../src/ui/format"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
+const { PasskeysSheet } = await import("../../../src/ui/PasskeysSheet/PasskeysSheet")
 
 const BOOTSTRAP = `0x${"b0".repeat(20)}`
 const L2_ADDRESS = `0x${"12".repeat(32)}`
@@ -172,12 +177,12 @@ const flush = async (rounds = 1) => {
   for (let i = 0; i < rounds; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 }
 
-async function mount() {
+async function mount(node = <PasskeysModal onClose={onClose} onAction={onAction} />) {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
   await act(async () => {
-    root.render(<PasskeysModal onClose={onClose} onAction={onAction} />)
+    root.render(node)
   })
   await flush(2)
 }
@@ -473,7 +478,8 @@ describe("the Passkeys modal's add entry", () => {
     await rotations.put(createdRecord())
     await mount()
     await flush(2)
-    expect(text()).toContain("Couldn't read the account's keys.")
+    // The pending attempt's screens stand in place of the key read's sheet.
+    expect(text()).not.toContain(unreadableCopy.title.keys)
     expect(panel()).not.toBeNull()
     expect(start()).toBeNull()
     expect(approveButton()?.textContent).toBe(
@@ -503,7 +509,7 @@ describe("the Passkeys modal's add entry", () => {
     expect(start()).toBeNull()
     expect(panel()).toBeNull()
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-store-retry"]')
-    expect(retry?.textContent).toBe("Try again")
+    expect(retry?.textContent).toBe(unreadableCopy.reload)
   })
 
   it("acts on no record while the account read is still out", async () => {
@@ -529,10 +535,11 @@ describe("the Passkeys modal's add entry", () => {
     h.resolveOxideIdentity.mockResolvedValueOnce({ kind: "inconclusive" })
     await mount()
     await flush(2)
-    expect(text()).toContain("Couldn't read the account's keys.")
+    expect(text()).toContain(unreadableCopy.title.keys)
+    expect(container.querySelector('[data-testid="keys-retry"]')).toBeNull()
     expect(text()).not.toContain("not registered yet")
     expect(start()).toBeNull()
-    const retry = container.querySelector<HTMLButtonElement>('[data-testid="keys-retry"]')
+    const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-keys-retry"]')
     await act(async () => retry!.click())
     await flush(3)
     expect(start()?.disabled).toBe(false)
@@ -544,10 +551,66 @@ describe("the Passkeys modal's add entry", () => {
     await mount()
     await flush(2)
     expect(panel()).toBeNull()
-    expect(text()).toContain("Could not check, try again")
+    expect(text()).toContain(unreadableCopy.title.deps)
+    expect(text()).toContain(unreadableCopy.lead.online)
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-deps-retry"]')
     await act(async () => retry!.click())
     await flush(2)
     expect(panel()).not.toBeNull()
+  })
+})
+
+describe("the Passkeys sheet's sign-out", () => {
+  it("opens the logout prompt from B4 when only the first passkey can approve, and backs out", async () => {
+    await rotations.put(createdRecord())
+    const flow = makeFlowDeps({ store: rotations }).deps
+    vi.mocked(flow.prepare).mockRejectedValueOnce(new RootPasskeyRequiredError())
+    h.flowDeps = flow
+    await mount(
+      <MemoryRouter>
+        <PasskeysSheet onClose={onClose} />
+      </MemoryRouter>,
+    )
+    await flush()
+    await act(async () => approveButton()!.click())
+    await flush(3)
+    const signOut = () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="backup-first-passkey-sign-out"]')
+    await act(async () => signOut()!.click())
+    await flush()
+    const prompt = () => document.querySelector('[aria-label="Log out"]')
+    expect(prompt()).not.toBeNull()
+    expect(panel()).toBeNull()
+    // Cancel goes back to B4, and B4's Close back to the step it was raised over.
+    const cancel = [...prompt()!.querySelectorAll("button")].find((b) => b.textContent === "Cancel")
+    await act(async () => cancel!.click())
+    await flush()
+    expect(prompt()).toBeNull()
+    expect(signOut()).not.toBeNull()
+    const close = [...container.querySelectorAll("button")].find((b) => b.textContent === "Close")
+    await act(async () => close!.click())
+    await flush()
+    expect(approveButton()).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+describe("the network's sheet raised over a step", () => {
+  it("closes back to the step a missing route stopped", async () => {
+    await rotations.put(createdRecord())
+    const flow = makeFlowDeps({ store: rotations }).deps
+    vi.mocked(flow.prepare).mockRejectedValueOnce(new RotationRouteNotLiveError("off"))
+    h.flowDeps = flow
+    await mount()
+    await flush()
+    await act(async () => approveButton()!.click())
+    await flush(3)
+    expect(approveButton()).toBeNull()
+    const close = container.querySelector<HTMLButtonElement>(
+      '[data-testid="backup-unavailable-close"]',
+    )
+    await act(async () => close!.click())
+    await flush()
+    expect(approveButton()).not.toBeNull()
   })
 })

@@ -40,8 +40,12 @@ import {
   type BackupFailure,
   type BackupStep,
 } from "./backupFailure"
-import { formatDai } from "./backupPasskeyCopy"
-import { entryBlock, type EntryAction, type EntryBlock } from "./backupPasskeyEntry"
+import {
+  entryBlocks,
+  type EntryAction,
+  type EntryBlock,
+  type OpenEntryBlock,
+} from "./backupPasskeyEntry"
 import type { EntryFacts } from "./backupPasskeyFacts"
 import type { BackupRotationState } from "./backupRotations"
 
@@ -149,7 +153,13 @@ export type BackupAddState =
   | { kind: "checking" }
   | { kind: "unreadable" }
   | { kind: "ready"; links: number }
-  | { kind: "blocked"; screen: "blocked" | "unavailable" | "firstPasskey"; block: EntryBlock }
+  /** `block`: the first unmet of `blocks`, every condition. */
+  | {
+      kind: "blocked"
+      screen: "blocked" | "unavailable" | "firstPasskey"
+      block: OpenEntryBlock
+      blocks: readonly EntryBlock[]
+    }
 
 /** The read a `unreadable` screen retries. */
 export type BackupRead = "keys" | "records" | "deps" | "entry"
@@ -359,6 +369,10 @@ const paying = (record: BackupRotationRecord) =>
 
 const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
 
+/** What the user calls a passkey: their name for it, else its manager. */
+export const keyName = (key?: Pick<BackupKey, "name" | "provider">): string | undefined =>
+  key?.name || key?.provider
+
 /**
  * Whether a new add can show: the flag is on, the account has one key or is not registered yet,
  * and the saved records read none. The add's own reads run only then.
@@ -416,7 +430,7 @@ function startScreen(
     }
   if (add.kind === "unreadable") return { id: "unreadable", read: "entry" }
   if (add.kind === "blocked") {
-    if (add.screen === "blocked") return { id: "blocked", blocks: [add.block] }
+    if (add.screen === "blocked") return { id: "blocked", blocks: add.blocks }
     if (add.screen === "unavailable") return { id: "unavailable" }
     return { id: "firstPasskey", keys: rowsOf(keys) }
   }
@@ -455,24 +469,24 @@ function addState(
   // On a one-key account the installed key is the sign-up passkey, so the session is root when its
   // key is the one installed; an unregistered account has that key alone.
   const sessionIsRoot = !verified || keys.keys.some((key) => key.signsHere)
-  const block = entryBlock(
-    {
-      ...facts,
-      sessionIsRoot,
-      verified,
-      registering: registering === true,
-      // An account with no subscription yet can start: the publish, its first batch, subscribes.
-      usesLeft: allowanceCovers(allowance.state, FIXED_USES + facts.links + facts.moves),
-    },
-    formatDai,
-  )
-  // In entryBlock's order: the first passkey before all, then registration, then the route.
-  const screen = !sessionIsRoot
-    ? "firstPasskey"
-    : verified && !registering && !facts.routeLive
-    ? "unavailable"
-    : "blocked"
-  if (block) return { kind: "blocked", screen, block }
+  const blocks = entryBlocks({
+    ...facts,
+    sessionIsRoot,
+    verified,
+    registering: registering === true,
+    // An account with no subscription yet can start: the publish, its first batch, subscribes.
+    usesLeft: allowanceCovers(allowance.state, FIXED_USES + facts.links + facts.moves),
+  })
+  const block = blocks.find((b) => !b.done)
+  if (block) {
+    const screen =
+      block.id === "firstPasskey"
+        ? "firstPasskey"
+        : block.id === "route"
+        ? "unavailable"
+        : "blocked"
+    return { kind: "blocked", screen, block, blocks }
+  }
   // Only a ready laptop entry waits on the phone probe; a blocked one keeps its reason.
   if (input.laptop && !input.entry.place) return { kind: "checking" }
   return { kind: "ready", links: facts.links }
@@ -499,7 +513,11 @@ type Answer = {
 }
 
 function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput): BackupScreen {
-  if (input.deps === "none") return { id: "loading", rotation: false }
+  // Without a wallet neither the flow nor the key read runs; the key read's sheet has the retry.
+  if (input.deps === "none")
+    return input.keys === "unreadable"
+      ? { id: "unreadable", read: "keys" }
+      : { id: "loading", rotation: false }
   if (input.deps === "failed") return { id: "unreadable", read: "deps" }
   if (input.deps === "building") return { id: "loading", rotation: true }
   const drive = input.drive?.record.attemptId === record.attemptId ? input.drive : undefined
@@ -563,8 +581,7 @@ function recordScreen(
 ): RotationScreen {
   const recovery = recoveryState(record)
   if (recovery) return recoveryScreen(record, recovery, input)
-  const signer = rowsOf(input.keys).find((key) => key.signsHere)
-  const approver = signer && (signer.name || signer.provider)
+  const approver = keyName(rowsOf(input.keys).find((key) => key.signsHere))
   const savedIn = savedOf(record)
   const amount = record.fundings.some(
     (f) => sent(f) && (fundingLanding(f) || f.outcome === "swept"),

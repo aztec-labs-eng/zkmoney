@@ -21,6 +21,7 @@ import type { Address } from "viem"
 import { vi } from "vitest"
 import type { BackupAddDeps } from "../../src/features/backupPasskey/backupPasskeyAdd"
 import type { BackupFlowDeps } from "../../src/features/backupPasskey/backupPasskeyRuntime"
+import type { EntryConditions } from "../../src/features/backupPasskey/backupPasskeyEntry"
 import type { BackupCreationDriver } from "../../src/platform/auth/backupCreation"
 import { FakePasskeyCeremony } from "./fakePasskeyCeremony"
 
@@ -31,6 +32,22 @@ export const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as `0
 export const SIPA = addr(20)
 export const TWO_KEY = word(0x2b)
 const DAI = 10n ** 18n
+
+/** An add entry that nothing holds. */
+export const ENTRY_READY: EntryConditions = {
+  sessionIsRoot: true,
+  verified: true,
+  registering: false,
+  routeLive: true,
+  savingsMoving: false,
+  withdrawalInFlight: false,
+  historicBalance: false,
+  balance: 10n * DAI,
+  fundingAmount: 2n * DAI,
+  chunk: { kind: "fits" },
+  plan: true,
+  usesLeft: true,
+}
 
 /** An account's rotations over `backend`: a store over the same backend is a reload. */
 export const testRotations = (backend: MemoryBackend = memoryBackend()): BackupRotations =>

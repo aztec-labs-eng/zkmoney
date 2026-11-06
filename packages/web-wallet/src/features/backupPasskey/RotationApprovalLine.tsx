@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { PasskeysModal } from "../../ui/PasskeysModal"
+import { PasskeysSheet } from "../../ui/PasskeysSheet/PasskeysSheet"
 import { moveCopy } from "./backupPasskeyCopy"
 import { useRotationDrives } from "./rotationDrive"
 import { approvalWaiting } from "./useBackupNudge"
@@ -29,7 +29,7 @@ export function RotationApprovalLine() {
           </button>
         </div>
       )}
-      {sheet && <PasskeysModal onClose={() => setSheet(false)} />}
+      {sheet && <PasskeysSheet onClose={() => setSheet(false)} />}
     </>
   )
 }

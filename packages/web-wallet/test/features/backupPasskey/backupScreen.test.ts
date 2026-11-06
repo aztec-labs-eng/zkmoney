@@ -128,6 +128,11 @@ describe("selectBackupScreen, a saved rotation", () => {
       id: "loading",
       rotation: false,
     })
+    // With no wallet the keys did not read either: their sheet stands rather than a blank one.
+    expect(select({ keys: "unreadable", saved: signedRecord(), deps: "none" })).toEqual({
+      id: "unreadable",
+      read: "keys",
+    })
   })
 
   it("puts approving and paying on one step, the sign named for the session's key", () => {
@@ -508,9 +513,12 @@ describe("selectBackupScreen, the add", () => {
     }
   })
 
-  it("names the first unmet condition, and routes the first passkey and the network to theirs", () => {
-    const low = select({ entry: entry({ facts: { ...FACTS, balance: DAI } }), start: "intro" })
-    expect(low).toMatchObject({ id: "blocked", blocks: [{}] })
+  it("lists every condition, and routes the first passkey and the network to theirs", () => {
+    const facts = { ...FACTS, balance: DAI, withdrawalInFlight: true }
+    const low = select({ entry: entry({ facts }), start: "intro" })
+    if (low.id !== "blocked") throw new Error(low.id)
+    expect(low.blocks.filter((b) => !b.done).map((b) => b.id)).toEqual(["withdrawal", "balance"])
+    expect(low.blocks.find((b) => b.id === "registered")).toMatchObject({ done: true })
     const backup: KeysRead = { keys: [{ ...KEYS.keys[0]!, signsHere: false }], count: 1 }
     expect(select({ keys: backup, entry: entry() })).toMatchObject({
       add: { kind: "blocked", screen: "firstPasskey" },
