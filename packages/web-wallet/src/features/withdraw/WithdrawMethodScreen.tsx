@@ -15,6 +15,7 @@ import { IconStack } from "../../ui/ChainIcon"
 import { ChainStack } from "../../ui/flow/ChainStack/ChainStack"
 import { MethodOption } from "../../ui/MethodOption"
 import { shortL1Addr } from "../../ui/format"
+import { useScreenFlow } from "../../ui/useScreenFlow"
 import { CoinIcon } from "../deposit/DepositAddressSheet/DepositAddressSheet"
 import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "./PrivacyBadge"
 import { useWalletPrivacy } from "./useWalletPrivacy"
@@ -187,12 +188,6 @@ function WithdrawLanding() {
   // A mock keeps its fakes on `/withdraw` only, so its banners open the flow in place.
   const open = (path: string, next: WithdrawFlowEntry) =>
     mock ? setFlow(next) : navigate(`/withdraw/${path}`)
-  // Open on a request that arrives while mounted, and drop it so a reload does not reopen the flow.
-  useEffect(() => {
-    if (!requested) return
-    setFlow(requested)
-    navigate(location.pathname + location.search, { replace: true, state: null })
-  }, [requested, navigate, location.pathname, location.search])
   useReportPickerOpened()
 
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -201,32 +196,41 @@ function WithdrawLanding() {
     l1.account?.toLowerCase() === address.toLowerCase()
       ? withdrawChains.find((c) => c.chainId === l1.chainId)?.chainId
       : undefined
-  // A "Connect wallet" click waiting on the account the picker asks for; `from` is the one it left.
-  const [connecting, setConnecting] = useState<{ from: string | null }>()
-  /** Connects a new wallet, then opens the flow to it on the network and coin picker. */
-  const connectThenPick = () => {
-    // The desktop launcher has no wallet extension to connect: the address step takes one.
-    if (isDesktopL1SubmitActive()) return setFlow({})
-    setConnecting({ from: l1.account })
-    l1.connectAnother()
-  }
-  useEffect(() => {
-    if (!connecting) return
-    const account = l1.account
-    const fresh = !!account && account.toLowerCase() !== connecting.from?.toLowerCase()
-    const settled = !l1.pickerOpen && !l1.connecting
-    if (!fresh && !settled) return
-    setConnecting(undefined)
-    if (!account) return
-    const entry = saved.find((w) => w.address.toLowerCase() === account.toLowerCase())?.entry
-    setFlow({
-      ...connectedRecipient(account, saved, l1.walletName),
-      etherfi: !!entry && isEtherfiContact(entry),
-      atAmount: true,
-      pick: true,
-      startChainId: walletStart(account),
-    })
-  }, [connecting, l1.account, l1.pickerOpen, l1.connecting, l1.walletName, saved, walletStart])
+  const landing = useScreenFlow(
+    { requested, location, navigate, l1, saved, withdrawChains, entry },
+    (live) => {
+      let dropped = false
+      return {
+        /** Drops the request that opened the flow, so a reload does not reopen it. */
+        start() {
+          const { requested, location, navigate } = live()
+          if (dropped || !requested) return
+          dropped = true
+          navigate(location.pathname + location.search, { replace: true, state: null })
+        },
+        /** Connects a new wallet, then opens the flow to it on the network and coin picker. */
+        connectThenPick() {
+          // The desktop launcher has no wallet extension to connect: the address step takes one.
+          if (isDesktopL1SubmitActive()) return setFlow({})
+          live().l1.connectAnother(({ account, chainId, walletName }) => {
+            const { saved, withdrawChains, entry: shown } = live()
+            // A wallet connected from an open flow is that flow's.
+            if (shown) return
+            const entry = saved.find(
+              (w) => w.address.toLowerCase() === account.toLowerCase(),
+            )?.entry
+            setFlow({
+              ...connectedRecipient(account, saved, walletName),
+              etherfi: !!entry && isEtherfiContact(entry),
+              atAmount: true,
+              pick: true,
+              startChainId: withdrawChains.find((c) => c.chainId === chainId)?.chainId,
+            })
+          })
+        },
+      }
+    },
+  )
 
   return (
     <div className="ww-move-landing ww-move-landing--withdraw">
@@ -287,7 +291,7 @@ function WithdrawLanding() {
               type="button"
               className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet"
               data-testid="withdraw-new-address"
-              onClick={connectThenPick}
+              onClick={landing.connectThenPick}
             >
               <span className="ww-move-landing__plus">
                 <Icon name="wallet" size={20} color="#fff" />

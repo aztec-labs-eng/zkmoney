@@ -22,7 +22,18 @@ vi.mock("@rainbow-me/rainbowkit", () => ({
     openAccountModal: rk.connected ? rk.openAccountModal : undefined,
   }),
 }))
-const config = vi.hoisted(() => ({ state: {}, setState: vi.fn() }))
+// Dropping the wagmi session is what makes RainbowKit offer its connect modal.
+const config = vi.hoisted(() => ({
+  state: {},
+  setState: vi.fn(() => {
+    rk.connected = false
+  }),
+}))
+const account = vi.hoisted(() => ({
+  onChange: undefined as
+    | undefined
+    | ((a: { address?: string; chainId?: number; connector?: { name: string } }) => void),
+}))
 vi.mock("wagmi", () => ({
   useAccount: () => ({ isConnecting: false, isReconnecting: false }),
   useSwitchChain: () => ({ switchChainAsync: vi.fn(), isPending: false }),
@@ -30,6 +41,10 @@ vi.mock("wagmi", () => ({
 }))
 vi.mock("wagmi/actions", () => ({
   getAccount: () => ({}),
+  watchAccount: (_: unknown, { onChange }: { onChange: typeof account.onChange }) => {
+    account.onChange = onChange
+    return () => (account.onChange = undefined)
+  },
   switchChain: vi.fn(),
   disconnect: vi.fn(),
 }))
@@ -48,6 +63,7 @@ const render = () => act(async () => root.render(<Probe />))
 
 beforeEach(() => {
   vi.clearAllMocks()
+  account.onChange = undefined
   rk.connected = false
   rk.connectModalOpen = false
   latest = undefined
@@ -79,7 +95,7 @@ describe("useL1Wallet — picker state", () => {
 })
 
 describe("useL1Wallet — another wallet", () => {
-  it("disconnects, then opens the connect modal once RainbowKit offers it", async () => {
+  it("disconnects, then opens the connect modal RainbowKit offers once disconnected", async () => {
     rk.connected = true
     await render()
 
@@ -87,13 +103,9 @@ describe("useL1Wallet — another wallet", () => {
     expect(config.setState).toHaveBeenCalledWith(
       expect.objectContaining({ status: "disconnected", current: null }),
     )
-    expect(rk.openConnectModal).not.toHaveBeenCalled()
-    expect(rk.openAccountModal).not.toHaveBeenCalled()
-    expect(latest!.pickerOpen).toBe(true)
-
-    rk.connected = false
-    await render()
     expect(rk.openConnectModal).toHaveBeenCalledOnce()
+    expect(rk.openAccountModal).not.toHaveBeenCalled()
+    await render()
     expect(latest!.pickerOpen).toBe(true)
 
     rk.connectModalOpen = false
@@ -108,5 +120,29 @@ describe("useL1Wallet — another wallet", () => {
     expect(rk.openConnectModal).toHaveBeenCalledOnce()
     await render()
     expect(latest!.pickerOpen).toBe(true)
+  })
+})
+
+describe("useL1Wallet — after another wallet connects", () => {
+  const connected = { address: "0xabc", chainId: 1, connector: { name: "MetaMask" } }
+
+  it("runs the continuation with the wallet the open picker connects", async () => {
+    await render()
+    const then = vi.fn()
+    await act(async () => latest!.connectAnother(then))
+    await render()
+    act(() => account.onChange!(connected))
+    act(() => account.onChange?.({ ...connected, address: "0xdef" }))
+    expect(then.mock.calls).toEqual([[{ account: "0xabc", chainId: 1, walletName: "MetaMask" }]])
+  })
+
+  it("drops the continuation of a dismissed picker", async () => {
+    await render()
+    const then = vi.fn()
+    await act(async () => latest!.connectAnother(then))
+    rk.connectModalOpen = false
+    await render()
+    act(() => account.onChange!(connected))
+    expect(then).not.toHaveBeenCalled()
   })
 })

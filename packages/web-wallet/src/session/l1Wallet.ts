@@ -13,7 +13,8 @@ import {
   type Hex,
   type WalletClient,
 } from "viem"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useState } from "react"
+import { flushSync } from "react-dom"
 import { useAccount, useConfig, useSwitchChain, type Config } from "wagmi"
 import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
 import { L1_PLACEHOLDER_NAME } from "@obsidion/front-core"
@@ -22,9 +23,11 @@ import {
   disconnect as wagmiDisconnect,
   getAccount,
   switchChain as wagmiSwitchChain,
+  watchAccount,
 } from "wagmi/actions"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { showReportableError } from "../errors/errorModal"
+import { useScreenFlow } from "../ui/useScreenFlow"
 import { walletChainFor } from "./walletChains"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
@@ -177,11 +180,15 @@ interface L1WalletState {
   connect: () => Promise<void>
   /**
    * True while a connect is out: RainbowKit's wallet picker is up, the WalletConnect sheet it opens
-   * included, or `connectAnother` waits to open it.
+   * included, or `connectAnother` is opening it.
    */
   pickerOpen: boolean
-  /** Drop the connected wallet and open RainbowKit's connect modal for another. */
-  connectAnother: () => void
+  /**
+   * Drop the connected wallet and open RainbowKit's connect modal for another. `then` runs with the
+   * wallet the modal connects; never for a dismissed modal, nor once a later connect of this hook
+   * replaced it.
+   */
+  connectAnother: (then?: (wallet: ConnectedWallet) => void) => void
   /** Drop the wagmi session. The wallet itself stays permitted until the user revokes it. */
   disconnect: () => void
   /** Switch to the expected chain (the connector adds it when the wallet lacks it); true once switched. */
@@ -195,6 +202,68 @@ interface L1WalletState {
   switchAccount: (prefer?: Hex) => Promise<boolean | void>
   /** The page's wagmi config, which the exits sign with. */
   wagmi: Config
+}
+
+/** The wallet a `connectAnother` connected. */
+export interface ConnectedWallet {
+  account: Hex
+  chainId: number | null
+  walletName: string | null
+}
+
+/** The latest render's view of the connect modal. */
+interface ConnectInputs {
+  wagmi: Config
+  openConnectModal?: () => void
+  pickerOpen: boolean
+  connecting: boolean
+  disconnect: () => void
+  setReopen: (reopen: boolean) => void
+}
+
+/** Opens the connect modal for another wallet and runs its continuation once one connects. */
+function openConnectFlow(live: () => ConnectInputs) {
+  let drop: (() => void) | undefined
+  /** Runs `then` on the next account the modal connects. */
+  const waitFor = (wagmi: Config, then: (wallet: ConnectedWallet) => void) => {
+    let unwatch = () => {}
+    const end = () => {
+      unwatch()
+      if (drop === end) drop = undefined
+    }
+    unwatch = watchAccount(wagmi, {
+      onChange({ address, chainId, connector }) {
+        if (!address) return
+        // A modal dismissed earlier left nothing to continue.
+        const { pickerOpen, connecting } = live()
+        end()
+        if (pickerOpen || connecting) {
+          then({ account: address, chainId: chainId ?? null, walletName: connector?.name ?? null })
+        }
+      },
+    })
+    drop = end
+  }
+  return {
+    start(signal: AbortSignal) {
+      signal.addEventListener("abort", () => drop?.())
+    },
+    connect() {
+      drop?.()
+    },
+    connectAnother(then?: (wallet: ConnectedWallet) => void) {
+      const { wagmi, disconnect, setReopen } = live()
+      drop?.()
+      if (then) waitFor(wagmi, then)
+      // RainbowKit offers its connect modal only once a render has seen the wallet disconnected.
+      flushSync(() => {
+        setReopen(true)
+        disconnect()
+      })
+      live().openConnectModal?.()
+      setReopen(false)
+    },
+  }
 }
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -242,7 +311,7 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
   // The app's pick, and the wallet's active account when it was made: a switch in the wallet drops it.
   const [selected, setPin] = useState<{ account: Hex; first?: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  // Set by `connectAnother` until the connect modal, defined only once disconnected, opens.
+  // Set by `connectAnother` while it disconnects, until it opens the connect modal.
   const [reopen, setReopen] = useState(false)
 
   const accounts = (addresses ?? []) as Hex[]
@@ -297,10 +366,6 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     [wagmi],
   )
 
-  const connect = useCallback(async () => {
-    ;(openAccountModal ?? openConnectModal)?.()
-  }, [openAccountModal, openConnectModal])
-
   const disconnect = useCallback(() => {
     setPin(null)
     // Tear the wallet's session down best-effort, then drop ours regardless. wagmi clears its
@@ -316,26 +381,27 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     })
   }, [wagmi])
 
-  const connectAnother = useCallback(() => {
-    disconnect()
-    setReopen(true)
-  }, [disconnect])
-  useEffect(() => {
-    if (!reopen || !openConnectModal) return
-    setReopen(false)
-    openConnectModal()
-  }, [reopen, openConnectModal])
+  const connecting = isConnecting || isReconnecting || switching || busy
+  const pickerOpen = connectModalOpen || reopen
+  const flow = useScreenFlow(
+    { wagmi, openConnectModal, pickerOpen, connecting, disconnect, setReopen },
+    openConnectFlow,
+  )
+  const connect = useCallback(async () => {
+    flow.connect()
+    ;(openAccountModal ?? openConnectModal)?.()
+  }, [flow, openAccountModal, openConnectModal])
 
   return {
     account,
     accounts,
     chainId: chainId ?? null,
     walletName: connector?.name ?? null,
-    connecting: isConnecting || isReconnecting || switching || busy,
+    connecting,
     wrongChain,
     connect,
-    pickerOpen: connectModalOpen || reopen,
-    connectAnother,
+    pickerOpen,
+    connectAnother: flow.connectAnother,
     disconnect,
     switchNetwork,
     selectAccount,
