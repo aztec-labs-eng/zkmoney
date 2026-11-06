@@ -4,7 +4,7 @@ title: The node-group patch to @aztec-labs/pxe
 
 # The node-group patch to @aztec-labs/pxe
 
-`patches/@aztec-labs__pxe@6.0.0.patch` carries, besides its self-send fix, hunks marked `zkmoney patch` that send each tagging secret's log queries through its own Aztec node group. With one Tor circuit per group, the node never sees two counterparties' tags together. It is an exception to the rule against locally patching `@aztec/*` logic.
+`patches/@aztec-labs__pxe@6.0.0.patch` carries, besides its self-send fix, hunks marked `zkmoney patch` that send each tagging secret's log queries through its own Aztec node group. With one Tor circuit per group, the node never sees two counterparties' tags together. It is an exception to the rule against locally patching `@aztec/*` logic, approved by the user; the upstream issue is deferred.
 
 ## Why
 
@@ -18,11 +18,11 @@ Accepted limit: the log queries a contract asks for (`#fetchPrivateLogs` and `#f
 
 ## Drift test
 
-pnpm refuses to install a patch that no longer applies. `packages/sdk/test/node/groupedNode.test.ts` runs the installed PXE's `syncTaggedPrivateLogs` and `withCache`: over a grouped node, two secrets must give two `tags:` groups with one secret's tags each; over a plain node, one merged query must carry both.
+pnpm refuses to install a patch that no longer applies. `packages/sdk/test/node/groupedNode.test.ts` runs the installed PXE's `syncTaggedPrivateLogs`, `loadAndStoreNewTaggingIndexes` and `withCache`: over a grouped node, two secrets must give two `tags:` groups with one secret's tags each, in recipient and sender sync alike; over a plain node, recipient sync's one merged query must carry both.
 
 ## Owner and removal
 
-Owner: the sdk owners (`/packages/sdk/` in `.github/CODEOWNERS`). No upstream issue is filed yet; the draft is below. Once an Aztec release that the vendored Oxide also uses adds such a seam to the PXE, switch to it and delete the `zkmoney patch` hunks and this file.
+Owner: the sdk owners (`/packages/sdk/` in `.github/CODEOWNERS`). Filing the upstream issue is deferred; the draft is below. Once an Aztec release that the vendored Oxide also uses adds such a seam to the PXE, switch to it and delete the `zkmoney patch` hunks and this file.
 
 ### Draft upstream issue
 
