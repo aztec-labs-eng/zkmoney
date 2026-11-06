@@ -69,18 +69,13 @@
     },
     {
       "action": "scroll",
-      "selector": ".ww-passkeys",
-      "top": "end"
-    },
-    {
-      "action": "scroll",
       "selector": ".ww-modal",
       "top": "end"
     },
     {
       "action": "screenshot",
       "file": "l3-approve-pay-end.png",
-      "state": "Step 2: pay, scrolled to its button"
+      "state": "Step 2: pay, scrolled to the sheet's end"
     },
     {
       "action": "goto",

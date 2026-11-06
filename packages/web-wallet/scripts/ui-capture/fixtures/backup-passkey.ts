@@ -1,4 +1,5 @@
 import {
+  BACKUP_ADD_TAKES_MS,
   fundingLocalId,
   RootPasskeyRequiredError,
   type AllowanceSnapshot,
@@ -97,6 +98,12 @@ const FACTS: EntryFacts = {
   withdrawalInFlight: false,
   links: 0,
   historicBalance: false,
+  quote: {
+    total: (6n * DAI) / 10n,
+    fixed: (35n * DAI) / 100n,
+    network: (25n * DAI) / 100n,
+    takesMs: BACKUP_ADD_TAKES_MS,
+  },
 }
 const DEVICE: UserAgentInfo = {
   osFamily: "macos",
@@ -181,6 +188,8 @@ const ROTATION: BackupRotationStored = {
   signature: "0x26",
 }
 const STARTED = Date.parse("2026-09-01T11:48:00.000Z")
+/** The capture's wall time: 15 minutes after the funding went out, inside the quoted time. */
+export const CAPTURE_NOW = STARTED + 19 * 60_000
 
 const created = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord => ({
   owner: BACKUP_OWNER,
@@ -250,10 +259,6 @@ export const BACKUP_FIXTURES = {
   "keys": { screen: "keys", keys: [SIGN_UP], input: start() },
   "keys-two": { screen: "keys", keys: BOTH, input: { saved: null } },
   "keys-unregistered": { screen: "keys", keys: "unverified", input: start() },
-  // The add row held by B1's, B2's and B4's conditions, named on the row.
-  "keys-blocked": { screen: "keys", keys: [SIGN_UP], input: start({ entry: WITHDRAWING }) },
-  "keys-unavailable": { screen: "keys", keys: [SIGN_UP], input: start({ entry: NO_ROUTE }) },
-  "keys-first-passkey": { screen: "keys", keys: ELSEWHERE, input: start() },
   // A2, A3
   "intro": { screen: "intro", keys: [SIGN_UP], input: start({ start: "intro" }) },
   "place": { screen: "place", keys: [SIGN_UP], input: start({ start: "place" }) },
@@ -314,7 +319,7 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: saved(parked("route", funding())),
   },
-  // A6, C7
+  // A6, C6, C7
   "finish": {
     screen: "finish",
     keys: [SIGN_UP],
@@ -329,6 +334,11 @@ export const BACKUP_FIXTURES = {
       }),
       { wait: "declined" },
     ),
+  },
+  "finish-uses": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: saved(moving(), { wait: "uses" }),
   },
   "finish-paused": {
     screen: "finish",

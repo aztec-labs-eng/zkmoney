@@ -9,6 +9,7 @@ import {
 } from "../../src/features/backupPasskey/backupScreen"
 import {
   BACKUP_FIXTURES,
+  CAPTURE_NOW,
   keyPubkey,
   type FixtureKeys,
 } from "../../scripts/ui-capture/fixtures/backup-passkey"
@@ -58,6 +59,7 @@ const HOST: Omit<BackupScreenInput, "keys"> = {
   laptop: false,
   busy: false,
   cancelled: false,
+  now: CAPTURE_NOW,
 }
 
 const fixtureOf = (path: string) =>

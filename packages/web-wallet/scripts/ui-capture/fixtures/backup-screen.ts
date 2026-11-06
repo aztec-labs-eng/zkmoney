@@ -1,5 +1,5 @@
 import * as actual from "../../../src/features/backupPasskey/backupScreen"
-import { backupFixture } from "./backup-passkey"
+import { backupFixture, CAPTURE_NOW } from "./backup-passkey"
 export * from "../../../src/features/backupPasskey/backupScreen"
 
 /**
@@ -10,7 +10,7 @@ export * from "../../../src/features/backupPasskey/backupScreen"
 export const selectBackupScreen: typeof actual.selectBackupScreen = (input) => {
   const fixture = backupFixture()
   if (!fixture) return actual.selectBackupScreen(input)
-  const screen = actual.selectBackupScreen({ ...input, ...fixture.input })
+  const screen = actual.selectBackupScreen({ ...input, now: CAPTURE_NOW, ...fixture.input })
   const read = typeof input.keys === "object" ? "keys" : input.keys ?? "loading"
   if (read === (typeof fixture.keys === "object" ? "keys" : fixture.keys))
     document.documentElement.dataset.backupScreen = screen.id
