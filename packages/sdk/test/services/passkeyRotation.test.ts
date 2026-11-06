@@ -7,14 +7,14 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
-  AccountMetadataRegistryAbi,
   DepositSubsidyAbi,
   ForwardingTableAbi,
   SipaIntent,
-  conditionHash,
+  encodeAddPasskeyIntentData,
+  encodeAddPasskeyProofs,
   encodeR1UserOpSignature,
-  encodeUserOpIntentData,
-  encodeUserOpProofs,
+  packU128LimbsToBytes32,
+  type AddPasskeyIntent,
   type AuthKeyEntry,
   type R1PublicKeyArg,
   type UserRecordArg,
@@ -25,10 +25,8 @@ import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import {
   ContractFunctionRevertedError,
   decodeFunctionData,
-  encodeFunctionResult,
   hexToBytes,
   keccak256,
-  stringToHex,
   toHex,
   type Address,
   type Hex,
@@ -52,6 +50,7 @@ import {
   prepareBackupRotation,
   readAccountState,
   readRotationFundability,
+  rotationUserOpHash,
   verifyPersistedRotation,
   verifyWebAuthnUserOpSignature,
   type BackupRotationTuple,
@@ -73,6 +72,7 @@ const REGISTRY = addr("4e6")
 const FACTORY = addr("fac")
 const TABLE = addr("7ab1e")
 const NAME_PORTAL = addr("4a4e")
+const NAME_REGISTRY = addr("4a4e6")
 const PORTAL = addr("90")
 const TOKEN = addr("70")
 const SUBSIDY = addr("5b5")
@@ -84,11 +84,13 @@ const OPERATOR = addr("09")
 const BENEFICIARY = addr("be")
 const ZERO = addr("")
 const ROLLUP_VERSION = 7n
+const CHAIN_ID = 11_155_111
 const TIP = 5n * 10n ** 17n
 const ONE_ETH = 10n ** 18n
 
 const ONE_KEY = AztecAddress.fromBigIntUnsafe(0x1111n)
 const TWO_KEY = AztecAddress.fromBigIntUnsafe(0x2222n)
+const OTHER_TWO_KEY = AztecAddress.fromBigIntUnsafe(0x3333n)
 const PUBLIC_KEY = { x: 11n, y: 22n }
 const RECORD: UserRecordArg = {
   l2Address: ONE_KEY.toString() as Hex,
@@ -136,8 +138,6 @@ interface Snapshot {
   record: UserRecordArg | undefined
 }
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
 function fakeChain(initial: Partial<Snapshot> = {}) {
   const history: Snapshot[] = [{ nonce: 3n, keys: [ROOT], record: RECORD, ...initial }]
   /** How many times each height was replaced: a replaced block has another hash. */
@@ -150,7 +150,7 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
     /** The first block the account, registry and entry point have code at. */
     deployedAt: 0,
     implementationFor: IMPL as Address,
-    blessed: new Map<string, SipaIntent>([[IMPL.toLowerCase(), SipaIntent.UserOp]]),
+    blessed: new Map<string, SipaIntent>([[IMPL.toLowerCase(), SipaIntent.AddPasskey]]),
     config: [TIP, 10_000n * ONE_ETH, ONE_ETH] as [bigint, bigint, bigint],
     subsidyBalance: 1000n * ONE_ETH,
     subsidyPortal: PORTAL as Address,
@@ -162,6 +162,7 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
   const at = (blockNumber?: bigint) =>
     history[blockNumber === undefined ? history.length - 1 : Number(blockNumber)]!
   const client = {
+    chain: { id: CHAIN_ID },
     getBlock: async (params: { blockTag?: string; blockHash?: Hex; blockNumber?: bigint } = {}) => {
       const n = params.blockHash
         ? history.findIndex((_, i) => hashOf(i) === params.blockHash)
@@ -178,17 +179,6 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
       blockNumber !== undefined && Number(blockNumber) < state.deployedAt
         ? undefined
         : ("0x60" as Hex),
-    call: async ({ to }: { to: Address }) => {
-      const record = latest().record
-      if (!same(to, REGISTRY) || !record) return { data: "0x" as Hex }
-      return {
-        data: encodeFunctionResult({
-          abi: AccountMetadataRegistryAbi,
-          functionName: "getUserRecord",
-          result: record,
-        }),
-      }
-    },
     readContract: async ({
       functionName,
       args = [],
@@ -212,9 +202,15 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
           if (!snapshot.record) throw new Error("no record")
           return snapshot.record
         case "implementationFor":
-          return Number(args[0]) === SipaIntent.UserOp ? state.implementationFor : ZERO
+          return Number(args[0]) === SipaIntent.AddPasskey ? state.implementationFor : ZERO
         case "intentOf":
           return state.blessed.get(String(args[0]).toLowerCase()) ?? SipaIntent.None
+        case "NAME_REGISTRY":
+          return NAME_REGISTRY
+        case "NAME_PORTAL":
+          return NAME_PORTAL
+        case "accountMetadataRegistry":
+          return REGISTRY
         case "predictSIPA": {
           const [
             implementation,
@@ -234,15 +230,12 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
             forwardingTable: EthAddress.fromString(table),
           }).toString()
         }
-        case "getUserOpHash":
-          return keccak256(
-            stringToHex(
-              JSON.stringify(args[0], (_, v) => (typeof v === "bigint" ? v.toString() : v)),
-            ),
-          )
         case "$depositConfig":
           return state.config
         case "rowFor":
+          if (Number(args[1]) !== SipaIntent.AddPasskey) {
+            throw new Error(`rowFor asked for intent ${String(args[1])}`)
+          }
           if (!state.row) {
             throw new ContractFunctionRevertedError({
               abi: ForwardingTableAbi,
@@ -302,12 +295,33 @@ const persisted = (prepared: PreparedBackupRotation, signature: Hex): PersistedR
 })
 
 async function preparedAndSigned(chain = fakeChain()) {
-  const prepared = await prepareBackupRotation(chain.client, PREPARE)
+  const prepared = {
+    ...(await prepareBackupRotation(chain.client, PREPARE)),
+    metadataRegistry: REGISTRY,
+  }
   const signature = await signUserOpHash(A, prepared.rotation.userOpHash)
   return { chain, prepared, signature, record: persisted(prepared, signature) }
 }
 
 describe("prepareBackupRotation", () => {
+  it("builds the intent over the add and the recipient, hashed as the wallet rehashes it", async () => {
+    const chain = fakeChain()
+    const { rotation, builtOver, implementation } = await prepareBackupRotation(
+      chain.client,
+      PREPARE,
+    )
+    const { intent } = rotation
+    expect(intent.key).toEqual(ADD.pubkey)
+    expect(intent.metadata).toBe(backupKeyEntry(ADD).metadata)
+    expect(intent.record).toEqual({ ...RECORD, l2Address: TWO_KEY.toString() })
+    expect(BigInt(intent.namePortalRecipient)).toBe(TWO_KEY.toBigInt())
+    expect(intent.owner).toBe(OWNER)
+    expect(intent.nonce).toBe(3n)
+    expect(builtOver).toEqual(RECORD)
+    expect(implementation).toBe(IMPL)
+    expect(rotation.userOpHash).toBe(rotationUserOpHash(chain.client, intent, TUPLE))
+  })
+
   it("refuses an account with no record, or a record that names another address or version", async () => {
     await expect(
       prepareBackupRotation(fakeChain({ record: undefined }).client, PREPARE),
@@ -335,10 +349,10 @@ describe("prepareBackupRotation", () => {
     expect((refusal as BackupSetConflictError).live).toEqual([{ key: r1Key(C), metadata: "0x" }])
   })
 
-  it("refuses a factory with no user-op implementation", async () => {
+  it("refuses a factory with no add-passkey implementation", async () => {
     const chain = fakeChain()
     chain.state.implementationFor = ZERO
-    await expect(prepareBackupRotation(chain.client, PREPARE)).rejects.toThrow(/user-op/)
+    await expect(prepareBackupRotation(chain.client, PREPARE)).rejects.toThrow(/add-passkey/)
   })
 
   it("carries a credential id up to the cap, and refuses one outside 16..cap before any intent", async () => {
@@ -597,7 +611,7 @@ describe("verifyPersistedRotation", () => {
 
   it("accepts an implementation the factory blessed after this one", async () => {
     const { chain, record } = await preparedAndSigned()
-    chain.state.blessed.set(OTHER_IMPL.toLowerCase(), SipaIntent.UserOp)
+    chain.state.blessed.set(OTHER_IMPL.toLowerCase(), SipaIntent.AddPasskey)
     chain.state.implementationFor = OTHER_IMPL
     const verdict = await verifyPersistedRotation(chain.client, record, TUPLE, TRUTH)
     expect(verdict.verdict).toBe("verified")
@@ -663,90 +677,23 @@ describe("verifyPersistedRotation", () => {
       "the record's shape",
     )
     expect(await corrupt({ implementation: OTHER_IMPL })).toBe(
-      "the implementation is not a blessed user-op clone",
+      "the implementation is not a blessed add-passkey clone",
     )
-    expect(await corrupt({}, { ...TUPLE, rollupVersion: 8n })).toBe("the rollup version")
-    expect(await corrupt({ intent: { ...intent, owner: OTHER_IMPL } })).toBe("the owner")
-    expect(await corrupt({ add: { ...ADD, envelope: `0x${"cd".repeat(48)}` } })).toBe(
-      "the call data",
+    expect(await corrupt({}, { ...TUPLE, rollupVersion: 8n })).toBe(
+      "the record built over names another rollup version",
     )
-    expect(await corrupt({ add: { ...ADD, credentialId: toHex("other-credential") } })).toBe(
-      "the call data",
-    )
-    expect(await corrupt({}, { ...TUPLE, metadataRegistry: OTHER_IMPL })).toBe("the call data")
-    expect(await corrupt({ intent: { ...intent, accountGasLimits: `0x${"01".repeat(32)}` } })).toBe(
-      "the gas limits",
-    )
-    expect(
-      await corrupt({
-        intent: { ...intent, precondition: { ...intent.precondition, data: "0x1234" } },
-      }),
-    ).toBe("the precondition call")
-    expect(
-      await corrupt({
-        intent: {
-          ...intent,
-          postcondition: { ...intent.postcondition, resultHash: `0x${"02".repeat(32)}` },
-        },
-      }),
-    ).toBe("the postcondition")
-    expect(await corrupt({ nonce: intent.nonce + 1n })).toBe("the nonce")
     expect(await corrupt({ builtOver: { ...RECORD, l2Address: TWO_KEY.toString() as Hex } })).toBe(
       "the record built over names another address",
     )
-    // The precondition hash rewritten to agree with the forged record changes nothing.
-    const forged = { ...RECORD, l2Address: TWO_KEY.toString() as Hex }
-    expect(
-      await corrupt({
-        builtOver: forged,
-        intent: {
-          ...intent,
-          precondition: {
-            ...intent.precondition,
-            resultHash: conditionHash(
-              encodeFunctionResult({
-                abi: AccountMetadataRegistryAbi,
-                functionName: "getUserRecord",
-                result: forged,
-              }),
-            ),
-          },
-        },
-      }),
-    ).toBe("the record built over names another address")
-    expect(await corrupt({ builtOver: { ...RECORD, rollupVersion: 8n } })).toBe("the call data")
-    // No local truth names the operator, so the rebuilt call data is what binds the saved one.
-    expect(await corrupt({ builtOver: { ...RECORD, resolverOperator: BENEFICIARY } })).toBe(
-      "the call data",
+    expect(await corrupt({ builtOver: { ...RECORD, rollupVersion: 8n } })).toBe(
+      "the record built over names another rollup version",
     )
     expect(await corrupt({}, TUPLE, { ...TRUTH, publicKey: { x: 1n, y: 2n } })).toBe(
       "the record built over names another public key",
     )
-    expect(
-      await corrupt({
-        intent: {
-          ...intent,
-          precondition: { ...intent.precondition, resultHash: `0x${"00".repeat(32)}` },
-        },
-      }),
-    ).toBe("the precondition hash")
-    expect(
-      await corrupt({
-        intent: {
-          ...intent,
-          precondition: {
-            ...intent.precondition,
-            resultHash: conditionHash(
-              encodeFunctionResult({
-                abi: AccountMetadataRegistryAbi,
-                functionName: "getUserRecord",
-                result: { ...RECORD, resolverOperator: BENEFICIARY },
-              }),
-            ),
-          },
-        },
-      }),
-    ).toBe("the precondition hash")
+    expect(await corrupt({ intent: { ...intent, owner: OTHER_IMPL } })).toBe("the owner")
+    expect(await corrupt({ intent: { ...intent, rollupVersion: 8n } })).toBe("the rollup version")
+    expect(await corrupt({ nonce: intent.nonce + 1n })).toBe("the nonce")
     expect(
       await corrupt({ intent: { ...intent, recipientCommitment: `0x${"03".repeat(32)}` } }),
     ).toBe("the recipient commitment")
@@ -759,9 +706,30 @@ describe("verifyPersistedRotation", () => {
     expect(await corrupt({ deployArgs: { ...deployArgs, implementation: OTHER_IMPL } })).toBe(
       "the deploy args' implementation",
     )
+    // Another blessed clone named as the implementation: caught before any deployment read.
+    chain.state.blessed.set(OTHER_IMPL.toLowerCase(), SipaIntent.AddPasskey)
+    expect(await corrupt({ implementation: OTHER_IMPL })).toBe("the deploy args' implementation")
+    expect(
+      await corrupt({
+        implementation: OTHER_IMPL,
+        deployArgs: { ...deployArgs, implementation: OTHER_IMPL },
+      }),
+    ).toBe("the SIPA address")
+    chain.state.blessed.delete(OTHER_IMPL.toLowerCase())
     expect(
       await corrupt({ deployArgs: { ...deployArgs, intentHash: `0x${"05".repeat(32)}` } }),
     ).toBe("the intent hash")
+    // One intent field changed alone, the stored hash kept: the hash answers before the field.
+    const changes: Partial<AddPasskeyIntent>[] = [
+      { record: { ...intent.record, resolverOperator: BENEFICIARY } },
+      { namePortalRecipient: ONE_KEY.toString() as Hex },
+      { key: r1Key(C) },
+      { metadata: "0x01" },
+      { accountGasLimits: `0x${"01".repeat(32)}` },
+    ]
+    for (const change of changes) {
+      expect(await corrupt({ intent: { ...intent, ...change } })).toBe("the intent hash")
+    }
     expect(await corrupt({ deployArgs: { ...deployArgs, resweepable: true } })).toBe(
       "the deploy args' plumbing",
     )
@@ -781,6 +749,71 @@ describe("verifyPersistedRotation", () => {
       "the deploy args' plumbing",
     )
     expect(await corrupt({ sipa: OTHER_IMPL })).toBe("the SIPA address")
+    // The intent changed with its hash and the SIPA recomputed over it, the stored signature kept:
+    // the field checks name the field.
+    const rehashed = (changed: AddPasskeyIntent): Partial<PersistedRotation> => {
+      const args = { ...deployArgs, intentHash: keccak256(encodeAddPasskeyIntentData(changed)) }
+      return { intent: changed, deployArgs: args, sipa: sipaOf(args) }
+    }
+    expect(
+      await corrupt(
+        rehashed({ ...intent, record: { ...intent.record, l2Address: ONE_KEY.toString() as Hex } }),
+      ),
+    ).toBe("the record")
+    expect(
+      await corrupt(
+        rehashed({ ...intent, record: { ...intent.record, resolverOperator: BENEFICIARY } }),
+      ),
+    ).toBe("the record")
+    // No local truth names the operator, so the record built over is what binds the intent's.
+    expect(await corrupt({ builtOver: { ...RECORD, resolverOperator: BENEFICIARY } })).toBe(
+      "the record",
+    )
+    expect(
+      await corrupt(rehashed({ ...intent, namePortalRecipient: ONE_KEY.toString() as Hex })),
+    ).toBe("the name-portal recipient")
+    expect(await corrupt(rehashed({ ...intent, key: r1Key(C) }))).toBe("the key")
+    expect(await corrupt(rehashed({ ...intent, metadata: "0x01" }))).toBe("the metadata")
+    expect(await corrupt({ add: { ...ADD, envelope: `0x${"cd".repeat(48)}` } })).toBe(
+      "the metadata",
+    )
+    expect(await corrupt({ add: { ...ADD, credentialId: toHex("other-credential") } })).toBe(
+      "the metadata",
+    )
+    // Another added key moves the recipient derived from it, and its commitment, before the key is
+    // compared.
+    const byKeys: RotationLocalTruth = {
+      ...TRUTH,
+      derive: (keys) =>
+        keys.length === 1 ? ONE_KEY : keys[1]!.qx === ADD.pubkey.qx ? TWO_KEY : OTHER_TWO_KEY,
+    }
+    expect(await corrupt({}, TUPLE, byKeys)).toBe("verified")
+    expect(await corrupt({ add: { ...ADD, pubkey: r1Key(C) } }, TUPLE, byKeys)).toBe(
+      "the recipient commitment",
+    )
+    // Other gas limits are refused by the field check, under the kept signature and under a root
+    // signature over the hash they move.
+    const otherGas = rehashed({
+      ...intent,
+      accountGasLimits: packU128LimbsToBytes32(400_000n, 400_001n),
+    })
+    expect(await corrupt(otherGas)).toBe("the gas limits")
+    expect(
+      await corrupt({
+        ...otherGas,
+        signature: await signUserOpHash(
+          A,
+          rotationUserOpHash(chain.client, otherGas.intent!, TUPLE),
+        ),
+      }),
+    ).toBe("the gas limits")
+    // A tuple naming other targets hashes another operation than the one signed.
+    expect(await corrupt({}, { ...TUPLE, metadataRegistry: OTHER_IMPL })).toBe(
+      "the signature: the challenge",
+    )
+    expect(await corrupt({}, { ...TUPLE, namePortal: OTHER_IMPL })).toBe(
+      "the signature: the challenge",
+    )
     // A new salt with both commitments, the intent hash and the SIPA recomputed over it: the same
     // recipient and owner-bound recovery, and the signed operation untouched.
     const salt = Fr.random()
@@ -794,7 +827,7 @@ describe("verifyPersistedRotation", () => {
         salt,
         EthAddress.fromString(OWNER),
       ).toString() as Hex,
-      intentHash: keccak256(encodeUserOpIntentData(resalted)),
+      intentHash: keccak256(encodeAddPasskeyIntentData(resalted)),
     }
     expect(
       await corrupt({
@@ -828,11 +861,6 @@ describe("verifyPersistedRotation", () => {
     chain.state.failing.add("intentOf")
     await expect(verifyPersistedRotation(chain.client, record, TUPLE, TRUTH)).rejects.toThrow(
       /the factory's blessing/,
-    )
-    chain.state.failing.clear()
-    chain.state.failing.add("getUserOpHash")
-    await expect(verifyPersistedRotation(chain.client, record, TUPLE, TRUTH)).rejects.toThrow(
-      /the rotation's rebuild/,
     )
   })
 })
@@ -944,11 +972,11 @@ describe("buildBackupSweep", () => {
     const [table, intent, recovery, resweepable, token, relayer, intentData, proofs] =
       call.args as readonly unknown[] as [Address, number, Hex, boolean, Address, Address, Hex, Hex]
     expect([table, token, relayer].map((a) => a.toLowerCase())).toEqual([TABLE, TOKEN, EXECUTOR])
-    expect(intent).toBe(SipaIntent.UserOp)
+    expect(intent).toBe(SipaIntent.AddPasskey)
     expect(recovery).toBe(prepared.rotation.deployArgs.recoveryCommitment)
     expect(resweepable).toBe(false)
-    expect(intentData).toBe(encodeUserOpIntentData(prepared.rotation.intent))
-    expect(proofs).toBe(encodeUserOpProofs(signature))
+    expect(intentData).toBe(encodeAddPasskeyIntentData(prepared.rotation.intent))
+    expect(proofs).toBe(encodeAddPasskeyProofs(signature))
   })
 
   it("refuses a subsidy that serves another portal, as a fault rather than the chain's refusal", async () => {

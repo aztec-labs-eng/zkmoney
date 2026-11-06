@@ -146,7 +146,7 @@ export function answerRecordFor(
 /** What the backup reminder reads from a record. */
 export type BackupRecord = Pick<
   StoredEntry,
-  "backupEligible" | "securityKey" | "backup" | "passkeySet"
+  "backupEligible" | "securityKey" | "backup" | "passkeySet" | "prfAaguid"
 >
 
 /** Sync probe: what this browser knows of a credential's backups. No RP, as `answerRecordFor`. */

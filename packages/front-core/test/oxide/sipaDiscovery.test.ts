@@ -36,8 +36,13 @@ vi.mock("@aztec-labs/aztec.js/addresses", () => ({
   },
 }))
 import { Network } from "@obsidion/sdk"
-import { setupSipaDiscovery } from "../../src/oxide/sipaDiscovery"
-import { resetResolverOperatorRecordsForTests } from "../../src/oxide/resolverOperatorRecords"
+import { setupSipaDiscovery as setup } from "../../src/oxide/sipaDiscovery"
+import { deploymentScans } from "../../src/oxide/resolverOperatorRecords"
+
+/** Each test's scans start empty. */
+let scans = deploymentScans()
+const setupSipaDiscovery = (deps: Omit<Parameters<typeof setup>[0], "scans">) =>
+  setup({ ...deps, scans })
 
 const PREFERRED_RESOLVER_OWNER = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
 
@@ -85,7 +90,7 @@ function makeNode(instance: unknown = INSTANCE) {
 }
 
 beforeEach(() => {
-  resetResolverOperatorRecordsForTests()
+  scans = deploymentScans()
   fetchRecordsMock.mockReset().mockResolvedValue([RESOLVER_RECORD])
   historicalRecordsMock.mockReset().mockResolvedValue([RESOLVER_RECORD])
   selectResolverMock.mockReset().mockReturnValue(RESOLVER_RECORD)

@@ -18,10 +18,10 @@ import {
   envelopeSlot,
   parseKeyMetadata,
   resolveOxideIdentity,
-  useContractServiceContext,
   type ParsedKeyMetadata,
   type ReadonlyStore,
   useResource,
+  useStore,
 } from "@obsidion/front-core"
 import {
   BACKUP_ADD_SHEET_COPY,
@@ -35,7 +35,7 @@ import {
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import { getConfig } from "../config/env"
+import type { PageFacts } from "../session/pageChain"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { useSponsoredAllowance } from "../features/allowance/useSponsoredAllowance"
@@ -65,19 +65,21 @@ import {
   type BackupFlowDeps,
 } from "../features/backupPasskey/backupPasskeyRuntime"
 import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
-import {
-  rereadBackupRotation,
-  useBackupRotation,
-} from "../features/backupPasskey/backupRotationStore"
+import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
+import {
+  useSponsoredRailPending,
+  useSponsoredRailReadFailed,
+} from "../features/registration/sponsoredRailReadiness"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import type { DeviceState } from "../platform/storage/deviceKeys"
+import { reloadPage } from "../platform/storage/walletStorage"
 import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
-import { MAX_PASSKEY_NAME, readPasskeyNames, savePasskeyName } from "./passkeyNames"
+import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import { handOffAccount, useSession } from "../session/session"
 
 type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
@@ -112,6 +114,7 @@ export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
 }
 
 async function readAccountKeys(
+  page: PageFacts,
   auth: WebAlphaAuthService,
   device: ReadonlyStore<DeviceState>,
   wallet: ObsidionWallet,
@@ -120,8 +123,7 @@ async function readAccountKeys(
 ): Promise<AccountKeys | "unverified"> {
   const keys = await auth.sessionKeys()
   if (!keys || !address) throw new Error("wallet locked")
-  const config = getConfig()
-  const generations = await loadOxideGenerations(wallet, contractService, config)
+  const generations = await loadOxideGenerations(wallet, contractService, page)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
   const session = (await keys.authProvider.getPubkeys())
     .map((part) => part.toString("hex"))
@@ -130,14 +132,14 @@ async function readAccountKeys(
     generations,
     bootstrap,
     address,
-    generationAddresses(config, `0x${session}`)(keys.secretKey, address),
+    generationAddresses(page, `0x${session}`)(keys.secretKey, address),
   )
   // An account the catalog shows and does not verify, or none at all, is not registered; a read
   // that could not conclude is a failed read, so it gets a retry rather than that verdict.
   if (identity.kind === "unverified" || identity.kind === "none") return "unverified"
   if (identity.kind !== "verified") throw new Error(`identity ${identity.kind}`)
   const { entries, authKeyCount } = await createOxideL1Reader(
-    l1PublicClient(config),
+    l1PublicClient(page.config),
   ).readAuthKeysCounted(identity.identity.account, MAX_PASSKEY_CANDIDATES)
   const rows = entries.map((entry): Row => {
     const pubkeyHex = authKeyPubkeyHex(entry) ?? `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`
@@ -165,7 +167,6 @@ function providerFor(record: AuthenticatorRecord | undefined): string | undefine
 }
 
 const actionLabel: Record<EntryAction, string> = {
-  sponsorship: "Sponsored transactions",
   activity: "Activity",
   migration: "Upgrade",
   savings: "Savings",
@@ -199,11 +200,14 @@ function BackupEntry({
 }) {
   const allowance = useSponsoredAllowance()
   const chain = useBackupEntryFacts(wallet, contractService, keys !== "unverified")
+  const registering = useSponsoredRailPending()
+  const railFailed = useSponsoredRailReadFailed()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   // The row waits for this read, so a device whose own manager cannot hold a backup sees its line
   // before any press opens the sheet.
   const [device, setDevice] = useState<UserAgentInfo>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let live = true
     void currentUserAgentInfoSoon().then((info) => {
@@ -213,11 +217,13 @@ function BackupEntry({
       live = false
     }
   }, [])
-  const { auth } = useSession()
+  const session = useSession()
+  const { auth } = session
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [reach, setReach] = useState<PhoneReach>()
   const [picked, setPicked] = useState<BackupAddChoice>()
   const pickerLabel = useId()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!laptop) return
     let cancelled = false
@@ -246,17 +252,27 @@ function BackupEntry({
   const sessionIsRoot = keys === "unverified" || keys.rows.some((row) => row.signsHere)
   let entry: EntryState
   const snapshot = allowance.snapshot
-  const facts = keys === "unverified" ? UNREGISTERED_FACTS : chain.facts
-  if (snapshot.status === "unavailable" || facts === "unreadable") entry = "unreadable"
-  else if (snapshot.status !== "ready" || facts === "checking" || !device) entry = "checking"
+  const verified = keys !== "unverified"
+  const facts = verified ? chain.facts : UNREGISTERED_FACTS
+  // An account not registered yet has no rail to read: its own line names that first.
+  if (snapshot.status === "unavailable" || facts === "unreadable" || (verified && railFailed))
+    entry = "unreadable"
+  else if (
+    snapshot.status !== "ready" ||
+    facts === "checking" ||
+    !device ||
+    (verified && registering === undefined)
+  )
+    entry = "checking"
   else
     entry =
       entryBlock(
         {
           ...facts,
           sessionIsRoot,
-          verified: keys !== "unverified",
-          registered: snapshot.state.kind !== "not-subscribed",
+          verified,
+          registering: registering === true,
+          // An account with no subscription yet can start: the publish, its first batch, subscribes.
           usesLeft: allowanceCovers(snapshot.state, FIXED_USES + facts.links + facts.moves),
         },
         formatDai,
@@ -272,6 +288,7 @@ function BackupEntry({
     attempt.current = abort
     try {
       const deps = await buildBackupAddDeps({
+        session,
         wallet,
         owner: keys.owner,
         ...(option ? { choice: option.id } : {}),
@@ -521,11 +538,14 @@ export function PasskeysModal({
   /** Where an entry condition sends the user. */
   onAction?: (action: EntryAction) => void
 }) {
-  const { contractService } = useContractServiceContext()
-  const { auth, device, identity } = useSession()
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const contractService = useResource(session.contractService)
+  const { auth, database, device, identity, backupRotations, page } = session
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const obsidionWallet = useResource(session.wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
-  const [names, setNames] = useState(readPasskeyNames)
+  const names = useStore(device, (s) => s.passkeyNames)
   const [reads, setReads] = useState(0)
   const pending = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
   // Any account's record stands in only once the key read has failed; while it is out, no record
@@ -539,8 +559,10 @@ export function PasskeysModal({
   // Closing the modal ends the add in flight wherever it is: the creation, the seal or the record
   // write. The entry itself comes and goes with the record, so it cannot own the attempt.
   const attempt = useRef<AbortController | undefined>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => () => attempt.current?.abort(), [])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!contractService || !obsidionWallet) {
       setKeys("unreadable")
@@ -548,6 +570,7 @@ export function PasskeysModal({
     }
     let cancelled = false
     readAccountKeys(
+      page,
       auth,
       device,
       obsidionWallet,
@@ -566,21 +589,23 @@ export function PasskeysModal({
     return () => {
       cancelled = true
     }
-  }, [auth, device, identity, contractService, obsidionWallet, reads])
+  }, [page, auth, device, identity, contractService, obsidionWallet, reads])
 
   const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
   // A saved record needs the flow's dependencies before the panel can act. They come from the
   // record and the session, so the panel stands whether or not the key list was read.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!record || !obsidionWallet) return
     if (deps.current && sameOwner(deps.current.owner, record.owner)) return
     let stale = false
     setDepsFailed(false)
     buildBackupFlowDeps({
+      session,
       wallet: obsidionWallet,
       owner: record.owner as Address,
-      switchAccount: handOffAccount,
+      switchAccount: (account) => handOffAccount(session, account),
     }).then(
       (built) => {
         if (stale) return
@@ -595,7 +620,7 @@ export function PasskeysModal({
     return () => {
       stale = true
     }
-  }, [record, obsidionWallet, depsRun])
+  }, [record, obsidionWallet, depsRun, backupRotations, session])
 
   // A pending record shows whatever the account's key count is, and whether or not the keys could
   // be read, so it can always be finished or dropped. A new add starts only on a one-key account
@@ -653,7 +678,7 @@ export function PasskeysModal({
                   key={row.pubkeyHex}
                   row={row}
                   name={names[row.pubkeyHex]}
-                  onRename={(name) => setNames(savePasskeyName(row.pubkeyHex, name))}
+                  onRename={(name) => savePasskeyName(database, row.pubkeyHex, name)}
                 />
               ))}
             </div>
@@ -701,7 +726,7 @@ export function PasskeysModal({
             <button
               type="button"
               className="zkm-btn-reset ww-deposit__link"
-              onClick={rereadBackupRotation}
+              onClick={() => void reloadPage()}
               data-testid="backup-store-retry"
             >
               {panelCopy.tryAgain}
@@ -717,7 +742,7 @@ export function PasskeysModal({
           <BackupEntry
             keys={keys}
             wallet={obsidionWallet}
-            contractService={contractService}
+            contractService={contractService ?? null}
             attempt={attempt}
             onStarted={() => setCancelled(false)}
             onAction={onAction}

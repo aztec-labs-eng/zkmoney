@@ -5,12 +5,11 @@ import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBacken
 import { decodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import {
   createSipaDeposits,
-  BROADCASTS_STORAGE_KEY,
-  KEY_SIPA_DEPOSITS,
   sipaCursorKey,
   type SipaDeposit,
   type SipaDepositFields,
 } from "../../src/engine/sipaDeposits"
+import { BROADCASTS_STORAGE_KEY, KEY_SIPA_DEPOSITS } from "../../src/storageMigrations/sipaDeposits"
 
 const NETWORK = "0x00000000000000000000000000000000000000e1"
 const RECIPIENT = `0x${"2a".repeat(32)}`

@@ -5,26 +5,16 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  SavingsMoveStorage,
-  type OnNetwork,
-  type WithdrawalRecord,
-  type Withdrawals,
-} from "@obsidion/front-core"
-import { InMemoryStorageAdapter } from "../../support/memoryStorage"
+import type { OnNetwork, SavingsMoves, WithdrawalRecord, Withdrawals } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({ settle: vi.fn(async () => {}) }))
-const moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
+let moves: SavingsMoves
 let withdrawals: Withdrawals
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAfter: () => true,
   SavingsProvider: ({ children }: { children: ReactNode }) => children,
-}))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
-vi.mock("../../../src/features/savings/savingsMoveStore", () => ({
-  getSavingsMoveStore: () => moves,
 }))
 
 const { WebSavingsProvider } = await import(
@@ -63,11 +53,12 @@ let host: HTMLDivElement
 let root: Root
 beforeEach(async () => {
   vi.clearAllMocks()
-  await moves.load()
   const session = openTestSession({
-    savings: { moves, settle: h.settle },
+    savings: { settle: h.settle },
     balances: { records: undefined } as never,
   })
+  moves = session.savingsMoves
+  await moves.ready
   withdrawals = session.withdrawals
   await withdrawals.ready
   host = document.createElement("div")

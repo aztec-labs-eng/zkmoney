@@ -28,6 +28,8 @@ export interface WithdrawalRescanDeps {
   deployment?: Omit<WithdrawalDeployment, "executor">
   /** First block to scan. Default 1, the lowest PXE accepts. */
   fromBlock?: number
+  /** The burns to rebuild; every one when absent. */
+  keep?: (event: ScannedWithdrawEvent) => boolean
   /** Stands in for a burn whose block time cannot be read. Defaults to Date.now. */
   now?: () => number
   /** Told what the scan found, for the console of a device whose history is being rebuilt. */
@@ -59,7 +61,7 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
   })
   const held = await Promise.all(events.map((event) => deps.store.byHash(event.txHash)))
   const missing = events
-    .filter((_, i) => !held[i])
+    .filter((event, i) => !held[i] && (deps.keep?.(event) ?? true))
     .sort((a, b) => a.blockNumber - b.blockNumber)
   // Rebuilt rows join an in-progress chain catch-up so they land behind the activity skeleton.
   const end =

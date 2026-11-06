@@ -1,0 +1,82 @@
+import { mountMetrics, ping } from "./metrics"
+import { mountTagTyper } from "./tagTyper"
+import { mountVault } from "./vault"
+
+// Progressive touches only: the page reads and links without JavaScript. The "js" class gates every
+// style that hides something until a script can show it, so it is set here, not in the page head.
+document.documentElement.classList.add("js")
+mountMetrics(document)
+
+const nav = document.querySelector<HTMLElement>("[data-nav]")
+const toggle = document.querySelector<HTMLButtonElement>("[data-nav-toggle]")
+
+function setMenu(open: boolean) {
+  if (!nav || !toggle) return
+  nav.classList.toggle("nav--open", open)
+  toggle.setAttribute("aria-expanded", String(open))
+}
+
+toggle?.addEventListener("click", () => setMenu(!nav?.classList.contains("nav--open")))
+nav?.querySelectorAll<HTMLAnchorElement>(".nav__menu a").forEach((a) =>
+  a.addEventListener("click", () => setMenu(false)),
+)
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") setMenu(false)
+})
+
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+const pending = new Set(document.querySelectorAll<HTMLElement>(".reveal"))
+
+// A synchronous rect check on scroll: it cannot be starved when the page's frames are throttled,
+// and a dozen rects per scroll event cost nothing.
+function revealInView() {
+  const limit = window.innerHeight * 0.95
+  for (const el of pending) {
+    if (el.getBoundingClientRect().top > limit) continue
+    el.classList.add("is-visible")
+    pending.delete(el)
+  }
+}
+
+if (reduceMotion) {
+  pending.forEach((el) => el.classList.add("is-visible"))
+  pending.clear()
+} else {
+  window.addEventListener("scroll", revealInView, { passive: true })
+  window.addEventListener("resize", revealInView)
+  window.addEventListener("load", revealInView)
+  revealInView()
+}
+
+const vault = document.querySelector<HTMLElement>("[data-vault]")
+if (vault) mountVault(vault, reduceMotion)
+
+const tagTyper = document.querySelector<HTMLElement>("[data-tag-typer]")
+if (tagTyper && !reduceMotion) mountTagTyper(tagTyper)
+
+// Darker nav once the hero scrolls under it.
+const onScroll = () => nav?.classList.toggle("nav--scrolled", window.scrollY > 24)
+onScroll()
+window.addEventListener("scroll", onScroll, { passive: true })
+
+// The film with sound, in a dialog.
+const dialog = document.querySelector<HTMLDialogElement>("[data-film-dialog]")
+const filmVideo = document.querySelector<HTMLVideoElement>("[data-film-video]")
+const openFilm = () => {
+  if (!dialog || !filmVideo) return
+  dialog.showModal()
+  ping("marketing_film_opened")
+  filmVideo.currentTime = 0
+  filmVideo.play().catch(() => {})
+}
+const closeFilm = () => {
+  if (!dialog || !filmVideo) return
+  filmVideo.pause()
+  if (dialog.open) dialog.close()
+}
+document.querySelectorAll("[data-open-film]").forEach((b) => b.addEventListener("click", openFilm))
+document.querySelector("[data-close-film]")?.addEventListener("click", closeFilm)
+dialog?.addEventListener("close", () => filmVideo?.pause())
+dialog?.addEventListener("click", (e) => {
+  if (e.target === dialog) closeFilm()
+})

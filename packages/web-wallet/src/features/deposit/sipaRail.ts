@@ -19,8 +19,10 @@ import {
 } from "@obsidion/sdk"
 import {
   deriveBootstrapKey,
+  deriveSelfSipaKey,
   deriveStealthKey,
   readResolverDeployments,
+  readyValue,
   resource,
   setupSipaDiscovery,
   sipaRowFundingTokens,
@@ -29,29 +31,23 @@ import {
   type Resource,
   type SipaRow,
 } from "@obsidion/front-core"
-import { getWebBroadcasterArtifact } from "../../config/classArtifacts"
-import { getConfig, type WebWalletConfig } from "../../config/env"
-import {
-  getDeploymentTable,
-  getOxideTuple,
-  l1PublicClient,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 
 /** The pinned deployment's token, which every self-derived address names before it is funded. */
 export async function pinnedToken(
-  config: WebWalletConfig,
+  page: PageFacts,
   tuple: OxideEnvTuple,
 ): Promise<{ address: Address; symbol: string; decimals: number }> {
   const address = requireTupleField(tuple, "token") as Address
-  return { address, ...(await tokenMetadata(config, address)) }
+  return { address, ...(await tokenMetadata(page, address)) }
 }
 
 /** The pinned table's rows the pipeline claims through, each token's metadata read off L1. */
-export async function railRows(config: WebWalletConfig): Promise<SipaRow[]> {
-  const table = await getDeploymentTable(config)
-  return sipaRows(table, config.l1ChainId, (token) => tokenMetadata(config, token))
+export async function railRows({ config, chain }: PageFacts): Promise<SipaRow[]> {
+  const table = await readyValue(chain.deploymentTable)
+  return sipaRows(table, config.l1ChainId, (token) => tokenMetadata({ chain }, token))
 }
 
 /** The unlocked account's keys the rail derives, observes and claims with. */
@@ -66,8 +62,16 @@ export interface SipaKeys {
   recoveryAccount: Address
 }
 
+/** The keys the resolver's and the account's own address windows derive with. */
+export const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
+  stealthScalar: stealthKey.scalar,
+  selfSipaKey: deriveSelfSipaKey(msk),
+  recipient,
+})
+
 /** The account's SIPA keys, rebuilt with the account; pending while the key cannot be read. */
 export function sipaKeysResource(
+  page: PageFacts,
   wallet: Resource<ObsidionWallet>,
   account: Resource<ObsidionAccount>,
   secretKey: () => Promise<Fr | null | undefined>,
@@ -78,7 +82,7 @@ export function sipaKeysResource(
     async ([, account]) => {
       const msk = await secretKey()
       if (!msk) return undefined
-      const tuple = await getOxideTuple(getConfig())
+      const tuple = await readyValue(page.chain.oxideTuple)
       return {
         account,
         recipient: account.getAddress(),
@@ -104,20 +108,24 @@ export interface SipaDiscovery {
  * pass needs their preimages to read this wallet's own `SIPA` events, so a broadcast needs it too.
  * Built on first demand.
  */
-export function sipaDiscoveryResource(wallet: Resource<ObsidionWallet>): Resource<SipaDiscovery> {
+export function sipaDiscoveryResource(
+  { config, chain }: PageFacts,
+  wallet: Resource<ObsidionWallet>,
+  contractService: Resource<ContractService>,
+): Resource<SipaDiscovery> {
   return resource(
     "sipaDiscovery",
-    { from: [wallet], lazy: true, backoff: { baseMs: 5_000, maxMs: 300_000 } },
-    async ([wallet]) => {
-      const config = getConfig()
-      const tuple = await getOxideTuple(config)
-      const { address: sponsorFpc } = await ContractService.getInstance().getContractRecord(
+    { from: [wallet, contractService], lazy: true, backoff: { baseMs: 5_000, maxMs: 300_000 } },
+    async ([wallet, contractService]) => {
+      const tuple = await readyValue(chain.oxideTuple)
+      const { address: sponsorFpc } = await contractService.getContractRecord(
         DEFAULT_CONTRACTS.claimFpc,
       )
       await setupSipaDiscovery({
-        artifactFor: (address) => getWebBroadcasterArtifact(wallet, address),
+        artifactFor: (address) => chain.broadcasterArtifact(wallet, address),
         pxe: wallet.pxe as never,
         node: wallet.node as never,
+        scans: chain.scans,
         publicClient: l1PublicClient(config),
         tuple,
         network: config.network,
@@ -127,7 +135,7 @@ export function sipaDiscoveryResource(wallet: Resource<ObsidionWallet>): Resourc
       // `.at()` registers the contract in the PXE, so it is built once per wallet.
       const broadcaster = BroadcasterContract.at(
         AztecAddress.fromStringUnsafe(address),
-        await getWebBroadcasterArtifact(wallet, address),
+        await chain.broadcasterArtifact(wallet, address),
         wallet as never,
       )
       return { broadcaster }
@@ -143,15 +151,16 @@ export interface ResolverDeploymentsRead {
 
 /** Read on first demand. Its reader rebuilds it once stale or failed: `retry()`. */
 export function resolverDeploymentsResource(
+  page: PageFacts,
   keys: Resource<SipaKeys>,
 ): Resource<ResolverDeploymentsRead> {
+  const { config, chain } = page
   return resource(
     "resolverDeployments",
     { from: [keys], lazy: true, backoff: "manual" },
     async ([keys]) => {
-      const config = getConfig()
-      const tuple = await getOxideTuple(config)
-      const [meta, rows] = await Promise.all([pinnedToken(config, tuple), railRows(config)])
+      const tuple = await readyValue(chain.oxideTuple)
+      const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
       const deployments = await readResolverDeployments({
         publicClient: l1PublicClient(config),
         sources: [

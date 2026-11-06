@@ -3,7 +3,7 @@
   "module": "app.ts",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit && eslint",
+    "typecheck": "tsc --noEmit && eslint --max-warnings 0",
     "build": "tsc --noEmit",
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
@@ -46,7 +46,7 @@
     "@types/node": "^22.19.6",
     "@types/pg": "^8.11.11",
     "eslint": "^9.36.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "peerDependencies": {
     "typescript": "5.7.3"

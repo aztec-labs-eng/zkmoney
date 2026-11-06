@@ -7,6 +7,7 @@ import {
   type PortalCapacityStore,
   type RequiredCredit,
 } from "@obsidion/front-core"
+import { useSession } from "../../session/session"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
 import {
   fundingCapacityView,
@@ -50,17 +51,20 @@ export function useFundingCapacity(input: {
   const [keyFailed, setKeyFailed] = useState(false)
   const [keyAttempt, setKeyAttempt] = useState(0)
   const { rowToken } = input
+  const { page } = useSession()
 
   // Another row is another bucket: neither the last key nor its failure carries over.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     setKey(undefined)
     setKeyFailed(false)
   }, [rowToken])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let stale = false
     let again: ReturnType<typeof setTimeout> | undefined
-    activeCapacityKey(rowToken).then(
+    activeCapacityKey(page, rowToken).then(
       (next) => {
         if (stale) return
         setKeyFailed(false)
@@ -81,9 +85,9 @@ export function useFundingCapacity(input: {
       stale = true
       clearTimeout(again)
     }
-  }, [keyAttempt, rowToken])
+  }, [keyAttempt, rowToken, page])
 
-  const store = useMemo(() => (key ? depositCapacityStore(key) : undefined), [key])
+  const store = useMemo(() => (key ? depositCapacityStore(page, key) : undefined), [key, page])
   const state: PortalCapacityState | undefined = useSyncExternalStore(
     store ? store.subscribe : noSubscribe,
     store ? store.getState : noState,

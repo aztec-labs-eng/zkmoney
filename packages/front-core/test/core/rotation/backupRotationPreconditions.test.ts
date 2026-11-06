@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { fundRotation, publishRotation } from "../../../src/core/rotation/backupRotationFlow"
 import { OWNER, signedRecord } from "../../__test-helpers__/backupRotation"
-import { harness } from "../../__test-helpers__/rotationFlowHarness"
+import { harness } from "./rotationFlowHarness"
 
 describe("the checks before a publish or a funding", () => {
   const steps = [

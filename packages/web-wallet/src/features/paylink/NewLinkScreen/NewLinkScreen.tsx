@@ -39,7 +39,6 @@ import {
 } from "../ticketThreshold"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
-import { useUserFlowActive } from "../../provingGate"
 import {
   amountError,
   decimalInput,
@@ -49,7 +48,7 @@ import {
   usd,
 } from "../../../ui/format"
 import { emailLockedLinksEnabled } from "../../../config/features"
-import { useBusyLabel } from "../../operations/operations"
+import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import {
@@ -80,6 +79,7 @@ export function NewLinkScreen() {
   const back = useBack("/send")
   const deps = usePaylinkDeps()
   const balance = useStore(useSession().balances.view)
+  const device = useStore(useSession().device)
   const main = balance.main
   const decimals = useResource(useSession().token)?.metadata.decimals
 
@@ -90,7 +90,7 @@ export function NewLinkScreen() {
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
-  const { identity } = useSession()
+  const { identity, paylinkSweep } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
@@ -103,6 +103,7 @@ export function NewLinkScreen() {
   const left = useRef(false)
   const link = useRef<PaymentLink | null>(null)
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => fireEvent("paylink_create_opened"), [])
   const outcome = useProvingOutcome("paylink-create")
 
@@ -111,6 +112,8 @@ export function NewLinkScreen() {
     outcome.finish()
     // The row stores the full link, so the sheet is found by that, not the short one shared.
     const state = link.current ? { openPaylink: paylinkRowUrl(link.current.fragment) } : undefined
+    // The link's detail opens from the route, so it asks the chain here, as a row's tap does.
+    if (state) paylinkSweep.recheck()
     navigate("/activity", { replace: true, state })
   }
 
@@ -128,7 +131,7 @@ export function NewLinkScreen() {
   // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
   // after the passkey prompt, and the link never exists.
   const overspent =
-    !hasPendingDeposits() &&
+    !hasPendingDeposits(device) &&
     exceedsBalance(balance, validAmount ? parseEscrowAmount(amount, decimals ?? 0).atomic : 0n)
   const canNext = balance.live && validAmount && !overspent
   const canConfirm = !protectEnabled || validEmail
@@ -138,6 +141,7 @@ export function NewLinkScreen() {
   const busyLabel = useBusyLabel()
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   // Resolved on the review sheet, so the row promises exactly what the create will do.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (phase !== "confirm" || !deps) return
     let stale = false

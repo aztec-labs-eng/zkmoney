@@ -7,6 +7,7 @@ import { NodeXmtpClient } from "../pipeline/nodeXmtpClient.ts"
 import { buildInboxPipeline } from "../pipeline/mount.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
 import { handleIncomingRequest } from "../autoRespond.ts"
+import { createPace } from "@obsidion/core/cadence"
 import { createCatchUp } from "@obsidion/front-core/dist/engine/catchUp.js"
 import { createMilestones } from "@obsidion/front-core/dist/engine/milestones.js"
 import { startRuntime } from "@obsidion/front-core/dist/engine/runtime.js"
@@ -22,8 +23,7 @@ export interface ListenOptions {
 
 /**
  * Run the bot as a full counterparty: mount front-core's inbox pipeline
- * (verified transfer receive with spendable notes, connect-back contacts,
- * payment requests) over the node adapters, auto-pay capped requests, and
+ * (verified transfer receive with spendable notes, payment requests) over the node adapters, auto-pay capped requests, and
  * print every event as a JSON line.
  */
 export async function runListen(opts: ListenOptions): Promise<void> {
@@ -55,7 +55,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     try {
       const [balance, contacts, pending] = await Promise.all([
         wallet.getBalance(),
-        pipeline.contacts.getEntries().then((e) => e.length),
+        pipeline.contacts.all().then((e) => e.length),
         pipeline.requests.view.get().filter((r) => r.status === "pending").length,
       ])
       log.raw({
@@ -134,6 +134,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     db: storage.db,
     milestones: createMilestones({ catchUp: createCatchUp() }),
     visible: memoryStore(true).readonly,
+    pace: createPace(),
   })
   await runtime.wake(scan)
   await status("ready")

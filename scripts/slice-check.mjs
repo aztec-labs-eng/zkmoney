@@ -1,23 +1,44 @@
 #!/usr/bin/env node
 // Checks the lines a refactor slice adds against the preamble rules that lint does not cover
 // (docs/proposals/web-wallet-refactor-preamble.md). Usage:
-//   node scripts/slice-check.mjs [base] [--write-layout-baseline]
+//   node scripts/slice-check.mjs [base] [--write-layout-baseline] [--write-store-baseline]
 // A line ending in `// slice-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The base must be an ancestor of HEAD: a stale or missing base would count its own commits as added.
 // The layout check reads the web wallet's imports at HEAD and fails on each one the baseline does not
-// list; `--write-layout-baseline` rewrites the baseline from HEAD.
+// list; `--write-layout-baseline` rewrites the baseline from HEAD. The storage check does the
+// same for legacy stores and banned browser storage, but `--write-store-baseline` only prunes.
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { commentsByLine } from "./comments.mjs"
 import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
+import { sessionCalls } from "./sessionAccessor.mjs"
+import {
+  directUses,
+  isWalletSource,
+  lacksRemovalCondition,
+  readTree,
+  storeChannels,
+} from "./storeMap.mjs"
 
-const writeBaseline = process.argv.includes("--write-layout-baseline")
+// Paths are the repository's, wherever the caller runs.
+process.chdir(execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim())
+
+const writeLayoutBaseline = process.argv.includes("--write-layout-baseline")
+const writeStoreBaseline = process.argv.includes("--write-store-baseline")
 const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "origin/main"
 const SCOPE = ["packages/web-wallet", "packages/front-core", "packages/passkey-web"]
 
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)
 const isView = (f) => !isTest(f) && (f.endsWith(".tsx") || /\/use[A-Z]\w*\.ts$/.test(f))
 const isComponent = (f) => !isTest(f) && f.endsWith(".tsx")
+// A hook can live in a file not named for it; its loops are a view's too.
+const HOOK = /^\s*(export\s+)?(function\s+use[A-Z]|const\s+use[A-Z]\w*\s*=)/m
+const hookFiles = new Map()
+const definesHook = (f) => {
+  if (!hookFiles.has(f)) hookFiles.set(f, f.endsWith(".ts") && HOOK.test(readFileSync(f, "utf8")))
+  return hookFiles.get(f)
+}
 // The module a vi.mock names; a call Prettier wrapped names it on the next line.
 const SPEC = /^\s*["'`]([^"'`]+)["'`]/
 const mockSpec = (text, next) => {
@@ -58,7 +79,29 @@ const RULES = [
       return removedMocks.has(`${f} ${target}`) || tookMockedCode(f, target)
     },
   },
-  { name: "timer-in-view", applies: isView, match: /\b(setInterval|setTimeout)\(/ },
+  // A pace's poll is a timer loop too (`@obsidion/core/cadence`).
+  {
+    name: "timer-in-view",
+    applies: (f) => isView(f) || (!isTest(f) && definesHook(f)),
+    match: /\b(setInterval|setTimeout)\(|\bpace\.(every|after|wait)\(/,
+  },
+  // Lint's tagged-disable rule cannot see a bare `eslint-disable`, which silences it too. These two
+  // read the comments that start on the line, not quoted text.
+  {
+    name: "untagged-disable",
+    applies: () => true,
+    js: true,
+    comment: true,
+    match: /eslint-disable(?![^\n]*--\s*ZKM-\d+)/,
+  },
+  // A block or file-wide disable silences every rule after it, tagged or not.
+  {
+    name: "wide-disable",
+    applies: () => true,
+    js: true,
+    comment: true,
+    match: /eslint-disable(?!-line|-next-line)\b/,
+  },
 ]
 const IGNORE = /\/\/\s*slice-check-ignore\b(:\s*(\S.*))?/
 
@@ -126,7 +169,7 @@ for (const row of diff.split("\n")) {
   if (!row.startsWith("-") || row.startsWith("--- ")) flushRemoved()
   if (row.startsWith("--- ")) oldFile = row.slice(4).replace(/^a\//, "")
   else if (row.startsWith("+++ "))
-    file = /\.tsx?$/.test(row) ? row.slice(4).replace(/^b\//, "") : null
+    file = /\.(tsx?|m?js)$/.test(row) ? row.slice(4).replace(/^b\//, "") : null
   else if (row.startsWith("@@")) line = Number(/\+(\d+)/.exec(row)[1])
   else if (row.startsWith("-")) {
     linesOf(removedLines, oldFile).add(row.slice(1).trim())
@@ -157,6 +200,10 @@ function tookMockedCode(file, target) {
   )
 }
 
+const addedFiles = new Set(added.map(({ file }) => file))
+const comments = new Map(
+  [...readTree("HEAD", (f) => addedFiles.has(f))].map(([f, text]) => [f, commentsByLine(text, f)]),
+)
 const hits = []
 for (const [i, { file, line, text }] of added.entries()) {
   const ignore = IGNORE.exec(text)
@@ -164,8 +211,10 @@ for (const [i, { file, line, text }] of added.entries()) {
   if (ignore) continue
   const next = added[i + 1]?.file === file ? added[i + 1].text : undefined
   for (const rule of RULES) {
-    if (rule.applies(file) && rule.match.test(text) && !rule.edit?.(file, text, next))
-      hits.push(`${file}:${line} ${rule.name} ${text.trim()}`)
+    if (!rule.js && !/\.tsx?$/.test(file)) continue
+    const texts = rule.comment ? (comments.get(file).get(line) ?? []) : [text]
+    if (!rule.applies(file) || !texts.some((t) => rule.match.test(t))) continue
+    if (!rule.edit?.(file, text, next)) hits.push(`${file}:${line} ${rule.name} ${text.trim()}`)
   }
 }
 
@@ -184,21 +233,7 @@ const rank = new Map([...order.matchAll(/`(\w+)`/g)].map(([, name], i) => [name,
 const srcFiles = [...headFiles].filter(
   (f) => f.startsWith(`${SRC}/`) && /\.tsx?$/.test(f) && !f.endsWith(".d.ts"),
 )
-const contents = (() => {
-  const out = execFileSync("git", ["cat-file", "--batch"], {
-    input: srcFiles.map((f) => `HEAD:${f}`).join("\n") + "\n",
-    maxBuffer: 1 << 28,
-  })
-  const texts = new Map()
-  let at = 0
-  for (const f of srcFiles) {
-    const eol = out.indexOf(10, at)
-    const size = Number(out.subarray(at, eol).toString().split(" ")[2])
-    texts.set(f, out.subarray(eol + 1, eol + 1 + size).toString("utf8"))
-    at = eol + 1 + size + 1
-  }
-  return texts
-})()
+const contents = readTree("HEAD", (f) => srcFiles.includes(f))
 const areaOf = (file) => {
   const parts = path.posix.relative(SRC, file).split("/")
   if (parts[0] === "features" && parts.length > 2) return `features/${parts[1]}`
@@ -295,7 +330,13 @@ const globToRegExp = (glob) =>
       .replace(/\*/g, "[^/]*")
       .replace(/\0/g, "(?:.*/)?")}$`,
   )
-const lintGlobs = [...readFileSync(LINT_CONFIG, "utf8").matchAll(/"(src\/[^"]+)"/g)].map(([, glob]) =>
+// Only the lint lists; the exemption options name code that is not migrated.
+const lintLists = [
+  ...readFileSync(LINT_CONFIG, "utf8").matchAll(/^\s*(?:engine|react|views|tests): \[([^\]]*)\]/gm),
+]
+  .map(([, list]) => list)
+  .join("\n")
+const lintGlobs = [...lintLists.matchAll(/"(src\/[^"]+)"/g)].map(([, glob]) =>
   globToRegExp(`packages/web-wallet/${glob}`),
 )
 const linted = srcFiles.filter((f) => f.endsWith(".tsx") && lintGlobs.some((glob) => glob.test(f)))
@@ -310,28 +351,84 @@ for (const file of linted) {
     layout.add(`folder ${where} no-css`)
 }
 
-// A baseline line is an entry, then optionally `  # <owning issue>`, which a rewrite keeps.
-const owners = new Map(
-  readFileSync(LAYOUT_BASELINE, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((row) => row.split("  # ")),
-)
-const baseline = writeBaseline ? layout : new Set(owners.keys())
-if (writeBaseline)
-  writeFileSync(
-    LAYOUT_BASELINE,
-    [...layout]
-      .sort()
-      .map((entry) => (owners.get(entry) ? `${entry}  # ${owners.get(entry)}` : entry))
-      .join("\n") + "\n",
+// A baseline line is an entry, then optionally `  # <owning issue>`, which a rewrite keeps. Returns
+// the entries the baseline does not list. With `prune`, a rewrite only drops the lines whose entry
+// no longer occurs, so a new entry stays a hit until someone lists it with its owner.
+function unlisted(file, entries, write, flag, prune = false) {
+  const owners = new Map(
+    readFileSync(file, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((row) => row.split("  # ")),
   )
+  const listed = new Set(owners.keys())
+  const kept = new Set([...listed].filter((entry) => entries.has(entry)))
+  const baseline = !write ? listed : prune ? kept : entries
+  if (write)
+    writeFileSync(
+      file,
+      [...baseline]
+        .sort()
+        .map((entry) => (owners.get(entry) ? `${entry}  # ${owners.get(entry)}` : entry))
+        .join("\n") + "\n",
+    )
+  const gone = [...baseline].filter((entry) => !entries.has(entry)).length
+  if (gone > 0)
+    console.log(`slice-check: ${gone} entries in ${file} no longer occur; prune them with ${flag}`)
+  return [...entries].sort().filter((entry) => !baseline.has(entry))
+}
+
 for (const name of unranked) hits.push(`${SRC}/features/${name} layout-unranked not in ${PREAMBLE}`)
-for (const entry of [...layout].sort())
-  if (!baseline.has(entry)) hits.push(`${SRC} layout-${entry}`)
-const gone = [...baseline].filter((entry) => !layout.has(entry)).length
-if (gone > 0)
-  console.log(`slice-check: ${gone} layout baseline entries no longer occur; prune them with --write-layout-baseline`)
+const layoutFlag = "--write-layout-baseline"
+for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layoutFlag))
+  hits.push(`${SRC} layout-${entry}`)
+
+// Storage (preamble "Lint and format"): each legacy store channel (storeMap.mjs) and each direct
+// use of browser storage outside platform storage, storage migrations and dev/ is an entry, which
+// fails unless the store baseline lists it. A storage migration states its removal condition.
+const STORE_BASELINE = "scripts/store-map-baseline.txt"
+const storage = new Set()
+for (const [file, text] of readTree("HEAD", isWalletSource)) {
+  for (const channel of [...storeChannels(file, text), ...directUses(file, text)])
+    storage.add(`storage ${file} ${channel}`)
+  if (lacksRemovalCondition(file, text)) hits.push(`${file} storage-migration-without-remove-when`)
+}
+const storeFlag = "--write-store-baseline"
+for (const entry of unlisted(STORE_BASELINE, storage, writeStoreBaseline, storeFlag, true))
+  hits.push(entry)
+
+// Reads of the current session: wallet code that calls `openedSession.get()` outside React gets
+// whichever session is current, not the one it runs in. Tests may read it to see which is current.
+for (const [file, text] of readTree("HEAD", (f) =>
+  /^packages\/web-wallet\/(src|scripts)\/.*\.tsx?$/.test(f),
+)) {
+  const n = sessionCalls(text)
+  if (n > 0) hits.push(`${file} session-accessor ${n} reads of the current session`)
+}
+
+// Debt disables (preamble "Lint and format"): each `eslint-disable… <rules> -- ZKM-<n>` comment
+// counts once per rule for each issue it names, and no issue's count may rise over the merge base.
+// A base whose lint config has no tagged-disable rule predates the tags, so the counts only print.
+const DISABLE_SCOPE = /^packages\/(core|sdk|front-core|passkey-web|web-wallet|backend\/[\w-]+)\/(src|test)\//
+const tagCounts = (rev) => {
+  const counts = new Map()
+  const sources = readTree(rev, (f) => DISABLE_SCOPE.test(f) && /\.(tsx?|m?js)$/.test(f))
+  for (const [file, text] of sources) {
+    if (!text.includes("eslint-disable")) continue
+    for (const comment of [...commentsByLine(text, file).values()].flat())
+      for (const [, rules, tags] of comment.matchAll(/eslint-disable[\w-]*(.*?)\s--+\s(.*)/g))
+        for (const [issue] of tags.matchAll(/ZKM-\d+/g))
+          counts.set(issue, (counts.get(issue) ?? 0) + Math.max(1, rules.split(",").length))
+  }
+  return counts
+}
+const tagged = git("show", `${mergeBase}:packages/lint-config/index.mjs`).includes("tagged-disable")
+const [before, after] = [tagCounts(mergeBase), tagCounts("HEAD")]
+for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort()) {
+  const [was, now] = [before.get(issue) ?? 0, after.get(issue) ?? 0]
+  console.log(`slice-check: debt disables ${issue} ${was} -> ${now}`)
+  if (tagged && now > was) hits.push(`debt-disables ${issue} rose from ${was} to ${now}`)
+}
 
 for (const hit of hits) console.log(hit)
 console.log(hits.length === 0 ? "slice-check: no hits" : `slice-check: ${hits.length} hit(s)`)

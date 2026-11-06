@@ -10,7 +10,8 @@ import {
 } from "react"
 import { savingsValue } from "../core/services/savings/savingsMath"
 import type { SavingsPosition, SavingsPrice, SavingsSource } from "../core/services/savings/types"
-import { selectEntry, type BalanceRecords } from "../engine/balances"
+import { selectEntry, type BalanceEntry } from "../engine/balances"
+import type { RecordSet } from "../engine/persistentStore"
 import type { ReadonlyStore } from "../engine/store"
 import { useStore } from "../hooks/useStore"
 
@@ -42,13 +43,13 @@ export function SavingsProvider({
   children,
 }: {
   source: SavingsSource | null
-  balances: ReadonlyStore<BalanceRecords>
+  balances: ReadonlyStore<RecordSet<BalanceEntry>>
   children: ReactNode
 }) {
   const entry = useStore(
     balances,
     useCallback(
-      (records: BalanceRecords) =>
+      (records: RecordSet<BalanceEntry>) =>
         source && selectEntry(records, source.balance.scope, source.balance.tokenAddress),
       [source],
     ),
@@ -73,6 +74,7 @@ export function SavingsProvider({
       price: price ?? (prev?.source === source ? prev.price : null),
     }))
   }, [source])
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!source) return
     void refresh()

@@ -4,8 +4,8 @@ cycle features/backupPasskey -> features/deposit
 cycle features/backupPasskey -> features/migration
 cycle features/backupPasskey -> features/operations
 cycle features/backupPasskey -> features/paylink
+cycle features/backupPasskey -> features/savings  # ZKM-1710
 cycle features/backupPasskey -> features/withdraw
-cycle features/broadcasts -> features/backupPasskey
 cycle features/broadcasts -> features/deposit
 cycle features/contacts -> features/allowance
 cycle features/contacts -> features/limits
@@ -54,16 +54,12 @@ cycle features/paylink -> features/migration
 cycle features/paylink -> features/onboarding
 cycle features/paylink -> features/operations
 cycle features/paylink -> features/withdraw
-cycle features/receive -> features/contacts
-cycle features/receive -> features/migration
-cycle features/receive -> features/requests
 cycle features/requests -> features/contacts
 cycle features/requests -> features/deposit
 cycle features/requests -> features/limits
 cycle features/requests -> features/migration
 cycle features/requests -> features/onboarding
 cycle features/requests -> features/operations
-cycle features/requests -> features/receive
 cycle features/savings -> features/allowance
 cycle features/savings -> features/deposit
 cycle features/savings -> features/limits
@@ -76,10 +72,7 @@ cycle features/withdraw -> features/deposit
 cycle features/withdraw -> features/limits
 cycle features/withdraw -> features/migration
 cycle features/withdraw -> features/operations
-cycle features/withdraw -> features/paylink
-cycle features/withdraw -> features/savings
 dev BootGate.tsx -> dev/PreviewDraftRecovery.tsx
-dev features/contacts/myCode.ts -> dev/contactDemo.ts
 dev features/contacts/registryResolution.ts -> dev/contactDemo.ts
 dev features/receive/useReceiveCode.ts -> dev/demoReceiveCode.ts
 dev features/withdraw/selfFinalize.ts -> dev/demoFinalization.ts
@@ -97,31 +90,10 @@ folder features/contacts/ChatBubble/ChatBubble.tsx no-copy
 folder features/cutover/ChooseTransactions/ChooseTransactions.tsx no-copy
 folder features/deposit/ChooseNameSheet/ChooseNameSheet.tsx no-css
 folder features/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1625
-folder features/deposit/recovery/StrandedRecoveryModal.tsx no-folder  # ZKM-1714
-folder features/identity/OpenInBrowser.tsx no-css  # ZKM-1714
-folder features/identity/OpenInBrowser.tsx no-folder  # ZKM-1714
-folder features/notifications/PaylinkClaimMount/PaylinkClaimMount.tsx no-copy  # ZKM-1670
 folder features/onboarding/ActivationHome/ActivationHome.tsx no-css
 folder features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal.tsx no-css
-folder features/onboarding/OwnTagSheet.tsx no-css  # ZKM-1714
-folder features/onboarding/OwnTagSheet.tsx no-folder  # ZKM-1714
 folder features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.tsx no-css
-folder features/onboarding/RegistrationSheet.tsx no-copy  # ZKM-1714
-folder features/onboarding/RegistrationSheet.tsx no-css  # ZKM-1714
-folder features/onboarding/RegistrationSheet.tsx no-folder  # ZKM-1714
-folder features/onboarding/steps/ChooseTagStep.tsx no-css  # ZKM-1714
-folder features/onboarding/steps/ChooseTagStep.tsx no-folder  # ZKM-1714
-folder features/onboarding/steps/ConfirmTagModal.tsx no-copy  # ZKM-1714
-folder features/onboarding/steps/ConfirmTagModal.tsx no-css  # ZKM-1714
-folder features/onboarding/steps/ConfirmTagModal.tsx no-folder  # ZKM-1714
-folder features/onboarding/steps/CreateWalletStep.tsx no-css  # ZKM-1714
-folder features/onboarding/steps/CreateWalletStep.tsx no-folder  # ZKM-1714
 folder features/onboarding/steps/DepositAddress/DepositAddress.tsx no-css
-folder features/onboarding/steps/InvitationStep.tsx no-css  # ZKM-1714
-folder features/onboarding/steps/InvitationStep.tsx no-folder  # ZKM-1714
-folder features/onboarding/steps/PaylinkSignupRows.tsx no-folder  # ZKM-1714
-folder features/onboarding/tagPick.tsx no-copy  # ZKM-1714
-folder features/onboarding/tagPick.tsx no-folder  # ZKM-1714
 folder features/registration/PastUserAddressInput/PastUserAddressInput.tsx no-css
 folder features/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css
 folder features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css
@@ -142,19 +114,14 @@ platform platform/wallet.ts -> config/env.ts
 platform platform/wallet.ts -> lib/analytics.ts
 platform platform/wallet.ts -> lib/provingDevice.ts
 platform platform/wallet.ts -> ui/PxeBoot.tsx
-platform platform/xmtp/XmtpMount.tsx -> config/env.ts
-platform platform/xmtp/XmtpMount.tsx -> features/contacts/registryResolution.ts
 platform platform/xmtp/XmtpMount.tsx -> session/session.ts
-platform platform/xmtp/adapters.ts -> features/contacts/registryResolution.ts
 platform platform/xmtp/xmtpLifecycle.ts -> errors/catalog.copy.ts
 platform platform/xmtp/xmtpLifecycle.ts -> lib/externalState.ts
 rank features/allowance/readAllowanceUsage.ts -> features/broadcasts/slotExecutor.ts
-rank features/broadcasts/rotationBroadcastExecutor.ts -> features/backupPasskey/backupRotationStore.ts
-rank features/broadcasts/slotExecutor.ts -> features/backupPasskey/backupRotationStore.ts
 rank features/contacts/ContactPayScreen/ContactPayScreen.tsx -> features/requests/requestOpened.ts
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/NonContactRequestsScreen.tsx
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/nonContactView.ts
-rank features/deposit/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx
+rank features/deposit/DepositAddressSheet/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/requests/eip681.ts
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationDialog.ts
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationErrors.ts
@@ -166,8 +133,8 @@ rank features/deposit/recovery/frozenDepositRefund.ts -> features/withdraw/froze
 rank features/deposit/recovery/previousVersionSipa.ts -> features/migration/historicTokenContext.ts
 rank features/deposit/recovery/previousVersionSipa.ts -> features/migration/sourceHistoryReplay.ts
 rank features/deposit/recovery/previousVersionSipa.ts -> features/migration/sourceSipaSources.ts
-rank features/identity/OpenInBrowser.tsx -> features/contacts/connectReceive.ts
-rank features/identity/OpenInBrowser.tsx -> features/paylink/claimStash.ts
+rank features/identity/OpenInBrowser/OpenInBrowser.tsx -> features/contacts/connectReceive.ts
+rank features/identity/OpenInBrowser/OpenInBrowser.tsx -> features/paylink/claimStash.ts
 rank features/limits/aboutLimitsFacts.ts -> features/deposit/fundingCapacity.ts
 rank features/limits/aboutLimitsView.ts -> features/deposit/fundingCapacity.ts
 rank features/limits/capacitySources.ts -> features/deposit/targetCapacity.ts
@@ -178,20 +145,14 @@ rank features/migration/probeAccountResiduals.ts -> features/paylink/chainTime.t
 rank features/operations/OperationHandOff.tsx -> features/contacts/PayWorking.tsx
 rank features/operations/operationCopy.ts -> features/paylink/claimWindow.ts
 rank features/paylink/ClaimLinkModal.tsx -> features/contacts/PayWorking.tsx
+rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/backupPasskey/backupPasskeyCopy.ts
+rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/onboarding/steps/ClaimReviewStep.tsx
 rank features/paylink/NewLinkScreen/NewLinkScreen.tsx -> features/contacts/SendScreen/SendScreen.tsx
 rank features/paylink/PaylinkOnboardingScreen.tsx -> features/onboarding/OnboardingScreen/OnboardingScreen.tsx
 rank features/paylink/PaylinkVisitorScreen.tsx -> features/onboarding/InvitationChrome.tsx
 rank features/paylink/sponsoredPaylink.ts -> features/contacts/registryResolution.ts
-rank features/paylink/useClaimLinkFlow.tsx -> features/backupPasskey/backupPasskeyCopy.ts
-rank features/paylink/useClaimLinkFlow.tsx -> features/onboarding/steps/ClaimReviewStep.tsx
-rank features/requests/shortRequestLink.ts -> features/receive/receiveCode.ts
 rank features/savings/SavingsMoveDetailModal.tsx -> features/migration/oldVersionWithdraw.ts
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/migrationDialog.ts
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/oldVersionWithdraw.ts
-rank features/withdraw/frozenExitRun.ts -> features/savings/savingsMoveStore.ts
 rank features/withdraw/oldVersionSelfRefund.ts -> features/migration/oldVersionWithdraw.ts
-rank features/withdraw/oldVersionWithdrawals.ts -> features/savings/savingsMoveStore.ts
-rank features/withdraw/swapRecovery.ts -> features/savings/savingsMoveStore.ts
-rank features/withdraw/useWithdrawals.ts -> features/paylink/paylinkClaimReport.ts
-rank features/withdraw/zkMoneyExit.ts -> features/migration/freezeWatch.ts
 rank features/withdraw/zkMoneyExit.ts -> features/migration/oldVersionWithdraw.ts

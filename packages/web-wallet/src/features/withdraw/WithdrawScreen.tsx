@@ -1,24 +1,25 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import {
-  ContactStorage,
   L1_PLACEHOLDER_NAME,
   contactRowFromEntry,
   useEnsAddress,
+  useStore,
   type Contact,
+  type RecordSet,
 } from "@obsidion/front-core"
 import { Card, GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
-import { ensClient } from "../../lib/ens"
 import { shortL1Addr } from "../../ui/format"
 import { Blockie, L1AddressText } from "../../ui/L1AddressText"
 import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { Warning } from "../../ui/Warning"
+import { contactBook } from "../../session/contacts"
 import { useL1Wallet } from "../../session/l1Wallet"
+import { useSession } from "../../session/session"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { WithdrawToWalletModal } from "./WithdrawToWalletModal/WithdrawToWalletModal"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
@@ -48,25 +49,20 @@ export interface SavedL1Wallet {
 
 /** Most-recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
 export function useSavedL1Wallets(limit = 3): SavedL1Wallet[] {
-  const [wallets, setWallets] = useState<SavedL1Wallet[]>([])
-  useEffect(() => {
-    ContactStorage.get()
-      .getEntries()
-      .then((entries) => {
-        const rows = entries
-          .filter((e) => e.addressKind === "ethereum-l1" && !!e.l1Wallet)
-          .filter((e) => {
-            const w = e.l1Wallet!
-            return !w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt
-          })
-          .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
-          .slice(0, limit)
-          .map((e) => ({ address: e.address as Address, name: e.name, entry: e }))
-        setWallets(rows)
-      })
-      .catch(() => {})
-  }, [limit])
-  return wallets
+  const select = useCallback(
+    ({ records }: RecordSet<Contact>) =>
+      records
+        .filter((e) => e.addressKind === "ethereum-l1" && !!e.l1Wallet)
+        .filter((e) => {
+          const w = e.l1Wallet!
+          return !w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt
+        })
+        .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
+        .slice(0, limit)
+        .map((e) => ({ address: e.address as Address, name: e.name, entry: e })),
+    [limit],
+  )
+  return useStore(contactBook(useSession()), select)
 }
 
 const TAGS = { "linked-deposit": "Has history", "withdrew-before": "Used before" } as const
@@ -79,7 +75,7 @@ const VERDICT_WAIT_MS = 5_000
  * next step on its own once its address clears screening and its history is read.
  */
 export function WithdrawScreen() {
-  const config = getConfig()
+  const { config, chain } = useSession().page
   const navigate = useNavigate()
   const close = useBack("/withdraw")
   // Prefill from contact-detail navigation.
@@ -107,7 +103,7 @@ export function WithdrawScreen() {
   const connected = l1.account
 
   const search = query.trim()
-  const ens = useEnsAddress(search, ensClient)
+  const ens = useEnsAddress(search, chain.ensClient)
   const raw = ens.name
     ? ens.address ?? ""
     : search || (picked === "connected" ? connected : picked) || ""
@@ -140,15 +136,18 @@ export function WithdrawScreen() {
   const toEtherfi = (recipient: Address) =>
     navigate("/withdraw/etherfi", { replace: true, state: { recipient } })
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     fireEvent("withdraw_opened", { method: "existing" })
   }, [])
 
   // Connecting is a pick, and only while nothing else is chosen.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (connected) setPicked((current) => current ?? "connected")
   }, [connected])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!going || !target || !screened.cleared || kind === "idle" || kind === "checking") return
     if (etherfiOnchain === "checking") return

@@ -4,7 +4,9 @@
  * for real, so the target and calldata assertions are byte-exact against the SIPA-intents encoder
  * (the local mirror until it vendors).
  */
+import { createPace } from "@obsidion/core/cadence"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { Config } from "wagmi"
 import {
   decodeFunctionData,
   formatUnits,
@@ -23,6 +25,7 @@ import {
   type SipaDepositEvent,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+const pace = createPace()
 
 const SIPA = `0x${"11".repeat(20)}` as Address
 const OTHER_SIPA = `0x${"99".repeat(20)}` as Address
@@ -115,6 +118,8 @@ const tuple = {
   forwardingTable: FORWARDING_TABLE,
   depositSubsidy: SUBSIDY,
 } satisfies OxideEnvTuple
+
+const WAGMI = {} as Config
 
 describe("sweepManifestFrom", () => {
   it("names the manifest field a thin deployment is missing", () => {
@@ -511,10 +516,10 @@ describe("sweepChannel", () => {
       config,
       record: record(),
       publicClient: {} as never,
-      opts: { from: WALLET },
+      opts: { pace, wagmi: WAGMI, from: WALLET },
     })
     expect(channel.target).toBe(WALLET)
-    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(11155111, WALLET)
+    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(WAGMI, 11155111, WALLET)
   })
 
   it("tips the typed address through the desktop helper page", async () => {
@@ -525,7 +530,7 @@ describe("sweepChannel", () => {
       config,
       record: record(),
       publicClient: { waitForTransactionReceipt } as never,
-      opts: { destination: TYPED },
+      opts: { pace, wagmi: WAGMI, destination: TYPED },
     })
 
     expect(channel.target).toBe(TYPED)
@@ -543,14 +548,19 @@ describe("sweepChannel", () => {
   it("refuses bridge mode without a valid address to tip", async () => {
     bridge.isDesktopL1SubmitActive.mockReturnValue(true)
     await expect(
-      sweepChannel({ config, record: record(), publicClient: {} as never, opts: {} }),
+      sweepChannel({
+        config,
+        record: record(),
+        publicClient: {} as never,
+        opts: { pace, wagmi: WAGMI },
+      }),
     ).rejects.toMatchObject({ code: "sweep.tipDestinationMissing" })
     await expect(
       sweepChannel({
         config,
         record: record(),
         publicClient: {} as never,
-        opts: { destination: "0xnope" as Address },
+        opts: { pace, wagmi: WAGMI, destination: "0xnope" as Address },
       }),
     ).rejects.toMatchObject({ code: "sweep.tipDestinationMissing" })
   })

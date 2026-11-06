@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
-import { L1_PLACEHOLDER_NAME, type Contact } from "@obsidion/front-core"
+import { L1_PLACEHOLDER_NAME, type Contact, type Contacts } from "@obsidion/front-core"
 import etherfiCopy from "../../../src/features/withdraw/etherfiCheck.copy"
 import freshCopy from "../../../src/features/withdraw/WithdrawFreshScreen.copy"
 
@@ -31,14 +31,10 @@ const h = vi.hoisted(() => ({
   etherfi: "rejected",
 }))
 
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "" }),
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => h.l1 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  ContactStorage: { get: () => ({ getEntries: async () => h.entries }) },
   useEnsAddress: (text: string) => (text === h.ens.name ? h.ens : {}),
 }))
 vi.mock("../../../src/features/withdraw/useWithdrawals", () => ({
@@ -86,6 +82,9 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
 }))
 
 const { WithdrawScreen } = await import("../../../src/features/withdraw/WithdrawScreen")
+const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
+const { testContacts } = await import("../../support/contacts")
 
 let go: ReturnType<typeof useNavigate>
 const Probe = () => {
@@ -137,8 +136,16 @@ describe("WithdrawScreen", () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
       input.dispatchEvent(new Event("input", { bubbles: true }))
     })
-  const render = (state?: { recipient: string; alias?: string }) =>
-    act(async () => {
+  let contacts: Contacts | undefined
+  /** The session's book holds `h.entries` as the test first renders. */
+  const render = async (state?: { recipient: string; alias?: string }) => {
+    if (!contacts) {
+      contacts = testContacts()
+      await contacts.addEntries(h.entries as Contact[])
+      await contacts.all()
+      openTestSession({ contacts })
+    }
+    return act(async () => {
       root.render(
         <MemoryRouter
           initialEntries={["/withdraw", { pathname: "/withdraw/existing", state }]}
@@ -149,8 +156,10 @@ describe("WithdrawScreen", () => {
         </MemoryRouter>,
       )
     })
+  }
 
   beforeEach(() => {
+    contacts = undefined
     Object.assign(h, {
       entries: [],
       verdict: { kind: "fresh" },
@@ -169,6 +178,7 @@ describe("WithdrawScreen", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    closeSession()
   })
 
   it("takes a wallet that connects as the destination, fixed once its row is pressed", async () => {

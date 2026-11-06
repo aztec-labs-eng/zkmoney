@@ -20,9 +20,10 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   decodeRequestInline,
   normalizeTag,
+  readyValue,
   type RegistryTagResolution,
   type RequestInlinePacket,
-  useContractServiceContext,
+  useResource,
   useStore,
 } from "@obsidion/front-core"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -35,8 +36,7 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig, l1Transport } from "../../config/env"
-import { getOxideTuple } from "../../config/oxideTuple"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analytics"
 import { usdBalance, usdFigure } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
@@ -46,12 +46,10 @@ import { useSession } from "../../session/session"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import {
-  RequestDecimalsMismatchError,
-  RequesterNotUpgradedError,
-  resolveAccountlessRequest,
-  type AccountlessResolveResult,
-} from "./accountlessRequest"
+import { resolveAccountlessRequest } from "./accountlessRequest"
+import type { AccountlessResolveResult, TagWarning } from "./accountlessRequest"
+import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accountlessRequestErrors"
+import type { RequesterMismatch } from "./accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import { loadDepositTokens } from "../sipa/loadDepositFacts"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
@@ -64,33 +62,57 @@ import copy from "./RequestLandingScreen.copy"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 
 /** The registry's identity refusals: final, so the payer gets no retry. */
-const FINAL_CODES: ReadonlySet<ErrorCode> = new Set([
-  "contact.unregistered",
-  "contact.requestMismatch",
-])
+const FINAL_CODES: ReadonlySet<ErrorCode> = new Set(["contact.unregistered"])
 
 /**
  * `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`.
  * `notUpgraded`: the payee's tag is still on a retired rollup.
+ * `requesterMoved` / `requesterChanged` / `requesterMismatch`: the tag names another L2 account
+ * than the link pins: the requester's own new one, another owner's, or one whose history could not
+ * be read.
  */
-type PayProblem = RequestLinkProblem | "unknownPayee" | "notUpgraded"
+type PayProblem =
+  | RequestLinkProblem
+  | "unknownPayee"
+  | "notUpgraded"
+  | "requesterMoved"
+  | "requesterChanged"
+  | "requesterMismatch"
 
-const PROBLEM_COPY: Record<PayProblem, string> = {
-  unknownPayee: "There's no zk.money account with this name.",
-  notUpgraded: recipientNotUpgradedCopy.payPageHint,
-  expired: "This payment request has expired.",
-  wrongNetwork: "This payment request is for a different network.",
-  wrongToken: "This payment request is for a token this wallet doesn't support.",
-  legacyUnverifiable:
-    "This link is from an older app version and can't be paid from the web without an account — sign up, or open it in the zk.money app.",
+const MISMATCH_PROBLEM: Record<RequesterMismatch, PayProblem> = {
+  moved: "requesterMoved",
+  otherOwner: "requesterChanged",
+  unknown: "requesterMismatch",
+}
+
+/** A refused link offers no way on to pay, since the send sheet refuses it too. */
+const refusesRequester = (problem: PayProblem) => Object.values(MISMATCH_PROBLEM).includes(problem)
+
+function problemCopy(problem: PayProblem, tag: string): string {
+  return problem === "notUpgraded"
+    ? recipientNotUpgradedCopy.payPageHint
+    : fmt(copy.problems[problem], { tag })
+}
+
+function tagWarningCopy(warning: TagWarning, tag: string): string {
+  return fmt(copy.tagWarning, {
+    warning:
+      warning === "notUpgraded"
+        ? recipientNotUpgradedCopy.title(tag)
+        : fmt(copy.tagWarnings[warning], { tag }),
+  })
 }
 
 /**
  * The rollup the active tab verified before the app mounted. Without one (demo mode) it reads the
  * identity the boot would: L1's, with the default node standing in when L1 gives no answer.
  */
-async function rollupAddressOf(node: AztecNode, identity?: ChainIdentity): Promise<string> {
-  return (identity ?? (await verifiedIdentity(getConfig(), node))).rollupAddress
+async function rollupAddressOf(
+  config: WebWalletConfig,
+  node: AztecNode,
+  identity?: ChainIdentity,
+): Promise<string> {
+  return (identity ?? (await verifiedIdentity(config, node))).rollupAddress
 }
 
 /** 31 random bytes: a valid field, so it can ride in the transfer's request reference. */
@@ -130,7 +152,8 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
   const navigate = useNavigate()
   const location = useLocation()
   // A browser with no account has no contract service; the bundled class still finds the link.
-  const classes = useContractServiceContext().contractService ?? bundledLinkLocator
+  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const classes = useResource(useSession().contractService) ?? bundledLinkLocator
   const resolve = useMemo(
     () => () => resolveShortRequest(node, classes, seed),
     [node, classes, seed],
@@ -154,7 +177,11 @@ function FullRequestLanding({
   // A signed-in payer who chose the Ethereum route on the send sheet comes back here for it.
   const forceExternal = (location.state as { external?: boolean } | null)?.external === true
   const session = useSession()
-  const entered = enteredIdentity(useStore(session.identity), useStore(session.device).passkeyMap)
+  const entered = enteredIdentity(
+    useStore(session.identity),
+    useStore(session.device).passkeyMap,
+    session.page.config.rpId,
+  )
   const standing = !fragment && pathTag !== undefined
   const packet = useMemo(() => {
     // The link is untrusted input and its tag derives the payee's deposit address, which a
@@ -227,17 +254,22 @@ function SignedInRequest({
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
+  const { page } = useSession()
+  const { config, chain } = page
   const [problem, setProblem] = useState<PayProblem | null>(null)
   const [error, setError] = useState<string>()
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let cancelled = false
     ;(async () => {
       try {
         const [rollupAddress, tuple, payeeProblem] = await Promise.all([
-          rollupAddressOf(node, chainIdentity),
-          getOxideTuple(getConfig()),
-          standing ? standingProblem(resolveTagForCommit(packet.requesterTag)) : null,
+          rollupAddressOf(config, node, chainIdentity),
+          readyValue(chain.oxideTuple),
+          standing
+            ? standingProblem(resolveTagForCommit({ config, chain }, packet.requesterTag))
+            : null,
         ])
         if (cancelled) return
         const found = standing
@@ -261,7 +293,7 @@ function SignedInRequest({
               tag: packet.requesterTag,
               amount: amountDisplay ? Number(amountDisplay) : 0,
               source: "link",
-              requesterAddress: packet.requesterAddress,
+              requesterPin: packet.requesterAddress ?? packet.requesterPin,
               note: packet.note,
               link: `${pathname}${hash}`,
               standing,
@@ -276,15 +308,17 @@ function SignedInRequest({
     return () => {
       cancelled = true
     }
-  }, [packet, standing, navigate])
+  }, [packet, standing, navigate, config, chain])
 
   // The boot screen stays up through the hand-off to the send screen.
   if (!problem && !error) return <BootSplash />
   return (
-    <InvitationChrome>
+    <InvitationChrome page={page}>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         <PaySummary packet={packet} />
-        <p className="ww-paylink-summary__caption">{problem ? PROBLEM_COPY[problem] : error}</p>
+        <p className="ww-paylink-summary__caption">
+          {problem ? problemCopy(problem, packet.requesterTag) : error}
+        </p>
       </div>
     </InvitationChrome>
   )
@@ -336,6 +370,8 @@ function AccountlessRequest({
 }) {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
+  const { page } = useSession()
+  const { config, chain } = page
   const here = `${pathname}${hash}`
   const back = useBack("/")
   const { copied, share } = useLinkSharing(
@@ -346,7 +382,7 @@ function AccountlessRequest({
   // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
   const [receiving, setReceiving] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
-  const { demandBoot } = usePxeBoot()
+  const { demandBoot } = usePxeBoot(page)
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
   // Keep one resolution per packet/attempt, including development effect replay.
@@ -362,31 +398,33 @@ function AccountlessRequest({
 
   // The signed-in path reports its open from the contact send screen; this covers the
   // accountless surface (usually a no-op — a visitor with no account granted no consent).
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!own && !signedIn) reportLanding(standing ? "pay_page" : "request_link")
     if (!own) fireRequestOpened(source, packet.requestId, amount, packet.requesterTag)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
   }, [])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (inFlight.current?.packet !== packet || inFlight.current.attempt !== attempt) {
       const result = (async (): Promise<PanelState> => {
         try {
-          const config = getConfig()
           const publicClient = createPublicClient({
             chain: config.l1Chain,
             transport: l1Transport(config),
           }) as PublicClient
-          const tupleRead = getOxideTuple(config)
+          const tupleRead = readyValue(chain.oxideTuple)
           // A standing packet's one check is its payee, which the resolve pins too, so both start at
           // once. A link's checks come first: an expired link must not reach the CCIP resolver.
-          const payee = standing ? resolveTagForCommit(packet.requesterTag) : undefined
+          const page = { config, chain }
+          const payee = standing ? resolveTagForCommit(page, packet.requesterTag) : undefined
           const resolve = () =>
-            Promise.all([tupleRead, loadDepositTokens(config)]).then(([tuple, accepted]) =>
+            Promise.all([tupleRead, loadDepositTokens(page)]).then(([tuple, accepted]) =>
               resolveAccountlessRequest(packet, {
                 tuple,
                 publicClient,
-                resolveRequester: payee ? () => payee : resolveTagForCommit,
+                scans: chain.scans,
+                resolveRequester: payee ? () => payee : (tag) => resolveTagForCommit(page, tag),
                 chainId: config.l1ChainId,
                 acceptedTokens: accepted.options.map((t) => t.address),
               }),
@@ -394,7 +432,7 @@ function AccountlessRequest({
           const early = standing ? resolve() : undefined
           early?.catch(() => {})
           const [rollupAddress, tuple, payeeProblem] = await Promise.all([
-            rollupAddressOf(node, chainIdentity),
+            rollupAddressOf(config, node, chainIdentity),
             tupleRead,
             payee ? standingProblem(payee) : null,
           ])
@@ -414,14 +452,14 @@ function AccountlessRequest({
           if (e instanceof RequesterNotUpgradedError) {
             return { kind: "problem", problem: "notUpgraded" }
           }
+          if (e instanceof WalletError && e.code === "contact.requestMismatch") {
+            const reason = e.data?.reason as RequesterMismatch
+            return { kind: "problem", problem: MISMATCH_PROBLEM[reason] }
+          }
           // Registry identity failures are final and worded for the payer; anything else retries and
           // stays in the console.
           if (e instanceof WalletError && FINAL_CODES.has(e.code)) {
-            const final =
-              e.code === "contact.requestMismatch"
-                ? fmt(copy.requestMismatch, { tag: e.data?.tag ?? "" })
-                : errorMessage(e)
-            return { kind: "error", final }
+            return { kind: "error", final: errorMessage(e) }
           }
           console.error("Payment address failed to prepare", e)
           return { kind: "error" }
@@ -439,9 +477,10 @@ function AccountlessRequest({
     return () => {
       cancelled = true
     }
-  }, [packet, standing, attempt])
+  }, [packet, standing, attempt, config, chain])
 
   const result = state.kind === "resolved" ? state.result : undefined
+  const refused = state.kind === "problem" && refusesRequester(state.problem)
   // Signup returns here, where the identity branch hands the request to the send flow.
   const startSignup = () => {
     setSignup(true)
@@ -450,7 +489,7 @@ function AccountlessRequest({
 
   if (signup) {
     return (
-      <InvitationChrome>
+      <InvitationChrome page={page}>
         <Outlet />
       </InvitationChrome>
     )
@@ -458,7 +497,7 @@ function AccountlessRequest({
 
   if (receiving) {
     return (
-      <InvitationChrome>
+      <InvitationChrome page={page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
           <span className="ww-invite-modal-badge">
             <Icon name="arrow-down" size={32} color="#fff" />
@@ -507,7 +546,7 @@ function AccountlessRequest({
   }
 
   return (
-    <InvitationChrome>
+    <InvitationChrome page={page}>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         {own && (
           <span className="ww-invite__back">
@@ -517,14 +556,16 @@ function AccountlessRequest({
         <PaySummary packet={packet} />
 
         {state.kind === "problem" ? (
-          <p className="ww-paylink-summary__caption">{PROBLEM_COPY[state.problem]}</p>
+          <p className="ww-paylink-summary__caption">
+            {problemCopy(state.problem, packet.requesterTag)}
+          </p>
         ) : (
           <>
-            {/* The @tag is the identity on screen but the link supplies the address — a mismatch
-                has to outrank the pay buttons, not sit under them. */}
+            {/* The @tag is the identity on screen but the link supplies the address — an
+                unchecked @tag has to outrank the pay buttons, not sit under them. */}
             {result?.tagWarning && (
               <p className="ww-invite-modal-error" role="alert">
-                {result.tagWarning} — check with them before sending.
+                {tagWarningCopy(result.tagWarning, packet.requesterTag)}
               </p>
             )}
             <p className="ww-paylink-summary__caption">
@@ -587,7 +628,7 @@ function AccountlessRequest({
           </>
         )}
 
-        {own ? (
+        {refused ? null : own ? (
           <>
             <p className="ww-invite-modal-foot">
               This is a preview of your pay page. Share it to get paid.

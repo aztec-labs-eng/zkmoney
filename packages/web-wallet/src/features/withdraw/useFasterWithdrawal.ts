@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react"
-import type { Network } from "@obsidion/core/constants"
 import {
+  readyValue,
   WithdrawalSpeedupEstimator,
+  type BurnDurations,
   type WithdrawalSpeedupEstimate,
   type WithdrawalSpeedupNode,
 } from "@obsidion/front-core"
 import { quoteWithdrawalProverTip, type ProverTipQuote } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
-import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { SWAP_QUOTE_REFRESH_MS } from "./withdrawQuote"
 import { burnLanding } from "./burnTiming"
+import { useSession, type Session } from "../../session/session"
 
 /** A tip that saves less than this for certain is not worth paying. */
 export const FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS = 60
@@ -50,33 +51,34 @@ export function fasterWithdrawalOffer({
     : undefined
 }
 
-// Keeps the proof-latency calibration across quotes.
-let estimatorCache:
-  | { network: Network; node: WithdrawalSpeedupNode; estimator: WithdrawalSpeedupEstimator }
-  | undefined
+/** The page's estimators, which keep the proof-latency calibration across quotes. */
+export type SpeedupEstimators = WeakMap<WithdrawalSpeedupNode, WithdrawalSpeedupEstimator>
 
 /** One estimator per node, so the proof-latency calibration is shared across flows. */
 export function speedupEstimator(
-  network: Network,
+  { speedupEstimators }: Pick<Session["page"], "speedupEstimators">,
   node: WithdrawalSpeedupNode,
   publicClient: PublicClient,
 ): WithdrawalSpeedupEstimator {
-  if (estimatorCache?.network !== network || estimatorCache.node !== node) {
-    estimatorCache = {
-      network,
-      node,
-      estimator: new WithdrawalSpeedupEstimator({ node, publicClient }),
-    }
+  let estimator = speedupEstimators.get(node)
+  if (!estimator) {
+    estimator = new WithdrawalSpeedupEstimator({ node, publicClient })
+    speedupEstimators.set(node, estimator)
   }
-  return estimatorCache.estimator
+  return estimator
 }
 
-export const loadFasterWithdrawal: LoadFasterWithdrawal = async (node) => {
-  const config = getConfig()
-  const tuple = await getOxideTuple(config)
+/** The offer's reads: this device's burn timing, the burn's checkpoint and the tip for it. */
+export const loadFasterWithdrawal = async (
+  node: WithdrawalSpeedupNode,
+  durations: BurnDurations,
+  page: Pick<Session["page"], "config" | "chain" | "speedupEstimators">,
+): ReturnType<LoadFasterWithdrawal> => {
+  const { config, chain } = page
+  const tuple = await readyValue(chain.oxideTuple)
   const publicClient = l1PublicClient(config)
-  const estimate = await speedupEstimator(config.network, node, publicClient).estimate(
-    await burnLanding(),
+  const estimate = await speedupEstimator(page, node, publicClient).estimate(
+    await burnLanding(durations),
   )
   const quote = await quoteWithdrawalProverTip(publicClient, {
     chainId: BigInt(config.l1ChainId),
@@ -99,7 +101,7 @@ export interface FasterWithdrawalState {
 export function useFasterWithdrawal({
   active,
   node,
-  load = loadFasterWithdrawal,
+  load,
   refreshMs = SWAP_QUOTE_REFRESH_MS,
   answerWithinMs,
 }: {
@@ -110,10 +112,12 @@ export function useFasterWithdrawal({
   /** Stop loading after this long without a first answer; a later answer still lands. */
   answerWithinMs?: number
 }): FasterWithdrawalState {
+  const { burnDurations, page } = useSession()
   const [offer, setOffer] = useState<FasterWithdrawal | undefined>(undefined)
   const [answered, setAnswered] = useState(false)
   const on = active && node !== undefined
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     setOffer(undefined)
     setAnswered(false)
@@ -132,7 +136,7 @@ export function useFasterWithdrawal({
       }
       inFlight = true
       try {
-        const loaded = await load(node)
+        const loaded = await (load ? load(node) : loadFasterWithdrawal(node, burnDurations, page))
         if (!live) return
         loadedAt = Date.now()
         setOffer(fasterWithdrawalOffer(loaded))
@@ -154,7 +158,7 @@ export function useFasterWithdrawal({
       window.clearInterval(interval)
       window.clearTimeout(giveUp)
     }
-  }, [active, node, load, refreshMs, answerWithinMs])
+  }, [active, node, load, burnDurations, page, refreshMs, answerWithinMs])
 
   return on ? { offer, loading: !answered } : { loading: false }
 }

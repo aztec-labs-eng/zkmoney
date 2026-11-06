@@ -12,9 +12,11 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
+import { l1ChainFor, l1Transport } from "../../config/env"
+import type { Session } from "../../session/session"
 
-let service: FpcRefuelService | undefined
+/** The page's one refuel service, built on its first sponsored send; it debounces across flows. */
+export type FpcRefuel = { service?: FpcRefuelService }
 
 async function resolveFpc(contractService: ContractService): Promise<FpcRefuelTarget | undefined> {
   const address = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
@@ -24,6 +26,7 @@ async function resolveFpc(contractService: ContractService): Promise<FpcRefuelTa
 }
 
 export function maybeRefuelFpc(deps: {
+  session: Pick<Session, "page">
   wallet: ObsidionWallet
   contractService: ContractService
   /**
@@ -33,15 +36,15 @@ export function maybeRefuelFpc(deps: {
   fpc?: FpcRefuelTarget
 }): void {
   try {
-    const config = getConfig()
-    service ??= new FpcRefuelService(
+    const { config, fpcRefuel } = deps.session.page
+    fpcRefuel.service ??= new FpcRefuelService(
       deps.wallet,
       deps.wallet.node,
       () => resolveFpc(deps.contractService),
       createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
       { threshold: config.fpcRefuelThreshold },
     )
-    void service.maybeRefuel(deps.fpc)
+    void fpcRefuel.service.maybeRefuel(deps.fpc)
   } catch (error) {
     console.warn("[fpcRefuel] skipped:", error)
   }

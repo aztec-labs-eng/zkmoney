@@ -1,11 +1,10 @@
 import type { Page } from "@playwright/test"
 
-// Benign console.errors during a heavy boot — not app failures. The ContractService
-// getInstance line is an expected first-call path; "externalized for browser" is a
+// Benign console.errors during a heavy boot — not app failures. "externalized for browser" is a
 // vite polyfill notice; a bare resource 404 (no stack, asset/network noise) is not a
 // JS error. Real JS errors and uncaught exceptions (pageerror) still fail the test.
 const BENIGN_CONSOLE_ERROR =
-  /getInstance requires at least storage|externalized for browser|Failed to load resource/i
+  /externalized for browser|Failed to load resource/i
 
 // Proof timings: the ticket prover's laps and the sdk's per-tx split (VITE_PROVE_TX_PERF_LOGS).
 const PROOF_TIMING = /\[golden-ticket\]|\[Perf\]\[ProveTx\]/
@@ -36,4 +35,10 @@ export function forwardBrowserProblems(page: Page, label = "browser"): void {
     console.log(`[${label}:${type}] ${text.slice(0, 500)}`)
   })
   page.on("pageerror", (err) => console.log(`[${label}:pageerror] ${String(err).slice(0, 500)}`))
+  // A request the network failed, with Chromium's reason; a navigation cancelling its own is not one.
+  page.on("requestfailed", (request) => {
+    const reason = request.failure()?.errorText ?? "unknown"
+    if (reason !== "net::ERR_ABORTED")
+      console.log(`[${label}:requestfailed] ${request.url().slice(0, 300)} ${reason}`)
+  })
 }

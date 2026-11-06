@@ -8,7 +8,7 @@ name: CI — Metrics export
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI3]
     types: [completed]
   workflow_dispatch:
     inputs:

@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { isPaylinkWindowNotOpenRevert, isPaylinkWindowRevert } from "@obsidion/front-core"
 import type { LinkStatus, PaymentLink } from "./types"
@@ -121,15 +122,20 @@ export function useClaimCountdown(
   node: AztecNode | undefined,
 ): string | undefined {
   const [grid, setGrid] = useState<SlotGrid>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!node) return
     let live = true
-    Promise.resolve()
-      .then(() => node.getL1Constants())
-      .then(
-        (c) => live && setGrid({ genesis: Number(c.l1GenesisTime), slotDuration: c.slotDuration }),
-        () => {}, // No grid: the label steps with each block.
-      )
+    // Without L1 constants there is no grid, and the label steps with each block.
+    void bestEffort(
+      "unknown",
+      Promise.resolve()
+        .then(() => node.getL1Constants())
+        .then(
+          (c) =>
+            live && setGrid({ genesis: Number(c.l1GenesisTime), slotDuration: c.slotDuration }),
+        ),
+    )
     return () => {
       live = false
     }
@@ -140,6 +146,7 @@ export function useClaimCountdown(
   // says "about" until then.
   const [lead, setLead] = useState<number>()
   const firstRead = useRef<number>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (chainNow === undefined) return
     if (firstRead.current === undefined) firstRead.current = chainNow
@@ -147,6 +154,7 @@ export function useClaimCountdown(
   }, [chainNow])
 
   const [now, setNow] = useState<number>()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!claimWait) return
     const read = () => setNow(Date.now() / 1000)

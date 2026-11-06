@@ -7,12 +7,14 @@
  * balance.
  */
 import { useEffect, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"
 import { mainnet, optimism } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
+import { useSession } from "../../session/session"
 
 /** ether.fi's factory: TopUpSourceFactory on Ethereum mainnet, EtherFiSafeFactory on Optimism. */
 export const ETHERFI_FACTORY: Address = "0xF4e147Db314947fC1275a8CbB6Cde48c510cd8CF"
@@ -97,8 +99,7 @@ export const PUBLIC_OPTIMISM_RPC_URL = "https://optimism-rpc.publicnode.com"
  * since a testnet or sandbox build's L1 client points at another chain.
  * `VITE_ETHEREUM_MAINNET_RPC_URL` names that RPC; the public one stands in otherwise.
  */
-export function etherfiFactoryClient(): Reader {
-  const config = getConfig()
+export function etherfiFactoryClient(config: WebWalletConfig): Reader {
   if (config.network === Network.MAINNET) return l1PublicClient(config)
   const url = import.meta.env.VITE_ETHEREUM_MAINNET_RPC_URL || PUBLIC_MAINNET_RPC_URL
   return createPublicClient({ chain: mainnet, transport: http(url, { timeout: 15_000 }) })
@@ -110,8 +111,8 @@ export function etherfiOptimismClient(): Reader {
   return createPublicClient({ chain: optimism, transport: http(url, { timeout: 15_000 }) })
 }
 
-const liveDeps = (): EtherfiCheckDeps => ({
-  mainnet: etherfiFactoryClient(),
+const liveDeps = (config: WebWalletConfig): EtherfiCheckDeps => ({
+  mainnet: etherfiFactoryClient(config),
   optimism: etherfiOptimismClient(),
 })
 
@@ -124,14 +125,16 @@ export function useEtherfiAddressVerdict(
   address: Address | null,
   waitMs?: number,
 ): EtherfiAddressVerdict {
+  const { config } = useSession().page
   const [result, setResult] = useState<{ address: Address; verdict: EtherfiAddressVerdict }>()
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!address) return
     let active = true
     const timer = setTimeout(() => {
-      checkEtherfiAddress(address, liveDeps())
-        .catch((): EtherfiAddressVerdict => ({ kind: "unknown" }))
+      bestEffort("unknown", checkEtherfiAddress(address, liveDeps(config)))
+        .then((verdict): EtherfiAddressVerdict => verdict ?? { kind: "unknown" })
         .then((verdict) => {
           if (active) setResult({ address, verdict })
         })
@@ -150,7 +153,7 @@ export function useEtherfiAddressVerdict(
       clearTimeout(timer)
       clearTimeout(cap)
     }
-  }, [address, waitMs])
+  }, [address, waitMs, config])
 
   // Keyed by address, so the render that brings a new address never carries the last one's verdict.
   if (!address) return { kind: "idle" }

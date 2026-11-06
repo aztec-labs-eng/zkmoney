@@ -15,14 +15,12 @@ vi.mock("../../../src/features/registration/registrationResume", () => ({
 }))
 vi.mock("../../../src/config/classArtifacts", () => ({ getWebOxideToken: () => {} }))
 vi.mock("../../../src/config/oxideTuple", () => ({}))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOriginal) => ({
   moveCount: (
     await importOriginal<typeof import("../../../src/features/backupPasskey/backupMoveTokens")>()
   ).moveCount,
   readMoveBalances: () => {},
 }))
-vi.mock("../../../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => {} }))
 vi.mock("../../../src/features/savings/savingsTasks", () => ({
   useSavingsMovesReplayed: () => true,
 }))
