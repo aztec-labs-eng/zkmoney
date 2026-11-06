@@ -54,7 +54,7 @@ export AWS_PROFILE=zkmoney-staging
 pnpm --filter @obsidion/marketing-web build --base=/previews/marketing-pr-<n>/
 .github/scripts/marketing-web-publish.sh staging marketing-pr-<n>
 # delete
-aws s3 rm --recursive "s3://$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh staging apex/bucket)/previews/marketing-pr-<n>/"
+aws s3 rm --recursive "s3://$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging apex/bucket)/previews/marketing-pr-<n>/"
 ```
 
 ## Analytics

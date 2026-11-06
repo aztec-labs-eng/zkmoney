@@ -1,26 +1,30 @@
 # deployctl
 
-Deploys a target (`dev`, `staging`, `prod`, `playground/<deployment>`) from a workstation or CI with the same commands. `bin/deployctl` routes each command to the script that owns it; `deployctl --help` lists them.
+Deploys a target (`dev`, `staging`, `prod`, `playground/<deployment>`) from a workstation or CI with the same commands. `bin/deployctl` routes each command to the script that owns it; `deployctl --help` lists them. The layout follows oxide's deployer: shell under `bash/`, TypeScript under `src/`, each grouped by component.
 
 ## Layout
 
 ```
-bin/deployctl     the router
-deploy.sh         every selected layer, one commit, one identity
-go_live.sh        deploy.sh's steps after every track has succeeded
-lib/              shared by every layer: target, profile, artifacts, tracks
-infra/            prepare.sh, deploy.sh, lib/
-backend/          prepare.sh, deploy.sh, lib/
-contracts/        prepare.sh, deploy.sh, lib/
-web/              prepare.sh, deploy.sh, lib/
-src/              the TypeScript target resolver and playground setup
+bin/deployctl         the router
+bash/
+  lib/                sourced only: <component>_common.sh function libraries and run_tracks.sh
+  shared/             runnable helpers more than one component calls
+  deploy/             deploy_all.sh, plan_config_profile.sh, go_live.sh: the only scripts that combine components
+  infra/              prepare_infra.sh, deploy_infra.sh and their steps
+  backend/            prepare_backend.sh, deploy_backend.sh and their steps
+  contracts/          prepare_contracts.sh, deploy_contracts.sh and their steps
+  web/                prepare_web.sh, deploy_web.sh and their steps
+  config_profile/     the config profile and its class release: snapshot, compose, publish, promote
+src/
+  target/             resolves a target into its settings
+  playground/         a playground deployment's secrets, env and database
+test/
 ```
 
 ## Rules
 
-- `prepare` builds and checks; nothing live changes. `deploy` ships, running whatever prepare it needs. `web deploy` is the exception: it publishes the bundle `web prepare` built.
-- Entrypoints parse their own flags and call lib scripts in order.
-- A layer's `lib/` is private to it. Layers never call each other; only `deploy.sh` and `go_live.sh` combine them.
-- `lib/` never calls into a layer.
-- Lib scripts are named `verb_object.sh`; sourced ones say so in their usage line.
-- No script is longer than 200 lines.
+- Shell orchestrates; TypeScript builds and validates documents.
+- `prepare_<component>.sh` builds and checks; nothing live changes. `deploy_<component>.sh` ships, running whatever prepare it needs. `deploy_web.sh` is the exception: it publishes the bundle `prepare_web.sh` built.
+- Components never call each other; only `bash/deploy/` combines them.
+- `bash/lib/` holds only sourced files; everything else is a runnable step.
+- Every script is named `verb_object`, and no file is longer than 200 lines.

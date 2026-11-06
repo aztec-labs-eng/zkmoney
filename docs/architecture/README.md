@@ -115,8 +115,8 @@ Nothing hard-codes another service's address. Two mechanisms carry it.
 
 | Mechanism | What it is | Written by | Read by |
 | --- | --- | --- | --- |
-| Config profile | Public JSON at `cdn.<zone>/profiles/v5/current.json`: contract addresses, node URL, public L1 RPC, service URLs, Oxide manifest pointer | The deploy (`packages/tooling/deployctl/lib/profile`) | Wallet at boot (a copy is baked into each build as a fallback), account-service at boot |
-| SSM facts | Plain strings under `/obsidion/<env>/facts/*`: bucket names, distribution ids, ECR URL, cluster, service URLs | Terraform (`iac/zkmoney-app/ssm-facts.tf`) | Deploy scripts (`packages/tooling/deployctl/lib/target/read_ssm_facts.sh`) |
+| Config profile | Public JSON at `cdn.<zone>/profiles/v5/current.json`: contract addresses, node URL, public L1 RPC, service URLs, Oxide manifest pointer | The deploy (`packages/tooling/deployctl/bash/config_profile`) | Wallet at boot (a copy is baked into each build as a fallback), account-service at boot |
+| SSM facts | Plain strings under `/obsidion/<env>/facts/*`: bucket names, distribution ids, ECR URL, cluster, service URLs | Terraform (`iac/zkmoney-app/ssm-facts.tf`) | Deploy scripts (`packages/tooling/deployctl/bash/shared/read_ssm_facts.sh`) |
 | SSM secrets | SecureStrings under `/obsidion/<env>/<service>/*` | Operators (`iac/scripts/seed-secrets.sh`) | Each service at boot, scoped by IAM to its own path |
 
 ```mermaid

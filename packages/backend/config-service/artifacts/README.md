@@ -2,7 +2,7 @@
 
 No manifest is committed here. The store is the record: the profile version pins the exact manifest bytes with `artifactManifestSha256`, and the manifest and its blobs are create-only objects under `artifacts/<generation>/`. To audit a release, fetch `artifacts/<generation>/<version>.json` from the tier's CDN and compare its hash with the promoted profile's pin.
 
-The ordinary deployment needs no manifest input. It carries the promoted manifest forward, adds the classes compiled by that run, generates the new version's manifest inside `.deploy-state/profiles/artifact-release`, pins its checksum into the composed profile, and passes that bundle between workflow jobs. `publish_artifact_release.sh` discovers the generated files from the profile version.
+The ordinary deployment needs no manifest input. It carries the promoted manifest forward, adds the classes compiled by that run, generates the new version's manifest inside `.deploy-state/profiles/artifact-release`, pins its checksum into the composed profile, and passes that bundle between workflow jobs. `publish_class_release.sh` discovers the generated files from the profile version.
 
 Each manifest is the complete compatibility closure for that wallet deployment, not just its newly built contracts. Preserve every class the deployment can create or must still consume through migration, recovery, paylink, withdrawal or account history. A manifest carries checksums only: clients fetch each blob at `<profile origin>/artifacts/<generation>/<sha256>.json`, derived from the profile URL the same way the manifest URL is. Manifests published before 0.14.0 also name a `url` per blob, which clients accept only when it equals that derivation; the publisher refuses a new manifest that names one.
 

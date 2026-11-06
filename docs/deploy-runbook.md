@@ -167,7 +167,7 @@ Two failure modes stop a deploy by design:
 
 - **Manifest gate.** Oxide's mainnet manifest ships a ZERO `accountFactory` placeholder until
   their ERC-4337 stack lands there (their PRs #526/#550/#551). Until they ship the field, every
-  consumer fails loudly: `packages/tooling/deployctl/contracts/lib/check_manifest_factory.sh` refuses the deploy at the
+  consumer fails loudly: `packages/tooling/deployctl/bash/contracts/check_manifest_factory.sh` refuses the deploy at the
   earliest gate (run by `deployctl deploy`'s gates before terraform, and by
   `run_contract_deployer.sh --preflight`), and wallet/CLI consumers reject
   absent/zero/malformed values. A refused mainnet deploy is the gate working — wait for oxide.

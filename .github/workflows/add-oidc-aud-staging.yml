@@ -128,7 +128,7 @@ jobs:
             /obsidion/staging/deploy/ FPC_PASSWORD
           OPTIONAL_PARAMS: |
             /obsidion/staging/deploy/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
-        run: packages/tooling/deployctl/contracts/lib/fetch_deploy_params.sh
+        run: packages/tooling/deployctl/bash/contracts/fetch_deploy_params.sh
 
       - name: Add aud
         working-directory: packages/backend/oidc-jwk-cron

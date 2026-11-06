@@ -21,7 +21,8 @@ shift 2 2>/dev/null || {
   exit 1
 }
 
-source "$(dirname "${BASH_SOURCE[0]}")/../../packages/tooling/deployctl/lib/target/load_target_env.sh" "${ENV}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../packages/tooling/deployctl/bash/lib/target_common.sh"
+load_target_env "${ENV}"
 ENV="${TARGET_ENVIRONMENT}"
 
 case "$ENV" in

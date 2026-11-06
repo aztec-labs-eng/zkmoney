@@ -160,7 +160,7 @@ jobs:
               [[ "$REF" == refs/heads/* ]] || { echo "Playground requires a branch" >&2; exit 1; }
               [[ "${TARGET#playground/}" =~ ^[a-z]([a-z0-9-]{0,6}[a-z0-9])?$ ]] || { echo "Invalid deployment name" >&2; exit 1; }
               : "${PLYG_MANIFEST:?oxide_manifest_url required}" "${PLYG_PORTAL:?oxide_portal required}" "${PLYG_GENERATION:?manifest_aztec_version required}"
-              source_generation="$(node --input-type=module -e 'import { generationForSource } from "./packages/tooling/deployctl/src/target.ts"; console.log(generationForSource(process.cwd()))')"
+              source_generation="$(node --input-type=module -e 'import { generationForSource } from "./packages/tooling/deployctl/src/target/resolve_target.ts"; console.log(generationForSource(process.cwd()))')"
               [ "$PLYG_GENERATION" = "$source_generation" ] || { echo "Generation must match the source branch" >&2; exit 1; }
               ;;
             dev)
@@ -191,7 +191,7 @@ jobs:
               exit 1
               ;;
           esac
-          node packages/tooling/deployctl/src/cli.ts resolve "$TARGET"
+          node packages/tooling/deployctl/src/target/write_resolved_target.ts "$TARGET"
 
   deploy:
     name: Deploy (${{ inputs.target }})

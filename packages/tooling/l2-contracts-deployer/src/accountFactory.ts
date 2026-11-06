@@ -14,7 +14,7 @@ import type { Address, Hex } from "viem"
 /**
  * The manifest's accountFactory, or a failure naming the ownership gate. Mainnet's manifest
  * carries a zero placeholder until oxide ships their ERC-4337 stack there. The deploy pipeline's
- * pre-terraform gate (packages/tooling/deployctl/contracts/lib/check_manifest_factory.sh) mirrors this check in shell.
+ * pre-terraform gate (packages/tooling/deployctl/bash/contracts/check_manifest_factory.sh) mirrors this check in shell.
  */
 export function requireManifestFactory(value: unknown): string {
   try {

@@ -17,7 +17,7 @@ export OXIDE_PORTAL="0x..."
 pnpm run:deploy -n testnet
 ```
 
-A manual run loads `.env` from this directory; `.env.example` lists the keys and the table below describes them. In CI the secrets come from SSM through `packages/tooling/deployctl/contracts/lib/run_contract_deployer.sh`; never commit a real key.
+A manual run loads `.env` from this directory; `.env.example` lists the keys and the table below describes them. In CI the secrets come from SSM through `packages/tooling/deployctl/bash/contracts/run_contract_deployer.sh`; never commit a real key.
 
 ## Network defaults
 

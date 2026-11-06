@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const SCRIPT = join(REPO_ROOT, "packages/tooling/deployctl/contracts/lib/check_manifest_factory.sh")
+const SCRIPT = join(REPO_ROOT, "packages/tooling/deployctl/bash/contracts/check_manifest_factory.sh")
 const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const FACTORY = "0x1111111111111111111111111111111111111111"
 

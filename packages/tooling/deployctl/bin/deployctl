@@ -3,12 +3,13 @@
 # dev|staging|prod|playground/<deployment> and prints its own flags with --help.
 #
 #   deploy             every selected layer, one commit, one identity
+#   plan               compose the config profile a deploy would publish, sending nothing
 #   resolve            print the resolved target
 #   infra prepare      terraform plan; --pr upserts the plan comment
 #   infra deploy       terraform apply; a playground deployment also seeds secrets and its database
 #   backend prepare    build and push the service images
 #   backend deploy     prepare, then roll the services
-#   contracts prepare  compose the profile a deploy would publish, sending nothing
+#   contracts prepare  plan the contract graph, sending nothing
 #   contracts deploy   deploy the contract graph
 #   web prepare        build the wallet bundle for the target
 #   web deploy         publish the built wallet bundle
@@ -21,11 +22,12 @@ DEPLOYCTL="$(cd "$(dirname "$0")/.." && pwd)"
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; }
 
 case "${1:-} ${2:-}" in
-  "deploy "*) shift; exec "${DEPLOYCTL}/deploy.sh" "$@" ;;
-  "resolve --target") exec node "${DEPLOYCTL}/src/cli.ts" resolve "${3:?--target needs a value}" ;;
+  "deploy "*) shift; exec "${DEPLOYCTL}/bash/deploy/deploy_all.sh" "$@" ;;
+  "plan "*) shift; exec "${DEPLOYCTL}/bash/deploy/plan_config_profile.sh" "$@" ;;
+  "resolve --target") exec node "${DEPLOYCTL}/src/target/write_resolved_target.ts" "${3:?--target needs a value}" ;;
   "infra prepare" | "infra deploy" | "backend prepare" | "backend deploy" | \
     "contracts prepare" | "contracts deploy" | "web prepare" | "web deploy")
-    script="${DEPLOYCTL}/$1/$2.sh"
+    script="${DEPLOYCTL}/bash/$1/$2_$1.sh"
     shift 2
     exec "${script}" "$@"
     ;;

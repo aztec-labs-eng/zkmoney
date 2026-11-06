@@ -86,7 +86,7 @@ Disposable v6 environments with the old profile shape must reset their config-se
 
 ## Backend roll
 
-How a new image replaces a running service (`packages/tooling/deployctl/backend/lib/roll_services.sh` and `roll_ecs_service.sh`).
+How a new image replaces a running service (`packages/tooling/deployctl/bash/backend/roll_services.sh` and `roll_ecs_service.sh`).
 
 ```mermaid
 sequenceDiagram

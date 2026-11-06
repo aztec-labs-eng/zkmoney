@@ -191,7 +191,7 @@ The CDN implements the serving contract (spelled out in
 `vite.config.ts`), the SPA rewrite in a viewer-request CloudFront Function for extension-less
 non-`/assets/` paths only (a missing asset 404s — `index.html` served where `sqlite3.wasm` was
 expected hangs the PXE boot), no CSP, and per-file-class cache headers set at upload by
-`packages/tooling/deployctl/web/lib/publish_wallet_bundle.sh`.
+`packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh`.
 
 Every build writes `dist/build-target.json`: the profile pair it was built against and, under
 `bakedProfile`, the document it baked (`profileId`, `network`, `current`, `publishedAt`, the

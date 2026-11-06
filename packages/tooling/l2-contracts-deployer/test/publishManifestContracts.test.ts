@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const PROFILE_SCRIPTS = join(REPO_ROOT, "packages/tooling/deployctl/lib/profile")
+const PROFILE_SCRIPTS = join(REPO_ROOT, "packages/tooling/deployctl/bash/config_profile")
 
 const TARGET = "staging"
 const NETWORK = "testnet"
@@ -330,9 +330,9 @@ describe("publish: the store accepts only what the validator accepts", () => {
     })
   }
   const runPublishVersion = (overrides?: Record<string, string | undefined>, target?: string) =>
-    runProfileScript("publish_profile_version.sh", overrides, target)
+    runProfileScript("publish_config_profile.sh", overrides, target)
   const runPromote = (overrides?: Record<string, string | undefined>, target?: string) =>
-    runProfileScript("promote_profile_version.sh", overrides, target)
+    runProfileScript("promote_config_profile.sh", overrides, target)
 
   it("refuses a composed document whose only entry is missing a layer's slice", () => {
     write(envelope())

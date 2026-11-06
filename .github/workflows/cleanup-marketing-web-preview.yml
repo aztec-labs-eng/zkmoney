@@ -47,8 +47,8 @@ jobs:
         env:
           HANDLE: marketing-pr-${{ github.event.pull_request.number }}
         run: |
-          bucket="$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh staging apex/bucket)"
-          dist_id="$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh staging apex/distribution-id)"
+          bucket="$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging apex/bucket)"
+          dist_id="$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging apex/distribution-id)"
           aws s3 rm --recursive --only-show-errors "s3://${bucket}/previews/${HANDLE}/"
           aws cloudfront create-invalidation --distribution-id "${dist_id}" \
             --paths "/previews/${HANDLE}/*" --no-cli-pager >/dev/null

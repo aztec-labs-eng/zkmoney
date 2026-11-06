@@ -1,4 +1,4 @@
-# Runs packages/tooling/deployctl/web/lib/toggle_maintenance_page.sh from the Actions UI. Staging and prod dispatch from
+# Runs packages/tooling/deployctl/bash/web/toggle_maintenance_page.sh from the Actions UI. Staging and prod dispatch from
 # main, dev from any branch. Prod waits for a `maintenance-production` reviewer.
 name: Web Wallet Maintenance
 run-name: Web wallet ${{ inputs.page }} ${{ inputs.mode }} (${{ inputs.target }})
@@ -69,4 +69,4 @@ jobs:
           MODE: ${{ inputs.mode }}
           PAGE: ${{ inputs.page }}
           UNTIL: ${{ inputs.until }}
-        run: packages/tooling/deployctl/web/lib/toggle_maintenance_page.sh "${TARGET}" "${MODE}" "${PAGE}" "${UNTIL}"
+        run: packages/tooling/deployctl/bash/web/toggle_maintenance_page.sh "${TARGET}" "${MODE}" "${PAGE}" "${UNTIL}"

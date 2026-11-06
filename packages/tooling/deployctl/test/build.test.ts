@@ -21,17 +21,13 @@ test("the build wrapper uses the playground node default or override instead of 
     writeFileSync(join(root, path), content)
   }
   try {
-    for (const file of [
-      "packages/tooling/deployctl/web/lib/build_wallet_bundle.sh",
-      "packages/tooling/deployctl/web/lib/load_wallet_target_env.sh",
-      "packages/tooling/deployctl/lib/target/load_target_env.sh",
-      "packages/tooling/deployctl/lib/target/load_playground_env.sh",
-      "packages/tooling/deployctl/src/target.ts",
-      "packages/tooling/deployctl/src/cli.ts",
-      "packages/tooling/deployctl/src/playground.ts",
+    for (const path of [
+      "packages/tooling/deployctl/bash/web/build_wallet_bundle.sh",
+      "packages/tooling/deployctl/bash/lib",
+      "packages/tooling/deployctl/src",
     ]) {
-      mkdirSync(dirname(join(root, file)), { recursive: true })
-      cpSync(join(repository, file), join(root, file))
+      mkdirSync(dirname(join(root, path)), { recursive: true })
+      cpSync(join(repository, path), join(root, path), { recursive: true })
     }
     write("package.json", '{"type":"module"}')
     write("packages/contracts/package.json", '{"dependencies":{"@aztec-labs/aztec.js":"v6.0.0"}}')
@@ -65,7 +61,7 @@ console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]
     const build = (nodeUrl: string) => {
       const built = spawnSync(
         "bash",
-        ["packages/tooling/deployctl/web/lib/build_wallet_bundle.sh", "playground/abcdefgh"],
+        ["packages/tooling/deployctl/bash/web/build_wallet_bundle.sh", "playground/abcdefgh"],
         { cwd: root, env: { ...env, NODE_URL: nodeUrl, SAVED_NODE: nodeUrl || env.PLYG_V6_NODE_URL }, encoding: "utf8" },
       )
       assert.equal(built.status, 0, built.stderr)

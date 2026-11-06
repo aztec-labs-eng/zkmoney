@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const SCRIPT = join(REPO_ROOT, "packages/tooling/deployctl/lib/profile/snapshot_current_profile.sh")
+const SCRIPT = join(REPO_ROOT, "packages/tooling/deployctl/bash/config_profile/snapshot_config_profile.sh")
 const dirs: string[] = []
 
 function harness(current: unknown | undefined, previous?: unknown, target = "staging") {

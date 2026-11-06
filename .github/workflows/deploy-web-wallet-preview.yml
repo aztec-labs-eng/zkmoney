@@ -174,7 +174,7 @@ jobs:
         run: |
           zone="$STAGING_HOST_ZONE"
           if [ "$TARGET" = prod-preview ]; then
-            zone="$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh staging web-wallet/prod-preview/host-zone)"
+            zone="$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/prod-preview/host-zone)"
             [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/zkmoney-app as staging"; exit 1; }
           fi
           echo "host_zone=$zone" >> "$GITHUB_OUTPUT"
@@ -190,7 +190,7 @@ jobs:
         run: |
           args=(staging "$HANDLE")
           [ "$TARGET" != prod-preview ] || args+=(--prod-backed)
-          packages/tooling/deployctl/web/lib/publish_wallet_bundle.sh "${args[@]}"
+          packages/tooling/deployctl/bash/web/publish_wallet_bundle.sh "${args[@]}"
 
       - name: Report preview on PR (sticky comment)
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
