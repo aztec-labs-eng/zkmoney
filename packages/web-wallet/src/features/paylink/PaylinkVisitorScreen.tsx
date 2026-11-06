@@ -449,6 +449,7 @@ export function PaylinkVisitorScreen({
           record={withdrawal}
           reason={exit}
           linkFragment={link.fragment}
+          pace={session.pace}
           onClose={() => setExit(null)}
         />
       )}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import type { Address } from "viem"
 import { readL1DepositTokenBalance, type L1TokenBalance } from "./l1DepositTokenBalance"
-import { pollEvery } from "@obsidion/core/cadence"
+import type { Pace } from "@obsidion/core/cadence"
 
 export type { L1TokenBalance }
 
@@ -16,8 +16,10 @@ export function useL1TokenBalance(opts: {
   account: Address | null
   wrongChain: boolean
   token?: Address
+  /** The page's: the refresh is a poll. */
+  pace: Pick<Pace, "every">
 }): L1TokenBalance | undefined {
-  const { account, wrongChain, token } = opts
+  const { account, wrongChain, token, pace } = opts
   const [balance, setBalance] = useState<L1TokenBalance>()
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export function useL1TokenBalance(opts: {
       if (document.visibilityState === "visible") void read()
     }
     void read()
-    const timer = pollEvery(L1_BALANCE_REFRESH_MS, read)
+    const timer = pace.every(L1_BALANCE_REFRESH_MS, read) // slice-check-ignore: ZKM-1630
     window.addEventListener("focus", read)
     document.addEventListener("visibilitychange", onVisible)
     return () => {
@@ -51,7 +53,7 @@ export function useL1TokenBalance(opts: {
       window.removeEventListener("focus", read)
       document.removeEventListener("visibilitychange", onVisible)
     }
-  }, [account, wrongChain, token])
+  }, [account, wrongChain, token, pace])
 
   return balance
 }

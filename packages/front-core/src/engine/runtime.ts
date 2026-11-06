@@ -1,4 +1,4 @@
-import { pollAfter, pollMark } from "@obsidion/core/cadence"
+import type { Pace } from "@obsidion/core/cadence"
 import { logger } from "../utils/logger"
 import type { Database } from "./database"
 import { bestEffort, WalletError } from "./errors"
@@ -21,7 +21,10 @@ export type Needs = Record<string, Resource<unknown>>
 export type Ready<N extends Needs> = { [K in keyof N]: N[K] extends Resource<infer V> ? V : never }
 
 export interface RunBase {
-  /** Aborted on stop, on a need leaving ready, or on hide for a pausing task. Every wait in a run ends on it: `within`. */
+  /**
+   * Aborted on stop, on a need leaving ready, or on hide for a pausing task. Every wait in a run
+   * ends on it: `within`.
+   */
   signal: AbortSignal
   /** Woken, started, shown or given its needs; not run by the cadence or a backoff retry. */
   woken: boolean
@@ -66,6 +69,8 @@ export interface RuntimeDeps {
   db: Database
   milestones: Pick<Milestones, "after" | "reached">
   visible: ReadonlyStore<boolean>
+  /** The page's: a task's cadence waits on it, as every poll does. */
+  pace: Pick<Pace, "after" | "mark">
 }
 
 export interface Runtime {
@@ -164,9 +169,9 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     needValues(slot) !== undefined && (slot.spec.every === "once" || paced(slot) || shown)
 
   /**
-   * The next run after `ms`. A cadence is a poll on outside state: it waits as every poll does
-   * (`@obsidion/core/cadence`), so the environment may shorten it or run it on a change. A backoff is not a poll
-   * and keeps its own timer. A cadence given the {@link pollMark} its run began at also runs at once on a wake that
+   * The next run after `ms`. A cadence is a poll on outside state: it waits on `deps.pace`, so the
+   * environment may shorten it or run it on a change. A backoff is not a poll and keeps its own
+   * timer. A cadence given the {@link Pace.mark} its run began at also runs at once on a wake that
    * came during the run, which no wait was there to hear.
    */
   const schedule = (slot: Slot, ms: number | undefined, cadence = false, since?: number) => {
@@ -174,7 +179,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     slot.cancel = undefined
     if (ms === undefined) return
     if (cadence) {
-      slot.cancel = pollAfter(ms, () => go(slot, false), since)
+      slot.cancel = deps.pace.after(ms, () => go(slot, false), since)
       return
     }
     const timer = setTimeout(() => go(slot, false), ms)
@@ -224,7 +229,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     if (!values) return
     slot.values = values
     schedule(slot, undefined)
-    const began = pollMark()
+    const began = deps.pace.mark()
     const run = (slot.run = new AbortController())
     const waiters = slot.waiters.splice(0)
     const release = () => {
@@ -301,8 +306,8 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     await needsReady(slot)
     // Always yields, so a wake issued beside the start joins the first run.
     if (!(await (spec.after ? deps.milestones.after(spec.after, ended.signal) : true))) return
-    // Read through the writer, so a save an earlier runtime queued lands first. A backoff that cannot
-    // be read is none: the run goes ahead.
+    // Read through the writer, so a save an earlier runtime queued lands first. A backoff that
+    // cannot be read is none: the run goes ahead.
     const saved =
       !stopped &&
       (await bestEffort(

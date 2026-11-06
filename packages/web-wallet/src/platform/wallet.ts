@@ -4,6 +4,7 @@
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
+import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import {
   memoryStore,
@@ -77,33 +78,36 @@ function clearDownloadReloads(): void {
   }
 }
 
-/** The wallet pinned to the identity the active tab checked against L1. */
-const createWallet: CreateWallet = (node, { store, identity }, bb) => {
-  const config = getConfig()
-  const pxeConfig = {
-    proverEnabled: config.proverEnabled,
-    proveTxPerfLogs: true,
-    l1ChainId: l1ChainIdForNetwork(config.network),
-  }
-  return ObsidionWallet.create(
-    node,
-    pxeConfig,
-    {
-      loggers: {
-        pxe: createLogger("pxe"),
-        store: createLogger("pxe:store"),
-        prover: createLogger("pxe:prover"),
+/** The wallet pinned to the identity the active tab checked against L1, its waits on `pace`. */
+export const createWallet =
+  (pace: Pace): CreateWallet =>
+  (node, { store, identity }, bb) => {
+    const config = getConfig()
+    const pxeConfig = {
+      proverEnabled: config.proverEnabled,
+      proveTxPerfLogs: true,
+      l1ChainId: l1ChainIdForNetwork(config.network),
+    }
+    return ObsidionWallet.create(
+      node,
+      pxeConfig,
+      {
+        loggers: {
+          pxe: createLogger("pxe"),
+          store: createLogger("pxe:store"),
+          prover: createLogger("pxe:prover"),
+        },
+        // The boot's bb.js, so the first proof downloads it no second time.
+        proverOrOptions: bb,
+        store,
       },
-      // The boot's bb.js, so the first proof downloads it no second time.
-      proverOrOptions: bb,
-      store,
-    },
-    {
-      chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
-      networkId: identity.rollupAddress,
-    },
-  )
-}
+      {
+        chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
+        networkId: identity.rollupAddress,
+        pace,
+      },
+    )
+  }
 
 /**
  * Boots the PXE. A tab another tab took over while it booted keeps it pending: it is reloading, and
@@ -145,7 +149,7 @@ let page: Resource<ObsidionWallet> | undefined
 export function startPageWallet(
   node: AztecNode,
   target: PxeTarget,
-  create: CreateWallet = createWallet,
+  create: CreateWallet,
 ): Resource<ObsidionWallet> {
   if (page) return page
   const built = resource("wallet", { from: [], lazy: true, backoff: "manual" }, () =>

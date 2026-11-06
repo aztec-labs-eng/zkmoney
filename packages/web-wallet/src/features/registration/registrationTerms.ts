@@ -341,15 +341,3 @@ export function registrationDepositCredit(input: {
   if (gross < floor) return { short: true }
   return { credit: gross > feeOwed ? gross - feeOwed : 0n, short: false }
 }
-
-/** "3 days", "5 hours", "40 minutes" left until `deadlineMs`, or "" once it has passed. */
-export function formatRemaining(deadlineMs: number, nowMs: number): string {
-  const left = deadlineMs - nowMs
-  if (left <= 0) return ""
-  const minutes = Math.ceil(left / 60_000)
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`
-  const hours = Math.round(left / 3_600_000)
-  if (hours < 48) return `${hours} hour${hours === 1 ? "" : "s"}`
-  const days = Math.round(left / 86_400_000)
-  return `${days} day${days === 1 ? "" : "s"}`
-}

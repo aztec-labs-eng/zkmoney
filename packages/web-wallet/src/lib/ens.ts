@@ -1,4 +1,3 @@
-import { foreignPollMs } from "@obsidion/core/cadence"
 import type { EnsClient } from "@obsidion/front-core"
 import { createPublicClient } from "viem"
 import { getConfig, l1ChainFor, l1Transport } from "../config/env"
@@ -8,9 +7,5 @@ export function ensClient(): EnsClient | null {
   const config = getConfig()
   const chain = l1ChainFor(config.l1ChainId)
   if (!chain.contracts?.ensUniversalResolver) return null
-  return createPublicClient({
-    pollingInterval: foreignPollMs(4_000),
-    chain,
-    transport: l1Transport(config),
-  })
+  return createPublicClient({ chain, transport: l1Transport(config) })
 }

@@ -139,6 +139,7 @@ vi.mock("../../../src/session/session", async () => {
     },
     balanceStore: stored.balances,
     registrations,
+    pace: (await import("@obsidion/core/cadence")).createPace(),
   }
   return {
     openedSession: core.memoryStore({ operations }).readonly,

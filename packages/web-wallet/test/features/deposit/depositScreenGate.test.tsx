@@ -1,5 +1,5 @@
 /** Guards: no address while the claim is unsettled; one per open; no early spot; the right QR. */
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -25,7 +25,6 @@ const resolveDefault = async (...args: unknown[]): Promise<DepositAddress> => {
 }
 const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(resolveDefault)
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
-const CREATING = "Creating your address..."
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: { networkId: "0xnet" } }
@@ -118,7 +117,6 @@ const { DepositScreen } = await import("../../../src/features/deposit/DepositScr
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { seedRegistration } = await import("../../support/registrationFixtures")
-const { showReportableError } = await import("../../../src/errors/errorModal")
 const { AddressesPublishingError } = await import(
   "../../../src/features/deposit/addressesPublishing"
 )
@@ -272,82 +270,6 @@ describe("DepositScreen — claiming gate", () => {
     expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
       "Generate",
     )
-  })
-
-  it("resolves one address per open, even when its effects run twice", async () => {
-    localStorage.clear()
-    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    await act(async () => {
-      root.render(
-        <React.StrictMode>
-          <MemoryRouter>
-            <ScreeningProvider screener={passThroughScreener}>
-              <DepositScreen claimName={noClaim} />
-            </ScreeningProvider>
-          </MemoryRouter>
-        </React.StrictMode>,
-      )
-    })
-    // One pool read on open, and one derive on the coin row.
-    expect(depositAddress).toHaveBeenCalledTimes(1)
-    await act(async () => coinRow()!.click())
-    expect(container.textContent).toContain("0xdeadbeef")
-    expect(depositAddress).toHaveBeenCalledTimes(2)
-  })
-
-  it("reports a resolve that fails on the coin row, and resolves again on the next press", async () => {
-    localStorage.clear()
-    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    depositAddress.mockImplementation(async () => {
-      throw new Error("node unreachable")
-    })
-    await render()
-    // The pool read on open fails quietly; the coin row surfaces it, and the sheet closes.
-    expect(showReportableError).not.toHaveBeenCalled()
-    await act(async () => coinRow()!.click())
-    expect(showReportableError).toHaveBeenCalledOnce()
-    expect(container.textContent).not.toContain(CREATING)
-    depositAddress.mockImplementation(resolveDefault)
-    await act(async () => coinRow()!.click())
-    expect(container.textContent).toContain("0xdeadbeef")
-  })
-
-  it("waits while too many shown addresses are still publishing, and resolves once one lands", async () => {
-    localStorage.clear()
-    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    const { sipaDeposits } = openTestSession()
-    const owed = (n: number, kind: "deposit" | "pool") =>
-      sipaDeposits.oweBroadcast(`0x${n.toString(16).padStart(40, "0")}`, {
-        kind,
-        source: { type: "slot" },
-      })
-    await owed(1, "deposit")
-    await owed(2, "deposit")
-    await render()
-    depositAddress.mockImplementationOnce(async () => {
-      throw new AddressesPublishingError()
-    })
-    await act(async () => coinRow()!.click())
-    expect(depositAddress).toHaveBeenLastCalledWith("alice", {
-      onStage: expect.any(Function),
-      publishingLimit: 2,
-      signal: expect.any(AbortSignal),
-    })
-    expect(container.textContent).toContain(CREATING)
-    expect(container.textContent).toContain(new AddressesPublishingError().message)
-    expect(showReportableError).not.toHaveBeenCalled()
-    const calls = depositAddress.mock.calls.length
-
-    // Broadcast activity that frees nothing does not try again.
-    await act(async () => void (await owed(3, "pool")))
-    expect(depositAddress).toHaveBeenCalledTimes(calls)
-
-    await act(
-      async () =>
-        void (await sipaDeposits.apply(`0x${"1".padStart(40, "0")}`, { type: "broadcastLanded" })),
-    )
-    expect(depositAddress).toHaveBeenCalledTimes(calls + 1)
-    expect(container.textContent).toContain("0xdeadbeef")
   })
 
   it("holds the connect-wallet rail while the tag is unconfirmed", async () => {

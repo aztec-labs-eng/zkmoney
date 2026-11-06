@@ -3,6 +3,7 @@
  * already showing, and the one writer of `fundingSent`. The deposit lands in the L2 balance through
  * the SIPA pipeline.
  */
+import type { Pace } from "@obsidion/core/cadence"
 import {
   encodeFunctionData,
   erc20Abi,
@@ -26,6 +27,7 @@ import { InsufficientL1BalanceError, type L1TokenBalance } from "./l1DepositToke
 import type { loadDepositDisplayFacts } from "../sipa/loadDepositFacts"
 import type { DepositStage } from "./sipaAddresses"
 import type { DepositAddress } from "../sipa/depositTarget"
+import { L1_RECEIPT_POLL_MS } from "../sipa/l1ExitChannels"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */
 const SANDBOX_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -63,8 +65,9 @@ export type FundingStamp = Pick<SipaDeposit, "fundingTxHash" | "walletName" | "w
 async function confirmed(
   publicClient: Pick<PublicClient, "waitForTransactionReceipt">,
   hash: Hex,
+  pollingInterval: number,
 ): Promise<void> {
-  const receipt = await publicClient.waitForTransactionReceipt({ hash })
+  const receipt = await publicClient.waitForTransactionReceipt({ hash, pollingInterval })
   if (receipt.status !== "success")
     throw new WalletError("deposit.fundingReverted", undefined, { data: { hash } })
 }
@@ -128,6 +131,8 @@ export interface FundDepositDeps {
   wakeBroadcasts(): void
   tuple(): Promise<OxideEnvTuple>
   publicClient: Pick<PublicClient, "waitForTransactionReceipt">
+  /** The page's: a receipt wait polls at its interval. */
+  pace: Pick<Pace, "foreignMs">
   tokenMetadata(token: Address): Promise<{ symbol: string; decimals: number }>
   displayFacts: typeof loadDepositDisplayFacts
   balance(account: Address, token: Address): Promise<L1TokenBalance>
@@ -147,6 +152,7 @@ export async function fundDeposit(
 ): Promise<{ txHash: Hex; address: Address; name: string }> {
   const config = getConfig()
   const { publicClient } = deps
+  const receiptPoll = deps.pace.foreignMs(L1_RECEIPT_POLL_MS)
   const onStage = params.onStage ?? (() => {})
   const { address, name } = params.target
   const pinned = requireTupleField(await deps.tuple(), "token") as Address
@@ -225,7 +231,7 @@ export async function fundDeposit(
     })
     onStage("confirming")
     params.onSubmitted?.(txHash)
-    await confirmed(publicClient, txHash)
+    await confirmed(publicClient, txHash, receiptPoll)
     if (params.record !== false)
       await stampFunding({
         fundingTxHash: txHash,
@@ -249,7 +255,10 @@ export async function fundDeposit(
       account,
       chain,
     })
-    await publicClient.waitForTransactionReceipt({ hash: mintHash })
+    await publicClient.waitForTransactionReceipt({
+      hash: mintHash,
+      pollingInterval: receiptPoll,
+    })
   }
 
   // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
@@ -269,7 +278,7 @@ export async function fundDeposit(
   })
   onStage("confirming")
   params.onSubmitted?.(txHash)
-  await confirmed(publicClient, txHash)
+  await confirmed(publicClient, txHash, receiptPoll)
   if (params.record !== false)
     await stampFunding({
       fundingTxHash: txHash,

@@ -4,6 +4,7 @@
  * channels — including that the desktop one asks for no address, because the burn already named
  * the recipient.
  */
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Config } from "wagmi"
 import { testPage, testCore } from "../../support/page"
@@ -15,6 +16,7 @@ import {
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
+const pace = createPace()
 
 const PORTAL = `0x${"cc".repeat(20)}` as Address
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -192,7 +194,7 @@ describe("selfFinalizeWithdrawal", () => {
 })
 
 /** The session whose burns these are. */
-const session = { withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }) }
+const session = { withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }), pace }
 
 describe("selfFinalize", () => {
   // A link's burn has no recovery events to build the calldata from.

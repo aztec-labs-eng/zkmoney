@@ -55,6 +55,7 @@ Stop, and report back without implementing, when any of these applies:
 **Background work**
 - Only as runtime tasks (`runtime.ts`) that declare the resources they need (`needs`) and the milestones they wait for (`after`), with a cadence, single flight, persisted backoff and an `AbortSignal`.
 - No `*Mount` components, and no `setInterval`/`setTimeout` loops in components or hooks. Use the shared clock store.
+- Every wait on outside state (a poll of the node, L1 or a service) waits on the page's `Pace` (`@obsidion/core/cadence`), from `RuntimeDeps` or the session, never on its own timer. A runtime task's cadence already does. An E2E world wakes the pace when its chain moves, so a poll on its own timer costs a test its full interval. A backoff and the clock are not polls and keep their timers.
 
 **Errors**
 - Throw or return `WalletError(code)`. Records store `failure: { code, detail? }`, and `detail` is never rendered.
@@ -96,7 +97,7 @@ copy/  errors/  telemetry/  dev/
 | Copy and JSX literals | lint `views` list (JSX text and `title`/`label`/`placeholder`/`aria-label`/`alt` literals) + `slice-check` |
 | No copy in tests | `copyFreeTests` + `slice-check` |
 | No `vi.mock` | lint + `slice-check` |
-| No timers in components or hooks | `slice-check` |
+| No timers in components or hooks, a pace's polls included | `slice-check` (views and any file that defines a hook) |
 | Engine: no React, no event emitters, no floating promises | lint |
 | Hooks rules | lint |
 | Prettier format | lint |
@@ -211,7 +212,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
   - test files over 600 lines.
 - When you convert a module, delete its mock-mirroring tests and replace them at the engine layer. Never patch them to pass.
 - The e2e journeys are the safety net. Run the ones the slice touches, and never change their assertions to make them pass.
-- If no sandbox answers, start one with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run for lack of a sandbox.
+- Run each e2e journey in its own in-process E2E world: `packages/web-wallet/scripts/run_test.sh e2e/<spec>`, after `./bootstrap.sh` (or `make wallet-dist`) builds the world snapshot and the wallet (`docs/conventions/test-all.md`). A journey against the shared sandbox needs one: if none answers, start it with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run.
 
 ## Process
 

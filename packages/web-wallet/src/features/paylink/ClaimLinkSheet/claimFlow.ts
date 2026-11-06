@@ -346,10 +346,14 @@ export function openClaimFlow(
         "unknown",
         readyValue(session.wallet, signal).then((wallet) => {
           if (signal.aborted) return
-          const stop = io.chainSeconds(wallet.node, (seconds) => {
-            ticked = seconds
-            react()
-          })
+          const stop = io.chainSeconds(
+            wallet.node,
+            (seconds) => {
+              ticked = seconds
+              react()
+            },
+            session.pace,
+          )
           signal.addEventListener("abort", stop)
         }),
       )

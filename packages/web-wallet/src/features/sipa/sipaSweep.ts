@@ -15,7 +15,7 @@
  * Nothing is settled here. A confirmed sweep only moves the funds into the portal; the L2 claim is
  * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
  */
-import { foreignPollMs } from "@obsidion/core/cadence"
+import type { Pace } from "@obsidion/core/cadence"
 import {
   createPublicClient,
   formatUnits,
@@ -320,6 +320,8 @@ export interface SelfSweepOptions {
   from?: Hex
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  /** The page's: the L1 receipt wait polls at its interval. */
+  pace: Pick<Pace, "foreignMs">
 }
 
 /**
@@ -337,6 +339,7 @@ export async function sweepChannel(params: {
   const { config, record, opts } = params
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {
+      pace: opts.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -360,6 +363,7 @@ export async function sweepChannel(params: {
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
+    pace: opts.pace,
   })
 }
 
@@ -402,10 +406,7 @@ export async function recordedSweepRow(
 /** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
 export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Promise<Hex> {
   const config = getConfig()
-  const publicClient = createPublicClient({
-    pollingInterval: foreignPollMs(4_000),
-    transport: l1Transport(config),
-  })
+  const publicClient = createPublicClient({ transport: l1Transport(config) })
   const tuple = await getOxideTuple(config)
   // A record that predates token tracking holds the pinned bridge's row token.
   const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }

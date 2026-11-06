@@ -1,4 +1,5 @@
 /** Guards: the backup screens offer only safe actions, publish once, and stop once closed. */
+import { createPace } from "@obsidion/core/cadence"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -179,6 +180,7 @@ function drive(made: Made, pollMs: number) {
     deps: async () => made.deps,
     owns: () => true,
     pollMs,
+    pace: createPace(),
   })
 }
 
@@ -428,6 +430,7 @@ describe("BackupPasskeyScreens", () => {
       deps: () => new Promise((resolve) => (built = resolve)),
       owns: () => true,
       pollMs: NO_POLL,
+      pace: createPace(),
     })
     openTestSession()
     container = document.createElement("div")

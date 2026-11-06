@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
   bestEffort,
-  broadcastJobs,
   depositsOffered,
   holdArrival,
   maximumCreditAtomic,
@@ -21,22 +20,14 @@ import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/we
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../../config/env"
 import { useUserFlowActive } from "../../operations/operations"
-import { showReportableError } from "../../../errors/errorModal"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
-import {
-  amountBucket,
-  failureCode,
-  fireEvent,
-  fireOnboardingEvent,
-  lapTimer,
-} from "../../../lib/analytics"
+import { amountBucket, failureCode, fireEvent, fireOnboardingEvent } from "../../../lib/analytics"
 import { useCopy } from "../../../ui/hooks"
 import { shortL1Addr, tokenFigure } from "../../../ui/format"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
 } from "../../registration/webRegistration"
-import { RegistrationPendingError } from "../../registration/registrationRail"
 import { useOwedRegistration } from "../../registration/owedRegistration"
 import type { ChosenNameClaim } from "../../registration/chooseOwnName"
 import { useRegistrationDepositTarget } from "../../registration/registrationDepositTarget"
@@ -90,9 +81,9 @@ import {
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../WaitingBlock"
-import type { DepositStage } from "../sipaAddresses"
-import type { ShownAddress } from "../../sipa/depositTarget"
-import { AddressesPublishingError, addressesPublishing } from "../addressesPublishing"
+import { AddressesPublishingError } from "../addressesPublishing"
+import { openDepositHandOutFlow } from "../depositHandOutFlow"
+import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { depositValuation } from "../depositValuation"
 import { useDepositArrivalMinutes } from "../depositArrival"
 import { useSession } from "../../../session/session"
@@ -100,9 +91,6 @@ import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt } from "../../../lib/fmt"
 import depositCopy from "./DepositScreen.copy"
 import styles from "./DepositScreen.module.css"
-
-/** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
-const PUBLISHING_LIMIT = 2
 
 /** How long the sheet says "Address copied!" before it waits for the funds. */
 const COPIED_MS = 2_000
@@ -219,21 +207,24 @@ function DepositScreenBody({
   const manifestUrl = oxideProfile.manifestUrl
   const chainName = l1ChainId === 1 ? "Ethereum Mainnet" : l1Chain.name
 
-  const [deposit, setDeposit] = useState<ShownAddress>()
   const target = useRegistrationDepositTarget(registration, handle, registrationAsk)
   // Read by callbacks the funding poll holds, so a new ask does not restart the poll.
   const targetRef = useRef(target)
   targetRef.current = target
+  const addresses = (obsidionWallet && contractService && !claiming && sipaAddresses) || undefined
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const account = identity?.address
+  const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (live) =>
+    openDepositHandOutFlow(live, session.sipaDeposits.view, friendlyError),
+  )
+  const { address: deposit, running, capped, failed: resolveFailed } = useStore(handOut.state)
+  const generating = !!running
   const shown = target ? target.address : deposit
-  const [generating, setGenerating] = useState(false)
-  const [resolveFailed, setResolveFailed] = useState(false)
-  const [capped, setCapped] = useState(false)
   const busy = useUserFlowActive()
   const l1 = useL1Wallet({ expectedChainId: l1ChainId, rpcUrl: l1RpcUrl })
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account
-  const [sheetOpen, setSheetOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(true)
   // Copying hands the address over; the sheet then waits for the funds.
   const [step, setStep] = useState<"address" | "awaiting">("address")
@@ -348,137 +339,24 @@ function DepositScreenBody({
   const { demoDepositAddress } = session
   useEffect(() => {
     if (!demoDepositAddress || claiming || deposit || !handle) return
-    setDeposit(demoDepositAddress(handle))
-  }, [demoDepositAddress, claiming, deposit, handle])
+    handOut.show(demoDepositAddress(handle))
+  }, [demoDepositAddress, claiming, deposit, handle, handOut])
 
-  // A resolve waiting for the account's keys ends when the screen does.
-  const screen = useRef<AbortController | null>(null)
-  useEffect(() => {
-    const life = (screen.current = new AbortController())
-    return () => life.abort()
-  }, [])
-  // One resolve at a time: a second would derive, and owe a proof for, an address nobody sees. The
-  // open reads the pool only (limit 0); the coin row may derive, after a pool read still in flight.
-  const resolving = useRef<{ limit: number; run: Promise<boolean> } | null>(null)
-  const resolveAddress = useCallback(
-    (limit: number = PUBLISHING_LIMIT): Promise<boolean> => {
-      if (!handle || !obsidionWallet || !contractService || !sipaAddresses || claiming)
-        return Promise.resolve(false)
-      if (resolving.current) {
-        const current = resolving.current
-        if (current.limit >= limit) return current.run
-        return current.run.then((ok) => (ok ? true : resolveAddress(limit)))
-      }
-      // The open's pool read fails quietly and stays out of the derive funnel; the coin row reports.
-      const quiet = limit === 0
-      setGenerating(true)
-      setResolveFailed(false)
-      setCapped(false)
-      const elapsed = lapTimer()
-      const stageLap = lapTimer()
-      let sawResolving = false
-      if (!quiet) fireEvent("address_resolve_started", { fresh: false })
-      const onStage = (next: DepositStage) => {
-        if (next === "resolving") sawResolving = true
-        fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
-      }
-      const signal = screen.current?.signal
-      const run = (async () => {
-        const next = await sipaAddresses.depositAddress(handle, {
-          onStage,
-          publishingLimit: limit,
-          signal,
-        })
-        if (!quiet)
-          fireEvent("address_resolve_succeeded", {
-            duration_ms: elapsed(),
-            cached: !sawResolving,
-            fresh: false,
-          })
-        const { publish, source } = next
-        setDeposit({ address: next.address, name: next.name, source, publishing: !!publish })
-        if (publish) {
-          const publishLap = lapTimer()
-          // The ledger keeps it owed whatever this reports; the status row shows where it stands.
-          void publish().then(
-            () => {
-              if (!quiet) fireEvent("address_published", { duration_ms: publishLap() })
-              setDeposit((d) => (d?.address === next.address ? { ...d, publishing: false } : d))
-            },
-            (e) => {
-              if (e instanceof RegistrationPendingError) {
-                fireEvent("address_publish_deferred", { reason: e.state.pending })
-              } else {
-                fireEvent("address_publish_failed", {
-                  duration_ms: publishLap(),
-                  code: failureCode(e),
-                })
-              }
-            },
-          )
-        }
-        return true
-      })()
-        .catch((e) => {
-          if (signal?.aborted) return false
-          if (e instanceof AddressesPublishingError) {
-            if (!quiet) setCapped(true)
-            return false
-          }
-          if (!quiet) {
-            fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
-            showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
-            setResolveFailed(true)
-          }
-          return false
-        })
-        .finally(() => {
-          resolving.current = null
-          setGenerating(false)
-        })
-      resolving.current = { limit, run }
-      return run
-    },
-    [sipaAddresses, handle, obsidionWallet, contractService, claiming],
-  )
-
-  // The address appears on open: one nobody was shown from the pool, else a fresh derivation. While
+  // The address appears on open when the pool holds one nobody was shown; the coin row derives. While
   // a sent deposit's detail is open, the next address waits for the user to come back to the sheet.
+  const opens =
+    !target && !deposit && !capped && !resolveFailed && !busy && !sent && hold.status === "none"
   useEffect(() => {
-    if (target || claiming || deposit || capped || resolveFailed || busy || sent) return
-    if (hold.status !== "none" || !handle || !obsidionWallet || !contractService) return
-    void resolveAddress(0)
-  }, [
-    target,
-    claiming,
-    deposit,
-    capped,
-    resolveFailed,
-    busy,
-    sent,
-    hold.status,
-    handle,
-    obsidionWallet,
-    contractService,
-    resolveAddress,
-  ])
-
-  // Held by the limit until one of the counted addresses lands or is funded.
-  const stillPublishing = addressesPublishing(broadcastJobs(records))
-  useEffect(() => {
-    if (!capped || stillPublishing >= PUBLISHING_LIMIT) return
-    setCapped(false)
-    // The sheet is waiting on it: derive now.
-    if (sheetOpen) void resolveAddress()
-  }, [capped, stillPublishing, sheetOpen, resolveAddress])
+    if (opens) void handOut.handOut(0)
+  }, [opens, handle, addresses, handOut])
 
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {
     if (!offering || fee == null || (claiming && !target)) return
     // The sheet moves the wallet's money, so it opens only for an address whose broadcast landed.
     if (shown) return void setFundOpen(true)
-    if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
-  }, [offering, fee, shown, generating, resolveAddress, claiming, target])
+    if (!generating) void handOut.handOut().then((ok) => ok && setFundOpen(true))
+  }, [offering, fee, shown, generating, handOut, claiming, target])
 
   // `l1.connect` only opens the wallet picker; the account lands renders later, so the click that
   // asked to fund would otherwise stop at "Wallet connected" and need a second one. A picker that
@@ -783,12 +661,11 @@ function DepositScreenBody({
       setLastReadAt(undefined)
     }
     setToken(next)
-    if (shown) return
-    void resolveAddress()
+    if (!shown) void handOut.handOut()
   }
   /** The held address was spent or may be: the next sheet derives a fresh one. */
   const dropAddress = () => {
-    setDeposit(undefined)
+    handOut.drop()
     setSheetOpen(false)
     showAddress()
     setBalance(0n)
