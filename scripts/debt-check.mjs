@@ -1,25 +1,24 @@
 #!/usr/bin/env node
 // Checks the lines a refactor slice adds against the preamble rules that lint does not cover
 // (docs/proposals/web-wallet-refactor-preamble.md). Usage:
-//   node scripts/slice-check.mjs [base] [--write-layout-baseline] [--write-store-baseline]
-// A line ending in `// slice-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
+//   node scripts/debt-check.mjs [base] [--write-layout-baseline]
+// A line ending in `// debt-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The lines count from the merge base with the target branch, main unless CI3 names another
 // (see countFrom).
 // The layout check reads the web wallet's imports at HEAD and fails on each one the baseline does not
-// list; `--write-layout-baseline` rewrites the baseline from HEAD. The storage check does the
-// same for legacy stores, but `--write-store-baseline` only prunes.
+// list; `--write-layout-baseline` rewrites the baseline from HEAD.
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { changesIn, ratchetCounts, rises } from "./debtTags.mjs"
-import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
-import { isWalletSource, readTree, storeChannels } from "./storeMap.mjs"
+import { classUsersOf, hasOwnStyles } from "./debt-check-styles.mjs"
+import { readTree } from "./storeMap.mjs"
 
+const NAME = "debt-check"
 // Paths are the repository's, wherever the caller runs.
 process.chdir(execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim())
 
 const writeLayoutBaseline = process.argv.includes("--write-layout-baseline")
-const writeStoreBaseline = process.argv.includes("--write-store-baseline")
 // The branch a PR targets, or the pushed branch (CI3's TARGET_BRANCH).
 const TARGET = process.env.TARGET_BRANCH || "main"
 const remote = `origin/${TARGET}`
@@ -95,7 +94,7 @@ const RULES = [
     },
   },
 ]
-const IGNORE = /\/\/\s*slice-check-ignore\b(:\s*(\S.*))?/
+const IGNORE = new RegExp(String.raw`//\s*${NAME}-ignore\b(:\s*(\S.*))?`)
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 })
 const tryGit = (...args) => {
@@ -106,7 +105,7 @@ const tryGit = (...args) => {
   }
 }
 const fail = (message) => {
-  console.error(`slice-check: ${message}`)
+  console.error(`${NAME}: ${message}`)
   process.exit(2)
 }
 
@@ -237,10 +236,10 @@ for (const [i, { file, line, text }] of added.entries()) {
 // (stores, selectors, transitions, tasks) stays out of ui/ and component folders, and a component on
 // a lint list has its folder, copy file and CSS module.
 const SRC = "packages/web-wallet/src"
-const LAYOUT_BASELINE = "scripts/slice-check-layout-baseline.txt"
+const LAYOUT_BASELINE = `scripts/${NAME}-layout-baseline.txt`
 const PREAMBLE = "docs/proposals/web-wallet-refactor-preamble.md"
 const order = /The order: (.*?)\. A slice/s.exec(readFileSync(PREAMBLE, "utf8"))?.[1]
-if (!order) throw new Error(`slice-check: no "The order:" feature list in ${PREAMBLE}`)
+if (!order) throw new Error(`${NAME}: no "The order:" feature list in ${PREAMBLE}`)
 const rank = new Map([...order.matchAll(/`(\w+)`/g)].map(([, name], i) => [name, i]))
 
 const srcFiles = [...headFiles].filter(
@@ -349,9 +348,8 @@ for (const file of linted) {
 }
 
 // A baseline line is an entry, then optionally `  # <owning issue>`, which a rewrite keeps. Returns
-// the entries the baseline does not list. With `prune`, a rewrite only drops the lines whose entry
-// no longer occurs, so a new entry stays a hit until someone lists it with its owner.
-function unlisted(file, entries, write, flag, prune = false) {
+// the entries the baseline does not list.
+function unlisted(file, entries, write, flag) {
   const owners = new Map(
     readFileSync(file, "utf8")
       .split("\n")
@@ -359,8 +357,7 @@ function unlisted(file, entries, write, flag, prune = false) {
       .map((row) => row.split("  # ")),
   )
   const listed = new Set(owners.keys())
-  const kept = new Set([...listed].filter((entry) => entries.has(entry)))
-  const baseline = !write ? listed : prune ? kept : entries
+  const baseline = write ? entries : listed
   if (write)
     writeFileSync(
       file,
@@ -371,7 +368,7 @@ function unlisted(file, entries, write, flag, prune = false) {
     )
   const gone = [...baseline].filter((entry) => !entries.has(entry)).length
   if (gone > 0)
-    console.log(`slice-check: ${gone} entries in ${file} no longer occur; prune them with ${flag}`)
+    console.log(`${NAME}: ${gone} entries in ${file} no longer occur; prune them with ${flag}`)
   return [...entries].sort().filter((entry) => !baseline.has(entry))
 }
 
@@ -379,17 +376,6 @@ for (const name of unranked) hits.push(`${SRC}/features/${name} layout-unranked 
 const layoutFlag = "--write-layout-baseline"
 for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layoutFlag))
   hits.push(`${SRC} layout-${entry}`)
-
-// Storage (preamble "Lint and format"): each legacy store channel (storeMap.mjs) is an entry, which
-// fails unless the store baseline lists it.
-const STORE_BASELINE = "scripts/store-map-baseline.txt"
-const storage = new Set()
-for (const [file, text] of readTree("HEAD", isWalletSource)) {
-  for (const channel of storeChannels(file, text)) storage.add(`storage ${file} ${channel}`)
-}
-const storeFlag = "--write-store-baseline"
-for (const entry of unlisted(STORE_BASELINE, storage, writeStoreBaseline, storeFlag, true))
-  hits.push(entry)
 
 // Debt disables (preamble "Lint and format"): each `eslint-disable… <rules> -- ZKM-<n>` comment
 // counts once per rule for each issue it names, and no issue's count may rise over the merge base.
@@ -402,12 +388,12 @@ const disableSources = (rev) =>
 const changes = changesIn(git("diff", "-U0", "-M", `${mergeBase}..HEAD`, "--", "packages"))
 const { before, after } = ratchetCounts(disableSources(mergeBase), disableSources("HEAD"), changes)
 for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort())
-  console.log(`slice-check: debt disables ${issue} ${before.get(issue) ?? 0} -> ${after.get(issue) ?? 0}`)
+  console.log(`${NAME}: debt disables ${issue} ${before.get(issue) ?? 0} -> ${after.get(issue) ?? 0}`)
 const tagged = git("show", `${mergeBase}:packages/lint-config/index.mjs`).includes("tagged-disable")
 if (tagged)
   for (const [issue, was, now] of rises(before, after))
     hits.push(`debt-disables ${issue} rose from ${was} to ${now}`)
 
 for (const hit of hits) console.log(hit)
-console.log(hits.length === 0 ? "slice-check: no hits" : `slice-check: ${hits.length} hit(s)`)
+console.log(hits.length === 0 ? `${NAME}: no hits` : `${NAME}: ${hits.length} hit(s)`)
 process.exit(hits.length === 0 ? 0 : 1)

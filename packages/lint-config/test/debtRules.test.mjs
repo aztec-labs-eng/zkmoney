@@ -347,3 +347,27 @@ test("copy fields, a returned message, a write, a check and engine code are no e
   ])
     assert.equal(count(await lintAt(file, code), MESSAGE), 0, `${file}: ${code}`)
 })
+
+// A wallet package's path inside the test's own directory, as lint sees a file on disk.
+const WALLET = "src/repo/packages/web-wallet/src"
+test("a wallet source file's legacy channel is debt, reported at its first use", async () => {
+  const code = 'export const a = 1\nwalletStorage.getItem("k")\nwalletStorage.setItem("k", "v")\n'
+  const [result] = await eslint.lintText(code, { filePath: `${import.meta.dirname}/${WALLET}/features/x/store.ts` })
+  const found = result.messages.filter((m) => m.ruleId === "local/legacy-store")
+  assert.deepEqual(
+    found.map((m) => [m.line, m.message]),
+    [[2, "A legacy store (walletStorage): keep its records in a persistent store on the Database."]],
+  )
+  const tagged = `// eslint-disable-next-line local/legacy-store -- ZKM-1625\n${code.split("\n").slice(1).join("\n")}`
+  assert.deepEqual(await lintAt(`${WALLET}/features/x/store.ts`, tagged), [])
+})
+
+test("storage migrations, channel implementations and other packages hold no legacy store", async () => {
+  const code = 'walletStorage.getItem("k")\n'
+  for (const file of [
+    `${WALLET}/platform/storage/storageMigrations/old.ts`,
+    `${WALLET}/platform/storage/walletStorage.ts`,
+    "src/repo/packages/sdk/src/store.ts",
+  ])
+    assert.equal((await lintAt(file, code)).filter((m) => m.startsWith("A legacy store")).length, 0, file)
+})

@@ -42,6 +42,7 @@ const acquiring = new Map<string, Promise<void>>()
 export function upgradeLock(config: WebWalletConfig, account: string): UpgradeLock {
   const pending = releasing.get(account.toLowerCase())
   if (pending) return pending.lock
+  // eslint-disable-next-line local/legacy-store -- ZKM-1625
   const raw = walletStorage.getItem(lockKey(account))
   const lock = raw
     ? (JSON.parse(raw) as { portal: string; main?: string; savings?: string })
@@ -111,6 +112,7 @@ async function unfinishedRun(config: WebWalletConfig, account: string): Promise<
   for (const run of await UpgradeActivity.get(webStorage).runs()) {
     const key = run.toLowerCase()
     if (!key.startsWith(prefix) || !key.endsWith(`/${account.toLowerCase()}`)) continue
+    // eslint-disable-next-line local/legacy-store -- ZKM-1625
     const raw = await webStorage.getItem(run)
     const record = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
     if (record && record.phase !== "done") return true
