@@ -1,5 +1,6 @@
 import {
   fundingLocalId,
+  RootPasskeyRequiredError,
   type AllowanceSnapshot,
   type BackupRotationRecord,
   type BackupRotationStored,
@@ -11,7 +12,7 @@ import {
   type BackupAddOptions,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
-import { EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
+import { EcdsaK256AlphaAuthProvider, pubkeyHexOf, RotationRouteNotLiveError } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_SIGNING_KEY_HEX } from "../../../src/dev/demoFixtures"
@@ -39,13 +40,12 @@ const TWO_KEY = word(0x2b)
 const BACKUP_PUBKEY = "b2".repeat(64)
 const OTHER_PUBKEY = "a1".repeat(64)
 
+let sessionPubkey: Promise<string> | undefined
 /** The session's own key, as the sheet's read compares it. */
-export async function sessionPubkeyHex(): Promise<string> {
-  const parts = await new EcdsaK256AlphaAuthProvider(
-    Buffer.from(DEMO_SIGNING_KEY_HEX, "hex"),
-  ).getPubkeys()
-  return parts.map((part) => part.toString("hex")).join("")
-}
+export const sessionPubkeyHex = () =>
+  (sessionPubkey ??= pubkeyHexOf(
+    new EcdsaK256AlphaAuthProvider(Buffer.from(DEMO_SIGNING_KEY_HEX, "hex")),
+  ))
 
 /** A key on the account; `session` is the one this session signs with. */
 export interface FixtureKey {
@@ -57,7 +57,7 @@ export interface FixtureKey {
 /** What the sheet's key read answers. */
 export type FixtureKeys = "loading" | "unreadable" | "unverified" | readonly FixtureKey[]
 
-export interface BackupFixture {
+interface BackupFixture {
   /** The screen the selector must pick, which the capture plans are keyed by. */
   screen: BackupScreenId
   keys: FixtureKeys
@@ -201,7 +201,6 @@ const created = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord
 })
 const signed = (over: Partial<BackupRotationRecord> = {}) =>
   created({ phase: "signed", plan: PLAN, rotation: ROTATION, fromBlock: 50, ...over })
-/** The funding, sent four minutes after the start. */
 const funding = (
   outcome: BackupRotationRecord["fundings"][number]["outcome"] = "pending",
 ): Pick<BackupRotationRecord, "fundings"> => ({
@@ -235,11 +234,9 @@ const saved = (
   drive: { record, ...(resume && { resume }), approving: false },
   ...over,
 })
-const tapped = (step: NonNullable<BackupScreenInput["failure"]>["step"], error: unknown) => ({
-  step,
-  error,
-  attemptId: ATTEMPT,
-})
+/** A fresh attempt whose Approve tap failed with `error`. */
+const approveFailed = (error: unknown) =>
+  saved(created(), null, { failure: { step: "approve", error, attemptId: ATTEMPT } })
 const closed = () => new DOMException("The passkey request was closed", "NotAllowedError")
 
 export const BACKUP_FIXTURES = {
@@ -253,7 +250,7 @@ export const BACKUP_FIXTURES = {
   "keys": { screen: "keys", keys: [SIGN_UP], input: start() },
   "keys-two": { screen: "keys", keys: BOTH, input: { saved: null } },
   "keys-unregistered": { screen: "keys", keys: "unverified", input: start() },
-  // What main shows for B1, B2 and B4: the add row's line.
+  // The add row held by B1's, B2's and B4's conditions, named on the row.
   "keys-blocked": { screen: "keys", keys: [SIGN_UP], input: start({ entry: WITHDRAWING }) },
   "keys-unavailable": { screen: "keys", keys: [SIGN_UP], input: start({ entry: NO_ROUTE }) },
   "keys-first-passkey": { screen: "keys", keys: ELSEWHERE, input: start() },
@@ -271,6 +268,11 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: start({ start: "intro", entry: NO_ROUTE }),
   },
+  "unavailable-raised": {
+    screen: "unavailable",
+    keys: [SIGN_UP],
+    input: approveFailed(new RotationRouteNotLiveError("capture")),
+  },
   "unreadable-keys": { screen: "unreadable", keys: "unreadable", input: { saved: null } },
   "unreadable-entry": {
     screen: "unreadable",
@@ -283,6 +285,11 @@ export const BACKUP_FIXTURES = {
     input: { saved: signed(), deps: "failed" },
   },
   "first-passkey": { screen: "firstPasskey", keys: ELSEWHERE, input: start({ start: "intro" }) },
+  "first-passkey-raised": {
+    screen: "firstPasskey",
+    keys: ELSEWHERE,
+    input: approveFailed(new RootPasskeyRequiredError()),
+  },
   // A4, the pay step, C3
   "approve": { screen: "approve", keys: [SIGN_UP], input: saved(created(), null) },
   "approve-publish": { screen: "approve", keys: [SIGN_UP], input: saved(signed()) },
@@ -294,7 +301,7 @@ export const BACKUP_FIXTURES = {
   "approve-declined": {
     screen: "approve",
     keys: [SIGN_UP],
-    input: saved(created(), null, { failure: tapped("approve", closed()) }),
+    input: approveFailed(closed()),
   },
   // A5, C6
   "adding": {
@@ -340,6 +347,7 @@ export const BACKUP_FIXTURES = {
     screen: "failed",
     keys: [SIGN_UP],
     input: start({
+      picked: "key",
       failure: {
         step: "add",
         error: new BackupPasskeyRefusedError("key-no-prf", { userAgent: DEVICE }),
@@ -354,14 +362,14 @@ export const BACKUP_FIXTURES = {
   "failed-unknown": {
     screen: "failed",
     keys: [SIGN_UP],
-    input: saved(created(), null, { failure: tapped("approve", new Error("capture failure")) }),
+    input: approveFailed(new Error("capture failure")),
   },
   "failed-route": {
     screen: "failed",
     keys: [SIGN_UP],
     input: saved(parked("route", { suspended: "signed" })),
   },
-  // Today's recovery card.
+  // Funding held at the deposit address, on its way back, or back.
   "recovery": {
     screen: "recovery",
     keys: [SIGN_UP],
@@ -379,13 +387,11 @@ export const BACKUP_FIXTURES = {
   },
 } as const satisfies Record<string, BackupFixture>
 
-export type BackupFixtureName = keyof typeof BACKUP_FIXTURES
-
 /** The fixture this page was opened on, in demo mode only. */
 export function backupFixture(): BackupFixture | null {
   if (!isDemoMode()) return null
   const name = new URLSearchParams(location.search).get("backupFixture")
   if (name === null) return null
-  if (!(name in BACKUP_FIXTURES)) throw new Error(`Unknown backup fixture: ${name}`)
-  return BACKUP_FIXTURES[name as BackupFixtureName]
+  if (!Object.hasOwn(BACKUP_FIXTURES, name)) throw new Error(`Unknown backup fixture: ${name}`)
+  return BACKUP_FIXTURES[name as keyof typeof BACKUP_FIXTURES]
 }

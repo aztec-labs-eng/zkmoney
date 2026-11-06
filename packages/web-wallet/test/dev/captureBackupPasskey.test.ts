@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** Each backup passkey capture opens the screen its plan is keyed by, and every screen has a plan. */
+/** Each backup passkey capture opens its plan's screen, and every screen has a plan. */
 import { describe, expect, it } from "vitest"
 import {
   selectBackupScreen,
@@ -50,7 +50,7 @@ function keysRead(keys: FixtureKeys): KeysRead {
   }
 }
 
-/** What the host passes in a capture: no saved record, its deps building, the flag off. */
+/** What the host passes in a capture: no saved record, its deps building, no new add allowed. */
 const HOST: Omit<BackupScreenInput, "keys"> = {
   saved: null,
   deps: "building",
