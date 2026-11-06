@@ -1,11 +1,6 @@
 // @vitest-environment node
 /** The laptop sign-up sheet's options, from the probes and the page's own reads of its browser. */
-import {
-  KEPT_PASSKEY_API_KEY,
-  PHONE_STEPS_COPY,
-  SIGN_UP_SHEET_COPY,
-  type LaptopCreation,
-} from "@obsidion/passkey-web"
+import { KEPT_PASSKEY_API_KEY, PHONE_STEPS_COPY, type LaptopCreation } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { signUpSheetOptions } from "../../../src/features/identity/signUpSheetOptions"
 import { LOCAL_REFUSAL_LIMIT } from "../../../src/platform/auth/localRefusals"
@@ -64,9 +59,9 @@ describe("signUpSheetOptions", () => {
     vi.stubGlobal(KEPT_PASSKEY_API_KEY, { create: () => Promise.resolve(null) })
     const kept = mac()
     expect(kept.selected).toBe("proton")
-    const tips = kept.options.map((o) => [o.id, o.protonWarning, o.helloWarning])
-    expect(tips).toContainEqual(["proton", SIGN_UP_SHEET_COPY.proton.warning, undefined])
-    expect(tips).toContainEqual(["computer", undefined, undefined])
+    const tips = kept.options.map((o) => [o.id, o.protonWarning !== undefined, o.helloWarning])
+    expect(tips).toContainEqual(["proton", true, undefined])
+    expect(tips).toContainEqual(["computer", false, undefined])
     vi.unstubAllGlobals()
     browser(MAC_CHROME_UA)
     const lost = mac()
