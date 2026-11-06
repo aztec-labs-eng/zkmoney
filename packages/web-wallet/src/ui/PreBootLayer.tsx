@@ -2,11 +2,10 @@ import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { Router, useNavigate } from "react-router-dom"
 import { isDemoMode } from "../dev/demoFlag"
-import { mockOnboarding } from "../dev/mockOnboarding"
 import { hasConnectStash } from "../features/contacts/connectReceive"
 import { InvitationChrome } from "../features/onboarding/InvitationChrome"
-import { drawnOfferTag } from "../features/onboarding/nameGrant"
-import { CreateWalletStep } from "../features/onboarding/steps/CreateWalletStep"
+import { readDrawnOffer } from "../features/registration/signupStash"
+import { CreateWalletStep } from "../features/onboarding/steps/CreateWalletStep/CreateWalletStep"
 import { useLandingRate } from "../features/onboarding/steps/LandingFeatureCards"
 import { stashClaimLink } from "../features/paylink/claimStash"
 import { withExpiry } from "../features/paylink/claimWindow"
@@ -18,9 +17,11 @@ import { seededLink } from "../features/paylink/linkStatus"
 import { PaylinkVisitorPending } from "../features/paylink/PaylinkVisitorScreen"
 import type { PaymentLink } from "../features/paylink/types"
 import { useOriginWasFresh } from "../platform/storage/freshOrigin"
+import { tabStash } from "../platform/storage/tabStash"
 import { ShellRoot } from "./AppShell/AppShell"
 import { IdleBell } from "./NotificationsBell/NotificationsBell"
-import { preBootNavigator, setPreBootCreate, usePreBootCreate, usePreBootLeft } from "./preBootTaps"
+import type { PreBoot } from "../session/preBoot"
+import { useStore } from "@obsidion/front-core"
 import { useFirstScreenShown } from "./PxeBoot"
 
 type PreBootPage = { kind: "landing" } | { kind: "link"; link: PaymentLink }
@@ -28,7 +29,10 @@ type PreBootPage = { kind: "landing" } | { kind: "link"; link: PaymentLink }
 /** The page the wallet opens on for a visitor with nothing stored, where one can stand in for it. */
 function preBootPage(): PreBootPage | undefined {
   try {
-    if (isDemoMode() || mockOnboarding() || drawnOfferTag() || hasConnectStash()) return undefined
+    // A dev build's `?mock=` onboarding preview opens its own modals.
+    const preview = import.meta.env.DEV && new URLSearchParams(location.search).has("mock")
+    if (isDemoMode() || preview || readDrawnOffer(tabStash) || hasConnectStash(tabStash))
+      return undefined
     const { pathname, search, hash } = location
     if (pathname === "/") return { kind: "landing" }
     if (pathname === "/claim") {
@@ -51,28 +55,32 @@ function preBootPage(): PreBootPage | undefined {
  * landing, or a payment link's page with every read pending. It takes the boot screen's place
  * outside the app's root until the app draws its own first screen, which is the same screen, so
  * the visitor sees it seconds sooner and nothing changes when the app takes over. A tap that needs
- * the wallet waits for it (`preBootTaps`).
+ * the wallet waits for it (`session/preBoot`).
  */
-export function PreBootLayer() {
+export function PreBootLayer({ preBoot }: { preBoot: PreBoot }) {
   const [page] = useState(preBootPage)
   const fresh = useOriginWasFresh()
   const shown = useFirstScreenShown()
-  const left = usePreBootLeft()
+  const { left } = useStore(preBoot.taps)
   const host = document.getElementById("pre-boot")
   if (!page || !fresh || shown || left || !host) return null
   return createPortal(
     <Router
       location={location.pathname + location.search + location.hash}
-      navigator={preBootNavigator}
+      navigator={preBoot.navigator}
     >
-      {page.kind === "landing" ? <PreBootLanding /> : <PreBootVisitor link={page.link} />}
+      {page.kind === "landing" ? (
+        <PreBootLanding preBoot={preBoot} />
+      ) : (
+        <PreBootVisitor link={page.link} />
+      )}
     </Router>,
     host,
   )
 }
 
-function PreBootLanding() {
-  const busy = usePreBootCreate()
+function PreBootLanding({ preBoot }: { preBoot: PreBoot }) {
+  const busy = useStore(preBoot.taps).create
   const navigate = useNavigate()
   // A landing that waits for its live rate leaves the boot screen up until then.
   if (!useLandingRate().ready) return null
@@ -81,9 +89,9 @@ function PreBootLanding() {
       <InvitationChrome bare landing>
         <CreateWalletStep
           busy={busy}
-          onCreate={() => setPreBootCreate(true)}
+          onCreate={() => preBoot.setCreate(true)}
           onLogIn={() => navigate("/enter", { replace: true })}
-          onCancel={() => setPreBootCreate(false)}
+          onCancel={() => preBoot.setCreate(false)}
         />
       </InvitationChrome>
     </ShellRoot>
@@ -95,7 +103,7 @@ function PreBootVisitor({ link }: { link: PaymentLink }) {
   // The offer needs no wallet: read now, the page has it when it mounts.
   useEffect(prefetchGoldenTicketOffer, [])
   // Saved as the page does, so a sign-in started here still claims the link.
-  useEffect(() => stashClaimLink(link.fragment), [link.fragment])
+  useEffect(() => stashClaimLink(tabStash, link.fragment), [link.fragment])
   const offer = usePrefetchedGoldenTicketOffer()
   return (
     <ShellRoot>

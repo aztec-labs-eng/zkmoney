@@ -1,6 +1,17 @@
-import type { Balances, BalanceView } from "@obsidion/front-core"
 // The store primitive itself, never a module mock of it.
-import { memoryStore } from "@obsidion/front-core/dist/engine/store.js"
+import {
+  memoryStore,
+  type BalanceEntry,
+  type Balances,
+  type BalanceView,
+  type RecordSet,
+} from "@obsidion/front-core"
+
+const NO_RECORDS = memoryStore<RecordSet<BalanceEntry>>({
+  records: [],
+  loaded: true,
+  failed: false,
+}).readonly
 
 const UNKNOWN: BalanceView = {
   main: null,
@@ -23,7 +34,7 @@ export function balancesOf(
   }
   return {
     view: memoryStore(full).readonly,
-    records: memoryStore({ hydrated: true, entries: [] }).readonly,
+    records: NO_RECORDS,
   }
 }
 
@@ -44,6 +55,6 @@ export function liveBalances(view: () => ViewInput): Pick<Balances, "view" | "re
   }
   return {
     view: { get, subscribe: () => () => {} },
-    records: memoryStore({ hydrated: true, entries: [] }).readonly,
+    records: NO_RECORDS,
   }
 }

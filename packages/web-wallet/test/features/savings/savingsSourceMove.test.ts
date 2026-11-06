@@ -3,12 +3,15 @@
  * again after a failed connect; a move whose fees rose since its review stops before burning.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage, testCore } from "../../support/page"
 import {
-  SavingsMoveStorage,
   SkyFactoryMismatchError,
+  createSavingsMoves,
+  fixed,
+  memoryBackend,
+  openDatabase,
   type SavingsQuote,
 } from "@obsidion/front-core"
-import { InMemoryStorageAdapter } from "../../support/memoryStorage"
 import {
   executorSubsidyAt,
   withdrawalExecutorAt,
@@ -27,7 +30,7 @@ const h = vi.hoisted(() => ({
   factoryPortals: vi.fn(),
   exit: vi.fn(),
 }))
-const moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
+const moves = createSavingsMoves({ db: openDatabase(memoryBackend()) })
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const TUPLE = {
   portal: `0x${"71".repeat(20)}`,
@@ -102,34 +105,35 @@ vi.mock("../../../src/features/limits/withdrawalLimit", async (importOriginal) =
   ...(await importOriginal<typeof import("../../../src/features/limits/withdrawalLimit")>()),
   assertWithinWithdrawalLimit: () => {},
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({}),
 }))
 vi.mock("../../../src/features/operations/operations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/operations/operations")>()),
-  runOperation: (_meta: unknown, run: (op: unknown) => unknown) => run({ operationId: "op-1" }),
+  runOperation: (_ops: unknown, _meta: unknown, run: (op: unknown) => unknown) =>
+    run({ operationId: "op-1" }),
 }))
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   noteSponsoredMine: () => {},
-  ownSwapRecoverer: async () => ({ secret: {}, account: {} }),
+  sessionSwapRecoverer: async () => ({ secret: {}, account: {} }),
   runBurn: h.runBurn,
   withdrawalOptions: () => ({}),
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: async () => ({}) }),
-}))
-vi.mock("../../../src/features/savings/savingsMoveStore", () => ({
-  getSavingsMoveStore: () => moves,
-}))
+const fakeAuth = () => ({ getSecretKey: async () => ({}) })
 
 const { createSavingsSource, savingsFinalizeDeployment } = await import(
   "../../../src/features/savings/savingsGateway"
 )
 const { SavingsQuoteChangedError } = await import("../../../src/features/savings/quoteChanged")
 const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
-beforeEach(() => void switchSession(activeNamespace()))
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+/** The session each test opens. */
+let session: object
+beforeEach(() => {
+  session = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
+})
 afterEach(closeSession)
 
 const quoteOf = (net: bigint): SavingsQuote => ({
@@ -156,12 +160,17 @@ const source = () =>
         fetchTokenInformation: async () => ({ symbol: "DAI" }),
         exitToL1PrivateSponsored: h.exit,
       },
+      // The session's stores, with the test's moves and wallet.
+      session: Object.assign(Object.create(session), {
+        savingsMoves: moves,
+        wallet: fixed("wallet", {}),
+      }),
     } as never,
     TUPLE as never,
   )
 
 beforeEach(async () => {
-  await moves.load()
+  await moves.ready
   for (const fn of Object.values(h)) fn.mockReset()
   h.factoryPortals.mockResolvedValue({ daiPortal: TUPLE.portal, sUsdsPortal: TUPLE.portal })
   h.runBurn.mockResolvedValue({

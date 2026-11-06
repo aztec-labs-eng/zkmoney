@@ -3,7 +3,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import type { AddressInfo } from "net"
 import type { Server } from "http"
-import express from "express"
+import type express from "express"
 import { DEFAULT_PROFILES_DIR, loadProfileFile } from "../src/profiles.ts"
 
 export const STAGING_PROFILE_ID = "staging-v5"

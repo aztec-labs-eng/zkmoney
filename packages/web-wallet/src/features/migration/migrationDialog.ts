@@ -71,6 +71,8 @@ export function setUpgradeStatus(next: UpgradeStatus): void {
   }
 }
 
+export const upgradeStatus = (): UpgradeStatus => status.get()
+
 export function useUpgradeStatus(): UpgradeStatus {
   return useSyncExternalStore(status.subscribe, status.get)
 }

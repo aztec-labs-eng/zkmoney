@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest"
 import { QueueStatus } from "@obsidion/core/constants"
 import type { Hex } from "viem"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import { selectFeed, type FeedSources } from "../../src/engine/activityFeed"
 import { sameChat, selectContactChat } from "../../src/engine/contactChat"
 import { memoryStore, derived } from "../../src/engine/store"
 import { resolveRequests, type StoredRequest } from "../../src/engine/requests"
 import type { Transaction } from "../../src/types/transactions"
-import type { ContactRow } from "../../src/hooks/useContactsDirectory"
+import type { ContactRow } from "../../src/engine/contacts"
 
 const NOW = 1_800_000_000_000
 const E18 = 10n ** 18n
@@ -49,7 +49,7 @@ const request = (over: Partial<StoredRequest>): StoredRequest => ({
 function feedAt(
   sources: {
     rows?: Transaction[]
-    deposits?: SIPADepositRecord[]
+    deposits?: SipaDeposit[]
     withdrawals?: WithdrawalRecord[]
     contacts?: ContactRow[]
   },
@@ -59,14 +59,17 @@ function feedAt(
   return selectFeed(
     {
       rows: { records: sources.rows ?? [], loaded: true, failed: false },
+      links: { records: [], loaded: true, failed: false },
+      operations: { records: [], loaded: true, failed: false },
       requests,
-      deposits: { records: sources.deposits ?? [], hydrated: true },
+      deposits: { records: sources.deposits ?? [], loaded: true, failed: false },
       withdrawals: { records: sources.withdrawals ?? [], hydrated: true },
       upgrades: { items: [], recipients: new Set(), loaded: true },
       moves: { records: [], hydrated: true },
       oldVersionWithdrawals: [],
       processing: new Map(),
       refunding: new Set(),
+      rotations: [],
       catchingUp: false,
       now,
     } satisfies FeedSources,
@@ -80,7 +83,7 @@ function feedAt(
 function chat(
   sources: {
     rows?: Transaction[]
-    deposits?: SIPADepositRecord[]
+    deposits?: SipaDeposit[]
     withdrawals?: WithdrawalRecord[]
   },
   stored: StoredRequest[],
@@ -137,6 +140,16 @@ describe("selectContactChat", () => {
     expect(chat({ rows }, [], upgraded).map(([id]) => id)).toEqual(["0xold", "0xnew"])
   })
 
+  it("matches a retired rollup's transfers by the contact's tag", () => {
+    const upgraded = { ...ada, address: "0xnew" }
+    const rows = [
+      tx({ action: "send", to: "0xold", toTag: "Ada", txHash: "0xs", timestamp: 2 }),
+      tx({ action: "receive", from: "ada", senderL2Address: "0xold", txHash: "0xr", timestamp: 3 }),
+      tx({ action: "send", to: "0xold", toTag: "bob", txHash: "0xb", timestamp: 4 }),
+    ]
+    expect(chat({ rows }, [], upgraded).map(([id]) => id)).toEqual(["0xs", "0xr"])
+  })
+
   it("shows a paid request as its payment, and a paid incoming one as paid", () => {
     const rows = [
       tx({
@@ -180,7 +193,7 @@ describe("selectContactChat", () => {
         startTime: 2,
       },
       { sipaAddress: "0x2", walletAddress: WALLET, phase: "resolved", amount: "0", startTime: 3 },
-    ] as SIPADepositRecord[]
+    ] as SipaDeposit[]
     const withdrawals = [
       burn({ localId: "gas", groupLeg: "gas", phase: "done" }),
       burn({ localId: "funds", groupLeg: "funds", phase: "failed" }),
@@ -232,7 +245,7 @@ describe("selectContactChat", () => {
         tokenDecimals: 6,
         startTime: 3,
       },
-    ] as SIPADepositRecord[]
+    ] as SipaDeposit[]
     const requests = resolveRequests([], { rows: [], deposits })
     const feed = feedAt({ deposits }, requests, NOW)
     const amounts = selectContactChat(feed, requests, {
@@ -243,6 +256,35 @@ describe("selectContactChat", () => {
     expect(amounts).toContainEqual({ money: { atomic: 5_000_000n, decimals: 6 }, sign: "+" })
     expect(amounts).toContainEqual({ money: { atomic: 20n * E18, decimals: 18 }, sign: "+" })
     expect(amounts).toContainEqual({ money: { atomic: 3n * E18, decimals: 18 }, sign: "+" })
+  })
+
+  it("shows each payment from a wallet to one address as a bubble of its own", () => {
+    const sweep = (inboxIndex: string, net: bigint, settledAt: number) => ({
+      inboxIndex,
+      sweepTxHash: `0x${inboxIndex.repeat(64)}`,
+      netAmount: net.toString(),
+      settledAt,
+    })
+    const deposits = [
+      {
+        sipaAddress: "0x1",
+        walletAddress: WALLET,
+        phase: "claimed",
+        amount: "6",
+        netAmount: String(6n * E18),
+        fee: "0",
+        inboxIndex: "8",
+        claimedInboxIndexes: ["7", "8"],
+        startTime: 2,
+        sweeps: [sweep("7", 9n * E18, 3), sweep("8", 6n * E18, 4)],
+      },
+    ] as SipaDeposit[]
+    expect(
+      chat({ deposits }, [], { tag: "w", address: WALLET, addressKind: "ethereum-l1" }),
+    ).toEqual([
+      ["0x1:7", "received-confirmed", undefined],
+      ["0x1", "received-confirmed", undefined],
+    ])
   })
 })
 

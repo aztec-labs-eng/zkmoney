@@ -1,25 +1,21 @@
 import {
-  SIPADepositStore,
   loadRecords,
   receivesForRequest,
   isUnfundedSipaDeposit,
   payerAddedToContacts,
   randomCodeRequestId,
   payerForPaidLink,
-  useContactsDirectory,
   useContractServiceContext,
-  type Activity,
   type ContactRow,
-  type Requests,
+  type ReceiveCode,
   useResource,
+  useStore,
 } from "@obsidion/front-core"
+import { useContactDirectory } from "../../session/contacts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { useSession } from "../../platform/session"
-import { getSipaDepositGateway } from "../deposit/sipaGateway"
-import { useDepositWatch } from "../onboarding/useDepositWatch"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useSession, type Session } from "../../session/session"
+import { useDepositWatch } from "../sipa/useDepositWatch"
 import { createAndStoreRequestLink, requestLinkOrigin } from "../requests/requestLinkCreation"
 import {
   CODE_ADDRESS_MAX_AGE_MS,
@@ -28,12 +24,12 @@ import {
   currentCode,
   nextCode,
   openCode,
-  receiveCodeKey,
+  receiveCodeId,
   setCodeAmount,
   type CodeDeps,
   type CodeForm,
-  type ReceiveCode,
 } from "./receiveCode"
+import { pollEvery } from "@obsidion/core/cadence"
 
 /** How often a failed or address-less code is retried. */
 const POLL_MS = 10_000
@@ -52,15 +48,6 @@ export interface CodePayment {
 /** A payment as saved: `added` is read from the payer's contact as it changes. */
 type PaidCode = Omit<CodePayment, "added"> & { payerId?: string }
 
-/** What a claimed deposit to the code's address credited; the request's own amount without one. */
-async function sweptAmount(code: ReceiveCode, requested: number): Promise<number> {
-  if (!code.address) return requested
-  const store = SIPADepositStore.get(webStorage)
-  await store.load()
-  const credited = Number(store.get(code.address)?.amount)
-  return credited > 0 ? credited : requested
-}
-
 /**
  * Calls `onPaid` once, when the code's request reads paid: by a receive carrying its id, else by a
  * deposit to its address. A failed read leaves it to the next update. Returns the stop.
@@ -68,13 +55,18 @@ async function sweptAmount(code: ReceiveCode, requested: number): Promise<number
 export function watchRequestPayment(
   code: ReceiveCode,
   deps: {
-    requests: Pick<Requests, "view">
-    activity: Pick<Activity, "query">
+    session: Pick<Session, "requests" | "transfers" | "sipaDeposits">
     contacts: () => readonly ContactRow[]
     onPaid: (found: Omit<PaidCode, "hadAddress">) => void
   },
 ): () => void {
-  const { requests, activity } = deps
+  const { requests, transfers, sipaDeposits } = deps.session
+  /** What a claimed deposit to the code's address credited; the request's own amount without one. */
+  const sweptAmount = async (requested: number) => {
+    if (!code.address) return requested
+    const credited = Number((await sipaDeposits.get(code.address))?.amount)
+    return credited > 0 ? credited : requested
+  }
   let done = false
   // One read at a time; a failed one lets the next update try again.
   let reading = false
@@ -84,11 +76,11 @@ export function watchRequestPayment(
     reading = true
     try {
       const hash = row.fulfillmentTxHash?.toLowerCase()
-      const paying = await loadRecords(activity.query("request", code.requestId.toLowerCase()))
+      const paying = await loadRecords(transfers.query("request", code.requestId.toLowerCase()))
       const receives = receivesForRequest(paying, code.requestId)
       const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
       if (!tx) {
-        const amount = await sweptAmount(code, row.amount)
+        const amount = await sweptAmount(row.amount)
         if (done) return
         done = true
         return deps.onPaid({ via: "ethereum", amount })
@@ -121,17 +113,19 @@ export function watchRequestPayment(
  * transfers; a payment moves the code to the next ready address.
  */
 export function useReceiveCode(enabled: boolean) {
-  const identity = loadWalletIdentity()
+  const identity = useStore(useSession().identity).value
   const tag = identity?.handle
   const obsidionWallet = useResource(useSession().wallet)
   const rollupAddress = obsidionWallet?.networkId
   const { contractService } = useContractServiceContext()
   const tokenService = useResource(useSession().token)
-  const { activity, requests } = useSession()
+  const session = useSession()
+  const { requests, sipaDeposits, sipaAddresses, receiveCodes } = session
+  /** The code this visit resolved, as committed; a saved code shows only once it is resolved. */
   const [code, setCode] = useState<ReceiveCode>()
   const [paidWith, setPayment] = useState<PaidCode>()
   const [failed, setFailed] = useState(false)
-  const contacts = useContactsDirectory()
+  const contacts = useContactDirectory()
   const directory = useRef(contacts)
   directory.current = contacts
 
@@ -144,17 +138,26 @@ export function useReceiveCode(enabled: boolean) {
   }, [paidWith, payerContact])
 
   const walletDeps = useMemo((): CodeDeps | null => {
-    if (!enabled || !tag || !rollupAddress || !obsidionWallet || !contractService || !tokenService)
+    if (
+      !enabled ||
+      !tag ||
+      !rollupAddress ||
+      !obsidionWallet ||
+      !contractService ||
+      !tokenService ||
+      !sipaAddresses ||
+      !receiveCodes
+    )
       return null
     return {
-      key: receiveCodeKey(rollupAddress, tag),
+      codes: receiveCodes,
+      id: receiveCodeId(rollupAddress, tag),
+      requester: identity?.address,
       readyAddress: () =>
-        getSipaDepositGateway()
-          .readyAddress(obsidionWallet, contractService, tag, CODE_ADDRESS_MAX_AGE_MS)
-          .catch((err) => {
-            console.warn("[receive] no ready address:", err)
-            return null
-          }),
+        sipaAddresses.readyAddress(CODE_ADDRESS_MAX_AGE_MS).catch((err) => {
+          console.warn("[receive] no ready address:", err)
+          return null
+        }),
       mint: async (args) => {
         const token = await tokenService.fetchTokenInformation()
         return createAndStoreRequestLink(
@@ -171,6 +174,7 @@ export function useReceiveCode(enabled: boolean) {
             ...args,
           },
           requests,
+          async (sipa) => (await sipaDeposits.get(sipa))?.origin,
         )
       },
       cancel: (requestId) => requests.cancel(requestId),
@@ -178,9 +182,7 @@ export function useReceiveCode(enabled: boolean) {
         const saved = (await requests.all()).find((r) => r.id === code.requestId)
         if (saved?.status === "fulfilled") return true
         if (!code.address) return false
-        const store = SIPADepositStore.get(webStorage)
-        await store.load()
-        const record = store.get(code.address)
+        const record = await sipaDeposits.get(code.address)
         return !!record && !isUnfundedSipaDeposit(record)
       },
     }
@@ -193,16 +195,19 @@ export function useReceiveCode(enabled: boolean) {
     tokenService,
     identity?.address,
     requests,
+    sipaDeposits,
+    sipaAddresses,
+    receiveCodes,
   ])
   // Dev demo has no wallet; a production build drops this body and the import with it.
   const [demoDeps, setDemoDeps] = useState<CodeDeps>()
   useEffect(() => {
-    if (!import.meta.env.DEV || !isDemoMode() || !enabled || !tag) return
+    if (!import.meta.env.DEV || !isDemoMode() || !enabled || !tag || !receiveCodes) return
     void import("../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => {
-      setDemoDeps(demoCodeDeps(tag))
+      setDemoDeps(demoCodeDeps(tag, receiveCodes))
       setPayment(demoPayment(location.search))
     })
-  }, [enabled, tag])
+  }, [enabled, tag, receiveCodes])
   const deps = demoDeps ?? walletDeps
 
   // One write at a time: two mints would show one code and leave the other's request behind.
@@ -270,22 +275,20 @@ export function useReceiveCode(enabled: boolean) {
   // A code waiting for an address takes one when ready, and a stale one is replaced.
   useEffect(() => {
     if (!code || payment || demo) return
-    const timer = setInterval(() => {
-      if (!code.address || codeIsStale(code, Date.now())) refresh()
-    }, POLL_MS)
-    return () => clearInterval(timer)
-  }, [code, payment, demo, refresh])
+    return pollEvery(POLL_MS, () => {
+      if (!code.address || codeIsStale(code, Date.now(), deps?.requester)) refresh()
+    })
+  }, [code, payment, demo, refresh, deps?.requester])
 
   // Private: a receive carrying the code's request id pays it.
   useEffect(() => {
     if (!code || payment) return
     return watchRequestPayment(code, {
-      requests,
-      activity,
+      session,
       contacts: () => directory.current.contacts,
       onPaid: (found) => paid(code, found),
     })
-  }, [code, payment, paid, activity, requests])
+  }, [code, payment, paid, session])
 
   const setAmount = useCallback(
     async (form: CodeForm) => {

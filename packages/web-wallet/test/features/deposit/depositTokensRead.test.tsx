@@ -1,14 +1,11 @@
-/**
- * The accepted-token read a screen waits on: loading until the table is read, failed once a read fails, and read again
- * on Retry or after the retry delay, so the screen never stands in a token of its own.
- */
+/** Guards: a failed token read shows as failed, not as no tokens, and reads again by itself. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import {
   DEPOSIT_TOKENS_RETRY_MS,
   useDepositTokensRead,
-} from "../../../src/features/deposit/loadDepositFacts"
+} from "../../../src/features/sipa/loadDepositFacts"
 import { singleToken } from "../../support/depositTokens"
 
 const TOKENS = singleToken("0x00000000000000000000000000000000000000c6", "USDC", 6)

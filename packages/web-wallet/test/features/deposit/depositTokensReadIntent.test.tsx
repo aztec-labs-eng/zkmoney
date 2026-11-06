@@ -1,4 +1,4 @@
-/** A token read answers only the intent it was made for: a registration never shows deposit coins. */
+/** Guard: a stale intent's token read never shows after the intent changes. */
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, it } from "vitest"
@@ -6,7 +6,7 @@ import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
   useDepositTokensRead,
   type DepositTokens,
-} from "../../../src/features/deposit/loadDepositFacts"
+} from "../../../src/features/sipa/loadDepositFacts"
 import { singleToken } from "../../support/depositTokens"
 
 const DEPOSIT = singleToken("0x00000000000000000000000000000000000000d1", "DAI")

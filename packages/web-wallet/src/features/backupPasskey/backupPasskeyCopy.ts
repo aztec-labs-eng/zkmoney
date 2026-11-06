@@ -2,7 +2,7 @@ import {
   cancellable,
   fundingLanding,
   moveProgress,
-  recoverable,
+  refundProgress,
   type BackupRotationAttention,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
@@ -59,9 +59,13 @@ export function stepDetail(record: BackupRotationRecord): string | undefined {
       return finalityWait
     case "rerooted":
     case "moved": {
+      const refunds = refundProgress(record)
+      if (refunds) return `Cancelling your payment links (${refunds.landed} of ${refunds.total}).`
       const moved = moveProgress(record)
       if (!moved)
-        return record.phase === "rerooted" ? "Installing the key." : "Moving your balance."
+        return record.phase === "rerooted" && !record.refunds
+          ? "Installing the key."
+          : "Moving your balance."
       return moved.included < moved.total
         ? `Moving your balance (${moved.included} of ${moved.total}).`
         : "Moving your balance."
@@ -100,14 +104,26 @@ export const approveCopy = {
       : ["Use the passkey you signed in with. The new backup can't approve itself.", "", ""],
 }
 
-/** The move: each chunk's send waits for a tap, then asks the passkey the account was built over. */
+/**
+ * The move: each open payment link's refund, then each chunk's send, waits for a tap, then asks the
+ * passkey the account was built over.
+ */
 export const moveCopy = {
-  line: (moved?: { included: number; total: number }) =>
-    moved && moved.total > 1
+  line: (record: BackupRotationRecord) => {
+    const refunds = refundProgress(record)
+    if (refunds)
+      return refunds.total > 1
+        ? `Approve cancelling payment link ${refunds.landed + 1} of ${refunds.total}.`
+        : "Approve cancelling your open payment link."
+    const moved = moveProgress(record)
+    return moved && moved.total > 1
       ? `Approve moving part ${moved.included + 1} of ${
           moved.total
         } of your balance to your new account.`
-      : "Approve moving your balance to your new account.",
+      : "Approve moving your balance to your new account."
+  },
+  /** A link too close to its expiry to cancel is reclaimed once it expires. */
+  linkExpiring: "A payment link is about to expire. It's reclaimed once it does.",
   /** Home's line while the move waits for the user. */
   home: "Your backup passkey is almost ready",
   homeDetail: "Approve moving your balance to finish.",
@@ -120,6 +136,12 @@ export const entryCopy = {
   unreadable: "Could not check, try again",
 }
 
+/** What the add does with the account's open payment links: their funds land before the move. */
+export const linksCopy = (count: number) =>
+  count === 1
+    ? "Your open payment link will be cancelled. Its funds move with your balance."
+    : `Your ${count} open payment links will be cancelled. Their funds move with your balance.`
+
 /** Why a new paylink waits for the add: its escrow would refund only the account the add moves off. */
 export const linkWaitsCopy = {
   title: "Finish adding your backup passkey",
@@ -127,12 +149,35 @@ export const linkWaitsCopy = {
     "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
 }
 
+/** The add's figures, on the Fund step and the funding's Activity sheet. */
+export const costCopy = {
+  // Proposed.
+  sent: "Sent to set up your new account",
+  fees: "Fees",
+  withdrawalFee: "Withdrawal fee",
+  // Proposed.
+  accountChangeFee: "Account change fee",
+  // Proposed: the sheet's, once the leftover is back.
+  returned: "Returned to your balance",
+}
+
+// Proposed: new copy for a Savings move held while an add has yet to switch the account.
+export const savingsWaitsCopy = {
+  title: "Finish adding your backup passkey",
+  message:
+    "Funds moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
+}
+
 export const fundCopy = {
   destination: "Your new account",
-  fees: "Fees",
   receive: "You'll receive",
   approvals: "Approvals",
-  approvalsValue: (now: number, moves: number) => `${now} now, then ${moves} to move your balance`,
+  approvalsValue: (now: number, moves: number, refunds = 0) =>
+    refunds > 0
+      ? `${now} now, then ${refunds} to cancel your payment ${
+          refunds === 1 ? "link" : "links"
+        } and ${moves} to move your balance`
+      : `${now} now, then ${moves} to move your balance`,
   takes: "Takes",
   takesValue: "Up to 40 minutes",
   afterSend: "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
@@ -166,26 +211,19 @@ export const panelCopy = {
   declined: "The passkey request was closed or timed out.",
 }
 
-/**
- * Where an attempt whose funding has to go back stands: held at the deposit address, sent back
- * and waiting for Ethereum to finalize it, or recovered. Undefined for every other attempt, which
- * keeps the step list.
- */
-export type RecoveryState = "held" | "sent" | "recovered"
-
-export function recoveryState(record: BackupRotationRecord): RecoveryState | undefined {
-  if (record.phase === "recovered") return "recovered"
-  if (!recoverable(record)) return undefined
-  return record.recovery ? "sent" : "held"
-}
-
 /** The recovery card's copy. */
 export const recoveryCopy = {
   title: "Backup not added",
   started: (when: string) => `Started ${when}`,
   extraTitle: "Extra funding held",
   extraSubtitle: "Backup passkey added",
-  badge: { held: "Needs recovery", sent: "Recovering", recovered: "Recovered" },
+  // Proposed: `unread`, while this device's attempts are not read.
+  badge: {
+    held: "Needs recovery",
+    sent: "Recovering",
+    recovered: "Recovered",
+    unread: "Pending",
+  } as const,
   line: {
     held: "Adding this backup stopped. Your funding is safe at its deposit address.",
     damaged: "This attempt's record is damaged. Its funding is safe at the deposit address.",
@@ -203,6 +241,23 @@ export const recoveryCopy = {
   nothingNew: "Nothing new at the deposit address.",
   nothingYet: "Nothing at the deposit address right now. This updates shortly.",
   done: "Done",
+  /** The funding's Activity sheet, which sends the user to the card. */
+  activity: {
+    // Proposed: the sheet's lines for each state.
+    line: {
+      held: "This backup was not added. Its funding is safe at the deposit address until you recover it.",
+      sent: "Recovery sent. Ethereum finalizes it within about 20 minutes.",
+      recovered: "This backup was not added. Your funds were sent back to Ethereum.",
+      unread: "Whether this backup was added is not known yet. Passkeys shows where it stands.",
+    },
+    // Proposed: titles a stopped add's row and sheet.
+    notAdded: "Backup passkey not added",
+    // Proposed.
+    sentBack: "Sent back",
+    recoveryTx: "Recovery tx",
+    // Proposed.
+    openPasskeys: "Open Passkeys",
+  },
 }
 
 /**
@@ -239,58 +294,6 @@ export function attentionCopy(
 
 function unknownReason(reason: never): never {
   throw new Error(`backup add: unknown attention ${String(reason)}`)
-}
-
-/**
- * Where Home's line about the previous account stands: `unchecked` while this device's rotations
- * cannot be read, `refused` after a spend refusal, `stuck` once its retries ran out, `failed` after
- * any other failed move.
- */
-export type PreviousAccountView =
-  | "moving"
-  | "move"
-  | "resume"
-  | "unchecked"
-  | "backupSession"
-  | "refused"
-  | "stuck"
-  | "failed"
-
-export const previousAccountActions = {
-  move: "Move them",
-  resume: "Resume in Settings",
-  retry: panelCopy.tryAgain,
-}
-
-/** What Home's line says about money at the previous account, `amount` as shown, and its action. */
-export function previousAccountCopy(
-  view: PreviousAccountView,
-  amount: string,
-): { line: string; detail?: string; action?: keyof typeof previousAccountActions } {
-  const arrived = `${amount} arrived at your previous account`
-  const left = `${amount} is still on your previous account`
-  switch (view) {
-    case "moving":
-      return { line: "Moving your previous account's balance…" }
-    case "move":
-      return { line: arrived, action: "move" }
-    case "resume":
-      return {
-        line: arrived,
-        detail: "Your backup passkey is still being set up.",
-        action: "resume",
-      }
-    case "unchecked":
-      return { line: arrived }
-    case "backupSession":
-      return { line: arrived, detail: "Sign in with your first passkey to move them." }
-    case "refused":
-      return { line: left, detail: "It could not be moved in one go.", action: "retry" }
-    case "stuck":
-      return { line: left, detail: "It can't be moved from the wallet yet." }
-    case "failed":
-      return { line: arrived, detail: "Could not move them.", action: "retry" }
-  }
 }
 
 /** Why sponsored spends wait while a rotation moves the balance: the move pays with the same note. */

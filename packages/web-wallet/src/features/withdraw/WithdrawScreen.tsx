@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import {
-  ContactStorage,
   L1_PLACEHOLDER_NAME,
   contactRowFromEntry,
   useEnsAddress,
+  useStore,
   type Contact,
+  type RecordSet,
 } from "@obsidion/front-core"
 import { Card, GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -18,7 +19,9 @@ import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { Warning } from "../../ui/Warning"
-import { useL1Wallet } from "../deposit/l1Wallet"
+import { contactBook } from "../../session/contacts"
+import { useL1Wallet } from "../../session/l1Wallet"
+import { useSession } from "../../session/session"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { WithdrawToWalletModal } from "./WithdrawToWalletModal/WithdrawToWalletModal"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
@@ -35,6 +38,9 @@ import {
   ETHERFI_RECEIVE_ASSETS,
   isEtherfiContact,
 } from "./etherfi"
+import { confirmNotEtherfi, isEtherfiCash, useEtherfiAddressVerdict } from "./etherfiCheck"
+import etherfiCopy from "./etherfiCheck.copy"
+import freshCopy from "./WithdrawFreshScreen.copy"
 import walletIcon from "../../assets/deposit/wallet-line.svg"
 
 export interface SavedL1Wallet {
@@ -45,25 +51,20 @@ export interface SavedL1Wallet {
 
 /** Most-recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
 export function useSavedL1Wallets(limit = 3): SavedL1Wallet[] {
-  const [wallets, setWallets] = useState<SavedL1Wallet[]>([])
-  useEffect(() => {
-    ContactStorage.get()
-      .getEntries()
-      .then((entries) => {
-        const rows = entries
-          .filter((e) => e.addressKind === "ethereum-l1" && !!e.l1Wallet)
-          .filter((e) => {
-            const w = e.l1Wallet!
-            return !w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt
-          })
-          .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
-          .slice(0, limit)
-          .map((e) => ({ address: e.address as Address, name: e.name, entry: e }))
-        setWallets(rows)
-      })
-      .catch(() => {})
-  }, [limit])
-  return wallets
+  const select = useCallback(
+    ({ records }: RecordSet<Contact>) =>
+      records
+        .filter((e) => e.addressKind === "ethereum-l1" && !!e.l1Wallet)
+        .filter((e) => {
+          const w = e.l1Wallet!
+          return !w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt
+        })
+        .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
+        .slice(0, limit)
+        .map((e) => ({ address: e.address as Address, name: e.name, entry: e })),
+    [limit],
+  )
+  return useStore(contactBook(useSession()), select)
 }
 
 const TAGS = { "linked-deposit": "Has history", "withdrew-before": "Used before" } as const
@@ -93,7 +94,7 @@ export function WithdrawScreen() {
     recipient: Address
     name?: string
     kind: VerdictKind
-    /** A saved ether.fi Cash address only takes what ether.fi credits. */
+    /** The saved ether.fi Cash address only takes what ether.fi credits. */
     etherfi: boolean
   }>()
 
@@ -128,6 +129,14 @@ export function WithdrawScreen() {
   // The wallet's own records answer at once. The contract copy is about the fresh flow's ETH for gas.
   const kind = (target && tie(target)) || (onchain === "contract" ? "history" : onchain)
   const screened = useScreenedAddress(target, "withdraw", { debounceMs: 300 })
+  // Any other Cash address belongs on the ether.fi route; the saved one is narrowed here.
+  const etherfiContact = !!match && isEtherfiContact(match.entry)
+  const etherfiOnchain = useEtherfiAddressVerdict(
+    etherfiContact ? null : checked,
+    VERDICT_WAIT_MS,
+  ).kind
+  const toEtherfi = (recipient: Address) =>
+    navigate("/withdraw/etherfi", { replace: true, state: { recipient } })
 
   useEffect(() => {
     fireEvent("withdraw_opened", { method: "existing" })
@@ -140,15 +149,15 @@ export function WithdrawScreen() {
 
   useEffect(() => {
     if (!going || !target || !screened.cleared || kind === "idle" || kind === "checking") return
+    if (etherfiOnchain === "checking") return
     setGoing(false)
-    setChosen({
-      recipient: target,
-      name: name || undefined,
-      kind,
-      etherfi: !!match && isEtherfiContact(match.entry),
-    })
+    if (isEtherfiCash(etherfiOnchain)) {
+      toEtherfi(target)
+      return
+    }
+    setChosen({ recipient: target, name: name || undefined, kind, etherfi: etherfiContact })
     setStep(kind === "fresh" ? "amount" : "privacy")
-  }, [going, target, screened.cleared, kind, name])
+  }, [going, target, screened.cleared, kind, name, etherfiOnchain, etherfiContact])
 
   // A name being resolved lists only the wallet it resolves to: a saved wallet of the same name may
   // hold an address the name has moved off (stealth names hand out a fresh one per lookup). Text
@@ -188,6 +197,12 @@ export function WithdrawScreen() {
         receiveAssets={chosen.etherfi ? ETHERFI_RECEIVE_ASSETS : undefined}
         assetNote={chosen.etherfi ? `ether.fi Cash credits ${ETHERFI_ASSETS_COPY}.` : undefined}
         recipientIsContract={onchain === "contract"}
+        recipientWarning={etherfiOnchain === "unknown" ? etherfiCopy.unknown : undefined}
+        confirmRecipient={
+          chosen.etherfi
+            ? undefined
+            : () => confirmNotEtherfi(etherfiOnchain, () => toEtherfi(chosen.recipient))
+        }
         onClose={() => setStep("pick")}
         onDone={() => navigate("/")}
       />
@@ -260,8 +275,10 @@ export function WithdrawScreen() {
                 onRetry={screened.rescreen}
               />
             ) : (
-              kind === "checking" && (
-                <span className="ww-fund__label">Checking address history…</span>
+              (kind === "checking" || etherfiOnchain === "checking") && (
+                <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+                  {freshCopy.checking}
+                </span>
               )
             )}
             <button

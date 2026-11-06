@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import {
-  ContactStorage,
-  PendingConnectBackStorage,
   decodeInline,
   type Contact,
 } from "@obsidion/front-core"
@@ -17,7 +15,8 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { Modal } from "../../ui/Modal"
 import { getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { accountContacts } from "../../session/contacts"
+import { useSession } from "../../session/session"
 import { ContactsScreen } from "./ContactsScreen/ContactsScreen"
 import {
   confirmConnect,
@@ -27,6 +26,7 @@ import {
   takeConnectStash,
   type ConnectPreview,
 } from "./connectReceive"
+import { tabStash } from "../../platform/storage/tabStash"
 import { verifyTag } from "./registryResolution"
 
 type ViewState =
@@ -43,6 +43,8 @@ const handleOf = (contact: Contact) => (contact.tag ? `@${contact.tag}` : contac
  *  sheet over the contacts directory, which is where a dismiss lands. */
 export function ConnectReceiveScreen() {
   const navigate = useNavigate()
+  const session = useSession()
+  const { identity: own } = session
   const [state, setState] = useState<ViewState>({ kind: "loading" })
   const [adding, setAdding] = useState(false)
   // The stash is consume-once; StrictMode's dev double-effect must not take it twice.
@@ -60,12 +62,12 @@ export function ConnectReceiveScreen() {
     // In-app navigations reach here without passing the App-mount capture — stash-and-strip again
     // (no-op when the fragment is already gone), then consume.
     stashInboundConnect()
-    const stash = takeConnectStash()
+    const stash = takeConnectStash(tabStash)
     if (!stash) {
       navigate("/contacts", { replace: true })
       return
     }
-    const identity = loadWalletIdentity()
+    const identity = own.get().value
     previewConnect(stashToPayload(stash), {
       decodeInline,
       verifyTag,
@@ -86,7 +88,7 @@ export function ConnectReceiveScreen() {
         })
         setState({ kind: "error", message: "Couldn't read this code" })
       })
-  }, [navigate])
+  }, [navigate, own])
 
   const dismiss = () => navigate("/contacts", { replace: true })
 
@@ -94,11 +96,10 @@ export function ConnectReceiveScreen() {
     setAdding(true)
     const sender = getXmtpSender()
     const result = await confirmConnect(preview, {
-      addOrMergeContact: (entry) => ContactStorage.get().addOrMergeContact(entry),
+      addOrMergeContact: (entry) => accountContacts(session).addOrMergeContact(entry),
       sendConnectBack: sender ? (peer, content) => sender.sendConnectBack(peer, content) : undefined,
-      queueConnectBack: (entry) => PendingConnectBackStorage.get().enqueue(entry),
       connectBackVersion: CONNECT_BACK_VERSION,
-      ownTag: loadWalletIdentity()?.handle,
+      ownTag: own.get().value?.handle,
     })
     setAdding(false)
     if (result.kind === "added") {

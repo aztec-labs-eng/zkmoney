@@ -7,21 +7,24 @@
   "type": "module",
   "exports": {
     ".": {
+      "source": "./src/index.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.js"
     },
     "./test": {
+      "source": "./src/test.ts",
       "import": "./dist/test.js",
       "require": "./dist/test.js"
     },
     "./backend": {
+      "source": "./src/backend.ts",
       "types": "./dist/backend.d.ts",
       "import": "./dist/backend.js",
       "require": "./dist/backend.js"
     }
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -b",
+    "build": "rm -rf dist && tsc -b tsconfig.build.json",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "verify-live-decimals": "tsx scripts/verify-live-decimals.ts",
     "generate:malformed-jwt": "tsx scripts/jwt/generate-malformed-jwt-fixtures.mjs",
@@ -78,7 +81,7 @@
     "typescript": "5.7.3",
     "viem": "2.57.1",
     "vite-plugin-wasm": "^3.3.0",
-    "vitest": "^2.1.5",
+    "vitest": "^4.1.12",
     "webauthn-p256": "^0.0.10",
     "zod": "^4.4.3",
     "@oxide/refund-proof": "workspace:*"
@@ -86,8 +89,20 @@
   "devDependencies": {
     "@aztec-foundation/bb.js": "v6.0.0",
     "@aztec-foundation/noir-noir_js": "v6.0.0",
+    "@aztec-labs/archiver": "6.0.0",
+    "@aztec-labs/aztec-node": "6.0.0",
+    "@aztec-labs/bb-prover": "6.0.0",
+    "@aztec-labs/epoch-cache": "6.0.0",
+    "@aztec-labs/p2p": "6.0.0",
+    "@aztec-labs/prover-client": "6.0.0",
+    "@aztec-labs/simulator": "6.0.0",
+    "@aztec-labs/standard-contracts": "6.0.0",
+    "@aztec-labs/telemetry-client": "6.0.0",
+    "@aztec-labs/txe": "6.0.0",
+    "@aztec-labs/world-state": "6.0.0",
     "@obsidion/account-service": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
+    "@obsidion/l1-sim": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
     "@obsidion/oxide-build": "workspace:*",
     "@oxide/oxide-lib-tee": "workspace:*",
@@ -95,7 +110,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^18.19.83",
-    "@vitest/coverage-v8": "2.1.9",
+    "@vitest/coverage-v8": "4.1.12",
     "@xmtp/node-sdk": "^4.5.0",
     "eslint": "^9.36.0",
     "fake-indexeddb": "^6.2.3",

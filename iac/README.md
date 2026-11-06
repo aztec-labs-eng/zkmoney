@@ -14,7 +14,7 @@ For how the pieces fit together at runtime, read [System architecture](../docs/a
 | Campaign region | `eu-west-2` | `us-east-1` | `us-east-1` |
 | DNS zone | `dev.zk.money` | `staging.zk.money` | `zk.money` |
 | Aztec network | testnet | testnet | mainnet |
-| Deploys from | dispatch from any allowed branch | dispatch from an allowed ref | `v<semver>` release tag (optional `-bootstrap` suffix), or code-only dispatch from `next` |
+| Deploys from | dispatch from any allowed branch | dispatch from an allowed ref | `v<semver>` release tag (optional `-bootstrap` suffix), or code-only dispatch from `main` |
 
 CloudFront certificates and CloudFront WAFs always live in `us-east-1`, whatever the tier's region.
 
@@ -28,6 +28,7 @@ A root is a directory you run `terraform` in. Each has its own state.
 | [`accounts/staging`](accounts/staging/README.md) | `staging.zk.money` and `preview.zk.money` zones, DNSSEC, staging CI roles, cloud-console roles | `obsidion-tfstate-staging` / `iac/envs/staging/core/terraform.tfstate` | workstation only |
 | [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI role, alert topics to Slack and Grafana OnCall, log forwarding to Sentinel, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
 | [`zkmoney-app`](zkmoney-app/README.md) | The app tier: VPC, ALB, RDS, ECS services, wallet host, config store, WAFs, alarms | `<tier bucket>` / `iac/envs/<env>/app/terraform.tfstate` | CI, or `tf.sh` |
+| [`apex`](apex/README.md) | The zone apex and `www`: short-link function, distribution, certificate, alias records, site bucket | `<tier bucket>` / `iac/envs/<env>/apex/terraform.tfstate` | workstation |
 
 Tier buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `obsidion-tfstate-prod`. All state is in `eu-west-2`, encrypted, and locked with S3 lockfiles (no DynamoDB).
 
@@ -141,7 +142,7 @@ iac/
 - **Account roots are never applied by CI.** They hold the CI roles themselves, so no CI job can widen its own permissions. A change that widens a CI role must be applied by hand before the PR that needs it merges, or that PR's CI job fails with `AccessDenied`.
 - **Images are immutable.** ECR repos reject overwritten tags. CI tags images `<service>-<full git sha>` and rolls them; Terraform reads the running image back (`*_track_deployed_image = true`) so an apply never reverts a deploy.
 - **Prod is planned only inside the release.** Pull requests plan staging only. Prod differs from staging only in the `environment` ternaries, so review those carefully.
-- **Every `iac/**` change needs a CODEOWNERS review.** CI runs `terraform fmt -check` on all five roots and `validate` on four of them for every PR that touches `iac/`; `accounts/prod` is fmt-only until CI can read the private Sentinel module it uses.
+- **Every `iac/**` change needs a CODEOWNERS review.** CI runs `terraform fmt -check` on every root and `validate` on all but `accounts/prod` for every PR that touches `iac/`; `accounts/prod` is fmt-only until CI can read the private Sentinel module it uses.
 - **Providers come only from the committed locks.** Each root commits a `.terraform.lock.hcl`, and every scripted `init` runs with `-lockfile=readonly`, so a newly published provider build cannot reach a credentialed apply without a PR. Move versions with [`lock-providers.sh`](scripts/README.md#lock-providerssh).
 
 ## Known gaps

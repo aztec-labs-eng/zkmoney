@@ -1,5 +1,5 @@
 import { writeFileSync } from "fs"
-import { JwtInput } from "../../../src/email/utils.js"
+import type { JwtInput } from "../../../src/email/utils.js"
 
 /**
  * Serialize a JwtInput + caller address to the zkJWT circuit's Prover.toml layout.
@@ -43,4 +43,32 @@ export function renderZkJwtProverToml(input: JwtInput, callerHex: string): strin
 
 export function writeZkJwtProverToml(destPath: string, input: JwtInput, callerHex: string): void {
   writeFileSync(destPath, renderZkJwtProverToml(input, callerHex))
+}
+
+/**
+ * The same inputs as an ABI input map (JSON), as noir_js's execute takes them: the prove script runs the compiled
+ * circuit with these instead of nargo when they are given (ZKJWT_INPUTS).
+ */
+export function zkJwtProverInputs(input: JwtInput, callerHex: string) {
+  const decimals = (items: Array<string | bigint | number>) =>
+    items.map((x) => BigInt(x).toString(10))
+  return {
+    caller: callerHex,
+    jwt: {
+      base64_decode_offset: input.base64_decode_offset,
+      signature_limbs: decimals(input.signature_limbs),
+      public_key_e: BigInt(input.public_key_e).toString(10),
+      public_key_limbs: decimals(input.public_key_limbs),
+      public_key_redc_limbs: decimals(input.public_key_redc_limbs),
+      nonce_preimage: "0x" + input.nonce_preimage.toString(16).padStart(64, "0"),
+      header_and_payload: {
+        len: input.header_and_payload.len,
+        storage: input.header_and_payload.storage,
+      },
+    },
+  }
+}
+
+export function writeZkJwtProverInputs(destPath: string, input: JwtInput, callerHex: string): void {
+  writeFileSync(destPath, JSON.stringify(zkJwtProverInputs(input, callerHex)))
 }

@@ -31,15 +31,16 @@ import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { waitedLabel } from "../deposit/DepositExitModal/DepositExitModal"
-import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
-import type { L1ExitStage } from "../deposit/sipaRecovery"
+import { isWalletRejection, useL1Wallet } from "../../session/l1Wallet"
+import { useSession } from "../../session/session"
+import type { L1ExitStage } from "../sipa/l1ExitChannels"
 import {
   useWalletPrompt,
   useWalletPromptStall,
-  WalletPromptNote,
   WalletPromptOpenError,
-  type WalletPromptToken,
-} from "../deposit/walletPrompt"
+} from "../../session/walletPrompt"
+import type { WalletPromptToken } from "../../session/walletPrompt"
+import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
 import {
   executeSwapWithdrawal,
@@ -94,6 +95,7 @@ export function SwapExitModal({
   const config = getConfig()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const session = useSession()
   const { copied, copy } = useCopy()
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
   const canExecute = move ? true : reason === "stuck" && record.phase === "swapping"
@@ -143,9 +145,11 @@ export function SwapExitModal({
     const elapsed = lapTimer()
     let request: WalletPromptToken | undefined
     const opts = {
+      wagmi: l1.wagmi,
       destination: target ?? undefined,
       from: l1.account ?? undefined,
       linkFragment,
+      session,
       onHelperOpened: setSubmitUrl,
       // Confirming means the wallet answered; the slot frees before the receipt lands.
       onStage: (next: L1ExitStage) => {
@@ -157,7 +161,7 @@ export function SwapExitModal({
       request = prompt.begin()
       const hash = move
         ? next === "recover"
-          ? await recoverSkyEscrowMove(move, record, opts)
+          ? await recoverSkyEscrowMove(session.savingsMoves, move, record, opts)
           : await runSkyEscrowMove(move, record, opts)
         : next === "recover"
         ? await recoverSwapWithdrawal(record, opts)

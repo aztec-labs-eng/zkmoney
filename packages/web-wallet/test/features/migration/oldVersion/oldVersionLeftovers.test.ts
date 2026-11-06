@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { type FeedItem, type SavingsMoveRecord, type WithdrawalRecord } from "@obsidion/front-core"
+import type { FeedItem, SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
 import { oldVersionLeftovers } from "../../../../src/features/migration/oldVersionLeftovers"
 
 const ONE = 10n ** 18n
@@ -20,9 +20,10 @@ const link = (
   status = "success",
 ) =>
   ({
-    kind: "tx",
+    kind: "link",
     paylinkStatus,
-    tx: { action: "Pay To Email", status, networkId, token: { amount, price: 1 } },
+    funding: status === "success" ? "settled" : "failed",
+    link: { networkId, token: { amount, price: 1 } },
   } as unknown as FeedItem)
 
 describe("old-version leftovers", () => {

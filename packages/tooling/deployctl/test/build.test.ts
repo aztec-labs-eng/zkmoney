@@ -23,6 +23,7 @@ test("the build wrapper uses the playground node default or override instead of 
   try {
     for (const file of [
       ".github/scripts/build-target-wallet.sh",
+      ".github/scripts/wallet-target-env.sh",
       ".github/scripts/target-env.sh",
       ".github/scripts/playground-env.sh",
       "packages/tooling/deployctl/src/target.ts",

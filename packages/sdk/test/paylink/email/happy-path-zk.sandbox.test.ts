@@ -14,13 +14,13 @@
  */
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { ContractArtifact, loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
+import { type ContractArtifact, loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import type { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 
@@ -45,10 +45,10 @@ import {
   type ZkJwtFixture,
 } from "../../utils/jwt/zkJwtFixtureHelpers.js"
 import { ensureZkJwtFixtureForCaller } from "../../utils/jwt/generateZkJwtFixture.js"
-import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
+import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import { OidcKeyRegistryService } from "../../../src/services/oidc/OidcKeyRegistryService.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 

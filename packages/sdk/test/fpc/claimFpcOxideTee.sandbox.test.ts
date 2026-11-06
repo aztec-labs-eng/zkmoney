@@ -21,7 +21,7 @@ import {
   type ContractBase,
   type ContractFunctionInteraction,
 } from "@aztec-labs/aztec.js/contracts"
-import { type ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import { TxHash, type Capsule } from "@aztec-labs/stdlib/tx"
 import { keccak256, toBytes, type Address, type Hex } from "viem"
@@ -70,7 +70,7 @@ import {
   registerPaylinkContractWithKeys,
 } from "../../src/services/paylink/escrow/paylinkKeys.js"
 import type { SpendMetadataResolver } from "../../src/oxide/index.js"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { PaylinkService } from "../../src/services/paylink/PaylinkService.js"
 import { TokenService } from "../../src/services/token/TokenService.js"

@@ -1,4 +1,4 @@
-import {
+import type {
   ContractFunctionInteraction,
   SimulateInteractionOptions,
   DeployMethod,
@@ -6,11 +6,11 @@ import {
 } from "@aztec-labs/aztec.js/contracts"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
-import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node"
 import type { FeeJuiceContract } from "@aztec-labs/noir-contracts.js/FeeJuice"
-import { TxHash } from "@aztec-labs/stdlib/tx"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { TxHash } from "@aztec-labs/stdlib/tx"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
@@ -62,7 +62,10 @@ export async function setupFeesTestHarness(
   options: FeesTestHarnessOptions = {},
 ): Promise<FeesTestHarness> {
   const node = createAztecNodeClient(AZTEC_NODE_URL)
-  const wallet = await ObsidionWalletTest.create(node)
+  // Its own store: files run side by side, each against its own chain.
+  const wallet = await ObsidionWalletTest.create(node, {
+    dataDirectory: `pxe-fpc-${process.pid}-${Math.random().toString(16).slice(2, 10)}`,
+  })
 
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(

@@ -8,16 +8,17 @@ const mocks = vi.hoisted(() => ({
   generate: vi.fn(),
   assertEmail: vi.fn(),
   nonce: vi.fn(() => "nonce"),
-  auth: vi.fn(() => {
-    throw new Error("Account access is forbidden")
-  }),
 }))
-vi.mock("../../../../src/features/paylink/googleAuth", () => ({ signInWithGoogleIdToken: mocks.login }))
+vi.mock("../../../../src/features/paylink/googleRelay", () => ({
+  signInWithGoogleIdToken: mocks.login,
+}))
 vi.mock("../../../../src/features/paylink/zkJwtProver", () => ({ WebZkJwtProver: class {} }))
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({ googleClientId: "google-client" }) }))
-vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: mocks.auth }))
-vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-vi.mock("../../../../src/platform/storage/MskWebCryptoProvider", () => ({ MskWebCryptoProvider: class {} }))
+vi.mock("../../../../src/config/env", () => ({
+  getConfig: () => ({ googleClientId: "google-client" }),
+}))
+vi.mock("../../../../src/platform/storage/MskWebCryptoProvider", () => ({
+  MskWebCryptoProvider: class {},
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/sdk")>()
   return {
@@ -30,11 +31,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 })
 vi.mock("@obsidion/front-core", () => ({
   generateZkJwtProof: mocks.generate,
-  EncryptedStorageAdapter: class {},
-  ZkJwtService: class {},
-  ZkJwtStorage: class {},
 }))
-const { emailL1Caller, obtainEmailL1Proof } = await import("../../../../src/features/paylink/emailClaim")
+const { emailL1Caller, obtainEmailL1Proof } = await import(
+  "../../../../src/features/paylink/emailClaim"
+)
 const { paylinkL1Caller, plainUserPayload } = await vi.importActual<typeof import("@obsidion/sdk")>(
   "@obsidion/sdk",
 )
@@ -97,7 +97,6 @@ describe("email withdrawal verification", () => {
       caller.toString(),
       expect.any(Function),
     )
-    expect(mocks.auth).not.toHaveBeenCalled()
   })
 
   it("discards a late proof and rejects a mismatched returned destination", async () => {

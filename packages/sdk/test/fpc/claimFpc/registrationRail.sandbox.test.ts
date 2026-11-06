@@ -6,10 +6,10 @@
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
-import { type ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { TestTokenContract, ClaimFPCContract, ContractService } from "@obsidion/contracts"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { type TestTokenContract, ClaimFPCContract, type ContractService } from "@obsidion/contracts"
 import { claimFpcRegistrationSubscribed } from "../../../src/services/migration/migrationBootstrap.js"
 import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import {
@@ -20,8 +20,8 @@ import {
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT } from "../../utils/index.js"
 import {
   linkAnnounceInteraction,

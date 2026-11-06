@@ -14,7 +14,7 @@ import { failureCode, fireEvent } from "../../../lib/analytics"
 import { l2TxUrl } from "../../../lib/explorer"
 import { rowTimestamp, shortAddr, usdBalance } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import { cancelRequestById } from "../requestActions"
 import { REMIND_TITLE, type RemindState } from "../useRemind"
 import styles from "./RequestDetailModal.module.css"
@@ -102,7 +102,8 @@ export function RequestDetailModal({
   const [row, setRow] = useState<PaymentRequest>()
   const [step, setStep] = useState<"detail" | "confirm" | "cancelled">(initialStep)
   const [busy, setBusy] = useState(false)
-  const { requests } = useSession()
+  const session = useSession()
+  const { requests } = session
   useEffect(() => {
     let open = true
     // Loads once per open — the modal owns the row for its lifetime.
@@ -131,7 +132,7 @@ export function RequestDetailModal({
     if (busy) return
     setBusy(true)
     try {
-      if (await cancelRequestById(requestId)) {
+      if (await cancelRequestById(session, requestId)) {
         setStep("cancelled")
         return
       }

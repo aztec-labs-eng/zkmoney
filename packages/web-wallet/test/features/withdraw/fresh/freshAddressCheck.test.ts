@@ -17,18 +17,13 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => h.client }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  ContactStorage: { get: () => ({ getEntries: h.getEntries }) },
-}))
 
 const { checkFreshAddress, useFreshAddressVerdict } = await import(
   "../../../../src/features/withdraw/freshAddressCheck"
 )
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/platform/session"
-)
-beforeEach(() => void switchSession(activeNamespace()))
+const { closeSession } = await import("../../../../src/session/session")
+const { openTestSession } = await import("../../../support/session")
+beforeEach(() => void openTestSession({ contacts: { all: h.getEntries } }))
 afterEach(closeSession)
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
@@ -112,9 +107,11 @@ describe("useFreshAddressVerdict", () => {
   let container: HTMLDivElement
   let root: Root
   let seen: FreshAddressVerdict | undefined
+  let renders: FreshAddressVerdict[]
 
   const Probe = ({ address, waitMs }: { address: Address | null; waitMs?: number }) => {
     seen = useFreshAddressVerdict(address, waitMs)
+    renders.push(seen)
     return null
   }
   const render = (address: Address | null, waitMs?: number) =>
@@ -132,6 +129,7 @@ describe("useFreshAddressVerdict", () => {
     document.body.appendChild(container)
     root = createRoot(container)
     seen = undefined
+    renders = []
     h.client.getTransactionCount.mockReset().mockResolvedValue(0)
     h.client.getBalance.mockReset().mockResolvedValue(0n)
     h.client.getCode.mockReset().mockResolvedValue("0x")
@@ -157,7 +155,7 @@ describe("useFreshAddressVerdict", () => {
   })
 
   it("checks after the debounce through the store and the contacts", async () => {
-    await session().withdrawals.create({
+    await openTestSession().withdrawals.create({
       ...rec({ localId: "w1", startTime: 1 }),
       networkId: "0xnet",
     })
@@ -168,6 +166,15 @@ describe("useFreshAddressVerdict", () => {
     await elapse(1)
     expect(seen).toEqual({ kind: "withdrew-before" })
     expect(h.getEntries).toHaveBeenCalled()
+  })
+
+  it("never shows a new address the last one's verdict", async () => {
+    await render(TARGET)
+    await elapse(300)
+    expect(seen).toEqual({ kind: "fresh" })
+    renders = []
+    await render(OTHER)
+    expect(renders[0]).toEqual({ kind: "checking" })
   })
 
   it("drops a result for an address no longer in the field", async () => {

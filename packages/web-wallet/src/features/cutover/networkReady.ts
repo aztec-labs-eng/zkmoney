@@ -2,10 +2,11 @@
  * Whether this version's network has proven a checkpoint. Until it has, the upgrade and the zk.money
  * withdrawal wait ("Waiting for network"); the own-wallet route does not. Final once seen.
  */
+import { pollAfter } from "@obsidion/core/cadence"
 import { useEffect, useSyncExternalStore } from "react"
 import { useResource } from "@obsidion/front-core"
 import { createExternalState } from "../../lib/externalState"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 
 const POLL_MS = 30_000
 
@@ -25,7 +26,7 @@ function poll(node: ProvenReader) {
   polling = true
   const tick = async () => {
     const done = await readNetworkReady(node).catch(() => false)
-    if (!done) setTimeout(() => void tick(), POLL_MS)
+    if (!done) pollAfter(POLL_MS, () => void tick())
   }
   void tick()
 }

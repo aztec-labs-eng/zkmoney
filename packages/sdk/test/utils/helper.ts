@@ -1,32 +1,36 @@
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { Logger } from "@aztec-labs/foundation/log"
-import { type Wallet } from "@aztec-labs/aztec.js/wallet"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Logger } from "@aztec-labs/foundation/log"
+import type { Wallet } from "@aztec-labs/aztec.js/wallet"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
-import { Contract, SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
+import {
+  Contract,
+  DefaultWaitOpts,
+  type SendInteractionOptions,
+} from "@aztec-labs/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
-import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
-import { type Account, BaseAccount, NO_FROM } from "@aztec-labs/aztec.js/account"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import { type Account, type BaseAccount, NO_FROM } from "@aztec-labs/aztec.js/account"
 import { ContractInitializationStatus } from "@aztec-labs/aztec.js/wallet"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import {
   ContractService,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   NodeContractServiceStorage,
-  TestTokenContract,
+  type TestTokenContract,
   Network,
-  ObsidionWallet,
+  type ObsidionWallet,
   sendEmptyTxs,
   waitForSandboxL1ToL2Message,
   type EmptyTxFeePaymentMethod,
 } from "../../src/index.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest, pxeDataDirectory } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
-import { PXE, type PXECreationOptions } from "@aztec-labs/pxe/server"
+import type { PXE, PXECreationOptions } from "@aztec-labs/pxe/server"
 import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import { SANDBOX_URL } from "./constants.js"
 import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
@@ -66,16 +70,29 @@ export interface TestSetupResult {
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }
 
+/** The in-process light node test/lightnode/setup.ts starts for this file, when LIGHT_NODE is set. */
+const lightNode = (globalThis as { __lightNode?: AztecNode }).__lightNode
+/** Each file's light node is a new chain, so its PXE stores must not be reused across files. */
+const pxeRun = lightNode ? `-${Math.random().toString(16).slice(2, 10)}` : ""
+export const getTestNode = (): AztecNode => lightNode ?? createAztecNodeClient(SANDBOX_URL)
+/** Where this file's `setupTest` PXE keeps its store. */
+export const testPxeDirectory = async (node: AztecNode = getTestNode()) =>
+  pxeDataDirectory(
+    `pxe-${(await node.getL1ContractAddresses()).rollupAddress}-${
+      process.env.VITEST_POOL_ID ?? "0"
+    }${pxeRun}`,
+  )
+
 export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSetupResult> => {
-  const node = createAztecNodeClient(SANDBOX_URL)
+  // The local network mines a tx in well under a second, but aztec.js polls for its receipt
+  // every 1s by default.
+  DefaultWaitOpts.interval = 0.05
+  const node = await getTestNode()
   // One store per vitest worker: files that run side by side must not open the same PXE.
-  const rollup = (await node.getL1ContractAddresses()).rollupAddress
   const wallet = await ObsidionWalletTest.create(
     node,
     {
-      dataDirectory: sharedStack()
-        ? process.env.E2E_PXE_DIRECTORY!
-        : `pxe-${rollup}-${process.env.VITEST_POOL_ID ?? "0"}`,
+      dataDirectory: sharedStack() ? process.env.E2E_PXE_DIRECTORY! : await testPxeDirectory(node),
     },
     pxeOptions,
   )

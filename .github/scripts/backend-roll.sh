@@ -31,6 +31,7 @@ NAME_PREFIX="${TARGET_RESOURCE_PREFIX}"
 REPO_NAME="${ECR_URL##*/}"
 
 SERVICES="$("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}")"
+[ -n "${SERVICES}" ] || { echo "${TARGET} runs no backend services" >&2; exit 1; }
 
 image_digest() {
   aws ecr describe-images --repository-name "${REPO_NAME}" \

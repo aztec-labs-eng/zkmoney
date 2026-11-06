@@ -5,7 +5,7 @@ import {
   DEFAULT_CONTRACTS,
   Network,
   NodeContractServiceStorage,
-  ObsidionAccount,
+  type ObsidionAccount,
   ObsidionWallet,
   TokenService,
   AZTEC_NODE_API_KEY,
@@ -17,7 +17,7 @@ import {
   createBenchPasskey,
   loadStoredAccount,
   saveStoredAccount,
-  StoredAccount,
+  type StoredAccount,
 } from "./alphaAuth"
 import { TRANSFER_AMOUNT, TRANSFER_RECIPIENT } from "./constants"
 import type { BenchBootConfig } from "./bootConfig"

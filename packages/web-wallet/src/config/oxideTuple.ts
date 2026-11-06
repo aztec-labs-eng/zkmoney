@@ -1,3 +1,4 @@
+import { foreignPollMs } from "@obsidion/core/cadence"
 import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient } from "viem"
 import { withTimeout } from "../lib/withTimeout"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -11,6 +12,7 @@ import {
 } from "@obsidion/core/oxide"
 import { MULTICALL3_ADDRESS, readDeploymentTable } from "@obsidion/sdk"
 import {
+  WalletError,
   deploymentScanRange,
   fetchSignupResolverRecord,
   loadOxideManifestTuple,
@@ -36,6 +38,9 @@ export const oxideProfileKey = (config: WebWalletConfig) =>
 
 /** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
 export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {
+  // The manifest parser's check, which a fixture skips: the SIPA derivation binds to it.
+  if (!/^\d+$/.test(tuple.rollupVersion))
+    throw new WalletError("config.invalid", `non-numeric rollupVersion "${tuple.rollupVersion}"`)
   cached = { key: oxideProfileKey(config), tuple: Promise.resolve(tuple) }
 }
 
@@ -369,15 +374,6 @@ export function getPortalTuple(
   return tuple
 }
 
-/** The manifest tuple of the profile asset `symbol`; undefined where the profile lists no such asset. */
-export function getAssetTuple(
-  config: WebWalletConfig,
-  symbol: string,
-): Promise<OxideEnvTuple> | undefined {
-  const asset = config.assets.find((candidate) => candidate.symbol === symbol)
-  return asset && getPortalTuple(config, asset.portal, asset.expectedGitSha)
-}
-
 // TEMPORARY — remove once oxide's manifest carries registrationController. It is the one contract
 // the NameRegistry points at that the manifest schema does not publish, so the registration
 // schedule has nowhere else to look. The manifest value wins when present; a zero or failed read
@@ -430,6 +426,7 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
 /** One L1 public client over the configured chain + RPC. */
 export function l1PublicClient(config: WebWalletConfig): PublicClient {
   return createPublicClient({
+    pollingInterval: foreignPollMs(4_000),
     chain: config.l1Chain,
     transport: l1Transport(config),
   }) as PublicClient
@@ -442,6 +439,7 @@ export function l1MulticallClient(config: WebWalletConfig): PublicClient {
     contracts: { ...config.l1Chain.contracts, multicall3: { address: MULTICALL3_ADDRESS } },
   }
   return createPublicClient({
+    pollingInterval: foreignPollMs(4_000),
     chain,
     transport: l1Transport(config),
     // viem's default 1 KiB of calldata per batch holds six predictSIPA reads.

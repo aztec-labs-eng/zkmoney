@@ -4,12 +4,13 @@ import { defineConfig } from "vitest/config"
 // per run (`test:e2e:reorg`, `test:e2e:requests`). Not part of `pnpm test`
 // (needs `aztec start --local-network`).
 export default defineConfig({
+  resolve: { conditions: ["source"] },
   test: {
     include: ["test/e2e/**/*.e2e.ts"],
     environment: "node",
     globals: true,
     pool: "forks",
-    poolOptions: { forks: { singleFork: true } },
+    maxWorkers: 1,
     // A single leg can span a checkpoint wait, the node's ~2min reorg-detection lag
     // (REORG_DETECT_MS), and a re-confirm wait.
     testTimeout: 900_000,

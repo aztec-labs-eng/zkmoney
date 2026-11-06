@@ -1,18 +1,21 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
-  ContactStorage,
   normalizeTag,
   useInlineAddContact,
+  useStore,
   type ContactRow,
+  type Contacts,
   type InlineAddedContact,
 } from "@obsidion/front-core"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { accountContacts } from "../../session/contacts"
+import { useSession } from "../../session/session"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 import { freshResolutionConfirms, inlinePanelState, shouldResolveInline } from "./contactsView"
-import { probeNameAvailability } from "../onboarding/nameAvailability"
+import { probeNameAvailability } from "../registration/nameAvailability"
 
-/** Write-through for the shared add-contact hooks over ContactStorage. */
+/** Write-through for the shared add-contact hooks over the contact book. */
 export async function addContact(
+  contacts: Pick<Contacts, "addEntry">,
   name: string,
   address: string,
   email?: string,
@@ -20,24 +23,18 @@ export async function addContact(
   tag?: string,
 ): Promise<{ success: boolean; errors?: string }> {
   try {
-    await ContactStorage.get().addEntry({ name, address, email, verified, tag })
+    await contacts.addEntry({ name, address, email, verified, tag })
     return { success: true }
   } catch (e) {
     return { success: false, errors: e instanceof Error ? e.message : String(e) }
   }
 }
 
-export const getContacts = () => ContactStorage.get().getEntries()
-
 /**
  * Registry type-ahead behind any contact search field: debounced resolution of a typed @tag with no
  * local match, plus a save that persists only an address a fresh-manifest resolution confirms.
  */
-export function useInlineContactSearch(
-  contacts: ContactRow[],
-  query: string,
-  refreshContacts: () => Promise<void>,
-) {
+export function useInlineContactSearch(contacts: ContactRow[], query: string) {
   const [verifying, setVerifying] = useState(false)
   const [verificationError, setVerificationError] = useState("")
   const saving = useRef(false)
@@ -58,11 +55,18 @@ export function useInlineContactSearch(
   }, [])
   useEffect(() => setVerificationError(""), [query])
 
-  const ownTag = loadWalletIdentity()?.handle
+  const session = useSession()
+  const ownTag = useStore(session.identity, (s) => s.value?.handle)
+  const book = useMemo(
+    () => ({
+      addContact: (name: string, address: string, email?: string, verified?: boolean, tag?: string) =>
+        addContact(accountContacts(session), name, address, email, verified, tag),
+      getContacts: () => accountContacts(session).all(),
+    }),
+    [session],
+  )
   const inline = useInlineAddContact({
-    addContact,
-    getContacts,
-    refreshContacts,
+    ...book,
     resolveTag: resolveTagViaRegistry,
     ownTag,
   })

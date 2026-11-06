@@ -42,8 +42,24 @@ export { FPCPaymentType } from "../constants/index.js"
 
 // ── Contract service ─────────────────────────────────────────────────
 
-// FetchFunction type for pluggable fetch method
-export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+/** The part of a `fetch` response core and its consumers read. */
+export interface FetchResponse {
+  readonly ok: boolean
+  readonly status: number
+  json(): Promise<unknown>
+}
+
+/** The request options core and its consumers pass. */
+export interface FetchInit {
+  method?: string
+  headers?: Record<string, string>
+  body?: string
+  signal?: AbortSignal
+  cache?: "no-cache"
+}
+
+/** A pluggable `fetch`, typed by shape so core needs no DOM types. The global `fetch` satisfies it. */
+export type FetchFunction = (input: string, init?: FetchInit) => Promise<FetchResponse>
 
 export interface ContractServiceOptions {
   fetchFunction?: FetchFunction
@@ -271,6 +287,22 @@ export interface OxideEnvTuple {
   fpcFunder?: string
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
+  /** The SIPA contract sets earlier publishes of this entry served, newest first. */
+  priorSipaGenerations?: readonly SipaGeneration[]
+}
+
+/**
+ * One SIPA contract set of a deployment. An address derived under it stays this set's: it deploys
+ * through this factory and sweeps for this subsidy, whatever the deployment serves later.
+ */
+export interface SipaGeneration {
+  sipaFactory: string
+  /** Absent on a set from before the forwarding table. */
+  forwardingTable?: string
+  depositSIPAImplementation?: string
+  registrationSIPAImplementation?: string
+  /** The entry's bridge's subsidy. */
+  depositSubsidy?: string
 }
 
 /**

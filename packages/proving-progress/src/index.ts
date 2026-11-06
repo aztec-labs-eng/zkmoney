@@ -2,7 +2,7 @@ import { EventEmitter } from "eventemitter3"
 
 import type { TxKind } from "./race.js"
 
-export { type OriginalFlowKind, type TxKind } from "./race.js"
+export type { OriginalFlowKind, TxKind } from "./race.js"
 
 // ─── Stages (existing) ────────────────────────────────────────────────────────
 
@@ -22,17 +22,11 @@ export interface ProvingProgressEvent {
   operationId?: string
   /**
    * Real on-chain `txHash`, populated only on `Mining` (the wallet computes
-   * it from the proven tx before `aztecNode.sendTx` runs). `trackSubmission`
-   * stamps it onto the flow's row at once, so the row holds its real hash
-   * while the receipt is still pending.
+   * it from the proven tx before `aztecNode.sendTx` runs, once the flow's
+   * `onTxHash` saved it). `trackSubmission` reads it to tell a send that may
+   * have reached the node from one that never did.
    */
   txHash?: string
-}
-
-/** Payload for `tx-hash-saved`: the operation's stored record now holds its tx hash. */
-export interface TxHashSavedEvent {
-  operationId: string
-  txHash: string
 }
 
 // ─── Operation context ──────────────────────────────────────────────────────
@@ -124,15 +118,6 @@ class ProvingProgressEmitter extends EventEmitter {
     }
     if (txHash !== undefined) ev.txHash = txHash
     this.emit("stage-start", ev)
-  }
-
-  /**
-   * The flow wrote the submitted tx hash onto its stored record, so a reload can still settle the
-   * transaction. Emitted by front-core's `trackSubmission` only; UIs use it to stop guarding.
-   */
-  emitTxHashSaved(operationId: string, txHash: string) {
-    const ev: TxHashSavedEvent = { operationId, txHash }
-    this.emit("tx-hash-saved", ev)
   }
 
   emitStageComplete(stage: ProvingStage, operationId?: string) {

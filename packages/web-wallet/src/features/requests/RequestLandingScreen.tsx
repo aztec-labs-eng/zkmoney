@@ -13,6 +13,7 @@
  * No XMTP signal is sent (no account) — the requester's wallet joins the claimed deposit to the
  * minted row by address instead.
  */
+import { foreignPollMs } from "@obsidion/core/cadence"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
 import { createPublicClient, formatUnits, type PublicClient } from "viem"
@@ -23,6 +24,7 @@ import {
   type RegistryTagResolution,
   type RequestInlinePacket,
   useContractServiceContext,
+  useStore,
 } from "@obsidion/front-core"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
@@ -40,37 +42,66 @@ import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analyti
 import { usdBalance, usdFigure } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
-import { loadOnboardedIdentity } from "../identity/walletIdentity"
+import { enteredIdentity } from "../../session/account"
+import { useSession } from "../../session/session"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import {
-  RequestDecimalsMismatchError,
-  RequesterNotUpgradedError,
-  resolveAccountlessRequest,
-  type AccountlessResolveResult,
-} from "./accountlessRequest"
+import { resolveAccountlessRequest } from "./accountlessRequest"
+import type { AccountlessResolveResult, TagWarning } from "./accountlessRequest"
+import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accountlessRequestErrors"
+import type { RequesterMismatch } from "./accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
-import { loadDepositTokens } from "../deposit/loadDepositFacts"
+import { loadDepositTokens } from "../sipa/loadDepositFacts"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
 import { fireRequestOpened } from "./requestOpened"
 import { resolveShortRequest } from "./shortRequestLink"
 import { useShortLinkLookup } from "../shortLinks"
+import { errorMessage } from "../../errors/catalog"
+import { fmt } from "../../lib/fmt"
+import copy from "./RequestLandingScreen.copy"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+
+/** The registry's identity refusals: final, so the payer gets no retry. */
+const FINAL_CODES: ReadonlySet<ErrorCode> = new Set(["contact.unregistered"])
 
 /**
  * `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`.
  * `notUpgraded`: the payee's tag is still on a retired rollup.
+ * `requesterMoved` / `requesterChanged` / `requesterMismatch`: the tag names another L2 account
+ * than the link pins: the requester's own new one, another owner's, or one whose history could not
+ * be read.
  */
-type PayProblem = RequestLinkProblem | "unknownPayee" | "notUpgraded"
+type PayProblem =
+  | RequestLinkProblem
+  | "unknownPayee"
+  | "notUpgraded"
+  | "requesterMoved"
+  | "requesterChanged"
+  | "requesterMismatch"
 
-const PROBLEM_COPY: Record<PayProblem, string> = {
-  unknownPayee: "There's no zk.money account with this name.",
-  notUpgraded: recipientNotUpgradedCopy.payPageHint,
-  expired: "This payment request has expired.",
-  wrongNetwork: "This payment request is for a different network.",
-  wrongToken: "This payment request is for a token this wallet doesn't support.",
-  legacyUnverifiable:
-    "This link is from an older app version and can't be paid from the web without an account — sign up, or open it in the zk.money app.",
+const MISMATCH_PROBLEM: Record<RequesterMismatch, PayProblem> = {
+  moved: "requesterMoved",
+  otherOwner: "requesterChanged",
+  unknown: "requesterMismatch",
+}
+
+/** A refused link offers no way on to pay, since the send sheet refuses it too. */
+const refusesRequester = (problem: PayProblem) => Object.values(MISMATCH_PROBLEM).includes(problem)
+
+function problemCopy(problem: PayProblem, tag: string): string {
+  return problem === "notUpgraded"
+    ? recipientNotUpgradedCopy.payPageHint
+    : fmt(copy.problems[problem], { tag })
+}
+
+function tagWarningCopy(warning: TagWarning, tag: string): string {
+  return fmt(copy.tagWarning, {
+    warning:
+      warning === "notUpgraded"
+        ? recipientNotUpgradedCopy.title(tag)
+        : fmt(copy.tagWarnings[warning], { tag }),
+  })
 }
 
 /**
@@ -141,6 +172,8 @@ function FullRequestLanding({
   const fragment = location.hash.replace(/^#/, "")
   // A signed-in payer who chose the Ethereum route on the send sheet comes back here for it.
   const forceExternal = (location.state as { external?: boolean } | null)?.external === true
+  const session = useSession()
+  const entered = enteredIdentity(useStore(session.identity), useStore(session.device).passkeyMap)
   const standing = !fragment && pathTag !== undefined
   const packet = useMemo(() => {
     // The link is untrusted input and its tag derives the payee's deposit address, which a
@@ -159,9 +192,9 @@ function FullRequestLanding({
       return null
     }
   }, [fragment, pathTag])
-  // Synchronous branch: stored identity + MSK breadcrumb, no gate needed.
-  const identity = loadOnboardedIdentity()
-  const hasIdentity = !!identity
+  // The loaded identity + MSK breadcrumb. An unreadable identity is not a visitor's.
+  const identity = entered ?? undefined
+  const hasIdentity = entered !== null
 
   if (!packet) {
     return (
@@ -247,7 +280,7 @@ function SignedInRequest({
               tag: packet.requesterTag,
               amount: amountDisplay ? Number(amountDisplay) : 0,
               source: "link",
-              requesterAddress: packet.requesterAddress,
+              requesterPin: packet.requesterAddress ?? packet.requesterPin,
               note: packet.note,
               link: `${pathname}${hash}`,
               standing,
@@ -270,7 +303,9 @@ function SignedInRequest({
     <InvitationChrome>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
         <PaySummary packet={packet} />
-        <p className="ww-paylink-summary__caption">{problem ? PROBLEM_COPY[problem] : error}</p>
+        <p className="ww-paylink-summary__caption">
+          {problem ? problemCopy(problem, packet.requesterTag) : error}
+        </p>
       </div>
     </InvitationChrome>
   )
@@ -360,6 +395,7 @@ function AccountlessRequest({
         try {
           const config = getConfig()
           const publicClient = createPublicClient({
+            pollingInterval: foreignPollMs(4_000),
             chain: config.l1Chain,
             transport: l1Transport(config),
           }) as PublicClient
@@ -400,10 +436,15 @@ function AccountlessRequest({
           if (e instanceof RequesterNotUpgradedError) {
             return { kind: "problem", problem: "notUpgraded" }
           }
-          const message = e instanceof Error ? e.message : String(e)
+          if (e instanceof WalletError && e.code === "contact.requestMismatch") {
+            const reason = e.data?.reason as RequesterMismatch
+            return { kind: "problem", problem: MISMATCH_PROBLEM[reason] }
+          }
           // Registry identity failures are final and worded for the payer; anything else retries and
           // stays in the console.
-          if (message.includes("no longer")) return { kind: "error", final: message }
+          if (e instanceof WalletError && FINAL_CODES.has(e.code)) {
+            return { kind: "error", final: errorMessage(e) }
+          }
           console.error("Payment address failed to prepare", e)
           return { kind: "error" }
         }
@@ -423,6 +464,7 @@ function AccountlessRequest({
   }, [packet, standing, attempt])
 
   const result = state.kind === "resolved" ? state.result : undefined
+  const refused = state.kind === "problem" && refusesRequester(state.problem)
   // Signup returns here, where the identity branch hands the request to the send flow.
   const startSignup = () => {
     setSignup(true)
@@ -498,14 +540,16 @@ function AccountlessRequest({
         <PaySummary packet={packet} />
 
         {state.kind === "problem" ? (
-          <p className="ww-paylink-summary__caption">{PROBLEM_COPY[state.problem]}</p>
+          <p className="ww-paylink-summary__caption">
+            {problemCopy(state.problem, packet.requesterTag)}
+          </p>
         ) : (
           <>
-            {/* The @tag is the identity on screen but the link supplies the address — a mismatch
-                has to outrank the pay buttons, not sit under them. */}
+            {/* The @tag is the identity on screen but the link supplies the address — an
+                unchecked @tag has to outrank the pay buttons, not sit under them. */}
             {result?.tagWarning && (
               <p className="ww-invite-modal-error" role="alert">
-                {result.tagWarning} — check with them before sending.
+                {tagWarningCopy(result.tagWarning, packet.requesterTag)}
               </p>
             )}
             <p className="ww-paylink-summary__caption">
@@ -568,7 +612,7 @@ function AccountlessRequest({
           </>
         )}
 
-        {own ? (
+        {refused ? null : own ? (
           <>
             <p className="ww-invite-modal-foot">
               This is a preview of your pay page. Share it to get paid.

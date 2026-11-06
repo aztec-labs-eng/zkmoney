@@ -13,6 +13,7 @@
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
 import type {
+  FetchFunction,
   OxideEnvProfile,
   OxideEnvTuple,
   OxideFeature,
@@ -24,9 +25,11 @@ import {
   type OxideBridge,
   type OxideDeployment,
 } from "./deployment.js"
+import { parsePriorSipaGenerations } from "./sipaGenerations.js"
 
 export { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "./l1RpcSimulation.js"
 export * from "./deployment.js"
+export { sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
 
 // L1 (EVM) addresses are 20 bytes; L2 (Aztec field) addresses are 32 bytes.
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -359,6 +362,8 @@ export function parseDeployment(entry: Record<string, unknown>): {
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }
+  const prior = parsePriorSipaGenerations(entry, timestampMs)
+  if (prior.length) tuple.priorSipaGenerations = prior
   return { tuple: Object.freeze(tuple), timestampMs }
 }
 
@@ -373,7 +378,9 @@ function parseTokenImmutables(
   }
   const tokenPortal = requireNonZeroL1Address(value.portal, `${field}.portal`)
   if (typeof portal !== "string" || tokenPortal.toLowerCase() !== portal.toLowerCase()) {
-    throw new OxideManifestValidationError(`oxide env registry: ${field}.portal differs from portal`)
+    throw new OxideManifestValidationError(
+      `oxide env registry: ${field}.portal differs from portal`,
+    )
   }
   const teeRegistry = requireNonZeroL1Address(value.teeRegistry, `${field}.teeRegistry`)
   const text = (key: "name" | "symbol"): string => {
@@ -386,12 +393,23 @@ function parseTokenImmutables(
     return text
   }
   const decimals = value.decimals
-  if (typeof decimals !== "number" || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) {
+  if (
+    typeof decimals !== "number" ||
+    !Number.isInteger(decimals) ||
+    decimals < 0 ||
+    decimals > 255
+  ) {
     throw new OxideManifestValidationError(`oxide env registry: ${field}.decimals must fit in a u8`)
   }
-  const maxNoteAmount = requirePattern(value.maxNoteAmount, /^(0|[1-9]\d*)$/, `${field}.maxNoteAmount`)
-  if (BigInt(maxNoteAmount) >= (1n << 128n)) {
-    throw new OxideManifestValidationError(`oxide env registry: ${field}.maxNoteAmount must fit in a u128`)
+  const maxNoteAmount = requirePattern(
+    value.maxNoteAmount,
+    /^(0|[1-9]\d*)$/,
+    `${field}.maxNoteAmount`,
+  )
+  if (BigInt(maxNoteAmount) >= 1n << 128n) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: ${field}.maxNoteAmount must fit in a u128`,
+    )
   }
   return Object.freeze({
     portal: tokenPortal,
@@ -647,7 +665,7 @@ export interface LoadOxideManifestOpts {
   /** Deployment provenance; a different manifest gitSha does not block a read. */
   expectedGitSha?: string
   /** Injectable fetch implementation; defaults to global fetch. */
-  fetchImpl?: typeof fetch
+  fetchImpl?: FetchFunction
   /** `no-cache` makes a deployment read revalidate with the host, so a host `max-age` cannot delay a change. */
   cache?: "no-cache"
 }

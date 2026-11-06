@@ -36,4 +36,10 @@ export function forwardBrowserProblems(page: Page, label = "browser"): void {
     console.log(`[${label}:${type}] ${text.slice(0, 500)}`)
   })
   page.on("pageerror", (err) => console.log(`[${label}:pageerror] ${String(err).slice(0, 500)}`))
+  // A request the network failed, with Chromium's reason; a navigation cancelling its own is not one.
+  page.on("requestfailed", (request) => {
+    const reason = request.failure()?.errorText ?? "unknown"
+    if (reason !== "net::ERR_ABORTED")
+      console.log(`[${label}:requestfailed] ${request.url().slice(0, 300)} ${reason}`)
+  })
 }

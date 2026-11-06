@@ -10,15 +10,12 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
-  type AuthKeyEntry,
-  type R1PublicKeyArg,
   type SipaDeployArgs,
   NamePortalAbi,
   OxideAccountAbi,
   OxideAccountFactoryAbi,
   getAccountNonce,
   getAuthKeys,
-  getUserOpHash,
   getUserRecord,
   hasUserRecord,
   predictAccountAddress,
@@ -33,11 +30,11 @@ import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@o
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
 import { readResolverOperatorRecords } from "./resolverOperatorRecords"
-import type { SIPADepositStore } from "../core/services/deposits/SIPADepositStore"
+import type { SipaDeposits } from "../engine/sipaDeposits"
 import {
   MAX_NONCE,
   deriveRecoveryAddress,
-  Network,
+  type Network,
   SipaSelfResolver,
   deriveSharedSecret,
   readDepositFee,
@@ -48,9 +45,9 @@ import {
   type SipaK1Point,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
-import { logger } from "src/utils/logger"
+import { WalletError, bestEffort } from "../engine/errors"
+import { logger } from "../utils/logger"
 
-import { AccountStorage } from "../core/storages/AccountStorage"
 import type {
   BoundedAuthKeys,
   OxideL1Reader,
@@ -64,7 +61,6 @@ import {
   encodeUserRecord,
   registrationCommitment,
 } from "./oxideRegistrationData"
-import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 
 /**
  * The operator EOA to record into `UserRecord.resolverOperator` at signup, read from the live
@@ -88,7 +84,8 @@ export async function fetchSignupResolverRecord(
 ): Promise<SipaResolverOperatorRecord> {
   const { accountMetadataRegistry, forwardingTable } = tuple
   if (!accountMetadataRegistry || !forwardingTable) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "oxide manifest lacks the resolver-selection surface (accountMetadataRegistry / forwardingTable) — " +
         "signup needs it to record a live resolver operator",
     )
@@ -148,7 +145,8 @@ export function oxideEnvFromTuple(
   // Registrations settle on the fee token's row.
   const feeToken = sipaIntentToken(tuple, "registration", tuple.token)
   if (!registry || !opts.accountFactory || !ensDomain || !feeToken) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "oxide manifest lacks the registration shared block (registry / accountFactory / ensDomain / feeToken) — " +
         "deposit registration requires a dev.json-shaped deployment",
     )
@@ -156,7 +154,8 @@ export function oxideEnvFromTuple(
   // rollupVersion binds the name to a specific rollup (it feeds SP-B's SIPA derivation), so a
   // missing/blank value must fail hard rather than coerce to BigInt("") === 0n and record a 0.
   if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       `oxide manifest has a missing or non-numeric rollupVersion ("${tuple.rollupVersion}") — ` +
         "registration needs it to bind the name to the rollup",
     )
@@ -200,6 +199,43 @@ export function legacyRegistrationSalt(
 }
 
 /**
+ * The salt and recipient commitment of each registration address this wallet may have handed out for
+ * `nameHash`: the self-SIPA key's, then one per resolver key. Neither commits to the fee, so a sweep's
+ * portal deposit is found from these alone. The same resolution as the deriver's.
+ */
+export async function registrationCommitments(
+  masterSecret: FieldLike,
+  nameHash: Hex,
+  l2Address: Hex,
+  resolverPublicKeys: readonly SipaK1Point[],
+): Promise<{ salt: Hex; commitment: Hex }[]> {
+  const { day, nonce } = registrationDayNonce(nameHash)
+  const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(masterSecret))
+  const recipient = AztecAddress.fromStringUnsafe(l2Address)
+  const salts = [
+    undefined,
+    ...resolverPublicKeys.map((key) => legacyRegistrationSalt(masterSecret, key, nameHash)),
+  ]
+  const found = await Promise.all(
+    salts.map(async (salt) => {
+      // The recovery account shapes only the recovery commitment, which is not read here.
+      const resolution = await selfResolver.resolve(
+        recipient,
+        day,
+        nonce,
+        EthAddress.ZERO,
+        salt === undefined ? undefined : Fr.fromHexString(salt),
+      )
+      return {
+        salt: resolution.messageSecret.toString() as Hex,
+        commitment: resolution.recipientHash.toString() as Hex,
+      }
+    }),
+  )
+  return [...new Map(found.map((f) => [f.salt, f])).values()]
+}
+
+/**
  * The registration SIPA deriver: it self-resolves from the wallet's own keys and commits the SIPA to
  * `keccak256(registrationData)`, deriving non-resweepable (a registration is one-shot). The user
  * record names `env.resolverOperator`, the operator `fetchSignupResolverOperator` selected.
@@ -221,8 +257,9 @@ export function createRegistrationSipaDeriver(deps: {
       deps.publicClient,
       sipaFactory,
     ))
-    read.catch(() => {
-      if (implementationRead === read) implementationRead = undefined
+    void bestEffort("unknown", read).then((implementation) => {
+      if (implementation === undefined && implementationRead === read)
+        implementationRead = undefined
     })
     return read
   }
@@ -362,12 +399,9 @@ export function createRegistrationDepositReader(deps: {
    *  material); undefined prices the floor off the immutable schedule. */
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
   /** The rail's records, one per SIPA, the registration address's among them. */
-  store: Pick<SIPADepositStore, "get" | "load">
+  store: Pick<SipaDeposits, "get">
 }): RegistrationDepositReader {
-  const recordOf = async (sipa: Address) => {
-    await deps.store.load()
-    return deps.store.get(sipa)
-  }
+  const recordOf = (sipa: Address) => deps.store.get(sipa)
   const scheduleHolder = deps.registrationController ?? deps.registry
   let immutables: Promise<RegistrationSchedule | undefined> | undefined
   const registrationImmutables = () =>
@@ -411,7 +445,8 @@ export function createRegistrationDepositReader(deps: {
     // In fee-token units, the largest across the accepted tokens: what the rail last observed.
     readBalance: async (sipa) => {
       const record = await recordOf(sipa)
-      if (record?.heldBalance === undefined) throw new Error(`${sipa} not observed yet`)
+      if (record?.heldBalance === undefined)
+        throw new WalletError("balance.unread", `${sipa} not observed yet`)
       return BigInt(record.heldBalance)
     },
     readSweeps: async (sipa) => {
@@ -419,7 +454,7 @@ export function createRegistrationDepositReader(deps: {
       if (record?.sweeps?.length) return record.sweeps.map((s) => ({ txHash: s.sweepTxHash }))
       return record?.sweepTxHash ? [{ txHash: record.sweepTxHash }] : []
     },
-    floor: async (token, account) => {
+    floor: async (_token, account) => {
       const terms = deps.termsFor?.(account)
       const [schedule, sweep] = await Promise.all([
         terms
@@ -433,7 +468,8 @@ export function createRegistrationDepositReader(deps: {
     },
     scheduleFee: () =>
       registrationImmutables().then((schedule) => {
-        if (schedule === undefined) throw new Error("registration schedule unreadable")
+        if (schedule === undefined)
+          throw new WalletError("unknown", "registration schedule unreadable")
         return schedule.fee
       }),
   }
@@ -454,11 +490,10 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
       (await hasUserRecord(client, accountMetadataRegistry, account))
         ? await getUserRecord(client, accountMetadataRegistry, account)
         : null,
-    getUserOpHash: (entryPoint, op) =>
-      getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
     // A registry from before the controller split names none and holds the limits itself.
     readR1InstallGas: async (registry) => {
-      const controller = await readRegistrationController(client, registry).catch(() => zeroAddress)
+      const controller =
+        (await bestEffort("unknown", readRegistrationController(client, registry))) ?? zeroAddress
       return readR1InstallGas(client, controller === zeroAddress ? registry : controller)
     },
     getAuthKeys: (account) => getAuthKeys(client, account),
@@ -514,23 +549,4 @@ async function readAuthKeysBounded(
     ),
   )
   return { entries, authKeyCount }
-}
-
-/**
- * The current account's passkey public key as an oxide r1 key, or undefined if none is
- * stored yet. Reads the STORED key only — no passkey ceremony — so registration installs
- * the first r1 key popup-free in the sponsored batch.
- */
-export async function resolveStoredR1Key(): Promise<R1PublicKeyArg | undefined> {
-  const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
-  return data ? pubkeyToR1KeyArg(data.pubkey) : undefined
-}
-
-/**
- * The current account's passkey credential id — the install's `addAuthKey` metadata. Reads the
- * STORED value only, so registration installs the first r1 key popup-free.
- */
-export async function resolveStoredCredentialId(): Promise<string | undefined> {
-  const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
-  return data?.credentialId
 }

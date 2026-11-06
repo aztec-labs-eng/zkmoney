@@ -11,14 +11,18 @@
  * `RegistryTagResolver`.
  */
 
+import { BaseError, ContractFunctionZeroDataError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import {
+  AccountMetadataRegistryAbi,
   getBootstrapOwner,
   getUserRecord,
   hasUserRecord,
+  NameRegistryAbi,
   readUserAddress,
   type K1PointArg,
 } from "@oxide/l1-contracts"
+import { chunkedContractEvents } from "../helpers/l1Logs.js"
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
@@ -91,4 +95,102 @@ export async function recordNamesOtherAccount(
     record.rollupVersion !== rollupVersion ||
     record.l2Address.toLowerCase() !== l2Address.toLowerCase()
   )
+}
+
+/**
+ * The L2 address `nameHash`'s account recorded on `rollupVersion` as of L1 block `blockNumber`. The
+ * record names only the rollup the account last moved to, so an older rollup's address needs an
+ * older block, and the RPC must serve archive state. Null when the name owned no account then, or
+ * the account's record named another rollup; a transport failure throws.
+ */
+export async function readUserL2AddressAt(
+  publicClient: PublicClient,
+  nameRegistry: Address,
+  accountMetadataRegistry: Address,
+  nameHash: Hex,
+  rollupVersion: bigint,
+  blockNumber: bigint,
+): Promise<Hex | null> {
+  const account = await publicClient.readContract({
+    address: nameRegistry,
+    abi: NameRegistryAbi,
+    functionName: "ownerOf",
+    args: [nameHash],
+    blockNumber,
+  })
+  if (account.toLowerCase() === ZERO_ADDRESS) return null
+  const registry = {
+    address: accountMetadataRegistry,
+    abi: AccountMetadataRegistryAbi,
+    blockNumber,
+  }
+  if (
+    !(await publicClient.readContract({
+      ...registry,
+      functionName: "hasUserRecord",
+      args: [account],
+    }))
+  ) {
+    return null
+  }
+  const record = await publicClient.readContract({
+    ...registry,
+    functionName: "getUserRecord",
+    args: [account],
+  })
+  return record.rollupVersion === rollupVersion ? record.l2Address : null
+}
+
+/**
+ * Every L2 address `account`'s record named in `range`: the record in effect at `range.fromBlock`,
+ * then each one written in the range, oldest first. A registry can outlive the deployment whose
+ * window the caller passes, so the first read covers a record written before it, and one deployed
+ * inside the window has no record at its start. That read needs archive state; a transport failure
+ * throws.
+ */
+export async function readUserL2AddressHistory(
+  publicClient: PublicClient,
+  accountMetadataRegistry: Address,
+  account: Address,
+  range: { fromBlock: bigint; toBlock: bigint },
+): Promise<Hex[]> {
+  const registry = {
+    address: accountMetadataRegistry,
+    abi: AccountMetadataRegistryAbi,
+    blockNumber: range.fromBlock,
+  }
+  const [first, logs] = await Promise.all([
+    publicClient
+      .readContract({ ...registry, functionName: "hasUserRecord", args: [account] })
+      .catch((err: unknown) => {
+        // No code at `fromBlock` returns no data: the registry was deployed later.
+        if (err instanceof BaseError && err.walk((e) => e instanceof ContractFunctionZeroDataError))
+          return false
+        throw err
+      })
+      .then((had) =>
+        had
+          ? publicClient.readContract({
+              ...registry,
+              functionName: "getUserRecord",
+              args: [account],
+            })
+          : undefined,
+      ),
+    chunkedContractEvents(
+      publicClient,
+      {
+        address: accountMetadataRegistry,
+        abi: AccountMetadataRegistryAbi,
+        eventName: "UserRecordUpdated",
+        args: { user: account },
+      },
+      range.fromBlock,
+      range.toBlock,
+    ),
+  ])
+  const written = logs
+    .map((log) => (log as { args?: { record?: { l2Address?: Hex } } }).args?.record?.l2Address)
+    .filter((l2Address): l2Address is Hex => !!l2Address)
+  return first ? [first.l2Address, ...written] : written
 }

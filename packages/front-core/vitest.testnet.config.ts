@@ -1,6 +1,7 @@
 import { defineConfig } from "vitest/config"
 
 export default defineConfig({
+  resolve: { conditions: ["source"] },
   test: {
     globals: true,
     environment: "node",
@@ -9,6 +10,6 @@ export default defineConfig({
     testTimeout: 9999999,
     fileParallelism: false,
     pool: "forks",
-    poolOptions: { forks: { singleFork: true } },
+    maxWorkers: 1,
   },
 })

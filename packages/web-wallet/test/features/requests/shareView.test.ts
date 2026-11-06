@@ -3,8 +3,9 @@ import type { PaymentRequest } from "@obsidion/front-core"
 import {
   linkExpiryLabel,
   requestShareStatus,
-  shareDisplayUrl,
+  requestShareText,
 } from "../../../src/features/requests/shareView"
+import { requestAmountLabel } from "../../../src/ui/format"
 
 const DAY = 86_400_000
 const NOW = 1_700_000_000_000
@@ -67,12 +68,10 @@ describe("linkExpiryLabel", () => {
   })
 })
 
-describe("shareDisplayUrl", () => {
-  it("keeps the host and elides the fragment", () => {
-    expect(shareDisplayUrl("https://paylink.zk.money/request#abc123")).toBe("paylink.zk.money/...")
-  })
-
-  it("falls back to the raw string when not a URL", () => {
-    expect(shareDisplayUrl("not a url")).toBe("not a url")
+describe("requestShareText", () => {
+  it("names a fixed amount, and names none for an any-amount link", () => {
+    expect(requestShareText(1234.5)).toContain(requestAmountLabel(1234.5))
+    expect(requestShareText(0)).not.toContain("$")
+    expect(requestShareText(0)).not.toBe(requestShareText(1234.5))
   })
 })

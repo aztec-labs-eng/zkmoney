@@ -9,7 +9,7 @@ import {
 import { getConfig } from "../../config/env"
 import { readSponsoredAllowance } from "./readAllowance"
 import { readAllowanceUsage } from "./readAllowanceUsage"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 
 const store = new SponsoredAllowanceStore()
 
@@ -31,8 +31,9 @@ export function useSponsoredAllowance(active = true): {
   snapshot: AllowanceSnapshot
   refresh: () => void
 } {
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
   const { contractService } = useContractServiceContext()
   const key = scopeKey(obsidionAccount?.getAddress().toString())
 
@@ -42,13 +43,13 @@ export function useSponsoredAllowance(active = true): {
       store.setScope(undefined)
       return
     }
-    const deps = { wallet: obsidionWallet, account: obsidionAccount, contractService }
+    const deps = { session, wallet: obsidionWallet, account: obsidionAccount, contractService }
     store.setScope({
       key,
       read: () => readSponsoredAllowance(deps),
       readUsage: (read) => readAllowanceUsage(deps, read),
     })
-  }, [active, key, obsidionWallet, obsidionAccount, contractService])
+  }, [active, key, session, obsidionWallet, obsidionAccount, contractService])
 
   const snapshot = useAllowanceSnapshot(store)
   const current: AllowanceSnapshot = !key

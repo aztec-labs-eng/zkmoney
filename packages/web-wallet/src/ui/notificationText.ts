@@ -15,7 +15,7 @@ import {
   type BridgeActivityItem,
   type NotificationAbout,
   type NotificationEntry,
-  type PaylinkTransaction,
+  type PaylinkRecord,
   type TokenTransaction,
 } from "@obsidion/front-core"
 import { itemNote } from "../features/migration/residualNotes"
@@ -57,7 +57,7 @@ function receiveFrom(tx: TokenTransaction): string {
   return addr ? truncateMiddle(addr, 15) : copy.receive.unknown
 }
 
-const paylinkAmount = (tx: PaylinkTransaction | undefined) =>
+const paylinkAmount = (tx: PaylinkRecord | undefined) =>
   tx?.token ? fmt(copy.paylink.amount, { amount: dollars(tx.amountAtomic, tx.token.decimals) }) : ""
 
 const savingsOf = (item: BridgeActivityItem) =>
@@ -131,8 +131,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
       : done
       ? copy.bridge.depositComplete
       : copy.bridge.depositFailed
-  const failure =
-    item.kind === "bridge.withdrawal" ? withdrawalFailureText(item.record) : item.record.error
+  const failure = item.kind === "bridge.withdrawal" ? withdrawalFailureText(item.record) : undefined
   if (!done) return { title, description: failure ?? copy.bridge.tapForDetails }
   const amount = bridgeAmount(item)
   // A move's release is in; the move itself finishes when the destination claims the deposit.
@@ -195,7 +194,9 @@ function eventText(about: Extract<NotificationAbout, { kind: "event" }>): Notifi
     case "reclaimable":
       return {
         title: copy.paylink.reclaimable,
-        description: fmt(copy.paylink.reclaimableDescription, { amount: paylinkAmount(about.tx) }),
+        description: fmt(copy.paylink.reclaimableDescription, {
+          amount: paylinkAmount(about.link),
+        }),
       }
     case "migrationResiduals":
       return {
@@ -252,11 +253,11 @@ export function notificationText(entry: Pick<NotificationEntry, "about">): Notif
         }),
       }
     case "paylinkClaimed": {
-      const { tx } = about
-      const to = tx.flavor !== "direct" && tx.to ? fmt(copy.paylink.to, { to: tx.to }) : ""
+      const { link } = about
+      const to = link.flavor !== "direct" && link.to ? fmt(copy.paylink.to, { to: link.to }) : ""
       return {
         title: copy.paylink.claimed,
-        description: fmt(copy.paylink.claimedDescription, { amount: paylinkAmount(tx), to }),
+        description: fmt(copy.paylink.claimedDescription, { amount: paylinkAmount(link), to }),
       }
     }
     case "operation":

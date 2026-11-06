@@ -19,6 +19,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getZkJwtVkey, type JwtInput } from "@obsidion/sdk"
 import { PROOF_FIELD_COUNT } from "@obsidion/core/constants"
 import type { IZkJwtProver, ZkJwtProofResult } from "@obsidion/front-core"
+import { barretenbergWasm } from "../../platform/bbWasmPath"
 
 interface ZkJwtCircuit {
   bytecode: string
@@ -73,13 +74,13 @@ async function proveZkJwtInBrowser(jwtInput: JwtInput, caller: string): Promise<
   })
   const witnessMs = Math.round(performance.now() - started)
 
-  const api = await Barretenberg.new({})
+  const api = await Barretenberg.new(barretenbergWasm())
   try {
     const backend = new UltraHonkBackend(circuit.bytecode, api)
     const { proof, publicInputs } = await backend.generateProof(compressWitness(solved), {
       verifierTarget: "noir-recursive",
     })
-    // The public-input count is validated by ZkJwtService, which owns the canonical constant.
+    // The public-input count is validated by generateZkJwtProof, which owns the canonical constant.
     const fields: string[] = []
     for (let i = 0; i < proof.length; i += 32) {
       fields.push(Fr.fromBuffer(Buffer.from(proof.subarray(i, i + 32))).toString())

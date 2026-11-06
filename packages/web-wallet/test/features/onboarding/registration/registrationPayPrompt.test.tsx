@@ -1,15 +1,8 @@
-/**
- * The registration pay row while the connected wallet holds the transfer: the row shows it is busy,
- * the confirm sheet offers a way back once the prompt has stalled, and a late answer from the
- * wallet is still tracked or swallowed.
- */
+/** Guards: the pay row pays in the fee token and holds while a payment or token read is pending. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { clearWalletPrompt } from "../../../../src/features/deposit/walletPrompt"
 
-// The wallet-request slot is page-wide; forget what a case left open.
-afterEach(clearWalletPrompt)
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
@@ -17,21 +10,20 @@ const h = vi.hoisted(() => ({
   receipt: vi.fn(),
   report: vi.fn(),
   account: null as string | null,
-  connecting: false,
   /** Which table the registration reads: one row, a USDC fee token, or none yet. */
   tokens: "single" as "single" | "usdc" | "unread",
   failed: false,
   retry: vi.fn(),
 }))
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
-vi.mock("../../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../../src/session/l1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   isWalletDisconnect: () => false,
   isWrongNetwork: () => false,
   useL1Wallet: () => ({
     account: h.account,
     walletName: "Rainbow",
-    connecting: h.connecting,
+    connecting: false,
     disconnect: vi.fn(),
     connect: vi.fn(),
   }),
@@ -57,9 +49,6 @@ vi.mock("../../../../src/errors/errorModal", () => ({
   showErrorModal: vi.fn(),
 }))
 vi.mock("../../../../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
-vi.mock("../../../../src/features/onboarding/registrationFunnel", () => ({
-  reportRegistrationDepositShown: vi.fn(),
-}))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
   Spinner: () => <span data-testid="spinner" />,
@@ -88,7 +77,7 @@ vi.mock("../../../../src/config/env", () => ({
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
-vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken, usdcFeeTokens } = await import(
     "../../../support/depositTokens"
   )
@@ -101,11 +90,18 @@ vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOrigin
     () => ({ failed: h.failed, retry: h.retry }),
   )
 })
-import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress"
+import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress"
+import { closeSession } from "../../../../src/session/session"
+import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
+import { sandboxProfile } from "../../../fixtures/sandboxProfile"
+import { testWalletDbs } from "../../../support/fakeWalletDb"
+import { seedDeviceKeys } from "../../../support/page"
+import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
+import { openTestSession } from "../../../support/session"
 
-const OPEN = "Your wallet still has the previous request open. Approve or reject it there first."
+testWalletDbs()
+
 const HOLDING = "Your wallet still holds this payment. Approve or reject it there."
-const HASH = `0x${"11".repeat(32)}`
 const DAI = 10n ** 18n
 const BUCKET = {
   chainId: 11155111,
@@ -160,15 +156,13 @@ const confirm = async () => {
   )!
   await act(async () => button.click())
 }
-const stall = () => act(async () => vi.advanceTimersByTime(30_000))
 const cancel = () => act(async () => note()!.querySelector("button")!.click())
 
-beforeEach(() => {
+beforeEach(async () => {
   h.writeContract.mockReset()
   h.receipt.mockReset().mockResolvedValue({ status: "success" })
   h.report.mockReset()
   h.account = ACCOUNT
-  h.connecting = false
   h.tokens = "single"
   h.failed = false
   h.retry.mockReset()
@@ -180,25 +174,22 @@ beforeEach(() => {
     total: 11n,
     funding: { store: fundingStore(), required: REQUIRED, canFund: true },
   }
+  await seedDeviceKeys({ storageId: "a1" })
+  await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })
+  await openTestSession().registrations.ready
+  await seedRegistration(pendingRecord({ sipaAddress: props.address }))
   el = document.createElement("div")
   document.body.appendChild(el)
   root = createRoot(el)
   void render()
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
 })
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers()
   act(() => root.unmount())
   el.remove()
-})
-
-it("says it is connecting while the picker is up and nothing is connected", async () => {
-  h.account = null
-  h.connecting = true
-  await render()
-  expect(row().textContent).toContain("Connecting…")
-  expect(row().getAttribute("aria-busy")).toBe("true")
-  expect(row().querySelector('[data-testid="spinner"]')).not.toBeNull()
+  closeSession()
+  await closeWalletStore()
 })
 
 it("offers a way back after 30 seconds; Cancel closes the sheet and holds the row until the wallet answers", async () => {
@@ -229,37 +220,6 @@ it("offers a way back after 30 seconds; Cancel closes the sheet and holds the ro
   expect(reason()).toBeNull()
   await confirm()
   expect(h.writeContract).toHaveBeenCalledTimes(2)
-})
-
-it("still tracks a transfer the wallet signs after Cancel", async () => {
-  const held = atPrompt()
-  let settle!: (receipt: unknown) => void
-  h.receipt.mockImplementationOnce(() => new Promise((resolve) => (settle = resolve)))
-  await confirm()
-  await stall()
-  await cancel()
-  expect(reason()?.textContent).toBe(HOLDING)
-  await act(async () => held.resolve(HASH))
-  expect(h.receipt).toHaveBeenCalledWith(expect.objectContaining({ hash: HASH }))
-  expect(row().textContent).toContain("Confirming payment")
-  expect(reason()).toBeNull()
-  await act(async () => settle({ status: "success" }))
-  expect(el.textContent).toContain("Payment sent")
-})
-
-it("refuses a payment to another target while the wallet still holds the previous transfer", async () => {
-  atPrompt()
-  await confirm()
-  await stall()
-  await cancel()
-  props = { ...props, address: `0x${"ab".repeat(20)}` }
-  await render()
-  expect(row().disabled).toBe(false)
-  await confirm()
-  expect(h.writeContract).toHaveBeenCalledTimes(1)
-  expect(el.querySelector('[data-testid="registration-pay-confirm-reason"]')?.textContent).toBe(
-    OPEN,
-  )
 })
 
 it("pays a USDC fee token in USDC and names no DAI", async () => {

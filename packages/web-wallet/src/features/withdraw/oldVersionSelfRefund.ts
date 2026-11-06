@@ -5,8 +5,9 @@
  * open. The channel's `target` takes the tip, as in `selfFinalize`.
  */
 import { toHex, type Address, type Hex } from "viem"
+import type { Config } from "wagmi"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { OldVersionRefund, OldVersionWithdrawal } from "@obsidion/front-core"
+import type { OldVersionRefund, OldVersionWithdrawal, SavingsMoves } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -16,7 +17,7 @@ import {
   injectedWalletChannel,
   type L1ExitChannel,
   type L1ExitStage,
-} from "../deposit/sipaRecovery"
+} from "../sipa/l1ExitChannels"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
@@ -87,6 +88,7 @@ export async function selfRefundOldVersionWithdrawal(
 }
 
 export interface SelfRefundOptions {
+  wagmi: Config
   /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
   from?: Hex
   onHelperOpened?: (submitUrl: string) => void
@@ -104,7 +106,11 @@ async function refundChannel(
 ): Promise<L1ExitChannel> {
   const config = getConfig()
   if (!isDesktopL1SubmitActive())
-    return await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
+    return await injectedWalletChannel(config, {
+      wagmi: opts.wagmi,
+      from: opts.from,
+      onStage: opts.onStage,
+    })
   return desktopBridgeChannel({
     destination: record.to as Address,
     chainId: config.l1ChainId,
@@ -123,9 +129,10 @@ async function refundChannel(
 
 /** Send `refund` of `record` over whichever channel this build has. Resolves to the L1 tx hash. */
 export async function selfRefundOldVersion(
+  moves: SavingsMoves,
   record: OldVersionWithdrawal,
   refund: OldVersionRefund,
-  opts: SelfRefundOptions = {},
+  opts: SelfRefundOptions,
 ): Promise<Hex> {
   const source = withdrawableSourceFor(refund.portal)
   if (!source)
@@ -133,8 +140,8 @@ export async function selfRefundOldVersion(
   const hash = await selfRefundOldVersionWithdrawal(record, refund, {
     channel: await refundChannel(record, refund, opts),
     open: (tipRecipient) => openOldVersionExit(source, tipRecipient),
-    settle: (id) => settleOldVersionWithdrawal(id),
-    saveRun: noteSelfRefunded,
+    settle: (id) => settleOldVersionWithdrawal(moves, id),
+    saveRun: (id, run, hash) => noteSelfRefunded(moves, id, run, hash),
   })
   // The old version holds less now: Home and Withdraw read it again.
   noteOldVersionWithdrawn()

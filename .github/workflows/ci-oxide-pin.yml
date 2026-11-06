@@ -3,7 +3,7 @@ name: CI — Oxide Pin On main
 # Gates the FINAL merge only: `vendor/oxide` must point at a commit that is on
 # oxide's `main`, the branch prod deploys from. Pinning ahead of merge is how
 # swap-on-withdraw and the SIPA intent work were developed, so this deliberately
-# does not run on every branch — it runs when a PR asks to enter next/main, and
+# does not run on every branch — it runs when a PR asks to enter main, and
 # on those branches directly.
 #
 # What it prevents: `next` sat pinned to an unmerged oxide branch. Everything
@@ -15,10 +15,10 @@ name: CI — Oxide Pin On main
 # rather than hiding it, and has to come off before the PR can go in.
 on:
   pull_request:
-    branches: [next, main, v6]
+    branches: [main, v6]
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
   push:
-    branches: [next, main, v6]
+    branches: [main, v6]
   workflow_dispatch:
 
 concurrency:

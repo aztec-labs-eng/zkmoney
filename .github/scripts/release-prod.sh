@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Create an immutable release tag at the commit that received production approval: COMMIT when the
-# operator named one, otherwise the tip next had when the release was dispatched.
+# operator named one, otherwise the tip main had when the release was dispatched.
 # VALIDATE_ONLY=true runs every check but writes nothing, so a bad version, a stale commit or an
 # already-released version fails before the release gate spends a reviewer approval.
 
@@ -34,19 +34,19 @@ case "${VALIDATE_ONLY:-false}" in
     ;;
 esac
 
-: "${EXPECTED_NEXT_SHA:?EXPECTED_NEXT_SHA must be set}"
+: "${EXPECTED_MAIN_SHA:?EXPECTED_MAIN_SHA must be set}"
 
-git fetch --no-tags origin "+refs/heads/next:refs/remotes/origin/next"
+git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
 
-# Still on next, rather than still next's TIP: the approval names one commit, and demanding it also
-# be the tip fails every release that next outran during the approval wait.
-TARGET_SHA=$(git rev-parse --verify --quiet "${COMMIT:-${EXPECTED_NEXT_SHA}}^{commit}") || {
-  echo "::error::cannot resolve ${COMMIT:-${EXPECTED_NEXT_SHA}} to a commit"
+# Still on main, rather than still main's TIP: the approval names one commit, and demanding it also
+# be the tip fails every release that main outran during the approval wait.
+TARGET_SHA=$(git rev-parse --verify --quiet "${COMMIT:-${EXPECTED_MAIN_SHA}}^{commit}") || {
+  echo "::error::cannot resolve ${COMMIT:-${EXPECTED_MAIN_SHA}} to a commit"
   exit 1
 }
 
-if ! git merge-base --is-ancestor "${TARGET_SHA}" refs/remotes/origin/next; then
-  echo "::error::${TARGET_SHA} is not on next — never merged, or next was rewritten"
+if ! git merge-base --is-ancestor "${TARGET_SHA}" refs/remotes/origin/main; then
+  echo "::error::${TARGET_SHA} is not on main — never merged, or main was rewritten"
   exit 1
 fi
 
@@ -58,7 +58,7 @@ git cat-file -e "${TARGET_SHA}:.github/workflows/deploy-prod-release.yml" 2>/dev
   exit 1
 }
 
-echo "${V_TAG} -> ${TARGET_SHA} (next tip: $(git rev-parse refs/remotes/origin/next))"
+echo "${V_TAG} -> ${TARGET_SHA} (main tip: $(git rev-parse refs/remotes/origin/main))"
 
 if git ls-remote --exit-code --tags origin "refs/tags/${V_TAG}" >/dev/null; then
   echo "::error::Tag ${V_TAG} already exists. Release tags are immutable; choose another version."

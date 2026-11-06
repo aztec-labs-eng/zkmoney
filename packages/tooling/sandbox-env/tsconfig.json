@@ -1,28 +1,28 @@
 {
+  "extends": "@obsidion/lint-config/tsconfig.strict.json",
   // Typecheck only: the scripts run from source through tsx. deploySandboxOxide.ts and the scripts
   // that import it stay out: it imports @oxide/noir-contracts.js output that only the sandbox
   // bring-up generates.
   "compilerOptions": {
-    "lib": ["ESNext", "DOM"],
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "target": "ESNext",
     "module": "ESNext",
     "moduleDetection": "force",
     "moduleResolution": "bundler",
+    "customConditions": ["source"],
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "noEmit": true,
-    "strict": true,
-    "skipLibCheck": true,
-    "noFallthroughCasesInSwitch": true
+    "skipLibCheck": true
   },
   "include": [
     "mock-oxide-tee/index.ts",
     "scripts/deployContracts.ts",
+    "scripts/e2e-world/*.ts",
     "scripts/executeSandboxSwapEscrow.ts",
     "scripts/fundSandboxOxideDeposit.ts",
     "scripts/freezeSandboxPortal.ts",
     "scripts/registerSandboxEnclave.ts",
-    "scripts/transferAnvil.ts",
-    "scripts/updateRegistryRecordSandbox.ts"
+    "scripts/transferAnvil.ts"
   ]
 }

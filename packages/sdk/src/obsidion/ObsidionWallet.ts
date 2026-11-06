@@ -9,7 +9,7 @@ import {
   ContractService,
   DEFAULT_CONTRACTS,
   getSimulatedAlphaAccountArtifact,
-  ContractName,
+  type ContractName,
 } from "@obsidion/contracts"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { SimulationOverrides, type ContractOverrides } from "@aztec-labs/stdlib/tx"
@@ -25,43 +25,50 @@ import {
   getStubEcdsaAccountContractArtifact,
 } from "@aztec-labs/accounts/ecdsa/stub/lazy"
 import { getPXEConfig, type PXEConfig } from "@aztec-labs/pxe/config"
-import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec-labs/pxe/client/lazy"
+import {
+  createPXE as createPXELazy,
+  type PXE,
+  type PXECreationOptions,
+} from "@aztec-labs/pxe/client/lazy"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 import {
   ObsidionAccountContractManager,
-  AlphaContractManagerOptions,
+  type AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { alphaPasskeySet } from "./alpha/account/alphaPasskeySet.js"
-import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
+import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import {
   collectOffchainEffects,
-  ExecutionPayload,
+  type ExecutionPayload,
   mergeExecutionPayloads,
   type TxExecutionRequest,
   type TxProfileResult,
   type UtilityExecutionResult,
 } from "@aztec-labs/stdlib/tx"
 import { CallAuthorizationRequest } from "@aztec-labs/aztec.js/authorization"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
-  Aliased,
+  type Aliased,
   TxSimulationResultWithAppOffset,
   type ExecuteUtilityOptions,
   type PrivateEvent,
   type PrivateEventFilter,
   type ProfileOptions,
 } from "@aztec-labs/aztec.js/wallet"
-import { Account, NO_FROM } from "@aztec-labs/aztec.js/account"
-import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec-labs/aztec.js/contracts"
-import { CompleteAddress } from "@aztec-labs/aztec.js/addresses"
+import { type Account, NO_FROM } from "@aztec-labs/aztec.js/account"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type {
+  SendInteractionOptions,
+  SimulateInteractionOptions,
+} from "@aztec-labs/aztec.js/contracts"
+import type { CompleteAddress } from "@aztec-labs/aztec.js/addresses"
 import type { NodeInfo } from "@aztec-labs/stdlib/contract"
 import type { ChainInfo } from "@aztec-labs/entrypoints/interfaces"
-import {
+import type {
   ContractArtifact,
   FunctionCall,
-  type EventMetadataDefinition,
+  EventMetadataDefinition,
 } from "@aztec-labs/stdlib/abi"
 import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
 import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
@@ -72,7 +79,6 @@ import {
 } from "@aztec-labs/entrypoints/account"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
-import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/index.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
 import {
   ProvingStage,
@@ -102,7 +108,7 @@ import {
 } from "@aztec-labs/aztec.js/contracts"
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec-labs/aztec.js/wallet"
-import { waitForTx } from "@aztec-labs/aztec.js/node"
+import { waitForTx } from "../utils/waitForTx.js"
 import { displayDebugLogs } from "@aztec-labs/pxe/client/lazy"
 import { inspect } from "util"
 import {
@@ -196,6 +202,9 @@ export async function readNetworkId(
 ): Promise<string> {
   return opts?.networkId ?? (await node.getNodeInfo()).l1ContractAddresses.rollupAddress.toString()
 }
+
+/** Reads of one snapshot before it gives up on an anchor that keeps moving. */
+const SNAPSHOT_READ_ATTEMPTS = 3
 
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
@@ -694,14 +703,17 @@ export class ObsidionWallet extends BaseWallet {
     this.snapshotHeld = true
     try {
       if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.pxe.sync()
-      const before = await this.pxe.getSyncedBlockHeader()
-      const beforeHash = (await before.hash()).toString()
-      const value = await read()
-      const after = await this.pxe.getSyncedBlockHeader()
-      if ((await after.hash()).toString() !== beforeHash) {
-        throw new Error("PXE anchor changed during wallet snapshot; retry the read")
+      // A sync that started before the hold can still land mid-read: read again at its anchor, a few times.
+      for (let attempt = 1; ; attempt++) {
+        const before = await this.pxe.getSyncedBlockHeader()
+        const beforeHash = (await before.hash()).toString()
+        const value = await read()
+        const after = await this.pxe.getSyncedBlockHeader()
+        if ((await after.hash()).toString() === beforeHash)
+          return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
+        if (attempt === SNAPSHOT_READ_ATTEMPTS)
+          throw new Error("PXE anchor changed during wallet snapshot; retry the read")
       }
-      return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
     } finally {
       this.snapshotHeld = false
     }

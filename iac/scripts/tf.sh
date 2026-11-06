@@ -53,6 +53,8 @@ esac
 
 DIR="$REPO_ROOT/iac/$(jq -r .terraformRoot "${TARGET_FILE}")"
 KEY="$(jq -r .stateKey "${TARGET_FILE}")"
+export TF_VAR_service_domain="$(jq -r .domain "${TARGET_FILE}")"
+export TF_VAR_enable_zkmoney_api="$(jq -r .zkmoneyApi "${TARGET_FILE}")"
 if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export TF_VAR_deployment="${TARGET_DEPLOYMENT}"
   export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"

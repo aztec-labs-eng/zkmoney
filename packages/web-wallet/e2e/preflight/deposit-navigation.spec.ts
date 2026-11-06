@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test } from "../support/test"
 import { waitForDepositAddress } from "../support/wallet"
 
 // Native dialogs make the navigation inert. Exercise the helper without a chain so this race

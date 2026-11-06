@@ -287,7 +287,9 @@ export const bitwardenLineFor = (host: string): string =>
 export const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
   "apple": "iCloud Keychain",
   "gpm": "Google Password Manager",
+  "windows_hello": "Windows Hello",
   "1password": "1Password",
+  "proton": "Proton Pass",
 }
 
 /** The "Supported passkeys" tip: its label, heading, the names listed, and what is refused. */
@@ -360,6 +362,17 @@ export const SIGN_UP_SHEET_COPY = {
     label: "1Password",
     description: "Saved by the 1Password extension in this browser",
   },
+  // Proposed: the Proton Pass option and its warning.
+  proton: {
+    label: "Proton Pass",
+    description: "Saved by the Proton Pass extension in this browser",
+    warning: {
+      label: "About Proton Pass",
+      note:
+        "Your passkey works on this computer through Proton Pass's extension, and on an Android " +
+        "phone with Proton Pass. It can't open your wallet on an iPhone.",
+    },
+  },
   /** Over the running button while a script zk.money cannot use answers the page's creation. */
   extensionWarning:
     "Unsupported browser extension detected! If it opens its own pop-up, close it and use the " +
@@ -371,6 +384,17 @@ export const SIGN_UP_SHEET_COPY = {
     savedIn: "Saved in",
     /** A Mac row with 1Password alone and no extension-backed 1Password option. */
     macWindow: "Saved in 1Password through your Mac's passkey window",
+    /** Where Client Hints say Windows 10, whose Windows Hello gives no key, before the prompt. */
+    windows10:
+      "On Windows 10, Windows Hello can't hold your passkey. When Chrome asks where to save it, " +
+      "pick Google Password Manager.",
+    /** Where the row admits Windows Hello, which keeps the only copy, as a key does. */
+    helloWarning: {
+      label: "About Windows Hello",
+      note:
+        "Windows Hello keeps your passkey on this computer only. Resetting Windows or moving to " +
+        "a new computer deletes it, and your wallet with it.",
+    },
   },
   phone: {
     label: "Your phone",

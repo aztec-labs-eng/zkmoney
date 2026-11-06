@@ -7,13 +7,13 @@
  * framework imports so it can run before `runDeployment`.
  */
 import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
-import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { retryUntil } from "@aztec-labs/foundation/retry"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { GasSettings } from "@aztec-labs/stdlib/gas"
+import type { GasSettings } from "@aztec-labs/stdlib/gas"
 import { createAztecNodeDebugClient } from "@aztec-labs/stdlib/interfaces/client"
 import { getDeployAdminAccount, ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"

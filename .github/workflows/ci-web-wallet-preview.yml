@@ -20,13 +20,11 @@
 name: CI — Web Wallet Preview
 
 on:
-  # The warm job restores the contract-artifacts cache the CI workflow saves for the same commit,
-  # so it runs after that workflow completes — on a plain `push` the two race and every key
-  # rotation missed.
+  # The warm job fills the preview dependency cache for each main commit that passes CI3.
   workflow_run:
-    workflows: [CI]
+    workflows: [CI3]
     types: [completed]
-    branches: [next]
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 
@@ -204,6 +202,10 @@ jobs:
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+          # Staging-backed previews show the backup-passkey work (settings row, Windows Hello at
+          # sign-up); prod-backed ones use real accounts and keep it off like the canonical wallet.
+          VITE_BACKUP_PASSKEY_SETTINGS:
+            ${{ needs.guard.outputs.target == 'staging' && 'true' || 'false' }}
           VITE_ADMISSION_GATE: ${{ needs.guard.outputs.admission_gate }}
         run: |
           pnpm --filter @obsidion/web-wallet build

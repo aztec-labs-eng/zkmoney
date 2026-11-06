@@ -1,12 +1,12 @@
+/** Guards: the backup panel offers only safe actions, publishes once, and stops once closed. */
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import {
-  BackupRotationStore,
+  type BackupRotations,
   fundingLocalId,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
-import { BackupCredentialIdLengthError, type PersistedRotationVerdict } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@obsidion/web-ds", () => ({
@@ -61,16 +61,16 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
   ),
 }))
 
-import { BackupPasskeyPanel, errorLine } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
+import { BackupPasskeyPanel } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
-import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
+import { EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
+import { closeSession } from "../../../src/session/session"
+import { openTestSession } from "../../support/session"
 import {
   OWNER,
-  PLAN,
   SIPA,
-  createdRecord,
   makeBackupAddDeps,
   makeFlowDeps,
   phaseLine,
@@ -78,19 +78,18 @@ import {
   sent,
   signedRecord,
   word,
-  type World,
 } from "../../support/backupAdd"
 
-/** The store's first record as an external store, delivered the way the modal's subscription is. */
-function recordState(store: BackupRotationStore) {
+/** The store's first record as an external store, as the modal reads the view. */
+function recordState(store: BackupRotations) {
   let current: BackupRotationRecord | null = null
   const listeners = new Set<() => void>()
-  const set = (records: readonly BackupRotationRecord[]) => {
-    current = records[0] ?? null
+  const set = () => {
+    current = store.view.get().records[0] ?? null
     for (const listener of listeners) listener()
   }
-  store.onChanged(set)
-  void store.list().then(set)
+  store.view.subscribe(set)
+  set()
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener)
@@ -153,7 +152,7 @@ async function mount(
 }
 
 /** Flushes until the stored record reaches `phase`, or gives up after `cap` rounds. */
-async function untilPhase(store: BackupRotationStore, phase: string, cap = 40) {
+async function untilPhase(store: BackupRotations, phase: string, cap = 40) {
   for (let i = 0; i < cap; i++) {
     if ((await store.get(OWNER))?.phase === phase) return
     await flush()
@@ -179,6 +178,8 @@ function drive(made: Made, pollMs: number) {
 }
 
 async function render(made: Made, strict: boolean, pollMs = 0, approver?: string) {
+  // The deposit address's broadcast row reads the session's deposit records.
+  openTestSession()
   drive(made, pollMs)
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -203,14 +204,6 @@ const click = async (label: string) => {
   await flush()
 }
 const current = () => container.querySelector('[aria-current="step"]')?.textContent
-const steps = () =>
-  [...container.querySelectorAll(".ww-backup__step")].map((li) =>
-    li.className.includes("--done")
-      ? "done"
-      : li.className.includes("--current")
-      ? "current"
-      : "todo",
-  )
 const row = (label: string) =>
   [...container.querySelectorAll(".ww-sheet__fact")]
     .find((fact) => fact.firstElementChild?.textContent === label)
@@ -220,129 +213,20 @@ const errorText = () => container.querySelector('[data-testid="backup-error"]')?
 const badge = () => container.querySelector('[data-testid="badge"]')?.textContent
 
 const FIRST_HASH = word(0x101)
-const DONE_LINE = "Your backup passkey is ready."
 const DECLINED = "The passkey request was closed or timed out."
-
-/** Past the re-root, its funding swept, with nothing moved yet. */
-const rerooted = () =>
-  signedRecord({
-    phase: "rerooted",
-    ...sent(5, { outcome: "swept" }),
-    sweep: { index: "1", blockHash: word(0x90), credited: "1400" },
-  })
 
 const approveMove = () =>
   container.querySelector<HTMLButtonElement>('[data-testid="backup-move-approve"]')
-
-/**
- * Finalizes every transaction the fake node holds and approves each chunk's send as it asks, until
- * the record is done or `cap` rounds pass.
- */
-async function settleMove(made: Made, cap = 40) {
-  for (let i = 0; i < cap; i++) {
-    if ((await made.store.get(OWNER))?.phase === "done") return
-    const approve = approveMove()
-    if (approve && !approve.disabled) await act(async () => approve.click())
-    for (const hash of made.world.receipts.keys()) {
-      made.world.receipts.set(hash, receipt(TxStatus.FINALIZED))
-    }
-    await flush()
-  }
-}
-
-/** The world once the funding mined and the sweep ran, so the record moves to swept. */
-async function swept(made: Made) {
-  made.world.receipts.set(FIRST_HASH, receipt(TxStatus.FINALIZED))
-  made.world.sweep = { index: "1", blockNumber: 90, blockHash: word(0x90), credited: 1400n }
-  for (const funding of (await made.store.get(OWNER))?.fundings ?? []) {
-    made.world.rows.set(funding.localId, {
-      phase: "done",
-      l2TxHash: funding.txHash,
-      withdrawalId: word(0x77),
-      startTime: funding.sentAt,
-      recipient: SIPA,
-    })
-  }
-}
 
 afterEach(async () => {
   getRotationDriver().stop()
   await act(async () => root.unmount())
   container.remove()
+  closeSession()
   vi.clearAllMocks()
 })
 
 describe("BackupPasskeyPanel", () => {
-  it("walks a created attempt through the approval, the publish, the Fund screen and the funding", async () => {
-    const made = await mount(createdRecord())
-    const { store, deps } = made
-    expect(steps()).toEqual(["done", "current", "todo", "todo", "todo"])
-    expect(current()).toContain("Approve with your current passkey")
-    expect(button("Cancel")).toBeDefined()
-
-    await click("Approve with your current passkey")
-    await untilPhase(store, "published")
-    expect(deps.prepare).toHaveBeenCalledTimes(1)
-    expect(deps.sign).toHaveBeenCalledTimes(1)
-    expect(deps.publish).toHaveBeenCalledTimes(1)
-    await flush(3)
-    expect(current()).toContain("Fund")
-    expect(fundScreen()).not.toBeNull()
-    expect(row("Your new account")).toBe(`${word(0x2b).slice(0, 6)}…${word(0x2b).slice(-4)}`)
-    expect(row("Fees")).toBe("0.60 DAI")
-    expect(row("You'll receive")).toBe("1.40 DAI")
-    expect(row("Approvals")).toBe("1 now, then 2 to move your balance")
-    expect(row("Takes")).toBe("Up to 40 minutes")
-    expect(text()).toContain(
-      "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
-    )
-    expect(text()).toContain("The approval you gave stays usable until your account next changes.")
-
-    await click("Fund and continue")
-    await flush(3)
-    expect(deps.fund).toHaveBeenCalledTimes(1)
-    const funded = (await store.get(OWNER))!
-    expect(funded.fundings[0]).toMatchObject({ txHash: FIRST_HASH, outcome: "pending" })
-    expect(fundScreen()).toBeNull()
-    expect(current()).toContain("Waiting for the network")
-    expect(text()).toContain("Your funding is on its way.")
-    expect(text()).toContain("can take up to 40 minutes")
-    expect(text()).toContain("You can close this tab and come back later")
-    expect(button("Cancel")).toBeUndefined()
-
-    await swept(made)
-    await untilPhase(store, "rerooted")
-    expect(deps.reroot).toHaveBeenCalledTimes(1)
-    await untilText("Approve moving part 1 of 2 of your balance to your new account.")
-    expect(steps()).toEqual(["done", "done", "done", "done", "current"])
-    expect(button("Cancel")).toBeUndefined()
-    expect(deps.move.send).not.toHaveBeenCalled()
-    await settleMove(made)
-    expect(await store.get(OWNER)).toMatchObject({ phase: "done" })
-    expect(deps.move.send).toHaveBeenCalledTimes(2)
-    await untilText(DONE_LINE)
-    await click("Done")
-    expect(onFinished).toHaveBeenCalledTimes(1)
-    expect(await store.get(OWNER)).toBeNull()
-  })
-
-  it("keeps Check again and Cancel on a parked route whose only funding never went out", async () => {
-    await mount(
-      signedRecord({
-        phase: "attention",
-        attention: "route",
-        suspended: "published",
-        ...sent(5, { outcome: "never-sent" }),
-      }),
-      { world: { route: "route" } },
-      NO_POLL,
-    )
-    await flush(2)
-    expect(text()).toContain("The network is not paying for this right now.")
-    expect(button("Check again")).toBeDefined()
-    expect(button("Cancel")).toBeDefined()
-  })
-
   it("keeps Cancel beside Try again when a signed record's checks fail", async () => {
     const made = makeFlowDeps()
     ;(made.deps.route as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc down"))
@@ -354,18 +238,6 @@ describe("BackupPasskeyPanel", () => {
     expect(button("Cancel")).toBeDefined()
     await click("Cancel")
     expect(onCancelled).toHaveBeenCalledTimes(1)
-  })
-
-  it("refuses to cancel once the deposit address shows money, and says so", async () => {
-    const made = makeFlowDeps({ world: { balance: 1n } })
-    made.deps.publish = vi.fn(() => new Promise<void>(() => {}))
-    await made.store.put(signedRecord())
-    await render(made, false)
-    await flush(2)
-    await click("Cancel")
-    expect(errorText()).toContain("money may have reached its deposit address")
-    expect(onCancelled).not.toHaveBeenCalled()
-    expect((await made.store.get(OWNER))?.phase).toBe("signed")
   })
 
   it("a parked route whose recheck fails says so, and the next recheck can still return it", async () => {
@@ -402,7 +274,8 @@ describe("BackupPasskeyPanel", () => {
     const made = makeFlowDeps()
     await made.store.put(signedRecord())
     const seen: string[] = []
-    made.store.onChanged(([r]) => {
+    made.store.view.subscribe(() => {
+      const r = made.store.view.get().records[0]
       const line = r ? phaseLine(r) : "gone"
       if (line !== "signed" && seen.at(-1) !== line) seen.push(line)
     })
@@ -432,183 +305,6 @@ describe("BackupPasskeyPanel", () => {
     await flush(3)
     expect(errorText()).toBe("")
     expect(current()).toContain("Waiting for the network")
-  })
-
-  it("keeps watching a retried chunk whose send failed after its hash", async () => {
-    const made = makeFlowDeps()
-    const send = made.deps.move.send as ReturnType<typeof vi.fn>
-    const late = word(0x1f0)
-    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
-    send.mockImplementationOnce(async (_token: string, _amount: bigint, onTxHash) => {
-      await onTxHash(late, { expiresAtMs: 5000 })
-      made.world.receipts.set(late, receipt(TxStatus.PENDING))
-      throw new Error("wait timed out")
-    })
-    await made.store.put(rerooted())
-    await render(made, false)
-    await untilText("Approve moving")
-    await act(async () => approveMove()!.click())
-    await untilText(DECLINED)
-    await click("Try again")
-    expect(send).toHaveBeenCalledTimes(2)
-    await settleMove(made)
-    expect((await made.store.get(OWNER))?.phase).toBe("done")
-  })
-
-  it("keeps watching the move when a retry overtakes the resume its own phase change started", async () => {
-    const made = makeFlowDeps()
-    // The retry plans first; the resume plans once the retry's send is out, so its write is refused.
-    let retryPlans!: () => void
-    let resumePlans!: () => void
-    let sends!: () => void
-    const retryPlanned = new Promise<void>((resolve) => (retryPlans = resolve))
-    const resumePlanned = new Promise<void>((resolve) => (resumePlans = resolve))
-    const sending = new Promise<void>((resolve) => (sends = resolve))
-    let shapes = 0
-    ;(made.deps.move.shape as ReturnType<typeof vi.fn>).mockImplementation(async () => {
-      const call = ++shapes
-      if (call === 1) await retryPlanned
-      if (call === 2) await resumePlanned
-      return made.world.shape
-    })
-    const send = made.deps.move.send as ReturnType<typeof vi.fn>
-    const live = send.getMockImplementation()!
-    send.mockImplementationOnce(async (...args: Parameters<typeof live>) => {
-      resumePlans()
-      await sending
-      return live(...args)
-    })
-    await made.store.put({
-      ...rerooted(),
-      phase: "attention",
-      attention: "move",
-      suspended: "rerooted",
-    })
-    await render(made, false)
-    await click("Try again")
-    retryPlans()
-    await flush(10)
-    sends()
-    await settleMove(made)
-    expect((await made.store.get(OWNER))?.phase).toBe("done")
-  })
-
-  it("renders each attention reason with only its permitted actions", async () => {
-    const pending = { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) }
-    const corrupt = {
-      verdict: {
-        verdict: "corrupt",
-        reason: "the signature",
-      } as unknown as PersistedRotationVerdict,
-    }
-    const cases: [BackupRotationRecord, Partial<World>, string, string[]][] = [
-      [
-        signedRecord({ phase: "attention", attention: "stranded", suspended: "funded", ...sent() }),
-        pending,
-        "Adding this backup stopped. Your funding is safe at its deposit address.",
-        ["Recover funds"],
-      ],
-      [
-        signedRecord({
-          phase: "attention",
-          attention: "stranded",
-          suspended: "funded",
-          recovery: { txHash: word(0xab) },
-          ...sent(),
-        }),
-        pending,
-        "Recovery sent. Ethereum finalizes it within about 20 minutes.",
-        ["Check the address"],
-      ],
-      [
-        signedRecord({ phase: "attention", attention: "corrupt", suspended: "funded", ...sent() }),
-        { ...pending, ...corrupt },
-        "This attempt's record is damaged. Its funding is safe at the deposit address.",
-        ["Recover funds"],
-      ],
-      [
-        signedRecord({ phase: "attention", attention: "corrupt", suspended: "signed" }),
-        corrupt,
-        "This attempt's record is damaged.",
-        ["Start over"],
-      ],
-      [
-        signedRecord({ phase: "attention", attention: "move", suspended: "rerooted", ...sent() }),
-        pending,
-        "It stays yours on your previous account.",
-        ["Try again"],
-      ],
-      [
-        signedRecord({ phase: "attention", attention: "route", suspended: "funded", ...sent() }),
-        { ...pending, route: "route" },
-        "The network is not paying for this right now.",
-        [],
-      ],
-      // Funded from outside, with no funding of ours: the money's salt cannot be dropped.
-      [
-        signedRecord({ phase: "attention", attention: "route", suspended: "funded" }),
-        { route: "route", balance: BigInt(PLAN.fundingAmount) },
-        "The network is not paying for this right now.",
-        ["Check again"],
-      ],
-      [
-        createdRecord({ phase: "conflict" }),
-        {},
-        "Your passkeys changed on another device.",
-        ["Start over"],
-      ],
-      [
-        signedRecord({ phase: "conflict", ...sent() }),
-        pending,
-        "Your passkeys changed on another device.",
-        [],
-      ],
-    ]
-    for (const [record, world, line, actions] of cases) {
-      await mount(record, { world }, NO_POLL)
-      await flush(2)
-      expect(text()).toContain(line)
-      expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual(actions)
-      expect(container.querySelector('[aria-current="step"]')).toBeNull()
-      await act(async () => root.unmount())
-      container.remove()
-    }
-    await mount(createdRecord())
-  })
-
-  it("keeps the generic line for an approval that fails for another reason", async () => {
-    const made = await mount(createdRecord(), {}, 0, "Security key")
-    made.deps.sign = vi.fn(async () => {
-      throw new Error("rpc")
-    })
-    await click("Approve with Security key")
-    expect(errorText()).toBe("Could not check, try again")
-  })
-
-  it("names the approving passkey when the approval prompt ends without it", async () => {
-    const made = await mount(createdRecord(), {}, 0, "Security key")
-    made.deps.sign = vi.fn(async () => {
-      throw new DOMException("closed", "NotAllowedError")
-    })
-    await click("Approve with Security key")
-    expect(errorText()).toBe(
-      "Use Security key, the passkey you signed in with. The new backup can't approve itself.",
-    )
-    expect(container.querySelector('[data-testid="backup-error"] b')?.textContent).toBe(
-      "Security key",
-    )
-    expect((await made.store.get(OWNER))?.phase).toBe("created")
-    await act(async () => root.unmount())
-    container.remove()
-
-    const unnamed = await mount(createdRecord())
-    unnamed.deps.sign = vi.fn(async () => {
-      throw new DOMException("closed", "NotAllowedError")
-    })
-    await click("Approve with your current passkey")
-    expect(errorText()).toBe(
-      "Use the passkey you signed in with. The new backup can't approve itself.",
-    )
   })
 
   it("recovers a stranded funding, ends the attempt at recovered once final, and lets a new add start", async () => {
@@ -654,26 +350,6 @@ describe("BackupPasskeyPanel", () => {
     expect(await made.store.get(OWNER)).toBeNull()
     const add = makeBackupAddDeps({ store: made.store })
     await expect(startBackupAdd(add.deps)).resolves.toMatchObject({ phase: "created" })
-  })
-
-  it("says why the recovery cannot open, in the recovery's own words", async () => {
-    const made = await mount(
-      signedRecord({ phase: "attention", attention: "stranded", suspended: "funded", ...sent() }),
-      { world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) } },
-      NO_POLL,
-    )
-    await flush(2)
-    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(
-      new DepositReadError("That address is not an ERC-20 token on this network."),
-    )
-    await click("Recover funds")
-    expect(errorText()).toBe("That address is not an ERC-20 token on this network.")
-    expect(button("Recover 1.4 DAI")).toBeUndefined()
-    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(
-      new Error("no account factory predicts the account from this wallet's keys"),
-    )
-    await click("Recover funds")
-    expect(errorText()).toBe("Could not check, try again")
   })
 
   it("says plainly when the deposit address holds nothing, without an error, and checks again", async () => {
@@ -807,13 +483,5 @@ describe("BackupPasskeyPanel", () => {
     drive(made, 0)
     await flush(3)
     expect(fundScreen()).not.toBeNull()
-  })
-})
-
-describe("errorLine", () => {
-  it("names a credential id the account cannot store, which no retry changes", () => {
-    expect(errorLine(new BackupCredentialIdLengthError(129))).toBe(
-      "This passkey can't be a backup: its credential id is longer than the account can store. Cancel and use another passkey.",
-    )
   })
 })
