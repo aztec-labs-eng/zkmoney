@@ -175,9 +175,10 @@ function startTor({
   return tor
 }
 
-// Restarts a bootstrapped Tor that exits, with backoff; after `maxFastExits` exits each within
-// `fastExitMs` of connecting it asks instead. Call ready() at each bootstrap and exited() at each
-// exit; exited() resolves once it has restarted, quit, or found the launcher quitting.
+// Restarts a connected Tor that exits, with growing delays. After `maxFastExits` exits in a row,
+// each within `fastExitMs` of connecting, it asks the user whether to retry instead. Call ready()
+// each time Tor connects and exited() each time it exits; exited() resolves once Tor has
+// restarted, the user has quit, or the launcher is quitting.
 function createTorRestarter({
   restart,
   askToRetry,

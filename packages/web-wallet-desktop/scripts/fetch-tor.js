@@ -177,7 +177,7 @@ function installBundle(extractedDir, outDir, target) {
 
 const STAMP = ".bundle.json"
 
-// Whether outDir holds the bundle fetchTor stamped for this pin.
+// Whether outDir holds this version of the bundle with this hash, per the stamp fetchTor wrote.
 function isCurrent(outDir, version, sha256) {
   try {
     const stamp = JSON.parse(fs.readFileSync(path.join(outDir, STAMP), "utf8"))
