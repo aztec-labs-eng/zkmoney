@@ -61,10 +61,7 @@ async function routeToWorld(context: BrowserContext): Promise<void> {
   routed.add(context)
   contexts.add(context)
   context.on("close", () => contexts.delete(context))
-  // The light node checks no proofs, so the PXE takes the kernels' outputs from its simulator
-  // instead of executing the kernel circuits (the patched PXE's flag, which a page has no env for).
   await context.addInitScript((foreignMs) => {
-    ;(globalThis as { __PXE_SIMULATED_KERNELS?: boolean }).__PXE_SIMULATED_KERNELS = true
     // The patched kv-store's OPFS rows skip hashing their value, which costs seconds for a contract artifact.
     ;(globalThis as { __KV_SKIP_VALUE_HASH?: boolean }).__KV_SKIP_VALUE_HASH = true
     // The world answers in milliseconds, so no poll waits a live network's interval for it.
