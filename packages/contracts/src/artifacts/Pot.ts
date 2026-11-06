@@ -166,8 +166,8 @@ executed: {
     /** get_refunds() */
     get_refunds: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** get_share(account: struct) */
-    get_share: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** get_shares(accounts: array) */
+    get_shares: ((accounts: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_state() */
     get_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -198,9 +198,6 @@ executed: {
 
     /** refund(account: struct) */
     refund: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** shares(accounts: array) */
-    shares: ((accounts: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

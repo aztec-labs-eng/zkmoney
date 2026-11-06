@@ -15,7 +15,7 @@ use oxide_token_contract::OxideToken;
 use pot_lib::{
     config::{compute_link_invitee, PotConfig},
     MAX_MEMBERS,
-    notes::RefundNote,
+    notes::{RefundNote, ShareNote},
     proposal::Proposal,
 };
 
@@ -203,7 +203,7 @@ pub unconstrained fn members_of(w: World, pot: AztecAddress) -> [AztecAddress; M
     for p in 0..w.people.len() {
         let account = w.people.get(p);
         if is_member(w, pot, account) {
-            let invitee = w.env.execute_utility(Pot::at(pot).get_share(account)).invitee;
+            let invitee = share_note(w, pot, account).unwrap().invitee;
             for i in 0..MAX_MEMBERS {
                 if invites[i] == invitee {
                     members[i] = account;
@@ -429,10 +429,18 @@ pub unconstrained fn refund_as(
 // READS
 // =============================================
 
-pub unconstrained fn shares(w: World, pot: AztecAddress, account: AztecAddress) -> u128 {
+pub unconstrained fn share_note(
+    w: World,
+    pot: AztecAddress,
+    account: AztecAddress,
+) -> Option<ShareNote> {
     let mut accounts = [AztecAddress::zero(); MAX_MEMBERS];
     accounts[0] = account;
-    w.env.execute_utility(Pot::at(pot).shares(accounts))[0]
+    w.env.execute_utility(Pot::at(pot).get_shares(accounts))[0]
+}
+
+pub unconstrained fn shares(w: World, pot: AztecAddress, account: AztecAddress) -> u128 {
+    share_note(w, pot, account).map_or(0, |note: ShareNote| note.shares)
 }
 
 /// What a wallet shows of the pot.

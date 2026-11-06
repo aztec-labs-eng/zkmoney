@@ -291,7 +291,8 @@ pub contract Pot {
     }
 
     /// Runs a proposal `threshold` members approved, once. Anyone can send it: the approvals fix
-    /// the payment.
+    /// the payment. Approvals exist only for members, and the approvers are distinct, so the count
+    /// is of distinct members.
     #[external("private")]
     fn execute(proposal: Proposal, approvers: [AztecAddress; MAX_MEMBERS]) {
         check_proposal(proposal, self.address);
@@ -301,8 +302,18 @@ pub contract Pot {
         self.context.set_expiration_timestamp(proposal.valid_until - 1);
 
         let proposal_hash = proposal.hash();
-        let approvals = self.call_self.count_approvals(proposal_hash, approvers);
-        assert(approvals >= config.threshold as u32, "not enough approvals");
+        for i in 0..MAX_MEMBERS {
+            if !approvers[i].is_zero() {
+                self
+                    .storage
+                    .approvals
+                    .at(proposal_hash)
+                    .at(approvers[i])
+                    .at(self.address)
+                    .assert_claimed();
+            }
+        }
+        assert(count_approvers(approvers) >= config.threshold as u32, "not enough approvals");
 
         let amount = proposal.amount;
         self
@@ -321,27 +332,6 @@ pub contract Pot {
         ));
 
         self.emit(Executed { proposal_hash }).deliver_to(self.address, to_pot(self.address));
-    }
-
-    /// Proves each approver's approval. Approvals exist only for members, and the approvers are
-    /// distinct, so the count is of distinct members. Its own call: sixteen approval reads, each a
-    /// nullifier read, beside `execute`'s constrained deliveries would pass the limit of 16.
-    #[external("private")]
-    #[only_self]
-    fn count_approvals(proposal_hash: Field, approvers: [AztecAddress; MAX_MEMBERS]) -> u32 {
-        let count = count_approvers(approvers);
-        for i in 0..MAX_MEMBERS {
-            if !approvers[i].is_zero() {
-                self
-                    .storage
-                    .approvals
-                    .at(proposal_hash)
-                    .at(approvers[i])
-                    .at(self.address)
-                    .assert_claimed();
-            }
-        }
-        count
     }
 
     // =============================================
@@ -371,6 +361,7 @@ pub contract Pot {
             .deliver(to_pot(self.address));
     }
 
+    /// Its own call: inlined, `close_down` would push 20 nullifiers, past the limit of 16.
     #[external("private")]
     #[only_self]
     fn count_shares(members: [AztecAddress; MAX_MEMBERS]) -> u128 {
@@ -386,7 +377,6 @@ pub contract Pot {
                 total += note.shares;
                 share.deliver(to_pot(self.address));
             } else if invitee != 0 {
-                // This proves the invite has not been claimed
                 self.storage.claimed_invites.at(invitee).at(self.address).claim();
             }
         }
@@ -465,20 +455,17 @@ pub contract Pot {
         self.storage.refunds.view_note()
     }
 
+    /// None for an account with no share note.
     #[external("utility")]
-    unconstrained fn get_share(account: AztecAddress) -> ShareNote {
-        self.storage.shares.at(account).view_note()
-    }
-
-    /// Zero for an account with no shares.
-    #[external("utility")]
-    unconstrained fn shares(accounts: [AztecAddress; MAX_MEMBERS]) -> [u128; MAX_MEMBERS] {
-        let mut out = [0; MAX_MEMBERS];
+    unconstrained fn get_shares(
+        accounts: [AztecAddress; MAX_MEMBERS],
+    ) -> [Option<ShareNote>; MAX_MEMBERS] {
+        let mut out = [Option::none(); MAX_MEMBERS];
         for i in 0..MAX_MEMBERS {
             if !accounts[i].is_zero() {
-                let note = self.storage.shares.at(accounts[i]);
-                if note.is_initialized() {
-                    out[i] = note.view_note().shares;
+                let share = self.storage.shares.at(accounts[i]);
+                if share.is_initialized() {
+                    out[i] = Option::some(share.view_note());
                 }
             }
         }

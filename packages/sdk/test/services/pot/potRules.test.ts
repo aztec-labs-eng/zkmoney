@@ -3,7 +3,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   POT_MAX_MEMBERS,
-  potApprovalMet,
   potApprovers,
   potConfigArgs,
   potLinkInvitee,
@@ -82,12 +81,6 @@ describe("pot rules", () => {
     const approvers = potApprovers([address(9n), address(3n)])
     expect(approvers.slice(0, 3).map((a) => a.toBigInt())).toEqual([3n, 9n, 0n])
     expect(approvers).toHaveLength(POT_MAX_MEMBERS)
-  })
-
-  it("takes the threshold, however many have joined", () => {
-    expect(potApprovalMet(2, 2)).toBe(true)
-    expect(potApprovalMet(1, 2)).toBe(false)
-    expect(potApprovalMet(3, 3)).toBe(true)
   })
 
   it("lists each invite's member for `close_down`", () => {

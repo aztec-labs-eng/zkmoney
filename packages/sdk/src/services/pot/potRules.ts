@@ -1,7 +1,7 @@
 /**
  * The pot's rules (`pot/lib` in `@obsidion/contracts`): the hashes its links and proposals
- * commit to, the argument layouts its calls take, its approval rule and its refund. Domain types are
- * camelCase; each `pot*Args` maps one to the snake_case shape the binding takes.
+ * commit to, the argument layouts its calls take, and its refund. Domain types are camelCase; each
+ * `pot*Args` maps one to the snake_case shape the binding takes.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
@@ -93,10 +93,6 @@ export function potProposalHash(args: PotProposalArgs): Promise<Fr> {
 export function potApprovers(accounts: AztecAddress[]): AztecAddress[] {
   const sorted = [...accounts].sort((a, b) => compareFields(a.toField(), b.toField()))
   return padded(sorted, POT_MAX_MEMBERS, AztecAddress.ZERO, "approvers")
-}
-
-export function potApprovalMet(approvals: number, threshold: number): boolean {
-  return approvals >= threshold
 }
 
 /** A member as its share note records it: the invite it claimed. */
