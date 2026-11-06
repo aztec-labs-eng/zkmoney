@@ -28,10 +28,16 @@ import {
 } from "@obsidion/core/constants"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
-import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
+import {
+  allAtOnce,
+  WalletError,
+  type PredicateScreeningConfig,
+  type Spread,
+} from "@obsidion/front-core"
 import { http, type HttpTransport } from "viem"
-import { groupFetch } from "../platform/groupFetch"
-import { groupsIsolated, type IsolationGroup } from "./isolation"
+import { groupFetch, groupsIsolated } from "../platform/groupFetch"
+import type { IsolationGroup } from "./isolation"
+import { spreadOver } from "../lib/jitter"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type EndpointSource = "settings" | "default"
@@ -618,6 +624,21 @@ export function l1Transport(config: WebWalletConfig, _group?: IsolationGroup): H
 /** The `fetch` for one L1 request made outside viem: in a group of its own when isolated. */
 export function l1Fetch(): typeof fetch {
   return groupsIsolated() ? groupFetch("l1") : fetch
+}
+
+/**
+ * A transport to another chain's RPC at `url`: in a group of its own when groups are isolated, where
+ * viem's timeout is off because the group fetch sets its own.
+ */
+export function otherChainTransport(url: string): HttpTransport {
+  return groupsIsolated()
+    ? http(url, { timeout: 0, fetchFn: l1Fetch() })
+    : http(url, { timeout: 15_000 })
+}
+
+/** How a poll's per-group L1 reads start: spread over `windowMs` when isolated, else at once. */
+export function l1Spread(windowMs: number): Spread {
+  return groupsIsolated() ? spreadOver(windowMs) : allAtOnce
 }
 
 /**

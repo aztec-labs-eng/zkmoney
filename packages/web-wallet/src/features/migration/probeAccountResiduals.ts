@@ -26,7 +26,6 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
-import { groupsIsolated } from "../../config/isolation"
 import { l1ApartClient, l1MulticallClient, sipaReadsApart } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { PageChain } from "../../session/pageChain"
@@ -174,7 +173,7 @@ export async function probeAccountResiduals(
     )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = l1MulticallClient(config)
-  const apartClient = groupsIsolated() ? apart.client(config) : publicClient
+  const apartClient = apart.client(config)
   const storageId = session.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
   const otherSources = await readyValue(pageChain.otherManifestSources).catch((error) => {

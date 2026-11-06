@@ -18,7 +18,8 @@ import {
 } from "@obsidion/core/oxide"
 import type { PageChain } from "../session/pageChain"
 import { l1Transport, type WebWalletConfig } from "./env"
-import { depositGroup, groupsIsolated, SHARED, type IsolationGroup } from "./isolation"
+import { depositGroup, SHARED, withdrawalGroup, type IsolationGroup } from "./isolation"
+import { groupsIsolated } from "../platform/groupFetch"
 import { spreadOver, staggered } from "../lib/jitter"
 
 /** How long one manifest tuple fetch may take before a later read fetches again. */
@@ -140,6 +141,17 @@ export function l1PublicClient(config: WebWalletConfig, group?: IsolationGroup):
     chain: config.l1Chain,
     transport: l1Transport(config, group),
   }) as PublicClient
+}
+
+/**
+ * With groups isolated, a client per withdrawal record, in the record's own group. Otherwise
+ * undefined, and every record reads through the page's client.
+ */
+export function withdrawalClients(
+  config: WebWalletConfig,
+): ((localId: string) => PublicClient) | undefined {
+  if (!groupsIsolated()) return undefined
+  return (localId) => l1PublicClient(config, withdrawalGroup(localId))
 }
 
 /**

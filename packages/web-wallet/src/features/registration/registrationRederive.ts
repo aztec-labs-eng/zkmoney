@@ -17,7 +17,6 @@ import {
 } from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PageFacts } from "../../session/pageChain"
-import { groupsIsolated } from "../../config/isolation"
 import { l1MulticallClient, l1PublicClient } from "../../config/oxideTuple"
 import { registrationAddressDeps } from "./registrationDeps"
 
@@ -49,11 +48,9 @@ export async function registrationCandidates(
     deposits,
     l1MulticallClient(page.config),
   )
-  // With groups isolated, the account address is read in a request of its own. The candidates'
-  // multicall carries the name, and one request with both would link the account to the name.
-  const accountReader = groupsIsolated()
-    ? createOxideL1Reader(l1PublicClient(page.config))
-    : deps.l1
+  // The account address is read apart from the candidates' multicall, which carries the name: one
+  // request with both would link the account to the name.
+  const accountReader = createOxideL1Reader(l1PublicClient(page.config))
   const [owner, scheduleFee, { resolver }] = await Promise.all([
     accountReader.predictAccountAddress(
       deps.env.factory,

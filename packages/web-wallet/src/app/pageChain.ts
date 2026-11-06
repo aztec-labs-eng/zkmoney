@@ -26,7 +26,7 @@ import {
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, teeRegistryTransport, type WebWalletConfig } from "../config/env"
-import { groupsIsolated, SHARED, withdrawalGroup } from "../config/isolation"
+import { SHARED } from "../config/isolation"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   fleetUrl,
@@ -35,6 +35,7 @@ import {
   loadManifestDeployments,
   oxideEnvOf,
   requireTupleField,
+  withdrawalClients,
   withRegistryController,
 } from "../config/oxideTuple"
 import {
@@ -272,11 +273,7 @@ export function createPageChain(
       keep: 0,
     }),
     withdrawalRails: resource("withdrawalRails", ON_DEMAND, async () =>
-      trackerRails(
-        client(),
-        await readyValue(tuple),
-        groupsIsolated() ? (id) => l1PublicClient(config, withdrawalGroup(id)) : undefined,
-      ),
+      trackerRails(client(), await readyValue(tuple), withdrawalClients(config)),
     ),
     ...withdrawalReads(client),
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */

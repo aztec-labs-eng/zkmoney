@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { l1Spread } from "../../src/config/env"
 import { spreadOver } from "../../src/lib/jitter"
 
 /** The Desktop build, with the launcher's Tor setting on. */
@@ -29,8 +30,7 @@ function recorder() {
 }
 
 describe("spreadOver", () => {
-  it("with Tor on in the Desktop build, starts groups at least 200 ms apart however short the window", async () => {
-    torOn()
+  it("starts groups at least 200 ms apart however short the window", async () => {
     const { startedAt, run } = recorder()
     const pass = spreadOver(100, Date.now, () => 0.5)(["a", "b", "c"], run)
     await vi.advanceTimersByTimeAsync(1_000)
@@ -39,7 +39,6 @@ describe("spreadOver", () => {
   })
 
   it("stops waiting when the pass is aborted", async () => {
-    torOn()
     const controller = new AbortController()
     const { startedAt, run } = recorder()
     const pass = spreadOver(10_000, Date.now, () => 0.5)(["a", "b"], run, controller.signal)
@@ -49,11 +48,22 @@ describe("spreadOver", () => {
     await vi.advanceTimersByTimeAsync(10_000)
     expect(startedAt.size).toBe(0)
   })
+})
 
+describe("l1Spread", () => {
   it("in a browser build, starts every group at once", async () => {
     vi.stubEnv("VITE_DESKTOP_BUILD", "")
     const { startedAt, run } = recorder()
-    await spreadOver(10_000, Date.now, () => 0.9)(["a", "b", "c"], run)
+    await l1Spread(10_000)(["a", "b", "c"], run)
     expect([...startedAt.values()]).toEqual([0, 0, 0])
+  })
+
+  it("with Tor on in the Desktop build, spreads the groups", async () => {
+    torOn()
+    const { startedAt, run } = recorder()
+    const pass = l1Spread(100)(["a", "b"], run)
+    await vi.advanceTimersByTimeAsync(1_000)
+    await pass
+    expect(new Set(startedAt.values()).size).toBe(2)
   })
 })

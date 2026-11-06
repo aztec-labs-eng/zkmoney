@@ -9,11 +9,10 @@
 import { useEffect, useState } from "react"
 import { bestEffort } from "@obsidion/core/errors"
 import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
-import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"
+import { createPublicClient, parseAbi, type Address, type PublicClient } from "viem"
 import { mainnet, optimism } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
-import { l1Fetch, type WebWalletConfig } from "../../config/env"
-import { groupsIsolated } from "../../config/isolation"
+import { otherChainTransport, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { useSession } from "../../session/session"
 
@@ -95,10 +94,6 @@ export function confirmNotEtherfi(
 export const PUBLIC_MAINNET_RPC_URL = "https://ethereum-rpc.publicnode.com"
 export const PUBLIC_OPTIMISM_RPC_URL = "https://optimism-rpc.publicnode.com"
 
-/** viem's timeout is off when groups are isolated: the group fetch sets a longer one for Tor. */
-const transport = (url: string) =>
-  http(url, groupsIsolated() ? { timeout: 0, fetchFn: l1Fetch() } : { timeout: 15_000 })
-
 /**
  * The mainnet client to ask: the wallet's own L1 client on mainnet, else a mainnet RPC of its own,
  * since a testnet or sandbox build's L1 client points at another chain.
@@ -107,13 +102,13 @@ const transport = (url: string) =>
 export function etherfiFactoryClient(config: WebWalletConfig): Reader {
   if (config.network === Network.MAINNET) return l1PublicClient(config)
   const url = import.meta.env.VITE_ETHEREUM_MAINNET_RPC_URL || PUBLIC_MAINNET_RPC_URL
-  return createPublicClient({ chain: mainnet, transport: transport(url) })
+  return createPublicClient({ chain: mainnet, transport: otherChainTransport(url) })
 }
 
 /** `VITE_OPTIMISM_RPC_URL` names the Optimism RPC; the public one stands in otherwise. */
 export function etherfiOptimismClient(): Reader {
   const url = import.meta.env.VITE_OPTIMISM_RPC_URL || PUBLIC_OPTIMISM_RPC_URL
-  return createPublicClient({ chain: optimism, transport: transport(url) })
+  return createPublicClient({ chain: optimism, transport: otherChainTransport(url) })
 }
 
 const liveDeps = (config: WebWalletConfig): EtherfiCheckDeps => ({

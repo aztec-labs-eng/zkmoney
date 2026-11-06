@@ -34,7 +34,7 @@ import {
 } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import type { PageFacts } from "../../session/pageChain"
-import { spreadOver } from "../../lib/jitter"
+import { l1Spread } from "../../config/env"
 import { depositAdmitted, depositShown, expectsEarned } from "./admission"
 import { readRegistrationStage } from "./openRegistration"
 import { askedTotal, signedSchedule, signedWithoutSchedule, termsUnpriced } from "./registrationAsk"
@@ -151,7 +151,7 @@ export function registrationRefunds(own: {
   sipaDeposits: Pick<SipaDeposits, "view">
   recovery: Pick<RegistrationRecovery, "reconcile">
 }): Task {
-  const spread = spreadOver(REFUNDS_MS)
+  const spread = l1Spread(REFUNDS_MS)
   return task("registrationRefunds", {
     needs: {},
     every: REFUNDS_MS,

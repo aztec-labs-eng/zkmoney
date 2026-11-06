@@ -1,14 +1,12 @@
 import { allAtOnce, type Spread } from "@obsidion/front-core"
 import { startSlots } from "@obsidion/sdk"
-import { groupsIsolated } from "../config/isolation"
 
 /**
- * Spreads a poll's per-group reads over `windowMs` when groups are isolated, in random order and at
- * random times apart (`startSlots`), so the RPC never sees one burst that names several groups.
- * Otherwise, and for a single item, everything starts at once.
+ * Spreads a poll's per-group reads over `windowMs`, in random order and at random times apart
+ * (`startSlots`), so the RPC never sees one burst that names several groups. A single item starts
+ * at once.
  */
 export function spreadOver(windowMs: number, now = Date.now, random = Math.random): Spread {
-  if (!groupsIsolated()) return allAtOnce
   const nextStart = startSlots({ windowMs, now, random })
   return async (items, run, signal) => {
     if (items.length < 2) return allAtOnce(items, run)

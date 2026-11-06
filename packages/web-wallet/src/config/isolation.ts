@@ -1,5 +1,3 @@
-import { desktopTorEnabled } from "../platform/desktopBridge"
-
 /**
  * Isolation groups: which L1 requests may travel together. With Tor on, the Desktop build gives each
  * group its own transport, so a JSON-RPC batch never names two groups, and a client made without a
@@ -26,12 +24,4 @@ export function depositGroup(address: string): IsolationGroup {
 /** One withdrawal record, by its local id. */
 export function withdrawalGroup(recordId: string): IsolationGroup {
   return `withdrawal:${recordId}`
-}
-
-/**
- * Whether groups are kept apart: in the Desktop build with Tor on. With Tor off every request
- * leaves from one IP, so splitting them only adds load.
- */
-export function groupsIsolated(): boolean {
-  return import.meta.env.VITE_DESKTOP_BUILD === "true" && desktopTorEnabled()
 }
