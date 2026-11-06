@@ -1,12 +1,12 @@
 use crate::{
     Pot,
     test::utils::{
-        cast, invite_claimed, is_member, join, join_with, link, META, MIN, run, secret, shares,
-        state, TAG, vendor_bill, wallet,
+        cast, close_down, invite_claimed, is_member, join, join_with, link, META, MIN, run, secret,
+        shares, state, TAG, vendor_bill, wallet,
     },
 };
 use aztec::test::helpers::test_environment::CallPrivateOptions;
-use pot_lib::shares::MAX_SHARES;
+use pot_lib::shares::MAX_MEMBER_SHARES;
 
 #[test]
 unconstrained fn friend_claims_invite() {
@@ -50,18 +50,20 @@ unconstrained fn member_claims_one_invite() {
     join_with(c.w, c.setup, c.w.bob, secret(c.w.frank), MIN);
 }
 
-#[test(should_fail_with = "pot is closed")]
-unconstrained fn closed_pot_refuses_joins() {
+// Closing down burned every unclaimed invite.
+#[test(should_fail_with = "duplicate nullifiers")]
+unconstrained fn closed_down_pot_refuses_joins() {
     let c = cast();
     let w = c.w;
     run(w, c.pot, vendor_bill(w));
+    close_down(w, c.pot);
     join(w, c.setup, w.dave, MIN);
 }
 
-#[test(should_fail_with = "the pot is full")]
+#[test(should_fail_with = "shares above the member cap")]
 unconstrained fn join_cannot_pass_the_share_cap() {
     let c = cast();
-    join(c.w, c.setup, c.w.dave, MAX_SHARES - 60 + 1);
+    join(c.w, c.setup, c.w.dave, MAX_MEMBER_SHARES + 1);
 }
 
 #[test(should_fail_with = "invites do not match this pot")]

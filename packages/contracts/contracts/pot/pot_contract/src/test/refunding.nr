@@ -1,22 +1,23 @@
 use crate::test::utils::{
-    Cast, cast, closing, pay, proposal, run, shares, state, vendor_bill, wallet, withdraw,
-    withdraw_as,
+    Cast, cast, close_down, closing, pay, proposal, refund, refund_as, run, shares, state,
+    vendor_bill, wallet,
 };
 
-/// After the vendor bill: 30 left over 60 shares, closed.
+/// After the vendor bill: 30 left over 60 shares, closed down.
 unconstrained fn settled() -> Cast {
     let c = cast();
     run(c.w, c.pot, vendor_bill(c.w));
+    close_down(c.w, c.pot);
     c
 }
 
 #[test]
-unconstrained fn members_withdraw_their_part_after_close() {
+unconstrained fn members_get_their_part_after_close_down() {
     let c = settled();
     let w = c.w;
-    withdraw(w, c.pot, w.alice);
-    withdraw(w, c.pot, w.bob);
-    withdraw(w, c.pot, w.carol);
+    refund(w, c.pot, w.alice);
+    refund(w, c.pot, w.bob);
+    refund(w, c.pot, w.carol);
     assert_eq(wallet(w, w.alice), 90);
     assert_eq(wallet(w, w.bob), 90);
     assert_eq(wallet(w, w.carol), 90);
@@ -32,48 +33,49 @@ unconstrained fn refunds_round_down_and_the_last_takes_the_rest() {
     let c = cast();
     let w = c.w;
     run(w, c.pot, closing(pay(proposal(w), w.vendor, 10)));
-    withdraw(w, c.pot, w.alice);
+    close_down(w, c.pot);
+    refund(w, c.pot, w.alice);
     assert_eq(wallet(w, w.alice), 96);
-    withdraw(w, c.pot, w.bob);
+    refund(w, c.pot, w.bob);
     assert_eq(wallet(w, w.bob), 97);
-    withdraw(w, c.pot, w.carol);
+    refund(w, c.pot, w.carol);
     assert_eq(wallet(w, w.carol), 97);
     assert_eq(wallet(w, c.pot), 0);
 }
 
-#[test(should_fail_with = "pot is open")]
-unconstrained fn no_withdrawal_while_open() {
+#[test(should_fail_with = "pot is not closed down")]
+unconstrained fn no_refund_while_open() {
     let c = cast();
-    withdraw(c.w, c.pot, c.w.bob);
+    refund(c.w, c.pot, c.w.bob);
 }
 
-#[test(should_fail_with = "nothing to withdraw")]
-unconstrained fn member_withdraws_once() {
+#[test(should_fail_with = "nothing to refund")]
+unconstrained fn member_is_refunded_once() {
     let c = settled();
-    withdraw(c.w, c.pot, c.w.bob);
-    withdraw(c.w, c.pot, c.w.bob);
+    refund(c.w, c.pot, c.w.bob);
+    refund(c.w, c.pot, c.w.bob);
 }
 
 #[test(should_fail_with = "Failed to get a note")]
-unconstrained fn non_member_has_nothing_to_withdraw() {
+unconstrained fn non_member_has_nothing_to_refund() {
     let c = settled();
-    withdraw(c.w, c.pot, c.w.eve);
+    refund(c.w, c.pot, c.w.eve);
 }
 
 #[test]
 unconstrained fn anyone_sends_a_refund_to_its_member() {
     let c = settled();
     let w = c.w;
-    withdraw_as(w, c.pot, w.relayer, w.alice);
+    refund_as(w, c.pot, w.relayer, w.alice);
     assert_eq(wallet(w, w.alice), 90);
     assert_eq(wallet(w, w.relayer), 0);
     assert_eq(shares(w, c.pot, w.alice), 0);
 }
 
-#[test(should_fail_with = "pot is open")]
+#[test(should_fail_with = "pot is not closed down")]
 unconstrained fn nobody_sends_a_refund_while_open() {
     let c = cast();
-    withdraw_as(c.w, c.pot, c.w.carol, c.w.bob);
+    refund_as(c.w, c.pot, c.w.carol, c.w.bob);
 }
 
 #[test]
@@ -81,7 +83,8 @@ unconstrained fn spent_pot_refunds_nothing() {
     let c = cast();
     let w = c.w;
     run(w, c.pot, closing(pay(proposal(w), w.vendor, 60)));
-    withdraw(w, c.pot, w.alice);
+    close_down(w, c.pot);
+    refund(w, c.pot, w.alice);
     assert_eq(wallet(w, w.alice), 80);
     assert_eq(shares(w, c.pot, w.alice), 0);
     let s = state(w, c.pot);

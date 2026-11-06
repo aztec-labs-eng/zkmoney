@@ -108,7 +108,7 @@ export class PotContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'config' | 'state' | 'shares' | 'claimed_invites' | 'members' | 'approvals' | 'executed'> {
+  public static get storage(): ContractStorageLayout<'config' | 'state' | 'shares' | 'refunds' | 'claimed_invites' | 'members' | 'approvals' | 'executed'> {
       return {
         config: {
       slot: new Fr(1n),
@@ -119,19 +119,22 @@ state: {
 shares: {
       slot: new Fr(3n),
     },
-claimed_invites: {
+refunds: {
       slot: new Fr(4n),
     },
-members: {
+claimed_invites: {
       slot: new Fr(5n),
     },
-approvals: {
+members: {
       slot: new Fr(6n),
     },
-executed: {
+approvals: {
       slot: new Fr(7n),
+    },
+executed: {
+      slot: new Fr(8n),
     }
-      } as ContractStorageLayout<'config' | 'state' | 'shares' | 'claimed_invites' | 'members' | 'approvals' | 'executed'>;
+      } as ContractStorageLayout<'config' | 'state' | 'shares' | 'refunds' | 'claimed_invites' | 'members' | 'approvals' | 'executed'>;
     }
     
 
@@ -143,6 +146,9 @@ executed: {
 
     /** approve(member: struct, proposal_hash: field, authwit_nonce: field) */
     approve: ((member: AztecAddressLike, proposal_hash: FieldLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** close_down(members: array, invites: array) */
+    close_down: ((members: AztecAddressLike[], invites: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** contribute(amount: integer, meta: array, transfer_nonce: field) */
     contribute: ((amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -156,11 +162,20 @@ executed: {
     /** get_config() */
     get_config: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** get_refunds() */
+    get_refunds: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** get_share(account: struct) */
+    get_share: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** get_state() */
     get_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** invite_claimed(invitee: field) */
     invite_claimed: ((invitee: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** is_closed_down() */
+    is_closed_down: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** is_member(account: struct) */
     is_member: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -180,14 +195,14 @@ executed: {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** refund(account: struct) */
+    refund: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** shares(accounts: array) */
     shares: ((accounts: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** withdraw(account: struct) */
-    withdraw: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   

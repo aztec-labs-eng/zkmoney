@@ -5,6 +5,10 @@
 /// below 2^249, under the field modulus (above 2^253), so `refund` can divide over the field.
 pub global MAX_SHARES: u128 = 0x1000000000000000000000000000000;
 
+/// 2^116, the cap on one member's shares. Each member is capped alone, so no join or contribution
+/// reads the others, and 11 members stay under `MAX_SHARES`.
+pub global MAX_MEMBER_SHARES: u128 = 0x100000000000000000000000000000;
+
 /// What `shares` of `total` take of `balance` when they leave: the floor of their part. Each
 /// refund rounds down, so the pot never pays more than it holds, and whoever leaves last, holding
 /// every remaining share, takes the whole remaining balance.
@@ -53,13 +57,20 @@ unconstrained fn divide(product: Field, divisor: u128) -> (u128, u128) {
 }
 
 mod test {
-    use super::{check_division, MAX_SHARES, refund};
+    use crate::MAX_MEMBERS;
+    use super::{check_division, MAX_MEMBER_SHARES, MAX_SHARES, refund};
 
     global BIG: u128 = MAX_SHARES - 1;
 
     #[test]
     fn cap_is_two_to_the_120() {
         assert_eq(MAX_SHARES as Field, 2.pow_32(120));
+    }
+
+    #[test]
+    fn members_fit_under_the_cap() {
+        assert_eq(MAX_MEMBER_SHARES as Field, 2.pow_32(116));
+        assert(MAX_MEMBER_SHARES * MAX_MEMBERS as u128 <= MAX_SHARES);
     }
 
     #[test]

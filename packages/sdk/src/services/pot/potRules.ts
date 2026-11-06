@@ -122,9 +122,35 @@ export function potApprovers(accounts: AztecAddress[]): AztecAddress[] {
   return padded(sorted, POT_MAX_MEMBERS, AztecAddress.ZERO, "approvers")
 }
 
-/** `threshold` approvals once the pot has that many members, every member's before. */
-export function potApprovalMet(approvals: number, threshold: number, members: number): boolean {
-  return approvals >= Math.min(threshold, members)
+export function potApprovalMet(approvals: number, threshold: number): boolean {
+  return approvals >= threshold
+}
+
+/** A member as its share note records it: the invite it claimed, zero for the creator. */
+export interface PotMember {
+  account: AztecAddress
+  invitee: Fr
+}
+
+/**
+ * The roster as `close_down` takes it: the creator, then the account that claimed each invite,
+ * zero where none did.
+ */
+export function potRoster(
+  creator: AztecAddress,
+  invitees: Fr[],
+  members: PotMember[],
+): AztecAddress[] {
+  const invites = potInvitesArgs(invitees)
+  const roster = [creator, ...Array<AztecAddress>(POT_MAX_INVITES).fill(AztecAddress.ZERO)]
+  for (const member of members) {
+    if (member.account.equals(creator)) continue
+    const slot = invites.findIndex((invite) => !invite.isZero() && invite.equals(member.invitee))
+    if (slot < 0) throw new Error("a member holds an invite the pot does not list")
+    if (roster[slot + 1]?.isZero() === false) throw new Error("two members hold one invite")
+    roster[slot + 1] = member.account
+  }
+  return roster
 }
 
 /**

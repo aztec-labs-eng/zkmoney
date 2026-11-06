@@ -6,7 +6,7 @@ use crate::{
         TAG, wallet, World, world,
     },
 };
-use pot_lib::{config::compute_link_invitee, MAX_INVITES, shares::MAX_SHARES};
+use pot_lib::{config::compute_link_invitee, MAX_INVITES, shares::MAX_MEMBER_SHARES};
 
 #[test]
 unconstrained fn creator_opens_pot_with_buy_in() {
@@ -38,11 +38,11 @@ unconstrained fn open_below_minimum_fails() {
     open(w, setup, 10);
 }
 
-#[test(should_fail_with = "the pot is full")]
+#[test(should_fail_with = "shares above the member cap")]
 unconstrained fn open_above_the_share_cap_fails() {
     let mut w = world();
     let setup = cast_pot(&mut w, POT_SECRET);
-    open(w, setup, MAX_SHARES + 1);
+    open(w, setup, MAX_MEMBER_SHARES + 1);
 }
 
 #[test(should_fail_with = "duplicate nullifiers")]

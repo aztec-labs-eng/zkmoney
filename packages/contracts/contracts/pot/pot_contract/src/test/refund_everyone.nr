@@ -1,6 +1,6 @@
 use crate::test::utils::{
-    cast, closing, contribute, join, MIN, pay, proposal, refund_everyone, run, state, wallet,
-    withdraw,
+    cast, close_down, closing, contribute, join, MIN, pay, proposal, refund, refund_everyone, run,
+    state, wallet,
 };
 
 #[test]
@@ -11,9 +11,10 @@ unconstrained fn refund_everyone_returns_each_contribution() {
     contribute(w, c.pot, w.carol, 5);
     run(w, c.pot, refund_everyone(w));
 
-    withdraw(w, c.pot, w.alice);
-    withdraw(w, c.pot, w.bob);
-    withdraw(w, c.pot, w.carol);
+    close_down(w, c.pot);
+    refund(w, c.pot, w.alice);
+    refund(w, c.pot, w.bob);
+    refund(w, c.pot, w.carol);
     assert_eq(wallet(w, w.alice), 100);
     assert_eq(wallet(w, w.bob), 100);
     assert_eq(wallet(w, w.carol), 100);
@@ -29,9 +30,10 @@ unconstrained fn refund_after_a_payment() {
     p.salt = 2;
     run(w, c.pot, p);
 
-    withdraw(w, c.pot, w.alice);
-    withdraw(w, c.pot, w.bob);
-    withdraw(w, c.pot, w.carol);
+    close_down(w, c.pot);
+    refund(w, c.pot, w.alice);
+    refund(w, c.pot, w.bob);
+    refund(w, c.pot, w.carol);
     assert_eq(wallet(w, w.alice), 90);
     assert_eq(wallet(w, w.bob), 90);
     assert_eq(wallet(w, w.carol), 90);
@@ -47,9 +49,10 @@ unconstrained fn payments_are_shared_by_contribution() {
     run(w, c.pot, closing(pay(proposal(w), w.vendor, 40)));
     assert_eq(state(w, c.pot).balance, 40);
 
-    withdraw(w, c.pot, w.alice);
-    withdraw(w, c.pot, w.bob);
-    withdraw(w, c.pot, w.carol);
+    close_down(w, c.pot);
+    refund(w, c.pot, w.alice);
+    refund(w, c.pot, w.bob);
+    refund(w, c.pot, w.carol);
     assert_eq(wallet(w, w.alice), 90);
     assert_eq(wallet(w, w.bob), 80);
     assert_eq(wallet(w, w.carol), 90);
@@ -67,10 +70,11 @@ unconstrained fn late_joiner_shares_earlier_payouts() {
     p.salt = 2;
     run(w, c.pot, p);
 
-    withdraw(w, c.pot, w.alice);
-    withdraw(w, c.pot, w.bob);
-    withdraw(w, c.pot, w.carol);
-    withdraw(w, c.pot, w.dave);
+    close_down(w, c.pot);
+    refund(w, c.pot, w.alice);
+    refund(w, c.pot, w.bob);
+    refund(w, c.pot, w.carol);
+    refund(w, c.pot, w.dave);
     assert_eq(wallet(w, w.alice), 92);
     assert_eq(wallet(w, w.bob), 92);
     assert_eq(wallet(w, w.carol), 93);

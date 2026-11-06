@@ -1,7 +1,8 @@
 // A 3-of-5 pot holds only Alice and Bob.
 use crate::test::utils::{
-    approve, cast_invites, deploy_pot, execute, join, link, MIN, no_invites, open, pot_config,
-    POT_SECRET, PotSetup, propose, refund_everyone, shares, state, wallet, withdraw, World, world,
+    approve, cast_invites, close_down, deploy_pot, execute, join, link, MIN, no_invites, open,
+    pot_config, POT_SECRET, PotSetup, propose, refund, refund_everyone, shares, state, wallet,
+    World, world,
 };
 
 unconstrained fn under_filled() -> (World, PotSetup) {
@@ -14,24 +15,27 @@ unconstrained fn under_filled() -> (World, PotSetup) {
     (w, setup)
 }
 
-#[test]
-unconstrained fn under_filled_pot_runs_with_everyone() {
+#[test(should_fail_with = "not enough approvals")]
+unconstrained fn under_filled_pot_cannot_run() {
     let (w, setup) = under_filled();
     let pot = setup.address;
     let p = refund_everyone(w);
     propose(w, pot, w.alice, p);
     approve(w, pot, w.bob, p);
     execute(w, pot, w.bob, p, [w.alice, w.bob]);
-    assert(state(w, pot).closed);
 }
 
-#[test(should_fail_with = "not enough approvals")]
-unconstrained fn under_filled_pot_needs_everyone() {
+#[test]
+unconstrained fn under_filled_pot_refunds_at_expiry() {
     let (w, setup) = under_filled();
     let pot = setup.address;
-    let p = refund_everyone(w);
-    propose(w, pot, w.alice, p);
-    execute(w, pot, w.alice, p, [w.alice]);
+    w.env.mine_block_at(setup.config.expires_at);
+    close_down(w, pot);
+    refund(w, pot, w.alice);
+    refund(w, pot, w.bob);
+    assert_eq(wallet(w, w.alice), 100);
+    assert_eq(wallet(w, w.bob), 100);
+    assert_eq(wallet(w, pot), 0);
 }
 
 #[test(should_fail_with = "not enough approvals")]
@@ -59,7 +63,7 @@ unconstrained fn newcomer_approval_completes_the_run() {
 }
 
 #[test]
-unconstrained fn lone_creator_gets_buy_in_back() {
+unconstrained fn lone_creator_gets_buy_in_back_at_expiry() {
     let mut w = world();
     let mut invites = no_invites();
     invites[0] = link(w.bob);
@@ -68,10 +72,9 @@ unconstrained fn lone_creator_gets_buy_in_back() {
     let pot = setup.address;
     open(w, setup, MIN);
 
-    let p = refund_everyone(w);
-    propose(w, pot, w.alice, p);
-    execute(w, pot, w.alice, p, [w.alice]);
-    withdraw(w, pot, w.alice);
+    w.env.mine_block_at(setup.config.expires_at);
+    close_down(w, pot);
+    refund(w, pot, w.alice);
     assert_eq(wallet(w, w.alice), 100);
     assert_eq(shares(w, pot, w.alice), 0);
     assert_eq(wallet(w, pot), 0);

@@ -40,21 +40,22 @@ unconstrained fn pays_a_member_like_anyone_else() {
     assert_eq(state(w, c.pot).balance, 40);
 }
 
-#[test(should_fail_with = "payments exceed the pot")]
+// The token refuses to move more than the pot holds.
+#[test(should_fail_with = "Balance too low")]
 unconstrained fn payment_cannot_exceed_the_pot() {
     let c = cast();
     let w = c.w;
     run(w, c.pot, pay(proposal(w), w.vendor, 61));
 }
 
-#[test(should_fail_with = "payments exceed the pot")]
+#[test(should_fail_with = "Balance too low")]
 unconstrained fn payments_together_cannot_exceed_the_pot() {
     let c = cast();
     let w = c.w;
     run(w, c.pot, pay(pay(proposal(w), w.vendor, 40), w.eve, 21));
 }
 
-#[test(should_fail_with = "payments exceed the pot")]
+#[test(should_fail_with = "Balance too low")]
 unconstrained fn spent_pot_cannot_pay_again() {
     let c = cast();
     let w = c.w;
@@ -64,7 +65,7 @@ unconstrained fn spent_pot_cannot_pay_again() {
     run(w, c.pot, p);
 }
 
-#[test(should_fail_with = "payments exceed the pot")]
+#[test(should_fail_with = "Balance too low")]
 unconstrained fn approved_overspend_cannot_run() {
     let c = cast();
     let w = c.w;

@@ -1,4 +1,5 @@
-use crate::test::utils::{cast, contribute, run, shares, state, vendor_bill, wallet};
+use crate::test::utils::{cast, contribute, shares, state, wallet};
+use pot_lib::shares::MAX_MEMBER_SHARES;
 
 #[test]
 unconstrained fn member_tops_up() {
@@ -19,10 +20,8 @@ unconstrained fn non_member_cannot_contribute() {
     contribute(c.w, c.pot, c.w.dave, 10);
 }
 
-#[test(should_fail_with = "pot is closed")]
-unconstrained fn no_contribution_after_close() {
+#[test(should_fail_with = "shares above the member cap")]
+unconstrained fn contribution_cannot_pass_the_member_cap() {
     let c = cast();
-    let w = c.w;
-    run(w, c.pot, vendor_bill(w));
-    contribute(w, c.pot, w.bob, 5);
+    contribute(c.w, c.pot, c.w.bob, MAX_MEMBER_SHARES - 20 + 1);
 }

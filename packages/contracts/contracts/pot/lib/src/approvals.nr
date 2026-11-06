@@ -23,20 +23,9 @@ pub fn count_approvers(approvers: [AztecAddress; MAX_MEMBERS]) -> u32 {
     count
 }
 
-/// `threshold` approvals once the pot has that many members, every member's before. Approvals
-/// exist only for members, so the second case means the whole roster.
-pub fn approval_met(approvals: u32, threshold: u8, members: u8) -> bool {
-    let needed = if members < threshold {
-        members
-    } else {
-        threshold
-    };
-    approvals >= needed as u32
-}
-
 mod test {
     use crate::MAX_MEMBERS;
-    use super::{approval_met, count_approvers};
+    use super::count_approvers;
     use aztec::protocol::{address::AztecAddress, traits::FromField};
 
     fn approvers(count: u32) -> [AztecAddress; MAX_MEMBERS] {
@@ -76,26 +65,5 @@ mod test {
         let mut a = approvers(3);
         a[1] = AztecAddress::zero();
         let _ = count_approvers(a);
-    }
-
-    #[test]
-    fn quorum_takes_threshold() {
-        assert(approval_met(2, 2, 5));
-        assert(!approval_met(1, 2, 5));
-        assert(approval_met(3, 3, 3));
-    }
-
-    #[test]
-    fn before_quorum_takes_everyone() {
-        assert(approval_met(2, 3, 2));
-        assert(!approval_met(1, 3, 2));
-        assert(approval_met(1, 2, 1));
-        assert(!approval_met(0, 2, 1));
-    }
-
-    #[test]
-    fn eleven_of_eleven() {
-        assert(approval_met(11, 11, 11));
-        assert(!approval_met(10, 11, 11));
     }
 }

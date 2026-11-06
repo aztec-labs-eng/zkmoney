@@ -16,7 +16,7 @@ use pot_lib::{
     config::{compute_invites_hash, compute_link_invitee, PotConfig},
     MAX_INVITES,
     MAX_MEMBERS,
-    notes::StateNote,
+    notes::RefundNote,
     proposal::{Payment, Proposal},
 };
 
@@ -39,6 +39,9 @@ pub struct World {
     pub vendor: AztecAddress,
     pub relayer: AztecAddress,
     minter: AztecAddress,
+    /// Every contract account, so a roster can be read back from the pot.
+    people: BoundedVec<AztecAddress, 16>,
+    pots: BoundedVec<PotSetup, 4>,
 }
 
 pub struct PotSetup {
@@ -60,16 +63,20 @@ pub unconstrained fn world() -> World {
     let relayer = env.create_light_account();
     let minter = env.create_light_account();
     let token = deploy_token(&mut env, minter);
+    let mut people = BoundedVec::new();
     for account in [alice, bob, carol, dave, frank, eve] {
         mint(env, token, minter, account, START);
+        people.push(account);
     }
-    World { env, token, alice, bob, carol, dave, frank, eve, vendor, relayer, minter }
+    let pots = BoundedVec::new();
+    World { env, token, alice, bob, carol, dave, frank, eve, vendor, relayer, minter, people, pots }
 }
 
 /// Another contract account holding 100.
 pub unconstrained fn new_member(w: &mut World) -> AztecAddress {
     let account = w.env.create_contract_account();
     mint(w.env, w.token, w.minter, account, START);
+    w.people.push(account);
     account
 }
 
@@ -182,7 +189,38 @@ pub unconstrained fn deploy_pot(
 ) -> PotSetup {
     let address =
         w.env.deploy_opts(DeployOptions::new().with_secret(secret), "Pot").without_initializer();
-    PotSetup { address, config, invites }
+    let setup = PotSetup { address, config, invites };
+    w.pots.push(setup);
+    setup
+}
+
+unconstrained fn setup_of(w: World, pot: AztecAddress) -> PotSetup {
+    let mut found = Option::none();
+    for i in 0..w.pots.len() {
+        if w.pots.get(i).address == pot {
+            found = Option::some(w.pots.get(i));
+        }
+    }
+    found.expect(f"unknown pot")
+}
+
+/// The creator, then whoever claimed each invite: what a wallet reads from the members' notes.
+pub unconstrained fn roster(w: World, pot: AztecAddress) -> [AztecAddress; MAX_MEMBERS] {
+    let setup = setup_of(w, pot);
+    let mut members = [AztecAddress::zero(); MAX_MEMBERS];
+    members[0] = setup.config.creator;
+    for p in 0..w.people.len() {
+        let account = w.people.get(p);
+        if (account != setup.config.creator) & is_member(w, pot, account) {
+            let invitee = w.env.execute_utility(Pot::at(pot).get_share(account)).invitee;
+            for i in 0..MAX_INVITES {
+                if setup.invites[i] == invitee {
+                    members[i + 1] = account;
+                }
+            }
+        }
+    }
+    members
 }
 
 /// Alice's 2-of-5 pot with a minimum of 20, expiring 30 days out, not yet opened.
@@ -275,11 +313,7 @@ pub unconstrained fn join_with(
 pub unconstrained fn contribute(w: World, pot: AztecAddress, account: AztecAddress, amount: u128) {
     let nonce = fresh_nonce(w);
     authorize_transfer(w, account, pot, amount, nonce);
-    w.env.call_private_opts(
-        account,
-        scoped(pot),
-        Pot::at(pot).contribute(amount, META, nonce),
-    );
+    w.env.call_private_opts(account, scoped(pot), Pot::at(pot).contribute(amount, META, nonce));
 }
 
 pub unconstrained fn propose(
@@ -336,18 +370,33 @@ pub unconstrained fn execute_raw(
     w.env.call_private_opts(caller, scoped(pot), Pot::at(pot).execute(proposal, approvers));
 }
 
-pub unconstrained fn withdraw(w: World, pot: AztecAddress, account: AztecAddress) {
-    withdraw_as(w, pot, account, account);
+/// A relayer closes the pot down: anyone can.
+pub unconstrained fn close_down(w: World, pot: AztecAddress) {
+    close_down_with(w, pot, roster(w, pot));
 }
 
-/// `caller` sends `account`'s withdrawal.
-pub unconstrained fn withdraw_as(
+/// Closes down with `members` in place of the pot's roster.
+pub unconstrained fn close_down_with(
+    w: World,
+    pot: AztecAddress,
+    members: [AztecAddress; MAX_MEMBERS],
+) {
+    let call = Pot::at(pot).close_down(members, setup_of(w, pot).invites);
+    w.env.call_private_opts(w.relayer, scoped(pot), call);
+}
+
+pub unconstrained fn refund(w: World, pot: AztecAddress, account: AztecAddress) {
+    refund_as(w, pot, account, account);
+}
+
+/// `caller` sends `account`'s refund.
+pub unconstrained fn refund_as(
     w: World,
     pot: AztecAddress,
     caller: AztecAddress,
     account: AztecAddress,
 ) {
-    w.env.call_private_opts(caller, scoped(pot), Pot::at(pot).withdraw(account));
+    w.env.call_private_opts(caller, scoped(pot), Pot::at(pot).refund(account));
 }
 
 // =============================================
@@ -360,8 +409,38 @@ pub unconstrained fn shares(w: World, pot: AztecAddress, account: AztecAddress) 
     w.env.execute_utility(Pot::at(pot).shares(accounts))[0]
 }
 
-pub unconstrained fn state(w: World, pot: AztecAddress) -> StateNote {
-    w.env.execute_utility(Pot::at(pot).get_state())
+/// What a wallet shows of the pot.
+pub struct PotState {
+    pub members: u8,
+    pub closed: bool,
+    pub shares: u128,
+    pub balance: u128,
+}
+
+/// Before `close_down`, the members' shares and what the runs left of them; after, what the
+/// refunds still split.
+pub unconstrained fn state(w: World, pot: AztecAddress) -> PotState {
+    let state = w.env.execute_utility(Pot::at(pot).get_state());
+    let mut members = 0;
+    let mut held = 0;
+    for p in 0..w.people.len() {
+        let account = w.people.get(p);
+        if is_member(w, pot, account) {
+            members += 1;
+            held += shares(w, pot, account);
+        }
+    }
+    let mut balance = if state.paid < held {
+        held - state.paid
+    } else {
+        0
+    };
+    if w.env.execute_utility(Pot::at(pot).is_closed_down()) {
+        let refunds: RefundNote = w.env.execute_utility(Pot::at(pot).get_refunds());
+        held = refunds.shares;
+        balance = refunds.balance;
+    }
+    PotState { members, closed: state.closed, shares: held, balance }
 }
 
 pub unconstrained fn is_member(w: World, pot: AztecAddress, account: AztecAddress) -> bool {

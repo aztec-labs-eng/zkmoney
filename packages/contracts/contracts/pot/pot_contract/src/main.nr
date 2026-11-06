@@ -4,16 +4,20 @@ mod test;
 
 /// A private escrow a group of friends pays into. Nothing is set up on chain but `open`. Each
 /// friend claims an invite by joining with at least the minimum contribution, and every unit
-/// contributed is one share. A proposal pays from the pot as a whole once enough members approve,
-/// each in their own transaction. The funds stay in until a proposal closes the pot or it expires;
-/// then anyone can refund a member their shares' part of what is left.
+/// contributed is one share. A proposal pays from the pot as a whole once `threshold` members
+/// approve, each in their own transaction. The funds stay in until a proposal closes the pot or it
+/// expires; then anyone can close it down, which finalizes every member's shares, and refund a
+/// member their shares' part of what is left.
 ///
 /// A member who joins or contributes accepts the payouts already made. A share costs one unit
 /// whatever the pot has spent, so every share bears the same part of every payout, including
 /// payouts made before it existed.
 ///
-/// Notes and the other constrained messages form one delivery sequence, so the calls that send
-/// them land one per block per pot. `approve` and `propose` stay off it.
+/// A join or contribution touches only the member's own note, sent on the member's own delivery
+/// sequence, so members join in parallel. It does not read the pot's state either, so a pot a
+/// proposal closed still takes joins and contributions until it is closed down. Runs, `close_down`
+/// and refunds share the pot's state and its sequence, so they land one per block per pot.
+/// `approve` and `propose` touch neither.
 #[aztec]
 pub contract Pot {
     use aztec::{
@@ -31,17 +35,21 @@ pub contract Pot {
     };
     use oxide_token_contract::OxideToken;
     use pot_lib::{
-        approvals::{approval_met, count_approvers},
+        approvals::count_approvers,
         config::{check_config, compute_invites_hash, compute_link_invitee, PotConfig},
         MAX_INVITES,
         MAX_MEMBERS,
         MAX_PAYMENTS,
-        notes::{ShareNote, StateNote},
+        notes::{RefundNote, ShareNote, StateNote},
         proposal::{check_proposal, Payment, Proposal},
-        shares::{MAX_SHARES, refund},
+        shares::{MAX_MEMBER_SHARES, refund as refund_amount},
     };
 
     global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
+
+    /// The slots one `finalize_shares` call takes: the creator's and five invites, then the other
+    /// five.
+    global FRAME: u32 = 6;
 
     #[event]
     pub struct Invites {
@@ -91,7 +99,9 @@ pub contract Pot {
         config: SinglePrivateImmutable<PotConfig, Context>,
         state: SinglePrivateMutable<StateNote, Context>,
         shares: Map<AztecAddress, SinglePrivateMutable<ShareNote, Context>, Context>,
-        /// Invitee -> the invite is claimed.
+        /// Set by `close_down`.
+        refunds: SinglePrivateMutable<RefundNote, Context>,
+        /// Invitee -> the invite is claimed, or burned by `close_down`.
         claimed_invites: Map<Field, Owned<SingleUseClaim<Context>, Context>, Context>,
         members: Map<AztecAddress, Owned<SingleUseClaim<Context>, Context>, Context>,
         /// Proposal hash -> member -> approved.
@@ -105,8 +115,14 @@ pub contract Pot {
         MessageDelivery::onchain_constrained().with_sender(pot)
     }
 
-    /// Off the constrained sequence. A proposer can withhold a page but not alter one, so an
-    /// approver approves the hash of what it was shown.
+    /// To the pot on the sender's own sequence, so senders never wait on each other.
+    #[contract_library_method]
+    fn from_sender() -> OnchainConstrainedDelivery {
+        MessageDelivery::onchain_constrained()
+    }
+
+    /// Off the constrained sequence. A sender can withhold such a message but not alter one, so
+    /// nothing the pot needs is sent this way: an approver approves the hash of what it was shown.
     #[contract_library_method]
     fn to_pot_unconstrained(pot: AztecAddress) -> OnchainUnconstrainedDelivery {
         MessageDelivery::onchain_unconstrained().with_sender(pot)
@@ -117,25 +133,11 @@ pub contract Pot {
         context.get_anchor_block_header().timestamp()
     }
 
-    /// From the expiry only refunds land.
+    /// From the expiry only `close_down` and refunds land.
     #[contract_library_method]
     fn before_expiry(context: &mut PrivateContext, expires_at: u64) {
         assert(anchor_timestamp(context) < expires_at, "pot has expired");
         context.set_expiration_timestamp(expires_at - 1);
-    }
-
-    /// A contribution to an open pot: one share per unit. Only contributions add to the balance,
-    /// so it never exceeds the shares, and the cap holds both.
-    #[contract_library_method]
-    fn add_shares(state: StateNote, amount: u128) -> StateNote {
-        assert(!state.closed, "pot is closed");
-        assert(amount <= MAX_SHARES - state.shares, "the pot is full");
-        StateNote {
-            members: state.members,
-            closed: false,
-            shares: state.shares + amount,
-            balance: state.balance + amount,
-        }
     }
 
     // =============================================
@@ -165,21 +167,15 @@ pub contract Pot {
         check_config(config, invites);
         before_expiry(self.context, config.expires_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
-        assert(amount <= MAX_SHARES, "the pot is full");
 
         self.storage.config.initialize(config).deliver(to_pot(self.address));
-        self
-            .storage
-            .state
-            .initialize(
-                StateNote { members: 1, closed: false, shares: amount, balance: amount },
-                self.address,
-            )
-            .deliver(to_pot(self.address));
+        self.storage.state.initialize(StateNote { closed: false, paid: 0 }, self.address).deliver(
+            to_pot(self.address),
+        );
 
         self.emit(Invites { invites }).deliver_to(self.address, to_pot(self.address));
 
-        self.internal.add_member(config.creator, amount, tag);
+        self.internal.add_member(config.creator, 0, amount, tag);
         self.call(OxideToken::at(config.token).transfer(
             config.creator,
             self.address,
@@ -218,24 +214,7 @@ pub contract Pot {
         assert(listed, "not invited");
         self.storage.claimed_invites.at(invitee).at(self.address).claim();
 
-        self
-            .storage
-            .state
-            .replace(
-                |state: StateNote| {
-                    let state = add_shares(state, amount);
-                    StateNote {
-                        members: state.members + 1,
-                        closed: false,
-                        shares: state.shares,
-                        balance: state.balance,
-                    }
-                },
-                self.address,
-            )
-            .deliver(to_pot(self.address));
-
-        self.internal.add_member(account, amount, tag);
+        self.internal.add_member(account, invitee, amount, tag);
         self.call(OxideToken::at(config.token).transfer(
             account,
             self.address,
@@ -247,15 +226,22 @@ pub contract Pot {
 
     /// An account is added once, so it holds at most one invite. Its shares open with the buy-in.
     #[internal("private")]
-    fn add_member(account: AztecAddress, amount: u128, tag: Field) {
+    fn add_member(account: AztecAddress, invitee: Field, amount: u128, tag: Field) {
+        assert(amount <= MAX_MEMBER_SHARES, "shares above the member cap");
         self.storage.members.at(account).at(self.address).claim();
         self
             .storage
             .shares
             .at(account)
-            .initialize(ShareNote { shares: amount }, self.address)
-            .deliver(to_pot(self.address));
-        self.emit(Joined { account, amount, tag }).deliver_to(self.address, to_pot(self.address));
+            .initialize(
+                ShareNote { account, invitee, shares: amount, finalized: false },
+                self.address,
+            )
+            .deliver(from_sender());
+        self.emit(Joined { account, amount, tag }).deliver_to(
+            self.address,
+            to_pot_unconstrained(self.address),
+        );
     }
 
     /// Adds to the sender's shares.
@@ -268,15 +254,25 @@ pub contract Pot {
 
         self
             .storage
-            .state
-            .replace(|state: StateNote| add_shares(state, amount), self.address)
-            .deliver(to_pot(self.address));
-        self
-            .storage
             .shares
             .at(account)
-            .replace(|note: ShareNote| ShareNote { shares: note.shares + amount }, self.address)
-            .deliver(to_pot(self.address));
+            .replace(
+                |note: ShareNote| {
+                    assert(!note.finalized, "pot is closed down");
+                    assert(
+                        amount <= MAX_MEMBER_SHARES - note.shares,
+                        "shares above the member cap",
+                    );
+                    ShareNote {
+                        account: note.account,
+                        invitee: note.invitee,
+                        shares: note.shares + amount,
+                        finalized: false,
+                    }
+                },
+                self.address,
+            )
+            .deliver(from_sender());
         self.call(OxideToken::at(config.token).transfer(
             account,
             self.address,
@@ -284,7 +280,10 @@ pub contract Pot {
             meta,
             transfer_nonce,
         ));
-        self.emit(Contributed { account, amount }).deliver_to(self.address, to_pot(self.address));
+        self.emit(Contributed { account, amount }).deliver_to(
+            self.address,
+            to_pot_unconstrained(self.address),
+        );
     }
 
     // =============================================
@@ -327,7 +326,8 @@ pub contract Pot {
         self.storage.approvals.at(proposal_hash).at(member).at(self.address).claim();
     }
 
-    /// Runs an approved proposal, once. Anyone can send it: the approvals fix every payment.
+    /// Runs a proposal `threshold` members approved, once. Anyone can send it: the approvals fix
+    /// every payment.
     #[external("private")]
     fn execute(proposal: Proposal, approvers: [AztecAddress; MAX_MEMBERS]) {
         let paid = check_proposal(proposal, self.address);
@@ -338,7 +338,8 @@ pub contract Pot {
 
         let proposal_hash = proposal.hash();
         let approvals = self.call_self.count_approvals(proposal_hash, approvers);
-        let threshold = config.threshold;
+        assert(approvals >= config.threshold as u32, "not enough approvals");
+
         let close = proposal.close;
         self
             .storage
@@ -346,17 +347,7 @@ pub contract Pot {
             .replace(
                 |state: StateNote| {
                     assert(!state.closed, "pot is closed");
-                    assert(
-                        approval_met(approvals, threshold, state.members),
-                        "not enough approvals",
-                    );
-                    assert(paid <= state.balance, "payments exceed the pot");
-                    StateNote {
-                        members: state.members,
-                        closed: close,
-                        shares: state.shares,
-                        balance: state.balance - paid,
-                    }
+                    StateNote { closed: close, paid: state.paid + paid }
                 },
                 self.address,
             )
@@ -401,15 +392,107 @@ pub contract Pot {
     }
 
     // =============================================
-    // WITHDRAW
+    // CLOSE DOWN AND REFUND
     // =============================================
 
-    /// Refunds every share of `account` once the pot is closed or expired: the floor of their part
-    /// of the balance. Anyone can send it: the funds go only to `account`.
+    /// Finalizes every member's shares and closes the pot, once a proposal closed it or it expired.
+    /// Refunds wait for it. Anyone can send it. `members[0]` is the creator and `members[i + 1]`
+    /// the account that claimed `invites[i]`, zero if none did. Each member's note is finalized
+    /// under the invite it claimed and each unclaimed invite is burned, so leaving a member out
+    /// means burning their claimed invite, which fails. Runs may spend tokens sent to the pot from
+    /// outside, so the balance stops at zero.
     #[external("private")]
-    fn withdraw(account: AztecAddress) {
+    fn close_down(members: [AztecAddress; MAX_MEMBERS], invites: [Field; MAX_INVITES]) {
         let config = self.storage.config.get_note();
+        assert(
+            compute_invites_hash(invites) == config.invites_hash,
+            "invites do not match this pot",
+        );
+        assert(members[0] == config.creator, "the creator comes first");
         let expired = anchor_timestamp(self.context) >= config.expires_at;
+
+        let mut paid: u128 = 0;
+        let paid_out = &mut paid;
+        self
+            .storage
+            .state
+            .replace(
+                |state: StateNote| {
+                    assert(state.closed | expired, "pot is open");
+                    *paid_out = state.paid;
+                    StateNote { closed: true, paid: state.paid }
+                },
+                self.address,
+            )
+            .deliver(to_pot(self.address));
+
+        let mut first_members = [AztecAddress::zero(); FRAME];
+        let mut first_invitees = [0; FRAME];
+        let mut rest_members = [AztecAddress::zero(); FRAME];
+        let mut rest_invitees = [0; FRAME];
+        first_members[0] = members[0];
+        for i in 0..MAX_INVITES {
+            // Padding holds nobody, so the creator is listed once.
+            assert((invites[i] != 0) | members[i + 1].is_zero(), "member past the invites");
+            if i + 1 < FRAME {
+                first_members[i + 1] = members[i + 1];
+                first_invitees[i + 1] = invites[i];
+            } else {
+                rest_members[i + 1 - FRAME] = members[i + 1];
+                rest_invitees[i + 1 - FRAME] = invites[i];
+            }
+        }
+        let total = self.call_self.finalize_shares(first_members, first_invitees)
+            + self.call_self.finalize_shares(rest_members, rest_invitees);
+
+        let balance = if paid < total { total - paid } else { 0 };
+        self
+            .storage
+            .refunds
+            .initialize(RefundNote { shares: total, balance }, self.address)
+            .deliver(to_pot(self.address));
+    }
+
+    /// Finalizes or burns a frame of the roster and returns its shares. Its own call: eleven
+    /// finalized notes, each a nullifier and a constrained delivery, would pass the limit of 16
+    /// nullifiers.
+    #[external("private")]
+    #[only_self]
+    fn finalize_shares(members: [AztecAddress; FRAME], invitees: [Field; FRAME]) -> u128 {
+        let mut total: u128 = 0;
+        for i in 0..FRAME {
+            let account = members[i];
+            let invitee = invitees[i];
+            if !account.is_zero() {
+                let mut held: u128 = 0;
+                let held_out = &mut held;
+                self
+                    .storage
+                    .shares
+                    .at(account)
+                    .replace(
+                        |note: ShareNote| {
+                            assert(note.invitee == invitee, "member listed under another invite");
+                            assert(!note.finalized, "pot is closed down");
+                            *held_out = note.shares;
+                            ShareNote { account, invitee, shares: note.shares, finalized: true }
+                        },
+                        self.address,
+                    )
+                    .deliver(to_pot(self.address));
+                total += held;
+            } else if invitee != 0 {
+                self.storage.claimed_invites.at(invitee).at(self.address).claim();
+            }
+        }
+        total
+    }
+
+    /// Refunds every share of `account` once the pot is closed down: the floor of their part of
+    /// the balance. Anyone can send it: the funds go only to `account`.
+    #[external("private")]
+    fn refund(account: AztecAddress) {
+        let config = self.storage.config.get_note();
 
         let mut held: u128 = 0;
         let held_out = &mut held;
@@ -419,30 +502,33 @@ pub contract Pot {
             .at(account)
             .replace(
                 |note: ShareNote| {
+                    assert(note.finalized, "pot is not closed down");
                     *held_out = note.shares;
-                    ShareNote { shares: 0 }
+                    ShareNote {
+                        account: note.account,
+                        invitee: note.invitee,
+                        shares: 0,
+                        finalized: true,
+                    }
                 },
                 self.address,
             )
             .deliver(to_pot(self.address));
         let shares = held;
-        assert(shares > 0, "nothing to withdraw");
+        assert(shares > 0, "nothing to refund");
 
         let mut refunded: u128 = 0;
         let refunded_out = &mut refunded;
         self
             .storage
-            .state
+            .refunds
             .replace(
-                |state: StateNote| {
-                    assert(state.closed | expired, "pot is open");
-                    let amount = refund(shares, state.shares, state.balance);
+                |refunds: RefundNote| {
+                    let amount = refund_amount(shares, refunds.shares, refunds.balance);
                     *refunded_out = amount;
-                    StateNote {
-                        members: state.members,
-                        closed: state.closed,
-                        shares: state.shares - shares,
-                        balance: state.balance - amount,
+                    RefundNote {
+                        shares: refunds.shares - shares,
+                        balance: refunds.balance - amount,
                     }
                 },
                 self.address,
@@ -477,6 +563,21 @@ pub contract Pot {
     #[external("utility")]
     unconstrained fn get_state() -> StateNote {
         self.storage.state.view_note()
+    }
+
+    #[external("utility")]
+    unconstrained fn is_closed_down() -> bool {
+        self.storage.refunds.is_initialized()
+    }
+
+    #[external("utility")]
+    unconstrained fn get_refunds() -> RefundNote {
+        self.storage.refunds.view_note()
+    }
+
+    #[external("utility")]
+    unconstrained fn get_share(account: AztecAddress) -> ShareNote {
+        self.storage.shares.at(account).view_note()
     }
 
     /// Zero for an account with no shares.
@@ -528,5 +629,4 @@ pub contract Pot {
     unconstrained fn executed(proposal_hash: Field) -> bool {
         self.storage.executed.at(proposal_hash).at(self.address).has_claimed()
     }
-
 }

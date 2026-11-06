@@ -12,6 +12,7 @@ import {
   potProposalArgs,
   potProposalHash,
   potRefund,
+  potRoster,
   potInvitesArgs,
   potInvitesHash,
 } from "../../../src/services/pot/potRules.js"
@@ -94,11 +95,28 @@ describe("pot rules", () => {
     expect(approvers).toHaveLength(POT_MAX_MEMBERS)
   })
 
-  it("takes the threshold at quorum and everyone before it", () => {
-    expect(potApprovalMet(2, 2, 5)).toBe(true)
-    expect(potApprovalMet(1, 2, 5)).toBe(false)
-    expect(potApprovalMet(2, 3, 2)).toBe(true)
-    expect(potApprovalMet(1, 3, 2)).toBe(false)
-    expect(potApprovalMet(1, 2, 1)).toBe(true)
+  it("takes the threshold, however many have joined", () => {
+    expect(potApprovalMet(2, 2)).toBe(true)
+    expect(potApprovalMet(1, 2)).toBe(false)
+    expect(potApprovalMet(3, 3)).toBe(true)
+  })
+
+  it("lists the creator, then each invite's member", () => {
+    const creator = address(1n)
+    const roster = potRoster(creator, fourInvites, [
+      { account: address(7n), invitee: fourInvites[2] },
+      { account: creator, invitee: Fr.ZERO },
+      { account: address(5n), invitee: fourInvites[0] },
+    ])
+    expect(roster.map((a) => a.toBigInt())).toEqual([1n, 5n, 0n, 7n, 0n, 0n, 0n, 0n, 0n, 0n, 0n])
+    expect(() =>
+      potRoster(creator, fourInvites, [{ account: address(5n), invitee: new Fr(9n) }]),
+    ).toThrow("does not list")
+    expect(() =>
+      potRoster(creator, fourInvites, [
+        { account: address(5n), invitee: fourInvites[0] },
+        { account: address(6n), invitee: fourInvites[0] },
+      ]),
+    ).toThrow("two members hold one invite")
   })
 })

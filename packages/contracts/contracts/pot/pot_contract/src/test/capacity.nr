@@ -1,6 +1,7 @@
 use crate::test::utils::{
-    approve, closing, deploy_pot, execute, invite_claimed, join, link, MIN, new_member, no_invites,
-    open, pay, pot_config, POT_SECRET, proposal, propose, state, wallet, withdraw, World, world,
+    approve, close_down, closing, deploy_pot, execute, invite_claimed, join, link, MIN, new_member,
+    no_invites, open, pay, pot_config, POT_SECRET, proposal, propose, refund, state, wallet, World,
+    world,
 };
 use aztec::protocol::address::AztecAddress;
 use pot_lib::{config::compute_link_invitee, MAX_INVITES, MAX_MEMBERS, proposal::Proposal};
@@ -56,8 +57,9 @@ unconstrained fn full_pot_refunds_every_member() {
     execute(w, pot, w.bob, p, [w.alice, w.bob]);
 
     let refunds: [u128; MAX_MEMBERS] = [18, 18, 19, 19, 19, 19, 19, 19, 19, 19, 19];
+    close_down(w, pot);
     for i in 0..MAX_MEMBERS {
-        withdraw(w, pot, members[i]);
+        refund(w, pot, members[i]);
         assert_eq(wallet(w, members[i]), 80 + refunds[i]);
     }
     assert_eq(wallet(w, pot), 0);
