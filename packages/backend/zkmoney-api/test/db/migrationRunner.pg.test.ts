@@ -17,7 +17,8 @@ function migrate(database: string): Promise<{ code: number; output: string }> {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
-      ["--import", "tsx", "src/db/migrate.ts"],
+      // Workspace packages from source: CI3 does not build their dist before the tests.
+      ["--conditions=source", "--import", "tsx", "src/db/migrate.ts"],
       { cwd: packageRoot, env, timeout: 60_000 },
       (error, stdout, stderr) => {
         const code = error ? (typeof error.code === "number" ? error.code : -1) : 0
