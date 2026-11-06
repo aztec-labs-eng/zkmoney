@@ -452,7 +452,7 @@ async function savingsValue(
  * source, and be the account the L1 user record names.
  */
 async function moveDeps(
-  { saved, session: { pace } }: Pick<PreviousAccountParts, "saved" | "session">,
+  { saved, session: { page } }: Pick<PreviousAccountParts, "saved" | "session">,
   previous: Previous,
   account: ObsidionAccount,
   token: HeldToken,
@@ -508,7 +508,7 @@ async function moveDeps(
       named ??= namedOnL1(previous, keys.secretKey, destination.toString())
       return named
     },
-    sleep: (ms) => pace.wait(ms, signal),
+    sleep: (ms) => page.pace.wait(ms, signal),
     now: Date.now,
   }
 }

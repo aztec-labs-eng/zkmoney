@@ -183,7 +183,7 @@ export interface SelfFinalizeOptions {
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
   /** The session whose burn this is. */
-  session: Pick<Session, "withdrawals" | "page" | "pace">
+  session: Pick<Session, "withdrawals" | "page">
 }
 
 /**
@@ -207,7 +207,7 @@ export async function finalizeChannel(params: {
   const { config, record, opts } = params
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, {
-      pace: opts.session.pace,
+      pace: opts.session.page.pace,
       wagmi: opts.wagmi,
       from: opts.from,
       onStage: opts.onStage,
@@ -227,7 +227,7 @@ export async function finalizeChannel(params: {
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
-    pace: opts.session.pace,
+    pace: opts.session.page.pace,
   })
 }
 

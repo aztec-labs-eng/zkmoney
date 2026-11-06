@@ -288,7 +288,6 @@ export const pageSessionDeps =
       wallet: page.wallet,
       contractService: page.contractService,
       visible: page.visible,
-      pace: page.pace,
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
       custody: registrationCustody,

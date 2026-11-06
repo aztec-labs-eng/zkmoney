@@ -22,7 +22,8 @@ const LOOKUP_AFTER: After = { firstBalance: true }
  * stays hidden.
  */
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
-  const { milestones, withdrawals, balances, savings, savingsMoves, pace } = useSession()
+  const { milestones, withdrawals, balances, savings, savingsMoves, page } = useSession()
+  const { pace } = page
   const ready = useAfter(milestones, LOOKUP_AFTER)
   const built = useResource(savings)
   const source = ready && built ? built : null
