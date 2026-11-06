@@ -62,6 +62,9 @@ const json = (body: unknown) =>
 
 let sky: boolean
 let calls: string[]
+/** Whether the L1 node refuses every read, and how many it was asked. */
+let l1Down: boolean
+let l1Asked: number
 
 /** The answer an L1 node gives each read: the Sky portal's vault, and the vault's rate. */
 function answer({ id, method, params }: Call) {
@@ -78,9 +81,13 @@ function answer({ id, method, params }: Call) {
 beforeEach(async () => {
   sky = true
   calls = []
+  l1Down = false
+  l1Asked = 0
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url === MANIFEST_URL) return json(manifest(sky))
     if (String(url).replace(/\/$/, "") !== L1_URL) throw new Error(`unexpected fetch: ${url}`)
+    l1Asked++
+    if (l1Down) throw new Error("offline")
     const body = JSON.parse(String(init?.body)) as Call | Call[]
     return json(Array.isArray(body) ? body.map(answer) : answer(body))
   })
@@ -125,12 +132,17 @@ describe("prefetchLiveSavingsApy", () => {
       expect(read.liveApy.get()).toEqual({ settled: true, apy: apyFromSsr(SSR) }),
     )
 
+    l1Down = true
+    l1Asked = 0
     vi.resetModules()
-    vi.stubGlobal("fetch", async () => {
-      throw new Error("offline")
-    })
+    await seedBootConfig()
     const failed = await gateway()
     failed.prefetchLiveSavingsApy()
-    await vi.waitFor(() => expect(failed.liveApy.get()).toEqual({ settled: true, apy: undefined }))
+    // The L1 client retries before the read fails.
+    await vi.waitFor(
+      () => expect(failed.liveApy.get()).toEqual({ settled: true, apy: undefined }),
+      { timeout: 5_000 },
+    )
+    expect(l1Asked).toBeGreaterThan(0)
   })
 })
