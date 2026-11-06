@@ -15,6 +15,14 @@ import {
 import { formatUnits } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+/** The sheet parts the backup screens draw, with their buttons. */
+type SheetStub = {
+  title: string
+  children?: ReactNode
+  primary?: { label: string; onClick: () => void; testId?: string }
+  secondary?: { label: string; onClick: () => void; testId?: string }
+}
+
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
@@ -37,12 +45,22 @@ vi.mock("@obsidion/web-ds", () => ({
   IconCircle: () => null,
   Spinner: () => null,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="badge">{label}</span>,
-  SheetShell: ({ title, children }: { title: string; children?: ReactNode }) => (
+  SheetShell: ({ title, children, primary, secondary }: SheetStub) => (
     <div className="zkm-sheet-shell">
       <h2>{title}</h2>
       {children}
+      {[primary, secondary].map(
+        (action) =>
+          action && (
+            <button key={action.label} onClick={action.onClick} data-testid={action.testId}>
+              {action.label}
+            </button>
+          ),
+      )}
     </div>
   ),
+  FactBox: () => null,
+  InfoBox: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }))
 
 /** The explorer links read the booted app's config, which a unit test has none of. */
@@ -259,6 +277,12 @@ const click = async (label: string) => {
   await act(async () => b.click())
   await flush()
 }
+const clickId = async (testId: string) => {
+  const b = container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)
+  if (!b) throw new Error(`no button ${testId}`)
+  await act(async () => b.click())
+  await flush()
+}
 const current = () => container.querySelector('[aria-current="step"]')?.textContent
 const row = (label: string) =>
   [...container.querySelectorAll(".ww-sheet__fact")]
@@ -316,17 +340,16 @@ describe("BackupPasskeyScreens", () => {
     const made = await mount(signedRecord(), { world: { route: "route" } }, NO_POLL)
     await untilPhase(made.store, "attention")
     await flush(2)
-    expect(text()).toContain("The network is not paying for this right now.")
+    expect(errorText()).toBeUndefined()
     const route = made.deps.route as ReturnType<typeof vi.fn>
     route.mockRejectedValueOnce(new Error("rpc down"))
-    await click("Check again")
+    await clickId("backup-failed-retry")
     await flush(3)
-    expect(text()).toContain("Could not check, try again")
-    expect(text()).not.toContain("The network is not paying for this right now.")
+    expect(errorText()).toBe(panelCopy.unverifiable)
     expect((await made.store.get(OWNER))?.attention).toBe("route")
-    expect(button("Cancel")).toBeDefined()
+    expect(container.querySelector('[data-testid="backup-cancel"]')).not.toBeNull()
     made.world.route = "ok"
-    await click("Check again")
+    await clickId("backup-failed-retry")
     await untilPhase(made.store, "published")
     await flush(3)
     expect(fundScreen()).not.toBeNull()
