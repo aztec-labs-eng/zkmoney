@@ -23,7 +23,8 @@ ENV = {"GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "9", "PR_AUTHOR": "labsbox[bot]"
 class RequestFixReviewTest(unittest.TestCase):
     def setUp(self):
         real = ci_owners.people
-        ci_owners.people = lambda: {"alice": {"linear": "lin-alice"}, "bob": {"linear": "lin-bob"}}
+        ci_owners.people = lambda: {"alice": {"linear": "lin-alice"}, "bob": {"linear": "lin-bob"},
+                                   "dave": {"linear": "lin-dave"}}
         self.addCleanup(setattr, ci_owners, "people", real)
 
     def test_picks_the_assignees_of_each_fixed_issue(self):
@@ -46,6 +47,10 @@ class RequestFixReviewTest(unittest.TestCase):
         self.assertEqual(gh.reviewers, {})
         self.assertEqual(len(gh.pr_comments[9]), 1)
         self.assertTrue(gh.pr_comments[9][0].startswith("@alice @bob"))
+
+        edited = {**ENV, "PR_BODY": "Fixes ZKM-1. Fixes ZKM-5."}
+        r.main(edited, gh, FakeLinear(issues=[*ISSUES, {"identifier": "ZKM-5", "assignee": "lin-dave"}]))
+        self.assertEqual([c.split(":")[0] for c in gh.pr_comments[9]], ["@alice @bob", "@dave"])
 
 
 if __name__ == "__main__":

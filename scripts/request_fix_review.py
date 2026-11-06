@@ -47,8 +47,10 @@ def request(env, gh, query):
         print(f"request_fix_review: requested {', '.join(names)}")
     except subprocess.CalledProcessError as error:
         print(f"request_fix_review: review request refused: {error.stderr}", file=sys.stderr)
-        comments = json.loads(gh("api", f"repos/{repo}/issues/{pr}/comments"))
-        if any(MARKER in comment["body"] for comment in comments):
+        pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/issues/{pr}/comments"))
+        mentioned = " ".join(c["body"] for page in pages for c in page if MARKER in c["body"])
+        names = [name for name in names if f"@{name}:" not in mentioned and f"@{name} " not in mentioned]
+        if not names:
             return  # an earlier event already mentioned them
         mentions = " ".join(f"@{name}" for name in names)
         gh("api", "-X", "POST", f"repos/{repo}/issues/{pr}/comments",

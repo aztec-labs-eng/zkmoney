@@ -9,6 +9,10 @@ on:
 
 permissions: {}
 
+# One job per PR at a time, so a second event sees the first one's comment.
+concurrency:
+  group: request-fix-review-${{ github.event.pull_request.number }}
+
 jobs:
   request:
     if: github.event.pull_request.user.login == 'labsbox[bot]' && (github.event.action != 'edited' || github.event.changes.body)
