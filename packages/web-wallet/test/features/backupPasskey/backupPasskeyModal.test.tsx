@@ -7,6 +7,14 @@ import { setIdentity } from "../../support/identity"
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
+/** The sheet parts the backup screens draw, with their buttons. */
+type SheetStub = {
+  title: string
+  children?: React.ReactNode
+  primary?: { label: string; onClick: () => void; testId?: string }
+  secondary?: { label: string; onClick: () => void; testId?: string }
+}
+
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
@@ -28,6 +36,22 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   IconCircle: () => null,
   RowChevron: () => null,
+  SheetShell: ({ title, children, primary, secondary }: SheetStub) => (
+    <div className="zkm-sheet-shell">
+      <h2>{title}</h2>
+      {children}
+      {[primary, secondary].map(
+        (action) =>
+          action && (
+            <button key={action.label} onClick={action.onClick} data-testid={action.testId}>
+              {action.label}
+            </button>
+          ),
+      )}
+    </div>
+  ),
+  FactBox: () => null,
+  InfoBox: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   GlassCircleButton: ({
     onClick,
     ariaLabel,
@@ -405,10 +429,12 @@ describe("the Passkeys modal's add entry", () => {
     expect(entry()?.disabled).toBe(false)
   })
 
-  it("a failed creation keeps the entry and says why", async () => {
+  it("a closed prompt raises its sheet, whose Try again asks for the passkey again", async () => {
+    let asked = 0
     h.deps = makeBackupAddDeps({
       store: rotations,
       driver: async () => {
+        asked++
         throw new DOMException("Dismissed", "NotAllowedError")
       },
     }).deps
@@ -416,8 +442,12 @@ describe("the Passkeys modal's add entry", () => {
     await act(async () => entry()!.click())
     await flush(3)
     expect(panel()).toBeNull()
-    expect(entry()?.disabled).toBe(false)
-    expect(text()).toContain("The passkey request was closed or timed out.")
+    expect(entry()).toBeNull()
+    const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-failed-retry"]')
+    await act(async () => retry!.click())
+    await flush(3)
+    expect(asked).toBe(2)
+    expect(await rotations.get(OWNER)).toBeNull()
   })
 
   it("shows a pending record even once the account lists two keys, with no new entry", async () => {

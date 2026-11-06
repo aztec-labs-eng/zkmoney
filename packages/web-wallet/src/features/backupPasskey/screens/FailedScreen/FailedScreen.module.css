@@ -1,0 +1,4 @@
+/* Focused on mount so the sheet is read out; it is not a control, so it draws no ring. */
+.sheet:focus {
+  outline: none;
+}

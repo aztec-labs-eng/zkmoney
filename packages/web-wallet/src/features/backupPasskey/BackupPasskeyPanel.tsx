@@ -517,11 +517,11 @@ function RotationStandIn({
   actions,
   failure: over,
 }: {
-  screen: RotationScreen
+  screen: Exclude<RotationScreen, { id: "failed" }>
   actions: BackupActions
   failure?: BackupFailure
 }) {
-  const failure = over ?? (screen.id === "failed" ? screen.inline : screen.failure)
+  const failure = over ?? screen.failure
   const approver = "approver" in screen ? screen.approver : undefined
   const error = failure && stepLine(failure, approver)
   const stage = "progress" in screen ? screen.progress.stage : undefined
@@ -594,45 +594,10 @@ function RotationStandIn({
         <PrimaryGradientButton title={panelCopy.done} onClick={actions.finish} testId="backup-done" />
       </>
     )
-  } else if (screen.id === "failed" && screen.failure.kind === "changed") {
-    body = (
-      <>
-        <p className="ww-sheet__note">{panelCopy.conflict}</p>
-        {canCancel && (
-          <SecondaryButton label={panelCopy.startOver} onClick={actions.cancel} disabled={busy} />
-        )}
-      </>
-    )
-  } else if (
-    (screen.id === "failed" && screen.failure.kind === "route") ||
-    (screen.id === "adding" && screen.delay === "route")
-  ) {
+  } else if (screen.id === "adding" && screen.delay === "route") {
     // A recheck that could not complete says so; the parked verdict is not repeated as current.
     errorInline = true
-    body = (
-      <>
-        <p className="ww-sheet__note">{error ? panelCopy.unverifiable : attentionLine.route}</p>
-        {screen.id === "failed" && (
-          <div className="ww-backup__actions">
-            <PrimaryGradientButton
-              title={panelCopy.checkAgain}
-              isLoading={busy || checking}
-              onClick={actions.check}
-            />
-            {canCancel && cancel}
-          </div>
-        )}
-      </>
-    )
-  } else if (screen.id === "failed") {
-    body = (
-      <>
-        <p className="ww-sheet__note">{attentionLine.corrupt}</p>
-        <div className="ww-backup__actions">
-          <SecondaryButton label={panelCopy.startOver} onClick={actions.cancel} disabled={busy} />
-        </div>
-      </>
-    )
+    body = <p className="ww-sheet__note">{error ? panelCopy.unverifiable : attentionLine.route}</p>
   } else if (screen.id === "finish" && screen.ask === "retry") {
     body = (
       <>
@@ -737,8 +702,10 @@ export function BackupStandIn({
     case "finish":
     case "done":
     case "recovery":
-    case "failed":
       return <RotationStandIn screen={screen} actions={actions} failure={failure} />
+    // Draws its own sheet.
+    case "failed":
+      return null
     // Reached only from the start screens' own buttons, which today's add row does not have.
     case "unavailable":
     case "firstPasskey":
