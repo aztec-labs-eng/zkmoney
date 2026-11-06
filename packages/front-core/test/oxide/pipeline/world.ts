@@ -49,7 +49,7 @@ export const DEPOSIT = 1n
 export const REGISTRATION = 2n
 export const ADD_PASSKEY = 4n
 
-const MSK = new Fr(7n)
+export const MSK = new Fr(7n)
 export const RECIPIENT = AztecAddress.fromBigIntUnsafe(0xbeefn)
 export const RECOVERY_ACCOUNT = "0x00000000000000000000000000000000000000ac" as Address
 

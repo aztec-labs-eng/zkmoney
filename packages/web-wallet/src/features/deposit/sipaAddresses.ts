@@ -24,6 +24,8 @@ import {
   deriveSelfSipaKey,
   loadRecords,
   readyValue,
+  RESOLVER_LOOKBACK_DAYS,
+  SELF_SLOTS,
   selfSipaResolverKeys,
   task,
   WalletError,
@@ -126,6 +128,19 @@ export function nextSipaSlot(
   )
 }
 
+/** `account`'s slots from the self window's days that owe a broadcast not yet landed. */
+export function unpublishedSlots(records: readonly SipaDeposit[], account: string, now: number) {
+  const oldestDay = now / DAY_MS - RESOLVER_LOOKBACK_DAYS
+  return records.filter(
+    (r) =>
+      r.slot &&
+      r.slot.day > oldestDay &&
+      r.broadcast &&
+      r.broadcast.state !== "landed" &&
+      r.recipientL2Address.toLowerCase() === account.toLowerCase(),
+  ).length
+}
+
 /** How many of today's slots are already broadcast: slot k is used when its salt is among `salts`. */
 export function slotFloor(salts: ReadonlySet<string>, selfSipaKey: Fr, day: number): number {
   let used = 0
@@ -224,8 +239,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
   /**
    * The records alone would let a fresh device re-derive a slot another device already broadcast
    * today, so the floor is read off the chain, from the salts this wallet's own `SIPA` events carry.
-   * A broadcast still in flight elsewhere is invisible here — a duplicate broadcast of the same
-   * address, never lost funds.
+   * A slot shown elsewhere and never broadcast is invisible here, so this device derives and
+   * broadcasts the same address. From the next day nothing derives it: the scan's self window finds
+   * its funds for {@link RESOLVER_LOOKBACK_DAYS} chain days, and Settings recovery after that.
    */
   const nextNonce = async (
     wallet: ObsidionWallet,
@@ -249,6 +265,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
   /**
    * Derives the account's next address and saves it with its slot and its owed broadcast, in one
    * write: from then on it is never handed out again, and its broadcast lands whatever the page does.
+   * Refused while `SELF_SLOTS.lookahead` slots are unpublished.
    */
   const deriveSlot = (
     wallet: ObsidionWallet,
@@ -257,6 +274,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     owed: { kind: "deposit"; shownAt: number } | { kind: "pool"; deployment: string },
   ): Promise<Address> => {
     const run = deriving.then(async () => {
+      const records = await loadRecords(store.view)
+      if (unpublishedSlots(records, keys.recipient.toString(), Date.now()) >= SELF_SLOTS.lookahead)
+        throw new AddressesPublishingError()
       const day = await chainEpochDay(wallet)
       const nonce = await nextNonce(wallet, tuple, keys, day)
       const { address, fields } = await deriveSipa(wallet, tuple, keys, day, nonce)

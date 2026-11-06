@@ -73,7 +73,7 @@ const publishing = (n: number, state: "queued" | "landed" = "queued") =>
 
 function open(source: Source, held: SipaDeposit[] = [], sheetOpen = false) {
   const records = memoryStore({ records: held })
-  const live = () => ({ handle: "alice", addresses: source, sheetOpen })
+  const live = () => ({ handle: "alice", account: ACCOUNT, addresses: source, sheetOpen })
   const flow = openDepositHandOutFlow(live, records.readonly, String)
   const screen = new AbortController()
   flow.start(screen.signal)
@@ -136,6 +136,32 @@ describe("depositHandOutFlow", () => {
     refuse = false
     records.set({ records: [publishing(1, "landed"), publishing(2)] })
     expect(flow.state.get().capped).toBe(false)
+    await vi.waitFor(() => expect(flow.state.get().address?.address).toBe(ADDRESS))
+  })
+
+  it("stays capped while the self window's slots are all unpublished, and hands out once one lands", async () => {
+    let refuse = true
+    const source: Source = {
+      depositAddress: async () => {
+        if (refuse) throw new AddressesPublishingError()
+        return { address: ADDRESS, name: "alice", source: "derived" }
+      },
+    }
+    const today = Math.floor(Date.now() / 86_400_000)
+    const own = (n: number, state: "queued" | "landed" = "queued") =>
+      ({
+        ...publishing(n, state),
+        recipientL2Address: ACCOUNT,
+        slot: { day: today, nonce: n },
+        broadcast: { ...publishing(n, state).broadcast!, fundedAt: 2 },
+      } as SipaDeposit)
+    const { flow, records } = open(source, [own(1), own(2), own(3)], true)
+    expect(await flow.handOut()).toBe(false)
+    records.set({ records: [own(1), own(2), own(3)] })
+    expect(flow.state.get().capped).toBe(true)
+
+    refuse = false
+    records.set({ records: [own(1, "landed"), own(2), own(3)] })
     await vi.waitFor(() => expect(flow.state.get().address?.address).toBe(ADDRESS))
   })
 
