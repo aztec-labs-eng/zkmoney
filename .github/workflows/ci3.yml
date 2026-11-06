@@ -70,16 +70,10 @@ jobs:
           CI3_INSTANCE_PROFILE_NAME: ${{ vars.CI3_INSTANCE_PROFILE_NAME }}
           CI3_SECURITY_GROUP_ID: ${{ vars.CI3_SECURITY_GROUP_ID }}
           AWS_OIDC_ROLE_ARN: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          CI_OTEL_TOKEN: ${{ secrets.CI_OTEL_TOKEN }}
+          CI_OTEL_PROJECT: ${{ vars.CI_OTEL_PROJECT || 'zkmoney' }}
         # CI_MODE is set by the Determine CI Mode step.
-        run: CI3_INSTANCE_LOG="$RUNNER_TEMP/ci3-instances.jsonl" ./.github/ci3.sh $CI_MODE
-
-      # The build instances, for the CI metrics export (docs/ci-metrics.md).
-      - name: Report build instances
-        if: always()
-        continue-on-error: true
-        run: |
-          [ ! -s "$RUNNER_TEMP/ci3-instances.jsonl" ] ||
-            sed 's/^/::notice title=ci3 instance::/' "$RUNNER_TEMP/ci3-instances.jsonl"
+        run: ./.github/ci3.sh $CI_MODE
 
       - name: Post-Actions
         run: ./.github/ci3_success.sh

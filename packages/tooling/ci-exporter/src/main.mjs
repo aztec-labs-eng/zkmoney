@@ -4,7 +4,7 @@ import { parseArgs } from "node:util"
 
 import { request } from "./http.mjs"
 import { checkResponse, encodeLogs } from "./otlp.mjs"
-import { instanceRecords, jobRecords, needsPrLookup, resolvePr, runRecord } from "./records.mjs"
+import { jobRecords, mayHaveLostRunner, needsPrLookup, resolvePr, runRecord } from "./records.mjs"
 
 const DEFAULT_ENDPOINT = "https://otel.aztec-labs.com"
 const DEFAULT_PROJECT = "zkmoney"
@@ -49,9 +49,8 @@ export async function collect({ repo, token, runId, attempt, now }) {
   ])
   const annotations = new Map(
     await Promise.all(
-      // A job's notices carry its CI3 build instances.
       jobs
-        .filter((j) => j.runner_id != null)
+        .filter(mayHaveLostRunner)
         .map(async (j) => [j.id, await gh.get(`check-runs/${j.id}/annotations?per_page=100`)]),
     ),
   )
@@ -59,13 +58,11 @@ export async function collect({ repo, token, runId, attempt, now }) {
   // The PR's draft state when the export runs, which can differ from when the run started.
   const prDraft = pr == null ? null : (await gh.get(`pulls/${pr}`)).draft
   const jobRecs = jobRecords(run, jobs, { repo, pr, prDraft, annotations })
-  const instances = instanceRecords(run, jobs, { repo, pr, prDraft, annotations })
   const runRec = runRecord(run, jobRecs, {
     repo,
     pr,
     prDraft,
     previousConclusion: previous?.conclusion ?? null,
-    instances,
   })
   const cacheRec = {
     event: "ci.cache_usage",
@@ -74,7 +71,7 @@ export async function collect({ repo, token, runId, attempt, now }) {
     actions_cache_bytes: cache.active_caches_size_in_bytes,
     actions_cache_count: cache.active_caches_count,
   }
-  return [runRec, ...jobRecs, ...instances, cacheRec]
+  return [runRec, ...jobRecs, cacheRec]
 }
 
 async function main() {
