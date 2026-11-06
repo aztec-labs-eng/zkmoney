@@ -1,5 +1,5 @@
 import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "../../features/registration/openRegistration"
@@ -263,14 +263,14 @@ export function SidebarLayout({
     [openMenu, openReceive, openScanner, scannerAvailable],
   )
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
+  // A new route, a layout change or the notifications panel closes the menu.
+  const shellKey = `${location.key}:${phone}`
+  const [menuKey, setMenuKey] = useState(shellKey)
+  if (menuKey !== shellKey) {
+    setMenuKey(shellKey)
     setOpen(false)
-  }, [location.key, phone])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (notificationsOpen) setOpen(false)
-  }, [notificationsOpen])
+  }
+  if (open && notificationsOpen) setOpen(false)
   // The phone header sticks once the page scrolls past its top padding.
   const [stuck, setStuck] = useState(false)
   useDomEffect(() => {
