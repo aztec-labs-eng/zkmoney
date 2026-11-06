@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react"
+import { useRef } from "react"
 import {
   FactBox,
   InfoBox,
@@ -7,184 +7,119 @@ import {
   type SheetShellProps,
 } from "@obsidion/web-ds"
 import { BackupPasskeyRefusedError } from "@obsidion/passkey-web"
+import { useSubmit } from "../../../../ui/hooks"
 import { useDomEffect } from "../../../../ui/useDomEffect"
 import { failureLine } from "../../backupFailure"
-import { LeftoverPasskeyError } from "../../backupPasskeyAdd"
 import { attentionLine, panelCopy } from "../../backupPasskeyCopy"
-import type { BackupScreen, BackupScreenProps } from "../../backupScreen"
+import type { BackupScreenProps } from "../../backupScreen"
 import copy from "./FailedScreen.copy"
 import styles from "./FailedScreen.module.css"
+import { failedSheet, placeUnder, type SheetKind, type SheetMove } from "./failedSheet"
 import { sendFailureReport } from "./failureReport"
 
-type Report = "idle" | "sending" | "sent" | "unsent"
-
-const REPORT_LABEL: Record<Report, string> = {
-  idle: copy.failed.report,
-  sending: copy.failed.sending,
-  sent: copy.failed.sent,
-  unsent: copy.failed.unsent,
+function wordsOf(kind: SheetKind, error: unknown): Pick<SheetShellProps, "title" | "lead"> {
+  switch (kind) {
+    case "closed":
+      return copy.closed
+    case "refused":
+      return error instanceof BackupPasskeyRefusedError
+        ? { title: error.copy.title, lead: error.copy.fix }
+        : copy.tooLong
+    case "changed":
+      return copy.changed
+    case "fees":
+      return copy.fees
+    case "damaged":
+      return { title: copy.failed.title, lead: attentionLine.corrupt }
+    case "mismatch":
+      // Its own words say how to fix the key this browser recorded.
+      return { title: copy.failed.title, lead: error instanceof Error ? error.message : undefined }
+    case "failed":
+      return copy.failed
+  }
 }
 
-/** The picker under an add that failed: its options and what it had picked. */
-const placeUnder = (under?: BackupScreen) =>
-  under?.id === "place" || under?.id === "keys" ? under.place : undefined
-
-/**
- * C1, C2, C4, C5 and C8: what failed, what it charged, and the way on. A sheet raised over a step
- * mounts fresh, so it takes focus and is read out.
- */
+/** C1, C2, C4, C5 and C8: what failed, what it charged, and the way on. */
 export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
-  const { failure, canCancel, busy, checking, inline } = screen
-  const [report, setReport] = useState<Report>("idle")
+  const { failure, busy, checking, canCancel, inline } = screen
+  const { status, submit } = useSubmit(() => sendFailureReport(failure))
   const sheet = useRef<HTMLDivElement>(null)
+  // It replaces the screen the user acted on, whose focus went with it.
   useDomEffect(() => sheet.current?.focus(), [])
 
   const place = placeUnder(screen.under)
-  const choice = place?.selected
-  const cause = failure.error instanceof LeftoverPasskeyError ? failure.error.cause : failure.error
-  const refusal = cause instanceof BackupPasskeyRefusedError ? cause : undefined
-  const tryAgain: SheetAction = {
-    label: panelCopy.tryAgain,
-    onClick: () =>
-      failure.step === "approve"
-        ? actions.approve()
-        : failure.step === "fund"
-        ? actions.fund()
-        : actions.add(choice),
-    testId: "backup-failed-retry",
-  }
-  const otherPlace: SheetAction | undefined = place && {
-    label: copy.otherPlace,
-    onClick: () => {
-      actions.dismiss()
-      actions.start("place")
+  const { kind, primary, secondary } = failedSheet(screen)
+  const { title, lead } = wordsOf(kind, failure.error)
+  const moves: Record<SheetMove, Omit<SheetAction, "testId">> = {
+    retry: {
+      label: panelCopy.tryAgain,
+      onClick: () =>
+        failure.step === "approve"
+          ? actions.approve()
+          : failure.step === "fund"
+          ? actions.fund()
+          : actions.add(place?.selected),
     },
-    testId: "backup-failed-place",
+    phone: {
+      label: copy.usePhone,
+      onClick: () => {
+        actions.pick("phone")
+        actions.add("phone")
+      },
+    },
+    back: { label: place ? copy.otherPlace : panelCopy.cancel, onClick: () => actions.dismiss() },
+    cancel: {
+      label: kind === "damaged" ? copy.startOver : panelCopy.cancel,
+      onClick: () => actions.cancel(),
+    },
+    keys: {
+      label: copy.check,
+      onClick: () => {
+        if (canCancel) actions.cancel()
+        else actions.dismiss()
+        actions.retryRead("keys")
+      },
+    },
+    check: { label: panelCopy.tryAgain, onClick: () => actions.check(), loading: checking },
+    report: {
+      label: copy.report[status],
+      onClick: () => void submit(),
+      loading: status === "sending",
+      disabled: status === "sent",
+    },
   }
-  const cancel: SheetAction | undefined = canCancel
-    ? {
-        label: panelCopy.cancel,
-        onClick: () => actions.cancel(),
-        disabled: busy,
-        testId: "backup-cancel",
-      }
-    : undefined
-  const charged = <FactBox facts={[{ label: copy.charged, value: copy[failure.charged] }]} />
-
-  let props: SheetShellProps
-  let boxes: ReactNode = charged
-  switch (failure.kind) {
-    case "declined": {
-      const back = failure.step === "add" ? otherPlace : cancel
-      props = {
-        hero: "warning",
-        title: copy.closed.title,
-        lead: copy.closed.lead,
-        primary: tryAgain,
-        ...(back && { secondary: back }),
-      }
-      break
+  const action = (move?: SheetMove): SheetAction | undefined =>
+    move && {
+      ...moves[move],
+      disabled: busy || moves[move].disabled,
+      testId: `backup-failed-${move}`,
     }
-    case "refused":
-    case "credential-too-long": {
-      const words = refusal?.copy ?? copy.refused.tooLong
-      // The phone is the security key's fix, where the picker offers it.
-      const phone =
-        refusal?.kind === "key-no-prf" && choice !== "phone"
-          ? place?.options.find((option) => option.id === "phone")
-          : undefined
-      props = {
-        hero: "warning",
-        title: words.title,
-        lead: words.fix,
-        primary: phone
-          ? {
-              label: copy.refused.usePhone,
-              onClick: () => actions.add(phone.id),
-              testId: "backup-failed-phone",
-            }
-          : tryAgain,
-        ...(otherPlace && { secondary: otherPlace }),
-      }
-      break
-    }
-    case "changed":
-      props = {
-        hero: "warning",
-        title: copy.changed.title,
-        lead: copy.changed.lead,
-        // Drops the attempt the change outdated, then reads the account's keys again.
-        primary: {
-          label: copy.changed.check,
-          onClick: () => {
-            if (canCancel) actions.cancel()
-            else actions.dismiss()
-            actions.retryRead("keys")
-          },
-          disabled: busy,
-          testId: "backup-failed-keys",
-        },
-      }
-      break
-    case "route":
-      props = {
-        hero: "warning",
-        title: copy.fees.title,
-        lead: copy.fees.lead,
-        primary: { ...tryAgain, onClick: () => actions.check(), loading: busy || checking },
-        ...(cancel && { secondary: cancel }),
-      }
-      break
-    case "corrupt":
-      props = {
-        hero: "error",
-        title: copy.failed.title,
-        lead: attentionLine.corrupt,
-        primary: {
-          label: panelCopy.startOver,
-          onClick: () => actions.cancel(),
-          disabled: busy,
-          testId: "backup-cancel",
-        },
-      }
-      break
-    default:
-      boxes = undefined
-      props = {
-        hero: "error",
-        title: copy.failed.title,
-        lead: copy.failed.lead,
-        primary: tryAgain,
-        secondary: {
-          label: REPORT_LABEL[report],
-          onClick: () => {
-            setReport("sending")
-            void sendFailureReport(failure).then((sent) => setReport(sent ? "sent" : "unsent"))
-          },
-          disabled: report === "sent",
-          loading: report === "sending",
-          testId: "backup-failed-report",
-        },
-      }
-  }
 
-  const leftover = failure.leftover && (
-    <InfoBox title={copy.cleanup}>{refusal?.copy.cleanup ?? panelCopy.leftoverPasskey}</InfoBox>
-  )
-  // A recheck or a tap on this sheet that failed.
-  const line = inline && (
-    <p className="ww-search__error" aria-live="assertive" data-testid="backup-error">
-      {failureLine(inline)}
-    </p>
-  )
+  const charged = kind !== "failed"
   return (
-    <div ref={sheet} tabIndex={-1} role="alert" className={styles.sheet}>
-      <SheetShell {...props}>
-        {boxes || leftover || line ? (
+    <div ref={sheet} tabIndex={-1} role="group" aria-label={title} className={styles.sheet}>
+      <SheetShell
+        hero={kind === "failed" || kind === "damaged" || kind === "mismatch" ? "error" : "warning"}
+        title={title}
+        lead={lead}
+        primary={action(primary)}
+        secondary={action(secondary)}
+      >
+        {charged || failure.leftover || inline ? (
           <>
-            {boxes}
-            {leftover}
-            {line}
+            {charged && <FactBox facts={[{ label: copy.charged, value: copy[failure.charged] }]} />}
+            {failure.leftover && (
+              <InfoBox title={copy.cleanup}>
+                {(failure.error instanceof BackupPasskeyRefusedError &&
+                  failure.error.copy.cleanup) ||
+                  panelCopy.leftoverPasskey}
+              </InfoBox>
+            )}
+            {inline && (
+              <p className="ww-search__error" role="alert" data-testid="backup-error">
+                {failureLine(inline)}
+              </p>
+            )}
           </>
         ) : undefined}
       </SheetShell>

@@ -153,8 +153,9 @@ describe("failureLine", () => {
   })
 
   it("says why a passkey can't be a backup, in the refusal's own words", () => {
-    for (const kind of BACKUP_REFUSAL_KINDS.filter((k) => k !== "key-no-prf")) {
+    for (const kind of BACKUP_REFUSAL_KINDS) {
       const refusal = markPasskeyWritten(new BackupPasskeyRefusedError(kind))
+      if (refusal.removalAdvice) continue
       expect(line(refusal)).toBe([refusal.message, panelCopy.leftoverPasskey].join(" "))
       expect(line(new LeftoverPasskeyError(refusal))).toBe(line(refusal))
     }

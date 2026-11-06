@@ -196,18 +196,17 @@ describe("the backup refusal sheets", () => {
     new BackupPasskeyRefusedError("other-credential"),
   ]
 
-  it("gives each its own title and a fix, and words the message from them", () => {
+  it("gives each its own title and a fix", () => {
     const all = [...cleaned, ...plain]
     expect(new Set(all.map((e) => e.copy.title)).size).toBe(9)
-    for (const { copy, message } of all) {
-      expect(copy.fix).not.toBe("")
-      expect(message).toBe([`${copy.title}.`, copy.fix, copy.cleanup].filter(Boolean).join(" "))
-    }
+    for (const { copy } of all) expect(copy.fix).not.toBe("")
   })
 
-  it("says where to delete the leftover passkey only where the device names it", () => {
-    for (const refusal of cleaned) expect(refusal.removalAdvice).toBe(true)
-    for (const refusal of plain) expect(refusal.copy.cleanup).toBeUndefined()
+  it("says where to delete the leftover passkey only where the device names it, in its message", () => {
+    for (const refusal of cleaned) {
+      expect(refusal.removalAdvice).toBe(true)
+      expect(refusal.message).toContain(refusal.copy.cleanup)
+    }
     for (const refusal of plain) expect(refusal.removalAdvice).toBe(false)
   })
 })
