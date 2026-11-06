@@ -42,6 +42,19 @@ AWS_PROFILE=zkmoney-staging .github/scripts/marketing-web-publish.sh staging
 
 Hashed `assets/` are cached for a year; everything else, `index.html` included, revalidates on every load.
 
+### PR previews
+
+A same-repository PR that touches this package gets a preview at `https://staging.zk.money/previews/marketing-pr-<n>/index.html`, linked in a PR comment. `ci-marketing-web-preview.yml` builds it with `--base=/previews/marketing-pr-<n>/`, `deploy-marketing-web-preview.yml` publishes it, and `cleanup-marketing-web-preview.yml` deletes it when a PR into `main` closes. The URL needs `index.html`: the bucket serves no folder index. The logo links to the staging site, not the preview. By hand:
+
+```shell
+export AWS_PROFILE=zkmoney-staging
+# publish
+pnpm --filter @obsidion/marketing-web build --base=/previews/marketing-pr-<n>/
+.github/scripts/marketing-web-publish.sh staging marketing-pr-<n>
+# delete
+aws s3 rm --recursive "s3://$(.github/scripts/read-ssm-facts.sh staging apex/bucket)/previews/marketing-pr-<n>/"
+```
+
 ## Analytics
 
 `src/metrics.ts` sends identifier-free pings (page view with its traffic source, call-to-action clicks, film opens) through the wallet's `/svc/usage` proxy to PostHog, and carries the visit's source onto wallet links. The API forwards only the events and values on its allowlist (`packages/backend/zkmoney-api/src/routes/events.ts`), so a new event or `data-cta` value must join it too; `test/metrics.test.ts` mirrors the `cta` enum.
