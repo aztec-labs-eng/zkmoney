@@ -54,6 +54,7 @@ jobs:
         with:
           name: public-wallet-export
           path: ${{ runner.temp }}/export/
+          include-hidden-files: true
       - name: Generate GitHub App token
         if: inputs.stage_private_branch
         id: app-token
