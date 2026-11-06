@@ -35,9 +35,10 @@
   font-size: 16px;
   line-height: 1.5;
 }
-/* Pinned to the page bottom, centered under the form. */
+/* Pinned to the page bottom, centered under the form, above the festive snowman. */
 .legal {
   position: absolute;
+  z-index: 1;
   bottom: 24px;
   align-self: center;
   display: flex;

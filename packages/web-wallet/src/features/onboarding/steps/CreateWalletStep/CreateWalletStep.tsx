@@ -1,5 +1,6 @@
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrandLockup } from "../../../../ui/BrandLockup"
+import { FestiveScene } from "../../../../ui/FestiveScene/FestiveScene"
 import { PRIVACY_URL, TERMS_URL } from "../../../../lib/links"
 import type { InviteNotice } from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { LandingFeatureCards, useLandingRate } from "../LandingFeatureCards"
@@ -95,6 +96,7 @@ export function CreateWalletStep({
           </a>
         </nav>
       </div>
+      <FestiveScene />
     </div>
   )
 }
