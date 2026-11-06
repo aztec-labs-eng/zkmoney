@@ -25,8 +25,7 @@ fi
 case "$1" in
   graph-check)
     pnpm graph:check
-    exec node --test .github/scripts/check-manifest-factory.test.mjs \
-      .github/scripts/publish-manifest.seed-envelope.test.mjs .github/scripts/dist-cache-keys.test.mjs \
+    exec node --test '.github/scripts/*.test.mjs' \
       'iac/modules/app-tier/**/*.test.mjs' iac/accounts/prod/function/apex-links.test.mjs
     ;;
   tf-check)

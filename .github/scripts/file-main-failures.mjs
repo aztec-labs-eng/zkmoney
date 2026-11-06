@@ -1,0 +1,137 @@
+#!/usr/bin/env node
+/**
+ * Files each test that failed on main in Linear, assigned to the commit's author, and pings them in
+ * #obsidion-ci (docs/conventions/test-all.md#flaky-tests). ci3.yml runs one main run at a time, so
+ * two filers never race. It fails the job when it cannot file or ping, so a broken filer shows.
+ */
+
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { pathToFileURL } from "node:url"
+import { TEAM_ID, linear, people } from "./ci-linear.mjs"
+
+const CHANNEL = "C0CFDNFTTEE" // #obsidion-ci
+const LABEL = "test-failure"
+const OPEN = {
+  state: { type: { nin: ["completed", "canceled", "duplicate"] } },
+  team: { id: { eq: TEAM_ID } },
+}
+
+/** The key at the end of a command's issue, which each later failure finds it by. */
+export const marker = (cmd) =>
+  `ci-test:${createHash("sha256").update(cmd).digest("hex").slice(0, 16)}`
+
+/**
+ * Command -> log, for the tests that failed in the attempt that started at `since`. ci3 posts a
+ * status only when a test fails, so an earlier attempt's failure stays the latest status of its
+ * context. ci3's own ci/<job> statuses name no test command.
+ */
+export const failedTests = (statuses, since) =>
+  new Map(
+    statuses
+      .filter(
+        (s) =>
+          s.state === "failure" &&
+          s.context.startsWith("ci/") &&
+          s.context.includes("scripts/run_test.sh") &&
+          s.created_at >= since,
+      )
+      .map((s) => [s.context.slice(3), s.target_url ?? "none"]),
+  )
+
+const gh = (...args) => JSON.parse(execFileSync("gh", ["api", ...args], { encoding: "utf8" }))
+
+async function fileFailures(env) {
+  const { GITHUB_REPOSITORY: repo, COMMIT_HASH: sha, RUN_ID: runId } = env
+  const { run_started_at: since, html_url: run } = gh(`repos/${repo}/actions/runs/${runId}`)
+  const statuses = []
+  for (let page = 1; statuses.length === (page - 1) * 100; page++) {
+    statuses.push(...gh(`repos/${repo}/commits/${sha}/status?per_page=100&page=${page}`).statuses)
+  }
+  const failures = failedTests(statuses, since)
+  if (!failures.size) return console.log("file-main-failures: no test failed")
+
+  const login = gh(`repos/${repo}/commits/${sha}`).author?.login
+  const author = login?.endsWith("[bot]") ? undefined : login
+  const person = people()[author] ?? {}
+  const query = linear(env)
+  const { issueLabels } = await query(
+    "query($f: IssueLabelFilter) { issueLabels(filter: $f) { nodes { id } } }",
+    { f: { team: { id: { eq: TEAM_ID } }, name: { eq: LABEL } } },
+  )
+  const filed = []
+  for (const [cmd, log] of failures) {
+    const occurrence = `Run: ${run}\nCommit: ${sha}\nLog: ${log}`
+    const { issues } = await query(
+      "query($f: IssueFilter) { issues(filter: $f, first: 1) { nodes { id identifier } } }",
+      { f: { ...OPEN, description: { contains: marker(cmd) } } },
+    )
+    if (issues.nodes[0]) {
+      await query("mutation($i: CommentCreateInput!) { commentCreate(input: $i) { success } }", {
+        i: { issueId: issues.nodes[0].id, body: `Failed on main.\n\n${occurrence}` },
+      })
+      console.log(`${issues.nodes[0].identifier}: ${cmd}`)
+      continue
+    }
+    const { issueCreate } = await query(
+      "mutation($i: IssueCreateInput!) { issueCreate(input: $i) { issue { id identifier url } } }",
+      {
+        i: {
+          teamId: TEAM_ID,
+          title: `Test failed on main: ${cmd.slice(-200)}`,
+          description:
+            `This test failed on main.\n\n\`\`\`\n${cmd}\n\`\`\`\n\n${occurrence}\n\n` +
+            "Rerun it from the repository root with the command above. " +
+            `Each later failure on main adds a comment.\n\n\`${marker(cmd)}\``,
+          labelIds: issueLabels.nodes.map((label) => label.id),
+        },
+      },
+    )
+    const issue = issueCreate.issue
+    console.log(`${issue.identifier}: ${cmd}`)
+    if (person.linear) {
+      // A refused assignment must not stop the other failures from being filed.
+      await query(
+        "mutation($id: String!, $i: IssueUpdateInput!) " +
+          "{ issueUpdate(id: $id, input: $i) { success } }",
+        {
+          id: issue.id,
+          i: { assigneeId: person.linear },
+        },
+      ).catch((error) =>
+        console.error(`file-main-failures: could not assign ${issue.url}: ${error}`),
+      )
+    }
+    filed.push(`• \`${cmd}\`: ${issue.url} (log: ${log})`)
+  }
+  if (!filed.length) return
+
+  const who = person.slack
+    ? `<@${person.slack}>`
+    : author
+    ? `${author} (not in .github/ci-people.json)`
+    : "No author found"
+  const text = `${who}: ${filed.length} test(s) failed on main at ${sha.slice(
+    0,
+    10,
+  )} (${run}). Assigned to you:\n${filed.join("\n")}`
+  if (!env.SLACK_BOT_TOKEN) return console.log(`slack (no token): ${text}`)
+  const response = await fetch("https://slack.com/api/chat.postMessage", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${env.SLACK_BOT_TOKEN}`,
+      "Content-Type": "application/json; charset=utf-8",
+    },
+    body: JSON.stringify({ channel: CHANNEL, text }),
+    signal: AbortSignal.timeout(20_000),
+  })
+  const reply = await response.json()
+  if (!reply.ok) throw new Error(`slack: ${reply.error}`)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await fileFailures(process.env).catch((error) => {
+    console.error(`file-main-failures: could not file the failures: ${error.stderr ?? error}`)
+    process.exitCode = 1
+  })
+}
