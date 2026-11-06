@@ -80,7 +80,9 @@ const UA = {
   windows10Chrome: hinted(WINDOWS_CHROME_UA, "Windows", "10.0.0", chrome),
   /** Windows Chrome without Client Hints: phone creation, still on Windows. */
   windowsChromeUnhinted: parseUserAgent({ userAgent: WINDOWS_CHROME_UA }),
-  windowsEdge: hinted(WINDOWS_CHROME_UA, "Windows", "15.0.0", edge),
+  /** Edge on Windows 10: no Windows Hello, so its row has the extensions alone. */
+  windowsEdge: hinted(WINDOWS_CHROME_UA, "Windows", "10.0.0", edge),
+  windows11Edge: hinted(WINDOWS_CHROME_UA, "Windows", "15.0.0", edge),
   windowsBrave: hinted(WINDOWS_CHROME_UA, "Windows", "15.0.0", brave),
   windowsFirefox: parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
   linuxChrome: hinted(LINUX_CHROME_UA, "Linux", "", chrome),
@@ -165,19 +167,36 @@ const TABLE: Row[] = [
       { options: ["phone-or-key"], selected: "phone-or-key" },
     ),
   ),
-  ...[UA.windowsFirefox, UA.linuxFirefox].flatMap((ua) =>
-    both(
-      `${ua.osFamily} Firefox`,
-      ua,
-      { options: ["phone-or-key"], selected: "phone-or-key", line: "install-extension" },
-      { options: ["1password", "phone-or-key"], selected: "1password" },
-    ),
+  ...both(
+    "linux Firefox",
+    UA.linuxFirefox,
+    { options: ["phone-or-key"], selected: "phone-or-key", line: "install-extension" },
+    { options: ["1password", "phone-or-key"], selected: "1password" },
   ),
   ...both(
-    `${UA.windowsEdge.osFamily} ${UA.windowsEdge.browserFamily}`,
+    "Windows Firefox as shipped, its extensions withdrawn",
+    UA.windowsFirefox,
+    { options: ["computer", "phone-or-key"], selected: "computer" },
+    { options: ["computer", "phone-or-key"], selected: "computer" },
+    laptopCreationFor(UA.windowsFirefox),
+  ),
+  ...both(
+    "Windows Firefox with its extensions admitted",
+    UA.windowsFirefox,
+    { options: ["computer", "phone-or-key"], selected: "computer" },
+    { options: ["1password", "computer", "phone-or-key"], selected: "1password" },
+  ),
+  ...both(
+    "Windows 10 edge",
     UA.windowsEdge,
     { options: ["phone-or-key"], selected: "phone-or-key", line: "install-extension" },
     { options: ["1password", "phone-or-key"], selected: "1password" },
+  ),
+  ...both(
+    "Windows 11 edge",
+    UA.windows11Edge,
+    { options: ["computer", "phone-or-key"], selected: "computer" },
+    { options: ["1password", "computer", "phone-or-key"], selected: "1password" },
   ),
   ...both(
     "Windows Chrome without Client Hints",
@@ -354,7 +373,14 @@ describe("signUpOptionsFor", () => {
     const over = { extension: "1password" as const, refusedOften: true }
 
     it("opens on this computer where the row has its own manager, with the refused-often advice", () => {
-      for (const ua of [UA.windowsChrome, UA.macChrome, UA.macSafari, UA.macFirefox]) {
+      for (const ua of [
+        UA.windowsChrome,
+        UA.windows11Edge,
+        UA.windowsFirefox,
+        UA.macChrome,
+        UA.macSafari,
+        UA.macFirefox,
+      ]) {
         const s = sheet(ua, over)
         expect(s.selected).toBe("computer")
         expect(option(s, "computer").advice).toEqual([L.extension, L.refusedOften])
@@ -368,10 +394,10 @@ describe("signUpOptionsFor", () => {
       for (const preferred of [undefined, "1password", "computer"] as const) {
         const input = { ...over, ...(preferred ? { preferred } : {}) }
         expect(sheet(UA.linuxEdge, input)).toMatchObject({ selected: "phone", line: steeredPhone })
-        for (const ua of [UA.windowsEdge, UA.windowsFirefox]) {
+        for (const ua of [UA.windowsEdge, UA.linuxFirefox]) {
           expect(sheet(ua, input)).toMatchObject({ selected: "phone-or-key", line: steeredPhone })
         }
-        for (const ua of [UA.linuxEdge, UA.windowsEdge, UA.windowsFirefox]) {
+        for (const ua of [UA.linuxEdge, UA.windowsEdge, UA.linuxFirefox]) {
           expect(sheet(ua, { ...input, reach: "no-hybrid" })).toMatchObject({
             selected: "key",
             line: steeredKey,
@@ -487,7 +513,7 @@ describe("signUpOptionsFor", () => {
     })
 
     it("carries the full caption where it is the only option", () => {
-      for (const ua of [UA.chromeOs, UA.macSafariOld, UA.windowsEdge, UA.windowsFirefox]) {
+      for (const ua of [UA.chromeOs, UA.macSafariOld, UA.windowsEdge, UA.linuxFirefox]) {
         expect(option(sheet(ua, { reach: "no-hybrid" }), "key").advice).toEqual([
           PHONE_STEPS_COPY.noPhone.caption,
         ])
@@ -543,6 +569,48 @@ describe("signUpOptionsFor", () => {
         expect(option(s, "computer").helloWarning).toBeUndefined()
       }
       expect(option(rows[0]!, "computer").supported).toEqual([GPM])
+    })
+
+    it("is This computer's one manager on Windows 11 in Edge and Brave, and in Firefox as shipped", () => {
+      for (const ua of [UA.windows11Edge, UA.windowsBrave]) {
+        expect(option(sheet(ua), "computer")).toMatchObject({
+          supported: [WINDOWS_HELLO],
+          advice: [L.installExtension],
+          helloWarning: C.computer.helloWarning,
+        })
+      }
+      const firefox = sheet(UA.windowsFirefox, {
+        creation: laptopCreationFor(UA.windowsFirefox),
+        extension: "1password",
+        protonKept: true,
+      })
+      expect(ids(firefox)).toEqual(["computer", "phone-or-key"])
+      expect(option(firefox, "computer")).toMatchObject({
+        supported: [WINDOWS_HELLO],
+        advice: [L.extension],
+        helloWarning: C.computer.helloWarning,
+      })
+    })
+
+    it("leaves the sheet as it was once a build withdraws Windows Hello and Proton Pass", () => {
+      const strip = (creation: LaptopCreation) =>
+        withoutManager(withoutManager(creation, "windows_hello"), "proton")
+      const edge = sheet(UA.windows11Edge, { creation: strip(laptopCreationFor(UA.windows11Edge)) })
+      expect(ids(edge)).toEqual(["phone-or-key"])
+      expect(edge.line?.kind).toBe("install-extension")
+      const steered = sheet(UA.windows11Edge, {
+        creation: strip(laptopCreationFor(UA.windows11Edge)),
+        extension: "1password",
+        refusedOften: true,
+      })
+      expect(steered).toMatchObject({ selected: "phone-or-key", line: { kind: "steered" } })
+      const firefox = sheet(UA.windowsFirefox, {
+        creation: strip(laptopCreationFor(UA.windowsFirefox)),
+      })
+      expect(ids(firefox)).toEqual(["phone-or-key"])
+      for (const s of [edge, steered, firefox]) {
+        for (const o of s.options) expect(o.helloWarning).toBeUndefined()
+      }
     })
 
     it("says on Windows 10, before the prompt, that Windows Hello can't hold the passkey", () => {

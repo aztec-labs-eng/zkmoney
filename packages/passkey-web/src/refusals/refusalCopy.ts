@@ -261,8 +261,8 @@ export const PHONE_STEPS_COPY = {
     },
   },
   /**
-   * Where another browser on Windows or Linux keeps phone creation and Chrome would not: a line over
-   * the picker, its lead set in bold.
+   * Where another browser on Windows or Linux can save only in an extension or Windows Hello and
+   * Chrome would save in Google Password Manager: a line over the picker, its lead set in bold.
    */
   chromeTip: {
     lead: "Chrome recommended.",
