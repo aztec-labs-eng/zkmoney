@@ -13,14 +13,14 @@ export interface BackupSignInFacts {
   backupEligible?: boolean
   /** The provider this browser's record names for the passkey, when it holds one. */
   aaguid?: string
+  /** Set once the sign-in reported its end. One facts object stands for one sign-in. */
+  ended?: true
 }
 
-/** Facts already reported. One facts object stands for one sign-in, so its first end wins. */
-const reported = new WeakSet<BackupSignInFacts>()
-
+/** The sign-in's first end is the one it reports. */
 export function noteBackupSignIn(outcome: BackupSignInOutcome, facts: BackupSignInFacts): void {
-  if (reported.has(facts)) return
-  reported.add(facts)
+  if (facts.ended) return
+  facts.ended = true
   reportBackupPasskeySignIn(
     outcome,
     backupSignInFacts({ backupEligible: facts.backupEligible }, { aaguid: facts.aaguid }),
