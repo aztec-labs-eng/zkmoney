@@ -473,5 +473,6 @@ export default migrated({
     "test/features/backupPasskey/backupReminderLine.test.tsx",
     "test/features/backupPasskey/accountHistory.test.ts",
     "test/features/savings/savingsEstimate.test.ts",
+    "test/features/savings/savingsPrice.test.ts",
   ],
 })

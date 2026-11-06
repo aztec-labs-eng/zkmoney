@@ -103,7 +103,12 @@ import {
 import type { RailPending } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
-import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
+import {
+  NO_PRICE,
+  savingsMovesReplay,
+  savingsPrice,
+  savingsResource,
+} from "../features/savings/savingsTasks"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import {
@@ -347,6 +352,7 @@ export function sessionTasks(session: Core) {
         session,
       }),
     )
+    const price = savingsPrice(savings)
     const paylinks = paylinkSweep(
       { wallet, account, token, contractService },
       chainPass({
@@ -379,6 +385,7 @@ export function sessionTasks(session: Core) {
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
       savingsLookup({ wallet, account, scan, lookup: savingsRescanToken(session.page) }),
+      price.task,
       savingsMovesReplay({ wallet, account, token, savings }, milestones, {
         rescan,
         savingsToken: savingsRescanToken(session.page),
@@ -457,7 +464,7 @@ export function sessionTasks(session: Core) {
         }),
       )
     }
-    return { scan, savings, paylinks, claim, tasks }
+    return { scan, savings, price, paylinks, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -635,6 +642,7 @@ export function sessionTasks(session: Core) {
       registrationDetection: detection,
       registrationIdentity: entering,
       registrationRefunds: refunds,
+      savingsPrice: work?.price.task ?? null,
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
@@ -711,6 +719,8 @@ export function sessionTasks(session: Core) {
       },
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
+      /** The vault's share price; null for a visitor. */
+      savingsPrice: work?.price.price ?? NO_PRICE,
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
     },
@@ -756,6 +766,7 @@ declare module "../session/session" {
     sipaPipeline: Services["sipaPipeline"]
     fundDeposit: Services["fundDeposit"]
     savings: Services["savings"]
+    savingsPrice: Services["savingsPrice"]
     paylinkSweep: Services["paylinkSweep"]
   }
 }

@@ -34,7 +34,6 @@ import {
   type SavingsMoveRecord,
   type SavingsMoves,
   type SavingsMoveStage,
-  type SavingsPrice,
   type SavingsQuote,
   type SavingsSource,
   type SkySavings,
@@ -211,9 +210,6 @@ export async function openSavings(deps: SavingsDeps): Promise<SavingsSource | nu
   return sky ? createSavingsSource({ ...deps, ...(await accountKitOf(deps.session)) }, sky) : null
 }
 
-/** How long one price read answers for; Home and the move sheet read together. */
-const PRICE_TTL_MS = 5_000
-
 /**
  * `runBurn` drops a seed that never went out (a cancel, a burn a node refused for a pending one);
  * the move goes with it. A seed kept as failed keeps its move, whose row reads Failed.
@@ -292,20 +288,8 @@ export function createSavingsSource(
     tokenAddress: AztecAddress.fromStringUnsafe(savings.l2Token).toString(),
   }
 
-  let lastRead: { at: number; value: Promise<SavingsPrice> } | undefined
-
-  const readPrice = () => {
-    const now = Date.now()
-    if (lastRead && now - lastRead.at < PRICE_TTL_MS) return lastRead.value
-    const value = vault().then((address) =>
-      readSavingsPrice(client, address, { l1ChainId: config.l1ChainId }),
-    )
-    lastRead = { at: now, value }
-    value.catch(() => {
-      if (lastRead?.value === value) lastRead = undefined
-    })
-    return value
-  }
+  const readPrice = async () =>
+    readSavingsPrice(client, await vault(), { l1ChainId: config.l1ChainId })
 
   // The last quote given for each move: what its review showed.
   const reviewed = new Map<string, SavingsQuote>()

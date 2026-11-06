@@ -22,7 +22,17 @@ const LOOKUP_AFTER: After = { firstBalance: true }
  * stays hidden.
  */
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
-  const { milestones, withdrawals, balances, savings, savingsMoves, page } = useSession()
+  const {
+    milestones,
+    withdrawals,
+    balances,
+    savings,
+    savingsMoves,
+    savingsPrice,
+    tasks,
+    wake,
+    page,
+  } = useSession()
   const { pace } = page
   const ready = useAfter(milestones, LOOKUP_AFTER)
   const built = useResource(savings)
@@ -59,7 +69,14 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     return pace.every(SAVINGS_SETTLE_INTERVAL_MS, pass) // slice-check-ignore: ZKM-1629
   }, [source, pending, unadopted, pace])
   return (
-    <SavingsProvider source={source} balances={balances.records}>
+    <SavingsProvider
+      source={source}
+      balances={balances.records}
+      price={savingsPrice}
+      refresh={async () => {
+        if (tasks.savingsPrice) await wake(tasks.savingsPrice)
+      }}
+    >
       {children}
     </SavingsProvider>
   )

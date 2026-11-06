@@ -1,10 +1,13 @@
 import { useSyncExternalStore } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import {
+  memoryStore,
   resource,
   task,
   within,
   type Milestones,
   type Resource,
+  type SavingsPrice,
   type SavingsSource,
   type Task,
 } from "@obsidion/front-core"
@@ -33,6 +36,34 @@ export const savingsResource = (
   resource("savings", { from, backoff: RETRY }, (ready, { signal }) =>
     within(open(...ready), "savings", { signal }),
   )
+
+/** How often the vault's share price is read while the page shows. */
+const SAVINGS_PRICE_INTERVAL_MS = 60_000
+
+/**
+ * The vault's share price, read after the first balance and then every minute: undefined before
+ * the first read answers, null once it failed or without Savings. A later failure keeps the price.
+ */
+export function savingsPrice(savings: Resource<SavingsSource | null>) {
+  const price = memoryStore<SavingsPrice | null | undefined>(undefined)
+  return {
+    price: price.readonly,
+    task: task("savingsPrice", {
+      needs: { savings },
+      after: { firstBalance: true },
+      every: SAVINGS_PRICE_INTERVAL_MS,
+      async run({ savings, signal }) {
+        const read = savings
+          ? await bestEffort("unknown", within(savings.readPrice(), "savings price", { signal }))
+          : undefined
+        if (!signal.aborted) price.set(read ?? price.get() ?? null)
+      },
+    }),
+  }
+}
+
+/** A visitor's: it holds no Savings. */
+export const NO_PRICE = memoryStore<SavingsPrice | null | undefined>(null).readonly
 
 /** The latest replay on this page: the account it ran for and whether it ended clean. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1629

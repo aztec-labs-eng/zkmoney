@@ -1,21 +1,10 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react"
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react"
 import { savingsValue } from "../core/services/savings/savingsMath"
 import type { SavingsPosition, SavingsPrice, SavingsSource } from "../core/services/savings/types"
 import { selectEntry, type BalanceEntry } from "../engine/balances"
 import type { RecordSet } from "../engine/persistentStore"
 import type { ReadonlyStore } from "../engine/store"
 import { useStore } from "../hooks/useStore"
-
-export const SAVINGS_PRICE_INTERVAL_MS = 60_000
 
 interface SavingsContextValue {
   /** Null where the profile lists no savings asset; `useSavings` then reports `available: false`. */
@@ -35,15 +24,21 @@ const SavingsContext = createContext<SavingsContextValue>({
 
 /**
  * Holds the Savings position for every Savings surface: the shares the wallet's sync keeps in the
- * balance store, as Main's balance, valued at the vault's share price read on L1 on a cadence.
+ * balance store, as Main's balance, valued at the vault's share price the session reads.
  */
 export function SavingsProvider({
   source,
   balances,
+  price: prices,
+  refresh,
   children,
 }: {
   source: SavingsSource | null
   balances: ReadonlyStore<RecordSet<BalanceEntry>>
+  /** Undefined until the first read answers, null while none has been read. */
+  price: ReadonlyStore<SavingsPrice | null | undefined>
+  /** Reads the price again now. */
+  refresh(): Promise<void>
   children: ReactNode
 }) {
   const entry = useStore(
@@ -56,33 +51,8 @@ export function SavingsProvider({
   )
   const shares = entry?.atomic
 
-  // Tagged with its source, so a new source starts unread; only the latest read lands.
-  const [read, setRead] = useState<{ source: SavingsSource; price: SavingsPrice | null }>()
-  const latest = useRef(0)
-  const refresh = useCallback(async () => {
-    if (!source) return
-    const id = ++latest.current
-    let price: SavingsPrice | undefined
-    try {
-      price = await source.readPrice()
-    } catch (err) {
-      console.warn("[useSavings] price read failed:", err)
-    }
-    if (id !== latest.current) return
-    setRead((prev) => ({
-      source,
-      price: price ?? (prev?.source === source ? prev.price : null),
-    }))
-  }, [source])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!source) return
-    void refresh()
-    const timer = setInterval(() => void refresh(), SAVINGS_PRICE_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [source, refresh])
-
-  const price = read?.source === source ? read.price : undefined
+  const read = useStore(prices)
+  const price = source ? read : undefined
   const hydrated = price !== undefined && shares !== undefined
   const position = useMemo<SavingsPosition | null>(
     () =>

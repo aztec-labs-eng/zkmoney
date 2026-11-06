@@ -56,7 +56,8 @@ vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOri
 }))
 /** The Savings moves replay's outcome. */
 let replayed: boolean | undefined = true
-vi.mock("../../../src/features/savings/savingsTasks", () => ({
+vi.mock("../../../src/features/savings/savingsTasks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/savings/savingsTasks")>()),
   useSavingsMovesReplayed: () => replayed,
 }))
 /** Wall time as the entry reads it. */
