@@ -183,6 +183,7 @@ export function openPage(
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
       connect: (fleet, portal) => readyValue(chain.connectFleetSigner(fleet, portal)),
+      // eslint-disable-next-line local/page-singleton -- ZKM-1778
       oxideClient: () => valueOf(page.contractService(pageWallet()))?.getOxideClient(),
     }))
   // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
