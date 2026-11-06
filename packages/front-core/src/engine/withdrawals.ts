@@ -41,6 +41,8 @@ export interface WithdrawalsDeps {
 export interface Withdrawals {
   /** Saved records, newest first; `hydrated` once they loaded. */
   readonly list: ReadonlyStore<Loaded<WithdrawalRecord>>
+  /** The first read finished, even if it failed. */
+  readonly settled: ReadonlyStore<boolean>
   readonly ready: Promise<void>
   /** Every record, read once. */
   all(): Promise<readonly WithdrawalRecord[]>
@@ -152,6 +154,7 @@ export function createWithdrawals(deps: WithdrawalsDeps): Withdrawals {
 
   return {
     list,
+    settled: derived([store.view], ({ loaded, failed }) => loaded || failed),
     ready: store.ready,
     all,
     get,

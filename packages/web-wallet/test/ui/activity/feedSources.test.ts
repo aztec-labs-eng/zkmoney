@@ -27,8 +27,11 @@ describe("contactActivity", () => {
     const sources = contactActivity(
       { query } as unknown as Transfers,
       { transfers: memoryStore(set([row("b"), row("c")])) },
-      { view: memoryStore(requests) } as unknown as Requests,
-      { list: memoryStore({ records: burns, hydrated: true }) } as unknown as Withdrawals,
+      { view: memoryStore(requests), settled: memoryStore(true) } as unknown as Requests,
+      {
+        list: memoryStore({ records: burns, hydrated: true }),
+        settled: memoryStore(true),
+      } as unknown as Withdrawals,
       { view: memoryStore(set(deposits)) } as unknown as SipaDeposits,
     ).get()
     expect(query).toHaveBeenCalledWith("time", { reverse: true, limit: 100 })
@@ -40,17 +43,31 @@ describe("contactActivity", () => {
     ])
   })
 
+  const read = { records: [], loaded: true, failed: false }
+  const unread = { records: [], loaded: false, failed: false }
+  const failed = { records: [], loaded: false, failed: true }
+  const all = { transfers: read, deposits: read, requests: true, burns: true }
+
   it.each([
-    ["while the transfers load", { records: [], loaded: false, failed: false }, false],
-    ["once they load", { records: [], loaded: true, failed: false }, true],
-    ["once their read fails", { records: [], loaded: false, failed: true }, true],
-  ])("reports hydrated %s", (_, read, hydrated) => {
+    ["every source is read", all, true],
+    ["reads failed", { ...all, transfers: failed, deposits: failed }, true],
+    ["transfers load", { ...all, transfers: unread }, false],
+    ["deposits load", { ...all, deposits: unread }, false],
+    ["requests load", { ...all, requests: false }, false],
+    ["withdrawals load", { ...all, burns: false }, false],
+  ])("hydrated while %s", (_, state, hydrated) => {
     const sources = contactActivity(
-      { query: () => memoryStore<RecordSet<Transaction>>(read) } as unknown as Transfers,
+      { query: () => memoryStore<RecordSet<Transaction>>(state.transfers) } as unknown as Transfers,
       { transfers: memoryStore(set<Transaction>([])) },
-      { view: memoryStore([]) } as unknown as Requests,
-      { list: memoryStore({ records: [], hydrated: true }) } as unknown as Withdrawals,
-      { view: memoryStore(set<SipaDeposit>([])) } as unknown as SipaDeposits,
+      {
+        view: memoryStore([]),
+        settled: memoryStore(state.requests),
+      } as unknown as Requests,
+      {
+        list: memoryStore({ records: [], hydrated: state.burns }),
+        settled: memoryStore(state.burns),
+      } as unknown as Withdrawals,
+      { view: memoryStore<RecordSet<SipaDeposit>>(state.deposits) } as unknown as SipaDeposits,
     ).get()
     expect(sources.hydrated).toBe(hydrated)
   })

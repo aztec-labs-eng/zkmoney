@@ -78,16 +78,18 @@ describe("holdOrder", () => {
     ["gives a free slot to a person found later", [ada], [cleo, ada], 3, ["ada", "cleo"]],
     ["fills an empty list in ranked order", [], [cleo, ada, bob], 2, ["cleo", "ada"]],
   ])("%s", (_, shown, latest, limit, expected) => {
-    expect(tags(holdOrder(shown, latest, limit))).toEqual(expected)
+    expect(tags(holdOrder(shown, latest, [], limit))).toEqual(expected)
   })
 
   it("shows a held row's new details", () => {
     const renamed = { ...ada, name: "Ada L" }
-    expect(holdOrder([ada, bob], [renamed], 2)[0]).toBe(renamed)
+    expect(holdOrder([ada, bob], [renamed], [], 2)[0]).toBe(renamed)
+    // Ada fell out of the ranking, and the contact list still has her new name.
+    expect(holdOrder([ada, bob], [cleo], [renamed], 2)[0]).toBe(renamed)
   })
 
   it("returns the shown list when nothing changed, so a render can settle", () => {
     const shown = [ada, bob]
-    expect(holdOrder(shown, [bob, ada], 2)).toBe(shown)
+    expect(holdOrder(shown, [bob, ada], [], 2)).toBe(shown)
   })
 })

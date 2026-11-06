@@ -29,10 +29,10 @@ export function SendScreen() {
   // The first complete order stays for this visit, though discovery finds more while it is open.
   const [held, setHeld] = useState({ session, rows: NO_ROWS })
   const shown = held.session === session ? held.rows : NO_ROWS
-  const recent = ready ? holdOrder(shown, latest, RECENT_COUNT) : latest
+  const recent = ready ? holdOrder(shown, latest, contacts, RECENT_COUNT) : latest
   if (ready && (held.session !== session || recent !== held.rows))
     setHeld({ session, rows: recent })
-  // Hidden rows keep the list's height until its order is known.
+  // Hidden until its order is known; "View all" hides too, so it never moves under a finger.
   const pending = ready ? "" : styles.sendRecentPending
   // "first-use" fronts "Send via paylink" until the user hides it; "explain" is the "Open" button.
   const [info, setInfo] = useState<"first-use" | "explain">()
@@ -116,7 +116,7 @@ export function SendScreen() {
           )}
           <button
             type="button"
-            className={`zkm-btn-reset ${styles.sendAll}`}
+            className={`zkm-btn-reset ${styles.sendAll} ${pending}`}
             onClick={() => navigate("/contacts")}
           >
             {copy.viewAll}

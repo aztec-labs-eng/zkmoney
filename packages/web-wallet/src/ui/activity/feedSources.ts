@@ -200,12 +200,18 @@ export function contactActivity(
     [
       mergedRows([recent, reads.transfers]),
       requests.view,
+      requests.settled,
       sipaDeposits.view,
       withdrawals.list,
+      withdrawals.settled,
     ] as const,
-    (transactions, requests, deposits, burns) => ({
+    (transactions, requests, requestsSettled, deposits, burns, burnsSettled) => ({
       // A failed read counts as read: the list shows what it has.
-      hydrated: transactions.loaded || transactions.failed,
+      hydrated:
+        (transactions.loaded || transactions.failed) &&
+        (deposits.loaded || deposits.failed) &&
+        requestsSettled &&
+        burnsSettled,
       transactions: transactions.records,
       requests,
       sipaDeposits: deposits.records,

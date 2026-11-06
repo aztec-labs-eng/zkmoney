@@ -79,6 +79,8 @@ export interface Requests {
   readonly view: ReadonlyStore<readonly PaymentRequest[]>
   /** The saved requests and their payments loaded: until then a status may be wrong. */
   readonly loaded: ReadonlyStore<boolean>
+  /** The saved requests' first read finished, even if it failed. */
+  readonly settled: ReadonlyStore<boolean>
   readonly ready: Promise<void>
   /** `view` once loaded; rejects when a read failed. */
   all(): Promise<readonly PaymentRequest[]>
@@ -226,6 +228,7 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
   return {
     view,
     loaded: derived([resolved], ({ loaded, failed }) => loaded && !failed),
+    settled: derived([store.view], ({ loaded, failed }) => loaded || failed),
     ready: store.ready,
     all,
     get: store.get,

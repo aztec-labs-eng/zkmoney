@@ -54,9 +54,11 @@ export function recentPeople(
 export function holdOrder(
   shown: readonly ContactRow[],
   latest: readonly ContactRow[],
+  contacts: readonly ContactRow[],
   limit: number,
 ): readonly ContactRow[] {
-  const byId = new Map(latest.map((row) => [row.id, row]))
+  // `contacts` refreshes a row that fell out of `latest`.
+  const byId = new Map([...contacts, ...latest].map((row) => [row.id, row]))
   const kept = shown.map((row) => byId.get(row.id) ?? row)
   const ids = new Set(shown.map((row) => row.id))
   const next = [...kept, ...latest.filter((row) => !ids.has(row.id))].slice(0, limit)
