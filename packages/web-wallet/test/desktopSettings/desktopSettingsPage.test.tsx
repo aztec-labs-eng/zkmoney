@@ -56,6 +56,7 @@ function state(overrides: Partial<DesktopSettingsState> = {}): DesktopSettingsSt
     builtAt: "2026-09-01T00:00:00.000Z",
     profile: { url: SHAPED, overridden: false, baked: BAKED },
     profileProbe: { state: "ok", overridden: false },
+    tor: null,
     ...overrides,
   }
 }

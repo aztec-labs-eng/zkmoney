@@ -28,9 +28,10 @@ async function waitFor(check) {
 
 /**
  * An https JSON-RPC upstream. It answers each message with `result: params[0]` (a non-JSON body
- * is echoed) and records every request with the port it came from. Path /redirect answers 307,
- * /hang never answers, /big answers 1 KB, /cut sends part of an answer and resets, and /hold
- * answers when `release()` is called. `refuse(request)` true answers 403.
+ * is echoed) and records every request with the port it came from. Path /redirect answers 307 to
+ * plain http, /hop/<n> redirects to /hop/<n-1> down to 0, /hang never answers, /big answers 1 KB,
+ * /cut sends part of an answer and resets, and /hold answers when `release()` is called.
+ * `refuse(request)` true answers 403.
  */
 async function startUpstream({ refuse = () => false } = {}) {
   const seen = { connections: 0, closed: 0, requests: [] }
@@ -70,8 +71,10 @@ async function startUpstream({ refuse = () => false } = {}) {
         response.end(zlib.gzipSync(body))
         return
       }
-      if (request.url === "/redirect") {
-        response.writeHead(307, { Location: "https://elsewhere.example.invalid/" })
+      const hop = /^\/hop\/(\d+)$/.exec(request.url)
+      if (request.url === "/redirect" || (hop && hop[1] !== "0")) {
+        const location = hop ? `/hop/${hop[1] - 1}` : "http://elsewhere.example.invalid/"
+        response.writeHead(307, { Location: location })
         response.end()
         return
       }
@@ -112,13 +115,15 @@ async function startSocks() {
   const server = net.createServer((client) => {
     let buffer = Buffer.alloc(0)
     let stage = "greeting"
-    const record = {}
+    // A client that offers no username/password gets no-auth, recorded as a null username.
+    const record = { username: null }
     const onData = (chunk) => {
       buffer = Buffer.concat([buffer, chunk])
       if (stage === "greeting" && buffer.length >= 2 && buffer.length >= 2 + buffer[1]) {
+        const auth = buffer.subarray(2, 2 + buffer[1]).includes(2)
         buffer = buffer.subarray(2 + buffer[1])
-        client.write(Buffer.from([5, 2]))
-        stage = "auth"
+        client.write(Buffer.from([5, auth ? 2 : 0]))
+        stage = auth ? "auth" : "request"
       }
       if (stage === "auth" && buffer.length >= 2) {
         const ulen = buffer[1]
@@ -141,7 +146,9 @@ async function startSocks() {
         const rest = buffer.subarray(4 + addrLength + 2)
         stage = "open"
         client.off("data", onData)
-        const target = net.connect(record.port, record.host, () => {
+        // `*.test` names stand for a remote host; they reach the local upstream.
+        const host = record.host.endsWith(".test") ? "127.0.0.1" : record.host
+        const target = net.connect(record.port, host, () => {
           record.relayPort = target.localPort
           connections.push(record)
           client.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]))
@@ -159,11 +166,12 @@ async function startSocks() {
   return { port, connections }
 }
 
-/** The launcher's local server, serving createServiceProxy(options) and `proxies`. */
-async function startLauncher({ proxies = {}, ...options }) {
+/** The launcher's local server, serving createServiceProxy(options), `proxies` and `torRoute`. */
+async function startLauncher({ proxies = {}, torRoute = null, services = {}, ...options }) {
   const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-svc-"))
   const serviceProxy = createServiceProxy({
     agentOptions: { rejectUnauthorized: false },
+    services,
     ...options,
   })
   const server = createLocalHttpsServer({
@@ -173,6 +181,7 @@ async function startLauncher({ proxies = {}, ...options }) {
     keyPem: key,
     proxies,
     serviceProxy,
+    torRoute,
   })
   const port = await listenOnLoopback(server)
   after(() => {

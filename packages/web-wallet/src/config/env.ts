@@ -19,7 +19,7 @@ import {
   type EndpointKind,
   type EndpointOverrides,
 } from "./endpointOverrides"
-import { getDesktopL1Bridge } from "../platform/desktopBridge"
+import { desktopTor, getDesktopL1Bridge, type DesktopTor } from "../platform/desktopBridge"
 import {
   CLAIM_FPC_FUNDING,
   l1ChainIdForNetwork,
@@ -96,6 +96,8 @@ export type WebWalletConfig = {
    * missing from `sourceRollups`, so nothing here can say their deployments hold nothing.
    */
   sourceRollupIssues?: readonly WalletSourceRollupIssue[]
+  /** zk.money Desktop's Tor, read from the launcher once at boot; undefined off the launcher. */
+  desktopTor?: DesktopTor
   /** L1 chain the accounts and the Registry live on. */
   l1ChainId: number
   /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
@@ -339,8 +341,11 @@ export function loadConfig(
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
     predicate: resolvePredicateConfig(env, network),
+    ...withDesktopTor(desktopTor()),
   }
 }
+
+const withDesktopTor = (tor: DesktopTor | undefined) => (tor ? { desktopTor: tor } : {})
 
 /** Test injections; every default reads the build's own `import.meta.env`. */
 export interface ResolveBootConfigInput {

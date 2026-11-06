@@ -28,7 +28,8 @@ function createWalletSession({
   // (enabled) => void — called when the settings entry turns on or off.
   onMenuChange,
   onSpawnError,
-  // The wallet's Chrome exited with no relaunch pending, or while quitting.
+  // (byClose) => void — the wallet's Chrome exited with no relaunch pending, or while quitting;
+  // `byClose` is true when the exit follows a `close()`.
   onClosed,
   isQuitting,
   log = console,
@@ -38,6 +39,8 @@ function createWalletSession({
   let answered = false
   // From the close command until the replacement is spawned.
   let pending = false
+  // True from when `close()` sends its close command until Chrome exits.
+  let closing = false
   let menuShown = false
   // Settings-window launches that have not exited yet.
   const handoffs = new Set()
@@ -77,7 +80,8 @@ function createWalletSession({
       })
     })
 
-  const settingsAvailable = () => current !== null && answered && !pending && !isQuitting()
+  const settingsAvailable = () =>
+    current !== null && answered && !pending && !closing && !isQuitting()
   const refreshMenu = () => {
     const enabled = settingsAvailable()
     if (enabled === menuShown) return
@@ -95,7 +99,9 @@ function createWalletSession({
     if (current === child) current = null
     refreshMenu()
     if (!pending || isQuitting()) {
-      onClosed()
+      const byClose = closing
+      closing = false
+      onClosed(byClose)
       return
     }
     const [startPath] = await Promise.all([chooseStartPath(), endHandoffs()])
@@ -137,22 +143,44 @@ function createWalletSession({
   // "accepted" once the close command is written or Chrome exits anyway, since the asking window
   // closes with Chrome.
   async function relaunch() {
-    if (pending) return "already-relaunching"
+    if (pending || closing) return "already-relaunching"
     if (current === null || isQuitting()) throw new Error("The wallet is not running")
-    const child = current
     pending = true
-    refreshMenu()
     try {
-      await closeChrome(child)
+      await sendClose(current)
     } catch (error) {
-      // A pipe that refuses the command usually means Chrome is already exiting, and its exit
-      // handler then owns the restart. Only a Chrome still running calls the relaunch off.
-      if (await exitsWithin(child, CLOSE_GRACE_MS)) return "accepted"
       pending = false
       refreshMenu()
       throw error
     }
     return "accepted"
+  }
+
+  // Closes Chrome the way relaunch does, then `onClosed(true)` runs. A second call answers
+  // "already-relaunching" and leaves the first in place.
+  async function close() {
+    if (pending || closing) return "already-relaunching"
+    if (current === null || isQuitting()) throw new Error("The wallet is not running")
+    closing = true
+    try {
+      await sendClose(current)
+    } catch (error) {
+      closing = false
+      refreshMenu()
+      throw error
+    }
+    return "accepted"
+  }
+
+  async function sendClose(child) {
+    refreshMenu()
+    try {
+      await closeChrome(child)
+    } catch (error) {
+      // A pipe that refuses the command usually means Chrome is already exiting, and its exit
+      // handler takes over. Fail only if Chrome is still running after the grace period.
+      if (!(await exitsWithin(child, CLOSE_GRACE_MS))) throw error
+    }
   }
 
   function openSettings() {
@@ -177,7 +205,7 @@ function createWalletSession({
     if (current && !current.killed) current.kill("SIGTERM")
   }
 
-  return { launch, relaunch, openSettings, stop }
+  return { launch, relaunch, close, openSettings, stop }
 }
 
 module.exports = { createWalletSession }

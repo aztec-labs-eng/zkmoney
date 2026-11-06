@@ -28,14 +28,19 @@ describe("readDesktopSettingsState", () => {
       builtAt: undefined,
       profile: { url: null, overridden: false, baked: null },
       profileProbe: null,
+      tor: null,
     })
   })
 
   it("keeps a well-formed state as sent", () => {
     const state = {
       token: "t",
-      values: { configProfileUrl: "https://cdn.example/profiles/v5/current.json" },
-      sources: { configProfileUrl: "env", bootFromBakedProfile: null },
+      values: {
+        configProfileUrl: "https://cdn.example/profiles/v5/current.json",
+        torEnabled: true,
+        torProxy: "127.0.0.1:9050",
+      },
+      sources: { configProfileUrl: "env", bootFromBakedProfile: null, torEnabled: "file" },
       problems: [
         { key: null, source: "file", message: "bad json" },
         { key: "bootFromBakedProfile", source: "env", message: "not a flag" },
@@ -47,11 +52,12 @@ describe("readDesktopSettingsState", () => {
         baked: { current: "0.5.1", publishedAt: "2026-08-01T00:00:00.000Z" },
       },
       profileProbe: { state: "ok", detail: null, overridden: true, bakedExpired: false },
+      tor: { saved: true, proxy: "127.0.0.1:9050", running: true, state: "unreachable" },
     }
     inject(state)
     expect(readDesktopSettingsState()).toEqual({
       ...state,
-      sources: { configProfileUrl: "env" },
+      sources: { configProfileUrl: "env", torEnabled: "file" },
       profileProbe: { state: "ok", detail: null, overridden: true, bakedExpired: false },
     })
   })
@@ -65,6 +71,7 @@ describe("readDesktopSettingsState", () => {
       builtAt: 5,
       profile: { url: 7, overridden: "no", baked: { current: "0.5.1" } },
       profileProbe: { state: "broken" },
+      tor: { saved: "yes", running: true },
     })
     expect(readDesktopSettingsState()).toEqual({
       token: "t",
@@ -74,6 +81,7 @@ describe("readDesktopSettingsState", () => {
       builtAt: undefined,
       profile: { url: null, overridden: false, baked: null },
       profileProbe: null,
+      tor: null,
     })
   })
 })

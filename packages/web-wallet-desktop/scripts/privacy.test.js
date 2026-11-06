@@ -1,12 +1,13 @@
 "use strict"
-// Privacy properties of the /svc proxy, end to end: wallet-shaped JSON-RPC through the launcher's
+// Privacy properties of the launcher's Tor traffic, end to end: wallet-shaped JSON-RPC through its
 // server, a fake Tor, and an upstream. The wallet side (a client made without a group gets one of
 // its own; the hosted build sends one plain batch) is web-wallet's l1Transport.test.ts.
-const { test } = require("node:test")
+const { after, test } = require("node:test")
 const assert = require("node:assert/strict")
-const { L1_SERVICE } = require("../src/proxy")
+const http = require("node:http")
+const { L1_SERVICE, createTorRoute, torFetch } = require("../src/proxy")
 const { createTorStatus } = require("../src/torProxy")
-const { post, startLauncher, startSocks, startUpstream } = require("./fake-tor")
+const { listen, post, startLauncher, startSocks, startUpstream } = require("./fake-tor")
 
 const PASSWORD = "launch-secret"
 const A = "0x00000000000000000000000000000000000000a1"
@@ -191,4 +192,67 @@ test("after three refused circuits the page gets the 403; an answer already begu
 
   assert.equal((await send(port, "shared", batch(A), `${upstream.url}/cut`)).status, 502)
   assert.equal(upstream.seen.requests.length, 4)
+})
+
+// The launcher's own requests under Tor: the configured proxies and the profile probe.
+async function launcherTor(torUp = () => true) {
+  const upstream = await startUpstream()
+  const socks = await startSocks()
+  const torRoute = createTorRoute({
+    socksPort: socks.port,
+    torUp,
+    agentOptions: { rejectUnauthorized: false },
+  })
+  after(() => torRoute.destroy())
+  // A remote-looking name, which only the fake SOCKS server resolves.
+  const remote = upstream.url.replace("127.0.0.1", "upstream.test")
+  return { upstream, socks, torRoute, remote }
+}
+
+test("the launcher's own requests go through SOCKS with no username, and none while Tor is down", async () => {
+  let up = true
+  const { upstream, socks, torRoute, remote } = await launcherTor(() => up)
+  const port = await startLauncher({ proxies: { "/svc/predicate": remote }, torRoute })
+  const fetchTor = torFetch(torRoute)
+
+  assert.equal((await post(port, "/svc/predicate/check")).status, 200)
+  assert.equal((await fetchTor(`${remote}/profile.json`)).status, 200)
+  assert.deepEqual(
+    upstream.seen.requests.map((r) => r.path),
+    ["/check", "/profile.json"],
+  )
+  assert.ok(socks.connections.length > 0)
+  assert.ok(socks.connections.every((c) => c.username === null))
+
+  up = false
+  const connections = socks.connections.length
+  assert.equal((await post(port, "/svc/predicate/check")).status, 503)
+  await assert.rejects(fetchTor(`${remote}/profile.json`), /Tor is not connected/)
+  assert.equal(upstream.seen.requests.length, 2)
+  assert.equal(socks.connections.length, connections)
+
+  // Loopback never leaves the machine: dialed directly.
+  up = true
+  const local = http.createServer((_request, response) => response.end("{}"))
+  const localPort = await listen(local)
+  after(() => {
+    local.closeAllConnections()
+    local.close()
+  })
+  assert.equal((await fetchTor(`http://127.0.0.1:${localPort}/`)).status, 200)
+  assert.equal(socks.connections.length, connections)
+})
+
+test("the probe's fetch follows at most three https redirects, and caps the body", async () => {
+  const { upstream, remote, torRoute } = await launcherTor()
+  const fetchTor = torFetch(torRoute, { bodyLimit: 512 })
+
+  assert.equal((await fetchTor(`${remote}/hop/3`)).status, 200)
+  assert.deepEqual(
+    upstream.seen.requests.map((r) => r.path),
+    ["/hop/3", "/hop/2", "/hop/1", "/hop/0"],
+  )
+  await assert.rejects(fetchTor(`${remote}/hop/4`), /too many redirects/)
+  await assert.rejects(fetchTor(`${remote}/redirect`), /redirected off https/)
+  await assert.rejects(fetchTor(`${remote}/big`), /too large/)
 })

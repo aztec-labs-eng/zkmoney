@@ -24,6 +24,12 @@ export default {
   toggleBalance: "Toggle balance visibility",
   syncing: "Syncing deposits",
   syncingProgress: "Syncing deposits - {percent}%",
+  tor: {
+    connected: "Tor on",
+    unreachable: "Tor not connected",
+    title:
+      "zk.money Desktop sends the wallet's traffic through your Tor proxy. Settings → Endpoints says what it covers.",
+  },
   apy: "{apy} APY",
   apyTitle: "Current APY. The rate is variable and set by Sky.",
   earnedTitle: "What your Savings balance is worth above what it cost you, at today's share price.",

@@ -90,7 +90,7 @@ real hostname gets the MAP rule so the production origin resolves to the local s
 disappears behind `:443`, so `localPort: 0` = any free port is fine); on testnet the enclave proxy
 target is the oxide TEE ELB — the same literal as web-wallet's `vercel.json` rewrite.
 
-Runtime env overrides: `OBSIDION_LOCAL_START_PATH`, `OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET` (the sandbox `/svc/enclave` proxy target), `OBSIDION_CONFIG_PROFILE_URL`, `OBSIDION_BOOT_FROM_BAKED_PROFILE=1`, `OBSIDION_TOR_ENABLED=1`, `OBSIDION_TOR_PROXY` (see [Tor](#tor)), `CHROME_PATH`. Set the page hostname with `DESKTOP_PAGE_HOSTNAME` at build time; startup rejects a hostname that differs from the bundle metadata.
+Runtime env overrides: `OBSIDION_LOCAL_START_PATH`, `OBSIDION_LOCAL_TEST_TYPE=0`, `OBSIDION_ENCLAVE_TARGET` (the sandbox `/svc/enclave` proxy target), `OBSIDION_CONFIG_PROFILE_URL`, `OBSIDION_BOOT_FROM_BAKED_PROFILE=1`, `OBSIDION_TOR_ENABLED` and `OBSIDION_TOR_PROXY` (see [Tor](#tor)), `CHROME_PATH`. Set the page hostname with `DESKTOP_PAGE_HOSTNAME` at build time; startup rejects a hostname that differs from the bundle metadata.
 
 Branding: `build/icon.png` (the wallet logo, from front-core's `obsidionLogos`) is the
 electron-builder app-icon source — auto-converted to icns/ico/png per platform at package time.
@@ -100,9 +100,19 @@ it ever does, the web-root file wins.
 
 ## Tor
 
-The app does not ship Tor. It uses a SOCKS5 proxy the user runs on this computer: Tor Browser (`127.0.0.1:9150`, the default), a system Tor (`127.0.0.1:9050`), or another SOCKS5 proxy. `OBSIDION_TOR_ENABLED=1` turns Tor on and `OBSIDION_TOR_PROXY` sets the address; Tor is off by default.
+The app does not ship Tor. It uses a SOCKS5 proxy the user runs on this computer: Tor Browser (`127.0.0.1:9150`, the default), a system Tor (`127.0.0.1:9050`), or another SOCKS5 proxy.
 
-With Tor on, `src/torProxy.js` checks the proxy before any local listener starts: it must answer a SOCKS5 greeting and accept username and password login. If it does not, a dialog offers to retry or quit; there is no fallback to a direct connection. While the app runs, the launcher checks the proxy every 5 s. The launcher never starts, stops or restarts the proxy. The L1 proxy dials each group with its own SOCKS username. Chrome sends its other traffic, Aztec node requests included, through the same proxy with no username. The wallet hostname and loopback bypass the proxy, and Chrome resolves only loopback names itself.
+Tor is a user setting, off by default, saved in `<userData>/endpoints.json`:
+
+```json
+{ "tor": { "enabled": true, "proxy": "127.0.0.1:9150" } }
+```
+
+`OBSIDION_TOR_ENABLED` (`1` or `0`) and `OBSIDION_TOR_PROXY` override the saved values (`torSetting` in `src/config.js`). An invalid value is reported and skipped. The proxy must be `127.0.0.1:<port>` or `localhost:<port>`. The settings page's **Tor proxy** section saves a value only when the user changes it, never while the environment sets it, and its **Test** button checks an address. The launcher reads the setting once, at start; a settings relaunch that changes it closes Chrome and restarts the launcher (`app.relaunch`). What Tor covers, for users: [Using Tor](../desktop-download-web/content/desktop.md#using-tor).
+
+With Tor on, `src/torProxy.js` checks the proxy before any local listener starts: it must answer a SOCKS5 greeting and accept username and password login. If it does not, a dialog offers to retry or quit, plus "Turn off Tor and relaunch" when the saved setting turned it on; there is no fallback to a direct connection. While the app runs, the launcher checks the proxy every 5 s. The launcher never starts, stops or restarts the proxy.
+
+The L1 proxy dials each group with its own SOCKS username. Chrome's other traffic and the launcher's own requests (`createTorRoute`: the configured proxies and the profile probe) share the proxy with no username. They fail closed: the proxies answer 503 while the Tor proxy is not answering, and the probe counts the profile as unreachable. Only a loopback target (the sandbox) is dialed directly. Under Tor the probe allows 30 s per attempt, follows at most three https redirects and reads at most 1 MiB.
 
 ### The `/svc/<service>` proxy
 

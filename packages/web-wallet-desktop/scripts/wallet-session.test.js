@@ -87,7 +87,10 @@ function harness() {
       h.menu = enabled
     },
     onSpawnError: (error) => h.spawnErrors.push(error),
-    onClosed: () => h.closed++,
+    onClosed: (byClose) => {
+      h.closed++
+      h.byClose = byClose
+    },
     isQuitting: () => h.quitting,
     log: { warn: (...args) => h.warnings.push(args) },
   })
@@ -188,6 +191,29 @@ test("a Chrome that hands its launch to another and exits never turns the entry 
   await settle()
   assert.equal(h.menu, false)
   assert.equal(h.closed, 1)
+})
+
+test("a close sends Browser.close, survives a second close, and reports itself at Chrome's exit, starting nothing", async () => {
+  const h = harness()
+  const first = await started(h)
+
+  const reply = h.session.close()
+  assert.equal(h.menu, false)
+  assert.deepEqual(first.pipe.writes, [GET_VERSION, BROWSER_CLOSE])
+  first.pipe.callbacks[1]()
+  assert.equal(await reply, "accepted")
+  assert.equal(await h.session.relaunch(), "already-relaunching")
+  assert.equal(await h.session.close(), "already-relaunching")
+  h.session.openSettings()
+  assert.equal(h.helpers.length, 0)
+
+  first.emit("exit", 0, null)
+  await settle()
+  assert.equal(h.closed, 1)
+  assert.equal(h.byClose, true)
+  assert.equal(h.probes.length, 0)
+  assert.equal(h.chromes.length, 1)
+  assert.deepEqual(first.kills, [])
 })
 
 test("a probe the pipe refuses leaves the entry off; a relaunch is still possible", async () => {
@@ -481,6 +507,7 @@ test("closing the wallet's Chrome with no relaunch pending quits the app", async
   h.chromes[0].emit("exit", 0, null)
   await settle()
   assert.equal(h.closed, 1)
+  assert.equal(h.byClose, false)
   assert.equal(h.probes.length, 0)
   assert.equal(h.menu, false)
 })

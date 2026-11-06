@@ -401,6 +401,7 @@ function Home() {
   const requestedClaim = useStore(claims.state, (s) => s.requested)
   const shownClaim = requestedClaim ?? claimFragment
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
+  const torState = page.config.desktopTor === "off" ? undefined : page.config.desktopTor
   const { requests: requestItems, feed: feedItems } = selectHome(feed)
 
   const receive: HomeAction = {
@@ -497,6 +498,22 @@ function Home() {
                 iconLeading
                 labelFontSize={12}
               />
+            )}
+            {torState && (
+              <button
+                type="button"
+                className="zkm-btn-reset"
+                title={copy.tor.title}
+                data-testid="home-tor-marker"
+                onClick={() => navigate("/settings")}
+              >
+                <LiquidGlassPill
+                  label={copy.tor[torState]}
+                  icon="lock-shield"
+                  iconLeading
+                  labelFontSize={12}
+                />
+              </button>
             )}
             {customEndpoints && (
               <CustomEndpointsPill

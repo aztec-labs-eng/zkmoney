@@ -52,6 +52,10 @@ Every Ethereum RPC the wallet runs on must also serve `eth_simulateV1` with a st
 
 The enclave URL is routing, not trust. Before encrypting anything to an enclave, the wallet fetches its attestation and requires that enclave's keys to match its registration on the L1 `TeeRegistry` the portal is bound to (`FleetSigner.connect`), and the registry admits only enclaves that run its PCR0, so a fake enclave gets nothing and a relay sees only ciphertext. A self-hosted enclave must be registered on that `TeeRegistry` the same way and must answer with permissive CORS headers, because the browser dials it directly.
 
+## Desktop and Tor
+
+zk.money Desktop sends every L1 read through the launcher's `/svc/l1/<group>` proxy and can send its traffic through a Tor proxy the user runs, such as Tor Browser ([launcher README](../../packages/web-wallet-desktop/README.md#tor); for users, [Using Tor](../../packages/desktop-download-web/content/desktop.md#using-tor)). The hosted wallet has neither. With Tor on (the bridge lists `tor`), the wallet allows 30 s per L1 request instead of 15 s, shows a Tor marker on Home, and the endpoint editor notes what Tor leaves out: a personal API key, and the L1 submit helper, which opens outside Tor.
+
 ## Reporting
 
 The skipped-check and profile-skew events go through the wallet's analytics, which only sends with the user's consent, and carry bounded fields (the failing L1 call, the two version numbers), never a URL or a raw error. No safety property depends on an operator seeing them: a skewed profile already stops every boot.

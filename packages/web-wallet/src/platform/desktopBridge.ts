@@ -110,6 +110,31 @@ export function desktopTorEnabled(): boolean {
   return getDesktopL1Bridge()?.capabilities.includes("tor") ?? false
 }
 
+export type DesktopTorState = "connected" | "unreachable"
+
+export function parseTorState(raw: unknown): DesktopTorState | null {
+  return raw === "connected" || raw === "unreachable" ? raw : null
+}
+
+/**
+ * The launcher's Tor as it was when this page loaded; null when Tor is off or there is no launcher.
+ * The launcher opens the wallet once the Tor proxy answers, so only a reload shows a later change.
+ */
+export function desktopTorState(): DesktopTorState | null {
+  if (!desktopTorEnabled()) return null
+  const raw = (globalThis as { __ZKMONEY_DESKTOP_BRIDGE__?: { tor?: { state?: unknown } } })
+    .__ZKMONEY_DESKTOP_BRIDGE__
+  return parseTorState(raw?.tor?.state) ?? "connected"
+}
+
+/** The launcher's Tor as this page loaded it; undefined off the launcher. */
+export type DesktopTor = DesktopTorState | "off"
+
+export function desktopTor(): DesktopTor | undefined {
+  if (!desktopL1ProxyActive()) return undefined
+  return desktopTorState() ?? "off"
+}
+
 /** Where the desktop launcher's settings page is, or null off the desktop. */
 export function getDesktopSettingsPath(): string | null {
   return getDesktopL1Bridge()?.settingsPath ?? null

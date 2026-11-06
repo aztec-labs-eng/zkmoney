@@ -184,6 +184,14 @@ describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
     })
   }
 
+  const hang = () =>
+    vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal!.addEventListener("abort", () => reject(init.signal!.reason)),
+        ),
+    )
+
   it("sends each group, and each client made without one, to its own path, with the RPC in a header", async () => {
     underLauncher(["recheck", "l1-proxy", "tor"])
     await sameTick()
@@ -204,5 +212,32 @@ describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
     await transport({ chain: foundry, retryCount: 0 }).request({ method: "eth_chainId" })
 
     expect(posts.map((p) => [p.url, p.upstream])).toEqual([[`${ORIGIN}/svc/l1/shared`, "default"]])
+  })
+
+  it("keeps the group out of every field of a timeout and its causes", async () => {
+    underLauncher(["l1-proxy", "tor"])
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal("fetch", hang())
+      const read = l1Transport(
+        config,
+        depositGroup(A),
+      )({ chain: foundry, retryCount: 0 })
+        .request({ method: "eth_chainId" })
+        .catch((caught: unknown) => caught)
+      await vi.advanceTimersByTimeAsync(30_000)
+      const error = await read
+      expect(error).toBeInstanceOf(TimeoutError)
+      const fields: unknown[] = []
+      for (let e: unknown = error; e instanceof Error; e = e.cause) {
+        fields.push(e.message, e.stack, e.name, ...Object.values(e))
+      }
+      const text = JSON.stringify(fields)
+      expect(text).toContain(RPC)
+      expect(text).not.toMatch(/deposit/i)
+      expect(text.toLowerCase()).not.toContain(A.toLowerCase())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

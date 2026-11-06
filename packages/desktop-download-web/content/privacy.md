@@ -52,6 +52,8 @@ tag and address, and the amount. Neither one sees your balance, and neither can 
 - **A deposit and a withdrawal of the same size, close together, invite a guess**, even though no
   contract links the two.
 - **Do not use a deposit address twice.**
+- **Hide your IP address with Tor.** zk.money Desktop can send the wallet's traffic through Tor.
+  See [Using Tor](/docs/desktop#using-tor) for what it covers and what it does not.
 
 ## What zk.money services keep
 

@@ -36,8 +36,10 @@ function filterHeaders(headers) {
 }
 
 // A network error or timeout answers 502; an upstream 5xx is relayed as-is.
-function proxyRequest(request, response, { prefix, target }) {
+// With `tor` (createTorRoute), the request goes through Tor and is refused while Tor is down.
+function proxyRequest(request, response, { prefix, target }, tor = null) {
   const targetUrl = new URL(target)
+  if (tor && !tor.up()) return refuseTorDown(request, response)
   const headers = filterHeaders(request.headers)
   headers.host = targetUrl.host
 
@@ -59,6 +61,7 @@ function proxyRequest(request, response, { prefix, target }) {
       path: upstreamPathFor(request.url, prefix, targetUrl),
       method: request.method,
       headers,
+      ...(tor ? { agent: tor.agentFor(targetUrl) } : {}),
     },
     (upstreamResponse) => {
       const outHeaders = filterHeaders(upstreamResponse.headers)
@@ -136,6 +139,11 @@ function sendText(response, statusCode, text) {
     "Cache-Control": "no-store",
   })
   response.end(text)
+}
+
+function refuseTorDown(request, response) {
+  sendText(response, 503, "Tor is not connected")
+  request.resume()
 }
 
 // Connects to `options`' host and port through SOCKS5. Tor resolves the hostname itself.
@@ -224,6 +232,85 @@ function readCapped(stream, limit, done) {
   })
   stream.on("error", (error) => settle(error))
   stream.on("end", () => settle(null, Buffer.concat(chunks)))
+}
+
+// Plain http through Tor with no username, for a non-loopback http target.
+class SocksHttpAgent extends http.Agent {
+  constructor({ socksPort, ...options }) {
+    super(options)
+    this.socks = { host: "127.0.0.1", port: socksPort, type: 5 }
+  }
+
+  createConnection(options, callback) {
+    dialSocks(this.socks, options).then((socket) => callback(null, socket), callback)
+  }
+}
+
+/**
+ * The launcher's own traffic under Tor: the configured proxies and the profile probe. It dials
+ * through the SOCKS port with no username, so it shares one circuit, as Chrome does. A loopback
+ * target never leaves the machine and is dialed directly. Null with Tor off.
+ */
+function createTorRoute({ socksPort, torUp, agentOptions = {} }) {
+  if (socksPort === null || socksPort === undefined) return null
+  const options = { keepAlive: true, ...agentOptions }
+  const httpsAgent = new SocksHttpsAgent({ ...options, socksPort })
+  const httpAgent = new SocksHttpAgent({ ...options, socksPort })
+  return {
+    up: torUp,
+    agentFor(url) {
+      if (LOOPBACK_HOSTS.has(url.hostname)) return undefined
+      return url.protocol === "https:" ? httpsAgent : httpAgent
+    },
+    destroy() {
+      httpsAgent.destroy()
+      httpAgent.destroy()
+    },
+  }
+}
+
+const TOR_FETCH_REDIRECTS = 3
+const TOR_FETCH_BODY_LIMIT = 1024 * 1024
+
+// The fetch subset the profile probe uses, over the Tor route; refused while Tor is down. It
+// follows up to three redirects to https URLs, through the same route.
+function torFetch(tor, { bodyLimit = TOR_FETCH_BODY_LIMIT } = {}) {
+  const once = (target, headers, signal) =>
+    new Promise((resolve, reject) => {
+      if (!tor.up()) return reject(new Error("Tor is not connected"))
+      const request = (target.protocol === "https:" ? https : http).request(
+        target,
+        { headers, signal, agent: tor.agentFor(target) },
+        (response) => {
+          const status = response.statusCode || 0
+          if (status >= 300 && status < 400 && response.headers.location) {
+            response.resume()
+            resolve({ redirect: response.headers.location })
+            return
+          }
+          readCapped(response, bodyLimit, (error, body) => {
+            if (error) {
+              request.destroy()
+              return reject(error)
+            }
+            const ok = status >= 200 && status < 300
+            resolve({ status, ok, json: async () => JSON.parse(body.toString("utf8")) })
+          })
+        },
+      )
+      request.on("error", reject)
+      request.end()
+    })
+  return async (url, { headers = {}, signal } = {}) => {
+    let target = new URL(url)
+    for (let hops = 0; ; hops++) {
+      const answer = await once(target, headers, signal)
+      if (!answer.redirect) return answer
+      if (hops >= TOR_FETCH_REDIRECTS) throw new Error("too many redirects")
+      target = new URL(answer.redirect, target)
+      if (target.protocol !== "https:") throw new Error("redirected off https")
+    }
+  }
 }
 
 /**
@@ -329,8 +416,7 @@ function createServiceProxy({
       return true
     }
     if (socksPort !== null && !torUp()) {
-      sendText(response, 503, "Tor is not connected")
-      request.resume()
+      refuseTorDown(request, response)
       return true
     }
 
@@ -471,6 +557,8 @@ function createServiceProxy({
 module.exports = {
   L1_SERVICE,
   createServiceProxy,
+  createTorRoute,
+  torFetch,
   matchProxy,
   parseUpstream,
   proxyRequest,

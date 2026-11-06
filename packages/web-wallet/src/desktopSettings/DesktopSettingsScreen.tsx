@@ -12,10 +12,15 @@ import {
   type DesktopSettingsState,
 } from "./state"
 import { useDomEffect } from "../ui/useDomEffect"
+import copy from "./DesktopSettingsScreen.copy"
+import { TorSetting } from "./TorSetting/TorSetting"
+import { torSaveFields, torTestResult } from "./TorSetting/torSettingRules"
 
 const ENV_NAMES: Record<ConfigKey, string> = {
   configProfileUrl: "OBSIDION_CONFIG_PROFILE_URL",
   bootFromBakedProfile: "OBSIDION_BOOT_FROM_BAKED_PROFILE",
+  torEnabled: "OBSIDION_TOR_ENABLED",
+  torProxy: "OBSIDION_TOR_PROXY",
 }
 const NOT_HTTP = "Enter a full http(s) URL."
 const WRONG_SHAPE =
@@ -25,7 +30,10 @@ const WRONG_SHAPE =
 const REQUEST_TIMEOUT_MS = 15_000
 
 type Status = { tone: "error" | "info"; text: string }
-type Answer = { ok: true; status?: string } | { ok: false; error: string } | "no-answer"
+type Answer =
+  | { ok: true; status?: string; reachable?: boolean }
+  | { ok: false; error: string; code?: string }
+  | "no-answer"
 
 /** Why the launcher or the wallet would refuse this URL; undefined when neither would. */
 function profileUrlError(url: string, shipped: boolean, network: Network): string | undefined {
@@ -170,7 +178,9 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
   const editor = useEndpointEditor({ onEdit: () => setStatus(undefined) })
   const [url, setUrl] = useState(state.values.configProfileUrl ?? "")
   const [shipped, setShipped] = useState(state.values.bootFromBakedProfile === true)
-  const [saved, setSaved] = useState({ url, shipped })
+  const [tor, setTor] = useState(state.tor?.saved === true)
+  const [torProxy, setTorProxy] = useState(state.tor?.proxy ?? "")
+  const [saved, setSaved] = useState({ url, shipped, tor, torProxy })
   // Saving rewrites a settings file the launcher could not use, as its banner promises.
   const [repair, setRepair] = useState(state.problems.some((p) => p.source !== "env"))
   const [busy, setBusy] = useState(false)
@@ -180,11 +190,18 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
   const [resetAsked, setResetAsked] = useState(false)
 
   const typedUrl = url.trim()
+  const typedProxy = torProxy.trim()
   // A URL is checked once this page would put it to use: typed here, or brought back by turning the
   // switch off. One the launcher already runs on (an environment value among them) is its to report.
   const urlActivated = typedUrl !== saved.url || (saved.shipped && !shipped)
   const urlError = urlActivated ? profileUrlError(typedUrl, shipped, network) : undefined
-  const configChanged = repair || resetAsked || typedUrl !== saved.url || shipped !== saved.shipped
+  const configChanged =
+    repair ||
+    resetAsked ||
+    typedUrl !== saved.url ||
+    shipped !== saved.shipped ||
+    tor !== saved.tor ||
+    typedProxy !== saved.torProxy
   const baked = state.profile.baked
   const canSave = editor.valid && urlError === undefined && !busy && !relaunching
 
@@ -210,10 +227,14 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     }
     const payload = (await response.json().catch(() => ({}))) as {
       error?: string
+      code?: string
       status?: string
+      reachable?: boolean
     }
-    if (!response.ok) return { ok: false, error: payload.error ?? response.statusText }
-    return { ok: true, status: payload.status }
+    if (!response.ok) {
+      return { ok: false, error: payload.error ?? response.statusText, code: payload.code }
+    }
+    return { ok: true, status: payload.status, reachable: payload.reachable }
   }
 
   const save = async () => {
@@ -229,6 +250,14 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       const answer = await post("/desktop-settings/save", {
         configProfileUrl: typedUrl,
         bootFromBakedProfile: shipped,
+        ...(state.tor &&
+          torSaveFields({
+            reset: resetAsked,
+            tor,
+            savedTor: saved.tor,
+            proxy: typedProxy,
+            savedProxy: saved.torProxy,
+          })),
       })
       if (answer === "no-answer") {
         return fail(
@@ -236,7 +265,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         )
       }
       if (!answer.ok) return fail(answer.error)
-      setSaved({ url: typedUrl, shipped })
+      setSaved({ url: typedUrl, shipped, tor, torProxy: typedProxy })
       setRepair(false)
       setResetAsked(false)
       configPosted = true
@@ -267,6 +296,8 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       text:
         relaunch.status === "already-relaunching"
           ? "Your settings are saved. The wallet is already relaunching; restart zk.money Desktop if nothing happens."
+          : relaunch.status === "restarting"
+          ? copy.restarting
           : "Relaunching… This window closes with the wallet. Restart zk.money Desktop if nothing happens.",
     })
   }
@@ -276,6 +307,8 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     editor.edit({ node: "", nodeApiKey: "", sourceNode: "", l1Rpc: "", enclave: "" })
     setUrl("")
     setShipped(false)
+    setTor(false)
+    setTorProxy("")
     setResetAsked(true)
   }
 
@@ -288,7 +321,12 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         value built into the app.
       </p>
 
-      <EndpointFields editor={editor} disabled={busy || relaunching} />
+      <EndpointFields
+        editor={editor}
+        disabled={busy || relaunching}
+        desktopTor={state.tor?.running ? state.tor.state ?? "connected" : "off"}
+        torNote={false}
+      />
 
       <h2>Contract configuration</h2>
       <p className="ww-dsettings__hint">
@@ -416,10 +454,39 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         <EnvWarning name={ENV_NAMES.bootFromBakedProfile} />
       )}
 
+      {state.tor && (
+        <TorSetting
+          tor={state.tor}
+          checked={tor}
+          proxy={torProxy}
+          disabled={busy || relaunching}
+          onChange={(checked) => {
+            setTor(checked)
+            setStatus(undefined)
+          }}
+          onProxyChange={(proxy) => {
+            setTorProxy(proxy)
+            setStatus(undefined)
+          }}
+          onTest={async (proxy) =>
+            torTestResult(await post("/desktop-settings/test-tor", { torProxy: proxy }))
+          }
+          envWarning={
+            (state.sources.torEnabled === "env" || state.sources.torProxy === "env") && (
+              <>
+                {state.sources.torEnabled === "env" && <EnvWarning name={ENV_NAMES.torEnabled} />}
+                {state.sources.torProxy === "env" && <EnvWarning name={ENV_NAMES.torProxy} />}
+              </>
+            )
+          }
+        />
+      )}
+
       <div className="ww-dsettings__actions">
         <button
           type="button"
           className="zkm-btn-reset ww-dsettings__reset"
+          data-testid="dsettings-reset"
           disabled={busy || relaunching}
           onClick={reset}
         >
@@ -430,6 +497,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         </p>
         <PrimaryGradientButton
           title="Save & relaunch wallet"
+          testId="dsettings-save"
           isLoading={busy}
           isDisabled={!canSave}
           onClick={() => void save()}
