@@ -44,7 +44,7 @@ Hashed `assets/` are cached for a year; everything else, `index.html` included, 
 
 ### PR previews
 
-A same-repository PR that touches this package gets a preview at `https://staging.zk.money/previews/marketing-pr-<n>/index.html`, linked in a PR comment. `ci-marketing-web-preview.yml` builds it with `--base=/previews/marketing-pr-<n>/`, `deploy-marketing-web-preview.yml` publishes it, and `cleanup-marketing-web-preview.yml` deletes it when a PR into `main` closes. The URL needs `index.html`: the bucket serves no folder index. The logo links to the staging site, not the preview. By hand:
+A same-repository PR into `main` that touches this package gets a preview at `https://staging.zk.money/previews/marketing-pr-<n>/index.html`, linked in a PR comment. `ci-marketing-web-preview.yml` builds it with `--base=/previews/marketing-pr-<n>/`, `deploy-marketing-web-preview.yml` publishes it, and `cleanup-marketing-web-preview.yml` deletes it when the PR closes. The URL needs `index.html`: the bucket serves no folder index. The logo links to the staging site, not the preview. By hand:
 
 ```shell
 export AWS_PROFILE=zkmoney-staging

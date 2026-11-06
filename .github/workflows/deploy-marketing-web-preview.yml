@@ -53,7 +53,9 @@ jobs:
 
             const pr = (run.pull_requests || [])[0];
             if (!pr) return skip('no PR for this build run');
-            const { data: full } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+            const { data: full } = await github.rest.pulls.get({
+              owner, repo, pull_number: pr.number,
+            });
             if (full.state !== 'open') return skip(`PR #${pr.number} is ${full.state}`);
 
             // The build workflow runs the PR's own copy, so its same-repo check proves nothing.
@@ -61,11 +63,17 @@ jobs:
             if (full.head.repo.full_name !== self || full.base.repo.full_name !== self) {
               return skip(`PR #${pr.number} crosses repositories`);
             }
+            // Cleanup can only run for PRs into the default branch.
+            const trunk = context.payload.repository.default_branch;
+            if (full.base.ref !== trunk) {
+              return skip(`PR #${pr.number} targets ${full.base.ref}, not ${trunk}`);
+            }
 
             // A stale run defers to the newer build, so the preview never serves code the PR no
             // longer contains.
             if (full.head.sha !== run.head_sha) {
-              return skip(`build run is stale — it built ${run.head_sha.slice(0, 7)}, PR #${pr.number} is now at ${full.head.sha.slice(0, 7)}`);
+              const [built, now] = [run.head_sha, full.head.sha].map((sha) => sha.slice(0, 7));
+              return skip(`stale build run: it built ${built}, PR #${pr.number} is at ${now}`);
             }
 
             out('pr_number', String(pr.number));
@@ -77,9 +85,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: staging
+    # Shared with cleanup. A publish never cancels a running job, so it cannot cancel a cleanup.
     concurrency:
       group: marketing-web-preview-${{ needs.gate.outputs.pr_number }}
-      cancel-in-progress: true
+      cancel-in-progress: false
     env:
       HANDLE: marketing-pr-${{ needs.gate.outputs.pr_number }}
     steps:
@@ -106,9 +115,22 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: eu-west-2
 
-      - run: .github/scripts/marketing-web-publish.sh staging "$HANDLE"
+      # The gate ran outside the concurrency group; a PR closed since must not outlive its cleanup.
+      - name: Check the PR is still open
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
+        run: |
+          open="$(gh pr view "$PR_NUMBER" --json state --jq '.state == "OPEN"')"
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+
+      - if: steps.pr.outputs.open == 'true'
+        run: .github/scripts/marketing-web-publish.sh staging "$HANDLE"
 
       - name: Report preview on PR (sticky comment)
+        if: steps.pr.outputs.open == 'true'
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
@@ -126,7 +148,8 @@ jobs:
             });
             const existing = comments.find((c) => (c.body || '').startsWith(marker));
             if (existing) {
-              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+              const comment_id = existing.id;
+              await github.rest.issues.updateComment({ owner, repo, comment_id, body });
             } else {
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
