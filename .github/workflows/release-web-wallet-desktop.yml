@@ -224,7 +224,7 @@ jobs:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
-          source .github/scripts/wallet-target-env.sh "$TARGET"
+          source packages/tooling/deployctl/web/lib/load_wallet_target_env.sh "$TARGET"
           DESKTOP_PAGE_HOSTNAME="$(jq -r .walletOrigin "$TARGET_FILE")"
           export DESKTOP_PAGE_HOSTNAME="${DESKTOP_PAGE_HOSTNAME#https://}"
           ./packages/web-wallet-desktop/scripts/build-web.sh

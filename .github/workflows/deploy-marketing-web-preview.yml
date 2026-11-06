@@ -98,7 +98,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      # read-ssm-facts.sh resolves the target with deployctl's TypeScript CLI.
+      # read_ssm_facts.sh resolves the target with deployctl's TypeScript CLI.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "24.22.1"

@@ -56,5 +56,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          packages/tooling/deployctl/bin/deployctl infra plan --target staging
+          packages/tooling/deployctl/bin/deployctl infra prepare --target staging
           --pr "${{ github.event.pull_request.number }}"

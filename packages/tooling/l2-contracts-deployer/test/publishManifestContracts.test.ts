@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const SCRIPT = join(REPO_ROOT, ".github/scripts/publish-manifest.sh")
+const PROFILE_SCRIPTS = join(REPO_ROOT, "packages/tooling/deployctl/lib/profile")
 
 const TARGET = "staging"
 const NETWORK = "testnet"
@@ -76,7 +76,7 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
   for (const [key, value] of Object.entries(merged)) {
     if (value !== undefined) env[key] = value
   }
-  return spawnSync("bash", [SCRIPT, "contracts", TARGET, SHA], {
+  return spawnSync("bash", [join(PROFILE_SCRIPTS, "compose_contracts_slice.sh"), TARGET, SHA], {
     cwd: REPO_ROOT,
     env,
     encoding: "utf8",
@@ -304,8 +304,12 @@ describe("contracts publish: composition", () => {
   })
 })
 
-describe("finalize: the store accepts only what the validator accepts", () => {
-  const runFinalize = (overrides: Record<string, string | undefined> = {}, target = TARGET) => {
+describe("publish: the store accepts only what the validator accepts", () => {
+  const runProfileScript = (
+    script: string,
+    overrides: Record<string, string | undefined> = {},
+    target = TARGET,
+  ) => {
     const merged: Record<string, string | undefined> = {
       ...process.env,
       MANIFEST_AZTEC_VERSION: "v5",
@@ -319,18 +323,22 @@ describe("finalize: the store accepts only what the validator accepts", () => {
     for (const [key, value] of Object.entries(merged)) {
       if (value !== undefined) env[key] = value
     }
-    return spawnSync("bash", [SCRIPT, "finalize", target, SHA], {
+    return spawnSync("bash", [join(PROFILE_SCRIPTS, script), target, SHA], {
       cwd: REPO_ROOT,
       env,
       encoding: "utf8",
     })
   }
+  const runPublishVersion = (overrides?: Record<string, string | undefined>, target?: string) =>
+    runProfileScript("publish_profile_version.sh", overrides, target)
+  const runPromote = (overrides?: Record<string, string | undefined>, target?: string) =>
+    runProfileScript("promote_profile_version.sh", overrides, target)
 
   it("refuses a composed document whose only entry is missing a layer's slice", () => {
     write(envelope())
     expect(runPublish().status).toBe(0)
 
-    const { status, stderr } = runFinalize()
+    const { status, stderr } = runPublishVersion()
 
     expect(status).not.toBe(0)
     expect(stderr).toContain("refusing to publish")
@@ -371,8 +379,9 @@ describe("finalize: the store accepts only what the validator accepts", () => {
 
     /**
      * The stubbed store. head-object answers from `state`, and flips to present once a put-object
-     * succeeds, as S3 would; get-object hands back `stored` rendered the way finalize renders its
-     * own file, so byte identity is decided by content alone. Every write records its argv.
+     * succeeds, as S3 would, which also stores the body; get-object hands back `stored` rendered the
+     * way the publish renders its own file, so byte identity is decided by content alone. Every
+     * write records its argv.
      */
     const stubStore = ({
       state,
@@ -401,6 +410,7 @@ describe("finalize: the store accepts only what the validator accepts", () => {
     printf '%s\\n' "$@" > "${dir}/put-args"
     if [ "${put}" = conflict ]; then echo "An error occurred (PreconditionFailed) when calling the PutObject operation: At least one of the pre-conditions you specified did not hold" >&2; exit 254; fi
     if [ "${put}" = denied ]; then echo "An error occurred (AccessDenied) when calling the PutObject operation: Access Denied" >&2; exit 254; fi
+    while [ $# -gt 0 ]; do [ "$1" = --body ] && cp "$2" "${dir}/store.json"; shift; done
     touch "${dir}/written" ;;
   "s3api copy-object") printf '%s\\n' "$@" > "${dir}/copy-args" ;;
   "cloudfront create-invalidation") printf '%s\\n' "$@" >> "${dir}/invalidations"; echo I-1 ;;
@@ -413,7 +423,7 @@ esac`,
 
     it("creates the version object with If-None-Match and this commit's gitsha when the store has none", () => {
       stubStore({ state: "absent" })
-      const { status, stderr, stdout } = runFinalize()
+      const { status, stderr, stdout } = runPublishVersion()
       expect(status, stderr).toBe(0)
       expect(recorded("put-args")).toContain(`--key\n${VERSION_KEY}`)
       expect(recorded("put-args")).toContain("--if-none-match\n*")
@@ -425,7 +435,7 @@ esac`,
 
     it("leaves an identical version object alone", () => {
       stubStore({ state: "present" })
-      const { status, stderr, stdout } = runFinalize()
+      const { status, stderr, stdout } = runPublishVersion()
       expect(status, stderr).toBe(0)
       expect(existsSync(join(dir, "put-args"))).toBe(false)
       expect(stdout).toContain(`unchanged s3://test-bucket/${VERSION_KEY}`)
@@ -434,7 +444,7 @@ esac`,
 
     it("corrects this commit's version with If-Match on the ETag it read, then waits for the edge to drop the old body", () => {
       stubStore({ state: "present", stored: republished() })
-      const { status, stderr } = runFinalize()
+      const { status, stderr } = runPublishVersion()
       expect(status, stderr).toBe(0)
       expect(recorded("put-args")).toContain('--if-match\n"etag-1"')
       expect(recorded("invalidations")).toContain(`--paths\n/${VERSION_KEY}`)
@@ -444,7 +454,7 @@ esac`,
 
     it("refuses to promote a version whose stored bytes differ from the composed ones", () => {
       stubStore({ state: "present", stored: republished() })
-      const { status, stderr } = runFinalize({ PROMOTE: "true" })
+      const { status, stderr } = runPromote()
       expect(status).not.toBe(0)
       expect(stderr).toContain("differs from the version the services rolled on")
       expect(existsSync(join(dir, "put-args"))).toBe(false)
@@ -453,7 +463,7 @@ esac`,
 
     it("refuses a version key another commit owns, before any write", () => {
       stubStore({ state: "present", owner: "b".repeat(40) })
-      const { status, stderr } = runFinalize()
+      const { status, stderr } = runPublishVersion()
       expect(status).not.toBe(0)
       expect(stderr).toContain("already belongs to gitSha bbbbbbbb")
       expect(stderr).toContain("recompose")
@@ -462,14 +472,14 @@ esac`,
 
     it("refuses when the object moved between the read and the write, and asks for a re-run", () => {
       stubStore({ state: "present", stored: republished(), put: "conflict" })
-      const { status, stderr } = runFinalize()
+      const { status, stderr } = runPublishVersion()
       expect(status).not.toBe(0)
       expect(stderr).toContain("changed since it was read")
     })
 
     it("keeps every other store error fatal, as itself", () => {
       stubStore({ state: "present", stored: republished(), put: "denied" })
-      const { status, stderr } = runFinalize()
+      const { status, stderr } = runPublishVersion()
       expect(status).not.toBe(0)
       expect(stderr).toContain("AccessDenied")
       expect(stderr).not.toContain("changed since it was read")
@@ -477,10 +487,7 @@ esac`,
 
     it("promotes by copying the stored version onto current.json under its ETag, invalidating only that path", () => {
       stubStore({ state: "present" })
-      const { status, stderr, stdout } = runFinalize({
-        PROMOTE: "true",
-        EXPECTED_CURRENT_ETAG: '"current-etag"',
-      })
+      const { status, stderr, stdout } = runPromote({ EXPECTED_CURRENT_ETAG: '"current-etag"' })
       expect(status, stderr).toBe(0)
       expect(existsSync(join(dir, "put-args"))).toBe(false)
       const copy = recorded("copy-args")
@@ -505,12 +512,10 @@ esac`,
         Reflect.deleteProperty(profile.versions["0.1.0"], "zkmoneyApiUrl")
         writeFileSync(join(outDir, `plyg-migr-a-${generation}.json`), JSON.stringify(profile))
       }
-      const { status, stderr } = runFinalize(
-        {
-          PROMOTE: "true",
-          EXPECTED_CURRENT_ETAG: "ABSENT",
-          MANIFEST_AZTEC_VERSION: generation,
-        },
+      const published = runPublishVersion({ MANIFEST_AZTEC_VERSION: generation }, target)
+      expect(published.status, published.stderr).toBe(0)
+      const { status, stderr } = runPromote(
+        { EXPECTED_CURRENT_ETAG: "ABSENT", MANIFEST_AZTEC_VERSION: generation },
         target,
       )
       expect(status, stderr).toBe(0)

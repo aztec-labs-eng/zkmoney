@@ -281,7 +281,7 @@ try {
   else if (action === "database") database(target)
   else if (action === "check-database") {
     if (!parameter(target, `${target.ssmPrefix}/account-service/DATABASE_URL`)) {
-      throw new Error("Playground database is missing; include infra or run deployctl target prepare")
+      throw new Error("Playground database is missing; run deployctl infra deploy")
     }
   } else throw new Error("Usage: playground.ts secrets|database|env playground/<name> [env-file]")
 } catch (error) {

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
-const SCRIPT = join(REPO_ROOT, ".github/scripts/publish-manifest.sh")
+const SCRIPT = join(REPO_ROOT, "packages/tooling/deployctl/lib/profile/snapshot_current_profile.sh")
 const dirs: string[] = []
 
 function harness(current: unknown | undefined, previous?: unknown, target = "staging") {
@@ -50,7 +50,7 @@ case "$2:$key" in
 esac`,
   )
   const run = (bootstrap: boolean, noPrevious = false) =>
-    spawnSync("bash", [SCRIPT, "snapshot-current", target], {
+    spawnSync("bash", [SCRIPT, target], {
       cwd: REPO_ROOT,
       encoding: "utf8",
       env: {

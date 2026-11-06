@@ -40,7 +40,7 @@ Any host of this bundle must do all of these. The desktop launcher's local serve
 
 ## Publish
 
-Every path ends in [`.github/scripts/web-wallet-publish.sh`](../../.github/scripts/web-wallet-publish.sh).
+Every path ends in [`packages/tooling/deployctl/web/lib/publish_wallet_bundle.sh`](../../packages/tooling/deployctl/web/lib/publish_wallet_bundle.sh).
 
 | From | Command |
 | --- | --- |
@@ -91,8 +91,8 @@ The simple way: re-publish the last good commit (`Deploy zkMoney` with only `web
 The fast way, by hand:
 
 ```sh
-BUCKET=$(.github/scripts/read-ssm-facts.sh $ENV web-wallet/bucket)
-DIST=$(.github/scripts/read-ssm-facts.sh $ENV web-wallet/distribution-id)
+BUCKET=$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh $ENV web-wallet/bucket)
+DIST=$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh $ENV web-wallet/distribution-id)
 aws s3api list-object-versions --bucket "$BUCKET" --prefix index.html --max-items 5 \
   --query 'Versions[].[VersionId,LastModified,IsLatest]' --output table
 # Repeat for each page with the version from the same release:
@@ -241,9 +241,9 @@ Staging (canonical wallet, then every wallet preview in both preview buckets):
 
 ```bash
 if account_is staging; then
-  bucket="$(.github/scripts/read-ssm-facts.sh staging web-wallet/bucket)"
+  bucket="$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh staging web-wallet/bucket)"
   seed_link_pages "${bucket}" "" no-cache
-  for b in "${bucket}" "$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/bucket)"; do
+  for b in "${bucket}" "$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh staging web-wallet/prod-preview/bucket)"; do
     for prefix in $(aws s3api list-objects-v2 --bucket "${b}" --prefix previews/wallet-pr- --delimiter / \
       --query 'CommonPrefixes[].Prefix' --output text); do
       [ "${prefix}" = None ] || seed_link_pages "${b}" "${prefix}" "no-store,max-age=0"
@@ -255,7 +255,7 @@ fi
 Prod, before the release tag whose run first applies these functions:
 
 ```bash
-account_is prod && seed_link_pages "$(.github/scripts/read-ssm-facts.sh prod web-wallet/bucket)" "" no-cache
+account_is prod && seed_link_pages "$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh prod web-wallet/bucket)" "" no-cache
 ```
 
 Rolling back to a release older than the link pages: after its `index.html` is live, replace the pages from it and invalidate.
@@ -263,9 +263,9 @@ Rolling back to a release older than the link pages: after its `index.html` is l
 ```bash
 target=prod
 account_is "${target}" &&
-  seed_link_pages "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
+  seed_link_pages "$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
   aws cloudfront create-invalidation --no-cli-pager \
-    --distribution-id "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/distribution-id)" \
+    --distribution-id "$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh "${target}" web-wallet/distribution-id)" \
     --paths / /index.html /link /link.html /request /request.html '/pay/*' /pay.html
 ```
 

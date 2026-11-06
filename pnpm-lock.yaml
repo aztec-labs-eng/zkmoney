@@ -1096,6 +1096,9 @@ importers:
 
   packages/tooling/deployctl:
     devDependencies:
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../../core
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20

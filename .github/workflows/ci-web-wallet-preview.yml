@@ -220,7 +220,7 @@ jobs:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           V_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: |
-          .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
+          packages/tooling/deployctl/web/lib/assert_bundle_baked.sh packages/web-wallet/dist
           cd packages/web-wallet
           check() { grep -rqF -- "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
           check "$V_GOOGLE_CLIENT_ID" "Google client ID"

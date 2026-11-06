@@ -33,7 +33,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      # read-ssm-facts.sh resolves the target with deployctl's TypeScript CLI.
+      # read_ssm_facts.sh resolves the target with deployctl's TypeScript CLI.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "24.22.1"
@@ -47,8 +47,8 @@ jobs:
         env:
           HANDLE: marketing-pr-${{ github.event.pull_request.number }}
         run: |
-          bucket="$(.github/scripts/read-ssm-facts.sh staging apex/bucket)"
-          dist_id="$(.github/scripts/read-ssm-facts.sh staging apex/distribution-id)"
+          bucket="$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh staging apex/bucket)"
+          dist_id="$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh staging apex/distribution-id)"
           aws s3 rm --recursive --only-show-errors "s3://${bucket}/previews/${HANDLE}/"
           aws cloudfront create-invalidation --distribution-id "${dist_id}" \
             --paths "/previews/${HANDLE}/*" --no-cli-pager >/dev/null

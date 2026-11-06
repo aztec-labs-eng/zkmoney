@@ -66,7 +66,7 @@ Deployment overrides live under `/obsidion/plyg/deployments/p003/overrides/<path
 
 The manifest's optional `playgroundSource` overrides `source` for playground. The funding key and ClaimFPC password require configured defaults or deployment overrides. Populate the ClaimFPC default from the existing Oxide secret during setup; the deployer reads only the configured playground value. The contract deploy checks the resulting ClaimFPC address and domain-owner key against the selected Oxide deployment. Missing required defaults or AWS read failures stop preparation without printing values.
 
-Normal full deployments prepare secrets, application infrastructure, and the database automatically. `pnpm deployctl target prepare --target playground/p003` provisions those resources without deploying application code. Playground database bootstrap saves its password before creating the role so a retry uses the same credential.
+Normal full deployments prepare secrets, application infrastructure, and the database automatically. `pnpm deployctl infra deploy --target playground/p003` provisions those resources without deploying application code. Playground database bootstrap saves its password before creating the role so a retry uses the same credential.
 
 ## Add a secret
 

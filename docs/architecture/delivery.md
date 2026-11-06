@@ -33,7 +33,7 @@ For infrastructure, CI3 runs `.github/scripts/tf-check.sh`, and `ci-infra.yml` a
 
 | Job | Runs when | Does | Credentials |
 | --- | --- | --- | --- |
-| `plan-staging-app` | Any `iac/**` or `deployctl` change | `deployctl infra plan --target staging --pr <n>`; posts the plan as a PR comment | `github-actions-plan-staging` (read-only) |
+| `plan-staging-app` | Any `iac/**` or `deployctl` change | `deployctl infra prepare --target staging --pr <n>`; posts the plan as a PR comment | `github-actions-plan-staging` (read-only) |
 
 Prod is never planned on a pull request. Its only PR coverage is CI3's `tf-check` (fmt and validate of every root but `accounts/prod`) plus the staging plan, which runs the same code.
 
@@ -49,7 +49,7 @@ AWS staging deployments are manual. Dispatch `Deploy zkMoney` and tick the layer
 
 `deploy-new-version.yml` deploys one tier end to end from one commit, under one identity. Dispatch it for dev or staging; the release tag calls it for prod. A production dispatch from `main` can select backend, web wallet, or both, with infra and contracts off. See [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#publish) for the wallet-only command and environment requirements.
 
-After a credential-free guard, one job runs `pnpm deployctl all deploy`, the same command a workstation runs. Its tracks run at once, and nothing goes live until all of them succeed:
+After a credential-free guard, one job runs `pnpm deployctl deploy`, the same command a workstation runs. Its tracks run at once, and nothing goes live until all of them succeed:
 
 ```mermaid
 flowchart LR
@@ -80,13 +80,13 @@ The gates stop the run before Terraform changes anything: environment preflight,
 
 Each newly composed profile writes `shared.previousGenerationProfile`, a version-profile URL or `null`, identifying the final profile of the generation it replaced. On a routine deployment, this reference stays fixed. The snapshot step passes it to profile composition as a job output and the `PREVIOUS_GENERATION_PROFILE` environment variable; the CLI exports the same variable. An empty value writes `null`. The reference names a version document, never `current.json`.
 
-V5 starts the supported profile history, so its bootstrap writes `null`. Later-generation bootstraps read the same tier's preceding-generation `current.json` and capture its version-profile URL. A fresh tier must select `no_previous_generation`, or `--no-previous-generation` with `deployctl all deploy --bootstrap-generation`, to write `null`. An unsuccessful lookup stops `snapshot-current` in `prepare`, before Terraform apply or deployment. Routine deployments copy the value from the environment's existing `current.json`; they cannot override it. Older profiles may omit the field and remain valid, with a missing reference treated as `null`. The wallet follows previous-generation URLs to discover migration sources; unavailable history does not block active-profile boot. Object-form references and deployment predecessor fields are unsupported.
+V5 starts the supported profile history, so its bootstrap writes `null`. Later-generation bootstraps read the same tier's preceding-generation `current.json` and capture its version-profile URL. A fresh tier must select `no_previous_generation`, or `--no-previous-generation` with `deployctl deploy --bootstrap-generation`, to write `null`. An unsuccessful lookup stops `snapshot-current` in `prepare`, before Terraform apply or deployment. Routine deployments copy the value from the environment's existing `current.json`; they cannot override it. Older profiles may omit the field and remain valid, with a missing reference treated as `null`. The wallet follows previous-generation URLs to discover migration sources; unavailable history does not block active-profile boot. Object-form references and deployment predecessor fields are unsupported.
 
 Disposable v6 environments with the old profile shape must reset their config-service store before deploying this version. Clear `profiles/v6/` and `artifacts/v6/`, remove `profiles/<target>-v6.json` if present, and invalidate the matching CDN paths. Removing only `current.json` is insufficient: bootstrap requires an empty profile prefix, and retained artifact version files can conflict with the restarted version sequence. Keep v5 profiles and artifacts. Bootstrap with `web_wallet: false`, deriving the v5 reference when that tier has one; use `no_previous_generation` only for a tier with no preceding generation. Publish the wallet after promotion. Reset generated sandbox profiles before exercising cutovers.
 
 ## Backend roll
 
-How a new image replaces a running service (`.github/scripts/backend-roll.sh` and `ecs-roll.sh`).
+How a new image replaces a running service (`packages/tooling/deployctl/backend/lib/roll_services.sh` and `roll_ecs_service.sh`).
 
 ```mermaid
 sequenceDiagram

@@ -218,5 +218,5 @@ USER app
 # command carrying a variable expansion, and as PID 1 it forwards nothing, so without this the
 # service is always SIGKILLed after stopTimeout and its shutdown handler never runs.
 #
-# db-migrate.sh overrides this with the migration entry, relative to the same WORKDIR.
+# run_db_migration.sh overrides this with the migration entry, relative to the same WORKDIR.
 CMD ["sh", "-c", "exec node --import tsx ${ENTRY}"]

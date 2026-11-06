@@ -1,4 +1,4 @@
-# One-button tier deploy: a credential-free guard, then one job that runs `deployctl all deploy`,
+# One-button tier deploy: a credential-free guard, then one job that runs `deployctl deploy`,
 # the same path a workstation runs. Inside it, image builds, the terraform apply, and prepare ->
 # plan -> contracts deploy and wallet build run at once; the profile publish, roll, wallet publish
 # and promote follow in order once every one of them has succeeded. Each layer — infra, contracts,
@@ -349,13 +349,13 @@ jobs:
           VITE_ZK_MONEY_LINK_HOST: ${{ vars.WEB_WALLET_ZK_MONEY_LINK_HOST }}
           # Named deployments resolve their own registration mode in the build wrapper.
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
-          # What assert-bundle-baked.sh looks for in the built bundle.
+          # What assert_bundle_baked.sh looks for in the built bundle.
           WEB_WALLET_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
         run: |
-          args=(all deploy --target "${REQUESTED_TARGET}")
+          args=(deploy --target "${REQUESTED_TARGET}")
           [ "$DEPLOY_INFRA" = true ] || args+=(--skip-infra)
           [ "$DEPLOY_CONTRACTS" = true ] || args+=(--skip-contracts)
           [ "$DEPLOY_BACKEND" = true ] || args+=(--skip-backend)

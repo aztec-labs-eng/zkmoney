@@ -28,7 +28,7 @@ elif [ -n "${2:-}" ]; then
 fi
 
 MANIFEST="${REPO_ROOT}/iac/secrets/manifest.json"
-source "${REPO_ROOT}/.github/scripts/target-env.sh" "${ENV_NAME}"
+source "${REPO_ROOT}/packages/tooling/deployctl/lib/target/load_target_env.sh" "${ENV_NAME}"
 ENV_NAME="${TARGET_ENVIRONMENT}"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"

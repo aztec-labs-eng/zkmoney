@@ -33,7 +33,7 @@ aws sts get-caller-identity --query Account --output text   # must match the tie
 Look up any published resource name with the facts helper or a Terraform output:
 
 ```sh
-.github/scripts/read-ssm-facts.sh $ENV web-wallet/bucket config-service/distribution-id
+packages/tooling/deployctl/lib/target/read_ssm_facts.sh $ENV web-wallet/bucket config-service/distribution-id
 iac/scripts/tf.sh $ENV zkmoney-app output                # all outputs
 ```
 
@@ -145,8 +145,8 @@ Every published profile is kept as `profiles/v5/<version>.json`. `current.json` 
 live one. Rolling back means copying an older version over it.
 
 ```sh
-BUCKET=$(.github/scripts/read-ssm-facts.sh $ENV config-service/bucket)
-DIST=$(.github/scripts/read-ssm-facts.sh $ENV config-service/distribution-id)
+BUCKET=$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh $ENV config-service/bucket)
+DIST=$(packages/tooling/deployctl/lib/target/read_ssm_facts.sh $ENV config-service/distribution-id)
 aws s3 ls "s3://$BUCKET/profiles/v5/"                         # pick the previous version
 aws s3 cp "s3://$BUCKET/profiles/v5/<version>.json" "s3://$BUCKET/profiles/v5/current.json" \
   --cache-control "max-age=60, must-revalidate" --content-type application/json --metadata-directive REPLACE
@@ -183,8 +183,8 @@ Or by hand, with that tier's AWS credentials. Do not run it by hand while a wall
 running:
 
 ```sh
-.github/scripts/web-wallet-maintenance.sh $ENV on maintenance "2026-10-26 13:00"
-.github/scripts/web-wallet-maintenance.sh $ENV off
+packages/tooling/deployctl/web/lib/toggle_maintenance_page.sh $ENV on maintenance "2026-10-26 13:00"
+packages/tooling/deployctl/web/lib/toggle_maintenance_page.sh $ENV off
 ```
 
 The v5 wallet also freezes itself at 2026-10-26 07:30 UTC, 30 minutes before the v6 payload, with or
