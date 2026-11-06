@@ -13,11 +13,4 @@ channels:
 names:
   - gregorio: &gregorio "U0689QRCE9L"
 
-tests:
-  # ZKM-1690: the spec checks device A while A may still be broadcasting its last slot. Remove this
-  # entry once #3534 (ZKM-1834) lands.
-  - regex: 'web-wallet e2e/bridge/fresh-device-nonce\.spec\.ts'
-    error_regex: 'No burnt slot'
-    retry: true
-    channel: *ci_channel
-    owners: [*gregorio]
+tests: []
