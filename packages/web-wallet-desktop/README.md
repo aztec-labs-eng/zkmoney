@@ -115,7 +115,7 @@ With Tor on, `src/torProxy.js` checks the proxy before any local listener starts
 - **Retries.** Some upstreams block some Tor exits. An answer of 403 or 429, or a failure before any answer, closes the group's agent and resends the request on a new circuit, at most twice. The page gets the last answer.
 - **Direct connections.** Only plain http on loopback is dialed directly, so an https local RPC works only with Tor off.
 - **Limits.** Requests and answers are capped at 5 MB, and each exchange at 60 s (then 504).
-- **Headers.** Only `content-type`, `accept` and `origin` go upstream. Only `content-type` and `content-encoding` come back, plus `Cache-Control: no-store`.
+- **Headers.** Only `content-type`, `accept` and `origin` go upstream, plus `accept-encoding: identity`. Only `content-type` comes back, plus `Cache-Control: no-store`. An encoded answer answers 502, since the proxy must read it to restore the page's ids.
 - **Redirects.** An upstream redirect answers 502, and the wallet fetches with `redirect: "error"`.
 - **Logs.** Group names and upstream URLs are never logged.
 

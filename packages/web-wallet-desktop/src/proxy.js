@@ -100,11 +100,11 @@ const AGENT_IDLE_MS = 2 * 60_000
 const CIRCUIT_RETRIES = 2
 const RETRY_STATUSES = new Set([403, 429])
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
-// Sent upstream; anything else (cookies, user agent, referrer) stays on the machine. No
-// accept-encoding: the answer is read to restore the page's JSON-RPC ids.
+// Sent upstream; anything else (cookies, user agent, referrer) stays on the machine. The answer is
+// asked for unencoded, since it is read to restore the page's JSON-RPC ids.
 const REQUEST_HEADERS = ["content-type", "accept", "origin"]
 // Headers relayed to the page; all others (cookies, Clear-Site-Data, CSP) are dropped.
-const RESPONSE_HEADERS = ["content-type", "content-encoding"]
+const RESPONSE_HEADERS = ["content-type"]
 
 /**
  * A service's upstream policy: the header that names the upstream and the pattern a group must
@@ -334,7 +334,7 @@ function createServiceProxy({
       return true
     }
 
-    const headers = { host: url.host }
+    const headers = { host: url.host, "accept-encoding": "identity" }
     for (const header of policy.requestHeaders) {
       if (request.headers[header] !== undefined) headers[header] = request.headers[header]
     }
@@ -395,6 +395,13 @@ function createServiceProxy({
           if (status >= 300 && status < 400) {
             upstreamResponse.resume()
             finish(502, "Upstream redirected")
+            return
+          }
+          // An encoded answer would reach the page with the upstream's ids.
+          const encoding = upstreamResponse.headers["content-encoding"]
+          if (encoding !== undefined && encoding.trim().toLowerCase() !== "identity") {
+            upstreamResponse.resume()
+            finish(502, "Upstream encoded its answer")
             return
           }
           if (RETRY_STATUSES.has(status) && viaTor && rotate()) {

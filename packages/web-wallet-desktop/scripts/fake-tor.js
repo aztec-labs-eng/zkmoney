@@ -7,6 +7,7 @@ const https = require("node:https")
 const net = require("node:net")
 const os = require("node:os")
 const path = require("node:path")
+const zlib = require("node:zlib")
 const selfsigned = require("selfsigned")
 const { createServiceProxy } = require("../src/proxy")
 const { createLocalHttpsServer, listenOnLoopback } = require("../src/server")
@@ -62,6 +63,11 @@ async function startUpstream({ refuse = () => false } = {}) {
         response.writeHead(200, { "Content-Length": 100 })
         response.write("[")
         setImmediate(() => request.socket.destroy())
+        return
+      }
+      if (request.url === "/gzip") {
+        response.writeHead(200, { "Content-Type": "application/json", "Content-Encoding": "gzip" })
+        response.end(zlib.gzipSync(body))
         return
       }
       if (request.url === "/redirect") {

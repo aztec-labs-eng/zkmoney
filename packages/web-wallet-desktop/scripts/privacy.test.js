@@ -157,6 +157,14 @@ test("refuses redirects and cross-site callers, and holds the size caps and the 
   assert.equal(upstream.seen.requests.length, requests)
 })
 
+test("asks for an unencoded answer and refuses an encoded one, which would keep the upstream's ids", async () => {
+  const { upstream, port } = await torOn()
+  const encoded = await send(port, "shared", batch(A), `${upstream.url}/gzip`)
+  assert.equal(encoded.status, 502)
+  assert.equal(encoded.headers["content-encoding"], undefined)
+  assert.equal(upstream.seen.requests.at(-1).headers["accept-encoding"], "identity")
+})
+
 test("a refused circuit is replaced: the request is resent on a new SOCKS identity", async () => {
   let refused
   const { upstream, socks, port } = await torOn({
