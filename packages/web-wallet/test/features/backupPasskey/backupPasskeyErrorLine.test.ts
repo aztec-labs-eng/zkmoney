@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 
 vi.mock("@obsidion/web-ds", () => ({}))
 
-const { errorLine } = await import("../../../src/features/backupPasskey/BackupPasskeyPanel")
+const { errorLine } = await import("../../../src/features/backupPasskey/backupFailure")
 const { LeftoverPasskeyError } = await import(
   "../../../src/features/backupPasskey/backupPasskeyAdd"
 )

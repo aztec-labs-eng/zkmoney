@@ -7,7 +7,7 @@ import { useAfter, type After, useResource } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { handOffAccount, useSession } from "../../session/session"
 import { usePxeBoot } from "../../ui/PxeBoot"
-import { warnFailure } from "./BackupPasskeyPanel"
+import { warnFailure } from "./backupFailure"
 import { buildBackupFlowDeps } from "./backupPasskeyRuntime"
 import { getRotationDriver, ownsRotation } from "./rotationDrive"
 

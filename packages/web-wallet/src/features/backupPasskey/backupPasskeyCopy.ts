@@ -1,14 +1,11 @@
-import {
-  cancellable,
-  fundingLanding,
-  moveProgress,
-  refundProgress,
-  type BackupRotationAttention,
-  type BackupRotationRecord,
-} from "@obsidion/front-core"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { BackupRotationAttention } from "@obsidion/front-core"
+import { formatUnits } from "viem"
+import { tokenFigure } from "../../ui/format"
+import type { BackupProgress } from "./backupScreen"
 
-/** Whether a funding of the record's may still reach the deposit address. */
-const landing = (record: BackupRotationRecord) => record.fundings.some(fundingLanding)
+export const formatDai = (atomic: bigint) =>
+  tokenFigure(formatUnits(atomic, DEFAULT_DECIMALS), "DAI")
 
 /** The five steps the panel lists, in order. */
 export const rotationSteps = [
@@ -19,24 +16,21 @@ export const rotationSteps = [
   "Finishing",
 ] as const
 
-/** Which step a saved record is on; `rotationSteps.length` once every step is done. */
-export function stepIndex(record: BackupRotationRecord): number {
-  switch (record.phase) {
-    case "created":
+/** Which of the five steps an attempt is on. */
+export function stepIndex({ stage }: BackupProgress): number {
+  switch (stage) {
+    case "sign":
       return 1
-    case "signed":
+    case "publish":
+    case "pay":
       return 2
-    case "published":
-      return landing(record) ? 3 : 2
+    case "landing":
     case "funded":
-    case "swept":
-    case "installed":
+    case "final":
       return 3
-    case "rerooted":
-    case "moved":
+    case "installing":
+    case "moving":
       return 4
-    default:
-      return rotationSteps.length
   }
 }
 
@@ -46,30 +40,23 @@ const finalityWait =
   "You can close this tab and come back later to finish."
 
 /** The line under the current step. */
-export function stepDetail(record: BackupRotationRecord): string | undefined {
-  switch (record.phase) {
-    case "signed":
+export function stepDetail({ stage, refunds, moved }: BackupProgress): string | undefined {
+  switch (stage) {
+    case "publish":
       return "Publishing your deposit address. You can close this tab."
-    case "published":
-      return landing(record) ? "Your funding is on its way." : undefined
+    case "landing":
+      return "Your funding is on its way."
     case "funded":
       return `Your funding is on its way. ${finalityWait}`
-    case "swept":
-    case "installed":
+    case "final":
       return finalityWait
-    case "rerooted":
-    case "moved": {
-      const refunds = refundProgress(record)
+    case "installing":
+      return "Installing the key."
+    case "moving":
       if (refunds) return `Cancelling your payment links (${refunds.landed} of ${refunds.total}).`
-      const moved = moveProgress(record)
-      if (!moved)
-        return record.phase === "rerooted" && !record.refunds
-          ? "Installing the key."
-          : "Moving your balance."
-      return moved.included < moved.total
+      return moved && moved.included < moved.total
         ? `Moving your balance (${moved.included} of ${moved.total}).`
         : "Moving your balance."
-    }
     default:
       return undefined
   }
@@ -109,13 +96,11 @@ export const approveCopy = {
  * passkey the account was built over.
  */
 export const moveCopy = {
-  line: (record: BackupRotationRecord) => {
-    const refunds = refundProgress(record)
+  line: ({ refunds, moved }: BackupProgress) => {
     if (refunds)
       return refunds.total > 1
         ? `Approve cancelling payment link ${refunds.landed + 1} of ${refunds.total}.`
         : "Approve cancelling your open payment link."
-    const moved = moveProgress(record)
     return moved && moved.total > 1
       ? `Approve moving part ${moved.included + 1} of ${
           moved.total
@@ -260,40 +245,11 @@ export const recoveryCopy = {
   },
 }
 
-/**
- * What each attention state says and what the user can do about it from here. Once funded, only
- * the settlement can move the attempt on, so a funded state offers no action beyond running a
- * paused move again; dropping the attempt is offered only where the flow allows it. Funding held
- * at the deposit address (stranded, or damaged and not cancellable) shows on the recovery card.
- */
-export function attentionCopy(
-  reason: Exclude<BackupRotationAttention, "stranded">,
-  record: BackupRotationRecord,
-): { line: string; actions: ("checkAgain" | "retry" | "cancel" | "startOver")[] } {
-  switch (reason) {
-    case "route":
-      return {
-        line: "The network is not paying for this right now.",
-        actions: landing(record)
-          ? []
-          : cancellable(record)
-          ? ["checkAgain", "cancel"]
-          : ["checkAgain"],
-      }
-    case "corrupt":
-      return { line: "This attempt's record is damaged.", actions: ["startOver"] }
-    case "move":
-      return {
-        line: "Part of your balance could not be moved yet. It stays yours on your previous account.",
-        actions: ["retry"],
-      }
-    default:
-      return unknownReason(reason)
-  }
-}
-
-function unknownReason(reason: never): never {
-  throw new Error(`backup add: unknown attention ${String(reason)}`)
+/** What each parked state says. Funding held at the deposit address shows on the recovery card. */
+export const attentionLine: Record<Exclude<BackupRotationAttention, "stranded">, string> = {
+  route: "The network is not paying for this right now.",
+  corrupt: "This attempt's record is damaged.",
+  move: "Part of your balance could not be moved yet. It stays yours on your previous account.",
 }
 
 /** Why sponsored spends wait while a rotation moves the balance: the move pays with the same note. */

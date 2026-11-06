@@ -2,7 +2,7 @@
 /** What the backup passkey panel says for each failure. */
 import { BackupCredentialIdLengthError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { errorLine } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
+import { errorLine } from "../../../src/features/backupPasskey/backupFailure"
 import { panelCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import { DepositReadError } from "../../../src/features/deposit/depositReadErrors"
 

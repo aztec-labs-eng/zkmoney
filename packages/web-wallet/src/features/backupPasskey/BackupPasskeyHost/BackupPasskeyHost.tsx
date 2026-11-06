@@ -1,0 +1,410 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import {
+  cancelRotation,
+  fundRotation,
+  noteRecovery,
+  recordMoved,
+  signRotation,
+  useContractServiceContext,
+  useResource,
+  type BackupRotationRecord,
+} from "@obsidion/front-core"
+import {
+  currentDevicePosture,
+  currentUserAgentInfoSoon,
+  type BackupAddChoice,
+  type PhoneReach,
+  type UserAgentInfo,
+} from "@obsidion/passkey-web"
+import type { ObsidionWallet } from "@obsidion/sdk"
+import type { Address } from "viem"
+import { backupPasskeySettingsEnabled } from "../../../config/features"
+import { reloadPage } from "../../../platform/storage/walletStorage"
+import { handOffAccount, useSession } from "../../../session/session"
+import { useSponsoredAllowance } from "../../allowance/useSponsoredAllowance"
+import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
+import { EmptyDepositError } from "../../deposit/depositReadErrors"
+import type { StrandedToken } from "../../deposit/recovery/sipaRecovery"
+import {
+  useSponsoredRailPending,
+  useSponsoredRailReadFailed,
+} from "../../registration/sponsoredRailReadiness"
+import { backupAddSheetOptions } from "../backupAddOptions"
+import { warnFailure, type BackupStep } from "../backupFailure"
+import { startBackupAdd } from "../backupPasskeyAdd"
+import type { EntryAction } from "../backupPasskeyEntry"
+import { useBackupEntryFacts } from "../backupPasskeyFacts"
+import {
+  buildBackupAddDeps,
+  buildBackupFlowDeps,
+  type BackupFlowDeps,
+} from "../backupPasskeyRuntime"
+import { useBackupRotation, type BackupRotationState } from "../backupRotations"
+import {
+  entryShows,
+  recoveryKey,
+  selectBackupScreen,
+  type BackupActions,
+  type BackupRead,
+  type BackupScreen,
+  type BackupScreenInput,
+  type EntryInput,
+  type KeysRead,
+} from "../backupScreen"
+import { getRotationDriver, useRotationDrives } from "../rotationDrive"
+import { AddingScreen } from "../screens/AddingScreen/AddingScreen"
+import { ApproveScreen } from "../screens/ApproveScreen/ApproveScreen"
+import { BlockedScreen } from "../screens/BlockedScreen/BlockedScreen"
+import { DoneScreen } from "../screens/DoneScreen/DoneScreen"
+import { FailedScreen } from "../screens/FailedScreen/FailedScreen"
+import { FinishScreen } from "../screens/FinishScreen/FinishScreen"
+import { FirstPasskeyScreen } from "../screens/FirstPasskeyScreen/FirstPasskeyScreen"
+import { IntroScreen } from "../screens/IntroScreen/IntroScreen"
+import { KeysScreen } from "../screens/KeysScreen/KeysScreen"
+import { PlaceScreen } from "../screens/PlaceScreen/PlaceScreen"
+import { RecoveryScreen } from "../screens/RecoveryScreen/RecoveryScreen"
+import { UnavailableScreen } from "../screens/UnavailableScreen/UnavailableScreen"
+import { UnreadableScreen } from "../screens/UnreadableScreen/UnreadableScreen"
+import { BackupStandIn } from "../BackupPasskeyPanel"
+
+const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** The add's own reads, mounted only while a new add can show. */
+function EntryReads({
+  wallet,
+  verified,
+  laptop,
+  children,
+}: {
+  wallet: ObsidionWallet
+  verified: boolean
+  laptop: boolean
+  children: (entry: EntryInput, refresh: () => void) => ReactNode
+}) {
+  const { contractService } = useContractServiceContext()
+  const allowance = useSponsoredAllowance()
+  const chain = useBackupEntryFacts(wallet, contractService, verified)
+  const registering = useSponsoredRailPending()
+  const railFailed = useSponsoredRailReadFailed()
+  const { auth } = useSession()
+  // The entry waits for this read, so a device whose own manager cannot hold a backup sees its
+  // line before any press opens the sheet.
+  const [device, setDevice] = useState<UserAgentInfo>()
+  useEffect(() => {
+    let live = true
+    void currentUserAgentInfoSoon().then((info) => {
+      if (live) setDevice(info)
+    })
+    return () => {
+      live = false
+    }
+  }, [])
+  const [reach, setReach] = useState<PhoneReach>()
+  useEffect(() => {
+    if (!laptop) return
+    let live = true
+    // A probe that fails leaves the reach unknown, which the picker offers every route for.
+    void auth.probePhoneReach().then(
+      (answer) => {
+        if (live) setReach(answer)
+      },
+      () => {
+        if (live) setReach("unknown")
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [auth, laptop])
+  // The page's own reads are taken once, when the probe settles.
+  const place = useMemo(
+    () => (laptop && reach ? backupAddSheetOptions({ reach }) : undefined),
+    [laptop, reach],
+  )
+  const entry: EntryInput = {
+    allowance: allowance.snapshot,
+    facts: chain.facts,
+    railFailed,
+    ...(registering !== undefined && { registering }),
+    ...(device && { device }),
+    ...(place && { place }),
+  }
+  return children(entry, () => {
+    allowance.refresh()
+    chain.refresh()
+  })
+}
+
+interface HostProps {
+  keys: KeysRead
+  /** The L1 account the keys are installed on, once read. */
+  owner?: Address
+  onAction?: (action: EntryAction) => void
+  /** An attempt ended; the key list reads the keys again. */
+  onFinished: () => void
+  onRetryKeys: () => void
+}
+
+/**
+ * The backup passkey under the key list: the account's saved rotation, and the flow's
+ * dependencies for it.
+ */
+export function BackupPasskeyHost(props: HostProps) {
+  const saved = useBackupRotation(props.owner)
+  // No record is acted on while the key read is out, so another account's is never advanced here.
+  const record = props.keys !== undefined && saved && typeof saved === "object" ? saved : null
+  const flow = useFlowDeps(record, useResource(useSession().wallet))
+  return <BackupPasskeyScreens {...props} saved={saved} flow={flow} />
+}
+
+/** The flow's dependencies for the pending record, as `useFlowDeps` builds them. */
+export interface FlowDeps {
+  state: BackupScreenInput["deps"]
+  deps?: BackupFlowDeps
+  retry: () => void
+}
+
+/**
+ * Renders the screen `selectBackupScreen` picks for the saved rotation, its driver and the add's
+ * conditions, and runs the steps its screens tap. Closing it ends what its taps started: an add in
+ * flight, and a send that has not prompted yet.
+ */
+export function BackupPasskeyScreens({
+  keys,
+  owner,
+  saved,
+  flow,
+  onAction,
+  onFinished,
+  onRetryKeys,
+}: HostProps & { saved: BackupRotationState; flow: FlowDeps }) {
+  const session = useSession()
+  const wallet = useResource(session.wallet)
+  const record = keys !== undefined && saved && typeof saved === "object" ? saved : null
+  const drive = useRotationDrives().get(record?.owner.toLowerCase() ?? "")
+  const [laptop] = useState(() => currentDevicePosture() === "laptop")
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
+  const [recovering, setRecovering] = useState<StrandedToken>()
+  const [emptyUnder, setEmptyUnder] = useState<string>()
+  const [cancelled, setCancelled] = useState(false)
+  const [start, setStart] = useState<"intro" | "place">()
+  const [picked, setPicked] = useState<BackupAddChoice>()
+  const open = useRef<AbortController>(undefined)
+  useEffect(() => {
+    const controller = new AbortController()
+    open.current = controller
+    return () => controller.abort()
+  }, [])
+
+  const run = async (step: BackupStep, action: () => Promise<unknown>, attemptId?: string) => {
+    setBusy(true)
+    setFailure(undefined)
+    try {
+      await action()
+    } catch (err) {
+      if (open.current?.signal.aborted || recordMoved(err)) return
+      warnFailure(step === "add" ? "add failed" : "step failed", err)
+      setFailure({ step, error: err, ...(attemptId && { attemptId }) })
+    } finally {
+      setBusy(false)
+    }
+  }
+  /** A step over the pending record, once its dependencies are built. */
+  const onRecord = (
+    step: BackupStep,
+    action: (deps: BackupFlowDeps, record: BackupRotationRecord) => Promise<unknown>,
+  ) => {
+    const { deps } = flow
+    if (record && deps) void run(step, () => action(deps, record), record.attemptId)
+  }
+  const driver = getRotationDriver()
+  const retryRead = (read: BackupRead) => {
+    if (read === "keys") onRetryKeys()
+    else if (read === "records") void reloadPage()
+    else if (read === "deps") flow.retry()
+  }
+  const actions: BackupActions = {
+    add: (choice) => {
+      if (typeof keys !== "object" || !owner || !wallet) return
+      void run("add", async () => {
+        const deps = await buildBackupAddDeps({
+          session,
+          wallet,
+          owner,
+          ...(choice && { choice }),
+        })
+        await startBackupAdd(deps, open.current?.signal)
+        setCancelled(false)
+      })
+    },
+    pick: setPicked,
+    start: setStart,
+    approve: () =>
+      onRecord("approve", async (deps, record) =>
+        signRotation(deps, record, await deps.prepare(record)),
+      ),
+    fund: () => onRecord("fund", (deps, record) => fundRotation(deps, record)),
+    approveMove: () =>
+      onRecord("move", (_, record) => driver.approve(record.owner, open.current?.signal)),
+    retryMove: () =>
+      onRecord("move", (_, record) => driver.retry(record.owner, open.current?.signal)),
+    check: () => {
+      setFailure(undefined)
+      if (record) driver.check(record.owner)
+    },
+    cancel: () =>
+      onRecord("cancel", async (deps, record) => {
+        await cancelRotation(deps, record)
+        setCancelled(true)
+      }),
+    recover: () =>
+      onRecord("recover", async (deps, record) => {
+        setEmptyUnder(undefined)
+        let found: StrandedToken
+        try {
+          found = await deps.strandedDeposit(record)
+        } catch (err) {
+          // Nothing to recover is not a failure: the card says so in its own neutral line.
+          if (err instanceof EmptyDepositError) return setEmptyUnder(recoveryKey(record))
+          throw err
+        }
+        setRecovering(found)
+      }),
+    finish: () =>
+      onRecord("finish", async (deps, record) => {
+        await deps.store.remove(record.owner)
+        onFinished()
+      }),
+    dismiss: () => setFailure(undefined),
+    retryRead,
+    ...(onAction && { act: onAction }),
+  }
+  const input: BackupScreenInput = {
+    keys,
+    saved,
+    deps: flow.state,
+    ...(drive && { drive }),
+    addable: backupPasskeySettingsEnabled,
+    laptop,
+    ...(start && { start }),
+    ...(picked && { picked }),
+    ...(failure && { failure }),
+    busy,
+    ...(emptyUnder && { emptyUnder }),
+    cancelled,
+  }
+  return (
+    <>
+      {wallet && entryShows(input) ? (
+        <EntryReads wallet={wallet} verified={keys !== "unverified"} laptop={laptop}>
+          {(entry, refresh) => (
+            <Screen
+              screen={selectBackupScreen({ ...input, entry })}
+              actions={{
+                ...actions,
+                retryRead: (read) => (read === "entry" ? refresh() : retryRead(read)),
+              }}
+            />
+          )}
+        </EntryReads>
+      ) : (
+        <Screen screen={selectBackupScreen(input)} actions={actions} />
+      )}
+      {recovering && record && (
+        <DepositExitModal
+          record={recovering.record}
+          reason="stranded"
+          canSweep={false}
+          stranded={recovering}
+          onRecovered={(hash) =>
+            onRecord("recover", (deps, pending) => noteRecovery(deps, pending, hash))
+          }
+          onClose={() => setRecovering(undefined)}
+        />
+      )}
+    </>
+  )
+}
+
+/**
+ * The flow's dependencies for the pending record's account, built from the record and the session,
+ * so its screens stand whether or not the key list was read.
+ */
+function useFlowDeps(
+  record: BackupRotationRecord | null,
+  wallet: ObsidionWallet | undefined,
+): FlowDeps {
+  const session = useSession()
+  const built = useRef<{ owner: string; flow: BackupFlowDeps }>(undefined)
+  const [ready, setReady] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [runs, setRuns] = useState(0)
+  useEffect(() => {
+    if (!record || !wallet) return
+    if (built.current && sameOwner(built.current.owner, record.owner)) return
+    let stale = false
+    setFailed(false)
+    buildBackupFlowDeps({
+      session,
+      wallet,
+      owner: record.owner as Address,
+      switchAccount: (account) => handOffAccount(session, account),
+    }).then(
+      (flow) => {
+        if (stale) return
+        built.current = { owner: record.owner, flow }
+        setReady(true)
+      },
+      (err: unknown) => {
+        warnFailure("dependencies failed", err)
+        if (!stale) setFailed(true)
+      },
+    )
+    return () => {
+      stale = true
+    }
+  }, [record, wallet, runs, session])
+  const deps =
+    ready && record && built.current && sameOwner(built.current.owner, record.owner)
+      ? built.current.flow
+      : undefined
+  return {
+    state: deps ? "ready" : failed ? "failed" : "building",
+    ...(deps && { deps }),
+    retry: () => setRuns((n) => n + 1),
+  }
+}
+
+function Screen({ screen, actions }: { screen: BackupScreen; actions: BackupActions }) {
+  switch (screen.id) {
+    case "loading":
+      return <BackupStandIn screen={screen} actions={actions} />
+    case "keys":
+      return <KeysScreen screen={screen} actions={actions} />
+    case "intro":
+      return <IntroScreen screen={screen} actions={actions} />
+    case "place":
+      return <PlaceScreen screen={screen} actions={actions} />
+    case "blocked":
+      return <BlockedScreen screen={screen} actions={actions} />
+    case "unavailable":
+      return <UnavailableScreen screen={screen} actions={actions} />
+    case "unreadable":
+      return <UnreadableScreen screen={screen} actions={actions} />
+    case "firstPasskey":
+      return <FirstPasskeyScreen screen={screen} actions={actions} />
+    case "approve":
+      return <ApproveScreen screen={screen} actions={actions} />
+    case "adding":
+      return <AddingScreen screen={screen} actions={actions} />
+    case "finish":
+      return <FinishScreen screen={screen} actions={actions} />
+    case "done":
+      return <DoneScreen screen={screen} actions={actions} />
+    case "failed":
+      return <FailedScreen screen={screen} actions={actions} />
+    case "recovery":
+      return <RecoveryScreen screen={screen} actions={actions} />
+  }
+}

@@ -1,0 +1,593 @@
+import {
+  allowanceCovers,
+  backupFundingQuote,
+  cancellable,
+  fundingLanding,
+  moveDeclined,
+  moveProgress,
+  recoveryState,
+  refundProgress,
+  type AllowanceSnapshot,
+  type BackupFundingQuote,
+  type BackupRotationPhase,
+  type BackupRotationPlan,
+  type BackupRotationRecord,
+  type FlowWait,
+  type RecoveryState,
+  type RotationDrive,
+} from "@obsidion/front-core"
+import type { BackupAddChoice, BackupAddOptions, UserAgentInfo } from "@obsidion/passkey-web"
+import type { Hex } from "viem"
+import {
+  backupFailure,
+  charged,
+  failureScreen,
+  stateFailure,
+  type BackupFailure,
+  type BackupStep,
+} from "./backupFailure"
+import { formatDai } from "./backupPasskeyCopy"
+import { entryBlock, type EntryAction, type EntryBlock } from "./backupPasskeyEntry"
+import type { EntryFacts } from "./backupPasskeyFacts"
+import type { BackupRotationState } from "./backupRotations"
+
+/** A passkey on the account, as the key list read it. */
+export interface BackupKey {
+  pubkeyHex: string
+  role: "sign-up" | "backup" | "unknown"
+  /** The key signing this session. */
+  signsHere: boolean
+  /** The user's name for it. */
+  name?: string
+  /** Its passkey manager, where this browser recorded one. */
+  provider?: string
+}
+
+/** The account's keys; undefined while the read is out, `unverified` before registration. */
+export type KeysRead =
+  | undefined
+  | "unreadable"
+  | "unverified"
+  | { keys: readonly BackupKey[]; count: number }
+
+/** What the add's conditions are read from. */
+export interface EntryInput {
+  allowance: AllowanceSnapshot
+  facts: "checking" | "unreadable" | EntryFacts
+  railFailed: boolean
+  /** The sign-up registration is still reaching the rollup; undefined until read. */
+  registering?: boolean
+  /** The browser's user agent, once read. */
+  device?: UserAgentInfo
+  /** The picker's options on a laptop, once the phone probe settled. */
+  place?: BackupAddOptions
+}
+
+export interface BackupScreenInput {
+  keys: KeysRead
+  saved: BackupRotationState
+  /** The pending record's flow dependencies. */
+  deps: "building" | "ready" | "failed"
+  /** The driver's lane for the record's account. */
+  drive?: RotationDrive
+  /** Read only while a new add can show; see `entryShows`. */
+  entry?: EntryInput
+  /** A new add may start from this build. */
+  addable: boolean
+  laptop: boolean
+  /** How far into the start screens the user went. */
+  start?: "intro" | "place"
+  picked?: BackupAddChoice
+  /** The last tapped step's failure; one for an attempt shows only over that attempt. */
+  failure?: { step: BackupStep; error: unknown; attemptId?: string }
+  /** A tapped step is running. */
+  busy: boolean
+  /** The recovery the deposit address was last found empty under; see `recoveryKey`. */
+  emptyUnder?: string
+  /** The user dropped an attempt since the sheet opened. */
+  cancelled: boolean
+}
+
+/** Where an attempt is on the tracker. Step 2 approves and pays (D3), 3 waits, 4 finishes. */
+export type BackupStage =
+  | "sign"
+  | "publish"
+  | "pay"
+  | "landing"
+  | "funded"
+  | "final"
+  | "installing"
+  | "moving"
+
+export interface BackupProgress {
+  step: 2 | 3 | 4
+  stage: BackupStage
+  /** Open paylinks taken back, while one has yet to land. */
+  refunds?: { landed: number; total: number }
+  /** The latest move run: chunks in over chunks planned. */
+  moved?: { included: number; total: number }
+}
+
+/** Why a step is slower than it should be (C6). */
+export type BackupDelay = "route" | "uses"
+
+export interface BackupPayFacts extends BackupFundingQuote {
+  /** The two-key account the funds move to. */
+  address: string
+  /** Prompts now, then one per paylink taken back and per part of the balance moved. */
+  approvals: number
+  refunds: number
+  moves: number
+}
+
+/** Whether a new add can start, and what holds it. */
+export type BackupAddState =
+  | { kind: "none" }
+  | { kind: "checking" }
+  | { kind: "unreadable" }
+  | { kind: "ready"; links: number }
+  | { kind: "blocked"; screen: "blocked" | "unavailable" | "firstPasskey"; block: EntryBlock }
+
+/** The read a `unreadable` screen retries. */
+export type BackupRead = "keys" | "records" | "deps" | "entry"
+
+/** What the attempt's tracker screens share. */
+export interface Tracked {
+  progress: BackupProgress
+  /** The approving passkey's name, where it has one. */
+  approver?: string
+  busy: boolean
+  /** The driver has yet to answer for the record as it stands. */
+  checking: boolean
+  canCancel: boolean
+  failure?: BackupFailure
+}
+
+export type BackupScreen =
+  /** A read is out; `rotation` once a pending record waits on its dependencies. */
+  | { id: "loading"; rotation: boolean }
+  /** A1. */
+  | {
+      id: "keys"
+      keys: readonly BackupKey[]
+      add: BackupAddState
+      place?: BackupAddOptions
+      device?: UserAgentInfo
+      busy: boolean
+      cancelled: boolean
+    }
+  /** A2. */
+  | { id: "intro"; links: number; device?: UserAgentInfo }
+  /** A3. */
+  | { id: "place"; place: BackupAddOptions; device?: UserAgentInfo; busy: boolean }
+  /** B1. */
+  | { id: "blocked"; blocks: readonly EntryBlock[] }
+  /** B2: entered from A1, or raised over the step a missing route stopped. */
+  | { id: "unavailable"; under?: BackupScreen; failure?: BackupFailure }
+  /** B3. */
+  | { id: "unreadable"; read: BackupRead }
+  /** B4: entered from A1, or raised over the step only the first passkey can sign. */
+  | {
+      id: "firstPasskey"
+      keys: readonly BackupKey[]
+      under?: BackupScreen
+      failure?: BackupFailure
+    }
+  /** A4, the pay step and C3. `pay` once the driver waits for the funding. */
+  | ({ id: "approve"; pay?: BackupPayFacts; sipa?: string } & Tracked)
+  /** A5 and C6. */
+  | ({ id: "adding"; delay?: BackupDelay } & Tracked)
+  /** A6 and C7. `paused` when part of the balance could not move. */
+  | ({
+      id: "finish"
+      /** What the user's tap does next. */
+      ask?: "approve" | "retry"
+      /** The driver runs a step the user tapped. */
+      approving: boolean
+      declined: boolean
+      paused: boolean
+      linkExpiring: boolean
+      delay?: BackupDelay
+    } & Tracked)
+  /** A7. */
+  | { id: "done"; keys: readonly BackupKey[]; failure?: BackupFailure }
+  /** Funding held at the deposit address, on its way back, or back. */
+  | {
+      id: "recovery"
+      state: RecoveryState
+      /** Funding that landed after the backup was added. */
+      extra: boolean
+      damaged: boolean
+      /** What reached the deposit address. */
+      deposited?: bigint
+      sipa?: string
+      recoveryTx?: Hex
+      startedAt: number
+      /** The address held nothing when the user last asked to recover it. */
+      empty: boolean
+      busy: boolean
+      failure?: BackupFailure
+    }
+  /** C1, C2, C4, C5 and C8: over the screen it stopped, or the record's own state. */
+  | {
+      id: "failed"
+      failure: BackupFailure
+      under?: BackupScreen
+      canCancel: boolean
+      busy: boolean
+      checking: boolean
+      /** A recheck or a tap that failed on this sheet. */
+      inline?: BackupFailure
+    }
+
+export type BackupScreenId = BackupScreen["id"]
+
+/** What a screen's taps do; the host runs each and keeps its failure. */
+export interface BackupActions {
+  /** Creates the backup passkey where `choice` says, and saves the attempt. */
+  add(choice?: BackupAddChoice): void
+  pick(choice: BackupAddChoice): void
+  /** Moves through the start screens; undefined is the key list. */
+  start(to?: "intro" | "place"): void
+  approve(): void
+  fund(): void
+  approveMove(): void
+  retryMove(): void
+  /** Asks the driver about the record again now. */
+  check(): void
+  cancel(): void
+  recover(): void
+  /** Ends a finished attempt and reads the keys again. */
+  finish(): void
+  /** Clears the failure shown, back to the screen under it. */
+  dismiss(): void
+  retryRead(read: BackupRead): void
+  /** Opens what clears an entry block. */
+  act?(action: EntryAction): void
+}
+
+export interface BackupScreenProps<Id extends BackupScreenId> {
+  screen: Extract<BackupScreen, { id: Id }>
+  actions: BackupActions
+}
+
+/** The sponsored sends the whole flow takes besides the refunds and moves: the publish and the funding. */
+const FIXED_USES = 2
+
+/** Stands in for the chain facts on an account not registered yet: that condition is named first. */
+const UNREGISTERED_FACTS: EntryFacts = {
+  routeLive: true,
+  balance: 0n,
+  fundingAmount: 0n,
+  chunk: { kind: "fits" },
+  plan: true,
+  moves: 0,
+  savingsMoving: false,
+  withdrawalInFlight: false,
+  links: 0,
+  historicBalance: false,
+}
+
+const TRACKED = [
+  "created",
+  "signed",
+  "published",
+  "funded",
+  "swept",
+  "installed",
+  "rerooted",
+  "moved",
+] as const
+type TrackedPhase = (typeof TRACKED)[number]
+const tracked = (phase: BackupRotationPhase | undefined): phase is TrackedPhase =>
+  (TRACKED as readonly (BackupRotationPhase | undefined)[]).includes(phase)
+
+const landing = (record: BackupRotationRecord) => record.fundings.some(fundingLanding)
+
+const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
+
+/**
+ * Whether a new add can show: the flag is on, the account has one key or is not registered yet,
+ * and the saved records read none. The add's own reads run only then.
+ */
+export const entryShows = ({ addable, keys, saved }: BackupScreenInput): boolean =>
+  addable &&
+  (keys === "unverified" || (typeof keys === "object" && keys.count === 1)) &&
+  saved === null
+
+/** What the user last found the deposit address empty under: its recovery, or none sent yet. */
+export const recoveryKey = (record: BackupRotationRecord): string =>
+  record.recovery?.txHash ?? "held"
+
+/** The screen for what the wallet holds, the driver answered and the user did, with its props. */
+export function selectBackupScreen(input: BackupScreenInput): BackupScreen {
+  const { keys, saved } = input
+  // No record is acted on while the key read is out, so another account's is never advanced here.
+  if (keys !== undefined && saved !== null && typeof saved === "object")
+    return rotationScreen(saved, input)
+  if (saved === "unreadable") return { id: "unreadable", read: "records" }
+  if (keys === undefined || saved !== null) return { id: "loading", rotation: false }
+  if (keys === "unreadable") return { id: "unreadable", read: "keys" }
+  const screen = startScreen(input, keys)
+  if (input.failure?.step !== "add") return screen
+  return raise(screen, backupFailure(input.failure.error, "add"), {
+    canCancel: false,
+    busy: input.busy,
+    checking: false,
+    keys: rowsOf(keys),
+  })
+}
+
+function startScreen(
+  input: BackupScreenInput,
+  keys: Exclude<KeysRead, undefined | "unreadable">,
+): BackupScreen {
+  const add = addState(input, keys)
+  const device = input.entry?.device
+  const place = placeOf(input)
+  if (input.start === undefined || add.kind === "none" || add.kind === "checking")
+    return {
+      id: "keys",
+      keys: rowsOf(keys),
+      add,
+      ...(place && { place }),
+      ...(device && { device }),
+      busy: input.busy,
+      cancelled: input.cancelled,
+    }
+  if (add.kind === "unreadable") return { id: "unreadable", read: "entry" }
+  if (add.kind === "blocked") {
+    if (add.screen === "blocked") return { id: "blocked", blocks: [add.block] }
+    if (add.screen === "unavailable") return { id: "unavailable" }
+    return { id: "firstPasskey", keys: rowsOf(keys) }
+  }
+  if (input.start === "place" && place)
+    return { id: "place", place, ...(device && { device }), busy: input.busy }
+  return { id: "intro", links: add.links, ...(device && { device }) }
+}
+
+function addState(
+  input: BackupScreenInput,
+  keys: Exclude<KeysRead, undefined | "unreadable">,
+): BackupAddState {
+  if (!input.entry || !entryShows(input)) return { kind: "none" }
+  const { allowance, railFailed, registering, device } = input.entry
+  const verified = keys !== "unverified"
+  // An account not registered yet has no rail to read: its own line names that first.
+  const facts = verified ? input.entry.facts : UNREGISTERED_FACTS
+  if (allowance.status === "unavailable" || facts === "unreadable" || (verified && railFailed))
+    return { kind: "unreadable" }
+  if (
+    allowance.status !== "ready" ||
+    facts === "checking" ||
+    !device ||
+    (verified && registering === undefined)
+  )
+    return { kind: "checking" }
+  // On a one-key account the installed key is the sign-up passkey, so the session is root when its
+  // key is the one installed; an unregistered account has that key alone.
+  const sessionIsRoot = !verified || keys.keys.some((key) => key.signsHere)
+  const block = entryBlock(
+    {
+      ...facts,
+      sessionIsRoot,
+      verified,
+      registering: registering === true,
+      // An account with no subscription yet can start: the publish, its first batch, subscribes.
+      usesLeft: allowanceCovers(allowance.state, FIXED_USES + facts.links + facts.moves),
+    },
+    formatDai,
+  )
+  if (block)
+    return {
+      kind: "blocked",
+      screen: !sessionIsRoot ? "firstPasskey" : !facts.routeLive ? "unavailable" : "blocked",
+      block,
+    }
+  // Only a ready laptop entry waits on the phone probe; a blocked one keeps its reason.
+  if (input.laptop && !input.entry.place) return { kind: "checking" }
+  return { kind: "ready", links: facts.links }
+}
+
+/** The picker's options with the user's choice, or the one it opens on. */
+function placeOf({ entry, picked }: BackupScreenInput): BackupAddOptions | undefined {
+  const sheet = entry?.place
+  const option =
+    sheet && (sheet.options.find((o) => o.id === (picked ?? sheet.selected)) ?? sheet.options[0])
+  return sheet && option && { options: sheet.options, selected: option.id }
+}
+
+type Context = Pick<Tracked, "busy" | "checking" | "canCancel">
+
+function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput): BackupScreen {
+  if (input.deps === "failed") return { id: "unreadable", read: "deps" }
+  if (input.deps === "building") return { id: "loading", rotation: true }
+  // An answer for another attempt is not shown.
+  const drive = input.drive?.record.attemptId === record.attemptId ? input.drive : undefined
+  const resume = drive?.resume
+  // Only once the driver answers `declined`: an earlier chunk in flight comes first.
+  const declined = moveDeclined(record) && resume?.wait === "declined"
+  const context: Context = {
+    busy: input.busy,
+    checking: record.phase !== "created" && resume === undefined,
+    canCancel: cancellable(record),
+  }
+  const screen = recordScreen(record, input, input.drive, declined, context)
+  const tapped =
+    input.failure?.attemptId === record.attemptId
+      ? backupFailure(input.failure.error, input.failure.step, record)
+      : undefined
+  const failure: BackupFailure | undefined =
+    tapped ??
+    (declined
+      ? { kind: "declined", step: "move", charged: charged(record), leftover: false }
+      : resume?.error !== undefined
+      ? backupFailure(resume.error, "resume", record)
+      : undefined)
+  if (!failure) return screen
+  if (screen.id === "failed") return { ...screen, inline: failure }
+  if (screen.id === "recovery" || screen.id === "done") return { ...screen, failure }
+  if (screen.id !== "approve" && screen.id !== "adding" && screen.id !== "finish") return screen
+  if (failureScreen(failure) === "inline") return { ...screen, failure }
+  return raise(screen, failure, { ...context, keys: rowsOf(input.keys) })
+}
+
+/** A failure with a sheet of its own, over the screen it stopped. */
+function raise(
+  under: BackupScreen,
+  failure: BackupFailure,
+  context: Context & { keys: readonly BackupKey[] },
+): BackupScreen {
+  switch (failureScreen(failure)) {
+    case "unavailable":
+      return { id: "unavailable", under, failure }
+    case "firstPasskey":
+      return { id: "firstPasskey", keys: context.keys, under, failure }
+    case "failed":
+      return { id: "failed", failure, under, ...pick(context) }
+    case "inline":
+      return under
+  }
+}
+
+const pick = ({ busy, checking, canCancel }: Context): Context => ({ busy, checking, canCancel })
+
+function recordScreen(
+  record: BackupRotationRecord,
+  input: BackupScreenInput,
+  drive: RotationDrive | undefined,
+  declined: boolean,
+  context: Context,
+): BackupScreen {
+  const recovery = recoveryState(record)
+  if (recovery) return recoveryScreen(record, recovery, input)
+  const signer = rowsOf(input.keys).find((key) => key.signsHere)
+  const approver = signer && (signer.name || signer.provider)
+  const at = (phase: TrackedPhase): Tracked => ({
+    progress: progressAt(record, phase),
+    ...(approver && { approver }),
+    ...context,
+  })
+  const wait = drive?.record.attemptId === record.attemptId ? drive.resume?.wait : undefined
+  const failed = (kind: "changed" | "route" | "corrupt"): BackupScreen => ({
+    id: "failed",
+    failure: stateFailure(kind, record),
+    ...context,
+  })
+  switch (record.phase) {
+    case "created":
+      return { id: "approve", ...at("created") }
+    case "signed":
+      return {
+        id: "approve",
+        ...at("signed"),
+        ...(record.rotation && { sipa: record.rotation.sipa }),
+      }
+    case "published":
+      if (landing(record)) return { id: "adding", ...at("published") }
+      return {
+        id: "approve",
+        ...at("published"),
+        ...(wait === "funding" && record.plan && { pay: payFacts(record.plan) }),
+      }
+    case "funded":
+    case "swept":
+    case "installed":
+      return { id: "adding", ...at(record.phase) }
+    case "rerooted":
+    case "moved":
+      return finish(at(record.phase), drive, wait, declined, false)
+    case "done":
+      return { id: "done", keys: rowsOf(input.keys) }
+    case "conflict":
+      return failed("changed")
+    case "recovered":
+      return recoveryScreen(record, "recovered", input)
+    case "attention": {
+      const left = tracked(record.suspended) ? record.suspended : undefined
+      // Once paid, a route that is not paying is a delay the chain lifts; before, a wait to retry.
+      if (record.attention === "route")
+        return left && charged(record) === "funding"
+          ? { id: "adding", ...at(left), delay: "route" }
+          : failed("route")
+      if (record.attention === "move" && left) return finish(at(left), drive, wait, declined, true)
+      return failed("corrupt")
+    }
+  }
+}
+
+function finish(
+  tracker: Tracked,
+  drive: RotationDrive | undefined,
+  wait: FlowWait | undefined,
+  declined: boolean,
+  paused: boolean,
+): BackupScreen {
+  const ask = paused || declined ? "retry" : wait === "approval" ? "approve" : undefined
+  return {
+    id: "finish",
+    ...tracker,
+    ...(ask && { ask }),
+    approving: drive?.approving ?? false,
+    declined,
+    paused,
+    linkExpiring: wait === "link",
+    ...(wait === "uses" && { delay: "uses" as const }),
+  }
+}
+
+function recoveryScreen(
+  record: BackupRotationRecord,
+  state: RecoveryState,
+  input: BackupScreenInput,
+): BackupScreen {
+  const recoveryTx = state !== "held" ? record.recovery?.txHash : undefined
+  return {
+    id: "recovery",
+    state,
+    extra: record.suspended === "done",
+    damaged: record.attention === "corrupt",
+    ...(record.plan?.deposited && { deposited: BigInt(record.plan.deposited) }),
+    ...(record.rotation && { sipa: record.rotation.sipa }),
+    ...(recoveryTx && { recoveryTx }),
+    startedAt: record.createdAt,
+    empty: input.emptyUnder === recoveryKey(record),
+    busy: input.busy,
+  }
+}
+
+const payFacts = (plan: BackupRotationPlan): BackupPayFacts => ({
+  ...backupFundingQuote(plan),
+  address: plan.address,
+  approvals: plan.approvals,
+  refunds: plan.refunds ?? 0,
+  moves: plan.moves,
+})
+
+/** The record's place on the tracker, at `phase`: its own, or the one a parked record left. */
+function progressAt(record: BackupRotationRecord, phase: TrackedPhase): BackupProgress {
+  switch (phase) {
+    case "created":
+      return { step: 2, stage: "sign" }
+    case "signed":
+      return { step: 2, stage: "publish" }
+    case "published":
+      return landing(record) ? { step: 3, stage: "landing" } : { step: 2, stage: "pay" }
+    case "funded":
+      return { step: 3, stage: "funded" }
+    case "swept":
+    case "installed":
+      return { step: 3, stage: "final" }
+    case "rerooted":
+    case "moved": {
+      const refunds = refundProgress(record)
+      const run = moveProgress(record)
+      return {
+        step: 4,
+        stage: phase === "rerooted" && !record.refunds && !run ? "installing" : "moving",
+        ...(refunds && { refunds }),
+        ...(run && { moved: { included: run.included, total: run.total } }),
+      }
+    }
+  }
+}

@@ -1,0 +1,118 @@
+// @vitest-environment node
+/** The error table: each failure's kind, where it shows, and what it had charged. */
+import {
+  RootPasskeyRequiredError,
+  RotationFlowError,
+  type BackupFundingOutcome,
+} from "@obsidion/front-core"
+import { BackupPasskeyRefusedError, markPasskeyWritten } from "@obsidion/passkey-web"
+import {
+  AccountRecordMismatchError,
+  BackupCredentialIdLengthError,
+  BackupSetConflictError,
+  RotationRouteNotLiveError,
+} from "@obsidion/sdk"
+import { describe, expect, it } from "vitest"
+import {
+  backupFailure,
+  charged,
+  failureScreen,
+  stateFailure,
+  type BackupStep,
+} from "../../../src/features/backupPasskey/backupFailure"
+import { LeftoverPasskeyError } from "../../../src/features/backupPasskey/backupPasskeyAdd"
+import { DepositReadError } from "../../../src/features/deposit/depositReadErrors"
+import { sent, signedRecord } from "../../support/backupAdd"
+
+const closed = () => new DOMException("closed", "NotAllowedError")
+const paid = (outcome: BackupFundingOutcome = "pending") =>
+  signedRecord({ phase: "published", ...sent(5, { outcome }) })
+const screen = (error: unknown, step: BackupStep, record = signedRecord()) =>
+  failureScreen(backupFailure(error, step, record))
+
+describe("backupFailure", () => {
+  it("names each error the flow can throw", () => {
+    const kinds: [unknown, string][] = [
+      [closed(), "declined"],
+      [new BackupPasskeyRefusedError("no-prf"), "refused"],
+      [new BackupCredentialIdLengthError(129), "credential-too-long"],
+      [
+        new AccountRecordMismatchError({ l2Address: "0x1", rollupVersion: 6n }, undefined),
+        "changed",
+      ],
+      [new BackupSetConflictError("nonce", [], []), "changed"],
+      [new RootPasskeyRequiredError(), "first-passkey"],
+      [new RotationRouteNotLiveError("no subsidy"), "route-not-live"],
+      [new RotationFlowError("funding-open", "open"), "funding-open"],
+      [new RotationFlowError("not-cancellable", "landed"), "not-cancellable"],
+      [new DepositReadError("not a token"), "deposit-read"],
+      [new Error("rpc"), "unknown"],
+    ]
+    for (const [error, kind] of kinds) expect(backupFailure(error, "approve").kind).toBe(kind)
+  })
+
+  it("reads the cause of a failure after creation, and marks the passkey it left", () => {
+    const failure = backupFailure(
+      new LeftoverPasskeyError(new BackupCredentialIdLengthError(9)),
+      "add",
+    )
+    expect(failure).toMatchObject({ kind: "credential-too-long", leftover: true })
+    expect(backupFailure(markPasskeyWritten(closed()), "add").leftover).toBe(true)
+    expect(backupFailure(closed(), "add").leftover).toBe(false)
+  })
+})
+
+describe("charged", () => {
+  it("counts a funding sent or still able to land, and none that never moved money", () => {
+    expect(charged(undefined)).toBe("nothing")
+    expect(charged(signedRecord())).toBe("nothing")
+    for (const outcome of ["pending", "mined", "swept"] as const)
+      expect(charged(paid(outcome))).toBe("funding")
+    for (const outcome of ["never-sent", "reverted", "dead"] as const)
+      expect(charged(paid(outcome))).toBe("nothing")
+  })
+})
+
+describe("failureScreen", () => {
+  it("raises a closed prompt over the add and the payment, and keeps it on the approvals", () => {
+    expect(screen(closed(), "add")).toBe("failed")
+    expect(screen(closed(), "fund")).toBe("failed")
+    expect(screen(closed(), "approve")).toBe("inline")
+    expect(screen(closed(), "move")).toBe("inline")
+  })
+
+  it("ends an unknown failure before paying on its own sheet, and keeps it on the tracker after", () => {
+    for (const step of ["add", "approve", "fund"] as const)
+      expect(screen(new Error("rpc"), step)).toBe("failed")
+    expect(screen(new Error("rpc"), "fund", paid())).toBe("inline")
+    for (const step of ["move", "cancel", "recover", "finish", "resume"] as const)
+      expect(screen(new Error("rpc"), step)).toBe("inline")
+  })
+
+  it("sends a missing route to the network's sheet and a backup session to the first passkey's", () => {
+    expect(screen(new RotationRouteNotLiveError("off"), "approve")).toBe("unavailable")
+    expect(screen(new RotationRouteNotLiveError("off"), "resume")).toBe("inline")
+    expect(screen(new RootPasskeyRequiredError(), "resume")).toBe("firstPasskey")
+    expect(screen(new RootPasskeyRequiredError(), "move")).toBe("firstPasskey")
+  })
+
+  it("raises another device's change over a tap, and leaves the driver's run to retry it", () => {
+    expect(screen(new BackupSetConflictError("keys", [], []), "approve")).toBe("failed")
+    expect(screen(new BackupSetConflictError("keys", [], []), "resume")).toBe("inline")
+  })
+
+  it("keeps the refusals and the recovery's own reads on the screen they came from", () => {
+    expect(screen(new BackupPasskeyRefusedError("provider"), "add")).toBe("failed")
+    expect(screen(new BackupCredentialIdLengthError(129), "approve")).toBe("failed")
+    expect(screen(new RotationFlowError("not-cancellable", "x"), "cancel")).toBe("inline")
+    expect(screen(new RotationFlowError("funding-open", "x"), "fund")).toBe("inline")
+    expect(screen(new DepositReadError("x"), "recover")).toBe("inline")
+  })
+
+  it("gives a state the record is in its own sheet, with what it charged", () => {
+    for (const kind of ["changed", "route", "corrupt"] as const) {
+      expect(failureScreen(stateFailure(kind, signedRecord()))).toBe("failed")
+      expect(stateFailure(kind, paid()).charged).toBe("funding")
+    }
+  })
+})
