@@ -46,8 +46,10 @@ import {
   demoRequests,
   demoTransactions,
   demoWithdrawals,
+  fundedDeposit,
   recoveryDeposits,
   DEMO_BALANCE_RAW,
+  FUNDED_BALANCE_RAW,
   DEMO_COMPLETE_ADDRESS,
   DEMO_CREDENTIAL_ID,
   DEMO_HANDLE,
@@ -104,8 +106,18 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
       webauthnData: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
     },
   })
-  await saveIdentity(page, { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
+  await saveIdentity(page, {
+    handle: demoHandle(),
+    address: DEMO_L2_ADDRESS,
+    claimedAt: Date.now(),
+  })
   return committed.session
+}
+
+/** `?handle=<tag>` renames the demo identity so captures can stage a second, named wallet. */
+function demoHandle(): string {
+  const handle = new URLSearchParams(location.search).get("handle")
+  return handle && /^[a-z0-9._-]{1,24}$/i.test(handle) ? handle : DEMO_HANDLE
 }
 
 /** Token row + scoped balance record — the pair the balances store reads the home figure from. */
@@ -257,7 +269,12 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
 
   const session = await seedIdentity(page, config.rpId)
-  await seedBalance(session, config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
+  await seedBalance(
+    session,
+    config.network,
+    scenario === "empty" ? 0n : scenario === "funded" ? FUNDED_BALANCE_RAW : DEMO_BALANCE_RAW,
+  )
+  if (scenario === "funded") await seedDeposits(session, fundedDeposit(now))
 
   if (scenario === "recovery") {
     await seedDeposits(session, recoveryDeposits(now))

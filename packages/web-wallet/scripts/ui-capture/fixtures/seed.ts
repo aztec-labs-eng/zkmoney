@@ -10,6 +10,7 @@ import { seedRegistration } from "./registration-seed"
 import { seedProcessing } from "./processing-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
 import { desktopState, installDesktopBridge, seedPublishedAddress } from "./desktop"
+import { etherfiFixture } from "./etherfi-check"
 import { parseUnits } from "viem"
 import { WalletError } from "@obsidion/front-core"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtures"
@@ -18,11 +19,22 @@ export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario) => {
   const seeded = await actual(scenario)
   if (seeded) captureOn(seeded)
-  if (!seeded || !isDemoMode() || !fixtureState()) return seeded
+  // `?etherfiFixture=confirmed|rejected` also enters this block so the tuple prime below runs
+  // without a `flowFixture`.
+  const etherfi = seeded && isDemoMode() && etherfiFixture()
+  if (!seeded || !isDemoMode() || (!fixtureState() && !etherfi)) return seeded
   const session = captureSession()
   const config = getConfig()
   if (scenario === "onboarding") installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
-  primeOxideTuple(getConfig(), { ...DEMO_OXIDE_TUPLE, l2Token: TOKEN, swapEscrowFactoryV2: SIPA })
+  primeOxideTuple(getConfig(), {
+    ...DEMO_OXIDE_TUPLE,
+    l2Token: TOKEN,
+    swapEscrowFactoryV2: SIPA,
+    // The fields a fresh-address withdrawal quotes and burns through; the demo tuple is thin.
+    accountFactory: "0xac7000000000000000000000000000000000fa07",
+    l2Broadcaster: "0xb10a0000000000000000000000000000000dc457",
+    operationExecutor: "0x09e5a000000000000000000000000000000ec01e",
+  })
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
   if (registration) await seedRegistration(session, registration)

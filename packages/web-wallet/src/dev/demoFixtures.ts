@@ -52,6 +52,8 @@ export const DEMO_L1_FUNDER = "0xf0de1000000000000000000000000000000fd0e1" as Ad
 
 /** 1,284.50 DAI, at the flat 18 decimals every network uses. */
 export const DEMO_BALANCE_RAW = 1_284_500_000_000_000_000_000n
+/** The opening balance the onboarding claim screen promises ($15 in, $5 network funding). */
+export const FUNDED_BALANCE_RAW = 10_000_000_000_000_000_000n
 
 /** Stands in for the oxide manifest so nothing dials the env registry. */
 export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
@@ -892,6 +894,26 @@ export function activityDeposits(now: number): SipaDeposit[] {
     },
     // Address published, never paid — the feed hides it.
     { seed: "e8", phase: "broadcast" as const, amount: "0", ageMs: 30 * MINUTE },
+  ].map((spec) => depositFrom(spec, now))
+}
+
+/**
+ * The `funded` scenario's whole history: the one opening deposit the onboarding claim screen
+ * just walked the user through ($15 gross, $10 opening balance after network funding). Anything
+ * more would contradict a wallet that was created minutes ago.
+ */
+export function fundedDeposit(now: number): SipaDeposit[] {
+  return [
+    {
+      seed: "f1",
+      phase: "claimed" as const,
+      amount: "10",
+      ageMs: 12 * MINUTE,
+      netAmount: atomic("10"),
+      fee: DEMO_FEE,
+      fundingTxHash: hash("f1"),
+      sweepTxHash: hash("f2"),
+    },
   ].map((spec) => depositFrom(spec, now))
 }
 

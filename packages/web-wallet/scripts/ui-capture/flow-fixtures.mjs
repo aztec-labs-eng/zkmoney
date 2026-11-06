@@ -10,6 +10,7 @@ export function flowFixturePlugin(walletDir) {
     ["features/paylink/sponsoredPaylink.ts", "paylinks.ts"],
     ["features/paylink/paylinkExit.ts", "paylink-exit.ts"],
     ["features/withdraw/withdrawGateway.ts", "withdraw.ts"],
+    ["features/withdraw/freshAddressGateway.ts", "fresh-address.ts"],
     ["features/deposit/fundDeposit.ts", "deposits.ts"],
     ["features/deposit/sipaAddresses.ts", "deposit-addresses.ts"],
     ["features/broadcasts/slotExecutor.ts", "slot-executor.ts"],
@@ -28,6 +29,7 @@ export function flowFixturePlugin(walletDir) {
     ["features/identity/passkeyAccount.ts", "passkey-account.ts"],
     ["features/registration/nameAvailability.ts", "name-availability.ts"],
     ["features/invite/useInvite.ts", "invite.ts"],
+    ["features/withdraw/etherfiCheck.ts", "etherfi-check.ts"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
   const contextConsumers = new Set([
     "features/allowance/useSponsoredAllowance.ts",
@@ -35,8 +37,11 @@ export function flowFixturePlugin(walletDir) {
     "features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
     "features/receive/useReceiveCode.ts",
     "features/paylink/usePaylinkDeps.ts",
+    "features/paylink/ClaimLinkModal.tsx",
     "features/paylink/LinkViewScreen.tsx",
+    "features/paylink/PaylinkVisitorScreen.tsx",
     "features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal.tsx",
+    "features/withdraw/WithdrawFreshModal/WithdrawFreshModal.tsx",
     "features/deposit/DepositScreen/DepositScreen.tsx",
     "features/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
   ].map((file) => path.join(walletDir, "src", file)))
@@ -54,7 +59,7 @@ export function flowFixturePlugin(walletDir) {
         return path.join(fixtures, "contexts.ts")
       }
       // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
-      if (source === "@obsidion/sdk" && owner === path.join(walletDir, "src/features/deposit/addressCapacity.ts")) {
+      if (source === "@obsidion/sdk" && owner === path.join(walletDir, "src/features/deposit/targetCapacity.ts")) {
         return path.join(fixtures, "sipa-terms.ts")
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true })

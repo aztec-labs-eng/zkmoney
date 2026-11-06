@@ -153,7 +153,16 @@ export const viewLink: typeof actual.viewLink = async (...args) => {
   return {
     ...actual.decodeLink(fragment),
     amount: formatUnits(demoEscrowAmount(fragment), TOKEN_INFO.decimals),
+    // The claim-to-Ethereum sheet prices its burn off the link's token deployment.
+    tokenAddress: TOKEN_INFO.address,
     status: fixtureState() === "claimed" ? "claimed" : "unclaimed",
-    memo: "Dinner and groceries for the weekend, including the train tickets home.",
+    // The grace window has already opened, so a signed-in claim offers Accept immediately.
+    claimableFrom: Math.floor(Date.now() / 1000) - 3600,
+    // `?memo=` or sessionStorage["capture.memo"] overrides the note so a capture can match
+    // what its sender side typed; the default keeps the existing flows intact.
+    memo:
+      new URLSearchParams(location.search).get("memo") ??
+      sessionStorage.getItem("capture.memo") ??
+      "Dinner and groceries for the weekend, including the train tickets home.",
   }
 }
