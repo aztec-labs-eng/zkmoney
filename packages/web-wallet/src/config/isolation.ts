@@ -34,7 +34,8 @@ export function onceGroup(): IsolationGroup {
   return `once:${bytesToHex(crypto.getRandomValues(new Uint8Array(8))).slice(2)}`
 }
 
-const PATH_SAFE = /^[a-z]+(?::[A-Za-z0-9_-]{1,80})?$/
+/** A group the launcher's `/svc/l1/<group>` path accepts; its `L1_SERVICE.groupPattern` matches. */
+export const GROUP_PATH = /^[a-z]+(?::[A-Za-z0-9_-]{1,80})?$/
 
 /**
  * The group in a form the launcher's `/svc/l1/<group>` path accepts. If the part after the colon
@@ -42,9 +43,9 @@ const PATH_SAFE = /^[a-z]+(?::[A-Za-z0-9_-]{1,80})?$/
  * the colon has other characters, the whole group is hashed.
  */
 export function groupPath(group: IsolationGroup): string {
-  if (PATH_SAFE.test(group)) return group
+  if (GROUP_PATH.test(group)) return group
   const hash = (value: string) => keccak256(stringToHex(value)).slice(2, 42)
   const colon = group.indexOf(":")
   const kind = colon > 0 ? group.slice(0, colon) : ""
-  return /^[a-z]+$/.test(kind) ? `${kind}:${hash(group.slice(colon + 1))}` : `group:${hash(group)}`
+  return GROUP_PATH.test(kind) ? `${kind}:${hash(group.slice(colon + 1))}` : `group:${hash(group)}`
 }
