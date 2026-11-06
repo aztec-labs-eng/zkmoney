@@ -1647,6 +1647,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           }
           if (!peekTicketSignup(tabStash)?.paid)
             prewarmGoldenTicket(session.page.preparedTicket, chain, ticketFragment)
+          // eslint-disable-next-line local/page-singleton -- ZKM-1778
           await oxideEnvFor(config)
         }
         void bestEffort("unknown", warm())

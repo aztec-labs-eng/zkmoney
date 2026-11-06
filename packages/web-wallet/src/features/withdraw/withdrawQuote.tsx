@@ -211,7 +211,6 @@ export function useSwapSimulation({
   network,
   sourceKey = "active",
   simulate = simulateSwap,
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
   readExecutor = activeWithdrawalExecutor,
   proverTip = 0n,
   daiForGas = 0n,
@@ -256,6 +255,7 @@ export function useSwapSimulation({
   }>({ key: requestKey, scope, route, state: { status: "idle" } })
   const [executorRead, setExecutorRead] = useState<{ scope: string; executor?: ExecutorTerms }>()
   const { page } = useSession()
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let active = true
     readExecutor(page.chain).then(

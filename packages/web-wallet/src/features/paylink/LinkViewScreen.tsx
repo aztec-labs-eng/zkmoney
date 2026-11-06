@@ -95,8 +95,10 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
 function FullLinkView({ fragment }: { fragment: string }) {
   const navigate = useNavigate()
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
   const rollupAddress = obsidionWallet?.networkId
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(session.contractService)
 
   const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {

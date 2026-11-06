@@ -140,6 +140,7 @@ function createAppServices(
 /** The PXE and the contract service are up. Demo mode never boots a PXE, so it has no service. */
 function useBootReady(): boolean {
   const { bootStatus } = usePxeBoot()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const contractService = useResource(useSession().contractService)
   return bootStatus === "ready" && (Boolean(contractService) || isDemoMode())
 }

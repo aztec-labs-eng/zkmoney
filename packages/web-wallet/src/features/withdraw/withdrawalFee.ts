@@ -49,6 +49,7 @@ export async function activeWithdrawalFee(reads: ActiveReads): Promise<bigint> {
 export function useActiveWithdrawalFee(enabled = true): bigint | undefined {
   const [fee, setFee] = useState<bigint>()
   const { chain } = useSession().page
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!enabled) return
     let live = true

@@ -216,6 +216,7 @@ export function MigrationDetectionMount() {
   const { auth, balances, balanceStore, sipaDeposits, registrations, device, namespace, identity } =
     session
   const named = useStore(identity, (s) => !!s.value?.handle)
+  // eslint-disable-next-line local/held-service -- ZKM-1625
   const contractService = useResource(session.contractService)
   const { notifications, milestones } = session
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
