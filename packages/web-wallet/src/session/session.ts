@@ -474,7 +474,7 @@ export function openSession(deps: SessionDeps): Session {
     tokenRows: core.tokenRows,
     /** Null for a visitor. */
     account,
-    /** Null for a visitor; built once a route that needs assets demands it. */
+    /** Null for a visitor; built once a route that needs assets starts it. */
     token,
     teeSigner,
     /** Main's balance: cached until the token is built, then live. */
@@ -704,12 +704,12 @@ export async function accountKitOf(session: ChainSession & Pick<Session, "accoun
 export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 
 /** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
-export function useAssetDemand(ready: boolean): void {
+export function useStartAssets(ready: boolean): void {
   const { token, teeSigner } = useSession()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!ready) return
-    token?.demand()
-    teeSigner.demand()
+    token?.start()
+    teeSigner.start()
   }, [ready, token, teeSigner])
 }

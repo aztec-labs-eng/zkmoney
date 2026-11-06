@@ -680,13 +680,13 @@ export function sessionTasks(session: Core) {
       confirmTag,
       registrationRecovery: recovery,
       ...pricing,
-      /** Who funded each registration address, read once a view demands it. */
+      /** Who funded each registration address, read once a view starts it. */
       fundingTransfers: funding,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending: railPending.readonly,
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
-      /** The PXE's SIPA discovery setup, built on first demand. */
+      /** The PXE's SIPA discovery setup, built on its first start. */
       sipaDiscovery,
       /** The account's own deposit addresses; null for a visitor. */
       sipaAddresses,

@@ -42,7 +42,7 @@ import {
   type SkySavings,
   type WithdrawalRecord,
   type Withdrawals,
-  ON_DEMAND,
+  ON_START,
   resource,
   useResource,
   type ReadonlyStore,
@@ -123,8 +123,8 @@ export type LiveApy = { apy: number | undefined }
 export type LandingRate = ReadonlyStore<ResourceState<LiveApy>>
 
 /**
- * Sky's live savings rate, with no account: what the landing advertises. Read once per page, on
- * the boot's demand as soon as the config is up, so the landing usually has it by the time the
+ * Sky's live savings rate, with no account: what the landing advertises. Read once per page,
+ * started by the boot as soon as the config is up, so the landing usually has it by the time the
  * PXE is. A failed or slow read settles without a rate.
  */
 export const liveSavingsApy = (page: PageFacts): Resource<LiveApy> =>
@@ -288,7 +288,7 @@ export function createSavingsSource(
   const { savingsMoves: moves } = deps.session
   const { config, chain } = deps.session.page
   const client = l1PublicClient(config)
-  const sky = resource("savingsSky", ON_DEMAND, async (): Promise<SkySavings> => {
+  const sky = resource("savingsSky", ON_START, async (): Promise<SkySavings> => {
     const found = await readyValue(chain.skySavings)
     if (!found || !sameAddress(found.deployments.savings.portal, savings.portal)) {
       throw new Error("Savings isn't available on this network.")
@@ -297,22 +297,22 @@ export function createSavingsSource(
   })
   const deployments = resource(
     "savingsDeployments",
-    ON_DEMAND,
+    ON_START,
     async (): Promise<SavingsDeployments> => (await readyValue(sky)).deployments,
   )
   const factory = async () => (await readyValue(sky)).factory
-  const savingsToken = resource("savingsToken", ON_DEMAND, async (): Promise<TokenService> => {
+  const savingsToken = resource("savingsToken", ON_START, async (): Promise<TokenService> => {
     const { savings } = await readyValue(deployments)
     return l2TokenService(deps.session.page, deps.wallet, deps.account, savings.l2Token)
   })
   // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then, and
   // a failed connect is tried again on the next move out.
-  const savingsSigner = resource("savingsSigner", ON_DEMAND, async () =>
+  const savingsSigner = resource("savingsSigner", ON_START, async () =>
     connectSavingsSigner(chain, (await readyValue(deployments)).savings),
   )
   const vault = resource(
     "savingsVault",
-    ON_DEMAND,
+    ON_START,
     async (): Promise<Address> =>
       readSavingsVault(client, tupleField((await readyValue(deployments)).savings, "portal")),
   )

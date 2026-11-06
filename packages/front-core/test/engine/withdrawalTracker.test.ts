@@ -1209,7 +1209,7 @@ describe("withdrawalTracker task", () => {
     const visible = memoryStore(true)
     const db = openDatabase(memoryBackend())
     const tracker = withdrawalTracker({
-      wallet: { ...wallet.readonly, name: "wallet", demand() {}, retry() {}, close() {} },
+      wallet: { ...wallet.readonly, name: "wallet", start() {}, retry() {}, close() {} },
       store: store ?? createWithdrawals({ db }),
       operations: { live: NO_FLOWS },
       rails,

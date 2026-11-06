@@ -180,7 +180,7 @@ describe("the page chain's sipaPortalTerms", () => {
     expect(terms.token).toBe(DAI)
   })
 
-  it("keeps no failed read, so the next demand reads again", async () => {
+  it("keeps no failed read, so the next start reads again", async () => {
     const route = { forwardingTable: freshTable(), intent: SipaIntent.Deposit }
     node(Infinity)
     await expect(readyValue(page.chain.sipaPortalTerms(route, DAI))).rejects.toThrow()
