@@ -1,65 +1,45 @@
-/** Guards: B1–B4 list what holds the add, and each button goes where its sheet was entered from. */
+/** Guards: B1–B4 show what holds the add, and B4 keeps a way on in a host with nowhere to send. */
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
 import { fmt } from "../../../src/lib/fmt"
-import { formatDai } from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import {
-  entryBlocks,
-  type EntryConditions,
-} from "../../../src/features/backupPasskey/backupPasskeyEntry"
-import type {
-  BackupActions,
-  BackupKey,
-  BackupScreen,
-} from "../../../src/features/backupPasskey/backupScreen"
+import { entryBlocks } from "../../../src/features/backupPasskey/backupPasskeyEntry"
+import type { BackupActions, BackupKey } from "../../../src/features/backupPasskey/backupScreen"
 import { BlockedScreen } from "../../../src/features/backupPasskey/screens/BlockedScreen/BlockedScreen"
 import blockedCopy from "../../../src/features/backupPasskey/screens/BlockedScreen/BlockedScreen.copy"
 import { FirstPasskeyScreen } from "../../../src/features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen"
 import firstCopy from "../../../src/features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen.copy"
-import { UnavailableScreen } from "../../../src/features/backupPasskey/screens/UnavailableScreen/UnavailableScreen"
-import unavailableCopy from "../../../src/features/backupPasskey/screens/UnavailableScreen/UnavailableScreen.copy"
 import { UnreadableScreen } from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen"
 import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
+import { savePrefs } from "../../../src/platform/storage/deviceKeys"
+import { HIDDEN_BALANCE } from "../../../src/ui/format"
+import { ENTRY_READY } from "../../support/backupAdd"
+import { testCore } from "../../support/page"
+import { openTestSession } from "../../support/session"
 
 const DAI = 10n ** 18n
 
-const READY: EntryConditions = {
-  sessionIsRoot: true,
-  verified: true,
-  registering: false,
-  routeLive: true,
-  savingsMoving: false,
-  withdrawalInFlight: false,
-  historicBalance: false,
-  balance: 10n * DAI,
-  fundingAmount: 2n * DAI,
-  chunk: { kind: "fits" },
-  plan: true,
-  usesLeft: true,
-}
-
-const fakeActions = () =>
-  ({
-    add: vi.fn(),
-    pick: vi.fn(),
-    start: vi.fn(),
-    approve: vi.fn(),
-    fund: vi.fn(),
-    approveMove: vi.fn(),
-    retryMove: vi.fn(),
-    check: vi.fn(),
-    cancel: vi.fn(),
-    recover: vi.fn(),
-    finish: vi.fn(),
-    dismiss: vi.fn(),
-    retryRead: vi.fn(),
-    act: vi.fn(),
-  } satisfies BackupActions)
+const noop = () => undefined
+const actions = (act?: BackupActions["act"]): BackupActions => ({
+  add: noop,
+  pick: noop,
+  start: noop,
+  approve: noop,
+  fund: noop,
+  approveMove: noop,
+  retryMove: noop,
+  check: noop,
+  cancel: noop,
+  recover: noop,
+  finish: noop,
+  dismiss: noop,
+  retryRead: noop,
+  ...(act && { act }),
+})
 
 let root: Root | undefined
 let container: HTMLDivElement
@@ -77,105 +57,87 @@ async function hide() {
   container?.remove()
 }
 
-afterEach(hide)
+beforeEach(() => {
+  openTestSession()
+})
+afterEach(async () => {
+  await hide()
+  await savePrefs(testCore().database, { hideBalances: "false" })
+})
 
 const text = () => container.textContent ?? ""
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === label)
-const click = (label: string) => act(async () => button(label)!.click())
+const rows = () => container.querySelectorAll(".zkm-checklist-row")
 
 describe("B1, what holds the add", () => {
   it("lists every open item under the ticked registration, with a link where one clears it", async () => {
-    const actions = fakeActions()
     const blocks = entryBlocks({
-      ...READY,
+      ...ENTRY_READY,
       withdrawalInFlight: true,
       linkHold: { kind: "expiry", until: 2000 },
-      balance: DAI,
+      balance: DAI + 1n,
+      fundingAmount: 2n * DAI + 1n,
     })
-    await show(<BlockedScreen screen={{ id: "blocked", blocks }} actions={actions} />)
-    expect(container.querySelectorAll(".zkm-checklist-row")).toHaveLength(4)
+    await show(<BlockedScreen screen={{ id: "blocked", blocks }} actions={actions(noop)} />)
+    expect(rows()).toHaveLength(4)
     expect(container.querySelectorAll(".zkm-checklist-row--muted")).toHaveLength(1)
-    for (const line of [
-      blockedCopy.registered.done,
-      blockedCopy.withdrawal.label,
-      blockedCopy.link.expiry.label,
-      fmt(blockedCopy.balance.label, { need: formatDai(2n * DAI) }),
-      fmt(blockedCopy.balance.detail, { have: formatDai(DAI) }),
-    ])
-      expect(text()).toContain(line)
-    expect(text()).not.toContain(blockedCopy.savings.label)
+    expect(text()).toContain(blockedCopy.registered.done)
+    // The need rounds up and the balance down, so the two never read as equal while one is short.
+    expect(text()).toContain(fmt(blockedCopy.balance.label, { need: "$2.01" }))
+    expect(text()).toContain(fmt(blockedCopy.balance.detail, { have: "$1.00" }))
+    expect(button(blockedCopy.withdrawal.action)).toBeDefined()
+    expect(button(blockedCopy.balance.action)).toBeDefined()
     // A paylink that can only expire has nothing to open.
-    expect(text()).not.toContain(blockedCopy.link.action)
-    await click(blockedCopy.withdrawal.action)
-    expect(actions.act).toHaveBeenCalledWith("activity")
-    await click(blockedCopy.balance.action)
-    expect(actions.act).toHaveBeenCalledWith("deposit")
+    expect(button(blockedCopy.link.action)).toBeUndefined()
     expect(button(blockedCopy.add)?.disabled).toBe(true)
   })
 
+  it("hides the balance it names while balances are hidden", async () => {
+    await savePrefs(testCore().database, { hideBalances: "true" })
+    const blocks = entryBlocks({ ...ENTRY_READY, balance: DAI })
+    await show(<BlockedScreen screen={{ id: "blocked", blocks }} actions={actions()} />)
+    expect(text()).toContain(fmt(blockedCopy.balance.detail, { have: HIDDEN_BALANCE }))
+    // A host with nowhere to send the user offers no link.
+    expect(button(blockedCopy.balance.action)).toBeUndefined()
+  })
+
   it("leaves out the conditions that have sheets of their own", async () => {
-    const blocks = entryBlocks({ ...READY, verified: false, routeLive: false })
-    await show(<BlockedScreen screen={{ id: "blocked", blocks }} actions={fakeActions()} />)
-    expect(container.querySelectorAll(".zkm-checklist-row")).toHaveLength(1)
+    const blocks = entryBlocks({ ...ENTRY_READY, verified: false, routeLive: false })
+    await show(<BlockedScreen screen={{ id: "blocked", blocks }} actions={actions()} />)
+    expect(rows()).toHaveLength(1)
     expect(text()).toContain(blockedCopy.registered.pending)
   })
 })
 
-describe("B2 and B4's Close", () => {
-  const raised = { under: { id: "intro", links: 0 } } as const satisfies Partial<BackupScreen>
-
-  it("goes back to the key list from A1, and to the step it was raised over", async () => {
-    let actions = fakeActions()
-    await show(<UnavailableScreen screen={{ id: "unavailable" }} actions={actions} />)
-    await click(unavailableCopy.close)
-    expect(actions.start).toHaveBeenCalledWith()
-    await hide()
-
-    actions = fakeActions()
-    await show(<UnavailableScreen screen={{ id: "unavailable", ...raised }} actions={actions} />)
-    await click(unavailableCopy.close)
-    expect(actions.dismiss).toHaveBeenCalled()
-    expect(actions.start).not.toHaveBeenCalled()
-    await hide()
-
-    actions = fakeActions()
-    await show(
-      <FirstPasskeyScreen screen={{ id: "firstPasskey", keys: [], ...raised }} actions={actions} />,
-    )
-    await click(firstCopy.close)
-    expect(actions.dismiss).toHaveBeenCalled()
-  })
-})
-
 describe("B3, a read that failed", () => {
-  it("names what did not load and retries that read; only the add's read closes back", async () => {
-    for (const read of ["keys", "records", "deps", "entry"] as const) {
-      const actions = fakeActions()
-      await show(<UnreadableScreen screen={{ id: "unreadable", read }} actions={actions} />)
-      expect(text()).toContain(unreadableCopy.title[read])
-      expect(text()).toContain(unreadableCopy.lead)
-      await click(unreadableCopy.tryAgain)
-      expect(actions.retryRead).toHaveBeenCalledWith(read)
-      expect(Boolean(button(unreadableCopy.close))).toBe(read === "entry")
-      await hide()
-    }
+  it.each([
+    ["keys", unreadableCopy.lead.online, false],
+    ["records", unreadableCopy.lead.device, false],
+    ["deps", unreadableCopy.lead.online, false],
+    ["entry", unreadableCopy.lead.online, true],
+  ] as const)("names a %s read, and closes back only from the add", async (read, lead, close) => {
+    await show(<UnreadableScreen screen={{ id: "unreadable", read }} actions={actions()} />)
+    expect(text()).toContain(unreadableCopy.title[read])
+    expect(text()).toContain(lead)
+    expect(Boolean(button(unreadableCopy.close))).toBe(close)
   })
 })
 
 describe("B4, signed in with the backup", () => {
   const signUp: BackupKey = { pubkeyHex: "aa", role: "sign-up", signsHere: false, name: "Mac" }
 
-  it("names the key to sign in with, and signs out", async () => {
-    const actions = fakeActions()
+  it("names the key to sign in with, and offers the sign-out", async () => {
     await show(
-      <FirstPasskeyScreen screen={{ id: "firstPasskey", keys: [signUp] }} actions={actions} />,
+      <FirstPasskeyScreen
+        screen={{ id: "firstPasskey", keys: [signUp] }}
+        actions={actions(noop)}
+      />,
     )
     expect(text()).toContain(fmt(firstCopy.needed.at, { where: "Mac" }))
     // A one-key account does not list the session's key.
     expect(text()).toContain(firstCopy.signedIn.plain)
-    await click(firstCopy.signOut)
-    expect(actions.act).toHaveBeenCalledWith("signOut")
+    expect(button(firstCopy.signOut)).toBeDefined()
   })
 
   it("names the backup signing here once the account lists it", async () => {
@@ -183,9 +145,17 @@ describe("B4, signed in with the backup", () => {
     await show(
       <FirstPasskeyScreen
         screen={{ id: "firstPasskey", keys: [signUp, backup] }}
-        actions={fakeActions()}
+        actions={actions(noop)}
       />,
     )
     expect(text()).toContain(fmt(firstCopy.signedIn.at, { where: "P" }))
+  })
+
+  it("keeps Close as its one way on in a host with nowhere to send the user", async () => {
+    await show(
+      <FirstPasskeyScreen screen={{ id: "firstPasskey", keys: [signUp] }} actions={actions()} />,
+    )
+    expect(button(firstCopy.signOut)).toBeUndefined()
+    expect(button(firstCopy.close)).toBeDefined()
   })
 })

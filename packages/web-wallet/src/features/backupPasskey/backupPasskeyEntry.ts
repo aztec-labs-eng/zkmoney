@@ -27,7 +27,7 @@ export interface EntryConditions {
   usesLeft: boolean
 }
 
-/** One condition, with what its words need. */
+/** An unmet condition, with what its words need. */
 export type EntryCondition =
   | { id: "firstPasskey" }
   /** `finishing` once the account is registered and the registration has yet to land. */
@@ -35,60 +35,78 @@ export type EntryCondition =
   | { id: "route" }
   | { id: "savings" }
   | { id: "withdrawal" }
-  | { id: "link"; hold?: BackupLinkHold }
+  | { id: "link"; hold: BackupLinkHold }
   | { id: "migration" }
   | { id: "balance"; need: bigint; have: bigint }
   /** `send`: the self-send that joins the balance's small pieces. */
-  | { id: "pieces"; send?: bigint }
+  | { id: "pieces"; send: bigint }
   | { id: "synced" }
   | { id: "uses" }
 
-export type EntryBlock = EntryCondition & { done: boolean; action?: EntryAction }
+/** A condition that holds the add, and where the user goes to clear it. */
+export type OpenEntryBlock = EntryCondition & { done: false; action?: EntryAction }
+
+export type EntryBlock = OpenEntryBlock | { id: EntryCondition["id"]; done: true }
+
+const met = (id: EntryCondition["id"]): EntryBlock => ({ id, done: true })
+
+const unmet = (condition: EntryCondition, action?: EntryAction): EntryBlock => ({
+  ...condition,
+  done: false,
+  ...(action && { action }),
+})
 
 /**
  * Every condition, in the order the first unmet one is named. A Savings move's burn is a withdrawal
  * too, so the withdrawal counts only without one.
  */
 export function entryBlocks(c: EntryConditions): EntryBlock[] {
+  const check = (ok: boolean, condition: EntryCondition, action?: EntryAction) =>
+    ok ? met(condition.id) : unmet(condition, action)
   const hold = c.linkHold
+  const enough = c.balance >= c.fundingAmount
   return [
-    { id: "firstPasskey", done: c.sessionIsRoot },
-    {
+    check(c.sessionIsRoot, { id: "firstPasskey" }),
+    check(c.verified && !c.registering, {
       id: "registered",
       finishing: c.verified && c.registering,
-      done: c.verified && !c.registering,
-    },
-    { id: "route", done: c.routeLive },
-    { id: "savings", done: !c.savingsMoving, action: "savings" },
-    { id: "withdrawal", done: c.savingsMoving || !c.withdrawalInFlight, action: "activity" },
-    {
-      id: "link",
-      ...(hold && { hold }),
-      done: !hold,
-      // One that can only expire has nothing to open.
-      ...(hold && hold.kind !== "expiry" && { action: "activity" as const }),
-    },
-    { id: "migration", done: !c.historicBalance, action: "migration" },
-    {
-      id: "balance",
-      need: c.fundingAmount,
-      have: c.balance,
-      done: c.balance >= c.fundingAmount,
-      action: "deposit",
-    },
-    {
-      id: "pieces",
-      ...(c.chunk.kind === "short" && { send: c.chunk.chunk }),
-      done: c.chunk.kind !== "short",
-    },
-    { id: "synced", done: c.plan },
-    { id: "uses", done: c.usesLeft },
+    }),
+    check(c.routeLive, { id: "route" }),
+    check(!c.savingsMoving, { id: "savings" }, "savings"),
+    check(c.savingsMoving || !c.withdrawalInFlight, { id: "withdrawal" }, "activity"),
+    // One that can only expire has nothing to open.
+    hold
+      ? unmet({ id: "link", hold }, hold.kind === "expiry" ? undefined : "activity")
+      : met("link"),
+    check(!c.historicBalance, { id: "migration" }, "migration"),
+    check(enough, { id: "balance", need: c.fundingAmount, have: c.balance }, "deposit"),
+    // A balance short of the funding never fits in one piece; its own row says so.
+    c.chunk.kind === "short" && enough
+      ? unmet({ id: "pieces", send: c.chunk.chunk })
+      : met("pieces"),
+    check(c.plan, { id: "synced" }),
+    check(c.usesLeft, { id: "uses" }),
   ]
+}
+
+function holdLine(hold: BackupLinkHold, date: (sec: number) => string): string {
+  switch (hold.kind) {
+    case "creating":
+      return "Finish creating your paylink first"
+    case "token":
+      return "Cancel your paylinks from before the upgrade first"
+    case "cancel":
+      return "Cancel your paylink in Activity first"
+    case "expiry":
+      return `A paylink you made can't be cancelled until it expires on ${date(
+        hold.until,
+      )}. Try again then.`
+  }
 }
 
 /** The add row's one line for the first unmet condition. */
 export function entryLine(
-  block: EntryBlock,
+  block: OpenEntryBlock,
   amount: (atomic: bigint) => string,
   date: (sec: number) => string = lockedUntil,
 ): string {
@@ -106,25 +124,14 @@ export function entryLine(
     case "withdrawal":
       return "Finish your withdrawal first"
     case "link":
-      switch (block.hold?.kind) {
-        case "creating":
-          return "Finish creating your paylink first"
-        case "token":
-          return "Cancel your paylinks from before the upgrade first"
-        case "expiry":
-          return `A paylink you made can't be cancelled until it expires on ${date(
-            block.hold.until,
-          )}. Try again then.`
-        default:
-          return "Cancel your paylink in Activity first"
-      }
+      return holdLine(block.hold, date)
     case "migration":
       return "Finish your migration first"
     case "balance":
       return `You need at least ${amount(block.need)} to add a backup`
     case "pieces":
       return `Your balance is in too many small pieces to fund this. Send yourself ${amount(
-        block.send ?? 0n,
+        block.send,
       )} first.`
     case "synced":
       return "Part of your balance is still syncing. Try again in a moment."

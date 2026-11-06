@@ -5,9 +5,9 @@ export default {
   registered: {
     done: "Account registered",
     doneDetail: "Done",
-    label: "Finish registering your account",
+    label: "Wait for your registration to finish",
     pending: "Your account isn't registered yet.",
-    finishing: "It's still finishing. Try again in a moment.",
+    finishing: "Try again in a moment.",
   },
   savings: { label: "Finish your Savings move", detail: "Wait for it to land.", action: "View" },
   withdrawal: { label: "Finish your withdrawal", detail: "Wait for it to arrive.", action: "View" },
@@ -26,7 +26,7 @@ export default {
     },
     expiry: {
       label: "Wait for your paylink to expire",
-      detail: "It can't be cancelled until {date}.",
+      detail: "It expires on {date}.",
     },
     action: "Review",
   },
@@ -37,7 +37,7 @@ export default {
   },
   balance: { label: "Have at least {need}", detail: "You have {have}.", action: "Deposit" },
   pieces: {
-    label: "Join up your balance",
+    label: "Combine your balance",
     detail: "It's in too many small pieces. Send yourself {send} first.",
   },
   synced: { label: "Wait for your balance to sync", detail: "Try again in a moment." },

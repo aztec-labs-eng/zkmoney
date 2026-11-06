@@ -80,7 +80,7 @@ import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitModal"
 import { writeClipboard } from "../../hooks"
 import { usdFigure } from "../../format"
-import { PasskeysModal } from "../../PasskeysModal"
+import { PasskeysSheet } from "../../PasskeysSheet/PasskeysSheet"
 import { DepositDetailModal, TagPurchaseModal } from "../../screens/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../screens/FreshWithdrawalDetailModal"
 import { TxDetailModal } from "../../screens/TxDetailModal/TxDetailModal"
@@ -468,7 +468,7 @@ export function ActivityDetailHost({
     if (exit) return exitModal(exit)
     if (sheet && "passkeys" in sheet) {
       const from = sheet.passkeys
-      return <PasskeysModal onClose={() => open(from)} />
+      return <PasskeysSheet onClose={() => open(from)} />
     }
     if (!detail) return null
     switch (detail.kind) {
