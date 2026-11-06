@@ -77,3 +77,13 @@ jobs:
 
       - name: Post-Actions
         run: ./.github/ci3_success.sh
+
+      # Each test that failed gets an issue assigned to the commit's author, and a Slack ping.
+      - name: File the tests that failed on main
+        if: failure() && github.event_name == 'push' && github.ref_name == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          COMMIT_HASH: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: python3 -B scripts/file_main_failures.py  # -I would drop scripts/ from the import path

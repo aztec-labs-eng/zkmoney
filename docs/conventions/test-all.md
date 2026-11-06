@@ -120,6 +120,13 @@ the session opens a draft PR that fixes each `deflake-wanted` test. LabsBox also
 when a CI3 run on `main` fails: it tells a flake from a real break, and for a flake it adds the
 retry entry and fixes the test. Both triggers are LabsBox `workflow_triggers` entries.
 
+When a CI3 run on `main` fails, `scripts/file_main_failures.py` reads the `ci/<command>` failure
+statuses that CI3 posts, and keeps one open issue labeled `test-failure` per failed command. Each
+new issue, for a flake or a failure, is assigned to a suspect, who is pinged in #team-obsidion. The
+suspect for a failure is the commit's author. The suspect for a flake is the last author of its
+test file, else the commit's author. `.github/slack-ids.json` maps GitHub logins to Slack member
+ids. Add yourself there to be tagged.
+
 A retry entry names `channel: "#team-obsidion"`. Without it, CI3's Slack posts go to Aztec's
 `#aztec3-ci`.
 

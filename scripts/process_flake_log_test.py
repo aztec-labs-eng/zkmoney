@@ -1,4 +1,4 @@
-"""Tests for process_flake_log.py, against a fake gh. Run: scripts/run_test.sh flake-log"""
+"""Tests for process_flake_log.py, against a fake gh and Slack. Run: scripts/run_test.sh flake-log"""
 import json
 import os
 import subprocess
@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ci_owners  # noqa: E402
 import process_flake_log as p  # noqa: E402
 
 # As run_test_cmd writes them: literal color codes, and a log link with real escapes.
@@ -23,6 +24,8 @@ MAIN = {"REF_NAME": "main", "GITHUB_REPOSITORY": "o/r", "RUN_ID": "7", "COMMIT_H
 
 
 class FakeGh:
+    """GitHub, where packages/sdk/test/a.test.ts was last changed by alice and commit abc is bob's."""
+
     def __init__(self, issues=(), fail=False):
         self.issues, self.fail, self.calls = list(issues), fail, []
 
@@ -34,13 +37,31 @@ class FakeGh:
             return json.dumps(self.issues)
         if args[:2] == ("issue", "create"):
             return "https://github.com/o/r/issues/9\n"
+        if args[:2] == ("api", "repos/o/r/commits?path=packages/sdk/test/a.test.ts&per_page=1"):
+            return json.dumps([{"author": {"login": "alice"}}])
+        if args[0] == "api" and args[1].startswith("repos/o/r/commits?path="):
+            return "[]"
+        if args[:2] == ("api", "repos/o/r/commits/abc"):
+            return json.dumps({"author": {"login": "bob"}})
         return ""
 
     def named(self, *prefix):
         return [call for call in self.calls if call[: len(prefix)] == prefix]
 
 
-class ProcessFlakeLogTest(unittest.TestCase):
+class SlackCase(unittest.TestCase):
+    """Records Slack posts instead of sending them, with alice's Slack id."""
+
+    def setUp(self):
+        self.posts = []
+        patches = {"post_slack": lambda text, env: self.posts.append(text), "slack_ids": lambda: {"alice": "UALICE"}}
+        for name, fake in patches.items():
+            real = getattr(ci_owners, name)
+            setattr(ci_owners, name, fake)
+            self.addCleanup(setattr, ci_owners, name, real)
+
+
+class ProcessFlakeLogTest(SlackCase):
     def run_main(self, env, gh, ci=True):
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
             f.write(FLAKES)
@@ -69,7 +90,31 @@ class ProcessFlakeLogTest(unittest.TestCase):
         self.assertIn("Run: https://github.com/o/r/actions/runs/7", body)
         self.assertIn("Log: http://ci.aztec-labs.com/abc123", body)
         self.assertIn(p.WANTED, created[0])
+        self.assertIn("claudebox", created[0])
         self.assertEqual(gh.named("workflow", "run"), [("workflow", "run", "flake-deflake.yml", "-R", "o/r", "--ref", "main")])
+
+    def test_assigns_each_new_issue_to_its_suspect_and_pings_them(self):
+        gh = FakeGh()
+        self.run_main(MAIN, gh)
+        # The sdk test file was last changed by alice. The core typecheck has no file, so it goes to
+        # bob, the commit's author, who has no Slack id.
+        self.assertEqual([call[-1] for call in gh.named("api", "-X", "POST")], ["assignees[]=alice", "assignees[]=bob"])
+        self.assertEqual(len(self.posts), 2)
+        self.assertTrue(self.posts[0].startswith(f"<@UALICE>: `{SDK}` flaked on main"))
+        self.assertIn("Log: http://ci.aztec-labs.com/abc123", self.posts[0])
+        self.assertTrue(self.posts[1].startswith("bob (no Slack id"))
+
+    def test_a_failed_assignment_still_requests_the_deflake(self):
+        gh = FakeGh()
+
+        def failing(*args):
+            if args[:3] == ("api", "-X", "POST"):
+                raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 422")
+            return gh(*args)
+
+        self.assertEqual(self.run_main(MAIN, failing), 0)
+        self.assertEqual(len(gh.named("issue", "create")), 2)
+        self.assertEqual(len(gh.named("workflow", "run")), 1)
 
     def test_comments_on_an_open_issue_without_a_new_deflake(self):
         issues = [{"number": 3, "body": f"{p.marker(SDK)}\n..."}, {"number": 4, "body": p.marker(CORE)}]
@@ -78,6 +123,7 @@ class ProcessFlakeLogTest(unittest.TestCase):
         self.assertEqual([call[2] for call in gh.named("issue", "comment")], ["3", "4"])
         self.assertEqual(gh.named("issue", "create"), [])
         self.assertEqual(gh.named("workflow", "run"), [])
+        self.assertEqual(self.posts, [])
 
     def test_retries_the_deflake_while_an_issue_still_waits_for_one(self):
         issues = [{"number": 3, "body": p.marker(SDK), "labels": [{"name": p.WANTED}]}, {"number": 4, "body": p.marker(CORE)}]

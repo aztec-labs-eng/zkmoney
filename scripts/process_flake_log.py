@@ -3,11 +3,12 @@
 
 ci3's parallelize runs this after every test run, with the file its run_test_cmd appends a FLAKED
 line to (--post-comment means a CI run). On a main run, each flaked command gets one open issue
-labeled flaky-test, found by a marker built from the command, and a comment per flake. A new issue
-is also labeled deflake-wanted. While any open issue has that label, each main run with a flake
-dispatches .github/workflows/flake-deflake.yml, which starts a LabsBox session that takes every
-deflake-wanted issue, so a failed dispatch is retried. A flake never fails the build, and neither
-does this.
+labeled flaky-test (and claudebox, so LabsBox may manage it), found by a marker built from the
+command, and a comment per flake. A new issue is also labeled deflake-wanted, assigned to its
+suspect (ci_owners.py), and pinged in Slack. While any open issue has that label, each main run with
+a flake dispatches .github/workflows/flake-deflake.yml, which starts a LabsBox session that takes
+every deflake-wanted issue, so a failed dispatch is retried. A flake never fails the build, and
+neither does this.
 """
 import argparse
 import hashlib
@@ -16,6 +17,9 @@ import os
 import re
 import subprocess
 import sys
+
+sys.dont_write_bytecode = True  # ci3 runs this directly: no __pycache__ in the checkout
+import ci_owners  # noqa: E402
 
 # run_test_cmd writes the line without echo -e: its colors stay literal "\033[...m" text, while the
 # log link, made with echo -e, holds real escapes.
@@ -61,17 +65,29 @@ def file_flakes(flakes, env, gh):
             print(f"flaky-test #{number}: {cmd}")
             continue
         if created == 0:
-            for label, color in ((LABEL, "d93f0b"), (WANTED, "fbca04")):
-                gh("label", "create", label, "-R", repo, "--color", color, "--force")
+            ci_owners.create_labels(repo, ((LABEL, "d93f0b"), (WANTED, "fbca04")), gh)
         body = (f"{marker(cmd)}\nThis test failed on main and passed when ci3 retried it.\n\n"
                 f"```\n{cmd}\n```\n\n{occurrence(flake)}\n\n"
                 "Rerun it from the repository root with the command above. Each later flake on main adds a comment.")
         url = gh("issue", "create", "-R", repo, "--title", f"Flaky test: {cmd[-200:]}", "--body", body,
-                 "--label", LABEL, "--label", WANTED).strip()
+                 "--label", LABEL, "--label", WANTED, "--label", ci_owners.LABSBOX_LABEL[0]).strip()
         print(f"flaky-test {url}: {cmd}")
         created += 1
+        report_owner(repo, url, cmd, flake, env, gh)
     if created or pending:
         gh("workflow", "run", "flake-deflake.yml", "-R", repo, "--ref", "main")
+
+
+def report_owner(repo, url, cmd, flake, env, gh):
+    """Assigns the new issue and pings its suspect. A failure here leaves the issue unassigned."""
+    try:
+        suspect = ci_owners.flake_suspect(repo, cmd, env.get("COMMIT_HASH"), gh)
+        if suspect:
+            ci_owners.assign(repo, url.rsplit("/", 1)[-1], suspect, gh)
+        ci_owners.post_slack(f"{ci_owners.mention(suspect)}: `{cmd}` flaked on main and passed on retry. "
+                             f"Assigned: {url}\nLog: {flake['log'] or 'none'}", env)
+    except (OSError, subprocess.CalledProcessError, KeyError, ValueError) as error:
+        print(f"process_flake_log: could not assign {url}: {getattr(error, 'stderr', '') or error}", file=sys.stderr)
 
 
 def main(argv, env=os.environ, gh=run_gh):
