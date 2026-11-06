@@ -12,13 +12,12 @@ channels:
 
 names:
   - charlie: &charlie "UKUMA5J7K"
-  - maxim: &maxim "U03N5DEJUCV"
 
 tests:
   # ZKM-1838: after a relayer restart mid-test, an operation can stall until the test times out.
-  # Maxim wrote both modes; Charlie wrote the in-process light node they run on.
+  # The hang is in the in-process light node (packages/sdk/test/lightnode), which Charlie wrote.
   - regex: 'metadataSettlement\.e2e\.ts -t two-rollup-(frozen|deposits)'
     error_regex: 'Test timed out in'
     retry: true
     channel: *ci_channel
-    owners: [*maxim, *charlie]
+    owners: [*charlie]
