@@ -2,6 +2,7 @@
 
 const fs = require("node:fs")
 const path = require("node:path")
+const { DEFAULT_TOR_PROXY, parseProxyAddress } = require("./torProxy")
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"))
@@ -232,15 +233,6 @@ function validateProxies(proxies) {
   return proxies
 }
 
-// Takes effect on the next launch. Off when absent.
-function validateTor(tor) {
-  if (tor === undefined || tor === null) return Object.freeze({ enabled: false })
-  if (typeof tor !== "object" || Array.isArray(tor) || typeof tor.enabled !== "boolean") {
-    throw new Error("tor must be an object with a boolean `enabled`")
-  }
-  return Object.freeze({ enabled: tor.enabled })
-}
-
 function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-meta.json")) {
   const defaultsPath = path.join(resourceRoot, "config", "default.json")
   const generatedPath = path.join(resourceRoot, "config", "generated.json")
@@ -286,10 +278,11 @@ function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-
   }
   config.spaFallback = config.spaFallback !== false
   config.proxies = validateProxies(config.proxies)
-  config.tor = validateTor(config.tor)
-  // Switches Tor without rebuilding config/generated.json.
-  const torFlag = parseFlag("OBSIDION_TOR_ENABLED", process.env.OBSIDION_TOR_ENABLED)
-  if (torFlag !== undefined) config.tor = Object.freeze({ enabled: torFlag })
+  // Tor is off unless OBSIDION_TOR_ENABLED turns it on. OBSIDION_TOR_PROXY sets the proxy address.
+  config.tor = Object.freeze({
+    enabled: parseFlag("OBSIDION_TOR_ENABLED", process.env.OBSIDION_TOR_ENABLED) === true,
+    proxy: parseProxyAddress(process.env.OBSIDION_TOR_PROXY?.trim() || DEFAULT_TOR_PROXY),
+  })
 
   if (config.contentSecurityPolicy !== null && config.contentSecurityPolicy !== undefined) {
     if (

@@ -255,13 +255,10 @@ jobs:
         include:
           - os: macos-latest
             eb_args: --mac dmg zip --arm64 --x64
-            tor_targets: darwin-arm64 darwin-x64
           - os: windows-latest
             eb_args: --win nsis --x64
-            tor_targets: win32-x64
           - os: ubuntu-latest
             eb_args: --linux AppImage --x64
-            tor_targets: linux-x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -294,9 +291,6 @@ jobs:
 
       - name: Compose launcher config for the tier
         run: node scripts/compose-config.js
-
-      - name: Fetch Tor
-        run: node scripts/fetch-tor.js ${{ matrix.tor_targets }}
 
       # Code signing activates when a credential set is complete and degrades to unsigned builds
       # when it is entirely absent, so releases never block on credential procurement. Every set
