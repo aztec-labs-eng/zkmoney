@@ -13,10 +13,4 @@ channels:
 names:
   - gregorio: &gregorio "U0689QRCE9L"
 
-tests:
-  # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
-  # the aztec-node#551 fix.
-  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/'
-    error_regex: 'SAH pool is full'
-    retry: true
-    channel: *ci_channel
+tests: []
