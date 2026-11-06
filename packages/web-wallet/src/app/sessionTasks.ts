@@ -74,6 +74,10 @@ import {
   listedBridgeSymbol,
 } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
+import {
+  createPaymentBridgeIns,
+  paymentBridgeInTracker,
+} from "../features/deposit/paymentBridgeIns"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import {
   resolverDeploymentsResource,
@@ -619,10 +623,13 @@ export function sessionTasks(session: Core) {
       listedSymbol: (chainId, token) => listedBridgeSymbol(config, chainId, token),
     }),
   }
+  const payments = createPaymentBridgeIns()
+  const paymentTracker = paymentBridgeInTracker({ store: payments, origin })
   // They need the page's wallet: demo mode has none, so they never run.
   const tasks = [
     bridgeIns.tracker,
     bridgeIns.rebuild,
+    paymentTracker,
     broadcasts.task,
     detection,
     entering,
@@ -673,6 +680,7 @@ export function sessionTasks(session: Core) {
     started() {
       stops.push(
         page.proving.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
+        payments.list.subscribe(() => void wake(paymentTracker)),
         followProving(session.operations),
         watchWithdrawReports({
           withdrawals,
@@ -742,6 +750,8 @@ export function sessionTasks(session: Core) {
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })
       },
+      /** Request payments bridged from this page, followed until they end. */
+      paymentBridgeIns: payments,
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
       /** The sent links' rescan and claim sweep. */
@@ -788,6 +798,7 @@ declare module "../session/session" {
     sipaAddresses: Services["sipaAddresses"]
     sipaPipeline: Services["sipaPipeline"]
     fundDeposit: Services["fundDeposit"]
+    paymentBridgeIns: Services["paymentBridgeIns"]
     savings: Services["savings"]
     paylinkSweep: Services["paylinkSweep"]
   }

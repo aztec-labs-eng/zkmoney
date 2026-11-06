@@ -10,11 +10,9 @@ import {
 } from "viem"
 import {
   acrossBelowFee,
+  memoryStore,
   WalletError,
-  bridgeInReported,
   bridgeInSentAs,
-  isBridgeInPending,
-  readBridgeIn,
   useLookup,
   useStore,
   type BridgeInProvider,
@@ -33,7 +31,6 @@ import { floorTo, shortL1Addr, usdFigure } from "../../ui/format"
 import { coinFigure, displayDecimals } from "../../ui/coinDecimals"
 import { showReportableError } from "../../errors/errorModal"
 import { useSession } from "../../session/session"
-import { useScreenFlow } from "../../ui/useScreenFlow"
 import { CoinIcon, OriginTokenIcon } from "./DepositAddressSheet/DepositAddressSheet"
 import { AmountStep } from "../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../ui/flow/AmountStep/AmountStep.copy"
@@ -51,7 +48,6 @@ import {
   bridgeRoutes,
   isNativeToken,
   isUnreachable,
-  originChainReader,
   tokenAddress,
 } from "./bridgeChains"
 import { getL1Clients, isWalletRejection, type useL1Wallet } from "../../session/l1Wallet"
@@ -65,6 +61,8 @@ import { mockDeposit } from "../../dev/mockDeposit"
 import { mockPay } from "../../dev/mockPay"
 
 type Step = "amount" | "chain" | "token" | "progress" | "status"
+/** A clock that never ticks, read where no journey plays. */
+const STILL = memoryStore(0).readonly
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<Step, number> = {
   amount: 0,
@@ -294,29 +292,26 @@ export function BridgeInModal({
   // The bridge call's hash, once the wallet returns it: the sheet never sends again.
   const bridged = useRef<Hex | undefined>(undefined)
   const paying = toLabel !== undefined
-  // The bridge-in sent from this sheet; the session's tracker follows a saved one, this sheet a payment.
+  // The bridge-in sent from this sheet; the session's trackers follow it, saved or a payment.
   const session = useSession()
   const [sent, setSent] = useState<BridgeInRecord | undefined>(seed?.record)
   const tracked = useStore(session.bridgeIns.list, ({ records }) =>
     paying ? undefined : records.find((r) => bridgeInSentAs(r, sent?.originTxHash)),
   )
-  const record = tracked ?? sent
-  // A journey mock plays its seeded record through each phase.
-  const [seededLanded, setSeededLanded] = useState(seed?.landed)
-  useScreenFlow(seed?.journey, (live) => ({
-    start(signal) {
-      if (!live()) return
-      const filled = setTimeout(
-        () => setSent((r) => r && { ...r, status: "filled", endTime: Date.now() }),
-        4_000,
-      )
-      const landed = setTimeout(() => setSeededLanded(true), 10_000)
-      signal.addEventListener("abort", () => {
-        clearTimeout(filled)
-        clearTimeout(landed)
-      })
-    },
-  }))
+  const paid = useStore(session.paymentBridgeIns.list, (payments) =>
+    paying ? payments.find((p) => bridgeInSentAs(p.record, sent?.originTxHash))?.record : undefined,
+  )
+  // A journey mock plays its seeded record through each phase, timed from the sheet's opening.
+  const [journeyFrom] = useState(() => (seed?.journey ? page.seconds.get() : undefined))
+  const journeyMs = useStore(seed?.journey ? page.seconds : STILL, (now) =>
+    journeyFrom === undefined ? 0 : now - journeyFrom,
+  )
+  const seeded =
+    sent && journeyFrom !== undefined && journeyMs >= 4_000
+      ? { ...sent, status: "filled" as const, endTime: journeyFrom + 4_000 }
+      : sent
+  const seededLanded = seed?.landed || journeyMs >= 10_000 || undefined
+  const record = tracked ?? paid ?? seeded
 
   const routeChain = route?.chain
   const originChain = useMemo(() => routeChain && bridgeChainFor(routeChain), [routeChain])
@@ -483,10 +478,10 @@ export function BridgeInModal({
     }
   }
 
-  /** Saves the sent bridge-in, where it is not a payment, and shows its status. Never throws. */
+  /** Saves the sent bridge-in, or follows it as a payment, and shows its status. Never throws. */
   const track = async (record: BridgeInRecord) => {
     setSent(record)
-    payment.follow(record)
+    if (paying) session.paymentBridgeIns.add(record, provider)
     setStep("status")
     const saving = paying ? undefined : session.bridgeIns.create(record)
     // The origin wallet joins the saved wallets, as a deposit's funder does. Never throws.
@@ -628,43 +623,6 @@ export function BridgeInModal({
     setDepositor(account)
     if (step === "progress") setStep("amount")
   }
-
-  // A payment's status is read here while the sheet is open: at once for each record it shows,
-  // then every 10s. Nothing is saved on this device.
-  const originReads = useMemo(() => originChainReader(() => bridge.chains), [bridge])
-  const { pace } = session.page
-  const payment = useScreenFlow({ paying, sent, provider, originReads }, (live) => {
-    let shown: AbortSignal | undefined
-    // The record the sheet shows; a read of an older one is dropped.
-    let latest: BridgeInRecord | undefined
-    const read = async (): Promise<void> => {
-      const reading = latest
-      const { paying: reads, provider: bridgeIn, originReads: origin } = live()
-      if (!reads || !reading || !isBridgeInPending(reading)) return
-      try {
-        const { record, status } = await readBridgeIn(reading, { provider: bridgeIn, origin })
-        if (shown?.aborted || latest !== reading) return
-        const next = bridgeInReported(record, status, Date.now()) ?? record
-        if (next === reading) return
-        setSent(next)
-        follow(next)
-      } catch (e) {
-        console.warn("[bridge-in] payment status read failed", e)
-      }
-    }
-    const follow = (record: BridgeInRecord | undefined) => {
-      latest = record
-      void read()
-    }
-    return {
-      start(signal: AbortSignal) {
-        shown = signal
-        follow(live().sent)
-        signal.addEventListener("abort", pace.every(10_000, read))
-      },
-      follow,
-    }
-  })
 
   const inFigure = (atomic: bigint) => coinFigure(formatUnits(atomic, inDecimals), symbol ?? "")
   // A dollar coin reads in dollars; ETH or BTC reads in its own units.

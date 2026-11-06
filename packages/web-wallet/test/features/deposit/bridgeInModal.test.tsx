@@ -126,30 +126,44 @@ function openTestSession() {
     provider: () => live.provider,
     origin: originChainReader(() => bridge.chains),
   })
-  const runtime = core.startRuntime([tracker], {
+  const paymentBridgeIns = createPaymentBridgeIns()
+  const payments = paymentBridgeInTracker({
+    store: paymentBridgeIns,
+    origin: originChainReader(() => bridge.chains),
+  })
+  const runtime = core.startRuntime([tracker, payments], {
     db,
     milestones: { after: async () => true, reached: () => false },
     visible: core.memoryStore(true).readonly,
     pace: createPace(),
   })
+  const stopPayments = paymentBridgeIns.list.subscribe(() => void runtime.wake(payments))
   const contacts = core.createContacts({ db })
   const sipaDeposits = core.createSipaDeposits({ db, account: true })
-  // The sheet reads the dev mock's seed off the page's config, with demo mode off, and polls a
-  // payment on the page's pace.
-  const page = { config: {}, pace: createPace() }
+  // The sheet reads the dev mock's seed off the page's config, with demo mode off.
+  const page = { config: {} }
   return {
     bridgeIns,
+    paymentBridgeIns,
     contacts,
     page,
     sipaDeposits,
     tasks: { bridgeInTracker: tracker },
     wake: runtime.wake,
-    runtime,
+    runtime: {
+      stop() {
+        stopPayments()
+        runtime.stop()
+      },
+    },
   }
 }
 
 const session = () => live.session as ReturnType<typeof openTestSession>
 const { originChainReader } = await import("../../../src/features/deposit/bridgeChains")
+const { createPaymentBridgeIns, paymentBridgeInTracker } = await import(
+  "../../../src/features/deposit/paymentBridgeIns"
+)
 const { showReportableError } = await import("../../../src/errors/errorModal")
 
 const bridge: ConfigBridge = {
@@ -520,7 +534,7 @@ describe("BridgeInModal", () => {
       expect(sent.txs).toHaveLength(2)
     })
 
-    it("saves nothing on this device and follows the payment while the sheet is open", async () => {
+    it("saves nothing on this device and follows the payment in session memory", async () => {
       provider.status = vi.fn(async () => undefined)
       await render("20", { toLabel: "bob" })
       await settle()
@@ -533,6 +547,8 @@ describe("BridgeInModal", () => {
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(provider.status).toHaveBeenCalledWith(8453, DEPOSIT)
       expect(await session().bridgeIns.all()).toEqual([])
+      const followed = session().paymentBridgeIns.list.get()
+      expect(followed.map((p) => p.record.originTxHash)).toEqual([DEPOSIT])
     })
   })
 })
