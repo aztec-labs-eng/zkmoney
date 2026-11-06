@@ -1,5 +1,5 @@
 # A LabsBox PR that fixes a Linear issue asks that issue's assignee to review it
-# (scripts/request_fix_review.py). pull_request_target runs this file as it is on the base branch, and
+# (.github/scripts/request-fix-review.mjs). pull_request_target runs this file as it is on the base branch, and
 # the job checks out only the base commit, so nothing from the PR runs with the write token.
 name: Request review of a LabsBox fix
 
@@ -28,7 +28,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           sparse-checkout: |
-            /scripts/
+            /.github/scripts/
             /.github/ci-people.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
@@ -41,4 +41,4 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: python3 -B scripts/request_fix_review.py # -I would drop scripts/ from the import path
+        run: node .github/scripts/request-fix-review.mjs
