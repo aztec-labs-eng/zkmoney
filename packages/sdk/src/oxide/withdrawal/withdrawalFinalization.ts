@@ -59,7 +59,7 @@ const DEFAULT_LOG_RANGE_BLOCKS = 10_000n
  * `OxidePortal.$isWithdrawalSpent(withdrawalId)` — the authoritative "already finalized" read.
  */
 export function isWithdrawalSpent(
-  client: PublicClient,
+  client: Pick<PublicClient, "readContract">,
   portal: Hex,
   withdrawalId: Hex,
 ): Promise<boolean> {
@@ -131,10 +131,12 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
   async receivedIn(txHash: Hex, recipient: Address): Promise<bigint | undefined> {
     try {
       const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
-      return parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs, args: { to: recipient } }).reduce(
-        (sum, log) => sum + log.args.value,
-        0n,
-      )
+      return parseEventLogs({
+        abi: erc20Abi,
+        eventName: "Transfer",
+        logs,
+        args: { to: recipient },
+      }).reduce((sum, log) => sum + log.args.value, 0n)
     } catch {
       return undefined
     }

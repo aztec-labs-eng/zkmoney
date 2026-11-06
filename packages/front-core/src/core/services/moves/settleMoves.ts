@@ -5,7 +5,7 @@ import type { After, Milestones } from "../../../engine/milestones"
 import type { MovesDeps } from "./moveFlows"
 import { readyHolding } from "../holdings/listHoldings"
 import { replayMoves } from "./replayMoves"
-import { MOVE_SCAN_SPAN } from "./types"
+import { scanRange, scannedTo } from "./scanCursor"
 
 export type SettleDeps = Pick<
   MovesDeps,
@@ -51,23 +51,22 @@ async function settleMove(deps: SettleDeps, move: MoveRecord, head: bigint): Pro
   }
   if (releasing || record.phase === "released") {
     const route = await routes.read(holding, deps.adapters)
-    const from = (record.scannedTo ?? record.scanFrom - 1n) + 1n
-    const to = head < from + MOVE_SCAN_SPAN - 1n ? head : from + MOVE_SCAN_SPAN - 1n
+    const range = scanRange((record.scannedTo ?? record.scanFrom - 1n) + 1n, head)
     const deposit =
-      from <= to
-        ? await routes.findDeposit(route, {
-            direction,
-            recipientCommitment: move.recipientCommitment,
-            fromBlock: from,
-            toBlock: to,
-          })
-        : undefined
+      range &&
+      (await routes.findDeposit(route, {
+        direction,
+        recipientCommitment: move.recipientCommitment,
+        fromBlock: range.from,
+        toBlock: range.to,
+      }))
     if (deposit) {
       const { inboxIndex, amount, messageKey } = deposit
       const seen = { inboxIndex, amount, messageKey }
       await apply({ type: "depositSeen", txHash: deposit.txHash, deposit: seen })
     } else {
-      if (from <= to) await apply({ type: "scanned", to })
+      const settled = range && scannedTo(record.scanFrom, range.to, head)
+      if (settled !== undefined) await apply({ type: "scanned", to: settled })
       if (releasing) await apply({ type: "observed", limits: await routes.limits(route) })
     }
   }

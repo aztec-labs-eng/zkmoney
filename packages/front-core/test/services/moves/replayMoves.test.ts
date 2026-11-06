@@ -130,7 +130,9 @@ describe("replayMoves", () => {
 
     await replayMoves(h.deps)
     const id = `replayed-0x${"08".repeat(32)}`
-    expect(await h.deps.moves.get(id)).toMatchObject({ phase: "released", scannedTo: 7n })
+    const released = (await h.deps.moves.get(id))!
+    expect(released.phase).toBe("released")
+    expect(released.scannedTo).toBeUndefined()
 
     h.l1.head = 9n
     h.l1.deposit = { ...deposited(55n), blockNumber: 9n }

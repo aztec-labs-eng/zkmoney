@@ -42,9 +42,6 @@ export interface QuoteOptions {
   tipsOnTop?: boolean
 }
 
-/** The L1 blocks one deposit search covers: one bounded `getLogs` per move per pass. */
-export const MOVE_SCAN_SPAN = 100_000n
-
 /** The L1 side of a move: the sdk's route module by default. */
 export interface MoveRoutes {
   /** Throws `holding.unsupported` when `adapters` lack the holding's conversion or terms. */

@@ -4,7 +4,7 @@ import type { MoveRecord } from "../../../src/engine/moveTransition"
 import type { WithdrawalPatch } from "../../../src/engine/withdrawalTransition"
 import { planHoldingMove, runMove } from "../../../src/core/services/moves/moveFlows"
 import { settleMoves } from "../../../src/core/services/moves/settleMoves"
-import { MOVE_SCAN_SPAN } from "../../../src/core/services/moves/types"
+import { MOVE_SCAN_MARGIN, MOVE_SCAN_SPAN } from "../../../src/core/services/moves/scanCursor"
 import { holdingCatalog } from "../../../src/engine/holdings"
 import { DAI_PORTAL, deposited, harness, RELEASE_TX, VAULT_PORTAL } from "./fixtures"
 import { ETH_VAULT_PORTAL, ETH_YIELD_DEPLOYMENT, ETH_YIELD_LISTING } from "./fixtures"
@@ -138,6 +138,24 @@ describe("settleMoves", () => {
       [7n, 7n + MOVE_SCAN_SPAN - 1n],
       [7n + MOVE_SCAN_SPAN, 7n + 2n * MOVE_SCAN_SPAN - 1n],
     ])
+  })
+
+  it("searches the margin behind the head again, and nothing past the head", async () => {
+    const h = harness()
+    const { id } = await move(h, "out", 40n)
+    await track(h, id, { phase: "done", l1TxHash: RELEASE_TX })
+    const searches = vi.spyOn(h.deps.routes, "findDeposit")
+    h.l1.head = 3n
+    await settleMoves(h.deps)
+    expect(searches).not.toHaveBeenCalled()
+    expect((await h.deps.moves.get(id))?.scannedTo).toBeUndefined()
+
+    h.l1.head = 7n + 2n * MOVE_SCAN_MARGIN
+    await settleMoves(h.deps)
+    expect((await h.deps.moves.get(id))?.scannedTo).toBe(7n + MOVE_SCAN_MARGIN)
+    h.l1.deposit = { ...deposited(98n), blockNumber: 7n + MOVE_SCAN_MARGIN + 1n }
+    await settleMoves(h.deps)
+    expect((await h.deps.moves.get(id))?.phase).toBe("claimed")
   })
 
   it("claims a yield holding's move out into its spot base", async () => {

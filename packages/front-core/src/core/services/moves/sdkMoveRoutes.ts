@@ -92,7 +92,7 @@ export function sdkMoveRoutes(l1: MovesL1, eth: EthUsdSource): MoveRoutes {
     findDeposit: (route, args) => findMoveDeposit(l1, route.deployment, args),
     released: (route, direction, withdrawalId) =>
       isWithdrawalSpent(
-        l1 as PublicClient,
+        l1,
         { in: route.deployment.base, out: route.deployment.held }[direction].portal,
         withdrawalId,
       ),

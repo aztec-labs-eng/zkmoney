@@ -36,7 +36,14 @@ const PENDING: MoveState = { kind: "pending" }
 export function selectMoveState(
   move: Pick<
     MoveRecord,
-    "phase" | "direction" | "amount" | "quote" | "observed" | "failure" | "startTime"
+    | "phase"
+    | "direction"
+    | "amount"
+    | "quote"
+    | "observed"
+    | "failure"
+    | "startTime"
+    | "replayedFrom"
   >,
   withdrawal:
     | Pick<WithdrawalRecord, "phase" | "l2TxHash" | "minedAt" | "startTime" | "failure">
@@ -50,6 +57,8 @@ export function selectMoveState(
   if (move.phase !== "burning" && move.phase !== "burned") return PENDING
   if (!withdrawal) {
     if (move.phase === "burning") return { kind: "proving" }
+    // Not replayed: the burn's record is still loading.
+    if (move.replayedFrom === undefined) return PENDING
     return waiting(move, move.startTime, now)
   }
   if (withdrawal.phase === "failed") return { kind: "failed", failure: withdrawal.failure }

@@ -8,7 +8,7 @@ import type { Address, Hex } from "viem"
 import type { MoveDirection, MoveEvent, MoveRecord } from "../../../engine/moveTransition"
 import type { ReadyHolding } from "../holdings/listHoldings"
 import type { MovesDeps } from "./moveFlows"
-import { MOVE_SCAN_SPAN } from "./types"
+import { scanRange, scannedTo } from "./scanCursor"
 
 export type ReplayDeps = Pick<MovesDeps, "listed" | "adapters" | "routes" | "account" | "moves">
 
@@ -109,19 +109,18 @@ async function releasedEvent(
   record: Rebuilt,
   head: bigint,
 ): Promise<MoveEvent> {
-  const to =
-    head < record.scanFrom + MOVE_SCAN_SPAN - 1n ? head : record.scanFrom + MOVE_SCAN_SPAN - 1n
+  const range = scanRange(record.scanFrom, head)
   const deposit =
-    record.scanFrom <= to
-      ? await routes.findDeposit(route, {
-          direction: record.direction,
-          recipientCommitment: record.recipientCommitment,
-          fromBlock: record.scanFrom,
-          toBlock: to,
-        })
-      : undefined
+    range &&
+    (await routes.findDeposit(route, {
+      direction: record.direction,
+      recipientCommitment: record.recipientCommitment,
+      fromBlock: range.from,
+      toBlock: range.to,
+    }))
   if (!deposit) {
-    const scanned = record.scanFrom <= to ? { scannedTo: to } : {}
+    const settled = range && scannedTo(record.scanFrom, range.to, head)
+    const scanned = settled === undefined ? {} : { scannedTo: settled }
     return { type: "replayed", record: { ...record, ...scanned, phase: "released" } }
   }
   return {

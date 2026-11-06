@@ -48,6 +48,22 @@ function countingAdapters() {
 
 const l1 = { getChainId: async () => 1 } as unknown as MovesL1
 
+/** An L1 that counts its contract reads; `symbol` fails while `failing`. */
+function countingL1() {
+  const reads = { count: 0 }
+  const state = { failing: false }
+  const down = new Error("rpc down")
+  const client = {
+    getChainId: async () => 1,
+    readContract: async ({ functionName }: { functionName: string }) => {
+      reads.count++
+      if (state.failing && functionName === "symbol") throw down
+      return functionName === "symbol" ? "DAI" : 18
+    },
+  } as unknown as MovesL1
+  return { client, reads, state, down }
+}
+
 describe("sdkMoveRoutes", () => {
   it("binds a holding's route once, and again after a bind that failed", async () => {
     const { adapters, binds, state } = countingAdapters()
@@ -66,5 +82,22 @@ describe("sdkMoveRoutes", () => {
     state.failing = false
     expect((await failing.read(holding, adapters)).deployment.held.asset).toBe(DAI)
     expect(binds.terms).toBe(3)
+  })
+
+  it("reads a token's facts once, and again after a read that failed", async () => {
+    const { client, reads, state, down } = countingL1()
+    const routes = sdkMoveRoutes(client, { chainId: 1n })
+    state.failing = true
+    await expect(routes.token(DAI)).rejects.toBe(down)
+    state.failing = false
+    expect(await routes.token(DAI)).toEqual({ symbol: "DAI", decimals: 18 })
+    expect(await routes.token(DAI.toLowerCase() as typeof DAI)).toEqual({
+      symbol: "DAI",
+      decimals: 18,
+    })
+    expect(reads.count).toBe(4)
+    const holding = readyHolding(harness().deps.listed, "fea-vault-mock")
+    expect(await routes.wrapsNative(holding)).toBe(false)
+    expect(reads.count).toBe(4)
   })
 })

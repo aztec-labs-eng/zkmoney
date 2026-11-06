@@ -77,14 +77,19 @@ describe("selectMoveState", () => {
 
   it("reads a replayed burn's wait from its own start time, its amount for the quote", () => {
     const observed = { at: MINED, ...LIMITS, maxRedeem: 101n }
-    const replayed = move({ startTime: MINED, quote: undefined, observed })
+    const replayed = move({ startTime: MINED, quote: undefined, observed, replayedFrom: "0x0b" })
+    expect(selectMoveState(move({ startTime: MINED, observed }), undefined, MINED).kind).toBe(
+      "pending",
+    )
     expect(selectMoveState(replayed, undefined, MINED)).toEqual({
       kind: "delayed",
       reason: "illiquidVault",
       dropped: false,
     })
     const late = MINED + RELAYER_MAX_PENDING_AGE_MS
-    expect(selectMoveState(move({ startTime: MINED }), undefined, late)).toEqual({
+    expect(
+      selectMoveState(move({ startTime: MINED, replayedFrom: "0x0b" }), undefined, late),
+    ).toEqual({
       kind: "delayed",
       reason: "relayerDropped",
       dropped: true,
