@@ -1,5 +1,5 @@
 import { allAtOnce, type Spread } from "@obsidion/front-core"
-import { startSlots } from "@obsidion/sdk"
+import { startSlots } from "@obsidion/core/cadence"
 
 /**
  * Spreads a poll's per-group reads over `windowMs`, in random order and at random times apart

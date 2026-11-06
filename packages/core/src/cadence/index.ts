@@ -123,3 +123,5 @@ export function createPace(opts: PaceOptions = {}): Pace & { waiting(): string[]
     waiting: () => (traced ? [...traced.values()] : []),
   }
 }
+
+export * from "./startSlots.js"
