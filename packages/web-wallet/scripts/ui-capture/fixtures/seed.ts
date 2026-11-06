@@ -11,6 +11,7 @@ import { seedProcessing } from "./processing-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
 import { desktopState, installDesktopBridge, seedPublishedAddress } from "./desktop"
 import { etherfiFixture } from "./etherfi-check"
+import { savingsFixture, seedSavings } from "./savings-fixture"
 import { parseUnits } from "viem"
 import { WalletError } from "@obsidion/front-core"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtures"
@@ -19,6 +20,7 @@ export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario) => {
   const seeded = await actual(scenario)
   if (seeded) captureOn(seeded)
+  if (seeded && isDemoMode() && savingsFixture()) await seedSavings(captureSession(seeded))
   // `?etherfiFixture=confirmed|rejected` also enters this block so the tuple prime below runs
   // without a `flowFixture`.
   const etherfi = seeded && isDemoMode() && etherfiFixture()

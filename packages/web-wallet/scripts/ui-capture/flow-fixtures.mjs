@@ -30,6 +30,8 @@ export function flowFixturePlugin(walletDir) {
     ["features/registration/nameAvailability.ts", "name-availability.ts"],
     ["features/invite/useInvite.ts", "invite.ts"],
     ["features/withdraw/etherfiCheck.ts", "etherfi-check.ts"],
+    ["features/savings/savingsGateway.ts", "savings.ts"],
+    ["features/savings/SavingsProvider/SavingsProvider.tsx", "savings-provider.tsx"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
   const contextConsumers = new Set([
     "features/allowance/useSponsoredAllowance.ts",
