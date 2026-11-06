@@ -34,6 +34,7 @@ export interface MoveStore {
 }
 
 const PREFIX = "acct/moves"
+const VERSION_KEY = "acct/meta/moves"
 
 /** A version-1 record: the quote and the limits as the sdk returned them, whole. */
 type MoveRecordV1 = Omit<MoveRecord, "observed"> & {
@@ -64,6 +65,26 @@ async function migrate(db: Database, from: number | undefined, w: Write): Promis
   for (const [key, raw] of await db.range(`${PREFIX}/`)) {
     w.put(key, encodeRecord(moveRecordFromV1(decodeRecord(raw) as MoveRecordV1)))
   }
+}
+
+/**
+ * A retired rollup's move records, at version 2 whichever version its store saved; none where its
+ * store never opened.
+ */
+export function storedMoves(db: {
+  get(key: string): string | null | undefined
+  keys(prefix: string): string[]
+}): MoveRecord[] {
+  const version = db.get(VERSION_KEY)
+  if (version === null || version === undefined) return []
+  // An open that stopped mid-build had already rewritten the records.
+  const v1 = version === "1" && !db.get(`${VERSION_KEY}.build`)
+  return db.keys(`${PREFIX}/`).flatMap((key) => {
+    const raw = db.get(key)
+    if (raw === null || raw === undefined) return []
+    const record = decodeRecord(raw) as MoveRecordV1
+    return [v1 ? moveRecordFromV1(record) : (record as MoveRecord)]
+  })
 }
 
 export function createMoveStore({ db, now = Date.now }: MoveStoreDeps): MoveStore {

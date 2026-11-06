@@ -40,7 +40,8 @@ export function selectMoveState(
     | undefined,
   now: number,
 ): MoveState {
-  if (move.phase === "claimed") return { kind: "done" }
+  // A migrated move's funds follow the upgrade, which Activity shows on its own row.
+  if (move.phase === "claimed" || move.phase === "migrated") return { kind: "done" }
   if (move.phase === "failed") return { kind: "failed", failure: move.failure }
   // Released: the destination deposit's claim follows.
   if (move.phase !== "burning" && move.phase !== "burned") return PENDING

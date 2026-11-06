@@ -3,7 +3,7 @@ import type { Hash, Hex } from "viem"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { createMoveStore } from "../../src/engine/moves"
-import { moveTransition } from "../../src/engine/moveTransition"
+import { isMoveSettled, moveTransition } from "../../src/engine/moveTransition"
 import type { MoveEvent, MovePhase, MoveRecord } from "../../src/engine/moveTransition"
 import { decodeRecord, encodeRecord } from "../../src/engine/persistentStore"
 
@@ -35,8 +35,16 @@ const record = (phase: MovePhase): MoveRecord => ({
   startTime: 1_000,
 })
 
-const PHASES: MovePhase[] = ["burning", "burned", "released", "depositSeen", "claimed", "failed"]
-const EVENTS: Record<Exclude<MoveEvent["type"], "built">, MoveEvent> = {
+const PHASES: MovePhase[] = [
+  "burning",
+  "burned",
+  "released",
+  "depositSeen",
+  "claimed",
+  "failed",
+  "migrated",
+]
+const EVENTS: Record<Exclude<MoveEvent["type"], "built" | "migrated">, MoveEvent> = {
   burned: { type: "burned" },
   released: { type: "released", txHash: TX },
   depositSeen: { type: "depositSeen", txHash: TX, deposit: DEPOSIT },
@@ -54,6 +62,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     depositSeen: null,
     claimed: null,
     failed: null,
+    migrated: null,
   },
   released: {
     burning: "released",
@@ -62,6 +71,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     depositSeen: null,
     claimed: null,
     failed: null,
+    migrated: null,
   },
   depositSeen: {
     burning: "depositSeen",
@@ -70,6 +80,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     depositSeen: null,
     claimed: null,
     failed: null,
+    migrated: null,
   },
   claimed: {
     burning: null,
@@ -78,6 +89,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     depositSeen: "claimed",
     claimed: null,
     failed: null,
+    migrated: null,
   },
   observed: {
     burning: "burning",
@@ -86,6 +98,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     depositSeen: null,
     claimed: null,
     failed: null,
+    migrated: null,
   },
   failed: {
     burning: "failed",
@@ -94,6 +107,7 @@ const TABLE: Record<keyof typeof EVENTS, Record<MovePhase, MovePhase | null>> = 
     depositSeen: null,
     claimed: null,
     failed: null,
+    migrated: null,
   },
 }
 
@@ -123,6 +137,24 @@ describe("moveTransition", () => {
     const limits = { maxDeposit: 1n, maxRedeem: 1n, asOf: 4n }
     const seen = moveTransition(record("burned"), { type: "observed", limits }, NOW)
     expect(seen?.observed).toEqual({ at: NOW, maxDeposit: 1n, maxRedeem: 1n })
+  })
+
+  /** The phase a retired rollup's record in each phase takes here. */
+  const MIGRATED: Record<MovePhase, MovePhase> = {
+    burning: "migrated",
+    burned: "migrated",
+    released: "migrated",
+    depositSeen: "migrated",
+    claimed: "claimed",
+    failed: "failed",
+    migrated: "migrated",
+  }
+  it.each(PHASES)("migrated from %s creates a record, and never over one", (phase) => {
+    const event = { type: "migrated", record: record(phase) } as const
+    const created = moveTransition(undefined, event, NOW)
+    expect(created?.phase).toBe(MIGRATED[phase])
+    if (!isMoveSettled(record(phase))) expect(created?.endTime).toBe(NOW)
+    expect(moveTransition(record("burning"), event, NOW)).toBe(undefined)
   })
 
   it("stamps the end of a terminal phase and keeps what the chain showed", () => {

@@ -6,9 +6,17 @@ export type MoveDirection = "in" | "out"
 /**
  * `burning`: the burn's withdrawal record exists and its burn is not yet mined. `burned`: mined.
  * `released`: the release ran the route. `depositSeen`: the route's portal deposit is on L1.
- * `claimed` and `failed` are terminal.
+ * `migrated`: a retired rollup's move that never settled there, whose funds only the upgrade
+ * moves. `claimed`, `failed` and `migrated` are terminal.
  */
-export type MovePhase = "burning" | "burned" | "released" | "depositSeen" | "claimed" | "failed"
+export type MovePhase =
+  | "burning"
+  | "burned"
+  | "released"
+  | "depositSeen"
+  | "claimed"
+  | "failed"
+  | "migrated"
 
 /** What a move was priced at when built, in base units. */
 export interface MoveRecordQuote {
@@ -93,17 +101,20 @@ export type MoveEvent =
   | { type: "claimed" }
   | { type: "observed"; limits: MoveLimits }
   | { type: "failed"; failure: Failure }
+  /** A record from a retired rollup's database, carried into this rollup's store. */
+  | { type: "migrated"; record: MoveRecord }
 
-const TERMINAL: ReadonlySet<MovePhase> = new Set(["claimed", "failed"])
+const TERMINAL: ReadonlySet<MovePhase> = new Set(["claimed", "failed", "migrated"])
 const BEFORE_RELEASE: ReadonlySet<MovePhase> = new Set(["burning", "burned"])
 
 export const isMoveSettled = (record: Pick<MoveRecord, "phase">) => TERMINAL.has(record.phase)
 
 /**
- * The one place a move record changes; `undefined` leaves it as it is. `built` and `replayed`
- * alone create one, and a record keeps only {@link recordQuote}'s figures of its quote. Terminal
- * phases take nothing. Only a move not yet released can fail: after the release its funds sit in
- * the destination portal, and only their claim remains.
+ * The one place a move record changes; `undefined` leaves it as it is. `built`, `replayed` and
+ * `migrated` alone create one, and a record keeps only {@link recordQuote}'s figures of its quote.
+ * A migrated record keeps a terminal phase and takes `migrated` over any other, since nothing on
+ * this rollup can finish it. Terminal phases take nothing. Only a move not yet released can fail:
+ * after the release its funds sit in the destination portal, and only their claim remains.
  */
 export function moveTransition(
   record: MoveRecord | undefined,
@@ -120,6 +131,12 @@ export function moveTransition(
     }
   }
   if (event.type === "replayed") return record ? undefined : event.record
+  if (event.type === "migrated") {
+    if (record) return undefined
+    const { quote, ...rest } = event.record
+    const moved = { ...rest, ...(quote ? { quote: recordQuote(quote) } : {}) }
+    return isMoveSettled(moved) ? moved : { ...moved, phase: "migrated", endTime: now }
+  }
   if (!record || TERMINAL.has(record.phase)) return undefined
   switch (event.type) {
     case "burned":
