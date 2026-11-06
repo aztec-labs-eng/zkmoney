@@ -42,6 +42,7 @@ export function trafficSource(href: string, referrer: string): string {
 /**
  * The wallet attributes a visit from its own URL, and this page is its referrer, so wallet links
  * carry the visit's utm tags, or without one the referrer's host as `ref` (as paylink-web does).
+ * `via=site` gives the wallet its `site` channel: the visit came through this page.
  */
 export function walletHref(href: string, pageHref: string, referrer: string): string {
   const url = new URL(href)
@@ -52,6 +53,7 @@ export function walletHref(href: string, pageHref: string, referrer: string): st
   const utm = params.get("utm_source")
   const host = hostOf(referrer)
   if ((!utm || utm === "direct") && host && !OWN_HOST.test(host)) url.searchParams.set("ref", host)
+  url.searchParams.set("via", "site")
   return url.toString()
 }
 
@@ -80,4 +82,19 @@ export function mountMetrics(doc: Document) {
     const cta = link?.dataset.cta
     if (cta) ping("marketing_cta_clicked", { cta })
   })
+  if (typeof IntersectionObserver === "undefined") return
+  // Once per section per page load, when half of it is on screen or it fills half the screen.
+  const seen = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const screen = entry.rootBounds?.height ?? window.innerHeight
+        if (entry.intersectionRatio < 0.5 && entry.intersectionRect.height < screen / 2) continue
+        const el = entry.target as HTMLElement
+        seen.unobserve(el)
+        ping("marketing_section_viewed", { section: el.dataset.section! })
+      }
+    },
+    { threshold: Array.from({ length: 11 }, (_, i) => i / 10) },
+  )
+  doc.querySelectorAll<HTMLElement>("[data-section]").forEach((el) => seen.observe(el))
 }

@@ -16,7 +16,9 @@ interface Entry {
   handle: ReturnType<typeof setInterval> | null
 }
 
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const entries = new Set<Entry>()
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let listening = false
 
 const isHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden"

@@ -4,7 +4,9 @@
  * channels — including that the desktop one asks for no address, because the burn already named
  * the recipient.
  */
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fakeReads } from "../../support/fakeReads"
 import type { Config } from "wagmi"
 import { testPage, testCore } from "../../support/page"
 import type { Address, Hex } from "viem"
@@ -15,6 +17,7 @@ import {
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
+const pace = createPace()
 
 const PORTAL = `0x${"cc".repeat(20)}` as Address
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -40,23 +43,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   buildWithdrawFinalizationCall: sdk.buildWithdrawFinalizationCall,
 }))
-vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/token/oxideToken")>()),
-  portalDomain: sdk.portalDomain,
-}))
 vi.mock("../../../src/platform/desktopBridge", () => bridge)
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
   l1Transport: () => () => ({ request: async () => null }),
-}))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({
-    portal: `0x${"cc".repeat(20)}`,
-    l2Token: `0x${"0b".repeat(32)}`,
-    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
-  }),
 }))
 
 const { WithdrawFinalizationError } = await import("@obsidion/sdk")
@@ -192,7 +182,21 @@ describe("selfFinalizeWithdrawal", () => {
 })
 
 /** The session whose burns these are. */
-const session = { withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }) }
+const session = {
+  withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()) }),
+  page: {
+    pace,
+    config: { l1ChainId: 11155111 },
+    chain: fakeReads({
+      oxideTuple: async () => ({
+        portal: PORTAL,
+        l2Token: `0x${"0b".repeat(32)}`,
+        plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+      }),
+      portalDomain: sdk.portalDomain,
+    }),
+  } as never,
+}
 
 describe("selfFinalize", () => {
   // A link's burn has no recovery events to build the calldata from.

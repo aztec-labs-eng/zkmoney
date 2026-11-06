@@ -31,9 +31,6 @@ const h = vi.hoisted(() => ({
   etherfi: "rejected",
 }))
 
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "" }),
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => h.l1 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({

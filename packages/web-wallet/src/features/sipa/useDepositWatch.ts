@@ -34,6 +34,7 @@ export function useDepositWatch(address: Address | null): DepositWatch {
   const { sipaPipeline, tasks, wake } = useSession()
   const passAt = useStore(sipaPipeline?.observedAt ?? NEVER_READ)
   const read = tasks.sipaCheck
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(
     () => (address && sipaPipeline ? sipaPipeline.watch() : undefined),
     [address, sipaPipeline],

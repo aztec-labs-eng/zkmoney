@@ -32,7 +32,7 @@
     "prove:zkjwt": "node scripts/jwt/generate-zkjwt-proof.mjs",
     "prove:zkjwt:bb": "node scripts/jwt/generate-zkjwt-proof.mjs --prove",
     "test": "CI=true vitest run",
-    "typecheck": "tsc --noEmit && eslint",
+    "typecheck": "tsc --noEmit && eslint --max-warnings 0",
     "test:sandbox": "rm -rf pxe-* && CI=true vitest run --config vitest.sandbox.config.ts",
     "test:sandbox:parallel": "rm -rf pxe-* && CI=true vitest run --config vitest.sandbox.parallel.config.ts",
     "test:debug": "rm -rf pxe-* && LOG_LEVEL='info;debug:contract_log' CI=true vitest run --config vitest.sandbox.config.ts",

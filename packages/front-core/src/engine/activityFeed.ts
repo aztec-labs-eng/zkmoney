@@ -241,6 +241,11 @@ export type FeedItem = Base &
         /** A backup passkey's deposit that was swept: the add ran. */
         added?: true
         tag?: string
+        /**
+         * The price its tag purchase row lists, in the record's units. The row's figure adds it to
+         * what landed, so the two rows net what the balance gained.
+         */
+        tagPrice?: bigint
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
@@ -356,6 +361,7 @@ const isPaidLink = (r: PaymentRequest) =>
   r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled"
 
 // A refund is not a movement of its own: the creator's PAY row carries the round trip.
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const VISIBLE_ACTIONS = new Set<string>([
   "send",
   "receive",
@@ -750,6 +756,7 @@ function depositItems(
         ? { added: true as const }
         : {}),
       tag,
+      ...(purchase.length ? { tagPrice: price } : {}),
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,

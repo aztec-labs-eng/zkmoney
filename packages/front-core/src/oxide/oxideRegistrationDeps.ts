@@ -16,7 +16,6 @@ import {
   OxideAccountFactoryAbi,
   getAccountNonce,
   getAuthKeys,
-  getUserOpHash,
   getUserRecord,
   hasUserRecord,
   predictAccountAddress,
@@ -30,7 +29,7 @@ import {
 import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
-import { readResolverOperatorRecords } from "./resolverOperatorRecords"
+import type { DeploymentScans } from "./resolverOperatorRecords"
 import type { SipaDeposits } from "../engine/sipaDeposits"
 import {
   MAX_NONCE,
@@ -70,15 +69,17 @@ import {
  * Same selection the SIPA discovery path uses, so signup and discovery always agree on the operator.
  */
 export async function fetchSignupResolverOperator(
+  scans: DeploymentScans,
   publicClient: PublicClient,
   tuple: OxideEnvTuple,
   network: Network,
 ): Promise<Address> {
-  return (await fetchSignupResolverRecord(publicClient, tuple, network)).owner as Address
+  return (await fetchSignupResolverRecord(scans, publicClient, tuple, network)).owner as Address
 }
 
 /** The resolver operator record {@link fetchSignupResolverOperator} selects. */
 export async function fetchSignupResolverRecord(
+  scans: DeploymentScans,
   publicClient: PublicClient,
   tuple: OxideEnvTuple,
   network: Network,
@@ -91,7 +92,7 @@ export async function fetchSignupResolverRecord(
         "signup needs it to record a live resolver operator",
     )
   }
-  const records = await readResolverOperatorRecords(
+  const records = await scans.operatorRecords(
     publicClient,
     accountMetadataRegistry as Address,
     tuple,
@@ -491,8 +492,6 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
       (await hasUserRecord(client, accountMetadataRegistry, account))
         ? await getUserRecord(client, accountMetadataRegistry, account)
         : null,
-    getUserOpHash: (entryPoint, op) =>
-      getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
     // A registry from before the controller split names none and holds the limits itself.
     readR1InstallGas: async (registry) => {
       const controller =

@@ -77,21 +77,16 @@ export interface BackupRotationPlan {
   moves: number
 }
 
-export interface StoredCondition {
-  target: Address
-  data: Hex
-  resultHash: Hex
-}
-
-export interface StoredUserOpIntent {
+export interface StoredAddPasskeyIntent {
   rollupVersion: string
-  precondition: StoredCondition
-  postcondition: StoredCondition
   recipientCommitment: Hex
   owner: Address
   nonce: string
-  callData: Hex
   accountGasLimits: Hex
+  record: StoredUserRecord
+  namePortalRecipient: Hex
+  key: StoredKey
+  metadata: Hex
 }
 
 export interface StoredUserRecord {
@@ -127,7 +122,7 @@ export interface StoredDeployArgs {
  */
 export interface BackupRotationStored {
   owner: Address
-  intent: StoredUserOpIntent
+  intent: StoredAddPasskeyIntent
   sharedSecretSalt?: Hex
   nonce: string
   builtOver: StoredUserRecord
@@ -145,13 +140,22 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
     owner: rotation.owner,
     intent: {
       rollupVersion: intent.rollupVersion.toString(),
-      precondition: { ...intent.precondition },
-      postcondition: { ...intent.postcondition },
       recipientCommitment: intent.recipientCommitment,
       owner: intent.owner,
       nonce: intent.nonce.toString(),
-      callData: intent.callData,
       accountGasLimits: intent.accountGasLimits,
+      record: {
+        l2Address: intent.record.l2Address,
+        rollupVersion: intent.record.rollupVersion.toString(),
+        publicKey: {
+          x: intent.record.publicKey.x.toString(),
+          y: intent.record.publicKey.y.toString(),
+        },
+        resolverOperator: intent.record.resolverOperator,
+      },
+      namePortalRecipient: intent.namePortalRecipient,
+      key: { qx: intent.key.qx, qy: intent.key.qy },
+      metadata: intent.metadata,
     },
     sharedSecretSalt: rotation.sharedSecretSalt.toString() as Hex,
     nonce: rotation.nonce.toString(),
@@ -178,8 +182,9 @@ export function storeRotation(rotation: PersistedRotation): BackupRotationStored
 }
 
 /**
- * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the user-op
- * clone when no sweep has, and the account whose signature, with the salt, the clone accepts.
+ * The deposit address's CREATE2 origin, as its recovery needs it: the args that deploy the
+ * add-passkey clone when no sweep has, and the account whose signature, with the salt, the clone
+ * accepts.
  */
 export function rotationDepositOrigin(
   rotation: Pick<BackupRotationStored, "owner" | "deployArgs">,
@@ -217,13 +222,19 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
     owner: stored.owner,
     intent: {
       rollupVersion: BigInt(intent.rollupVersion),
-      precondition: { ...intent.precondition },
-      postcondition: { ...intent.postcondition },
       recipientCommitment: intent.recipientCommitment,
       owner: intent.owner,
       nonce: BigInt(intent.nonce),
-      callData: intent.callData,
       accountGasLimits: intent.accountGasLimits,
+      record: {
+        l2Address: intent.record.l2Address,
+        rollupVersion: BigInt(intent.record.rollupVersion),
+        publicKey: { x: BigInt(intent.record.publicKey.x), y: BigInt(intent.record.publicKey.y) },
+        resolverOperator: intent.record.resolverOperator,
+      },
+      namePortalRecipient: intent.namePortalRecipient,
+      key: { ...intent.key },
+      metadata: intent.metadata,
     },
     sharedSecretSalt: Fr.fromHexString(stored.sharedSecretSalt),
     nonce: BigInt(stored.nonce),
@@ -432,22 +443,21 @@ function isPlan(v: unknown): v is BackupRotationPlan {
   )
 }
 
-const isCondition = (v: unknown): v is StoredCondition =>
-  isObj(v) && isAddress(v.target) && isHex(v.data) && isWord(v.resultHash)
 const isKey = (v: unknown): v is StoredKey => isObj(v) && isWord(v.qx) && isWord(v.qy)
 const isAuthKey = (v: unknown): v is StoredAuthKey => isObj(v) && isKey(v.key) && isHex(v.metadata)
 
-function isIntent(v: unknown): v is StoredUserOpIntent {
+function isIntent(v: unknown): v is StoredAddPasskeyIntent {
   return (
     isObj(v) &&
     isDecimal(v.rollupVersion) &&
-    isCondition(v.precondition) &&
-    isCondition(v.postcondition) &&
     isWord(v.recipientCommitment) &&
     isAddress(v.owner) &&
     isDecimal(v.nonce) &&
-    isHex(v.callData) &&
-    isWord(v.accountGasLimits)
+    isWord(v.accountGasLimits) &&
+    isUserRecord(v.record) &&
+    isWord(v.namePortalRecipient) &&
+    isKey(v.key) &&
+    isHex(v.metadata)
   )
 }
 
@@ -689,12 +699,10 @@ export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroo
  * the same function.
  */
 export function stripSettled(record: BackupRotationRecord): BackupRotationRecord {
-  /* eslint-disable @typescript-eslint/no-unused-vars -- the fields a settled record drops */
   const { envelopeHex: _envelope, ...backup } = record.backup
   if (!record.rotation) return { ...record, backup }
   const { signature: _signature, sharedSecretSalt, add, ...rest } = record.rotation
   const { envelope: _sealed, ...addRest } = add
-  /* eslint-enable @typescript-eslint/no-unused-vars */
   const rotation: BackupRotationStored = { ...rest, add: addRest }
   if ((record.fundings.some(fundingLanding) || record.unswept) && sharedSecretSalt) {
     rotation.sharedSecretSalt = sharedSecretSalt

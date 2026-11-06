@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fixed } from "@obsidion/front-core"
 import {
   CLAIM_STASH_KEY,
   peekTicketSignup,
@@ -16,13 +17,11 @@ vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
   activeWithdrawalFee: async () => 10n ** 17n,
   activeWithdrawalExecutor: async () => ({ fee: 10n ** 17n }),
   withdrawalExecutor: async () => ({ fee: 10n ** 17n }),
-  withdrawalExecutorAt: async () => ({ fee: 10n ** 17n }),
 }))
 vi.mock("../../../../src/features/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,
 }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({ portal: "0x00000000000000000000000000000000000000f0" }),
   l1PublicClient: () => ({}),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
 }))
@@ -38,7 +37,7 @@ const keys = {
 
 const config = { accountServiceUrl: "http://127.0.0.1:5060" } as WebWalletConfig
 const wallet = { wallet: true } as never
-const device = { page: {} } as never
+const device = { page: {}, contractService: fixed("contractService", {}) } as never
 const DAI = 10n ** 18n
 const ticket = () =>
   stashTicketSignup(tabStash, {

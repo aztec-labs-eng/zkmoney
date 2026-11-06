@@ -1,6 +1,5 @@
 import type { SipaDepositFields } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { getConfig } from "../../../src/config/env"
 import { currentRegistration } from "@obsidion/front-core"
 import type { Session } from "../../../src/session/session"
 import { DEMO_L1_TOKEN, DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
@@ -27,7 +26,7 @@ export async function seedProcessing(session: Session, kind: string) {
       fields: { phase: fields.phase },
     })
   }
-  const { l1ChainId } = getConfig()
+  const { l1ChainId } = session.page.config
   const base = {
     recipientL2Address: DEMO_L2_ADDRESS,
     messageSecret: field("0d"),

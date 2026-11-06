@@ -55,6 +55,7 @@ Stop, and report back without implementing, when any of these applies:
 **Background work**
 - Only as runtime tasks (`runtime.ts`) that declare the resources they need (`needs`) and the milestones they wait for (`after`), with a cadence, single flight, persisted backoff and an `AbortSignal`.
 - No `*Mount` components, and no `setInterval`/`setTimeout` loops in components or hooks. Use the shared clock store.
+- Every wait on outside state (a poll of the node, L1 or a service) waits on the page's `Pace` (`@obsidion/core/cadence`), from `RuntimeDeps` or the session, never on its own timer. A runtime task's cadence already does. An E2E world wakes the pace when its chain moves, so a poll on its own timer costs a test its full interval. A backoff and the clock are not polls and keep their timers.
 
 **Errors**
 - Throw or return `WalletError(code)`. Records store `failure: { code, detail? }`, and `detail` is never rendered.
@@ -62,7 +63,7 @@ Stop, and report back without implementing, when any of these applies:
 - Never `.catch(() => {})`, and never put `err.message` into UI state.
 
 **Views**
-- Read through `useStore(store, selector)`. Component-local state is limited to form input, focus and sheet open/closed.
+- Read through `useStore(store, selector)`. Component-local state is limited to form input, focus, sheet open/closed and measured layout.
 - Hooks never return JSX.
 - Every user-visible string comes from the colocated `Foo.copy.ts`, a plain object `as const`, and renders through `fmt`, which type-checks its `{placeholders}`.
 - No string literals in JSX or in `title`/`label`/`placeholder`/`aria-label`/`alt`.
@@ -96,7 +97,7 @@ copy/  errors/  telemetry/  dev/
 | Copy and JSX literals | lint `views` list (JSX text and `title`/`label`/`placeholder`/`aria-label`/`alt` literals) + `slice-check` |
 | No copy in tests | `copyFreeTests` + `slice-check` |
 | No `vi.mock` | lint + `slice-check` |
-| No timers in components or hooks | `slice-check` |
+| No timers in components or hooks, a pace's polls included | `slice-check` (views and any file that defines a hook) |
 | Engine: no React, no event emitters, no floating promises | lint |
 | Hooks rules | lint |
 | Prettier format | lint |
@@ -105,6 +106,11 @@ copy/  errors/  telemetry/  dev/
 | No direct `localStorage`, `sessionStorage` or `indexedDB` outside `platform/storage/`, `storageMigrations/` and `dev/`, and no `walletStorage` outside `platform/storage/` and `storageMigrations/` | lint, on migrated paths; the package's `storageBaseline` lists the files not yet fixed. `slice-check` reports each legacy store (`scripts/store-map.mjs`'s definition) and each direct use of `localStorage`, `sessionStorage` or `indexedDB` outside those three directories as a `storage` entry, and fails on one `scripts/store-map-baseline.txt` does not list. A slice that removes an entry prunes it with `--write-store-baseline` |
 | A storage migration opens with a block comment that names it ("Storage migration:") and states "Remove when" | `slice-check` |
 | A flow takes the session it runs in: no read of the current session outside React | `slice-check` fails on any `openedSession.get()` in the web wallet's `src/` or `scripts/` |
+| No new module state: a module-level `let` or `var`, a module-level `const` whose initializer holds a `Map`, `Set`, `WeakMap`, `WeakSet`, store (`memoryStore`, `persistentStore`, `createExternalState`) or other class instance outside a function, other than a value builtin such as `TextEncoder`, `URL` or a typed array, a module-level `const` that reads `X.instance`, a static class field that is not `readonly`, a static `instance` or `instances`, or an assignment to a `globalThis` property. A `const` typed `ReadonlySet`, `ReadonlyMap` or `Readonly<…>`, and a `memoryStore(…).readonly` sentinel, are not state | lint debt rule (`no-restricted-syntax`) on all of `src/` in web-wallet, front-core and passkey-web (`migrated({ debt: true })`). Each existing case carries a disable that names its owning issue |
+| No effect fetches or writes a store; component state is form input, focus, open/closed and measured layout. `useDomEffect` is for DOM-only effects; a review rejects a fetch, a store write or a work timer inside it | lint debt rule on all of `src/` in web-wallet, front-core and passkey-web: each use of `useEffect`, `useLayoutEffect` or `useInsertionEffect` through a named, aliased, default or namespace import of `react` (`local/effect-hook`), everywhere but the `useDomEffect`/`useDomLayoutEffect` wrappers in `ui/useDomEffect.ts`, the primitives each package lists as `effectPrimitives` (`useScreenFlow`, `useAfter`, the pre-boot navigate effect) and `dev/`. It finds hooks by their import from `react`, so it relies on the lint ban on re-exports and aliases of React's state and effect hooks |
+| No page singletons: config, the contract service and memoized reads come from `openPage`/`openSession` | lint debt rule on all of `src/` in web-wallet, front-core and passkey-web: each read of a page-wide accessor that `@obsidion/lint-config` lists (`getConfig`, `useContractServiceContext`, the memoized `oxideTuple` and Savings reads and the rest), through a named, aliased or namespace import (`local/page-singleton`), and each `getInstance` on `ContractService` through any import of the class. Each existing read carries a `-- ZKM-1778` disable |
+| A view holds no service handle: the flow it starts reads the wallet or contract service with `readyValue` | lint debt rule on all of `src/` in web-wallet, front-core and passkey-web: each `useResource(x.wallet)` or `useResource(x.contractService)`, and any alias of `useResource`, through any import of the hook (`local/held-service`). Each existing read carries a `-- ZKM-1852` disable, or `-- ZKM-1625` in the fenced migration |
+| Debt disables: each `eslint-disable` names the issue that removes it, and a disable that suppresses nothing fails | lint in web-wallet, front-core and passkey-web (`local/tagged-disable`, `reportUnusedDisableDirectives: "error"`), and `slice-check` `untagged-disable` on added lines. `slice-check` counts the `-- ZKM-<n>` tags per issue and fails when an issue's count rises over the merge base. A slice deletes its issue's disables |
 
 A rule in this preamble without an automated check is a gap. Add the check to `@obsidion/lint-config` or `scripts/slice-check.mjs` in the slice that finds it.
 
@@ -211,7 +217,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
   - test files over 600 lines.
 - When you convert a module, delete its mock-mirroring tests and replace them at the engine layer. Never patch them to pass.
 - The e2e journeys are the safety net. Run the ones the slice touches, and never change their assertions to make them pass.
-- If no sandbox answers, start one with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run for lack of a sandbox.
+- Run each e2e journey in its own in-process E2E world: `packages/web-wallet/scripts/run_test.sh e2e/<spec>`, after `./bootstrap.sh` (or `make wallet-dist`) builds the world snapshot and the wallet (`docs/conventions/test-all.md`). A journey against the shared sandbox needs one: if none answers, start it with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run.
 
 ## Process
 

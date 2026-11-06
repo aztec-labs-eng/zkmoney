@@ -1,6 +1,7 @@
 // The registration rail's tasks over fakes of their reads: each one's cadence, the milestones it
 // waits for, its backoff, and the work it leaves undone.
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { MockInstance } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   createIdentity,
@@ -44,8 +45,8 @@ import { sessionTasks } from "../../../src/app/sessionTasks"
 import { openSession, type SessionDeps } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
-import { pendingRecord } from "../../support/registrationFixtures"
-import { seedBootConfig } from "../../support/seedBootConfig"
+import { pendingRecord, registrationTerms } from "../../support/registrationFixtures"
+import { PAID } from "../../support/registrationPrices"
 import {
   fakeClock,
   flush,
@@ -56,8 +57,6 @@ import {
   table,
   type Step,
 } from "../../../../front-core/test/engine/taskTable"
-
-beforeAll(seedBootConfig)
 fakeClock()
 const ends: (() => void)[] = []
 afterEach(() => {
@@ -188,6 +187,41 @@ describe("a session's detection", () => {
     await held("6")
     await flush()
     expect(runs).toBe(3)
+  })
+})
+
+describe("a session's tag confirmation", () => {
+  it("confirms a settled paid tag and wakes the broadcasts its address now owes", async () => {
+    type Core = Parameters<SessionDeps["features"]>[0]
+    let wake: MockInstance<Core["wake"]> | undefined
+    let broadcasts: unknown
+    const features = (core: Core) => {
+      wake = vi.spyOn(core, "wake")
+      const real = sessionTasks(core)
+      broadcasts = real.named.sipaBroadcasts
+      return { ...real, tasks: real.tasks.filter((t) => t.name === "registrationEntry") }
+    }
+    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
+    const session = openSession(
+      Object.assign(deps, { database: openDatabase(memoryBackend()), features }),
+    )
+    ends.push(session.close)
+    await session.registrations.ready
+    const fee = String(PAID.fee)
+    const { phase, broadcast, retries, startTime, ...record } = pendingRecord()
+    void [phase, broadcast, retries, startTime]
+    const terms = registrationTerms({ fee, minDeposit: String(PAID.min) })
+    await session.registrations.start({
+      type: "started",
+      record: { ...record, fee },
+      terms,
+      route: "paid",
+    })
+    expect(wake).not.toHaveBeenCalledWith(broadcasts)
+    await vi.advanceTimersByTimeAsync(20_000)
+    const [stored] = await loadRecords(session.registrations.view)
+    expect(stored?.tagConfirmed).toBe(true)
+    expect(wake).toHaveBeenCalledWith(broadcasts)
   })
 })
 

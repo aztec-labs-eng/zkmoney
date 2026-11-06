@@ -6,7 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import { TxInFlightError, trackSubmission, userFlowActive, WalletError } from "@obsidion/front-core"
+import {
+  TxInFlightError,
+  trackSubmission,
+  userFlowActive,
+  WalletError,
+  type OperationRecord,
+} from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testWalletDbs } from "../../support/fakeWalletDb"
@@ -15,6 +21,7 @@ import {
   runBackgroundOperation,
   runListedOperation,
   runOperation,
+  tabLineOf,
   type OperationFlow,
   type OperationHandle,
   type RunOptions,
@@ -91,14 +98,15 @@ describe("runOperation", () => {
   })
 
   it("drops the record when nothing was sent", async () => {
+    const cancel = new Error("Cancelled")
     const cancelled = runOperation(
       testSession(),
       { operationId: "op-c", flow: "send", summary: "$1" },
       async () => {
-        throw new Error("Cancelled")
+        throw cancel
       },
     )
-    await expect(cancelled).rejects.toThrow("Cancelled")
+    await expect(cancelled).rejects.toBe(cancel)
     expect(operationRecord("op-c")).toBeUndefined()
   })
 
@@ -484,5 +492,21 @@ describe("recoverInterrupted", () => {
     expect(operationRecord("other-scope")).toMatchObject({ state: "failed", cause: "interrupted" })
     expect(operationRecord("never-proved")).toBeUndefined()
     expect(operationRecord("new")?.state).toBe("local")
+  })
+})
+
+describe("tabLineOf", () => {
+  const record = (state: string) => ({ operationId: "t", flow: "send", state } as OperationRecord)
+
+  it("keeps the tab while this page proves the operation, and frees it once sent", () => {
+    expect(tabLineOf(record("local"), true)).toBe("keep")
+    expect(tabLineOf(record("sent"), true)).toBe("safe")
+    expect(tabLineOf(record("sent"), false)).toBe("safe")
+  })
+
+  it("says nothing for a record no flow in this page runs, one that ended, or none", () => {
+    expect(tabLineOf(record("local"), false)).toBeUndefined()
+    expect(tabLineOf(record("settled"), true)).toBeUndefined()
+    expect(tabLineOf(null, true)).toBeUndefined()
   })
 })

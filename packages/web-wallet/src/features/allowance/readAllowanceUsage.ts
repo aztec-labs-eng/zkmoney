@@ -17,7 +17,7 @@ import type { Session } from "../../session/session"
 
 /** The split of `read`'s allowance, on the instance and rail that read used. */
 export async function readAllowanceUsage(
-  deps: ClaimSponsorDeps & { session: Pick<Session, "sipaDiscovery"> },
+  deps: ClaimSponsorDeps & { session: Pick<Session, "sipaDiscovery" | "page"> },
   read: AllowanceRead,
 ): Promise<AllowanceUsage | undefined> {
   try {

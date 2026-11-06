@@ -26,21 +26,15 @@ export async function findBlockAtTime(
   return low
 }
 
-/**
- * Maps `chainId:deployedAtMs` to the block a deployment's scans start at.
- */
-const deploymentStartBlocks = new Map<string, Promise<bigint | undefined>>()
-
-/** Clears the cache - for testing only. */
-export function resetDeploymentScanRangeForTests(): void {
-  deploymentStartBlocks.clear()
-}
+/** Maps `chainId:deployedAtMs` to the block a deployment's scans start at. */
+export type DeploymentStarts = Map<string, Promise<bigint | undefined>>
 
 /**
  * Only a found block keeps its entry. A failed read and a chain that has not reached the timestamp
  * are both statements about now, and an entry holding either would answer for the whole session.
  */
 function cached(
+  deploymentStartBlocks: DeploymentStarts,
   tuple: OxideEnvTuple,
   search: (deployedAtMs: number) => Promise<bigint | undefined>,
 ) {
@@ -68,6 +62,7 @@ function cached(
  * funding transfers — is complete inside this window and cannot be complete in a shorter one.
  */
 export async function deploymentScanRange(
+  starts: DeploymentStarts,
   publicClient: BlockReader,
   tuple: OxideEnvTuple,
   head?: bigint,
@@ -78,7 +73,7 @@ export async function deploymentScanRange(
   const start =
     tuple.deployedAtBlock !== undefined
       ? BigInt(tuple.deployedAtBlock)
-      : await cached(tuple, (deployedAtMs) =>
+      : await cached(starts, tuple, (deployedAtMs) =>
           findBlockAtTime(publicClient, Math.floor(deployedAtMs / 1000), toBlock),
         )
 

@@ -13,7 +13,7 @@ import {
   plainUserPayload,
 } from "@obsidion/sdk"
 import { generateZkJwtProof, type ZkJwtProof, type ZkJwtProofs } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
+import type { Session } from "../../session/session"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { signInWithGoogleIdToken } from "./googleRelay"
 import { WebZkJwtProver } from "./zkJwtProver"
@@ -36,7 +36,7 @@ const claimProof = ({ proof, vkey, publicInputs, metadata }: ZkJwtProof): Cached
 })
 
 /** What a claim reads its proofs through: the account's key and its sealed proofs. */
-export interface EmailClaimOwner {
+export interface EmailClaimOwner extends Pick<Session, "page"> {
   auth: ConstructorParameters<typeof MskWebCryptoProvider>[0]
   zkJwtProofs: ZkJwtProofs
 }
@@ -62,6 +62,7 @@ export function emailL1Caller(executor: Address, payee: Address): Promise<Fr> {
  * {@link emailL1Caller} ahead of it. No account/cache access.
  */
 export async function obtainEmailL1Proof(
+  { config, noirWasm }: Pick<Session["page"], "config" | "noirWasm">,
   caller: Fr,
   params: EmailLock,
   onStage: (stage: EmailClaimStage) => void,
@@ -69,7 +70,7 @@ export async function obtainEmailL1Proof(
   signal?: AbortSignal,
 ): Promise<CachedZkProof> {
   if (!params.commitment) throw new Error("This link's escrow has not been read yet — try again")
-  const clientId = getConfig().googleClientId
+  const clientId = config.googleClientId
   if (!clientId) throw new Error("Google sign-in is not configured here")
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, caller.toBigInt())
@@ -79,7 +80,7 @@ export async function obtainEmailL1Proof(
   assertJwtEmailMatchesCommitment(jwt, "google", BigInt(params.commitment), params.email)
   onStage("proving-jwt")
   const bundle = await generateZkJwtProof(
-    new WebZkJwtProver(),
+    new WebZkJwtProver(noirWasm),
     jwt,
     "google",
     preimage,
@@ -118,7 +119,7 @@ export async function obtainEmailClaimProof(
   const saved = await own.zkJwtProofs.find(sealer, caller, commitment)
   if (saved) return claimProof(saved)
 
-  const clientId = getConfig().googleClientId
+  const clientId = own.page.config.googleClientId
   if (!clientId) {
     throw new Error("Google sign-in is not configured here — claim this link in the zk.money app")
   }
@@ -133,7 +134,8 @@ export async function obtainEmailClaimProof(
   // The claims the registry + circuit check: aud must be in the registry allowlist, iss/jwk
   // must match its seeded keys, email must hash to the link's commitment, iat must be fresh.
   onStage?.("proving-jwt")
-  const proof = await generateZkJwtProof(new WebZkJwtProver(), jwt, "google", preimage, caller)
+  const prover = new WebZkJwtProver(own.page.noirWasm)
+  const proof = await generateZkJwtProof(prover, jwt, "google", preimage, caller)
   await own.zkJwtProofs.save(sealer, proof)
   return claimProof(proof)
 }

@@ -95,7 +95,22 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
       dataDirectory: sharedStack() ? process.env.E2E_PXE_DIRECTORY! : await testPxeDirectory(node),
     },
     pxeOptions,
+    {
+      contractService: (node, pxe) =>
+        new ContractService(
+          new NodeContractServiceStorage(Network.SANDBOX),
+          node,
+          pxe,
+          Network.SANDBOX,
+          {
+            // The addresses this file writes into storage are the whole truth.
+            source: "local-ledger",
+            oxideEnvProfile: null,
+          },
+        ),
+    },
   )
+  const contractService = wallet.contractService
   const accountsData = sharedStack()
     ? Array.from({ length: 3 }, () => ({
         secret: Fr.random(),
@@ -124,23 +139,6 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
   )
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
-
-  const storage = new NodeContractServiceStorage(Network.SANDBOX)
-
-  // clear the contract service instance if exits
-  ContractService.resetInstance()
-
-  const contractService = ContractService.getInstance(
-    storage,
-    wallet.node,
-    wallet.pxe,
-    Network.SANDBOX,
-    {
-      // The addresses this file writes into storage are the whole truth.
-      source: "local-ledger",
-      oxideEnvProfile: null,
-    },
-  )
 
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
 
@@ -187,15 +185,27 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
   }
 }
 
+/** What an additional PXE shares with the primary setup. */
+type Primary = { node: AztecNode; contractService: ContractService }
+
+/** A wallet over a fresh PXE at `dataDirectory` with no account, on `primary`'s node and contract service. */
+export const additionalWallet = (
+  { node, contractService }: Primary,
+  dataDirectory: string,
+  options: { proverEnabled?: boolean } = {},
+) =>
+  ObsidionWalletTest.create(node, { dataDirectory, ...options }, undefined, {
+    contractService: () => contractService,
+  })
+
 /**
- * Setup an additional PXE that shares the same node.
+ * Setup an additional PXE that shares the primary setup's node and contract service.
  * Useful for two-PXE testing scenarios (e.g., user PXE + admin PXE).
  *
- * @param node - The shared AztecNode from the primary setup
  * @param dataDirectory - Optional unique data directory (defaults to pxe-{timestamp})
  */
 export const setupAdditionalPXE = async (
-  node: AztecNode,
+  primary: Primary,
   dataDirectory?: string,
   options: { proverEnabled?: boolean } = {},
 ): Promise<{
@@ -207,10 +217,11 @@ export const setupAdditionalPXE = async (
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }> => {
   // Create a new PXE with a unique data directory
-  const wallet = await ObsidionWalletTest.create(node, {
-    dataDirectory: dataDirectory ?? `pxe-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
-    ...options,
-  })
+  const wallet = await additionalWallet(
+    primary,
+    dataDirectory ?? `pxe-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
+    options,
+  )
 
   // Get initial test accounts - create all three accounts for flexibility
   const accountsData = await getInitialTestAccountsData()

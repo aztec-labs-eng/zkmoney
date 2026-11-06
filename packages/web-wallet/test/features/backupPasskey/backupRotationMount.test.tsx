@@ -1,3 +1,4 @@
+/** Guards: the mount waits for the PXE, drives the account's rotation once, and no other's. */
 import { StrictMode, act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -19,11 +20,10 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
 
 import { BackupRotationMount } from "../../../src/features/backupPasskey/BackupRotationMount"
 import { buildBackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
-import { getRotationDriver, ownsRotation } from "../../../src/features/backupPasskey/rotationDrive"
+import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import {
   OWNER,
   SIPA,
-  TWO_KEY,
   makeFlowDeps,
   receipt,
   sent,
@@ -142,15 +142,5 @@ describe("BackupRotationMount", () => {
     await flush(5)
     expect(boot.made.deps.verify).not.toHaveBeenCalled()
     expect(getRotationDriver().getSnapshot().size).toBe(0)
-  })
-})
-
-describe("ownsRotation", () => {
-  it("matches the account the change was built over or the one it moves to, in any case", () => {
-    const record = signedRecord()
-    expect(ownsRotation(record, ONE_KEY.toUpperCase().replace("0X", "0x"))).toBe(true)
-    expect(ownsRotation(record, TWO_KEY)).toBe(true)
-    expect(ownsRotation(record, word(0x99))).toBe(false)
-    expect(ownsRotation(record, undefined)).toBe(false)
   })
 })

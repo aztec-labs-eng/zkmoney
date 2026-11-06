@@ -19,18 +19,18 @@ export function CheckAgainPill({
   const [pressedAt, setPressedAt] = useState<number>()
   const [spun, setSpun] = useState(false)
   const [checked, setChecked] = useState(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (pressedAt === undefined) return
-    setSpun(false)
     const timer = setTimeout(() => setSpun(true), CHECK_SPIN_MS)
     return () => clearTimeout(timer)
   }, [pressedAt])
   const busy = checking || (pressedAt !== undefined && !spun)
-  useEffect(() => {
-    if (pressedAt === undefined || busy) return
+  if (pressedAt !== undefined && !busy) {
     setChecked(true)
     setPressedAt(undefined)
-  }, [pressedAt, busy])
+  }
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!checked) return
     const timer = setTimeout(() => setChecked(false), CHECKED_MS)
@@ -44,6 +44,7 @@ export function CheckAgainPill({
       aria-busy={busy || undefined}
       onClick={() => {
         setChecked(false)
+        setSpun(false)
         setPressedAt(Date.now())
         onClick()
       }}
@@ -86,6 +87,7 @@ export function WaitingBlock({
 }) {
   const [now, setNow] = useState(() => Date.now())
   // "Last checked 8s ago" ticks once a second.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (lastReadAt === undefined) return
     setNow(Date.now())
