@@ -95,6 +95,8 @@ export class ContractService {
   // values are overlaid at READ TIME, never folded into the snapshot.
   private oxideProfile: OxideEnvProfile | null = null
   private oxideClient: OxideEnvRegistryClient | null = null
+  /** One registration per contract in this service's PXE; a failed one is not kept. */
+  private readonly nameRegistrations = new Map<ContractName, Promise<void>>()
   /** One registration per account and PXE at a time: a second caller awaits the first. */
   private readonly accountRegistrations = new WeakMap<PXE, Map<string, Promise<void>>>()
 
@@ -722,6 +724,18 @@ export class ContractService {
       console.error(`Error registering contract ${contract}:`, error)
       throw error
     }
+  }
+
+  /** Registers `contract` in this service's PXE once. It settles after a failure, which a later
+   *  call retries. */
+  public registerContractOnce(contract: ContractName): Promise<void> {
+    const known = this.nameRegistrations.get(contract)
+    if (known) return known
+    const registration = this.registerContractWithName(contract).catch(() => {
+      this.nameRegistrations.delete(contract)
+    })
+    this.nameRegistrations.set(contract, registration)
+    return registration
   }
 
   public async registerContractWithAddress(
