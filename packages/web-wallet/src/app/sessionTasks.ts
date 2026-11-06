@@ -50,7 +50,7 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
-import { l1Balances } from "../features/deposit/l1Balances"
+import { l1Balances, refreshOnFocus } from "../features/deposit/l1Balances"
 import { l1GasPrice, sponsoredFeeCap } from "../features/fees/highFees"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { swapQuotes } from "../features/withdraw/swapQuotes"
@@ -653,7 +653,7 @@ export function sessionTasks(session: Core) {
     started() {
       stops.push(
         // A wallet's own window hands focus back once it answers.
-        page.focused.subscribe(() => page.focused.get() && void wake(polls.l1Balances.task)),
+        refreshOnFocus(page.focused, polls.l1Balances),
         page.proving.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
         followProving(session.operations),
         watchWithdrawReports({

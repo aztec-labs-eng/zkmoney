@@ -9,8 +9,8 @@ export type PollAnswer<K, V> = { key: K; value?: V; failed?: true }
  * A task that polls only while a view reads it, every `every` ms while the page shows. `read(q)`
  * is the answer for q's key, one store per key, which takes the rest of q from its first read. Its
  * readers ask for that key, and the task polls only the key asked last: a new key aborts the read
- * in flight and reads at once (`woken`). Once no view reads the poll, its answer clears. `latest`
- * is the last answer of any key; it asks nothing.
+ * in flight and reads at once (`woken`). A key's store goes once no view reads it, and the answer
+ * clears once no view reads the poll. `latest` is the last answer of any key; it asks nothing.
  */
 export function heldPoll<Q, K, V>(
   name: string,
@@ -32,14 +32,6 @@ export function heldPoll<Q, K, V>(
     if (latest && (current.status !== "ready" || !Object.is(current.value.key, latest.key)))
       asked.set({ status: "ready", value: latest })
   }
-  // Checked after the current task, so a view that swaps its read for a new key never lets go.
-  const left = () =>
-    queueMicrotask(() => {
-      if (holds.length > 0) return
-      reads.clear()
-      answers.set(undefined)
-      asked.set({ status: "pending" })
-    })
 
   const polled = task(name, {
     needs: { asked: need },
@@ -63,19 +55,31 @@ export function heldPoll<Q, K, V>(
   return {
     task: polled,
     latest: answers.readonly,
+    /** Reads the asked key again now; a read in flight is dropped, so its older answer never lands. */
+    refresh() {
+      const current = asked.get()
+      if (current.status === "ready") asked.set({ status: "ready", value: { ...current.value } })
+    },
     read(query: Q) {
       const key = spec.key(query)
       const cached = reads.get(key)
       if (cached) return cached
       const entry: Ask = { key, query }
       const own = derived([answers], (a) => (a && Object.is(a.key, key) ? a : undefined))
-      const read = holding(own, () => {
+      const read: ReadonlyStore<PollAnswer<K, V> | undefined> = holding(own, () => {
         holds.push(entry)
+        if (!reads.has(key)) reads.set(key, read)
         ask()
         return () => {
           holds.splice(holds.indexOf(entry), 1)
           if (holds.length > 0) ask()
-          else left()
+          // Checked after the current task, so a view that swaps its read for a new key never lets go.
+          queueMicrotask(() => {
+            if (!holds.includes(entry) && reads.get(key) === read) reads.delete(key)
+            if (holds.length > 0) return
+            answers.set(undefined)
+            asked.set({ status: "pending" })
+          })
         }
       })
       reads.set(key, read)

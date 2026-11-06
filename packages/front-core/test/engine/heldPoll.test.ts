@@ -101,6 +101,41 @@ describe("heldPoll", () => {
     off2()
   })
 
+  it("drops a key's store once no view reads it, and shares it while one does", async () => {
+    const poll = open(async (q) => q.id)
+    const a = poll.read({ id: "a" })
+    const offA1 = a.subscribe(() => {})
+    const offA2 = poll.read({ id: "a" }).subscribe(() => {})
+    offA1()
+    await flush()
+    expect(poll.read({ id: "a" })).toBe(a)
+
+    const offB = poll.read({ id: "b" }).subscribe(() => {})
+    offA2()
+    await flush()
+    expect(poll.read({ id: "a" })).not.toBe(a)
+    offB()
+  })
+
+  it("refresh reads again at once, and the read it drops never lands", async () => {
+    const pending: ((value: string) => void)[] = []
+    const poll = open(() => new Promise((resolve) => pending.push(resolve)))
+    const answer = poll.read({ id: "a" })
+    const off = answer.subscribe(() => {})
+    await flush()
+    poll.refresh()
+    await flush()
+    expect(pending).toHaveLength(2)
+
+    pending[0]!("old")
+    await flush()
+    expect(answer.get()).toBeUndefined()
+    pending[1]!("new")
+    await flush()
+    expect(answer.get()).toEqual({ key: "a", value: "new" })
+    off()
+  })
+
   it("keeps the key's last value through a failed read, and marks it failed", async () => {
     let fail = false
     const poll = open(async () => {
