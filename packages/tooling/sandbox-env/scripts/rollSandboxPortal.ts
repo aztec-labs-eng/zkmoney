@@ -11,7 +11,9 @@
  * replaces the running relayer with two detached ones (historic: finalizes burns on A; current:
  * sweeps into B). Does NOT restart mock-oxide-tee (its keys stay registered on A's TeeRegistry).
  *
- * Fund notes on A *before* this runs — fund-asserted / fund-sipa read the pinned tuple.
+ * Fund notes on A *before* this runs — fund-asserted / fund-sipa read the pinned tuple. A's stack must
+ * be deployed at the current oxide pin: its SIPA factory is adopted as is, and one from before the
+ * add-passkey intent cannot bless B's add-passkey implementation.
  *
  * Usage: pnpm oxide:sandbox:roll-portal [--no-relayers] [--source-node <A's node>]
  */

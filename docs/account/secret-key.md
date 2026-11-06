@@ -1073,7 +1073,7 @@ compromised backup's PRF opens every copy of its envelope for as long as the MSK
 revoking one means a new MSK, which is a different account too.
 
 **The copied prefix.** The prefix is defined by a private helper of
-`oxide-client/src/passkey_rotation.ts`, a module the wallet cannot import at runtime: it pulls
+`oxide-client/src/add_passkey.ts`, a module the wallet cannot import at runtime: it pulls
 aztec.js, foundation and oxide-lib into the browser bundle. The repo rule forbids copying oxide
 logic across a boundary unless an upstream fix is impractical; the owner decided on 2026-10-21 that
 an oxide PR, its review and a repin were off this change's path, and the copy — the tag string, one
@@ -1087,7 +1087,11 @@ reader and fails when the two diverge. The seam is asked for in
 `oxide-lib/passkey_metadata.ts` subpath. ZKM-1565 tracks the removal: once oxide lands the subpath
 and the pin moves past it, `passkeyEnvelope.ts` imports it and the copy and its drift test go.
 
-**The copied gas table.** The gas limits a rotation's user operation declares — 400 000 for verification, 185 000 for the execute call plus 215 000 per added key — and the batch mode of `OxideAccount.execute` are private to the same `oxide-client/src/passkey_rotation.ts`. The wallet signs no operation whose limits differ, so it holds a copy in [`accountUserOp.ts`](../../packages/front-core/src/oxide/accountUserOp.ts) under the same exception. The parity test in [`accountUserOp.test.ts`](../../packages/front-core/test/oxide/accountUserOp.test.ts) builds an intent with oxide's own `buildRotationIntent` and fails when its limits or its batch encoding leave the copy behind. The seam to ask for is an export of the table (or a `rotationGasLimits(adds, removes)`) from that module; once oxide lands it and the pin moves past it, `accountUserOp.ts` imports it and the copy goes.
+**The gas table.** The gas limits an add-passkey operation declares — 400 000 for verification and 400 000 for the execute call — are set by the same `oxide-client/src/add_passkey.ts` (`buildAddPasskeySipa`) and exported from `oxide-client`: `USER_OP_VERIFICATION_GAS` from `record_update.ts` and `ADD_PASSKEY_CALL_GAS` from `add_passkey.ts`. The sdk packs them once as `ADD_PASSKEY_GAS_LIMITS` ([`passkeyRotation.ts`](../../packages/sdk/src/services/passkeyRotation.ts)); its offline verifier and front-core's intent check ([`accountUserOp.ts`](../../packages/front-core/src/oxide/accountUserOp.ts)) both compare against that word, so the wallet holds no copy of the numbers and signs no operation whose limits differ.
+
+**The rebuilt operation.** The intent the add-passkey SIPA sweeps carries the account change as fields (the record, the name-portal recipient, the key and its metadata), not as calldata; the SIPA assembles the user operation itself from those fields and its own metadata registry and name portal, and the user-operation hash the root key signs is over that assembly. The wallet never takes the hash from a stored record: it rebuilds the operation with oxide's `buildAddPasskeyUserOp` (exported from `oxide-client/src/add_passkey.ts`) and hashes it under the EntryPoint's EIP-712 domain in `rotationUserOpHash` ([`passkeyRotation.ts`](../../packages/sdk/src/services/passkeyRotation.ts)). The parity case in [`accountUserOp.test.ts`](../../packages/front-core/test/oxide/accountUserOp.test.ts) checks that hash against the one oxide's SIPA builder returns, and the sdk sandbox suite sweeps a rotation signed over it through the deployed contracts.
+
+The SIPA checks nothing about the record before the operation runs: only the account nonce before (`AddPasskeySIPA__NonceNotReached`) and the record after (`AddPasskeySIPA__RecordNotSet`). A record the registration controller rewrites between the build and the sweep, the nonce unchanged, is overwritten by the operation's own write; the wallet's `readRotationFundability` reports that rewrite as a conflict before funding, but a sweep already funded runs.
 
 ---
 

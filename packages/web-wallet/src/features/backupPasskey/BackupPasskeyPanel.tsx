@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import {
   backupFundingQuote,
   cancelRotation,
@@ -50,15 +51,20 @@ export const formatDai = (atomic: bigint) =>
   tokenFigure(formatUnits(atomic, DEFAULT_DECIMALS), "DAI")
 
 /**
- * Logs a failure by its name and, for a step the record refused, its code. No message, cause or
- * field reaches the console: the driver's and the flow's errors are not a secrecy boundary.
+ * Logs a failure by its name and, for a step the record refused or a `WalletError`, its code. No
+ * message, cause or field reaches the console: the driver's and the flow's errors are not a secrecy
+ * boundary.
  */
 export function warnFailure(what: string, error: unknown): void {
   if (error instanceof LeftoverPasskeyError)
     return warnFailure(`${what} after creation`, error.cause)
   const name = error instanceof Error ? error.name : typeof error
   const code =
-    error instanceof BackupStepError || error instanceof RotationFlowError ? ` ${error.code}` : ""
+    error instanceof BackupStepError ||
+    error instanceof RotationFlowError ||
+    error instanceof WalletError
+      ? ` ${error.code}`
+      : ""
   console.warn(`[backup-passkey] ${what}: ${name}${code}`)
 }
 

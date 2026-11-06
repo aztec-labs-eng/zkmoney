@@ -122,6 +122,7 @@ export type ErrorCode =
   | "refund.receiptUnread"
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
+  | "backupPasskey.changeMismatch"
   | "config.invalid"
   | "timeout"
   | "aborted"

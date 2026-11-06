@@ -2,15 +2,17 @@ import { describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   CANONICAL_ENTRY_POINT_V08,
+  computeUserOpHash,
   depositPayoutTokenFor,
   encodeExecuteBatch,
   encodeSetUserRecord,
+  type PackedUserOperation,
   type UserRecordArg,
   type WebAuthnAuthArg,
 } from "@oxide/l1-contracts"
 import { recordUpdateCalls } from "@oxide/oxide-client/record_update.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { keccak256, toHex, zeroHash, type Address, type Hex, type PublicClient } from "viem"
+import { zeroHash, type Address, type Hex, type PublicClient } from "viem"
 import {
   checkRecordUpdate,
   prepareRecordUpdate,
@@ -80,8 +82,10 @@ function fixture() {
         case "getNonce":
           return state.nonce
         case "getUserOpHash":
-          return keccak256(
-            toHex(JSON.stringify(args![0], (_, v) => (typeof v === "bigint" ? `${v}` : v))),
+          return computeUserOpHash(
+            31337,
+            CANONICAL_ENTRY_POINT_V08,
+            args![0] as PackedUserOperation,
           )
         default:
           throw new Error(`Unexpected read: ${functionName}`)
@@ -89,7 +93,12 @@ function fixture() {
     },
   )
   const call = vi.fn(async () => ({ data: "0x" as Hex }))
-  const client = { getChainId: async () => 31337, readContract, call } as unknown as PublicClient
+  const client = {
+    chain: { id: 31337 },
+    getChainId: async () => 31337,
+    readContract,
+    call,
+  } as unknown as PublicClient
   const sign = vi.fn<(userOpHash: Hex, expectedStateHash: Hex) => Promise<WebAuthnAuthArg>>(
     async () => assertion,
   )
