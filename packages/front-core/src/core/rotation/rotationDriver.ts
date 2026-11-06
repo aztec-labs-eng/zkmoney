@@ -29,7 +29,10 @@ export interface ResumeAnswer {
 /** One account's record as the driver holds it. */
 export interface RotationDrive {
   record: BackupRotationRecord
-  /** The last resume's answer for the record as it stands; none while one runs. */
+  /**
+   * The last resume's answer for the record as it stands. None until a run answers it, and while
+   * the user's recheck runs; a poll keeps it.
+   */
   resume?: ResumeAnswer
   /** A step the user started is running. */
   approving: boolean
@@ -138,7 +141,9 @@ export class RotationDriver {
   /** Resumes the record now, for the user's recheck. */
   check(owner: string): void {
     const lane = this.lanes.get(owner.toLowerCase())
-    if (lane) this.kick(lane)
+    if (!lane) return
+    this.update(lane, this.generation, { resume: undefined })
+    this.kick(lane)
   }
 
   /**
@@ -215,8 +220,10 @@ export class RotationDriver {
     lane.queued = false
     if (generation !== this.generation || !lane.active) return
     const record = lane.drive.record
-    lane.ran = resumeKey(record)
-    this.update(lane, generation, { resume: undefined })
+    const key = resumeKey(record)
+    // A poll of the same record keeps its last answer on screen until the next one lands.
+    if (key !== lane.ran) this.update(lane, generation, { resume: undefined })
+    lane.ran = key
     try {
       const deps = await this.depsFor(lane)
       if (generation !== this.generation || !lane.active) return
