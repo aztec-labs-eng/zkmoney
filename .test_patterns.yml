@@ -3,6 +3,21 @@
 #   skip: true       Never run the test.
 #   retry: true      Retry a failing test once; a pass on the retry is a flake and does not fail the build.
 #   notify_on: [...] The events that post to Slack: flake, fail, or both. Default: [flake].
-#   channel: "#..."  The Slack channel those posts go to.
-#   owners: [...]    Who those posts tag, by Slack member id.
-tests: []
+#   channel: "#..."  The Slack channel those posts go to. Set it to *ci_channel; CI3's own default is #aztec3-ci.
+#   owners: [...]    Who those posts tag, by Slack member id (from names below).
+# CI3 posts only on main runs.
+
+channels:
+  - ci: &ci_channel "#obsidion-ci"
+
+names:
+  - gregorio: &gregorio "U0689QRCE9L"
+
+tests:
+  # ZKM-1690: the spec checks device A while A may still be broadcasting its last slot. Remove this
+  # entry once #3534 (ZKM-1834) lands.
+  - regex: 'web-wallet e2e/bridge/fresh-device-nonce\.spec\.ts'
+    error_regex: 'No burnt slot'
+    retry: true
+    channel: *ci_channel
+    owners: [*gregorio]
