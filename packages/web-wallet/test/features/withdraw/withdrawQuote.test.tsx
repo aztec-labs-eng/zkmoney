@@ -1,7 +1,7 @@
 /**
  * The swap quote hook is the only source of the tip a swap withdrawal commits to, so what is pinned is
- * its lifecycle: the debounce, the 30 s refresh, stale answers dropped, the fee
- * surviving a reload, and the route closing — not falling back — when the simulation fails.
+ * how it reads the session's simulation: the fee surviving a reload, never carried to another route
+ * or source, and the route closing — not falling back — when the simulation fails.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -10,7 +10,6 @@ import { formatUnits, getAddress, parseGwei, parseUnits, type Address } from "vi
 import { Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   ExecutorFeeNote,
-  SWAP_QUOTE_REFRESH_MS,
   settledFloor,
   SwapFeeNote,
   SwapGasWarning,
@@ -85,7 +84,6 @@ function Harness({
     simulate,
     executor,
     proverTip,
-    debounceMs: 300,
   })
   onState?.(state)
   return (
@@ -257,50 +255,6 @@ describe("useSwapSimulation", () => {
     expect(floor()).toBe(0n)
   })
 
-  it("ignores a stale response after the amount and route change", async () => {
-    const first = deferred<SwapQuote>()
-    const eth = deferred<SwapQuote>()
-    const simulate = vi.fn(({ output }: { output: string }) =>
-      output === "USDC" ? first.promise : eth.promise,
-    )
-
-    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("2", 18), simulate })
-    await tick(300)
-    await render({ receiveAsset: "ETH", amountAtomic: parseUnits("3", 18), simulate })
-    await tick(300)
-
-    await act(async () => first.resolve(usdc(9_999_999n)))
-    expect(state()).toBe("loading")
-    expect(container.textContent).not.toContain("10 USDC")
-
-    await act(async () =>
-      eth.resolve({ fee: fee(), estimate: { amountOut: 10n ** 18n, decimals: 18 } }),
-    )
-    expect(state()).toBe("ready")
-    expect(container.textContent).toContain("1 ETH")
-  })
-
-  it("re-simulates every 30 s, staying ready in between", async () => {
-    const simulate = vi
-      .fn<SimulateSwap>()
-      .mockResolvedValueOnce(usdc(1_000_000n))
-      .mockResolvedValueOnce({
-        fee: fee(TIP + 10n ** 18n),
-        estimate: { amountOut: 900_000n, decimals: 6 },
-      })
-    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("5", 18), simulate })
-    await tick(300)
-    expect(state()).toBe("ready")
-    expect(simulate).toHaveBeenCalledTimes(1)
-
-    await tick(SWAP_QUOTE_REFRESH_MS - 300)
-    expect(simulate).toHaveBeenCalledTimes(2)
-    expect(state()).toBe("ready")
-    expect(container.textContent).toContain("0.9 USDC")
-    expect(container.textContent).toContain("Includes $4 for L1 gas")
-    expect(floor()).toBe(RELEASE + TIP + 10n ** 18n)
-  })
-
   it("carries the fee through a reload, so the floor never flickers away while the amount changes", async () => {
     const simulate = vi.fn(async () => usdc(1_000_000n))
     await render({ receiveAsset: "USDC", amountAtomic: parseUnits("5", 18), simulate })
@@ -370,7 +324,6 @@ describe("swap fee helpers", () => {
   const priced: WithdrawalQuoteState = { status: "ready", fee: fee() }
 
   it("states the whole floor, and nothing until the route is priced", () => {
-    expect(withdrawalFeeDisplay({ status: "idle" })).toBeUndefined()
     expect(withdrawalFeeDisplay({ status: "loading" })).toBeUndefined()
     expect(withdrawalFeeDisplay({ status: "unavailable" })).toBeUndefined()
     expect(withdrawalFeeDisplay(priced)).toBe(formatUnits(RELEASE + TIP, 18))

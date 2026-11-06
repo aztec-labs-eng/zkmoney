@@ -1,52 +1,16 @@
-import { useEffect, useMemo, useState } from "react"
-import { Network } from "@obsidion/core/constants"
-import { useResource } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
 import { formatGwei, parseGwei } from "viem"
-import { l1PublicClient } from "../config/oxideTuple"
-import { pauseWhenHidden } from "../platform/visibilityScheduler"
 import { Warning } from "./Warning"
 import { useSession } from "../session/session"
 
 const HIGH_GAS = parseGwei("1")
-const POLL_MS = 60_000
-
-/** Polls `read` while the tab is visible; null before the first read and after a failed one. */
-function usePolled<T>(read: (() => Promise<T>) | undefined): T | null {
-  const [value, setValue] = useState<T | null>(null)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!read) return
-    // Only the latest read may land, so a slow reply never overwrites a newer one.
-    let seq = 0
-    const poll = () => {
-      const n = ++seq
-      read().then(
-        (v) => n === seq && setValue(v),
-        () => n === seq && setValue(null),
-      )
-    }
-    poll()
-    const timer = pauseWhenHidden.setInterval(poll, POLL_MS)
-    return () => {
-      seq++
-      pauseWhenHidden.clearInterval(timer)
-    }
-  }, [read])
-  return value
-}
 
 /** Warns while L1 gas is high, since deposits, withdrawals and L2 fees all pay for it. */
 export function HighGasNotice() {
-  const { config } = useSession().page
-  const read = useMemo(() => {
-    // The sandbox L1's price says nothing about real fees.
-    if (config.network === Network.SANDBOX) return undefined
-    const client = l1PublicClient(config)
-    return () => client.getGasPrice()
-  }, [config])
-  const gasPrice = usePolled(read)
+  const answer = useStore(useSession().l1GasPrice.read(undefined))
+  const gasPrice = answer?.failed ? undefined : answer?.value
 
-  if (gasPrice === null || gasPrice <= HIGH_GAS) return null
+  if (gasPrice === undefined || gasPrice <= HIGH_GAS) return null
   return (
     <Warning
       title={`Ethereum gas is high (${Number(formatGwei(gasPrice)).toFixed(1)} gwei)`}
@@ -59,13 +23,8 @@ export function HighGasNotice() {
 
 /** Says the app is unavailable while Aztec fees are above what the ClaimFPC sponsors. */
 export function HighL2FeeNotice() {
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(useSession().wallet)
-  const read = useMemo(
-    () => obsidionWallet && (() => obsidionWallet.sponsoredFeesAboveCap()),
-    [obsidionWallet],
-  )
-  if (!usePolled(read)) return null
+  const answer = useStore(useSession().sponsoredFeeCap.read(undefined))
+  if (answer?.failed || !answer?.value) return null
   return (
     <Warning
       tone="error"

@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
-import { useResource } from "@obsidion/front-core"
+import { useResource, useStore } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import type { GoldenTicketOffer, PageTicketOffer } from "./ticketOffer"
 
@@ -21,30 +20,10 @@ export const usePrefetchedGoldenTicketOffer = (offers: PageTicketOffer) =>
 /** The session page's offer. */
 export function useGoldenTicketOffer(): GoldenTicketOfferRead {
   const offers = useSession().page.ticketOffer
-  // A prefetch that already landed shows from the first frame, for the read that takes it.
-  const [offer, setOffer] = useState<GoldenTicketOffer | null | undefined>(offers.landed)
-  const [failed, setFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    let live = true
-    const early = attempt === 0 ? offers.take() : undefined
-    if (!early) {
-      setOffer(undefined)
-      setFailed(false)
-    }
-    ;(early ?? offers.fetch()).then(
-      (result) => {
-        if (live) setOffer(result)
-      },
-      () => {
-        if (live) setFailed(true)
-      },
-    )
-    return () => {
-      live = false
-    }
-  }, [attempt, offers])
-  const retry = useCallback(() => setAttempt((n) => n + 1), [])
-  return { offer, failed, retry }
+  const state = useStore(offers.offer)
+  return {
+    offer: state.status === "ready" ? state.value : undefined,
+    failed: state.status === "failed",
+    retry: offers.retry,
+  }
 }

@@ -108,6 +108,18 @@ const documentVisible: ReadonlyStore<boolean> = {
   },
 }
 
+const windowFocused: ReadonlyStore<boolean> = {
+  get: () => document.hasFocus(),
+  subscribe(listener) {
+    window.addEventListener("focus", listener)
+    window.addEventListener("blur", listener)
+    return () => {
+      window.removeEventListener("focus", listener)
+      window.removeEventListener("blur", listener)
+    }
+  },
+}
+
 const tokenCreator =
   (config: WebWalletConfig) =>
   async (wallet: ObsidionWallet, account: ObsidionAccount, rows: PersistentStore<Token>) => {
@@ -138,6 +150,7 @@ export interface Page extends PageSessions, PageWallet {
   pace: Pace
   /** Wall time each second, ticking while a countdown reads it. */
   seconds: ReadonlyStore<number>
+  focused: ReadonlyStore<boolean>
   /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
   leaving: Store<boolean>
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
@@ -253,6 +266,7 @@ export function openPage(
     visible: documentVisible,
     pace,
     seconds: createClock(1000),
+    focused: windowFocused,
     leaving: memoryStore(false),
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
     activeSince: memoryStore(performance.timeOrigin),

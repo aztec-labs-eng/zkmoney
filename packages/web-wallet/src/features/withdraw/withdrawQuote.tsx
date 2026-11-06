@@ -1,5 +1,11 @@
-import { readyValue, useResourceState, type Resource } from "@obsidion/front-core"
-import { useEffect, useState } from "react"
+import {
+  memoryStore,
+  readyValue,
+  useResourceState,
+  useStore,
+  type PollAnswer,
+  type Resource,
+} from "@obsidion/front-core"
 import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -15,6 +21,7 @@ import { useSession } from "../../session/session"
 import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutor } from "./withdrawalFee"
+import type { SwapQuoteAnswer } from "./swapQuotes"
 
 /** The market fee a swap's relayer tip was priced at. */
 export type SwapGas = Pick<RelayerTipEstimate, "baseFee" | "priorityFee">
@@ -53,7 +60,7 @@ export interface SwapEstimate {
  * never `status` alone.
  */
 export interface WithdrawalQuoteState {
-  status: "idle" | "loading" | "ready" | "unavailable"
+  status: "loading" | "ready" | "unavailable"
   /** The route's fee. Kept while the same route reloads, so the floor never flickers away. */
   fee?: WithdrawalFee
   /** The output for the exact amount. Absent while only the fee is priced, and for an amount below the floor. */
@@ -66,7 +73,7 @@ export interface SwapQuote {
   estimate?: SwapEstimate
 }
 
-type SwapArgs = {
+export type SwapArgs = {
   output: SwapEscrowOutput
   /** Absent prices the route alone, on a reference amount. */
   amountAtomic?: bigint
@@ -77,6 +84,8 @@ type SwapArgs = {
   daiForGas?: bigint
 }
 export type SimulateSwap = (args: SwapArgs, page: PageFacts) => Promise<SwapQuote>
+
+const NO_QUOTE = memoryStore<PollAnswer<string, SwapQuoteAnswer> | undefined>(undefined).readonly
 
 /** How often a priced route is re-simulated: the relayer's own re-quote cadence. */
 export const SWAP_QUOTE_REFRESH_MS = 30_000
@@ -181,10 +190,8 @@ export async function simulateSwapForTuple(
 
 /**
  * Live pricing for one receive asset: the route's fee and, for an amount, its output estimate. The
- * direct route's fee is the executor's fee and the fixed tips, so it reads only the executor's fee. A swap route, and DAI with a gas swap,
- * runs the simulator on the debounced amount and re-runs it every
- * {@link SWAP_QUOTE_REFRESH_MS} while it stays selected. A simulation that fails leaves the route
- * unavailable — there is no fallback tip to offer the relayer.
+ * direct route's fee is the executor's fee and the fixed tips, so it reads only the executor's fee.
+ * A swap route, and DAI with a gas swap, reads the session's simulation of it (`swapQuotes`).
  */
 export function useSwapSimulation({
   receiveAsset,
@@ -196,8 +203,6 @@ export function useSwapSimulation({
   executor,
   proverTip = 0n,
   daiForGas = 0n,
-  debounceMs = 300,
-  refreshMs = SWAP_QUOTE_REFRESH_MS,
 }: {
   receiveAsset: WithdrawalReceiveAsset
   /** The burn amount. Absent (or non-positive) prices the route alone. */
@@ -212,8 +217,6 @@ export function useSwapSimulation({
   proverTip?: bigint
   /** DAI the escrow swaps to ETH for the recipient; the route then always rides an escrow. */
   daiForGas?: bigint
-  debounceMs?: number
-  refreshMs?: number
 }): WithdrawalQuoteState {
   const scope = JSON.stringify([network, sourceKey])
   const direct = receiveAsset === "DAI" && daiForGas === 0n
@@ -227,109 +230,49 @@ export function useSwapSimulation({
     daiForGas.toString(),
     scope,
   ])
-  // A fee and a tip belong to the asset that priced them: another asset's route never inherits
-  // them, so a swap's relayer tip is never charged on the direct route.
-  const [snapshot, setSnapshot] = useState<{
-    key: string
-    scope: string
-    route: string
-    state: WithdrawalQuoteState
-  }>({ key: requestKey, scope, route, state: { status: "idle" } })
-  const { page } = useSession()
+  const { page, swapQuotes } = useSession()
   const feeRead = useResourceState(
     executor === undefined ? page.chain.activeWithdrawalExecutor : executor,
     true,
   )
-  const directState = (amount?: bigint): WithdrawalQuoteState =>
-    executor === null || feeRead.status === "failed"
-      ? { status: "unavailable" }
-      : feeRead.status === "pending"
-      ? { status: "loading" }
-      : {
-          status: "ready",
-          fee: routeFee(proverTip, feeRead.value),
-          estimate: echoEstimate(amount),
-        }
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    const setState = (state: WithdrawalQuoteState) =>
-      setSnapshot({ key: requestKey, scope, route, state })
-    const carriedFee = (current: { scope: string; route: string; state: WithdrawalQuoteState }) =>
-      current.scope === scope && current.route === route ? current.state.fee : undefined
-    const amount = amountAtomic !== undefined && amountAtomic > 0n ? amountAtomic : undefined
-    if (direct) {
-      // The typed amount is what lands and the fee is the executor's fee plus the fixed tips.
-      setState(directState(amount))
-      return
-    }
-    // Testnet has no swap stack; sandbox and mainnet both deploy one.
-    if (network !== Network.MAINNET && network !== Network.SANDBOX) {
-      setState({ status: "unavailable" })
-      return
-    }
-
-    let active = true
-    let inFlight = false
-    setSnapshot((current) => ({
-      key: requestKey,
-      scope,
-      route,
-      state: { status: "loading", fee: carriedFee(current) },
-    }))
-    const run = async () => {
-      if (inFlight) return
-      inFlight = true
-      try {
-        const quote = await simulate(
-          {
+  // Testnet has no swap stack; sandbox and mainnet both deploy one.
+  const swappable = network === Network.MAINNET || network === Network.SANDBOX
+  const amount = amountAtomic !== undefined && amountAtomic > 0n ? amountAtomic : undefined
+  const answer = useStore(
+    direct || !swappable
+      ? NO_QUOTE
+      : swapQuotes.read({
+          key: requestKey,
+          scope,
+          route,
+          args: {
             output: receiveAsset,
             amountAtomic: amount,
             recipient,
             proverTip,
             ...(daiForGas > 0n ? { daiForGas } : {}),
           },
-          page,
-        )
-        if (!active) return
-        setState({ status: "ready", ...quote })
-      } catch {
-        if (active) setState({ status: "unavailable" })
-      } finally {
-        inFlight = false
-      }
-    }
-    const timer = window.setTimeout(() => void run(), debounceMs)
-    const interval = window.setInterval(() => void run(), refreshMs)
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-      window.clearInterval(interval)
-    }
-  }, [
-    amountAtomic,
-    daiForGas,
-    debounceMs,
-    direct,
-    feeRead,
-    network,
-    page,
-    proverTip,
-    receiveAsset,
-    recipient,
-    refreshMs,
-    route,
-    simulate,
-    requestKey,
-    scope,
-  ])
+          simulate,
+        }),
+  )
+  // A fee and a tip belong to the asset that priced them: another asset's route never inherits
+  // them, so a swap's relayer tip is never charged on the direct route.
+  const last = useStore(swapQuotes.latest)
 
-  // Effects in consumers run before this hook's state reset is rendered. Never expose a ready
-  // quote from the previous inputs during that render, even if its simulation already finished.
-  // The direct route's quote is the new inputs themselves, so it answers without waiting.
-  if (direct) return directState(amountAtomic)
-  if (snapshot.key === requestKey) return snapshot.state
-  const fee = snapshot.scope === scope && snapshot.route === route ? snapshot.state.fee : undefined
+  if (direct) {
+    // The typed amount is what lands and the fee is the executor's fee plus the fixed tips.
+    if (executor === null || feeRead.status === "failed") return { status: "unavailable" }
+    if (feeRead.status === "pending") return { status: "loading" }
+    return {
+      status: "ready",
+      fee: routeFee(proverTip, feeRead.value),
+      estimate: echoEstimate(amountAtomic),
+    }
+  }
+  if (!swappable || answer?.failed) return { status: "unavailable" }
+  if (answer?.value) return { status: "ready", ...answer.value.quote }
+  const carried = last?.value && !last.failed ? last.value : undefined
+  const fee = carried?.scope === scope && carried.route === route ? carried.quote.fee : undefined
   return { status: "loading", fee }
 }
 
@@ -435,8 +378,6 @@ export function WithdrawalEstimate({
   const option = withdrawalReceiveAsset(receiveAsset)
   const value = (() => {
     switch (state.status) {
-      case "idle":
-        return "—"
       case "loading":
         return "Loading…"
       case "unavailable":

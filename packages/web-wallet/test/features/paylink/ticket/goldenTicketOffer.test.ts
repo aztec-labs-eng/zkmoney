@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The golden ticket offer read from `/domain/info`, and the prefetch a page's first read takes. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { DomainInfoResponse } from "@obsidion/front-core"
+import { readyValue, type DomainInfoResponse } from "@obsidion/front-core"
 import { sandboxConfig } from "../../../support/seedBootConfig"
 
 /** A fresh page's offer reads over the sandbox config. */
@@ -9,6 +9,9 @@ const offers = async () =>
   (await import("../../../../src/features/paylink/ticketOffer")).pageTicketOffer(config)
 
 const schedule = { fee: "500000", minDeposit: "0" }
+type Offers = Awaited<ReturnType<typeof offers>>
+/** The page's offer read again from scratch. */
+const fetchOffer = (page: Offers) => (page.retry(), readyValue(page.early))
 
 /** An account service whose `/domain/info` answers `goldenTicket`. */
 function serve(goldenTicket: DomainInfoResponse["goldenTicket"]) {
@@ -34,7 +37,7 @@ describe("the page's offer fetch", () => {
   it("returns the threshold and the schedule it buys", async () => {
     serve({ threshold: "2000000", schedule })
     const page = await offers()
-    await expect(page.fetch()).resolves.toEqual({
+    await expect(fetchOffer(page)).resolves.toEqual({
       threshold: "2000000",
       schedule,
     })
@@ -43,15 +46,15 @@ describe("the page's offer fetch", () => {
   it("offers nothing where tickets are off or the server sends no schedule", async () => {
     const page = await offers()
     serve(null)
-    await expect(page.fetch()).resolves.toBeNull()
+    await expect(fetchOffer(page)).resolves.toBeNull()
     serve({ threshold: "2000000" })
-    await expect(page.fetch()).resolves.toBeNull()
+    await expect(fetchOffer(page)).resolves.toBeNull()
   })
 
   it("fails on a threshold that is not base units", async () => {
     serve({ threshold: "2.5", schedule })
     const page = await offers()
-    await expect(page.fetch()).rejects.toThrow()
+    await expect(fetchOffer(page)).rejects.toThrow()
   })
 })
 

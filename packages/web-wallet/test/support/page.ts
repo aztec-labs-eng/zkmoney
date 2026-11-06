@@ -121,6 +121,7 @@ export function testPage(
     visible: memoryStore(true).readonly,
     pace,
     seconds: createClock(1000, () => Date.now()),
+    focused: memoryStore(true).readonly,
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),

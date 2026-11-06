@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react"
+import { useMemo } from "react"
 import {
+  memoryStore,
   readyValue,
+  useStore,
   WithdrawalSpeedupEstimator,
   type BurnDurations,
   type WithdrawalSpeedupEstimate,
@@ -9,7 +11,6 @@ import {
 import { quoteWithdrawalProverTip, type ProverTipQuote } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { SWAP_QUOTE_REFRESH_MS } from "./withdrawQuote"
 import { burnLanding } from "./burnTiming"
 import { useSession, type Session } from "../../session/session"
 
@@ -94,71 +95,25 @@ export interface FasterWithdrawalState {
   loading: boolean
 }
 
-/**
- * The faster option while `active`, re-quoted every {@link SWAP_QUOTE_REFRESH_MS}: waiting moves the burn
- * later in its epoch. No offer while loading, when a read fails, and when the tip is zero.
- */
+const IDLE = memoryStore<FasterWithdrawalState>({ loading: false }).readonly
+
+/** The faster option while `active`; none while loading, when a quote fails, or at a zero tip. */
 export function useFasterWithdrawal({
   active,
   node,
   load,
-  refreshMs = SWAP_QUOTE_REFRESH_MS,
   answerWithinMs,
 }: {
   active: boolean
   node?: WithdrawalSpeedupNode
   load?: LoadFasterWithdrawal
-  refreshMs?: number
   /** Stop loading after this long without a first answer; a later answer still lands. */
   answerWithinMs?: number
 }): FasterWithdrawalState {
-  const { burnDurations, page } = useSession()
-  const [offer, setOffer] = useState<FasterWithdrawal | undefined>(undefined)
-  const [answered, setAnswered] = useState(false)
-  const on = active && node !== undefined
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    setOffer(undefined)
-    setAnswered(false)
-    if (!active || !node) return
-    let live = true
-    let inFlight = false
-    let loadedAt = Date.now()
-    const run = async () => {
-      if (inFlight) {
-        // A read slower than two refreshes leaves an offer for a burn that would now land later.
-        if (Date.now() - loadedAt > 2 * refreshMs) {
-          setOffer(undefined)
-          setAnswered(true)
-        }
-        return
-      }
-      inFlight = true
-      try {
-        const loaded = await (load ? load(node) : loadFasterWithdrawal(node, burnDurations, page))
-        if (!live) return
-        loadedAt = Date.now()
-        setOffer(fasterWithdrawalOffer(loaded))
-      } catch {
-        if (live) setOffer(undefined)
-      } finally {
-        inFlight = false
-        if (live) setAnswered(true)
-      }
-    }
-    void run()
-    const interval = window.setInterval(() => void run(), refreshMs)
-    const giveUp =
-      answerWithinMs === undefined
-        ? undefined
-        : window.setTimeout(() => live && setAnswered(true), answerWithinMs)
-    return () => {
-      live = false
-      window.clearInterval(interval)
-      window.clearTimeout(giveUp)
-    }
-  }, [active, node, load, burnDurations, page, refreshMs, answerWithinMs])
-
-  return on ? { offer, loading: !answered } : { loading: false }
+  const { fasterOffers } = useSession()
+  const read = useMemo(
+    () => (active && node ? fasterOffers.read({ node, load }, answerWithinMs) : IDLE),
+    [fasterOffers, active, node, load, answerWithinMs],
+  )
+  return useStore(read)
 }

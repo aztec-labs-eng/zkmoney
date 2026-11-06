@@ -1,10 +1,10 @@
 import {
   AccountServiceClient,
   ON_DEMAND,
-  readyValue,
   resource,
-  valueOf,
   WalletError,
+  type ReadonlyStore,
+  type ResourceState,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { isBaseUnits } from "./ticketThreshold"
@@ -32,26 +32,35 @@ async function fetchGoldenTicketOffer(config: WebWalletConfig): Promise<GoldenTi
   return { threshold: ticket.threshold, schedule: ticket.schedule }
 }
 
+const UNREAD: ResourceState<never> = { status: "pending" }
+
 /**
- * The page's offer reads. The pre-boot visitor page demands `early`, the page's first read takes
- * it, and every later read fetches the offer again.
+ * The page's offer reads. The pre-boot visitor page demands `early`. `offer` is what a page shows:
+ * its first reader takes `early`, and each later reader the page gets after it had none reads the
+ * offer again from scratch, never from an earlier read.
  */
 export function pageTicketOffer(config: WebWalletConfig) {
   const early = resource("goldenTicketOffer", ON_DEMAND, () => fetchGoldenTicketOffer(config))
+  let readers = 0
   let taken = false
-  return {
-    early,
-    /** `early`'s offer while no read took it. */
-    landed: () => (taken ? undefined : valueOf(early)),
-    /** `early`'s read for the page's first read, a failed one not read again; undefined after it. */
-    take: () => {
-      if (taken) return undefined
-      taken = true
-      const state = early.get()
-      return state.status === "failed" ? Promise.reject(state.error) : readyValue(early)
+  const offer: ReadonlyStore<ResourceState<GoldenTicketOffer | null>> = {
+    get: () => (readers === 0 && taken ? UNREAD : early.get()),
+    subscribe(listener) {
+      const off = early.subscribe(listener)
+      if (readers++ === 0) {
+        // A failed prefetch shows as failed, not read again.
+        if (taken) early.retry()
+        else if (early.get().status !== "failed") early.demand()
+        taken = true
+      }
+      // Counted down after the current task, so a reader that resubscribes keeps its read.
+      return () => {
+        off()
+        queueMicrotask(() => readers--)
+      }
     },
-    fetch: () => fetchGoldenTicketOffer(config),
   }
+  return { early, offer, retry: () => early.retry() }
 }
 
 export type PageTicketOffer = ReturnType<typeof pageTicketOffer>

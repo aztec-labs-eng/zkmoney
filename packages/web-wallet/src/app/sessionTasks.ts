@@ -50,6 +50,10 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
+import { l1Balances } from "../features/deposit/l1Balances"
+import { l1GasPrice, sponsoredFeeCap } from "../features/fees/highFees"
+import { fasterOffers } from "../features/withdraw/fasterOffers"
+import { swapQuotes } from "../features/withdraw/swapQuotes"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { l1PublicClient } from "../config/oxideTuple"
@@ -590,6 +594,14 @@ export function sessionTasks(session: Core) {
     txState: broadcastState,
   })
   const { operations } = session
+  /** Each runs only while a view reads it. */
+  const polls = {
+    l1Balances: l1Balances(page),
+    l1GasPrice: l1GasPrice(page.config),
+    sponsoredFeeCap: sponsoredFeeCap(wallet),
+    fasterOffers: fasterOffers(session.burnDurations, page),
+    swapQuotes: swapQuotes(page),
+  }
   // They need the page's wallet: demo mode has none, so they never run.
   const tasks = [
     broadcasts.task,
@@ -624,6 +636,7 @@ export function sessionTasks(session: Core) {
     }),
     ...(work?.tasks ?? []),
   ]
+  tasks.push(...Object.values(polls).map((poll) => poll.task))
   return {
     tasks,
     named: {
@@ -639,6 +652,8 @@ export function sessionTasks(session: Core) {
     /** Called once the session's runtime runs these tasks. */
     started() {
       stops.push(
+        // A wallet's own window hands focus back once it answers.
+        page.focused.subscribe(() => page.focused.get() && void wake(polls.l1Balances.task)),
         page.proving.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
         followProving(session.operations),
         watchWithdrawReports({
@@ -661,6 +676,7 @@ export function sessionTasks(session: Core) {
     },
     views: open,
     services: {
+      ...polls,
       signup: page.signup,
       pastUser: page.pastUser,
       claims: page.claims,
@@ -739,6 +755,11 @@ declare module "../session/session" {
   /** Each by name: a `Pick` of the session resolves without building these services' types. */
   interface Session extends RegistrationPricing {
     signup: Services["signup"]
+    l1Balances: Services["l1Balances"]
+    l1GasPrice: Services["l1GasPrice"]
+    sponsoredFeeCap: Services["sponsoredFeeCap"]
+    fasterOffers: Services["fasterOffers"]
+    swapQuotes: Services["swapQuotes"]
     pastUser: Services["pastUser"]
     claims: Services["claims"]
     onboardingMock: Services["onboardingMock"]
