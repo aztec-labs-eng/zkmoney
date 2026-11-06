@@ -32,6 +32,9 @@ function migrate(database: string): Promise<{ code: number; output: string }> {
   })
 }
 
+/** A clean exit, with the runner's output as the failure message. */
+const succeeded = (run: { code: number; output: string }) => expect(run.code, run.output).toBe(0)
+
 const query = async (database: string, select: string) => (await copyText(database, select)).trim()
 const indexState = (database: string) =>
   query(
@@ -43,10 +46,10 @@ describe("migration runner", () => {
   it("installs the read model on a fresh database and replays it", async () => {
     await sql("postgres", "CREATE DATABASE runner_fresh")
     const first = await migrate("runner_fresh")
-    expect(first).toMatchObject({ code: 0 })
+    succeeded(first)
     expect(first.output).toContain("Migration 011a_cloud_console_index.sql applied")
     expect(first.output).toContain("All migrations complete")
-    expect(await migrate("runner_fresh")).toMatchObject({ code: 0 })
+    succeeded(await migrate("runner_fresh"))
     expect(await indexState("runner_fresh")).toBe("t")
     expect(
       await query(
@@ -71,14 +74,14 @@ describe("migration runner", () => {
     )
     const reports = `SELECT row_to_json(r) FROM (SELECT ${columns} FROM error_reports ORDER BY id) r`
     const before = await query("runner_upgrade", reports)
-    expect(await migrate("runner_upgrade")).toMatchObject({ code: 0 })
+    succeeded(await migrate("runner_upgrade"))
     expect(await query("runner_upgrade", reports)).toBe(before)
     expect(await indexState("runner_upgrade")).toBe("t")
   }, 60_000)
 
   it("stops on an invalid index and succeeds after the index is dropped concurrently", async () => {
     await sql("postgres", "CREATE DATABASE runner_invalid")
-    expect(await migrate("runner_invalid")).toMatchObject({ code: 0 })
+    succeeded(await migrate("runner_invalid"))
     // index.test.ts produces a real interrupted build; here the flag alone models its result.
     await sql(
       "runner_invalid",
@@ -88,7 +91,7 @@ describe("migration runner", () => {
     expect(failed.code).toBe(1)
     expect(failed.output).toContain("cloud-console index is invalid")
     await sql("runner_invalid", `DROP INDEX CONCURRENTLY ${index}`)
-    expect(await migrate("runner_invalid")).toMatchObject({ code: 0 })
+    succeeded(await migrate("runner_invalid"))
     expect(await indexState("runner_invalid")).toBe("t")
   }, 60_000)
 })
