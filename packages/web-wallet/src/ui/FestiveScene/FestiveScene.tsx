@@ -1,5 +1,5 @@
 import { memo, useId, useReducer, useRef, useState } from "react"
-import type { CSSProperties } from "react"
+import type { CSSProperties, ReactNode } from "react"
 import { useStore } from "@obsidion/front-core"
 import { wallClock } from "../../lib/clock"
 import copy from "./FestiveScene.copy"
@@ -27,10 +27,6 @@ const FLAKES = Array.from({ length: 40 }, (_, i) => {
   }
 })
 
-/** Seconds per sleigh cycle, and how long after page load it first flies. */
-const SLEIGH_CYCLE = 90
-const SLEIGH_FIRST = 4
-
 /** The landing's Christmas season: snow, Santa's sleigh now and then, and a snowman to poke. */
 export function FestiveScene() {
   const inSeason = useStore(wallClock, isChristmasSeason)
@@ -44,11 +40,21 @@ export function FestiveScene() {
 }
 
 const Sky = memo(function Sky() {
-  // Animation phase follows page time, so the pre-boot landing hands over without a jump.
-  const [phase] = useState(() => performance.now() / 1000)
-  const delay = (offset: number, period: number) => `${-((phase + offset) % period)}s`
+  // Every animation runs on page time (--age), so the pre-boot landing hands over without a jump.
+  const [age] = useState(() => performance.now() / 1000)
   return (
-    <div className={styles.sky} aria-hidden>
+    <div
+      className={styles.sky}
+      style={
+        {
+          "--age": `${age}s`,
+          "--art-width": ART.width,
+          "--art-height": ART.height,
+        } as CSSProperties
+      }
+      aria-hidden
+    >
+      <div className={styles.moon} />
       {FLAKES.map((flake, i) => (
         <span
           key={i}
@@ -58,25 +64,20 @@ const Sky = memo(function Sky() {
               "left": `${flake.left}%`,
               "opacity": flake.opacity,
               "animationDuration": `${flake.fall}s, ${flake.sway}s`,
-              // The sway alternates, so its cycle is two runs.
-              "animationDelay": `${delay(flake.offset, flake.fall)}, ${delay(
-                flake.offset,
-                2 * flake.sway,
-              )}`,
+              "--offset": `${flake.offset}s`,
               "--size": `${flake.size}px`,
               "--drift": `${flake.drift}px`,
             } as CSSProperties
           }
         />
       ))}
-      <div
-        className={styles.sleigh}
-        style={{
-          animationDuration: `${SLEIGH_CYCLE}s`,
-          animationDelay: delay(SLEIGH_CYCLE - SLEIGH_FIRST, SLEIGH_CYCLE),
-        }}
-      >
+      <div className={styles.sleigh}>
         <SleighArt />
+      </div>
+      <div className={styles.moonlit}>
+        <div className={styles.sleigh}>
+          <SleighArt />
+        </div>
       </div>
     </div>
   )
@@ -159,71 +160,131 @@ const limb = (joints: readonly Joint[]) =>
     .map((to, i) => capsule(joints[i], to))
     .join("")
 
-/** A reindeer's legs, each from the body out to the hoof, in the reindeer's own coordinates. */
-const legs = (...each: Joint[][]) => each.map(limb).join("")
+/** One value per leg segment, hip to hoof. */
+type Segments = readonly [number, number, number]
 
-const REACH = legs(
-  [
-    [44, 35, 3.4],
-    [53, 39.5, 2.2],
-    [49, 45.5, 1.6],
-    [51.5, 47.2, 1.4],
-  ],
-  [
-    [47, 34, 3.8],
-    [56, 37, 2.4],
-    [52.5, 43.5, 1.7],
-    [55, 45.5, 1.5],
-  ],
-  [
-    [18, 32.5, 7],
-    [9, 38.5, 2.6],
-    [-1, 42, 1.6],
-    [-4.2, 42.2, 1.4],
-  ],
-  [
-    [15, 31, 8.5],
-    [5, 36, 3],
-    [-5, 37.5, 1.7],
-    [-8.5, 37, 1.5],
-  ],
-)
-const GATHER = legs(
-  [
-    [44, 35, 3.4],
-    [52, 40, 2.2],
-    [49, 46, 1.6],
-    [51.5, 47.8, 1.4],
-  ],
-  [
-    [47, 34, 3.8],
-    [55, 40, 2.4],
-    [61, 43, 1.7],
-    [64, 42.5, 1.5],
-  ],
-  [
-    [18, 32.5, 7],
-    [8, 35, 2.6],
-    [-2, 35.5, 1.6],
-    [-5.5, 35, 1.4],
-  ],
-  [
-    [15, 31, 8.5],
-    [8, 38, 3],
-    [0, 42.5, 1.7],
-    [-3, 43, 1.5],
-  ],
-)
+/** The values at `phase` along looping, evenly spaced keyframes, smoothed (Catmull-Rom). */
+function sampleLoop(keys: readonly Segments[], phase: number): number[] {
+  const at = phase * keys.length
+  const i = Math.floor(at)
+  const t = at - i
+  const key = (step: number) => keys[(i + step + keys.length) % keys.length]
+  return key(0).map((_, c) => {
+    const [p0, p1, p2, p3] = [-1, 0, 1, 2].map((step) => key(step)[c])
+    return (
+      p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)))
+    )
+  })
+}
+
+interface Leg {
+  hip: readonly [x: number, y: number]
+  lengths: Segments
+  widths: readonly [number, number, number, number]
+  /** Each segment's heading through a stride: degrees clockwise from forward. */
+  keys: readonly Segments[]
+  /** Fraction of a stride this leg is ahead of the near foreleg. */
+  lead: number
+}
+
+/** Reach, sweep back, trail, tuck. */
+const FORELEG: readonly Segments[] = [
+  [28, 48, 18],
+  [80, 112, 120],
+  [112, 148, 165],
+  [38, 138, 62],
+]
+/** Stretch back, lift, tuck under, push. */
+const HIND_LEG: readonly Segments[] = [
+  [160, 172, 182],
+  [128, 166, 125],
+  [70, 138, 62],
+  [104, 128, 150],
+]
+const LEGS: readonly Leg[] = [
+  { hip: [44, 35], lengths: [10, 7.2, 3], widths: [3.4, 2.2, 1.6, 1.4], keys: FORELEG, lead: 0 },
+  {
+    hip: [47, 34],
+    lengths: [9.5, 7.4, 3.2],
+    widths: [3.8, 2.4, 1.7, 1.5],
+    keys: FORELEG,
+    lead: 0.09,
+  },
+  {
+    hip: [18, 32.5],
+    lengths: [10.8, 10.6, 3.2],
+    widths: [7, 2.6, 1.6, 1.4],
+    keys: HIND_LEG,
+    lead: 0.04,
+  },
+  {
+    hip: [15, 31],
+    lengths: [11.2, 10.1, 3.5],
+    widths: [8.5, 3, 1.7, 1.5],
+    keys: HIND_LEG,
+    lead: 0.13,
+  },
+]
+
+function pose({ hip, lengths, widths, keys, lead }: Leg, phase: number): string {
+  const joints: Joint[] = [[...hip, widths[0]]]
+  sampleLoop(keys, (phase + lead) % 1).forEach((heading, i) => {
+    const [x, y] = joints[i]
+    const angle = (heading * Math.PI) / 180
+    joints.push([x + lengths[i] * Math.cos(angle), y + lengths[i] * Math.sin(angle), widths[i + 1]])
+  })
+  return limb(joints)
+}
+
+/** Poses per stride: one for each hold in the gait keyframes. */
+const FRAMES = 16
+let gait: readonly string[] | undefined
+/** A reindeer's legs through one stride, built on first use: the scene is off most of the year. */
+const gaitFrames = () =>
+  (gait ??= Array.from({ length: FRAMES }, (_, i) =>
+    LEGS.map((leg) => pose(leg, i / FRAMES)).join(""),
+  ))
+
+interface Box {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+/** An svg's size and view of a box, one unit to a pixel, so its layers line up. */
+const frame = ({ x, y, width, height }: Box) => ({
+  viewBox: `${x} ${y} ${width} ${height}`,
+  width,
+  height,
+})
+
+/** The whole team, in the units every part below is drawn in. */
+const ART: Box = { x: -50, y: -6, width: 348, height: 82 }
+/** A reindeer, in its own units, with room for Rudolph's glow. */
+const DEER: Box = { x: -14, y: -13, width: 88, height: 70 }
+/** The part of a reindeer its legs reach, in every pose. */
+const LEG_ROOM: Box = { x: -12, y: 25, width: 78, height: 32 }
+/** Frames apart in the gait strip; the gap keeps a frame's neighbor out of view. */
+const PITCH = LEG_ROOM.width + 4
+const STRIP: Box = { ...LEG_ROOM, width: PITCH * FRAMES }
+
+/** How far the sleigh sits below the team's top, and Santa's hand on the reins, in its units. */
+const SLEIGH_Y = 24
+const HAND = { x: 56, y: 25.5 }
+
 const ARM = limb([
   [44.5, 21.5, 4.2],
   [55.5, 25.5, 2.8],
 ])
 
+/** Where each reindeer runs, and how far into its stride it starts, so they don't move as one. */
 const TEAM = [
-  { x: 92, y: 16, legs: REACH },
-  { x: 160, y: 12, legs: GATHER },
-  { x: 226, y: 8, legs: REACH },
+  { x: 92, y: 16, lead: 0 },
+  { x: 160, y: 12, lead: 0.3 },
+  { x: 226, y: 8, lead: 0.62 },
 ]
+type Place = (typeof TEAM)[number]
+const RUDOLPH = TEAM[TEAM.length - 1]
 
 /** Rudolph's nose, on the lead reindeer's muzzle. */
 const MUZZLE = { x: 67.2, y: 13.8 }
@@ -238,48 +299,83 @@ const TRAIL = [
   [-48, 74.5, 1.2, 0.3],
 ] as const
 
-/** Santa's sleigh and his reindeer as one moonlit silhouette, with Rudolph's nose aglow. */
+/** Santa's sleigh and his reindeer as one silhouette, with Rudolph's nose aglow. Every part
+    moves by transform alone, so the compositor runs it. */
 function SleighArt() {
   const glow = useId()
-  const lead = TEAM[TEAM.length - 1]
+  const rein = { x: HAND.x, y: HAND.y + SLEIGH_Y }
   return (
-    <svg viewBox="-50 -6 348 82" width="300" height="71" fill="currentColor" aria-hidden>
-      <defs>
-        <radialGradient id={glow}>
-          <stop offset="0" stopColor="#ff4d4d" stopOpacity=".75" />
-          <stop offset="1" stopColor="#ff4d4d" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      {/* Faded as one shape, so overlapping parts don't show through each other. */}
-      <g opacity=".44">
-        <path
-          d="M56 49.5Q100 53 142 47Q176 46 210 43Q243 42 276 39"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.1"
-        />
-        <g transform="translate(0 24)">
-          <Sleigh />
-        </g>
-        {TEAM.map(({ x, y, legs }) => (
-          <g key={x} transform={`translate(${x} ${y})`}>
-            <Reindeer legs={legs} />
-          </g>
-        ))}
-        {TRAIL.map(([x, y, size, opacity]) => (
-          <path
-            key={x}
-            opacity={opacity}
-            transform={`translate(${x} ${y}) scale(${size})`}
-            d="M0-1L.22-.22 1 0 .22.22 0 1-.22.22-1 0-.22-.22Z"
-          />
-        ))}
-      </g>
-      <g transform={`translate(${lead.x} ${lead.y})`}>
-        <circle cx={MUZZLE.x} cy={MUZZLE.y} r="5" fill={`url(#${glow})`} />
-        <circle cx={MUZZLE.x} cy={MUZZLE.y} r="1.7" fill="#ff5a5a" />
-      </g>
-    </svg>
+    <div className={styles.ride}>
+      <div className={styles.art} style={{ width: ART.width, height: ART.height }}>
+        {/* Faded as one shape, so overlapping parts don't show through each other. */}
+        <div className={styles.ghost}>
+          <svg className={styles.layer} {...frame(ART)}>
+            <path
+              d={`M${rein.x} ${rein.y}Q100 53 142 47Q176 46 210 43Q243 42 276 39`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.1"
+            />
+          </svg>
+          <svg
+            className={`${styles.layer} ${styles.cart}`}
+            {...frame(ART)}
+            style={{ transformOrigin: `${rein.x - ART.x}px ${rein.y - ART.y}px` }}
+          >
+            <g transform={`translate(0 ${SLEIGH_Y})`}>
+              <Sleigh />
+            </g>
+            <g className={styles.trail}>
+              {TRAIL.map(([x, y, size, opacity]) => (
+                <path
+                  key={x}
+                  opacity={opacity}
+                  transform={`translate(${x} ${y}) scale(${size})`}
+                  d="M0-1L.22-.22 1 0 .22.22 0 1-.22.22-1 0-.22-.22Z"
+                />
+              ))}
+            </g>
+          </svg>
+          {TEAM.map((place) => (
+            <Stride key={place.x} place={place}>
+              <Reindeer />
+            </Stride>
+          ))}
+        </div>
+        <Stride place={RUDOLPH}>
+          <svg className={styles.layer} {...frame(DEER)}>
+            <defs>
+              <radialGradient id={glow}>
+                <stop offset="0" stopColor="#ff4d4d" stopOpacity=".75" />
+                <stop offset="1" stopColor="#ff4d4d" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx={MUZZLE.x} cy={MUZZLE.y} r="5" fill={`url(#${glow})`} />
+            <circle cx={MUZZLE.x} cy={MUZZLE.y} r="1.7" fill="#ff5a5a" />
+          </svg>
+        </Stride>
+      </div>
+    </div>
+  )
+}
+
+/** A reindeer's place in the team, rising and falling with its stride. */
+function Stride({ place, children }: { place: Place; children: ReactNode }) {
+  return (
+    <div
+      className={styles.deer}
+      style={
+        {
+          "left": place.x + DEER.x - ART.x,
+          "top": place.y + DEER.y - ART.y,
+          "width": DEER.width,
+          "height": DEER.height,
+          "--lead": place.lead,
+        } as CSSProperties
+      }
+    >
+      {children}
+    </div>
   )
 }
 
@@ -294,7 +390,7 @@ function Sleigh() {
       <path d="M37.4 5.6C33.4 3.2 29 3.8 27 8L29 8.8C30.4 6.6 33.4 6.2 37.2 7.8Z" />
       <circle cx="26.6" cy="9.2" r="2.2" />
       <path d={ARM} />
-      <circle cx="56" cy="25.5" r="2.2" />
+      <circle cx={HAND.x} cy={HAND.y} r="2.2" />
       <path d="M8 20C6 27 7 35 13 40C16 42 20 42.5 26 42.5L58 42.5C66 42.5 72 38 74.5 31C76 26.5 77 23.5 79.5 22.5L77.8 20.6C74 21.5 72 25 70 30C68 34 65 36.5 60 37C50 38 32 38 22 36.5C17 35.5 14 29 13.5 21C13.4 19 11 18.5 8 20Z" />
       <g fill="none" stroke="currentColor" strokeLinecap="round">
         <path
@@ -311,26 +407,43 @@ function Sleigh() {
   )
 }
 
-function Reindeer({ legs }: { legs: string }) {
+/** The body over a strip of leg poses, which the compositor steps through. */
+function Reindeer() {
   return (
     <>
-      <path d="M7.5 30C8 25.5 13 23.5 20 23.8C28 24.2 37 22.6 44 22.2C49 22 52.5 25 52 29.5C51.5 33.5 48.5 36.5 44 37C38 37.6 32 36 26 35C20 34.2 16 36.5 12 36C8.8 35.5 7.2 33.2 7.5 30Z" />
-      <path d="M41 24C44.5 18 48.5 13 51.5 9.5L57 13C55 17 52 23 49.5 31Z" />
-      <path d="M50.5 10C52 6.8 56 6 59.5 7.5C62.5 8.8 65.5 10.6 67 12.5C68 13.8 67.2 15.4 65.4 15.4C62.4 15.6 59.6 15.2 57.4 14.4C54 13.4 51.4 12.6 50.5 10Z" />
-      <path d="M51.8 8.8C49 6.2 46.6 6 45 6.6C46.6 8.6 48.8 9.8 52 10.4Z" />
-      <path d="M8.8 27.6C6.6 25.6 4.8 24.6 3.2 24.8C3.8 27 5.6 29.2 8 30.4Z" />
-      <path d={legs} />
-      <g fill="none" stroke="currentColor" strokeLinecap="round">
-        <path strokeWidth="1.5" d="M53.5 7.5C51.5 3 48-1.5 44-4C42-5.3 40.5-6.5 39.5-8.5" />
-        <path
-          strokeWidth="1.1"
-          d="M51.2 3.2C52.6.6 53.2-2.2 52.8-5M48.2-.6C49.2-3.4 49.4-6.4 48.6-9M44.8-3.5C45.4-6.2 45.2-8.6 44.2-11M53 5.6C55.2 5 56.8 3.8 57.6 2"
-        />
-        <path
-          strokeWidth="1.2"
-          d="M55.5 7.2C54.5 3 52.5-1 49.5-4M53.6 1.6C55.6-.4 56.6-2.8 56.6-5.4M51.2-2.2C52.4-4.6 52.8-7 52.4-9.6"
-        />
-      </g>
+      <div
+        className={styles.legs}
+        style={{
+          left: LEG_ROOM.x - DEER.x,
+          top: LEG_ROOM.y - DEER.y,
+          width: LEG_ROOM.width,
+          height: LEG_ROOM.height,
+        }}
+      >
+        <svg className={styles.gait} {...frame(STRIP)}>
+          {gaitFrames().map((legs, i) => (
+            <path key={i} transform={`translate(${i * PITCH} 0)`} d={legs} />
+          ))}
+        </svg>
+      </div>
+      <svg className={styles.layer} {...frame(DEER)}>
+        <path d="M7.5 30C8 25.5 13 23.5 20 23.8C28 24.2 37 22.6 44 22.2C49 22 52.5 25 52 29.5C51.5 33.5 48.5 36.5 44 37C38 37.6 32 36 26 35C20 34.2 16 36.5 12 36C8.8 35.5 7.2 33.2 7.5 30Z" />
+        <path d="M41 24C44.5 18 48.5 13 51.5 9.5L57 13C55 17 52 23 49.5 31Z" />
+        <path d="M50.5 10C52 6.8 56 6 59.5 7.5C62.5 8.8 65.5 10.6 67 12.5C68 13.8 67.2 15.4 65.4 15.4C62.4 15.6 59.6 15.2 57.4 14.4C54 13.4 51.4 12.6 50.5 10Z" />
+        <path d="M51.8 8.8C49 6.2 46.6 6 45 6.6C46.6 8.6 48.8 9.8 52 10.4Z" />
+        <path d="M8.8 27.6C6.6 25.6 4.8 24.6 3.2 24.8C3.8 27 5.6 29.2 8 30.4Z" />
+        <g fill="none" stroke="currentColor" strokeLinecap="round">
+          <path strokeWidth="1.5" d="M53.5 7.5C51.5 3 48-1.5 44-4C42-5.3 40.5-6.5 39.5-8.5" />
+          <path
+            strokeWidth="1.1"
+            d="M51.2 3.2C52.6.6 53.2-2.2 52.8-5M48.2-.6C49.2-3.4 49.4-6.4 48.6-9M44.8-3.5C45.4-6.2 45.2-8.6 44.2-11M53 5.6C55.2 5 56.8 3.8 57.6 2"
+          />
+          <path
+            strokeWidth="1.2"
+            d="M55.5 7.2C54.5 3 52.5-1 49.5-4M53.6 1.6C55.6-.4 56.6-2.8 56.6-5.4M51.2-2.2C52.4-4.6 52.8-7 52.4-9.6"
+          />
+        </g>
+      </svg>
     </>
   )
 }

@@ -1,5 +1,10 @@
-/* Behind the landing's content, across the whole viewport and the top bar. */
+/* Behind the landing's content, across the whole viewport and the top bar. The sleigh flies along
+   --flight-y, which drops with the top bar's safe-area inset; --moon-* put the moon on its path. */
 .sky {
+  --flight-y: calc(11vh + var(--ww-safe-area-top));
+  --moon-x: 70vw;
+  --moon-y: calc(var(--flight-y) + 18px);
+  --moon-r: 66px;
   position: fixed;
   inset: 0;
   z-index: -1;
@@ -16,6 +21,7 @@
   background: radial-gradient(circle, #fff 35%, rgba(255, 255, 255, 0) 72%);
   animation-name: fall, sway;
   animation-timing-function: linear, ease-in-out;
+  animation-delay: calc(-1 * (var(--age) + var(--offset)));
   animation-iteration-count: infinite;
   animation-direction: normal, alternate;
 }
@@ -33,17 +39,71 @@
   }
 }
 
-/* One pass at an even speed in the first 15% of each cycle; off-screen for the rest. */
-.sleigh {
+.moon,
+.moonlit {
   position: absolute;
-  top: 11vh;
+  top: calc(var(--moon-y) - var(--moon-r));
+  left: calc(var(--moon-x) - var(--moon-r));
+  width: calc(2 * var(--moon-r));
+  height: calc(2 * var(--moon-r));
+  border-radius: var(--radius-full);
+}
+.moon {
+  --mare: 150, 168, 214;
+  background: radial-gradient(ellipse 30% 22% at 38% 34%, rgba(var(--mare), 0.36), transparent 70%),
+    radial-gradient(ellipse 20% 26% at 63% 50%, rgba(var(--mare), 0.3), transparent 70%),
+    radial-gradient(ellipse 18% 12% at 44% 71%, rgba(var(--mare), 0.26), transparent 70%),
+    radial-gradient(circle at 70% 27%, rgba(var(--mare), 0.4) 0 3%, transparent 6%),
+    radial-gradient(circle at 25% 60%, rgba(var(--mare), 0.32) 0 2.5%, transparent 5%),
+    radial-gradient(circle at 36% 30%, #f7f9ff, #dfe6fa 52%, #b6c3ea);
+  box-shadow: inset -10px -12px 24px rgba(110, 128, 190, 0.32),
+    0 0 18px 3px rgba(214, 224, 255, 0.42);
+}
+/* The halo: a gradient, since a widely blurred shadow draws in visible tiles. */
+.moon::before {
+  content: "";
+  position: absolute;
+  inset: calc(-3.2 * var(--moon-r));
+  z-index: -1;
+  border-radius: var(--radius-full);
+  background: radial-gradient(
+    closest-side,
+    rgba(150, 170, 255, 0.24) 23%,
+    rgba(130, 150, 255, 0.13) 34%,
+    rgba(120, 140, 255, 0.05) 60%,
+    transparent
+  );
+}
+/* A dark copy of the sleigh, shown only over the moon: a silhouette against its light. */
+.moonlit {
+  overflow: hidden;
+}
+.moonlit .sleigh {
+  top: calc(var(--flight-y) + var(--moon-r) - var(--moon-y));
+  left: calc(var(--moon-r) - var(--moon-x));
+  color: #0b0d19;
+  filter: drop-shadow(0 0 1.5px rgba(232, 238, 255, 0.5));
+}
+.moonlit .ghost {
+  opacity: 1;
+}
+/* Stardust stays light over the moon. */
+.moonlit .trail {
+  visibility: hidden;
+}
+
+/* First across 4s after page load, then every 90s: one pass at an even speed in the first 15% of
+   each cycle, off-screen for the rest. --scale fits the art (--art-*, in its units) to 300px wide. */
+.sleigh {
+  --scale: calc(300 / var(--art-width));
+  position: absolute;
+  top: var(--flight-y);
   left: 0;
+  width: calc(var(--art-width) * var(--scale) * 1px);
+  height: calc(var(--art-height) * var(--scale) * 1px);
   color: #e2e8ff;
   filter: drop-shadow(0 0 6px rgba(226, 232, 255, 0.22));
-  animation: fly linear infinite;
-}
-.sleigh svg {
-  display: block;
+  animation: fly 90s linear calc(-1 * var(--age) - 86s) infinite;
 }
 @keyframes fly {
   0% {
@@ -59,6 +119,96 @@
   100% {
     transform: translate(calc(100vw + 40px), -30px) rotate(-6deg);
   }
+}
+
+/* A slow rise and dip on the air. */
+.ride {
+  position: absolute;
+  inset: 0;
+  animation: ride 3.4s ease-in-out calc(-1 * var(--age)) infinite alternate;
+}
+@keyframes ride {
+  from {
+    transform: translateY(-2px) rotate(-0.7deg);
+  }
+  to {
+    transform: translateY(2px) rotate(0.9deg);
+  }
+}
+.art {
+  --stride: 0.64s;
+  position: absolute;
+  fill: currentColor;
+  transform: scale(var(--scale));
+  transform-origin: 0 0;
+}
+.ghost {
+  position: absolute;
+  inset: 0;
+  opacity: 0.44;
+}
+.layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+}
+/* Rocks about Santa's hand, so the reins stay on it. */
+.cart {
+  animation: rock 1.9s ease-in-out calc(-1 * var(--age)) infinite alternate;
+}
+@keyframes rock {
+  from {
+    transform: rotate(-1.6deg);
+  }
+  to {
+    transform: rotate(1.4deg);
+  }
+}
+/* Highest mid-leap, lowest as the legs gather. --lead starts each reindeer at its own point in the
+   stride. */
+.deer {
+  --start: calc(-1 * (var(--age) + var(--lead) * var(--stride)));
+  position: absolute;
+  animation: bob var(--stride) ease-in-out var(--start) infinite;
+}
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(-1.4px);
+  }
+  50% {
+    transform: translateY(1.4px);
+  }
+}
+.legs {
+  position: absolute;
+  overflow: hidden;
+}
+.gait {
+  display: block;
+  animation: gait var(--stride) linear var(--start) infinite;
+}
+/* Holds each of the strip's 16 frames (FRAMES) in turn. Holds rather than steps(), which WebKit
+   runs on the main thread. */
+/* prettier-ignore */
+@keyframes gait {
+  0%, 6.2499% { transform: translateX(0); }
+  6.25%, 12.4999% { transform: translateX(-6.25%); }
+  12.5%, 18.7499% { transform: translateX(-12.5%); }
+  18.75%, 24.9999% { transform: translateX(-18.75%); }
+  25%, 31.2499% { transform: translateX(-25%); }
+  31.25%, 37.4999% { transform: translateX(-31.25%); }
+  37.5%, 43.7499% { transform: translateX(-37.5%); }
+  43.75%, 49.9999% { transform: translateX(-43.75%); }
+  50%, 56.2499% { transform: translateX(-50%); }
+  56.25%, 62.4999% { transform: translateX(-56.25%); }
+  62.5%, 68.7499% { transform: translateX(-62.5%); }
+  68.75%, 74.9999% { transform: translateX(-68.75%); }
+  75%, 81.2499% { transform: translateX(-75%); }
+  81.25%, 87.4999% { transform: translateX(-81.25%); }
+  87.5%, 93.7499% { transform: translateX(-87.5%); }
+  93.75%, 100% { transform: translateX(-93.75%); }
 }
 
 /* An anchor at the page's bottom-right corner; only the figure and the nose take taps. */
@@ -269,12 +419,17 @@
 }
 
 @media (max-width: 959px) {
-  .flake:nth-child(n + 25) {
+  /* Clear of the top bar's controls, on the right. */
+  .sky {
+    --moon-x: 38vw;
+    --moon-y: calc(var(--flight-y) + 26px);
+    --moon-r: 42px;
+  }
+  .flake:nth-child(n + 25 of .flake) {
     display: none;
   }
-  .sleigh svg {
-    width: 190px;
-    height: auto;
+  .sleigh {
+    --scale: calc(190 / var(--art-width));
   }
   .snowman {
     --scale: 0.66;
@@ -291,23 +446,46 @@
     --scale: 0.4;
   }
 }
-/* Too narrow to stand clear of the legal links. */
+/* Too narrow for the snowman to stand clear of the legal links, or the moon of the logo. */
 @media (max-width: 359px) {
+  .sky {
+    --moon-y: calc(var(--flight-y) + 20px);
+    --moon-r: 32px;
+  }
   .snowman {
     display: none;
   }
 }
-/* A short screen brings the form's footer down to his head. */
+/* A short screen brings the form's footer down to his head, and its logo up to the moon. */
 @media (min-width: 960px) and (max-height: 700px) {
+  .sky {
+    --moon-r: 52px;
+  }
   .snowman {
     --scale: 0.75;
   }
 }
-
-/* Still snow reads as dust, so it goes. The nose animations shrink to 1ms rather than stop, so
-   their animationend still moves the snowman on. */
-@media (prefers-reduced-motion: reduce) {
+@media (min-width: 960px) and (max-height: 620px) {
   .sky {
+    --moon-r: 40px;
+  }
+}
+/* A landscape phone scrolls its headline across the moon. The copy only hides, so its animations
+   keep pace with the sleigh's for when the moon comes back. */
+@media (max-height: 500px) {
+  .moon {
+    display: none;
+  }
+  .moonlit {
+    visibility: hidden;
+  }
+}
+
+/* Still snow reads as dust, so it goes, with the sleigh; the moon stays. The nose animations shrink
+   to 1ms rather than stop, so their animationend still moves the snowman on. */
+@media (prefers-reduced-motion: reduce) {
+  .flake,
+  .sleigh {
     display: none;
   }
   .wobble,
