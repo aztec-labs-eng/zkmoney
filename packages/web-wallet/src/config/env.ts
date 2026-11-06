@@ -652,11 +652,11 @@ export function teeRegistryTransport(config: WebWalletConfig): HttpTransport {
 /**
  * viem merges the batches of all transports that share a URL and abort signal. Each group's
  * requests get their own signal, which never aborts, so groups never share a batch. A request that
- * brings its own signal is sent unbatched.
+ * brings its own signal is sent unbatched. viem does not retry, so retries stay in one layer.
  */
 function groupTransport(url: string): HttpTransport {
   const own = new AbortController().signal
-  const base = http(url, { batch: true, fetchFn: groupFetch("l1") })
+  const base = http(url, { batch: true, retryCount: 0, fetchFn: groupFetch("l1") })
   return (params) => {
     const transport = base(params)
     return {

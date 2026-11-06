@@ -91,6 +91,14 @@ describe("l1Transport", () => {
     expect(posts.map((p) => [...named(p.body)]).sort()).toEqual([[A], [B], [B]])
   })
 
+  it("with Tor on in the Desktop build, sends a refused request once", async () => {
+    torOn()
+    const refused = vi.fn(async () => new Response("", { status: 403 }))
+    vi.stubGlobal("fetch", refused)
+    await expect(client(depositGroup(A)).getBalance({ address: A })).rejects.toThrow()
+    expect(refused).toHaveBeenCalledTimes(1)
+  })
+
   /** A fetch that answers no headers. */
   const noHeaders = (_url: string, init: RequestInit) =>
     new Promise((_resolve, reject) =>
