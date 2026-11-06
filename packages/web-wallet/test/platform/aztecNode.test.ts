@@ -1,4 +1,3 @@
-// @vitest-environment node
 /** Which node client the wallet builds, and where its requests go. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletNode } from "../../src/platform/aztecNode"
