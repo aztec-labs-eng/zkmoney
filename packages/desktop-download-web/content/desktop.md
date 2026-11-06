@@ -159,6 +159,8 @@ With Tor on:
 - **Aztec node requests are split too.** Each transaction and the lookups for each counterparty's
   payments use a circuit of their own. Note, block and contract lookups are spread over many
   circuits, so the node can link only the few that share one.
+- **Funds on an old version are not split.** Reading or withdrawing them sends their node and
+  Ethereum RPC requests on the shared circuit below, so those providers can link them to each other.
 - **Everything else**, the enclave, zk.money's services and WalletConnect, shares one Tor circuit,
   and none of them sees your IP address.
 - **The app is slower**, and it opens the wallet only once your Tor proxy answers. Keep Tor Browser
