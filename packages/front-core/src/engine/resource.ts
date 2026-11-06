@@ -4,8 +4,9 @@ import { memoryStore, type ReadonlyStore } from "./store"
 
 /**
  * An async value with a lifetime: pending, ready or failed. It is built from its input resources
- * once they are all ready, rebuilt when one of their values changes or `changes` fires, and
- * retried with a backoff. A rebuild aborts the build in flight and releases the value it replaces.
+ * once they are all ready, and rebuilt when one of their values changes or `changes` fires. Its
+ * spec says how a failure is retried and how long a value is kept. A rebuild aborts the build in
+ * flight and releases the value it replaces.
  */
 
 export interface Backoff {
@@ -35,15 +36,26 @@ export interface BuildCtx {
   follow<V>(source: Resource<V>, use: (value: V | undefined) => void): void
 }
 
-export interface ResourceSpec<From extends readonly Resource<unknown>[]> {
+export type ResourceSpec<From extends readonly Resource<unknown>[]> = {
   from: From
   /** Builds nothing until `demand()`. */
   lazy?: boolean
-  /** A failed build retries after `baseMs`, doubling to `maxMs`; "manual" waits for `retry()`. */
-  backoff: Backoff | "manual"
+  /** How long a ready value is kept, in ms: a demand after that builds it again. Forever by default. */
+  keep?: number
   /** Another reason to rebuild, such as a manifest roll; heard once demanded. Returns the unsubscribe. */
   changes?(onChange: () => void): () => void
-}
+} & (
+  | {
+      retry?: "backoff"
+      /** A failed build retries after `baseMs`, doubling to `maxMs`; "manual" waits for `retry()`. */
+      backoff: Backoff | "manual"
+    }
+  | {
+      /** A failed build is built again on its next demand; nothing retries on its own. */
+      retry: "onDemand"
+      backoff?: never
+    }
+)
 
 export type Values<From> = { [K in keyof From]: From[K] extends Resource<infer V> ? V : never }
 
@@ -80,6 +92,9 @@ export function readyValue<T>(r: Resource<T>, signal?: AbortSignal): Promise<T> 
   })
 }
 
+/** A lazy resource with no inputs, built on its first demand and on a later one once it failed. */
+export const ON_DEMAND = { from: [], lazy: true, retry: "onDemand" } as const
+
 /** A resource ready from the start: a page's fixed input. */
 export function fixed<T>(name: string, value: T): Resource<T> {
   const state = memoryStore<ResourceState<T>>({ status: "ready", value })
@@ -93,6 +108,9 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
   build: (inputs: Values<From>, ctx: BuildCtx) => Promise<T | undefined>,
 ): Resource<T> {
   const state = memoryStore<ResourceState<T>>({ status: "pending" })
+  const backoff = spec.retry === "onDemand" ? "manual" : spec.backoff
+  const keep = spec.keep ?? Infinity
+  let builtAt = 0
   let demanded = !spec.lazy
   let closed = false
   let built: unknown[] | undefined
@@ -119,6 +137,7 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
     release()
     const current = (run = new AbortController())
     built = values
+    builtAt = Date.now()
     const { signal } = current
     const follow = <V>(source: Resource<V>, use: (value: V | undefined) => void) => {
       let last = valueOf(source)
@@ -138,9 +157,9 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
       (error: unknown) => {
         if (signal.aborted) return
         logger.warn(`[resource] ${name} failed:`, error)
-        if (spec.backoff === "manual") return state.set({ status: "failed", error })
+        if (backoff === "manual") return state.set({ status: "failed", error })
         failures++
-        const delay = Math.min(spec.backoff.baseMs * 2 ** (failures - 1), spec.backoff.maxMs)
+        const delay = Math.min(backoff.baseMs * 2 ** (failures - 1), backoff.maxMs)
         state.set({ status: "failed", error, retryAt: Date.now() + delay })
         timer = setTimeout(() => !signal.aborted && start(values), delay)
       },
@@ -166,11 +185,15 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
     ...state.readonly,
     name,
     demand() {
-      if (demanded) return
-      demanded = true
       for (const r of spec.from) r.demand()
-      hearChanges()
-      follows()
+      if (!demanded) {
+        demanded = true
+        hearChanges()
+        return follows()
+      }
+      const now = state.get()
+      const failed = now.status === "failed" && spec.retry === "onDemand"
+      if (failed || (now.status === "ready" && Date.now() - builtAt >= keep)) follows(true)
     },
     retry: () => follows(true),
     close() {
@@ -180,5 +203,27 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
       offChanges?.()
       release()
     },
+  }
+}
+
+/**
+ * One lazy resource per key, read again on its next demand once it failed or is older than `keep`.
+ * The key is by default the first argument, an address, in lowercase.
+ */
+export function keyedResource<A extends [string, ...unknown[]], T>(
+  name: string,
+  get: (...args: A) => Promise<T>,
+  {
+    key = (...args) => args[0].toLowerCase(),
+    keep,
+  }: { key?: (...args: A) => string; keep?: number } = {},
+): (...args: A) => Resource<T> {
+  const resources = new Map<string, Resource<T>>()
+  return (...args) => {
+    const k = key(...args)
+    let r = resources.get(k)
+    if (!r)
+      resources.set(k, (r = resource(`${name}:${k}`, { ...ON_DEMAND, keep }, () => get(...args))))
+    return r
   }
 }

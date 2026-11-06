@@ -47,7 +47,7 @@ export async function pinnedToken(
 
 /** The pinned table's rows the pipeline claims through, each token's metadata read off L1. */
 export async function railRows({ config, chain }: PageFacts): Promise<SipaRow[]> {
-  const table = await readyValue(chain.deploymentTable())
+  const table = await readyValue(chain.deploymentTable)
   return sipaRows(table, config.l1ChainId, (token) => tokenMetadata(config, token))
 }
 

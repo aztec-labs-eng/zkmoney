@@ -11,7 +11,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(({ openDatabase, memoryStore, readyValue, resource }) => ({
+  ...(({ ON_DEMAND, openDatabase, memoryStore, readyValue, resource }) => ({
+    ON_DEMAND,
     openDatabase,
     memoryStore,
     readyValue,

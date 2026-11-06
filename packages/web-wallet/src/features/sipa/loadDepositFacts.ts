@@ -96,7 +96,7 @@ export async function loadDepositTokens(
 ): Promise<DepositTokens> {
   const [{ pinned }, table] = await Promise.all([
     readyValue(chain.oxideDeployment),
-    readyValue(chain.deploymentTable()),
+    readyValue(chain.deploymentTable),
   ])
   const routes = depositTokenRoutes(table, swapChainId(config), intent)
   if (routes.length === 0) {

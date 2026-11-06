@@ -2,6 +2,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { Network } from "@obsidion/core/constants"
+import { ON_DEMAND, resource } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const env = vi.hoisted(() => ({
@@ -22,7 +23,6 @@ vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
 
 const { WithdrawMethodScreen } = await import("../../../src/features/withdraw/WithdrawMethodScreen")
 const { openTestSession } = await import("../../support/session")
-const { pageRead } = await import("../../../src/lib/once")
 
 const Probe = () => <output data-location>{useLocation().pathname}</output>
 
@@ -58,7 +58,7 @@ describe("WithdrawMethodScreen", () => {
     env.tuple = () => Promise.resolve(STACK)
     const { chain } = openTestSession({ config: env as never }).page
     const tuple = () => env.tuple?.() ?? new Promise<never>(() => {})
-    chain.oxideTuple = pageRead("t", tuple) as never
+    chain.oxideTuple = resource("t", ON_DEMAND, tuple) as never
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

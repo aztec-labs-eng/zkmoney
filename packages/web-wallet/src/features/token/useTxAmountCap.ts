@@ -49,7 +49,7 @@ export function useRowTxAmountCap(rowToken: string | undefined): bigint | undefi
     void bestEffort(
       "unknown",
       Promise.resolve()
-        .then(() => readyValue(chain.deploymentTable()))
+        .then(() => readyValue(chain.deploymentTable))
         .then(
           (table) => live && setCap({ token, cap: tableRowByToken(table, token)?.txAmountCap }),
         ),

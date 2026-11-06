@@ -42,6 +42,7 @@ import {
   type SkySavings,
   type WithdrawalRecord,
   type Withdrawals,
+  ON_DEMAND,
   resource,
   type ReadonlyStore,
   type Resource,
@@ -52,7 +53,6 @@ import { formatUnits, type Address, type Hex } from "viem"
 import { usdAtomicFloor } from "../../ui/format"
 import { ASSET_TUPLE_TIMEOUT_MS, l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
-import { once } from "../../lib/once"
 import { withTimeout } from "../../lib/withTimeout"
 import {
   assertWithinWithdrawalLimit,
@@ -295,24 +295,33 @@ export function createSavingsSource(
   const { savingsMoves: moves } = deps.session
   const { config, chain } = deps.session.page
   const client = l1PublicClient(config)
-  const sky = once<SkySavings>(async () => {
+  const sky = resource("savingsSky", ON_DEMAND, async (): Promise<SkySavings> => {
     const found = await readyValue(chain.skySavings)
     if (!found || !sameAddress(found.deployments.savings.portal, savings.portal)) {
       throw new Error("Savings isn't available on this network.")
     }
     return found
   })
-  const deployments = once<SavingsDeployments>(async () => (await sky()).deployments)
-  const factory = async () => (await sky()).factory
-  const savingsToken = once<TokenService>(async () => {
-    const { savings } = await deployments()
+  const deployments = resource(
+    "savingsDeployments",
+    ON_DEMAND,
+    async (): Promise<SavingsDeployments> => (await readyValue(sky)).deployments,
+  )
+  const factory = async () => (await readyValue(sky)).factory
+  const savingsToken = resource("savingsToken", ON_DEMAND, async (): Promise<TokenService> => {
+    const { savings } = await readyValue(deployments)
     return l2TokenService(deps.wallet, deps.account, savings.l2Token)
   })
   // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then, and
   // a failed connect is tried again on the next move out.
-  const savingsSigner = once(async () => connectSavingsSigner(chain, (await deployments()).savings))
-  const vault = once<Address>(async () =>
-    readSavingsVault(client, tupleField((await deployments()).savings, "portal")),
+  const savingsSigner = resource("savingsSigner", ON_DEMAND, async () =>
+    connectSavingsSigner(chain, (await readyValue(deployments)).savings),
+  )
+  const vault = resource(
+    "savingsVault",
+    ON_DEMAND,
+    async (): Promise<Address> =>
+      readSavingsVault(client, tupleField((await readyValue(deployments)).savings, "portal")),
   )
   const balance = {
     scope: balanceScope(deps.network, deps.account.getCompleteAddress().toString()),
@@ -324,7 +333,7 @@ export function createSavingsSource(
   const readPrice = () => {
     const now = Date.now()
     if (lastRead && now - lastRead.at < PRICE_TTL_MS) return lastRead.value
-    const value = vault().then((address) =>
+    const value = readyValue(vault).then((address) =>
       readSavingsPrice(client, address, { l1ChainId: config.l1ChainId }),
     )
     lastRead = { at: now, value }
@@ -338,7 +347,7 @@ export function createSavingsSource(
   const reviewed = new Map<string, SavingsQuote>()
   const quoteDeps = async () => ({
     client,
-    deployments: await deployments(),
+    deployments: await readyValue(deployments),
     factory: await factory(),
     executorReads: {
       executor: (address, kind) => readyValue(chain.withdrawalExecutorAt(address, kind)),
@@ -358,7 +367,7 @@ export function createSavingsSource(
     onStage: (stage: SavingsMoveStage) => void,
   ): Promise<SavingsMoveRecord> => {
     onStage("building")
-    const deployed = await deployments()
+    const deployed = await readyValue(deployments)
     const { main, savings } = deployed
     // Before anything is signed: the escrow must deposit into the bridges the manifest pairs.
     const { address: factoryAddress } = await factory()
@@ -368,8 +377,8 @@ export function createSavingsSource(
       factoryAddress,
     )
     const source = direction === "in" ? main : savings
-    const sourceToken = direction === "in" ? deps.tokenService : await savingsToken()
-    if (direction === "out") sourceToken.setTeeSigner(await savingsSigner())
+    const sourceToken = direction === "in" ? deps.tokenService : await readyValue(savingsToken)
+    if (direction === "out") sourceToken.setTeeSigner(await readyValue(savingsSigner))
     const cap = await readyValue(chain.txAmountCap(source.portal as Address, client))
     if (direction === "in") assertWithinWithdrawalLimit(amount, cap)
     else if (sharesBurnLimitProblem(amount, cap))
@@ -514,7 +523,7 @@ export function createSavingsSource(
       return
     }
     waitingForKey = false
-    const { main, savings } = await deployments()
+    const { main, savings } = await readyValue(deployments)
     const destination = (tuple: OxideEnvTuple, claimer: () => Promise<TokenService>) => ({
       portal: tupleField(tuple, "portal"),
       token: tupleField(tuple, "token"),
@@ -527,7 +536,7 @@ export function createSavingsSource(
       moves,
       {
         publicClient: client,
-        vault: await vault(),
+        vault: await readyValue(vault),
         onVaultUnknown: (move, txHash, reason) =>
           console.warn(
             `[savingsGateway] move ${move.withdrawalLocalId} (${move.direction}) has no exact figures: ${reason}`,
@@ -537,11 +546,11 @@ export function createSavingsSource(
         recipient: deps.account.getAddress(),
         refreshBalance: deps.refreshBalance,
         main: destination(main, async () => deps.tokenService),
-        savings: destination(savings, savingsToken),
+        savings: destination(savings, () => readyValue(savingsToken)),
         destinationFor: async (move) => {
           const current =
             move.direction === "in"
-              ? destination(savings, savingsToken)
+              ? destination(savings, () => readyValue(savingsToken))
               : destination(main, async () => deps.tokenService)
           if (sameAddress(move.factory, (await factory()).address)) return current
           // A read that fails or stalls fails this move's search; the pass settles the others.

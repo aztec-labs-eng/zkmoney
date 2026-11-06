@@ -32,6 +32,11 @@ export async function readWithRetry<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
+const freshBridges = (reads: Pick<PageChain, "manifestBridges">) => {
+  reads.manifestBridges.refresh()
+  return readyValue(reads.manifestBridges)
+}
+
 /** The immutables of the token `portal` binds, checked against those its manifest bridge publishes. */
 export async function readTokenImmutables(
   reads: Pick<PageChain, "manifestBridges">,
@@ -40,9 +45,7 @@ export async function readTokenImmutables(
 ): Promise<OxideTokenImmutables> {
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
-  const bridge =
-    find(await readyValue(reads.manifestBridges())) ??
-    find(await readyValue(reads.manifestBridges({ fresh: true })))
+  const bridge = find(await readyValue(reads.manifestBridges)) ?? find(await freshBridges(reads))
   const published = bridge?.l2TokenImmutables
   return readWithRetry(async () => {
     const contract = portalContract(client(), portal)
@@ -73,9 +76,7 @@ export async function bridgeOfToken(
 ): Promise<OxideEnvTuple> {
   const key = token.toLowerCase()
   const find = (bridges: OxideEnvTuple[]) => bridges.find((t) => t.l2Token.toLowerCase() === key)
-  const bridge =
-    find(await readyValue(reads.manifestBridges())) ??
-    find(await readyValue(reads.manifestBridges({ fresh: true })))
+  const bridge = find(await readyValue(reads.manifestBridges)) ?? find(await freshBridges(reads))
   if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
   return bridge
 }

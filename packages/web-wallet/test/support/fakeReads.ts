@@ -1,6 +1,5 @@
-import type { Resource } from "@obsidion/front-core"
+import { ON_DEMAND, resource, type Resource } from "@obsidion/front-core"
 import type { PageChain } from "../../src/session/pageChain"
-import { pageRead } from "../../src/lib/once"
 
 type Field = {
   [K in keyof PageChain]: PageChain[K] extends Resource<unknown> ? K : never
@@ -9,6 +8,8 @@ const FIELDS: Record<Field, true> = {
   oxideTuple: true,
   oxideDeployment: true,
   feeTokenBridgeTuple: true,
+  deploymentTable: true,
+  manifestBridges: true,
   retiredRollupSources: true,
   otherManifestSources: true,
   manifestDeployments: true,
@@ -26,8 +27,12 @@ export const fakeReads = (fakes: Record<string, (...args: never[]) => unknown>) 
   Object.fromEntries(
     Object.entries(fakes).map(([name, fake]) => {
       const read = (...args: never[]) =>
-        pageRead(name, async () => (await fake(...args)) ?? null, 0)
-      return [name, PLAIN.has(name) ? fake : name in FIELDS ? read() : read]
+        resource(name, { ...ON_DEMAND, keep: 0 }, async () => (await fake(...args)) ?? null)
+      const field = () => {
+        const r = read()
+        return { ...r, refresh: r.retry }
+      }
+      return [name, PLAIN.has(name) ? fake : name in FIELDS ? field() : read]
     }),
   ) as unknown as PageChain
 

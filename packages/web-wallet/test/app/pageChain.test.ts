@@ -95,18 +95,19 @@ describe("createPageChain", () => {
       deployment: { ...DEMO_OXIDE_DEPLOYMENT, deployment },
     })
     expect(await readyValue(reads.oxideTuple)).toBe(DEMO_OXIDE_TUPLE)
-    const table = await readyValue(reads.deploymentTable())
-    expect(await readyValue(reads.deploymentTable())).toBe(table)
+    const table = await readyValue(reads.deploymentTable)
+    expect(await readyValue(reads.deploymentTable)).toBe(table)
     expect(table.deployment).toBe(deployment)
-    const fresh = await readyValue(reads.deploymentTable({ fresh: true }))
+    reads.deploymentTable.refresh()
+    const fresh = await readyValue(reads.deploymentTable)
     expect(fresh).not.toBe(table)
     vi.setSystemTime(Date.now() + DEPLOYMENT_TABLE_TTL_MS + 1)
-    expect(await readyValue(reads.deploymentTable())).not.toBe(fresh)
+    expect(await readyValue(reads.deploymentTable)).not.toBe(fresh)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it.each<[string, number, (reads: PageChain) => Resource<unknown>]>([
-    ["deploymentTable", DEPLOYMENT_TABLE_TTL_MS, (reads) => reads.deploymentTable()],
+    ["deploymentTable", DEPLOYMENT_TABLE_TTL_MS, (reads) => reads.deploymentTable],
     ["oxideEnv", RESOLVER_OPERATOR_REUSE_MS, (reads) => reads.oxideEnv],
   ])("shares a %s read that outlasts its reuse window", async (_, keepMs, read) => {
     vi.useFakeTimers({ toFake: ["Date"] })
@@ -183,11 +184,11 @@ describe("createPageChain", () => {
       oxideTuple: reads.oxideTuple,
       oxideDeployment: reads.oxideDeployment,
       feeTokenBridgeTuple: reads.feeTokenBridgeTuple,
-      deploymentTable: reads.deploymentTable(),
+      deploymentTable: reads.deploymentTable,
       sipaDeploymentTable: reads.sipaDeploymentTable(address("fc")),
       retiredRollupSources: reads.retiredRollupSources,
       otherManifestSources: reads.otherManifestSources,
-      manifestBridges: reads.manifestBridges(),
+      manifestBridges: reads.manifestBridges,
       manifestDeployments: reads.manifestDeployments,
       portalTuple: reads.portalTuple(PORTAL),
       oxideEnv: reads.oxideEnv,

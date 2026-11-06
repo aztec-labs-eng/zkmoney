@@ -72,7 +72,6 @@ export default migrated({
     "src/lib/clock.ts",
     "src/lib/fmt.ts",
     "src/lib/date.ts",
-    "src/lib/once.ts",
     "src/platform/auth/WebAlphaAuthService.ts",
     "src/platform/auth/discardIncompatiblePasskeyState.ts",
     "src/platform/auth/useAuthenticator.ts",

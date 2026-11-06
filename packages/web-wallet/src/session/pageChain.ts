@@ -17,9 +17,13 @@ import type { webBroadcasterArtifact } from "../config/classArtifacts"
 import type { WebWalletConfig } from "../config/env"
 import type { OxideEnv } from "../config/oxideTuple"
 
+/** A read a caller about to act on its value builds again now. */
+export type Refreshable<T> = Resource<T> & { refresh(): void }
+
 /**
  * The page's manifest and chain reads, lazy resources built once per page over its config: every
  * session of the page shares one manifest fetch, so the tuple and the table come from one republish.
+ * A member that takes arguments is a keyed read: it returns one resource per key.
  */
 export interface PageChain {
   /** The pinned bridge's tuple. */
@@ -30,16 +34,16 @@ export interface PageChain {
   invalidateDeployment(): void
   /** The fee token's bridge, where registrations and metadata updates settle. */
   feeTokenBridgeTuple: Resource<OxideEnvTuple>
-  /** The pinned table's rows; `fresh` reads them again. */
-  deploymentTable(opts?: { fresh?: boolean }): Resource<OxideDeploymentTable>
+  /** The pinned table's rows. */
+  deploymentTable: Refreshable<OxideDeploymentTable>
   /** The table a SIPA's forwarding table commits to. */
   sipaDeploymentTable(forwardingTable: string): Resource<OxideDeploymentTable>
   /** The retired rollups' tuples. */
   retiredRollupSources: Resource<OxideEnvTuple[]>
   /** The manifests' other live deployments. */
   otherManifestSources: Resource<OxideEnvTuple[]>
-  /** Every bridge the manifests list; `fresh` fetches again. */
-  manifestBridges(opts?: { fresh?: boolean }): Resource<OxideEnvTuple[]>
+  /** Every bridge the manifests list. */
+  manifestBridges: Refreshable<OxideEnvTuple[]>
   /** Every deployment the manifest lists. */
   manifestDeployments: Resource<OxideDeployment[]>
   /** The manifest tuple of `portal`. */

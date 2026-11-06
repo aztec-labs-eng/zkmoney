@@ -56,8 +56,8 @@ describe("manifestBridges", () => {
   it("keeps a complete list for the profile", async () => {
     served = manifest(bridge(1))
     const { manifestBridges } = reads()
-    expect((await readyValue(manifestBridges())).map((b) => b.l2Token)).toEqual([token(1)])
-    await readyValue(manifestBridges())
+    expect((await readyValue(manifestBridges)).map((b) => b.l2Token)).toEqual([token(1)])
+    await readyValue(manifestBridges)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
@@ -68,9 +68,9 @@ describe("manifestBridges", () => {
       portal(2),
     )
     h.loadOxideManifestTuple.mockRejectedValueOnce(new Error("v5 manifest down"))
-    expect((await readyValue(manifestBridges())).map((b) => b.l2Token)).toEqual([token(1)])
+    expect((await readyValue(manifestBridges)).map((b) => b.l2Token)).toEqual([token(1)])
     h.loadOxideManifestTuple.mockResolvedValueOnce({ ...bridge(5), enclaveUrl: "https://v5/rpc" })
-    expect((await readyValue(manifestBridges())).map((b) => b.l2Token)).toEqual([1, 5].map(token))
+    expect((await readyValue(manifestBridges)).map((b) => b.l2Token)).toEqual([1, 5].map(token))
   })
 })
 
@@ -78,7 +78,7 @@ describe("bridgeOfToken", () => {
   it("finds a bridge added since the list was fetched", async () => {
     const pinned = reads()
     served = manifest(bridge(1))
-    await readyValue(pinned.manifestBridges())
+    await readyValue(pinned.manifestBridges)
     served = manifest(bridge(1), bridge(2))
     expect((await readyValue(pinned.bridgeOfToken(token(2)))).portal).toBe(portal(2))
   })
