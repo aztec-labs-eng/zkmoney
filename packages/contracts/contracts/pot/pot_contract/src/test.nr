@@ -9,6 +9,5 @@ mod before_quorum;
 mod payments;
 mod withdrawing;
 mod refund_everyone;
-mod refund_date;
 mod capacity;
 mod isolation;

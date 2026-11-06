@@ -11,19 +11,8 @@ import { type PublicKey, PublicKeys } from '@aztec-labs/aztec.js/keys';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
       export type Withdrawn = {
         account: AztecAddressLike
+shares: (bigint | number)
 amount: (bigint | number)
-      }
-    
-
-      export type ProposedPayments = {
-        proposal_hash: FieldLike
-payments: { recipient: AztecAddressLike, amount: (bigint | number) }[]
-      }
-    
-
-      export type ProposedChanges = {
-        proposal_hash: FieldLike
-changes: { account: AztecAddressLike, credit: (bigint | number), debit: (bigint | number) }[]
       }
     
 
@@ -33,6 +22,7 @@ proposer: AztecAddressLike
 salt: FieldLike
 valid_until: (bigint | number)
 close: boolean
+payments: { recipient: AztecAddressLike, amount: (bigint | number) }[]
       }
     
 
@@ -118,7 +108,7 @@ export class PotContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'config' | 'state' | 'balances' | 'claimed_invites' | 'members' | 'approvals' | 'executed' | 'closed'> {
+  public static get storage(): ContractStorageLayout<'config' | 'state' | 'shares' | 'claimed_invites' | 'members' | 'approvals' | 'executed'> {
       return {
         config: {
       slot: new Fr(1n),
@@ -126,7 +116,7 @@ export class PotContract extends ContractBase {
 state: {
       slot: new Fr(2n),
     },
-balances: {
+shares: {
       slot: new Fr(3n),
     },
 claimed_invites: {
@@ -140,11 +130,8 @@ approvals: {
     },
 executed: {
       slot: new Fr(7n),
-    },
-closed: {
-      slot: new Fr(8n),
     }
-      } as ContractStorageLayout<'config' | 'state' | 'balances' | 'claimed_invites' | 'members' | 'approvals' | 'executed' | 'closed'>;
+      } as ContractStorageLayout<'config' | 'state' | 'shares' | 'claimed_invites' | 'members' | 'approvals' | 'executed'>;
     }
     
 
@@ -157,14 +144,11 @@ closed: {
     /** approve(member: struct, proposal_hash: field, authwit_nonce: field) */
     approve: ((member: AztecAddressLike, proposal_hash: FieldLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** balances(accounts: array) */
-    balances: ((accounts: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** contribute(account: struct, amount: integer, meta: array, transfer_nonce: field) */
     contribute: ((account: AztecAddressLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** execute(proposal: struct, approvers: array) */
-    execute: ((proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, changes: { account: AztecAddressLike, credit: (bigint | number), debit: (bigint | number) }[], payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, approvers: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    execute: ((proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, approvers: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** executed(proposal_hash: field) */
     executed: ((proposal_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -178,9 +162,6 @@ closed: {
     /** invite_claimed(invitee: field) */
     invite_claimed: ((invitee: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** is_closed() */
-    is_closed: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** is_member(account: struct) */
     is_member: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
@@ -191,23 +172,26 @@ closed: {
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** open(config: struct, invites: array, tag: field, amount: integer, meta: array, transfer_nonce: field) */
-    open: ((config: { creator: AztecAddressLike, token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), refund_at: (bigint | number), invites_hash: FieldLike }, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    open: ((config: { creator: AztecAddressLike, token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), invites_hash: FieldLike }, invites: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** propose(member: struct, proposal: struct, authwit_nonce: field) */
-    propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, changes: { account: AztecAddressLike, credit: (bigint | number), debit: (bigint | number) }[], payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** shares(accounts: array) */
+    shares: ((accounts: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** withdraw(account: struct, amount: integer) */
-    withdraw: ((account: AztecAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** withdraw(account: struct) */
+    withdraw: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   
-    public static get events(): { Withdrawn: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, ProposedPayments: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, ProposedChanges: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Proposed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Joined: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Invites: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Executed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Contributed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    public static get events(): { Withdrawn: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Proposed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Joined: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Invites: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Executed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Contributed: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
     return {
       Withdrawn: {
         abiType: {
@@ -229,6 +213,14 @@ closed: {
             }
         },
         {
+            "name": "shares",
+            "type": {
+                "kind": "integer",
+                "sign": "unsigned",
+                "width": 128
+            }
+        },
+        {
             "name": "amount",
             "type": {
                 "kind": "integer",
@@ -239,120 +231,8 @@ closed: {
     ],
     "path": "Pot::Withdrawn"
 },
-        eventSelector: EventSelector.fromString("0xc99322bc"),
-        fieldNames: ["account","amount"],
-      },
-ProposedPayments: {
-        abiType: {
-    "kind": "struct",
-    "fields": [
-        {
-            "name": "proposal_hash",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "payments",
-            "type": {
-                "kind": "array",
-                "length": 2,
-                "type": {
-                    "kind": "struct",
-                    "fields": [
-                        {
-                            "name": "recipient",
-                            "type": {
-                                "kind": "struct",
-                                "fields": [
-                                    {
-                                        "name": "inner",
-                                        "type": {
-                                            "kind": "field"
-                                        }
-                                    }
-                                ],
-                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                            }
-                        },
-                        {
-                            "name": "amount",
-                            "type": {
-                                "kind": "integer",
-                                "sign": "unsigned",
-                                "width": 128
-                            }
-                        }
-                    ],
-                    "path": "pot_lib::proposal::Payment"
-                }
-            }
-        }
-    ],
-    "path": "Pot::ProposedPayments"
-},
-        eventSelector: EventSelector.fromString("0x600cbdd3"),
-        fieldNames: ["proposal_hash","payments"],
-      },
-ProposedChanges: {
-        abiType: {
-    "kind": "struct",
-    "fields": [
-        {
-            "name": "proposal_hash",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "changes",
-            "type": {
-                "kind": "array",
-                "length": 3,
-                "type": {
-                    "kind": "struct",
-                    "fields": [
-                        {
-                            "name": "account",
-                            "type": {
-                                "kind": "struct",
-                                "fields": [
-                                    {
-                                        "name": "inner",
-                                        "type": {
-                                            "kind": "field"
-                                        }
-                                    }
-                                ],
-                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                            }
-                        },
-                        {
-                            "name": "credit",
-                            "type": {
-                                "kind": "integer",
-                                "sign": "unsigned",
-                                "width": 128
-                            }
-                        },
-                        {
-                            "name": "debit",
-                            "type": {
-                                "kind": "integer",
-                                "sign": "unsigned",
-                                "width": 128
-                            }
-                        }
-                    ],
-                    "path": "pot_lib::proposal::Change"
-                }
-            }
-        }
-    ],
-    "path": "Pot::ProposedChanges"
-},
-        eventSelector: EventSelector.fromString("0x61e63b9d"),
-        fieldNames: ["proposal_hash","changes"],
+        eventSelector: EventSelector.fromString("0xfef223df"),
+        fieldNames: ["account","shares","amount"],
       },
 Proposed: {
         abiType: {
@@ -398,12 +278,48 @@ Proposed: {
             "type": {
                 "kind": "boolean"
             }
+        },
+        {
+            "name": "payments",
+            "type": {
+                "kind": "array",
+                "length": 2,
+                "type": {
+                    "kind": "struct",
+                    "fields": [
+                        {
+                            "name": "recipient",
+                            "type": {
+                                "kind": "struct",
+                                "fields": [
+                                    {
+                                        "name": "inner",
+                                        "type": {
+                                            "kind": "field"
+                                        }
+                                    }
+                                ],
+                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                            }
+                        },
+                        {
+                            "name": "amount",
+                            "type": {
+                                "kind": "integer",
+                                "sign": "unsigned",
+                                "width": 128
+                            }
+                        }
+                    ],
+                    "path": "pot_lib::proposal::Payment"
+                }
+            }
         }
     ],
     "path": "Pot::Proposed"
 },
-        eventSelector: EventSelector.fromString("0x09a8dcd8"),
-        fieldNames: ["proposal_hash","proposer","salt","valid_until","close"],
+        eventSelector: EventSelector.fromString("0xa5114c67"),
+        fieldNames: ["proposal_hash","proposer","salt","valid_until","close","payments"],
       },
 Joined: {
         abiType: {

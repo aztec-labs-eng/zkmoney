@@ -17,7 +17,7 @@ use pot_lib::{
     MAX_INVITES,
     MAX_MEMBERS,
     notes::StateNote,
-    proposal::{Change, Payment, Proposal},
+    proposal::{Payment, Proposal},
 };
 
 pub global START: u128 = 100;
@@ -36,7 +36,7 @@ pub struct World {
     pub dave: AztecAddress,
     pub frank: AztecAddress,
     pub eve: AztecAddress,
-    pub bar: AztecAddress,
+    pub vendor: AztecAddress,
     pub relayer: AztecAddress,
     minter: AztecAddress,
 }
@@ -56,14 +56,14 @@ pub unconstrained fn world() -> World {
     let dave = env.create_contract_account();
     let frank = env.create_contract_account();
     let eve = env.create_contract_account();
-    let bar = env.create_light_account();
+    let vendor = env.create_light_account();
     let relayer = env.create_light_account();
     let minter = env.create_light_account();
     let token = deploy_token(&mut env, minter);
     for account in [alice, bob, carol, dave, frank, eve] {
         mint(env, token, minter, account, START);
     }
-    World { env, token, alice, bob, carol, dave, frank, eve, bar, relayer, minter }
+    World { env, token, alice, bob, carol, dave, frank, eve, vendor, relayer, minter }
 }
 
 /// Another contract account holding 100.
@@ -160,7 +160,6 @@ pub unconstrained fn pot_config(
     creator: AztecAddress,
     threshold: u8,
     max_members: u8,
-    refund_at: u64,
     invites: [Field; MAX_INVITES],
 ) -> PotConfig {
     PotConfig {
@@ -169,7 +168,6 @@ pub unconstrained fn pot_config(
         min_contribution: MIN,
         threshold,
         max_members,
-        refund_at,
         invites_hash: compute_invites_hash(invites),
     }
 }
@@ -186,10 +184,10 @@ pub unconstrained fn deploy_pot(
     PotSetup { address, config, invites }
 }
 
-/// Alice's 2-of-5 pot with a minimum of 20 and a refund date 30 days out, not yet opened.
+/// Alice's 2-of-5 pot with a minimum of 20, not yet opened.
 pub unconstrained fn cast_pot(w: &mut World, secret: Field) -> PotSetup {
     let invites = cast_invites(*w);
-    let config = pot_config(*w, w.alice, 2, 5, now(*w) + 30 * DAY, invites);
+    let config = pot_config(*w, w.alice, 2, 5, invites);
     deploy_pot(w, secret, config, invites)
 }
 
@@ -337,8 +335,8 @@ pub unconstrained fn execute_raw(
     w.env.call_private_opts(caller, scoped(pot), Pot::at(pot).execute(proposal, approvers));
 }
 
-pub unconstrained fn withdraw(w: World, pot: AztecAddress, account: AztecAddress, amount: u128) {
-    withdraw_as(w, pot, account, account, amount);
+pub unconstrained fn withdraw(w: World, pot: AztecAddress, account: AztecAddress) {
+    withdraw_as(w, pot, account, account);
 }
 
 /// `caller` sends `account`'s withdrawal.
@@ -347,19 +345,18 @@ pub unconstrained fn withdraw_as(
     pot: AztecAddress,
     caller: AztecAddress,
     account: AztecAddress,
-    amount: u128,
 ) {
-    w.env.call_private_opts(caller, scoped(pot), Pot::at(pot).withdraw(account, amount));
+    w.env.call_private_opts(caller, scoped(pot), Pot::at(pot).withdraw(account));
 }
 
 // =============================================
 // READS
 // =============================================
 
-pub unconstrained fn balance(w: World, pot: AztecAddress, account: AztecAddress) -> u128 {
+pub unconstrained fn shares(w: World, pot: AztecAddress, account: AztecAddress) -> u128 {
     let mut accounts = [AztecAddress::zero(); MAX_MEMBERS];
     accounts[0] = account;
-    w.env.execute_utility(Pot::at(pot).balances(accounts))[0]
+    w.env.execute_utility(Pot::at(pot).shares(accounts))[0]
 }
 
 pub unconstrained fn state(w: World, pot: AztecAddress) -> StateNote {
@@ -379,50 +376,12 @@ pub unconstrained fn invite_claimed(w: World, pot: AztecAddress, invitee: Field)
 // =============================================
 
 pub unconstrained fn proposal(w: World) -> Proposal {
-    Proposal {
-        salt: 1,
-        valid_until: now(w) + DAY,
-        close: false,
-        changes: std::mem::zeroed(),
-        payments: std::mem::zeroed(),
-    }
+    Proposal { salt: 1, valid_until: now(w) + DAY, close: false, payments: std::mem::zeroed() }
 }
 
 pub unconstrained fn closing(p: Proposal) -> Proposal {
     let mut out = p;
     out.close = true;
-    out
-}
-
-/// Adds a change, keeping the accounts in increasing order.
-pub unconstrained fn change(
-    p: Proposal,
-    account: AztecAddress,
-    credit: u128,
-    debit: u128,
-) -> Proposal {
-    let mut out = p;
-    let mut count = 0;
-    for i in 0..MAX_MEMBERS {
-        if !p.changes[i].account.is_zero() {
-            count += 1;
-        }
-    }
-    assert(count < MAX_MEMBERS, "too many changes");
-    let mut at = count;
-    for i in 0..MAX_MEMBERS {
-        if (i < count) & (at == count) {
-            if account.to_field().lt(p.changes[i].account.to_field()) {
-                at = i;
-            }
-        }
-    }
-    for i in 0..MAX_MEMBERS {
-        if (i > at) & (i <= count) {
-            out.changes[i] = p.changes[i - 1];
-        }
-    }
-    out.changes[at] = Change { account, credit, debit };
     out
 }
 
@@ -437,21 +396,20 @@ pub unconstrained fn pay(p: Proposal, recipient: AztecAddress, amount: u128) -> 
     out
 }
 
-/// Alice +25, Bob -5, Carol -20, close.
-pub unconstrained fn settlement(c: Cast) -> Proposal {
-    let w = c.w;
-    closing(
-        change(
-            change(change(proposal(w), w.alice, 25, 0), w.bob, 0, 5),
-            w.carol,
-            0,
-            20,
-        ),
-    )
+/// Pay the vendor 30, close.
+pub unconstrained fn vendor_bill(w: World) -> Proposal {
+    closing(pay(proposal(w), w.vendor, 30))
 }
 
 pub unconstrained fn refund_everyone(w: World) -> Proposal {
     closing(proposal(w))
+}
+
+/// Proposed by Alice, approved by Bob, run by Bob.
+pub unconstrained fn run(w: World, pot: AztecAddress, p: Proposal) {
+    propose(w, pot, w.alice, p);
+    approve(w, pot, w.bob, p);
+    execute(w, pot, w.bob, p, [w.alice, w.bob]);
 }
 
 /// Ascending, zero-padded.

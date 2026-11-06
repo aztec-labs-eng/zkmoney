@@ -3,9 +3,14 @@ use aztec::macros::aztec;
 mod test;
 
 /// A private escrow a group of friends pays into. Nothing is set up on chain but `open`. Each
-/// friend claims an invite by joining with at least the minimum contribution; a proposal moves
-/// balances or pays from them once enough members approve, each in their own transaction; once the
-/// pot closes, or from the refund date, anyone can pay a balance out to its member.
+/// friend claims an invite by joining with at least the minimum contribution, and every unit
+/// contributed is one share. A proposal pays from the pot as a whole once enough members approve,
+/// each in their own transaction. The funds stay in until a proposal closes the pot; then anyone
+/// can refund a member their shares' part of what is left.
+///
+/// A member who joins or contributes accepts the payouts already made. A share costs one unit
+/// whatever the pot has spent, so every share bears the same part of every payout, including
+/// payouts made before it existed.
 ///
 /// Notes and the other constrained messages form one delivery sequence, so the calls that send
 /// them land one per block per pot. `approve` and `propose` stay off it.
@@ -27,20 +32,16 @@ pub contract Pot {
     use oxide_token_contract::OxideToken;
     use pot_lib::{
         approvals::{approval_met, count_approvers},
-        CHANGES_PER_CALL,
-        CHANGES_PER_EVENT,
         config::{check_config, compute_invites_hash, compute_link_invitee, PotConfig},
         MAX_INVITES,
         MAX_MEMBERS,
         MAX_PAYMENTS,
-        notes::{BalanceNote, StateNote},
-        proposal::{Change, check_proposal, Payment, Proposal},
-        window,
+        notes::{ShareNote, StateNote},
+        proposal::{check_proposal, Payment, Proposal},
+        shares::{MAX_SHARES, refund},
     };
 
     global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
-    global CHANGE_PAGES: u32 = (MAX_MEMBERS + CHANGES_PER_EVENT - 1) / CHANGES_PER_EVENT;
-    global CHANGE_CALLS: u32 = (MAX_MEMBERS + CHANGES_PER_CALL - 1) / CHANGES_PER_CALL;
 
     #[event]
     pub struct Invites {
@@ -68,17 +69,6 @@ pub contract Pot {
         pub salt: Field,
         pub valid_until: u64,
         pub close: bool,
-    }
-
-    #[event]
-    pub struct ProposedChanges {
-        pub proposal_hash: Field,
-        pub changes: [Change; CHANGES_PER_EVENT],
-    }
-
-    #[event]
-    pub struct ProposedPayments {
-        pub proposal_hash: Field,
         pub payments: [Payment; MAX_PAYMENTS],
     }
 
@@ -90,6 +80,7 @@ pub contract Pot {
     #[event]
     pub struct Withdrawn {
         pub account: AztecAddress,
+        pub shares: u128,
         pub amount: u128,
     }
 
@@ -99,15 +90,13 @@ pub contract Pot {
     struct Storage<Context> {
         config: SinglePrivateImmutable<PotConfig, Context>,
         state: SinglePrivateMutable<StateNote, Context>,
-        balances: Map<AztecAddress, SinglePrivateMutable<BalanceNote, Context>, Context>,
+        shares: Map<AztecAddress, SinglePrivateMutable<ShareNote, Context>, Context>,
         /// Invitee -> the invite is claimed.
         claimed_invites: Map<Field, Owned<SingleUseClaim<Context>, Context>, Context>,
         members: Map<AztecAddress, Owned<SingleUseClaim<Context>, Context>, Context>,
         /// Proposal hash -> member -> approved.
         approvals: Map<Field, Map<AztecAddress, Owned<SingleUseClaim<Context>, Context>, Context>, Context>,
         executed: Map<Field, Owned<SingleUseClaim<Context>, Context>, Context>,
-        /// Proves the close without replacing the state note, whose `closed` proves the pot open.
-        closed: Owned<SingleUseClaim<Context>, Context>,
     }
 
     /// The pot delivers to itself, tagged from itself, so every holder of its keys finds it.
@@ -128,11 +117,18 @@ pub contract Pot {
         context.get_anchor_block_header().timestamp()
     }
 
-    /// From the refund date only withdrawals land.
+    /// A contribution to an open pot: one share per unit. Only contributions add to the balance,
+    /// so it never exceeds the shares, and the cap holds both.
     #[contract_library_method]
-    fn before_refund_date(context: &mut PrivateContext, refund_at: u64) {
-        assert(anchor_timestamp(context) < refund_at, "refund date has passed");
-        context.set_expiration_timestamp(refund_at - 1);
+    fn add_shares(state: StateNote, amount: u128) -> StateNote {
+        assert(!state.closed, "pot is closed");
+        assert(amount <= MAX_SHARES - state.shares, "the pot is full");
+        StateNote {
+            members: state.members,
+            closed: false,
+            shares: state.shares + amount,
+            balance: state.balance + amount,
+        }
     }
 
     // =============================================
@@ -160,14 +156,17 @@ pub contract Pot {
             "invites do not match this pot",
         );
         check_config(config, invites);
-        before_refund_date(self.context, config.refund_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
+        assert(amount <= MAX_SHARES, "the pot is full");
 
         self.storage.config.initialize(config).deliver(to_pot(self.address));
         self
             .storage
             .state
-            .initialize(StateNote { members: 1, closed: false }, self.address)
+            .initialize(
+                StateNote { members: 1, closed: false, shares: amount, balance: amount },
+                self.address,
+            )
             .deliver(to_pot(self.address));
 
         self.emit(Invites { invites }).deliver_to(self.address, to_pot(self.address));
@@ -199,7 +198,6 @@ pub contract Pot {
         // The pot's transfer to itself needs no authwit and moves no funds.
         assert(account != self.address, "the pot cannot be a member");
         let config = self.storage.config.get_note();
-        before_refund_date(self.context, config.refund_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
         assert(
             compute_invites_hash(invites) == config.invites_hash,
@@ -220,8 +218,13 @@ pub contract Pot {
             .state
             .replace(
                 |state: StateNote| {
-                    assert(!state.closed, "pot is closed");
-                    StateNote { members: state.members + 1, closed: false }
+                    let state = add_shares(state, amount);
+                    StateNote {
+                        members: state.members + 1,
+                        closed: false,
+                        shares: state.shares,
+                        balance: state.balance,
+                    }
                 },
                 self.address,
             )
@@ -237,17 +240,20 @@ pub contract Pot {
         ));
     }
 
-    /// An account is added once, so it holds at most one invite. Its balance opens with the buy-in.
+    /// An account is added once, so it holds at most one invite. Its shares open with the buy-in.
     #[internal("private")]
     fn add_member(account: AztecAddress, amount: u128, tag: Field) {
         self.storage.members.at(account).at(self.address).claim();
-        self.storage.balances.at(account).initialize(BalanceNote { amount }, self.address).deliver(
-            to_pot(self.address),
-        );
+        self
+            .storage
+            .shares
+            .at(account)
+            .initialize(ShareNote { shares: amount }, self.address)
+            .deliver(to_pot(self.address));
         self.emit(Joined { account, amount, tag }).deliver_to(self.address, to_pot(self.address));
     }
 
-    /// Adds to a member's balance. Allowed after close: it stays withdrawable.
+    /// Adds to a member's shares.
     #[external("private")]
     fn contribute(
         account: AztecAddress,
@@ -256,17 +262,18 @@ pub contract Pot {
         transfer_nonce: Field,
     ) {
         let config = self.storage.config.get_note();
-        before_refund_date(self.context, config.refund_at);
         assert(amount > 0, "amount required");
 
         self
             .storage
-            .balances
+            .state
+            .replace(|state: StateNote| add_shares(state, amount), self.address)
+            .deliver(to_pot(self.address));
+        self
+            .storage
+            .shares
             .at(account)
-            .replace(
-                |balance: BalanceNote| BalanceNote { amount: balance.amount + amount },
-                self.address,
-            )
+            .replace(|note: ShareNote| ShareNote { shares: note.shares + amount }, self.address)
             .deliver(to_pot(self.address));
         self.call(OxideToken::at(config.token).transfer(
             account,
@@ -286,7 +293,7 @@ pub contract Pot {
     #[authorize_once("member", "authwit_nonce")]
     #[external("private")]
     fn propose(member: AztecAddress, proposal: Proposal, authwit_nonce: Field) {
-        check_proposal(proposal, self.address);
+        let _ = check_proposal(proposal, self.address);
         assert(anchor_timestamp(self.context) < proposal.valid_until, "proposal has expired");
         let proposal_hash = proposal.hash();
         self.internal.record_approval(member, proposal_hash);
@@ -299,31 +306,10 @@ pub contract Pot {
                     salt: proposal.salt,
                     valid_until: proposal.valid_until,
                     close: proposal.close,
+                    payments: proposal.payments,
                 },
             )
             .deliver_to(self.address, to_pot_unconstrained(self.address));
-
-        let mut has_payment = false;
-        for i in 0..MAX_PAYMENTS {
-            has_payment |= !proposal.payments[i].recipient.is_zero();
-        }
-        if has_payment {
-            self.emit(ProposedPayments { proposal_hash, payments: proposal.payments }).deliver_to(
-                self.address,
-                to_pot_unconstrained(self.address),
-            );
-        }
-
-        for page in 0..CHANGE_PAGES {
-            let first = page * CHANGES_PER_EVENT;
-            if !proposal.changes[first].account.is_zero() {
-                self
-                    .emit(
-                        ProposedChanges { proposal_hash, changes: window(proposal.changes, first) },
-                    )
-                    .deliver_to(self.address, to_pot_unconstrained(self.address));
-            }
-        }
     }
 
     /// An approval cannot be withdrawn; an unwanted proposal dies at its `valid_until`.
@@ -339,13 +325,11 @@ pub contract Pot {
         self.storage.approvals.at(proposal_hash).at(member).at(self.address).claim();
     }
 
-    /// Runs an approved proposal, once. Anyone can send it: the approvals fix every change and
-    /// payment.
+    /// Runs an approved proposal, once. Anyone can send it: the approvals fix every payment.
     #[external("private")]
     fn execute(proposal: Proposal, approvers: [AztecAddress; MAX_MEMBERS]) {
-        check_proposal(proposal, self.address);
+        let paid = check_proposal(proposal, self.address);
         let config = self.storage.config.get_note();
-        before_refund_date(self.context, config.refund_at);
         assert(anchor_timestamp(self.context) < proposal.valid_until, "proposal has expired");
         self.context.set_expiration_timestamp(proposal.valid_until - 1);
 
@@ -363,19 +347,18 @@ pub contract Pot {
                         approval_met(approvals, threshold, state.members),
                         "not enough approvals",
                     );
-                    StateNote { members: state.members, closed: close }
+                    assert(paid <= state.balance, "payments exceed the pot");
+                    StateNote {
+                        members: state.members,
+                        closed: close,
+                        shares: state.shares,
+                        balance: state.balance - paid,
+                    }
                 },
                 self.address,
             )
             .deliver(to_pot(self.address));
         self.storage.executed.at(proposal_hash).at(self.address).claim();
-
-        for page in 0..CHANGE_CALLS {
-            let first = page * CHANGES_PER_CALL;
-            if !proposal.changes[first].account.is_zero() {
-                self.call_self.apply_changes(window(proposal.changes, first));
-            }
-        }
 
         for i in 0..MAX_PAYMENTS {
             let payment = proposal.payments[i];
@@ -390,9 +373,6 @@ pub contract Pot {
             }
         }
 
-        if close {
-            self.storage.closed.at(self.address).claim();
-        }
         self.emit(Executed { proposal_hash }).deliver_to(self.address, to_pot(self.address));
     }
 
@@ -417,65 +397,68 @@ pub contract Pot {
         count
     }
 
-    /// `new = old + credit - debit`, never below zero. Only members have a balance to replace.
-    #[external("private")]
-    #[only_self]
-    fn apply_changes(changes: [Change; CHANGES_PER_CALL]) {
-        for i in 0..CHANGES_PER_CALL {
-            let change = changes[i];
-            if !change.account.is_zero() {
-                self
-                    .storage
-                    .balances
-                    .at(change.account)
-                    .replace(
-                        |balance: BalanceNote| {
-                            assert(
-                                balance.amount + change.credit >= change.debit,
-                                "debit exceeds balance",
-                            );
-                            BalanceNote { amount: balance.amount + change.credit - change.debit }
-                        },
-                        self.address,
-                    )
-                    .deliver(to_pot(self.address));
-            }
-        }
-    }
-
     // =============================================
     // WITHDRAW
     // =============================================
 
-    /// Pays part of a balance to its member, once the pot is closed or from the refund date.
-    /// Anyone can send it: the funds go only to `account`.
+    /// Refunds every share of `account` once the pot is closed: the floor of their part of the
+    /// balance. Anyone can send it: the funds go only to `account`.
     #[external("private")]
-    fn withdraw(account: AztecAddress, amount: u128) {
+    fn withdraw(account: AztecAddress) {
         let config = self.storage.config.get_note();
-        if anchor_timestamp(self.context) < config.refund_at {
-            self.storage.closed.at(self.address).assert_claimed();
-        }
-        assert(amount > 0, "amount required");
+
+        let mut held: u128 = 0;
+        let held_out = &mut held;
         self
             .storage
-            .balances
+            .shares
             .at(account)
             .replace(
-                |balance: BalanceNote| {
-                    assert(amount <= balance.amount, "amount exceeds balance");
-                    BalanceNote { amount: balance.amount - amount }
+                |note: ShareNote| {
+                    *held_out = note.shares;
+                    ShareNote { shares: 0 }
                 },
                 self.address,
             )
             .deliver(to_pot(self.address));
-        self.call(OxideToken::at(config.token).transfer(
+        let shares = held;
+        assert(shares > 0, "nothing to withdraw");
+
+        let mut refunded: u128 = 0;
+        let refunded_out = &mut refunded;
+        self
+            .storage
+            .state
+            .replace(
+                |state: StateNote| {
+                    assert(state.closed, "pot is open");
+                    let amount = refund(shares, state.shares, state.balance);
+                    *refunded_out = amount;
+                    StateNote {
+                        members: state.members,
+                        closed: state.closed,
+                        shares: state.shares - shares,
+                        balance: state.balance - amount,
+                    }
+                },
+                self.address,
+            )
+            .deliver(to_pot(self.address));
+        let amount = refunded;
+
+        if amount > 0 {
+            self.call(OxideToken::at(config.token).transfer(
+                self.address,
+                account,
+                amount,
+                [0; TRANSFER_META_LEN],
+                0,
+            ));
+        }
+        self.emit(Withdrawn { account, shares, amount }).deliver_to(
             self.address,
-            account,
-            amount,
-            [0; TRANSFER_META_LEN],
-            0,
-        ));
-        self.emit(Withdrawn { account, amount }).deliver_to(self.address, to_pot(self.address));
+            to_pot(self.address),
+        );
     }
 
     // =============================================
@@ -492,15 +475,15 @@ pub contract Pot {
         self.storage.state.view_note()
     }
 
-    /// Zero for an account with no balance.
+    /// Zero for an account with no shares.
     #[external("utility")]
-    unconstrained fn balances(accounts: [AztecAddress; MAX_MEMBERS]) -> [u128; MAX_MEMBERS] {
+    unconstrained fn shares(accounts: [AztecAddress; MAX_MEMBERS]) -> [u128; MAX_MEMBERS] {
         let mut out = [0; MAX_MEMBERS];
         for i in 0..MAX_MEMBERS {
             if !accounts[i].is_zero() {
-                let balance = self.storage.balances.at(accounts[i]);
-                if balance.is_initialized() {
-                    out[i] = balance.view_note().amount;
+                let note = self.storage.shares.at(accounts[i]);
+                if note.is_initialized() {
+                    out[i] = note.view_note().shares;
                 }
             }
         }
@@ -542,8 +525,4 @@ pub contract Pot {
         self.storage.executed.at(proposal_hash).at(self.address).has_claimed()
     }
 
-    #[external("utility")]
-    unconstrained fn is_closed() -> bool {
-        self.storage.closed.at(self.address).has_claimed()
-    }
 }

@@ -18,8 +18,6 @@ pub struct PotConfig {
     pub threshold: u8,
     /// The creator plus one per invite.
     pub max_members: u8,
-    /// From this unix time only withdrawals land.
-    pub refund_at: u64,
     pub invites_hash: Field,
 }
 
@@ -33,8 +31,7 @@ pub fn compute_link_invitee(invite_secret: Field) -> Field {
     poseidon2_hash_with_separator([invite_secret], DOM_SEP__POT_LINK)
 }
 
-/// The rules `open` checks once. The refund date's check against the anchor block is the
-/// contract's.
+/// The rules `open` checks once.
 pub fn check_config(config: PotConfig, invites: [Field; MAX_INVITES]) {
     assert(!config.creator.is_zero(), "creator required");
     assert(!config.token.is_zero(), "token required");
@@ -78,7 +75,6 @@ mod test {
             min_contribution: 20,
             threshold,
             max_members,
-            refund_at: 1_800_000_000,
             invites_hash: compute_invites_hash(invites(max_members as u32 - 1)),
         }
     }

@@ -1,7 +1,7 @@
 use crate::test::utils::{
-    approve, balance, cast, cast_pot, change, contribute, DAY, deploy_pot, execute, join, link,
-    META, MIN, no_invites, now, open, pay, pot_config, proposal, propose, refund_everyone,
-    settlement, wallet, withdraw, World,
+    approve, cast, cast_pot, closing, contribute, deploy_pot, execute, join, link, META, MIN,
+    no_invites, open, pay, pot_config, proposal, propose, refund_everyone, run, shares, state,
+    vendor_bill, wallet, withdraw, World,
 };
 use aztec::protocol::address::AztecAddress;
 use oxide_token_contract::OxideToken;
@@ -12,7 +12,7 @@ global OTHER_SECRET: Field = 0x908;
 unconstrained fn approvals_stay_in_their_pot() {
     let c = cast();
     let mut w = c.w;
-    let p = settlement(c);
+    let p = vendor_bill(w);
     propose(w, c.pot, w.alice, p);
     approve(w, c.pot, w.bob, p);
 
@@ -33,73 +33,62 @@ unconstrained fn invite_stays_in_its_pot() {
     invites[0] = link(w.bob);
     invites[1] = link(w.carol);
     invites[2] = link(w.eve);
-    let config = pot_config(w, w.alice, 2, 4, now(w) + 30 * DAY, invites);
+    let config = pot_config(w, w.alice, 2, 4, invites);
     let other = deploy_pot(&mut w, OTHER_SECRET, config, invites);
     open(w, other, MIN);
     join(w, other, w.dave, MIN);
 }
 
-unconstrained fn assert_pot_holds_every_balance(w: World, pot: AztecAddress) {
+/// The pot holds its balance, and its shares are its members'.
+unconstrained fn assert_pot_accounts(w: World, pot: AztecAddress) {
+    let s = state(w, pot);
+    assert_eq(wallet(w, pot), s.balance);
     let mut sum = 0;
     for account in [w.alice, w.bob, w.carol, w.dave, w.frank] {
-        sum += balance(w, pot, account);
+        sum += shares(w, pot, account);
     }
-    assert_eq(wallet(w, pot), sum);
+    assert_eq(s.shares, sum);
 }
 
 #[test]
-unconstrained fn pot_holds_every_balance() {
+unconstrained fn pot_accounts_for_every_move() {
     let c = cast();
     let w = c.w;
-    assert_pot_holds_every_balance(w, c.pot);
+    assert_pot_accounts(w, c.pot);
     join(w, c.setup, w.frank, 35);
-    assert_pot_holds_every_balance(w, c.pot);
+    assert_pot_accounts(w, c.pot);
     contribute(w, c.pot, w.bob, 12);
-    assert_pot_holds_every_balance(w, c.pot);
+    assert_pot_accounts(w, c.pot);
 
-    // Alice +10, Bob -12, Frank -18, pay the Bar 20, close.
-    let mut p = pay(
-        change(
-            change(change(proposal(w), w.alice, 10, 0), w.bob, 0, 12),
-            w.frank,
-            0,
-            18,
-        ),
-        w.bar,
-        20,
-    );
-    p.close = true;
+    // 107 in, pay the vendor 20 and Eve 7, close: 80 over 107 shares.
+    let p = closing(pay(pay(proposal(w), w.vendor, 20), w.eve, 7));
     propose(w, c.pot, w.frank, p);
     approve(w, c.pot, w.carol, p);
     execute(w, c.pot, w.carol, p, [w.carol, w.frank]);
-    assert_pot_holds_every_balance(w, c.pot);
-    assert_eq(wallet(w, w.bar), 20);
+    assert_pot_accounts(w, c.pot);
+    assert_eq(wallet(w, w.vendor), 20);
 
-    withdraw(w, c.pot, w.alice, 13);
-    assert_pot_holds_every_balance(w, c.pot);
-    withdraw(w, c.pot, w.frank, 17);
-    assert_pot_holds_every_balance(w, c.pot);
-    assert_eq(balance(w, c.pot, w.alice), 17);
-    assert_eq(balance(w, c.pot, w.frank), 0);
+    for account in [w.frank, w.alice, w.bob, w.carol] {
+        withdraw(w, c.pot, account);
+        assert_pot_accounts(w, c.pot);
+    }
+    assert_eq(wallet(w, c.pot), 0);
 }
 
+// The pot refunds only what it was paid through its calls.
 #[test]
 unconstrained fn outside_transfer_changes_no_balance() {
     let c = cast();
     let w = c.w;
     w.env.call_private(w.eve, OxideToken::at(w.token).transfer(w.eve, c.pot, 10, META, 0));
     assert_eq(wallet(w, c.pot), 70);
-    assert_eq(balance(w, c.pot, w.alice), 20);
-    assert_eq(balance(w, c.pot, w.bob), 20);
-    assert_eq(balance(w, c.pot, w.carol), 20);
+    assert_eq(state(w, c.pot).balance, 60);
 
-    let p = refund_everyone(w);
-    propose(w, c.pot, w.alice, p);
-    approve(w, c.pot, w.bob, p);
-    execute(w, c.pot, w.bob, p, [w.alice, w.bob]);
-    withdraw(w, c.pot, w.alice, 20);
-    withdraw(w, c.pot, w.bob, 20);
-    withdraw(w, c.pot, w.carol, 20);
+    run(w, c.pot, refund_everyone(w));
+    withdraw(w, c.pot, w.alice);
+    withdraw(w, c.pot, w.bob);
+    withdraw(w, c.pot, w.carol);
+    assert_eq(wallet(w, w.alice), 100);
     assert_eq(wallet(w, c.pot), 10);
     assert_eq(wallet(w, w.eve), 90);
 }

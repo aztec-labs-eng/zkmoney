@@ -1,9 +1,4 @@
-use crate::{
-    Pot,
-    test::utils::{
-        approve, balance, cast, contribute, execute, META, propose, settlement, wallet, withdraw,
-    },
-};
+use crate::{Pot, test::utils::{cast, contribute, META, run, shares, state, vendor_bill, wallet}};
 use aztec::test::helpers::test_environment::CallPrivateOptions;
 
 #[test]
@@ -11,9 +6,12 @@ unconstrained fn member_tops_up() {
     let c = cast();
     let w = c.w;
     contribute(w, c.pot, w.bob, 10);
-    assert_eq(balance(w, c.pot, w.bob), 30);
+    assert_eq(shares(w, c.pot, w.bob), 30);
     assert_eq(wallet(w, c.pot), 70);
     assert_eq(wallet(w, w.bob), 70);
+    let s = state(w, c.pot);
+    assert_eq(s.shares, 70);
+    assert_eq(s.balance, 70);
 }
 
 #[test(should_fail_with = "Failed to get a note")]
@@ -34,20 +32,10 @@ unconstrained fn contribution_needs_the_contributor() {
     );
 }
 
-#[test]
-unconstrained fn late_contribution_stays_withdrawable() {
+#[test(should_fail_with = "pot is closed")]
+unconstrained fn no_contribution_after_close() {
     let c = cast();
     let w = c.w;
-    let p = settlement(c);
-    propose(w, c.pot, w.alice, p);
-    approve(w, c.pot, w.bob, p);
-    execute(w, c.pot, w.bob, p, [w.alice, w.bob]);
-    withdraw(w, c.pot, w.bob, 15);
-    assert_eq(wallet(w, w.bob), 95);
-
+    run(w, c.pot, vendor_bill(w));
     contribute(w, c.pot, w.bob, 5);
-    assert_eq(balance(w, c.pot, w.bob), 5);
-    withdraw(w, c.pot, w.bob, 5);
-    assert_eq(balance(w, c.pot, w.bob), 0);
-    assert_eq(wallet(w, w.bob), 95);
 }

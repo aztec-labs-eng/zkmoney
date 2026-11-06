@@ -1,14 +1,13 @@
 // A 3-of-5 pot holds only Alice and Bob.
 use crate::test::utils::{
-    approve, balance, cast_invites, DAY, deploy_pot, execute, join, link, MIN, no_invites, now,
-    open, pot_config, POT_SECRET, PotSetup, propose, refund_everyone, state, wallet, withdraw,
-    World, world,
+    approve, cast_invites, deploy_pot, execute, join, link, MIN, no_invites, open, pot_config,
+    POT_SECRET, PotSetup, propose, refund_everyone, shares, state, wallet, withdraw, World, world,
 };
 
 unconstrained fn under_filled() -> (World, PotSetup) {
     let mut w = world();
     let invites = cast_invites(w);
-    let config = pot_config(w, w.alice, 3, 5, now(w) + 30 * DAY, invites);
+    let config = pot_config(w, w.alice, 3, 5, invites);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     open(w, setup, MIN);
     join(w, setup, w.bob, MIN);
@@ -64,7 +63,7 @@ unconstrained fn lone_creator_gets_buy_in_back() {
     let mut w = world();
     let mut invites = no_invites();
     invites[0] = link(w.bob);
-    let config = pot_config(w, w.alice, 2, 2, now(w) + 30 * DAY, invites);
+    let config = pot_config(w, w.alice, 2, 2, invites);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
     let pot = setup.address;
     open(w, setup, MIN);
@@ -72,8 +71,8 @@ unconstrained fn lone_creator_gets_buy_in_back() {
     let p = refund_everyone(w);
     propose(w, pot, w.alice, p);
     execute(w, pot, w.alice, p, [w.alice]);
-    withdraw(w, pot, w.alice, 20);
+    withdraw(w, pot, w.alice);
     assert_eq(wallet(w, w.alice), 100);
-    assert_eq(balance(w, pot, w.alice), 0);
+    assert_eq(shares(w, pot, w.alice), 0);
     assert_eq(wallet(w, pot), 0);
 }

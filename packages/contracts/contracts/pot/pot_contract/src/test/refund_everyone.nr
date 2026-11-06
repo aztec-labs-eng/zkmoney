@@ -1,22 +1,19 @@
 use crate::test::utils::{
-    approve, balance, cast, change, contribute, execute, pay, proposal, propose, refund_everyone,
-    wallet, withdraw,
+    cast, closing, contribute, join, MIN, pay, proposal, refund_everyone, run, state, wallet,
+    withdraw,
 };
 
 #[test]
-unconstrained fn refund_everyone_returns_each_balance() {
+unconstrained fn refund_everyone_returns_each_contribution() {
     let c = cast();
     let w = c.w;
     contribute(w, c.pot, w.bob, 10);
     contribute(w, c.pot, w.carol, 5);
-    let p = refund_everyone(w);
-    propose(w, c.pot, w.alice, p);
-    approve(w, c.pot, w.carol, p);
-    execute(w, c.pot, w.carol, p, [w.alice, w.carol]);
+    run(w, c.pot, refund_everyone(w));
 
-    withdraw(w, c.pot, w.alice, 20);
-    withdraw(w, c.pot, w.bob, 30);
-    withdraw(w, c.pot, w.carol, 25);
+    withdraw(w, c.pot, w.alice);
+    withdraw(w, c.pot, w.bob);
+    withdraw(w, c.pot, w.carol);
     assert_eq(wallet(w, w.alice), 100);
     assert_eq(wallet(w, w.bob), 100);
     assert_eq(wallet(w, w.carol), 100);
@@ -27,29 +24,56 @@ unconstrained fn refund_everyone_returns_each_balance() {
 unconstrained fn refund_after_a_payment() {
     let c = cast();
     let w = c.w;
-    let bar = pay(
-        change(change(proposal(w), w.alice, 0, 15), w.bob, 0, 15),
-        w.bar,
-        30,
-    );
-    propose(w, c.pot, w.alice, bar);
-    approve(w, c.pot, w.bob, bar);
-    execute(w, c.pot, w.bob, bar, [w.alice, w.bob]);
-
+    run(w, c.pot, pay(proposal(w), w.vendor, 30));
     let mut p = refund_everyone(w);
     p.salt = 2;
-    propose(w, c.pot, w.bob, p);
-    approve(w, c.pot, w.carol, p);
-    execute(w, c.pot, w.carol, p, [w.bob, w.carol]);
+    run(w, c.pot, p);
 
-    assert_eq(balance(w, c.pot, w.alice), 5);
-    assert_eq(balance(w, c.pot, w.bob), 5);
-    assert_eq(balance(w, c.pot, w.carol), 20);
-    withdraw(w, c.pot, w.alice, 5);
-    withdraw(w, c.pot, w.bob, 5);
-    withdraw(w, c.pot, w.carol, 20);
-    assert_eq(wallet(w, w.alice), 85);
-    assert_eq(wallet(w, w.bob), 85);
-    assert_eq(wallet(w, w.carol), 100);
+    withdraw(w, c.pot, w.alice);
+    withdraw(w, c.pot, w.bob);
+    withdraw(w, c.pot, w.carol);
+    assert_eq(wallet(w, w.alice), 90);
+    assert_eq(wallet(w, w.bob), 90);
+    assert_eq(wallet(w, w.carol), 90);
+    assert_eq(wallet(w, c.pot), 0);
+}
+
+// Bob holds 40 of 80 shares, so he bears half the 40 spent.
+#[test]
+unconstrained fn payments_are_shared_by_contribution() {
+    let c = cast();
+    let w = c.w;
+    contribute(w, c.pot, w.bob, 20);
+    run(w, c.pot, closing(pay(proposal(w), w.vendor, 40)));
+    assert_eq(state(w, c.pot).balance, 40);
+
+    withdraw(w, c.pot, w.alice);
+    withdraw(w, c.pot, w.bob);
+    withdraw(w, c.pot, w.carol);
+    assert_eq(wallet(w, w.alice), 90);
+    assert_eq(wallet(w, w.bob), 80);
+    assert_eq(wallet(w, w.carol), 90);
+    assert_eq(wallet(w, c.pot), 0);
+}
+
+// Dave joins after the vendor is paid 30 and bears part of it: 50 over 80 shares, 12.5 each.
+#[test]
+unconstrained fn late_joiner_shares_earlier_payouts() {
+    let c = cast();
+    let w = c.w;
+    run(w, c.pot, pay(proposal(w), w.vendor, 30));
+    join(w, c.setup, w.dave, MIN);
+    let mut p = refund_everyone(w);
+    p.salt = 2;
+    run(w, c.pot, p);
+
+    withdraw(w, c.pot, w.alice);
+    withdraw(w, c.pot, w.bob);
+    withdraw(w, c.pot, w.carol);
+    withdraw(w, c.pot, w.dave);
+    assert_eq(wallet(w, w.alice), 92);
+    assert_eq(wallet(w, w.bob), 92);
+    assert_eq(wallet(w, w.carol), 93);
+    assert_eq(wallet(w, w.dave), 93);
     assert_eq(wallet(w, c.pot), 0);
 }

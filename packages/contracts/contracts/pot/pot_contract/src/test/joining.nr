@@ -1,11 +1,12 @@
 use crate::{
     Pot,
     test::utils::{
-        approve, balance, cast, execute, invite_claimed, is_member, join, join_with, link, META,
-        MIN, propose, secret, settlement, state, TAG, wallet,
+        cast, invite_claimed, is_member, join, join_with, link, META, MIN, run, secret, shares,
+        state, TAG, vendor_bill, wallet,
     },
 };
 use aztec::test::helpers::test_environment::CallPrivateOptions;
+use pot_lib::shares::MAX_SHARES;
 
 #[test]
 unconstrained fn friend_claims_invite() {
@@ -13,8 +14,11 @@ unconstrained fn friend_claims_invite() {
     let w = c.w;
     join(w, c.setup, w.dave, MIN);
     assert(is_member(w, c.pot, w.dave));
-    assert_eq(state(w, c.pot).members, 4);
-    assert_eq(balance(w, c.pot, w.dave), 20);
+    let s = state(w, c.pot);
+    assert_eq(s.members, 4);
+    assert_eq(s.shares, 80);
+    assert_eq(s.balance, 80);
+    assert_eq(shares(w, c.pot, w.dave), 20);
     assert_eq(wallet(w, w.dave), 80);
     assert_eq(wallet(w, c.pot), 80);
     assert(invite_claimed(w, c.pot, link(w.dave)));
@@ -62,11 +66,14 @@ unconstrained fn member_claims_one_invite() {
 unconstrained fn closed_pot_refuses_joins() {
     let c = cast();
     let w = c.w;
-    let p = settlement(c);
-    propose(w, c.pot, w.alice, p);
-    approve(w, c.pot, w.bob, p);
-    execute(w, c.pot, w.bob, p, [w.alice, w.bob]);
+    run(w, c.pot, vendor_bill(w));
     join(w, c.setup, w.dave, MIN);
+}
+
+#[test(should_fail_with = "the pot is full")]
+unconstrained fn join_cannot_pass_the_share_cap() {
+    let c = cast();
+    join(c.w, c.setup, c.w.dave, MAX_SHARES - 60 + 1);
 }
 
 #[test(should_fail_with = "the pot cannot be a member")]
