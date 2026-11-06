@@ -1,10 +1,26 @@
 import { FactBox, InfoBox, SheetShell, type SheetAction } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { BroadcastStatusRow } from "../../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
-import type { BackupScreenProps } from "../../backupScreen"
-import trackerCopy from "../AddTracker/AddTracker.copy"
-import { AddTracker, approverOf, dollars, minutes, retryAction } from "../AddTracker/AddTracker"
+import { costCopy } from "../../backupPasskeyCopy"
+import type { BackupPayFacts, BackupScreenProps } from "../../backupScreen"
+import {
+  AddTracker,
+  approveLabel,
+  approverOf,
+  dollars,
+  minutes,
+  retryAction,
+} from "../AddTracker/AddTracker"
 import copy from "./ApproveScreen.copy"
+
+/** The fees the cost is made of, as the funding's Activity sheet names them. */
+const feeRows = ({ fees }: BackupPayFacts) =>
+  typeof fees === "bigint"
+    ? [{ label: costCopy.fees, value: dollars(fees) }]
+    : [
+        { label: costCopy.withdrawalFee, value: dollars(fees.withdrawal) },
+        { label: costCopy.accountChangeFee, value: dollars(fees.accountChange) },
+      ]
 
 /**
  * A4: step 2 approves the backup and then pays for it, two prompts on one step (D3). C3 is a closed
@@ -12,13 +28,12 @@ import copy from "./ApproveScreen.copy"
  */
 export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">) {
   const approver = approverOf(screen)
-  const approve = fmt(trackerCopy.approve, { approver })
+  const approve = approveLabel(screen)
   const { failure, busy, pay } = screen
   const hero = failure ? "warning" : "key"
   const cancel: SheetAction | undefined = screen.canCancel
     ? { label: copy.cancel, onClick: actions.cancel, disabled: busy, testId: "backup-cancel" }
     : undefined
-  // Once approved, a cancel leaves the signed approval usable.
   const stays = screen.canCancel && <InfoBox title={copy.stays.title}>{copy.stays.body}</InfoBox>
   if (screen.progress.stage === "sign")
     return (
@@ -47,7 +62,7 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
         primary={{
           label: fmt(copy.pay.pay, { amount }),
           onClick: actions.fund,
-          loading: busy,
+          loading: busy || screen.sending === true,
           testId: "backup-fund-continue",
         }}
         secondary={cancel}
@@ -55,17 +70,14 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
         <AddTracker screen={screen} line={{ detail: fmt(copy.pay.detail, { amount }) }} />
         <FactBox
           facts={[
-            // The prompt sends more than the cost; the rest lands on the two-key account.
             {
               label: copy.pay.cost,
               value: amount,
               hint: {
                 label: copy.pay.breakdown,
                 title: copy.pay.breakdown,
-                rows: [
-                  { label: copy.pay.sent, value: dollars(pay.sent) },
-                  { label: copy.pay.back, value: dollars(pay.credited) },
-                ],
+                rows: feeRows(pay),
+                note: fmt(copy.pay.note, { sent: dollars(pay.sent), back: dollars(pay.credited) }),
               },
             },
             {

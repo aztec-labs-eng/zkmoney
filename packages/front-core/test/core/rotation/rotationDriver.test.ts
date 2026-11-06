@@ -166,7 +166,7 @@ describe("RotationDriver", () => {
     expect(driver.drive(OWNER)?.checkedAt).toBe(t0 + 3 * POLL)
   })
 
-  it("keeps the last answer through a poll of the same record, and clears it for the user's recheck", async () => {
+  it("keeps the last answer through a poll and the user's recheck, which shows until it ends", async () => {
     const poll = held()
     const recheck = held()
     resume.mockImplementationOnce(async (_d, record) => ({ record, wait: "uses" }))
@@ -181,12 +181,13 @@ describe("RotationDriver", () => {
     poll.settle({ record: funded(), wait: "uses" })
     await vi.advanceTimersByTimeAsync(0)
     driver.check(OWNER)
-    expect(driver.drive(OWNER)?.resume).toBeUndefined()
+    expect(driver.drive(OWNER)).toMatchObject({ resume: { wait: "uses" }, rechecking: true })
     await vi.advanceTimersByTimeAsync(0)
     expect(resume).toHaveBeenCalledTimes(3)
     recheck.settle({ record: funded(), wait: "sweep" })
     await vi.advanceTimersByTimeAsync(0)
     expect(driver.drive(OWNER)?.resume).toEqual({ wait: "sweep" })
+    expect(driver.drive(OWNER)?.rechecking).toBeUndefined()
   })
 
   it("prompts only on approve, which waits behind the running resume", async () => {

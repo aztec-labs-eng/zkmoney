@@ -8,6 +8,7 @@ import type {
   BackupScreen,
   Tracked,
 } from "../../../src/features/backupPasskey/backupScreen"
+import trackerCopy from "../../../src/features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import { AddingScreen } from "../../../src/features/backupPasskey/screens/AddingScreen/AddingScreen"
 import { ApproveScreen } from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen"
 import { DoneScreen } from "../../../src/features/backupPasskey/screens/DoneScreen/DoneScreen"
@@ -46,26 +47,35 @@ const PAY = {
 }
 const finish = { approving: false, declined: false, paused: false, linkExpiring: false }
 
-let root: Root
+let root: Root | undefined
 let container: HTMLDivElement
 
+function unmount() {
+  if (!root) return
+  act(() => root!.unmount())
+  container.remove()
+  root = undefined
+}
+
 function render(screen: BackupScreen) {
+  unmount()
   const actions = new Proxy({} as Record<string, () => void>, {
     get: (fns, name: string) => (fns[name] ??= vi.fn()),
   }) as unknown as BackupActions
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  const at = createRoot(container)
+  root = at
   act(() => {
     switch (screen.id) {
       case "approve":
-        return root.render(<ApproveScreen screen={screen} actions={actions} />)
+        return at.render(<ApproveScreen screen={screen} actions={actions} />)
       case "adding":
-        return root.render(<AddingScreen screen={screen} actions={actions} />)
+        return at.render(<AddingScreen screen={screen} actions={actions} />)
       case "finish":
-        return root.render(<FinishScreen screen={screen} actions={actions} />)
+        return at.render(<FinishScreen screen={screen} actions={actions} />)
       case "done":
-        return root.render(<DoneScreen screen={screen} actions={actions} />)
+        return at.render(<DoneScreen screen={screen} actions={actions} />)
       default:
         throw new Error(`no tracker screen ${screen.id}`)
     }
@@ -77,10 +87,7 @@ const tap = (testId: string) =>
   act(() => container.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!.click())
 const alert = () => container.querySelector('[role="alert"]')?.textContent ?? null
 
-afterEach(() => {
-  act(() => root.unmount())
-  container.remove()
-})
+afterEach(unmount)
 
 describe("the tracker screens", () => {
   it.each<[string, BackupScreen, string, keyof BackupActions]>([
@@ -148,11 +155,9 @@ describe("the tracker screens", () => {
     expect(actions[action]).toHaveBeenCalledTimes(1)
   })
 
-  it("announces a failure on the step, and not the delay's minute count", () => {
+  it("announces a failure on the step, and a delay once rather than its minute count", () => {
     render({ id: "adding", ...at(3, "funded"), delay: "route", checkedAgoMs: 120_000 })
-    expect(alert()).toBeNull()
-    act(() => root.unmount())
-    container.remove()
+    expect(alert()).toBe(trackerCopy.delayed)
     render({ id: "adding", ...at(3, "funded"), delay: "route", failure: unknown })
     expect(alert()).toBe(failureLine(unknown))
   })
@@ -161,8 +166,6 @@ describe("the tracker screens", () => {
     const signUp = { pubkeyHex: "aa", role: "sign-up" as const, signsHere: true }
     render({ id: "done", keys: [signUp], unlisted: { savedIn: { securityKey: true } } })
     expect(container.querySelectorAll(".zkm-key-status-row")).toHaveLength(2)
-    act(() => root.unmount())
-    container.remove()
     render({ id: "done", keys: [signUp, { ...signUp, pubkeyHex: "bb", role: "backup" }] })
     expect(container.querySelectorAll(".zkm-key-status-row")).toHaveLength(2)
   })

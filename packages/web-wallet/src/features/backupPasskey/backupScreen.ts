@@ -15,6 +15,7 @@ import {
   recoveryState,
   refundProgress,
   type AllowanceSnapshot,
+  type BackupFunding,
   type BackupFundingQuote,
   type BackupRotationPhase,
   type BackupRotationPlan,
@@ -211,8 +212,11 @@ export type BackupScreen =
       under?: BackupScreen
       failure?: BackupFailure
     }
-  /** A4, the pay step and C3. `pay` once the driver waits for the funding. */
-  | ({ id: "approve"; pay?: BackupPayFacts; sipa?: string } & Tracked)
+  /**
+   * A4, the pay step and C3. `pay` once the driver waits for the funding, and while a funding's
+   * prompt or proof is out, which `sending` marks.
+   */
+  | ({ id: "approve"; pay?: BackupPayFacts; sending?: true; sipa?: string } & Tracked)
   /** A5 and C6. `timing` while the add waits on the chain after paying. */
   | ({
       id: "adding"
@@ -339,10 +343,11 @@ const tracked = (phase: BackupRotationPhase | undefined): phase is TrackedPhase 
   (TRACKED as readonly (BackupRotationPhase | undefined)[]).includes(phase)
 
 /** A funding is sent once it has a hash; before that its passkey prompt or proof is still out. */
+const sent = (f: BackupFunding) => f.txHash !== undefined
 const landing = (record: BackupRotationRecord) =>
-  record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f))
+  record.fundings.some((f) => sent(f) && fundingLanding(f))
 const paying = (record: BackupRotationRecord) =>
-  record.fundings.some((f) => f.txHash === undefined && fundingLanding(f))
+  record.fundings.some((f) => !sent(f) && fundingLanding(f))
 
 const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
 
@@ -467,7 +472,14 @@ function placeOf({ entry, picked }: BackupScreenInput): BackupAddOptions | undef
 type Context = Pick<Tracked, "busy" | "checking" | "canCancel">
 
 /** What the driver answered for this attempt; an answer for another attempt is not shown. */
-type Answer = { wait?: FlowWait; approving: boolean; declined: boolean; checkedAt?: number }
+type Answer = {
+  wait?: FlowWait
+  /** The driver answered for the attempt since the page loaded. */
+  answered: boolean
+  approving: boolean
+  declined: boolean
+  checkedAt?: number
+}
 
 function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput): BackupScreen {
   if (input.deps === "none") return { id: "loading", rotation: false }
@@ -477,6 +489,7 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
   const resume = drive?.resume
   const answer: Answer = {
     ...(resume?.wait && { wait: resume.wait }),
+    answered: resume !== undefined || drive?.checkedAt !== undefined,
     approving: drive?.approving ?? false,
     // Only once the driver answers `declined`: an earlier chunk in flight comes first.
     declined: moveDeclined(record) && resume?.wait === "declined",
@@ -484,7 +497,7 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
   }
   const context: Context = {
     busy: input.busy,
-    checking: record.phase !== "created" && resume === undefined,
+    checking: record.phase !== "created" && (resume === undefined || drive?.rechecking === true),
     canCancel: cancellable(record),
   }
   const screen = recordScreen(record, input, answer, context)
@@ -536,7 +549,11 @@ function recordScreen(
   const signer = rowsOf(input.keys).find((key) => key.signsHere)
   const approver = signer && (signer.name || signer.provider)
   const savedIn = savedOf(record)
-  const amount = record.fundings.some((f) => f.txHash) ? backupAddCharged(record) : undefined
+  const amount = record.fundings.some(
+    (f) => sent(f) && (fundingLanding(f) || f.outcome === "swept"),
+  )
+    ? backupAddCharged(record)
+    : undefined
   const paid = amount === undefined ? {} : { paid: amount }
   const at = (phase: TrackedPhase): Tracked => ({
     progress: progressAt(record, phase),
@@ -552,7 +569,7 @@ function recordScreen(
   const waiting = (phase: TrackedPhase): Extract<BackupScreen, { id: "adding" }> => ({
     id: "adding",
     ...at(phase),
-    ...timingOf(record, input.now, context.checking),
+    ...timingOf(record, input.now, answer.answered),
   })
   const failed = (kind: "changed" | "route" | "corrupt"): RotationScreen => ({
     id: "failed",
@@ -575,6 +592,7 @@ function recordScreen(
         ...at("published"),
         ...((answer.wait === "funding" || paying(record)) &&
           record.plan && { pay: payFacts(record.plan) }),
+        ...(paying(record) && { sending: true as const }),
       }
     case "funded":
     case "swept":
@@ -661,14 +679,14 @@ function savedOf({ backup }: BackupRotationRecord): BackupSaved | undefined {
 function timingOf(
   record: BackupRotationRecord,
   now: number,
-  checking: boolean,
+  answered: boolean,
 ): { timing?: BackupTiming; delay?: BackupDelay } {
   const timing = backupAddTiming(record, now)
   if (!timing) return {}
   const takesMs = takesOf(record.plan)
   return {
     timing: { takesMs, leftMs: Math.min(timing.leftMs, takesMs) },
-    ...(timing.delayed && !checking && { delay: "late" as const }),
+    ...(timing.delayed && answered && { delay: "late" as const }),
   }
 }
 
@@ -676,15 +694,18 @@ const takesOf = (plan?: BackupRotationPlan) => plan?.takesMs ?? BACKUP_ADD_TAKES
 
 const hexKey = (hex: string) => hex.toLowerCase().replace(/^0x/, "")
 
-const payFacts = (plan: BackupRotationPlan): BackupPayFacts => ({
-  ...backupFundingQuote(plan),
-  cost: BigInt(plan.fundingAmount) - BigInt(plan.credited),
-  takesMs: takesOf(plan),
-  address: plan.address,
-  approvals: plan.approvals,
-  refunds: plan.refunds ?? 0,
-  moves: plan.moves,
-})
+function payFacts(plan: BackupRotationPlan): BackupPayFacts {
+  const quote = backupFundingQuote(plan)
+  return {
+    ...quote,
+    cost: quote.sent - quote.credited,
+    takesMs: takesOf(plan),
+    address: plan.address,
+    approvals: plan.approvals,
+    refunds: plan.refunds ?? 0,
+    moves: plan.moves,
+  }
+}
 
 /** The record's place on the tracker, at `phase`: its own, or the one a parked record left. */
 function progressAt(record: BackupRotationRecord, phase: TrackedPhase): BackupProgress {

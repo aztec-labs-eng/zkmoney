@@ -2,7 +2,13 @@ import { SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import type { BackupProgress, BackupScreenProps } from "../../backupScreen"
 import trackerCopy from "../AddTracker/AddTracker.copy"
-import { AddTracker, approverOf, closeAction, retryAction } from "../AddTracker/AddTracker"
+import {
+  AddTracker,
+  approveLabel,
+  approverOf,
+  closeAction,
+  retryAction,
+} from "../AddTracker/AddTracker"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
 import copy from "./FinishScreen.copy"
 
@@ -21,41 +27,41 @@ function promptsLeft({ refunds, moved }: BackupProgress): number | "several" {
  */
 export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
   const approver = approverOf(screen)
-  const approve = fmt(trackerCopy.approve, { approver })
   const { ask, failure } = screen
   const loading = screen.busy || screen.approving
   if (screen.delay && !ask) return <DelayedSheet screen={screen} actions={actions} />
-  if (screen.declined || screen.paused) {
-    const held = screen.declined
-      ? { lead: copy.closed, detail: trackerCopy.closed, label: approve }
-      : { lead: copy.paused.lead, detail: copy.paused.detail, label: trackerCopy.tryAgain }
+  // A declined prompt's line is its failure, which the tracker shows.
+  if (screen.declined || screen.paused)
     return (
       <SheetShell
         hero="warning"
         title={copy.title}
-        lead={held.lead}
+        lead={screen.declined ? copy.closed : copy.paused.lead}
         primary={{
-          label: held.label,
+          label: screen.declined ? approveLabel(screen) : trackerCopy.tryAgain,
           onClick: actions.retryMove,
           loading: loading || screen.checking,
           testId: "backup-move-retry",
         }}
       >
-        <AddTracker screen={screen} line={{ detail: held.detail, tone: "warning" }} />
+        <AddTracker
+          screen={screen}
+          {...(screen.paused && { line: { detail: copy.paused.detail, tone: "warning" } })}
+        />
       </SheetShell>
     )
-  }
   if (ask === "approve" || screen.approving) {
     const left = promptsLeft(screen.progress)
+    const more = left === "several" || left > 1
     const prompts =
-      left === "several" ? copy.several : left > 1 ? fmt(copy.count, { count: left }) : copy.one
+      left === "several" ? copy.several : more ? fmt(copy.count, { count: left }) : copy.one
     return (
       <SheetShell
         hero={failure ? "warning" : "key"}
         title={copy.title}
-        lead={fmt(left === 1 ? copy.lead : copy.leadMore, { approver })}
+        lead={fmt(more ? copy.leadMore : copy.lead, { approver })}
         primary={{
-          label: approve,
+          label: approveLabel(screen),
           onClick: actions.approveMove,
           loading,
           testId: "backup-move-approve",

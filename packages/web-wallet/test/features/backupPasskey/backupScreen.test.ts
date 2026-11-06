@@ -255,6 +255,21 @@ describe("selectBackupScreen, a saved rotation", () => {
     })
     // Reopened long after paying: the driver's first answer may find the add done.
     expect(at(record, null, { now: 60 * MIN })).not.toHaveProperty("delay")
+    // A phase the add moved to keeps the delay the page already knew of.
+    const swept = { ...record, phase: "swept" as const }
+    expect(
+      select({
+        saved: swept,
+        drive: { record: swept, approving: false, checkedAt: 0 },
+        now: 60 * MIN,
+      }),
+    ).toMatchObject({ delay: "late" })
+    // The user's recheck keeps the sheet it was tapped on, spinning.
+    const rechecking = { record, resume: {}, approving: false, rechecking: true as const }
+    expect(select({ saved: record, drive: rechecking, now: 60 * MIN })).toMatchObject({
+      delay: "late",
+      checking: true,
+    })
     // A funding sent before the clock's tick never reads as more than the quote.
     expect(at(record, {}, { now: -MIN })).toMatchObject({ timing: { leftMs: 40 * MIN } })
     expect(at(signedRecord({ phase: "published", ...landing }))).not.toHaveProperty("timing")
@@ -267,9 +282,18 @@ describe("selectBackupScreen, a saved rotation", () => {
       fundings: unsent.fundings.map(({ txHash: _, ...f }) => f),
     })
     const screen = at(paying, null)
-    expect(screen).toMatchObject({ id: "approve", progress: { step: 2, stage: "pay" } })
+    expect(screen).toMatchObject({
+      id: "approve",
+      progress: { step: 2, stage: "pay" },
+      sending: true,
+    })
     expect(screen).toHaveProperty("pay")
     expect(screen).not.toHaveProperty("paid")
+    // An earlier funding that was sent and reverted charged nothing either.
+    const reverted = sent(5, { outcome: "reverted" }).fundings
+    expect(at({ ...paying, fundings: [...reverted, ...paying.fundings] }, null)).not.toHaveProperty(
+      "paid",
+    )
   })
 
   it("says how long ago the driver last read the chain for the attempt", () => {
