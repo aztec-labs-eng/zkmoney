@@ -19,6 +19,8 @@ import {
   type R1PublicKeyArg,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
+import { MAX_ADD_PASSKEY_CALL_GAS } from "@oxide/oxide-client/add_passkey.js"
+import { USER_OP_VERIFICATION_GAS } from "@oxide/oxide-client/record_update.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
@@ -46,6 +48,7 @@ import {
   backupKeyPayload,
   buildBackupSweep,
   fundingAmount,
+  isAddPasskeyGasLimits,
   prepareBackupRotation,
   readAccountState,
   readRotationFundability,
@@ -81,6 +84,9 @@ const ROLLUP_VERSION = 7n
 const CHAIN_ID = 11_155_111
 const TIP = 5n * 10n ** 17n
 const ONE_ETH = 10n ** 18n
+
+const gasLimits = (callGas: bigint, verificationGas = USER_OP_VERIFICATION_GAS) =>
+  packU128LimbsToBytes32(verificationGas, callGas)
 
 const ONE_KEY = AztecAddress.fromBigIntUnsafe(0x1111n)
 const TWO_KEY = AztecAddress.fromBigIntUnsafe(0x2222n)
@@ -150,6 +156,8 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
     subsidyPortal: PORTAL as Address,
     row: [PORTAL, BENEFICIARY, 0n, TIP] as [Address, Address, bigint, bigint] | undefined,
     withdrawalFee: ONE_ETH / 10n,
+    /** What `eth_estimateGas` answers for the add's account call. */
+    estimate: 1_200_000n,
     failing: new Set<string>(),
   }
   const latest = () => history[history.length - 1]!
@@ -169,6 +177,7 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
       return { number: BigInt(n), hash: hashOf(n), timestamp: 0n, baseFeePerGas: 7n }
     },
     getBlockNumber: async () => BigInt(history.length - 1),
+    estimateGas: async () => state.estimate,
     getCode: async ({ blockNumber }: { address: Address; blockNumber?: bigint }) =>
       blockNumber !== undefined && Number(blockNumber) < state.deployedAt
         ? undefined
@@ -343,6 +352,22 @@ describe("prepareBackupRotation", () => {
     expect((refusal as BackupSetConflictError).live).toEqual([{ key: r1Key(C), metadata: "0x" }])
   })
 
+  it("signs the call gas oxide estimates, and refuses an estimate above oxide's cap", async () => {
+    const low = fakeChain()
+    const high = fakeChain()
+    high.state.estimate = 2_000_000n
+    const [a, b] = await Promise.all([
+      prepareBackupRotation(low.client, PREPARE),
+      prepareBackupRotation(high.client, PREPARE),
+    ])
+    expect(a.rotation.intent.accountGasLimits).not.toBe(b.rotation.intent.accountGasLimits)
+    expect(isAddPasskeyGasLimits(a.rotation.intent.accountGasLimits)).toBe(true)
+    expect(isAddPasskeyGasLimits(b.rotation.intent.accountGasLimits)).toBe(true)
+    const over = fakeChain()
+    over.state.estimate = 10_000_000n
+    await expect(prepareBackupRotation(over.client, PREPARE)).rejects.toThrow(/call gas/)
+  })
+
   it("refuses a factory with no add-passkey implementation", async () => {
     const chain = fakeChain()
     chain.state.implementationFor = ZERO
@@ -359,6 +384,16 @@ describe("prepareBackupRotation", () => {
       await expect(
         prepareBackupRotation(fakeChain().client, { ...PREPARE, add }),
       ).rejects.toBeInstanceOf(BackupCredentialIdLengthError)
+    }
+  })
+})
+
+describe("isAddPasskeyGasLimits", () => {
+  it("accepts gas limits only in their 32-byte spelling", () => {
+    const word = gasLimits(400_000n)
+    expect(isAddPasskeyGasLimits(word)).toBe(true)
+    for (const spelling of [`0x${word.slice(3)}`, `0x00${word.slice(2)}`, "0x"] as Hex[]) {
+      expect(isAddPasskeyGasLimits(spelling)).toBe(false)
     }
   })
 })
@@ -785,22 +820,27 @@ describe("verifyPersistedRotation", () => {
     expect(await corrupt({ add: { ...ADD, pubkey: r1Key(C) } }, TUPLE, byKeys)).toBe(
       "the recipient commitment",
     )
-    // Other gas limits are refused by the field check, under the kept signature and under a root
-    // signature over the hash they move.
-    const otherGas = rehashed({
-      ...intent,
-      accountGasLimits: packU128LimbsToBytes32(400_000n, 400_001n),
+    const resigned = async (changed: Partial<PersistedRotation>) => ({
+      ...changed,
+      signature: await signUserOpHash(A, rotationUserOpHash(chain.client, changed.intent!, TUPLE)),
     })
-    expect(await corrupt(otherGas)).toBe("the gas limits")
-    expect(
-      await corrupt({
-        ...otherGas,
-        signature: await signUserOpHash(
-          A,
-          rotationUserOpHash(chain.client, otherGas.intent!, TUPLE),
-        ),
-      }),
-    ).toBe("the gas limits")
+    // Another allowed call gas passes the gas rule; only the root signature tells it from the one signed.
+    const otherGas = rehashed({ ...intent, accountGasLimits: gasLimits(400_001n) })
+    expect(await corrupt(otherGas)).toBe("the signature: the challenge")
+    expect(await corrupt(await resigned(otherGas))).toBe("verified")
+    // A record signed over the old fixed call gas still verifies.
+    const fixedGas = rehashed({ ...intent, accountGasLimits: gasLimits(400_000n) })
+    expect(await corrupt(await resigned(fixedGas))).toBe("verified")
+    // Gas limits outside oxide's rule are refused even under a root signature over them.
+    for (const accountGasLimits of [
+      gasLimits(MAX_ADD_PASSKEY_CALL_GAS + 1n),
+      gasLimits(0n),
+      gasLimits(400_000n, USER_OP_VERIFICATION_GAS + 1n),
+    ]) {
+      expect(await corrupt(await resigned(rehashed({ ...intent, accountGasLimits })))).toBe(
+        "the gas limits",
+      )
+    }
     // A tuple naming other targets hashes another operation than the one signed.
     expect(await corrupt({}, { ...TUPLE, metadataRegistry: OTHER_IMPL })).toBe(
       "the signature: the challenge",

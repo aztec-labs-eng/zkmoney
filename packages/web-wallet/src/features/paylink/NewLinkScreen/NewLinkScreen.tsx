@@ -61,6 +61,7 @@ import styles from "./NewLinkScreen.module.css"
 import copy from "./NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import { fmt } from "../../../lib/fmt"
+import { useOpened } from "../../../ui/useScreenFlow"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -103,8 +104,7 @@ export function NewLinkScreen() {
   const left = useRef(false)
   const link = useRef<PaymentLink | null>(null)
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => fireEvent("paylink_create_opened"), [])
+  useOpened(() => fireEvent("paylink_create_opened"))
   const outcome = useProvingOutcome("paylink-create")
 
   const leave = () => {
