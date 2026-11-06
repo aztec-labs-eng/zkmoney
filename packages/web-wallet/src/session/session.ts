@@ -574,7 +574,10 @@ function nextSession(
     console.error("[session] another account signed in on this page; it serves the first one")
     return open ? { next: open } : nextSession(namespaceOf(null), sessions)
   }
-  if (open && (open.namespace.id === namespace.id || open.namespace.id !== null)) {
+  // A hand-off over a record that failed to open gets a new session, which reads the save.
+  const failed =
+    handoff && open?.accountRecord?.view.get().failed && open.namespace.id === namespace.id
+  if (open && !failed && (open.namespace.id === namespace.id || open.namespace.id !== null)) {
     if (handoff) open.account?.handOff(handoff)
     return { next: open }
   }
@@ -583,9 +586,10 @@ function nextSession(
 
 /**
  * Makes the namespace's session current: at boot and from the demo seed. The same namespace keeps
- * the open session, which takes `handoff` as its account; an open account's session stays until
- * it closes. Another account's never opens on this page: its sign-in reloads first, and reaching
- * here instead is a bug. `sessions` builds the deps of a session this opens.
+ * the open session, which takes `handoff` as its account, unless its account record failed to
+ * open; an open account's session stays until it closes. Another account's never opens on this
+ * page: its sign-in reloads first, and reaching here instead is a bug. `sessions` builds the deps
+ * of a session this opens.
  */
 export function switchSession(
   namespace: Namespace,

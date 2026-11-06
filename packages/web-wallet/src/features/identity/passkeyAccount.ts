@@ -4,13 +4,7 @@
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AccountRecord, RecoveredCandidates } from "@obsidion/front-core"
-import {
-  AUTH_TYPE,
-  type ObsidionAccount,
-  type ObsidionWallet,
-  type PrfSlot,
-  type RecoverPasskeyResult,
-} from "@obsidion/sdk"
+import type { ObsidionAccount, ObsidionWallet, PrfSlot, RecoverPasskeyResult } from "@obsidion/sdk"
 import { PasskeyPolicyError, type PasskeyRequestScope } from "@obsidion/passkey-web"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import {
@@ -23,10 +17,10 @@ import {
 import { pubkeyHexFrom, type OnboardingKeys } from "../../session/account"
 import { noteBackupSignIn } from "./backupSignIn"
 import { GateCancelledError, type CeremonyGate } from "./ceremonyGate"
-import { commitSecret, type CommitScope, type Session } from "../../session/session"
+import { commitSecret, handOffAccount, type CommitScope, type Session } from "../../session/session"
 
 /** Where a sign-in saves the account it adopted: the session's record once the commit lands. */
-export type AccountsOf = () => Pick<AccountRecord, "save">
+export type AccountsOf = () => Pick<AccountRecord, "apply">
 
 /** What a sign-in takes: the session it starts in, and where it saves the account. */
 export interface SignInDeps {
@@ -41,12 +35,10 @@ async function persistAccount(
   credentialId: string,
   pubkey: string,
 ) {
-  await accounts().save({
+  await accounts().apply({
+    type: "saved",
     completeAddress: account.getCompleteAddress().toString(),
-    signKeyConfig: {
-      type: AUTH_TYPE.WEB_AUTHN,
-      webauthnData: { credentialId, pubkey, authenticatorType: "platform" },
-    },
+    signer: { credentialId, pubkey, authenticatorType: "platform" },
   })
 }
 
@@ -142,7 +134,9 @@ export async function adoptRecoveredAccount(
       // reaches no caller.
       if (!held()) throw new SessionChangedError()
     })
-    return { account, held, session }
+    // A save over a record that failed to open is read by the session the hand-off opens.
+    const failed = session.accountRecord?.view.get().failed
+    return { account, held, session: failed ? handOffAccount(session, account) : session }
   } catch (err) {
     throw markCommitted(err)
   }
