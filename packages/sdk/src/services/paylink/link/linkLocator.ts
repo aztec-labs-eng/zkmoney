@@ -26,6 +26,7 @@ import {
   getHardcodedArtifact,
   registerContractInPXE,
 } from "@obsidion/contracts"
+import type { GroupedAztecNode } from "../../../node/createNode.js"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import { escrowInstancesForClasses } from "../escrow/paylinkEscrow.js"
 
@@ -258,7 +259,11 @@ export async function findLinkPayloads(
       await linkLocatorAddresses(contractService)
     ).map(async (address) => new SiloedTag(await computeSiloedPrivateLogFirstField(address, tag))),
   )
-  const results = await node.getPrivateLogsByTags({ tags, includeEffects: true })
+  // One node group per link, never shared with other links' tags.
+  const group = `tags:${Buffer.from(sha256(tag.toBuffer())).toString("hex").slice(0, 40)}`
+  const results = await (
+    (node as Partial<GroupedAztecNode>).forGroup?.(group) ?? node
+  ).getPrivateLogsByTags({ tags, includeEffects: true })
   const found: LocatedLink[] = []
   for (const log of results.flat()) {
     const bytes = openLinkPayload(kind, seed, log.logData.slice(1))

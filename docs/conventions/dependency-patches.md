@@ -30,6 +30,11 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Upstream**: [aztec-node#602](https://github.com/aztec-labs-eng/aztec-node/pull/602).
 - **Removal**: drop the hunk when the pinned PXE release includes #602.
 
+### Tag queries in one node group per tagging secret
+
+The hunks that send each tagging secret's log queries through its own Aztec node group have a page
+of their own: [the node-group patch to @aztec-labs/pxe](./pxe-node-groups-patch.md).
+
 ### Kernelless proving when proving is off
 
 - **What**: with proving off (`proverEnabled` false, from the PXE config or the node's

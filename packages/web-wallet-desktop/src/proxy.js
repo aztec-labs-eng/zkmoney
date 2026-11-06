@@ -111,12 +111,27 @@ const RESPONSE_HEADERS = ["content-type"]
 
 /**
  * A service's upstream policy: the header that names the upstream and the pattern a group must
- * match. With a `defaultUpstream`, the header value `default` stands for it.
+ * match. With a `defaultUpstream`, the header value `default` stands for it. With a `groupHeader`,
+ * the group comes from that header on `POST /svc/<service>`, not from the path. `bodyLimit` and
+ * `deadlineMs` replace the proxy's defaults.
  */
 const L1_SERVICE = {
   upstreamHeader: "x-obsidion-l1-upstream",
   groupPattern: /^[a-z]+(?::[A-Za-z0-9_-]{1,80})?$/,
   requestHeaders: REQUEST_HEADERS,
+}
+
+// Node groups can have one more level (`leaf:<tree>:<bucket>`) and are sent in a header, since a
+// node client's errors include its URL and a group can name a tx or a tag. The node's API key is
+// sent as `x-api-key`. A tx with its proof, or logs with their effects, can exceed L1's size cap
+// and deadline.
+const NODE_SERVICE = {
+  upstreamHeader: "x-obsidion-node-upstream",
+  groupHeader: "x-obsidion-node-group",
+  groupPattern: /^[a-z]+(?::[A-Za-z0-9_-]{1,80}){0,2}$/,
+  requestHeaders: [...REQUEST_HEADERS, "x-api-key"],
+  bodyLimit: 64 * 1024 * 1024,
+  deadlineMs: 120_000,
 }
 
 // An absolute https URL, or plain http on loopback (the sandbox's anvil). Null when neither.
@@ -378,25 +393,33 @@ function createServiceProxy({
     return entry
   }
 
+  // A service with a `groupHeader` claims every path under `/svc/<service>`, but serves only
+  // `/svc/<service>` itself.
   const route = (pathname) => {
     if (!pathname.startsWith(SERVICE_PREFIX)) return null
     const rest = pathname.slice(SERVICE_PREFIX.length)
     const slash = rest.indexOf("/")
-    const name = rest.slice(0, slash)
-    if (slash < 1 || !Object.hasOwn(services, name)) return null
-    return { name, policy: services[name], group: rest.slice(slash + 1) }
+    const name = slash < 0 ? rest : rest.slice(0, slash)
+    if (!Object.hasOwn(services, name)) return null
+    const policy = services[name]
+    if (slash < 0 && !policy.groupHeader) return null
+    return { name, policy, pathGroup: slash < 0 ? null : rest.slice(slash + 1) }
   }
 
   const handle = (request, response, pathname) => {
     const target = route(pathname)
     if (!target) return false
-    const { name, policy, group } = target
+    const { name, policy, pathGroup } = target
+    const group = policy.groupHeader
+      ? pathGroup === null && request.headers[policy.groupHeader]
+      : pathGroup
+    const limit = policy.bodyLimit ?? bodyLimit
     if (request.method !== "POST") {
       response.writeHead(405, { "Allow": "POST", "Cache-Control": "no-store" })
       response.end()
       return true
     }
-    if (!policy.groupPattern.test(group)) {
+    if (typeof group !== "string" || !policy.groupPattern.test(group)) {
       sendText(response, 400, "Bad isolation group")
       return true
     }
@@ -410,7 +433,7 @@ function createServiceProxy({
       sendText(response, 400, "Bad upstream")
       return true
     }
-    if (Number(request.headers["content-length"]) > bodyLimit) {
+    if (Number(request.headers["content-length"]) > limit) {
       sendText(response, 413, "Body too large")
       request.resume()
       return true
@@ -494,7 +517,7 @@ function createServiceProxy({
             upstreamResponse.resume()
             return
           }
-          readCapped(upstreamResponse, bodyLimit, (error, answerBody) => {
+          readCapped(upstreamResponse, limit, (error, answerBody) => {
             if (done) return
             if (error) {
               exchange.destroy()
@@ -524,7 +547,7 @@ function createServiceProxy({
     const deadline = setTimeout(() => {
       finish(504, "Upstream timed out")
       upstream.destroy()
-    }, deadlineMs)
+    }, policy.deadlineMs ?? deadlineMs)
     // The page went away: stop the upstream exchange with it.
     response.on("close", () => {
       if (response.writableFinished) return
@@ -533,7 +556,7 @@ function createServiceProxy({
     })
 
     attempt()
-    readCapped(request, bodyLimit, (error, read) => {
+    readCapped(request, limit, (error, read) => {
       if (error) return fail(error)
       if (done) return
       body = read
@@ -556,6 +579,7 @@ function createServiceProxy({
 
 module.exports = {
   L1_SERVICE,
+  NODE_SERVICE,
   createServiceProxy,
   createTorRoute,
   torFetch,

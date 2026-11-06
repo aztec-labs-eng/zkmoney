@@ -22,10 +22,10 @@ const NULL_BODY: ReadonlySet<number> = new Set([204, 205, 304])
  * The `fetch` for one isolation group's requests to `service`; `group` is the group's path segment.
  * It posts to the launcher's `/svc/l1/<group>` with the real RPC URL in a header, and the launcher
  * gives each group its own connection and Tor circuit. Groups are isolated only with Tor on, where
- * the launcher always offers that proxy. Errors name the real RPC URL, never the proxy path, so the
- * group stays out of error reports. A timeout throws viem's `TimeoutError`, because this fetch's
- * own signal replaces viem's timeout. The timeout covers the body too, so it reads the body before
- * it returns.
+ * the launcher always offers that proxy. Errors name
+ * the real RPC URL, never the proxy path, so the group stays out of error reports. A timeout throws
+ * viem's `TimeoutError`, because this fetch's own signal replaces viem's timeout. The timeout covers
+ * the body too, so it reads the body before it returns.
  */
 export function groupFetch(service: GroupService, group: string): typeof fetch {
   return async (input, init) => {

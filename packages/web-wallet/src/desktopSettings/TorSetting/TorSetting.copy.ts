@@ -15,7 +15,8 @@ export default {
   badAddress: "This is not a proxy on this computer. Enter an address such as 127.0.0.1:9150.",
   changes: [
     "Each deposit address, each withdrawal and your Ethereum account reach the Ethereum RPC on a Tor circuit of their own, so the provider cannot link them.",
-    "Everything else, the Aztec node among it, shares one Tor circuit. The node can still link its requests to each other.",
+    "Aztec node requests are split too: each transaction and each counterparty's payment lookups use a circuit of their own, and note lookups are spread over many circuits.",
+    "Everything else shares one Tor circuit, including the requests for funds on an old version.",
     "Keep the proxy running while you use the wallet. If it stops, the wallet cannot reach its services until it is back; nothing goes out directly. Requests are slower through Tor.",
   ],
   outside:

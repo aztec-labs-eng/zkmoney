@@ -12,6 +12,7 @@ import { WalletError, stageIdentity } from "@obsidion/front-core"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
+import { walletNode } from "../platform/aztecNode"
 import { isDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
@@ -88,7 +89,7 @@ async function openPxeStore(
 
 function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   const { config } = page
-  const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
+  const node = sendOnlyWhileActive(walletNode(config.nodeUrl, config.nodeApiKey))
   let reads: ReturnType<typeof identityReads> | undefined
   let identity: Promise<ChainIdentity> | undefined
   let l1RpcSimulates: Promise<void> | undefined
