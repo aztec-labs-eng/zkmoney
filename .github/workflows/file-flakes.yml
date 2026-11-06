@@ -17,6 +17,11 @@ on:
 
 permissions: {}
 
+# One filer at a time, shared with ci3.yml's file-failures job, so two can't both open a command's issue.
+concurrency:
+  group: ci-test-issues
+  cancel-in-progress: false
+
 jobs:
   file:
     runs-on: ubuntu-latest

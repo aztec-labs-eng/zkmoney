@@ -43,13 +43,15 @@ class ProcessFlakeLogTest(unittest.TestCase):
         self.assertEqual(json.loads(inputs["flakes"]), [{"cmd": SDK, "log": "http://ci.aztec-labs.com/abc123"}, {"cmd": CORE, "log": None}])
         self.assertEqual((inputs["commit"], inputs["run_id"]), ("abc", "7"))
 
-    def test_hands_off_only_as_many_flakes_as_a_dispatch_input_holds(self):
+    def test_splits_flakes_that_overflow_one_dispatch_input_across_several(self):
         many = "".join(f"FLAKED: scripts/run_test.sh packages/sdk test/{n:04}.test.ts{'x' * 500} (1s) (code: 1)\n" for n in range(200))
         gh = FakeGitHub()
         self.run_main(gh, many)
-        flakes = json.loads(gh.dispatched[0][1]["flakes"])
-        self.assertLessEqual(len(json.dumps(flakes)), p.INPUT_LIMIT)
-        self.assertEqual(flakes[0]["cmd"], p.parse_flakes(many)[0]["cmd"])
+        batches = [inputs["flakes"] for _, inputs in gh.dispatched]
+        self.assertGreater(len(batches), 1)
+        self.assertTrue(all(len(batch) <= p.INPUT_LIMIT for batch in batches))
+        handed = [flake["cmd"] for batch in batches for flake in json.loads(batch)]
+        self.assertEqual(handed, [flake["cmd"] for flake in p.parse_flakes(many)])
 
     def test_hands_off_nothing_outside_a_main_ci_run(self):
         for env, ci in ((dict(MAIN, REF_NAME="feature"), True), (MAIN, False)):

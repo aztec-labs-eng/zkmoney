@@ -35,16 +35,19 @@ def run_gh(*args):
 
 
 def hand_off(flakes, env, gh):
-    """Dispatches file-flakes.yml with each flaked command once, as many as fit in its input."""
+    """Dispatches file-flakes.yml with each flaked command once, in as many runs as their inputs need."""
     first = {}
     for flake in flakes:
         first.setdefault(flake["cmd"], flake)
-    unique = list(first.values())
-    while len(json.dumps(unique)) > INPUT_LIMIT:
-        unique.pop()
-    gh("workflow", "run", "file-flakes.yml", "-R", env["GITHUB_REPOSITORY"], "--ref", "main",
-       "-f", f"flakes={json.dumps(unique)}", "-f", f"commit={env.get('COMMIT_HASH', '')}",
-       "-f", f"run_id={env.get('RUN_ID', '')}")
+    batches = [[]]
+    for flake in first.values():
+        if batches[-1] and len(json.dumps(batches[-1] + [flake])) > INPUT_LIMIT:
+            batches.append([])
+        batches[-1].append(flake)
+    for batch in batches:
+        gh("workflow", "run", "file-flakes.yml", "-R", env["GITHUB_REPOSITORY"], "--ref", "main",
+           "-f", f"flakes={json.dumps(batch)}", "-f", f"commit={env.get('COMMIT_HASH', '')}",
+           "-f", f"run_id={env.get('RUN_ID', '')}")
 
 
 def main(argv, env=os.environ, gh=run_gh):

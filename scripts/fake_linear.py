@@ -3,7 +3,7 @@
 
 class FakeLinear:
     def __init__(self, issues=(), labels=("flaky-test", "test-failure", "deflake-wanted"), fail=None):
-        self.issues = [{"state": "open", "labels": [], "assignee": None, "comments": [], **issue} for issue in issues]
+        self.issues = [{"state": "started", "labels": [], "assignee": None, "comments": [], **issue} for issue in issues]
         for n, issue in enumerate(self.issues):
             issue.setdefault("id", f"id-{n}")
             issue.setdefault("identifier", f"ZKM-{100 + n}")
@@ -22,7 +22,7 @@ class FakeLinear:
             number = len(self.issues) + 1
             issue = {"id": f"id-{number}", "identifier": f"ZKM-{number}", "url": f"https://linear.app/aztec-labs/issue/ZKM-{number}",
                      "title": given["title"], "description": given["description"], "labels": given["labelIds"],
-                     "state": "open", "assignee": None, "comments": []}
+                     "state": "backlog", "assignee": None, "comments": []}
             self.issues.append(issue)
             return {"issueCreate": {"issue": issue}}
         if "commentCreate(" in text:
@@ -33,7 +33,7 @@ class FakeLinear:
             return {"issueUpdate": {"success": True}}
         if "issues(" in text:
             f = variables["f"]
-            found = [i for i in self.issues if i["state"] == "open"
+            found = [i for i in self.issues if i["state"] not in f["state"]["type"]["nin"]
                      and f.get("description", {}).get("contains", "") in i.get("description", "")
                      and ("labels" not in f or f["labels"]["name"]["eq"] in i["labels"])]
             return {"issues": {"nodes": found[:1]}}

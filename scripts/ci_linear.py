@@ -11,7 +11,7 @@ import urllib.request
 API = "https://api.linear.app/graphql"
 TEAM_ID = "d5aa34a6-5eab-4ba1-ab99-c1c2165a1d35"  # ZKM
 WANTED = "deflake-wanted"
-OPEN = {"state": {"type": {"nin": ["completed", "canceled"]}}, "team": {"id": {"eq": TEAM_ID}}}
+OPEN = {"state": {"type": {"nin": ["completed", "canceled", "duplicate"]}}, "team": {"id": {"eq": TEAM_ID}}}
 
 
 def marker(cmd):

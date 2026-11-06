@@ -56,6 +56,12 @@ class FileFlakesTest(SlackCase):
         self.assertEqual([len(i["comments"]) for i in linear.issues], [1, 1])
         self.assertEqual((linear.opened(), gh.dispatched, self.posts), ([], [], []))
 
+    def test_a_closed_or_duplicate_issue_does_not_count_as_the_commands_issue(self):
+        linear = FakeLinear(issues=[{"description": ci_linear.marker(SDK), "state": "duplicate"},
+                                    {"description": ci_linear.marker(CORE), "state": "completed"}])
+        f.main(ENV, github(), linear)
+        self.assertEqual(len(linear.opened()), 2)
+
     def test_retries_the_deflake_while_an_issue_still_waits_for_one(self):
         linear = FakeLinear(issues=[{"description": ci_linear.marker(SDK), "labels": ["flaky-test", "deflake-wanted"]},
                                     {"description": ci_linear.marker(CORE), "labels": ["flaky-test"]}])
