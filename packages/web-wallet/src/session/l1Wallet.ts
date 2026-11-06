@@ -2,7 +2,6 @@
  * L1 wallet connection over wagmi/RainbowKit: exposes the connected account and a viem
  * walletClient for the ERC-20 transfer that funds a SIPA deposit address.
  */
-import { foreignPollMs } from "@obsidion/core/cadence"
 import {
   BaseError,
   ChainMismatchError,
@@ -139,9 +138,9 @@ interface L1Clients {
 export async function getL1Clients(wagmi: Config, chainId: number, from?: Hex): Promise<L1Clients> {
   const provider = await connectorProvider(wagmi)
   await ensureChain(wagmi, provider, chainId)
-  const chain = walletChainFor(chainId)
+  // A fake config may list no chains: the L1 still resolves.
+  const chain = walletChainFor(chainId, wagmi.chains ?? [])
   const walletClient = createWalletClient({
-    pollingInterval: foreignPollMs(4_000),
     chain,
     transport: custom(withoutWalletNamespace(provider)),
   })
@@ -252,13 +251,16 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
   // A grant reaches wagmi renders after the wallet answers, maybe in another order: its pick shows
   // meanwhile, with `first` unset until wagmi lists it.
   const granting = selected && !selected.first && accounts.length > 0 ? selected.account : undefined
-  useEffect(() => {
-    setPin((pin) => {
-      if (!pin) return pin
-      if (!pin.first) return listed ? { ...pin, first } : pin
-      return pin.first === first ? pin : null
-    })
-  }, [first, listed])
+  const pin = !selected
+    ? selected
+    : !selected.first
+    ? listed
+      ? { ...selected, first }
+      : selected
+    : selected.first === first
+    ? selected
+    : null
+  if (pin !== selected) setPin(pin)
   const account = listed ?? granting ?? accounts[0] ?? null
   const selectAccount = useCallback((next: Hex) => setPin({ account: next, first }), [first])
 

@@ -4,6 +4,7 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   acrossBelowFee,
+  readyValue,
   WalletError,
   deriveSwapEscrowRecoverySalt,
   type WithdrawalRecord,
@@ -20,13 +21,13 @@ import {
 } from "@obsidion/sdk"
 import { parseUnits, type Address, type Hex } from "viem"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { WebWalletConfig } from "../../config/env"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { usdBalance } from "../../ui/format"
-import { profileBridge } from "../deposit/bridgeChains"
+import { profileBridge } from "../../session/walletChains"
+import type { PageFacts } from "../../session/pageChain"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import { runOperation } from "../operations/operations"
-import { currentTxAmountCap } from "../token/oxideToken"
 import {
   burnContext,
   runSponsoredBurn,
@@ -38,6 +39,8 @@ import {
 import { withdrawalExecutor } from "./withdrawalFee"
 import { accountKitOf, type Chain } from "../../session/session"
 
+type BridgeConfig = Pick<WebWalletConfig, "bridge">
+
 /** A chain a withdrawal can land on, and the tokens Across delivers there. */
 export interface BridgeOutChain {
   chain: ConfigBridgeChain
@@ -46,15 +49,16 @@ export interface BridgeOutChain {
 
 /** Oxide's Across escrow factory: the pinned manifest's, else the profile's. */
 export function acrossEscrowFactory(
+  config: BridgeConfig,
   tuple: Pick<OxideEnvTuple, "acrossBridgeEscrowFactory">,
 ): Address | undefined {
-  const bridge = profileBridge()
+  const bridge = profileBridge(config)
   if (bridge?.provider !== "across") return undefined
   return (tuple.acrossBridgeEscrowFactory ?? bridge.escrowFactory) as Address | undefined
 }
 
-const requireAcrossEscrowFactory = (tuple: OxideEnvTuple): Address => {
-  const factory = acrossEscrowFactory(tuple)
+const requireAcrossEscrowFactory = (config: BridgeConfig, tuple: OxideEnvTuple): Address => {
+  const factory = acrossEscrowFactory(config, tuple)
   if (!factory)
     throw new WalletError("config.invalid", "No Across escrow factory for this deployment")
   return factory
@@ -65,10 +69,11 @@ const requireAcrossEscrowFactory = (tuple: OxideEnvTuple): Address => {
  * and only the tokens oxide's route table delivers to that chain.
  */
 export function bridgeOutChains(
+  config: BridgeConfig,
   tuple: Pick<OxideEnvTuple, "acrossBridgeEscrowFactory">,
 ): BridgeOutChain[] {
-  const bridge = profileBridge()
-  if (!bridge || bridge.provider !== "across" || !acrossEscrowFactory(tuple)) return []
+  const bridge = profileBridge(config)
+  if (!bridge || bridge.provider !== "across" || !acrossEscrowFactory(config, tuple)) return []
   return bridge.chains
     .map((chain) => ({
       chain,
@@ -79,15 +84,14 @@ export function bridgeOutChains(
     .filter((route) => route.tokens.length > 0)
 }
 
-const acrossApiUrl = () => {
-  const bridge = profileBridge()
+const acrossApiUrl = (config: BridgeConfig) => {
+  const bridge = profileBridge(config)
   return bridge?.provider === "across" ? bridge.apiUrl : undefined
 }
 
 /** Any address will do: the simulation only prices the relayer's run. */
 const QUOTE_SENDER = `0x${"5e".repeat(20)}` as Address
 
-/** What a bridge-out of `amount` DAI costs and lands, priced on L1 and with Across. */
 /** An amount too small to bridge: `floor` is the least burn whose escrow can pay its relayer. */
 export class BridgeBelowFloorError extends Error {
   constructor(readonly floor: bigint) {
@@ -121,22 +125,26 @@ export const bridgeFloor = (
   bridgeCost: bigint,
 ): bigint => quote.withdrawalFee + WITHDRAW_RELAYER_TIP + quote.proverTip + bridgeCost
 
-export async function quoteBridgeOut(args: {
-  chainId: number
-  token: BridgeOutToken
-  amount: bigint
-  /** Paid to the first prover, out of the burn. */
-  proverTip?: bigint
-}): Promise<BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }> {
+/** What a bridge-out of `amount` DAI costs and lands, priced on L1 and with Across. */
+export async function quoteBridgeOut(
+  { config, chain }: PageFacts,
+  args: {
+    chainId: number
+    token: BridgeOutToken
+    amount: bigint
+    /** Paid to the first prover, out of the burn. */
+    proverTip?: bigint
+  },
+): Promise<BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }> {
   const proverTip = args.proverTip ?? 0n
-  const tuple = await getOxideTuple(getConfig())
+  const tuple = await readyValue(chain.oxideTuple)
   const route = acrossBridgeRoute(args.token, args.chainId)
   if (!route) throw new WalletError("invariant", "Across has no route there")
-  const { fee: withdrawalFee } = await withdrawalExecutor(tuple)
+  const { fee: withdrawalFee } = await withdrawalExecutor(chain, tuple)
   const quote = await quoteAcrossBridgeOnWithdraw(
-    l1PublicClient(getConfig()),
+    l1PublicClient(config),
     {
-      acrossBridgeEscrowFactory: requireAcrossEscrowFactory(tuple),
+      acrossBridgeEscrowFactory: requireAcrossEscrowFactory(config, tuple),
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
       dai: requireTupleField(tuple, "token") as Address,
       withdrawalSubsidy: requireTupleField(tuple, "withdrawalSubsidy") as Address,
@@ -149,7 +157,7 @@ export async function quoteBridgeOut(args: {
       proverTip,
       escrowFunding: args.amount - withdrawalFee - WITHDRAW_RELAYER_TIP - proverTip,
       sender: QUOTE_SENDER,
-      acrossApiUrl: acrossApiUrl(),
+      acrossApiUrl: acrossApiUrl(config),
     },
   ).catch((e: unknown) => {
     const cost = belowFloorCost(e)
@@ -172,6 +180,7 @@ export interface BridgeOutChoice {
  * sdk options that broadcast the escrow's run. `recoverer` takes back what Across refunds.
  */
 export async function planBridgeLeg(
+  { config, chain }: PageFacts,
   deps: Pick<Chain, "wallet" | "contractService">,
   tuple: OxideEnvTuple,
   args: BridgeOutChoice & {
@@ -187,10 +196,10 @@ export async function planBridgeLeg(
 }> {
   const route = acrossBridgeRoute(args.token, args.chain.chainId)
   if (!route) throw new WalletError("invariant", "Across has no route there")
-  const factory = requireAcrossEscrowFactory(tuple)
+  const factory = requireAcrossEscrowFactory(config, tuple)
   const l2Broadcaster = requireTupleField(tuple, "l2Broadcaster")
   const [executor, broadcaster] = await Promise.all([
-    withdrawalExecutor(tuple),
+    withdrawalExecutor(chain, tuple),
     registerBroadcaster(deps.wallet, deps.contractService, l2Broadcaster),
   ])
   const nonce = Fr.random().toString() as Hex
@@ -258,9 +267,10 @@ export function submitBridgeOut(
       const kit = { ...deps, ...(await accountKitOf(deps.session)) }
       const { decimals } = await kit.tokenService.fetchTokenInformation()
       const amount = parseUnits(args.amountDisplay, decimals)
-      assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
+      const { page } = deps.session
+      assertWithinWithdrawalLimit(amount, await readyValue(page.chain.currentTxAmountCap))
       const ctx = await burnContext(kit, args.recipient)
-      const leg = await planBridgeLeg(kit, ctx.tuple, {
+      const leg = await planBridgeLeg(page, kit, ctx.tuple, {
         ...args,
         from: kit.account.getAddress(),
         amount,

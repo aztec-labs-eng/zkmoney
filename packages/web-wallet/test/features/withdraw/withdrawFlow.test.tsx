@@ -1,7 +1,7 @@
 /** The withdraw flow's amount step holds the balance, MAX and Continue until a live read. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
@@ -15,7 +15,6 @@ const h = vi.hoisted(() => ({ live: true }))
 
 const frontcoreMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
   useEnsAddress: () => ({}),
   upsertSavedL1WalletContact: vi.fn(),
 }))
@@ -82,14 +81,12 @@ const withdrawQuoteMock = vi.hoisted(() => async (importOriginal: <T>() => Promi
 }))
 vi.mock("../../../src/features/withdraw/withdrawQuote", withdrawQuoteMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
 
-const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { WithdrawFlow } = await import("../../../src/features/withdraw/WithdrawFlow/WithdrawFlow")
 const { default: amountCopy } = await import("../../../src/ui/flow/AmountStep/AmountStep.copy")
 
 const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
 
 describe("WithdrawFlow", () => {
-  beforeAll(seedBootConfig)
   let container: HTMLDivElement
   let root: Root
 
@@ -125,6 +122,7 @@ describe("WithdrawFlow", () => {
     h.live = true
     openTestSession({
       wallet: {},
+      contractService: {},
       account: {},
       token: { metadata: { decimals: 18 } },
       balances: liveBalances(() => ({

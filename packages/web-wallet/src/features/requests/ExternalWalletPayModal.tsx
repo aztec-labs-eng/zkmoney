@@ -7,7 +7,7 @@
  * offered: the quoted fee and the URI's amount are both in its units, so any other token would need
  * its own fee read and URI.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { formatUnits, type Address } from "viem"
 import {
@@ -24,7 +24,6 @@ import {
   type RequiredCredit,
 } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { Modal } from "../../ui/Modal"
 import { usdBalance, shortL1Addr, tokenFigure } from "../../ui/format"
@@ -110,14 +109,14 @@ export function ExternalWalletPayModal({
   // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
   const rowToken = settlementToken(depositTokens, result.token) ?? result.token
   const txAmountCap = useRowTxAmountCap(rowToken)
-  const config = getConfig()
+  const { config } = useSession().page
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // Copy or Show QR waiting on the capacity warning.
   const [warning, setWarning] = useState<"copy" | "qr">()
   // Dev `/pay/<tag>?mock=<view>` (src/dev/mockPay.tsx). Production drops it.
-  const mock = import.meta.env.DEV ? mockPay() : undefined
+  const mock = import.meta.env.DEV ? mockPay(config) : undefined
   const realL1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const l1 =
     (import.meta.env.DEV ? useMockL1(mock, config.l1ChainId, realL1.wagmi) : undefined) ?? realL1
@@ -128,15 +127,15 @@ export function ExternalWalletPayModal({
   // The typed amount, kept while the wallet picker covers the sheet.
   const carried = useRef<CarriedAmount>(undefined)
   const [addressOpen, setAddressOpen] = useState(false)
-  // A pay click made while disconnected, waiting on the wallet the picker is asking for.
-  const [payOnConnect, setPayOnConnect] = useState(false)
+  // A pay or bridge click made while disconnected, waiting on the wallet the picker is asking for.
+  const [onConnect, setOnConnect] = useState<"pay" | "bridge">()
   const [sent, setSent] = useState(false)
   const payee = result.sipaAddress as Address
-  const bridge = profileBridge()
-  const bridgeIn = import.meta.env.DEV && mock ? mockPayBridgeIn() : bridgeInProvider()
+  const bridge = profileBridge(config)
+  const realBridgeIn = useMemo(() => bridgeInProvider(config), [config])
+  const bridgeIn = import.meta.env.DEV && mock ? mockPayBridgeIn(config) : realBridgeIn
   // Paying from another chain bridges to the payee's address; it needs a connected wallet too.
   const [bridging, setBridging] = useState(!!mock?.seed?.bridge)
-  const [bridgeOnConnect, setBridgeOnConnect] = useState(false)
   // A payment from this browser that nothing here can show settled: paying again could pay twice.
   const { database, device } = useSession()
   const held = useStore(device, (state) => paymentHeld(state, config.network, payee))
@@ -259,38 +258,33 @@ export function ExternalWalletPayModal({
   const payFromAnotherChain = () => {
     if (over) return
     if (l1.account) return setBridging(true)
-    setBridgeOnConnect(true)
+    setOnConnect("bridge")
     void l1.connect()
   }
-  useEffect(() => {
-    if (!bridgeOnConnect) return
-    if (l1.account) {
-      setBridgeOnConnect(false)
-      if (!over) setBridging(true)
-    } else if (!l1.pickerOpen) setBridgeOnConnect(false)
-  }, [bridgeOnConnect, l1.account, l1.pickerOpen, over])
   const payWithWallet = () => {
     if (over) return
     if (canFund) return setFundOpen(true)
-    setPayOnConnect(true)
+    setOnConnect("pay")
     void l1.connect()
   }
   // As on the deposit screen: the click that opened the picker pays once a wallet connects.
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!payOnConnect) return
-    if (canFund) {
-      setPayOnConnect(false)
-      if (!over) setFundOpen(true)
+    if (!onConnect) return
+    if (onConnect === "pay" ? canFund : !!l1.account) {
+      setOnConnect(undefined)
+      if (over) return
+      if (onConnect === "pay") setFundOpen(true)
+      else setBridging(true)
     } else if (!l1.pickerOpen) {
-      setPayOnConnect(false)
+      setOnConnect(undefined)
     }
-  }, [payOnConnect, canFund, l1.pickerOpen, over])
+  }, [onConnect, canFund, l1.account, l1.pickerOpen, over])
   // A payment that becomes known not to fit is no longer offered: its QR and warning close.
-  useEffect(() => {
-    if (!over) return
+  if (over && (qr || warning !== undefined)) {
     setQr(false)
     setWarning(undefined)
-  }, [over])
+  }
 
   const l1ChainId = config.l1ChainId
   const onL1 = (next: DepositOrigin) => next.chainId === l1ChainId

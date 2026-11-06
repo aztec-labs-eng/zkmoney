@@ -18,7 +18,7 @@ import {
   type PaylinkRecord,
   type TokenTransaction,
 } from "@obsidion/front-core"
-import { profileBridge } from "../features/deposit/bridgeChains"
+import type { ConfigBridge } from "@obsidion/config-client"
 import { itemNote } from "../features/migration/residualNotes"
 import { operationText } from "../features/operations/operationEntries"
 import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
@@ -159,6 +159,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
 /** Origin amounts in the origin token's decimals, USDC's where an older record names none. */
 function bridgeInEnded(
   about: Extract<NotificationAbout, { kind: "bridgeInEnded" }>,
+  bridge?: ConfigBridge,
 ): NotificationText {
   const { record } = about
   const words = copy.bridgeIn
@@ -174,8 +175,7 @@ function bridgeInEnded(
     record.symbol,
   )
   const network =
-    profileBridge()?.chains.find((c) => c.chainId === record.originChainId)?.name ??
-    words.otherChain
+    bridge?.chains.find((c) => c.chainId === record.originChainId)?.name ?? words.otherChain
   switch (record.status) {
     case "refunded":
       return {
@@ -255,7 +255,11 @@ function eventText(about: Extract<NotificationAbout, { kind: "event" }>): Notifi
   }
 }
 
-export function notificationText(entry: Pick<NotificationEntry, "about">): NotificationText {
+/** `bridge` names a bridge-in's origin chain. */
+export function notificationText(
+  entry: Pick<NotificationEntry, "about">,
+  bridge?: ConfigBridge,
+): NotificationText {
   const { about } = entry
   switch (about.kind) {
     case "bridgeLive":
@@ -282,7 +286,7 @@ export function notificationText(entry: Pick<NotificationEntry, "about">): Notif
     case "registrationLive":
       return registrationLive(about)
     case "bridgeInEnded":
-      return bridgeInEnded(about)
+      return bridgeInEnded(about, bridge)
     case "registrationEnded":
       return about.registered
         ? {

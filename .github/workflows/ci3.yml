@@ -63,6 +63,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
           GITHUB_ACTOR: ${{ github.actor }}
+          # The default branch, so ci3 files main's runs under its own dashboard section rather than asking the remote.
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           # Groups this workflow's CI dashboard entries under the run id (stable across re-runs).
           RUN_ID: ${{ github.run_id }}
           CI3_INSTANCE_PROFILE_NAME: ${{ vars.CI3_INSTANCE_PROFILE_NAME }}
@@ -73,3 +75,33 @@ jobs:
 
       - name: Post-Actions
         run: ./.github/ci3_success.sh
+
+  # Each test that failed on main gets a Linear issue assigned to the commit's author, and a Slack ping.
+  file-failures:
+    needs: ci
+    if: failure() && github.event_name != 'pull_request' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            /.github/scripts/
+            /.github/ci-people.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: File the tests that failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          COMMIT_HASH: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: node .github/scripts/file-main-failures.mjs

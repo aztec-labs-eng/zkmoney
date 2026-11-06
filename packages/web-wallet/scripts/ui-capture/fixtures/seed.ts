@@ -1,7 +1,5 @@
 import { seedDemo as actual } from "../../../src/dev/seedDemo"
-import { getConfig } from "../../../src/config/env"
-import { primeOxideTuple } from "../../../src/config/oxideTuple"
-import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { installFakeEthereum } from "../../../src/dev/fakeEthereum"
 import { installL1RpcStub } from "../../../src/dev/fakeL1Rpc"
@@ -15,22 +13,27 @@ import { WalletError } from "@obsidion/front-core"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtures"
 import { saveIdentity } from "../../../src/session/account"
 export * from "../../../src/dev/seedDemo"
-export const seedDemo: typeof actual = async (scenario) => {
-  const seeded = await actual(scenario)
-  if (seeded) captureOn(seeded)
-  if (!seeded || !isDemoMode() || !fixtureState()) return seeded
-  const session = captureSession()
-  const config = getConfig()
-  if (scenario === "onboarding") installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
+export const seedDemo: typeof actual = async (scenario, boot) => {
   // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
-  primeOxideTuple(getConfig(), {
+  const tuple = {
     ...DEMO_OXIDE_TUPLE,
     l2Token: TOKEN,
     swapEscrowFactoryV2: SIPA,
     operationExecutor: "0x0e5e000000000000000000000000000000000e5e",
     accountFactory: "0xacc0000000000000000000000000000000000fac",
     l2Broadcaster: `0x${"b0".repeat(32)}`,
-  })
+  }
+  const seeded = await actual(
+    scenario,
+    boot,
+    fixtureState() ? { tuple, deployment: DEMO_OXIDE_DEPLOYMENT } : undefined,
+  )
+  if (seeded) captureOn(seeded)
+  if (!seeded || !isDemoMode() || !fixtureState()) return seeded
+  const session = captureSession()
+  const { config } = boot
+  if (scenario === "onboarding")
+    installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
   if (registration) await seedRegistration(session, registration)

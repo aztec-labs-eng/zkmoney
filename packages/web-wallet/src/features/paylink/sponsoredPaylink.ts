@@ -1,4 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
+import type { PageFacts } from "../../session/pageChain"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -16,7 +17,7 @@ import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
-import type { PaylinkL1Proof } from "@obsidion/sdk"
+import type { Network, PaylinkL1Proof } from "@obsidion/sdk"
 import {
   bestEffort,
   broadcastAttemptEnded,
@@ -62,6 +63,7 @@ import {
 import {
   DEFAULT_CONTRACTS,
   PAYLINK_GRACE_PERIOD_SECONDS,
+  PAYLINK_MIN_CLAIM_WINDOW_SECONDS,
   SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
@@ -107,9 +109,8 @@ import {
   type PaylinkEvent,
 } from "../../lib/analytics"
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { emailLockedLinksEnabled } from "../../config/features"
-import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
@@ -140,7 +141,6 @@ import {
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
-import { txAmountCap } from "../token/oxideToken"
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
@@ -208,6 +208,7 @@ export async function readyPaylinkDeps(deps: SponsoredPaylinkDeps): Promise<Read
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
 export interface ViewLinkDeps {
+  session: Pick<Session, "page">
   wallet: ObsidionWallet
   contractService: ContractService
   /** When present, `sync_note` simulates from this account instead of the placeholder. */
@@ -716,7 +717,7 @@ export function createSponsoredLink(
   if (opts.email && !emailLockedLinksEnabled) {
     return Promise.reject(new EmailPaylinkUnsupportedError())
   }
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const decimals = tokenDecimalsForNetwork(deps.session.page.config.network)
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
     deps.session,
@@ -759,7 +760,8 @@ async function createSponsoredLinkFlow(
   }
   const flavor: LinkFlavor = email ? "email" : "direct"
 
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const { network } = input.session.page.config
+  const decimals = tokenDecimalsForNetwork(network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
   // too late to help. Fail before any funds move.
@@ -781,6 +783,10 @@ async function createSponsoredLinkFlow(
     throw new Error(
       `paylink grace period (${graceSeconds}s) must be shorter than the claim window (${windowSeconds}s)`,
     )
+  }
+  // Another device names a rebuilt link's refund by this floor, since a spent link's expiry is gone.
+  if (windowSeconds < PAYLINK_MIN_CLAIM_WINDOW_SECONDS) {
+    throw new WalletError("config.invalid", `claim window ${windowSeconds}s is under a day`)
   }
   const windows = paylinkWindows(chainNow, windowSeconds, graceSeconds)
 
@@ -840,7 +846,7 @@ async function createSponsoredLinkFlow(
         // proof runs.
         onPrepared: async (prepared) => {
           link = {
-            ...linkShape(encodePaylinkInline(prepared), amount, decimals, flavor, email),
+            ...linkShape(network, encodePaylinkInline(prepared), amount, flavor, email),
             memo,
           }
           await savePreparedLink(stores, draft, rowFields(prepared, link))
@@ -853,7 +859,7 @@ async function createSponsoredLinkFlow(
     onStage?.("submitting")
     if (!link) throw new Error("sponsored paylink create never prepared its link")
     // The link now carries the tx-bearing URL: later copies let a claimer read the memo.
-    link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
+    link = { ...linkShape(network, encodePaylinkInline(params), amount, flavor, email), memo }
     await fundLink(stores, operationId, paylinkRowUrl(link.fragment))
   } catch (e) {
     throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
@@ -941,7 +947,7 @@ async function claimSponsoredLinkFlow(
   // every failure after it, the voucher's refusal included, is the link's claim's.
   const note = await claimNote(op, deps, params, prepare.within(readPaylinkNote(svc, params)))
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const decimals = tokenDecimalsForNetwork(input.session.page.config.network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { operationId } = op
   await startPayout(
@@ -1172,8 +1178,7 @@ export async function registrationSlice(
   if (noteAmount === undefined) {
     throw new RegistrationFundingError("unpriced", "the link's amount is unknown")
   }
-  const config = getConfig()
-  const tuple = await getOxideTuple(config)
+  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
   const unpriced = (what: string, err: unknown) =>
     new RegistrationFundingError(
       "unpriced",
@@ -1182,7 +1187,7 @@ export async function registrationSlice(
   const proverTip = committedProverTip(terms)
   let withdrawalFee: bigint
   try {
-    withdrawalFee = await withdrawalExecutorFee(tuple)
+    withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple)
   } catch (err) {
     throw unpriced("withdrawal fee", err)
   }
@@ -1195,7 +1200,7 @@ export async function registrationSlice(
   }
   let withdrawal: WithdrawalOptions
   try {
-    withdrawal = withdrawalOptions(tuple)
+    withdrawal = withdrawalOptions(deps.session.page.config, tuple)
   } catch (err) {
     throw unpriced("withdrawal state", err)
   }
@@ -1222,7 +1227,7 @@ async function registrationPublish(
   record: PendingRegistrationRecord,
   batched: boolean,
 ) {
-  const config = getConfig()
+  const { config } = deps.session.page
   const address = record.sipaAddress.toLowerCase()
   const { sipaDeposits: store, holdBroadcast, registrationPayloads } = deps.session
   await store.ready
@@ -1329,7 +1334,7 @@ async function seedRegistrationBurn(
   const store = deps.session.withdrawals
   await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
-  const tuple = await getOxideTuple(getConfig())
+  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
   const localId = newWithdrawalLocalId()
   const startTime = Date.now()
   await store.create({
@@ -1463,7 +1468,7 @@ export function claimLinkToL1(
 
 /** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
 export async function planLinkClaimSwap(
-  session: ChainSession & Pick<Session, "auth">,
+  session: ChainSession & Pick<Session, "auth" | "page">,
   fragment: string,
   amount: bigint,
   recipient: Address,
@@ -1472,9 +1477,10 @@ export async function planLinkClaimSwap(
   proverTip = 0n,
 ): Promise<SwapLeg | undefined> {
   const chain = await chainOf(session)
-  const { note, tuple } = await readPaylinkSource(chain, fragment)
+  const { note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   return planSwapLeg(
+    session.page.chain,
     (tuple) => sessionSwapRecoverer(session, tuple),
     receiveAsset,
     recipient,
@@ -1502,10 +1508,11 @@ async function claimLinkToL1Flow(
 ): Promise<WithdrawalRecord> {
   const startedAt = Date.now()
   onStage("building")
-  const network = getConfig().network
+  const { config, chain } = input.session.page
   const liveDeps = await readyPaylinkDeps(input)
-  const { params, note, tuple } = await readPaylinkSource(liveDeps, fragment)
-  const sourceContext = await historicTokenContext(liveDeps.wallet, liveDeps.account, tuple)
+  const { params, note, tuple } = await readPaylinkSource(liveDeps, fragment, input.session.page)
+  const { wallet, account } = liveDeps
+  const sourceContext = await historicTokenContext(chain, wallet, account, tuple)
   const deps = { ...liveDeps, ...sourceContext }
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
@@ -1514,14 +1521,14 @@ async function claimLinkToL1Flow(
   // would revert, or leave the recipient nothing — refuse up front. The whole note is the
   // withdrawal the limit counts.
   const amount = note.amount
-  const decimals = tokenDecimalsForNetwork(network)
+  const decimals = tokenDecimalsForNetwork(config.network)
   assertWithinWithdrawalLimit(
     amount,
-    await txAmountCap(l1PublicClient(getConfig()), tuple.portal as Address),
+    await readyValue(chain.txAmountCap(tuple.portal as Address)),
     "link",
     decimals,
   )
-  const withdrawalFee = await withdrawalExecutorFee(tuple)
+  const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple)
   const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
   if (amount <= fee) {
     throw new Error("This link holds too little to cover the withdrawal fee")
@@ -1536,7 +1543,7 @@ async function claimLinkToL1Flow(
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   const bridgeLeg =
     bridge &&
-    (await planBridgeLeg(deps, tuple, {
+    (await planBridgeLeg(input.session.page, deps, tuple, {
       ...bridge,
       from: deps.account.getAddress(),
       amount,
@@ -1558,8 +1565,8 @@ async function claimLinkToL1Flow(
       ))
   assertPaylinkSwapSource(swap, tuple)
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(tuple), escrow: bridgeLeg.escrow }
-    : withdrawalOptions(tuple, swap)
+    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
+    : withdrawalOptions(config, tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1592,7 +1599,6 @@ async function claimLinkToL1Flow(
       ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
     },
     burn: (seeded, onTxHash) => {
-      if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
       onStage("proving")
       // Off the persisted record, so what the burn pays can never drift from what was written.
       return svc.claimSponsoredPaylinkToL1(
@@ -1708,11 +1714,12 @@ export async function refundDepsForRow(
   if (!tokenAddress || !current || tokenAddress.toLowerCase() === current.toLowerCase()) {
     return { deps }
   }
-  const historic = await findHistoricTuple(tokenAddress)
+  const { config, chain } = deps.session.page
+  const historic = await findHistoricTuple(config, tokenAddress)
   if (!historic) {
     throw new Error(`The refund token ${tokenAddress} has no available deployment`)
   }
-  const context = await historicTokenContext(deps.wallet, deps.account, historic)
+  const context = await historicTokenContext(chain, deps.wallet, deps.account, historic)
   return { deps: { ...deps, ...context }, tuple: historic }
 }
 
@@ -1745,7 +1752,7 @@ async function recoverSponsoredLinkFlow(
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
     throw new PaylinkWindowClosedError()
   }
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const decimals = tokenDecimalsForNetwork(liveDeps.session.page.config.network)
   // The link carries no amount; the create row does.
   const rowAmount = row?.token?.amount
   op.describe(linkSummary(rowAmount))
@@ -1793,17 +1800,18 @@ async function recoverSponsoredLinkFlow(
 }
 
 function linkShape(
+  network: Network,
   fragment: string,
   amount: bigint | undefined,
-  decimals: number,
   flavor: LinkFlavor,
   email?: string,
   txHash?: string,
 ): PaymentLink {
   return {
-    url: paylinkShareUrl(fragment),
+    url: paylinkShareUrl(fragment, network),
     fragment,
-    amount: amount === undefined ? undefined : formatUnits(amount, decimals),
+    amount:
+      amount === undefined ? undefined : formatUnits(amount, tokenDecimalsForNetwork(network)),
     status: "unclaimed",
     flavor,
     email,
@@ -1820,13 +1828,12 @@ function linkShape(
  * Every inbound link decodes here (`/link`, Home's stash, `viewLink`), so an email link is refused
  * while email-locked links are off, before any signup, Google sign-in or transaction.
  */
-export function decodeLink(fragment: string): PaymentLink {
+export function decodeLink(config: WebWalletConfig, fragment: string): PaymentLink {
   const params = decodePaylinkInline(fragment)
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
-  const config = getConfig()
-  const link = linkShape(fragment, undefined, tokenDecimalsForNetwork(config.network), flavor)
+  const link = linkShape(config.network, fragment, undefined, flavor)
   return isRetiredLink(params, config) ? { ...link, status: "retired" } : link
 }
 
@@ -1887,10 +1894,17 @@ function statusService(deps: ViewLinkDeps): PaylinkService {
  * transfer's sender: the creator writes the tag, so any creator could write any tag. A read that
  * fails drops it.
  */
-async function verifiedSenderTag(tag?: string, from?: string): Promise<string | undefined> {
+async function verifiedSenderTag(
+  page: PageFacts,
+  tag?: string,
+  from?: string,
+): Promise<string | undefined> {
   if (!tag || !from) return undefined
   try {
-    const resolution = await withTimeout(resolveTagViaRegistry(tag), SENDER_TAG_CHECK_TIMEOUT_MS)
+    const resolution = await withTimeout(
+      resolveTagViaRegistry(page, tag),
+      SENDER_TAG_CHECK_TIMEOUT_MS,
+    )
     return resolution.status === "resolved" &&
       resolution.l2Address.toLowerCase() === from.toLowerCase()
       ? tag
@@ -1913,7 +1927,7 @@ export function linkClaimed(deps: ViewLinkDeps, fragment: string): Promise<boole
 
 export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
   const params = decodePaylinkInline(fragment)
-  const link = decodeLink(fragment)
+  const link = decodeLink(deps.session.page.config, fragment)
   if (link.status === "retired") return link
   const svc = statusService(deps)
   const claimed = await svc.isPaylinkClaimed(params)
@@ -1924,8 +1938,9 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     // read cannot pin the screen's status check; without it the link shows as claimable now and
     // the contract still gates the claim.
     const resolved = await withTimeout(svc.resolveLink(params, deps.account), NOTE_READ_TIMEOUT_MS)
-    const decimals = tokenDecimalsForNetwork(getConfig().network)
-    const senderTag = await verifiedSenderTag(resolved.senderTag, resolved.from)
+    const { page } = deps.session
+    const decimals = tokenDecimalsForNetwork(page.config.network)
+    const senderTag = await verifiedSenderTag(page, resolved.senderTag, resolved.from)
     return {
       ...link,
       status: "unclaimed",

@@ -61,7 +61,7 @@ export function useFlowSteps({
   return { showPicker: picking, key: shown, dir: seen.dir }
 }
 
-const ENTRANCES = new Set([
+const ENTRANCES: ReadonlySet<string> = new Set([
   styles["step-fwd"],
   styles["step-back"],
   styles["step-up"],

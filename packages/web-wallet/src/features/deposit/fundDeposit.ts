@@ -3,6 +3,7 @@
  * already showing, and the one writer of `fundingSent`. The deposit lands in the L2 balance through
  * the SIPA pipeline.
  */
+import type { Pace } from "@obsidion/core/cadence"
 import {
   encodeFunctionData,
   erc20Abi,
@@ -15,7 +16,7 @@ import {
 } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError, type SipaDeposit, type SipaDeposits } from "@obsidion/front-core"
-import { getConfig, l1ChainFor } from "../../config/env"
+import { l1ChainFor, type WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
 import {
   DesktopSendUnresolvedError,
@@ -23,9 +24,10 @@ import {
 } from "../../platform/desktopBridge"
 import { isWalletRejection, type getL1Clients } from "../../session/l1Wallet"
 import { InsufficientL1BalanceError, type L1TokenBalance } from "./l1DepositTokenBalance"
-import type { loadDepositDisplayFacts } from "../sipa/loadDepositFacts"
+import type { DepositDisplayFacts, DepositTokenOption } from "../sipa/loadDepositFacts"
 import type { DepositStage } from "./sipaAddresses"
 import type { DepositAddress } from "../sipa/depositTarget"
+import { L1_RECEIPT_POLL_MS } from "../sipa/l1ExitChannels"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */
 const SANDBOX_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -63,8 +65,9 @@ export type FundingStamp = Pick<SipaDeposit, "fundingTxHash" | "walletName" | "w
 async function confirmed(
   publicClient: Pick<PublicClient, "waitForTransactionReceipt">,
   hash: Hex,
+  pollingInterval: number,
 ): Promise<void> {
-  const receipt = await publicClient.waitForTransactionReceipt({ hash })
+  const receipt = await publicClient.waitForTransactionReceipt({ hash, pollingInterval })
   if (receipt.status !== "success")
     throw new WalletError("deposit.fundingReverted", undefined, { data: { hash } })
 }
@@ -128,8 +131,11 @@ export interface FundDepositDeps {
   wakeBroadcasts(): void
   tuple(): Promise<OxideEnvTuple>
   publicClient: Pick<PublicClient, "waitForTransactionReceipt">
+  /** The page's: a receipt wait polls at its interval. */
+  pace: Pick<Pace, "foreignMs">
+  config: WebWalletConfig
   tokenMetadata(token: Address): Promise<{ symbol: string; decimals: number }>
-  displayFacts: typeof loadDepositDisplayFacts
+  displayFacts(token?: Pick<DepositTokenOption, "settlesIn">): Promise<DepositDisplayFacts>
   balance(account: Address, token: Address): Promise<L1TokenBalance>
   l1Clients: (chainId: number, from?: Hex) => ReturnType<typeof getL1Clients>
   desktop: { active(): boolean; submit: typeof submitViaDesktopBridge }
@@ -145,8 +151,8 @@ export async function fundDeposit(
   params: FundDepositParams,
   deps: FundDepositDeps,
 ): Promise<{ txHash: Hex; address: Address; name: string }> {
-  const config = getConfig()
-  const { publicClient } = deps
+  const { config, publicClient } = deps
+  const receiptPoll = deps.pace.foreignMs(L1_RECEIPT_POLL_MS)
   const onStage = params.onStage ?? (() => {})
   const { address, name } = params.target
   const pinned = requireTupleField(await deps.tuple(), "token") as Address
@@ -225,7 +231,7 @@ export async function fundDeposit(
     })
     onStage("confirming")
     params.onSubmitted?.(txHash)
-    await confirmed(publicClient, txHash)
+    await confirmed(publicClient, txHash, receiptPoll)
     if (params.record !== false)
       await stampFunding({
         fundingTxHash: txHash,
@@ -249,7 +255,10 @@ export async function fundDeposit(
       account,
       chain,
     })
-    await publicClient.waitForTransactionReceipt({ hash: mintHash })
+    await publicClient.waitForTransactionReceipt({
+      hash: mintHash,
+      pollingInterval: receiptPoll,
+    })
   }
 
   // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
@@ -269,7 +278,7 @@ export async function fundDeposit(
   })
   onStage("confirming")
   params.onSubmitted?.(txHash)
-  await confirmed(publicClient, txHash)
+  await confirmed(publicClient, txHash, receiptPoll)
   if (params.record !== false)
     await stampFunding({
       fundingTxHash: txHash,

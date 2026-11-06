@@ -87,7 +87,12 @@ import {
   type SipaFundingToken,
 } from "./sipaFunding"
 import { observeSipas, type ObservedSweep, type ObservedSipa } from "./sipaObservation"
-import { resolverPaymentFields, type ResolverCandidate } from "./resolverPayments"
+import {
+  resolverPaymentFields,
+  selfDeployment,
+  type ResolverCandidate,
+  type SipaDeployment,
+} from "./resolverPayments"
 import {
   computeStealthRecipientHash,
   deriveRecoveryAddress,
@@ -207,6 +212,12 @@ export interface SipaScanDeps {
   networkId: string
   /** Addresses the resolver could have handed out with no record yet, read with the holdings. */
   resolverCandidates?: readonly ResolverCandidate[]
+  /** This account's own addresses past each day's floor in `salts` (`SELF_SLOTS`), read likewise. */
+  selfCandidates?: (
+    deployment: SipaDeployment,
+    records: readonly SipaDeposit[],
+    salts: ReadonlySet<string>,
+  ) => Promise<readonly ResolverCandidate[]>
   /**
    * Fired once per SIPA when funding attribution first lands — the app-level
    * hook for saving deposit-attested contacts. Wallet identity fields are set
@@ -262,8 +273,8 @@ export interface SipaScanResult {
   /** It found events with no record here: history replayed onto this device. */
   replaying: boolean
   /**
-   * Resolver addresses found funded and recorded: the next pass reads them, and the caller wakes
-   * the broadcasts they owe.
+   * Resolver and own addresses found funded and recorded: the next pass reads them, and the caller
+   * wakes the broadcasts they owe.
    */
   resolverFunded: number
   /** SIPAs the saved pass found newly funded or newly swept. */
@@ -553,7 +564,14 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
         complete: start !== undefined || !historyFailed,
       }
     }
-    const candidates = deps.resolverCandidates ?? []
+    // A slot shown and never published has no event; only its own derivation finds it.
+    const self = selfDeployment(tuple, implementation, deps.recoveryAccount, fundingTokens)
+    const salts = new Set(events.map((event) => event.sharedSecretSalt.toString()))
+    const own =
+      deps.discover && self && deps.selfCandidates
+        ? await deps.selfCandidates(self, deps.store.list(), salts)
+        : []
+    const candidates = [...(deps.resolverCandidates ?? []), ...own]
     const { observed, strays, held, chainTime } = await observeSipas(deps.publicClient, {
       portals,
       holdings: candidates.map((c) => c.sipaAddress),
@@ -577,7 +595,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     live()
     if (chainTime !== undefined) result.chainTime = Number(chainTime) * 1000
     await adoptStrays(deps, run, planned, strays)
-    // A funded resolver address is recorded now; the next pass reads its history. Nobody else
+    // A funded window address is recorded now; the next pass reads its history. Nobody else
     // publishes it, so it owes its broadcast, unless it holds only ETH, which no sweep moves.
     for (const candidate of candidates) {
       const balances = held.get(candidate.sipaAddress.toLowerCase())
@@ -590,7 +608,9 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       })
       if (!fields) continue
       const address = candidate.sipaAddress
-      deps.store.apply(address, { type: "discovered", fields })
+      const { day, nonce } = candidate
+      const slot = own.includes(candidate) ? { slot: { day, nonce } } : {}
+      deps.store.apply(address, { type: "discovered", fields: { ...fields, ...slot } })
       if (deps.republishes !== false && fields.tokenAddress !== NATIVE_ETH.address)
         deps.store.apply(address, {
           type: "broadcastOwed",
@@ -1858,6 +1878,20 @@ async function scanOne(due: DueScan): Promise<void> {
       sweptFunding(observed.outflows, sweep.txHash, tokens) ??
       (savedToken ? { token: savedToken, gross: saved!.gross } : undefined)
     const swept = tokens.length === 1 ? { token: row.token, gross: found?.gross } : found
+    // Only the device that started a registration stores its fee, so another device reads it off
+    // the first sweep: what it took less what it credited, tag price included. Amounts in two
+    // tokens can't be subtracted, so a registration paid in a swapped token stays unpriced.
+    const before = deps.store.get(sipaAddress) ?? record
+    if (
+      intent === "registration" &&
+      before?.registrationFee === undefined &&
+      !before?.sweeps?.length &&
+      sweep === sweeps[0] &&
+      swept?.gross !== undefined &&
+      swept.gross >= sweep.amount &&
+      swept.token.address.toLowerCase() === row.token.address.toLowerCase()
+    )
+      observe(deps, sipaAddress, { registrationFee: (swept.gross - sweep.amount).toString() })
     // A sweep's fee is its own row's, read for this pass; the record's fee is its latest sweep's. A
     // sweep keeps the fee a pass already saved for it, since the owner may reprice the row before
     // the claim.

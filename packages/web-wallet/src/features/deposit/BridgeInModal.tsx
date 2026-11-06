@@ -233,7 +233,10 @@ export function BridgeInModal({
   const routes = useMemo(() => bridgeRoutes(bridge, landing), [bridge, landing])
   // Dev `/deposit?mock=` or `/pay/<tag>?mock=` starts at the mocked step, with the origin balance
   // it would read.
-  const seed = import.meta.env.DEV ? (toLabel ? mockPay() : mockDeposit())?.seed?.bridge : undefined
+  const { config } = useSession().page
+  const seed = import.meta.env.DEV
+    ? (toLabel ? mockPay(config) : mockDeposit(config))?.seed?.bridge
+    : undefined
   const [step, setStep] = useState<Step>(seed?.step ?? "amount")
   const [chainId, setChainId] = useState(picked?.chainId ?? routes[0]?.chain.chainId)
   const route = routes.find((r) => r.chain.chainId === chainId) ?? routes[0]

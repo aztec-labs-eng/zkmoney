@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   probe: vi.fn(),
   reconcile: vi.fn(),
   live: vi.fn(),
+  config: { oxideProfile: { portal: "0x" + "AA".repeat(20) } } as never,
   metadataSession: vi.fn(),
   runMetadata: vi.fn(),
   aztec: { obsidionWallet: {} },
@@ -123,7 +124,12 @@ vi.mock("../../../src/session/session", async () => {
   const session = {
     identity: entered.store,
     operations,
-    page: { proving: core.createProvingGate() },
+    page: {
+      proving: core.createProvingGate(),
+      config: h.config,
+      liveProfilePortal: h.live,
+      pace: (await import("@obsidion/core/cadence")).createPace(),
+    },
     notifications: bell,
     milestones,
     get wallet() {
@@ -135,6 +141,7 @@ vi.mock("../../../src/session/session", async () => {
     get token() {
       return core.fixed("token", h.asset.current.tokenService)
     },
+    contractService: core.fixed("contractService", h.contracts.contractService),
     get balances() {
       return balancesOf(h.balance)
     },
@@ -155,7 +162,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
       refresh: () => h.asset.current.loadAssets(),
     }),
     useSavingsPosition: () => h.savings,
-    useContractServiceContext: () => h.contracts,
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),
@@ -208,10 +214,6 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ oxideProfile: { portal: "0x" + "AA".repeat(20) } }),
-  fetchLiveProfilePortal: h.live,
-}))
 vi.mock("../../../src/features/migration/probeAccountResiduals", () => ({
   probeAccountResiduals: h.probe,
   reconcilePendingPaylinks: h.reconcile,
@@ -260,7 +262,7 @@ vi.mock("../../../src/dev/demoFlag", async (importOriginal) => ({
 const freeze = vi.hoisted(() => ({ onFrozen: () => {} }))
 vi.mock("../../../src/features/migration/freezeWatch", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/migration/freezeWatch")>()),
-  watchForFreeze: (_tuples: unknown, onFrozen: () => void) => {
+  watchForFreeze: (_config: unknown, _tuples: unknown, onFrozen: () => void) => {
     freeze.onFrozen = onFrozen
     return () => {}
   },
@@ -544,7 +546,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
 
   it("holds Main without the old version's dust, which the upgrade leaves behind", async () => {
     enter({ address: "0xabc", claimedAt: 0 })
-    markOldHoldingsRead("0xabc")
+    markOldHoldingsRead(h.config, "0xabc")
     h.balance = { main: 2n * 10n ** 18n, known: true }
     const dust: HistoricResidualSummary = {
       ...incomplete,
@@ -554,7 +556,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
       balance: 10n ** 17n,
     }
     await stored.balances.write(
-      oldVersionScope(dust.tuple.portal, "0xabc"),
+      oldVersionScope(h.config, dust.tuple.portal, "0xabc"),
       dust.tuple.l2Token,
       10n ** 17n,
     )
@@ -578,13 +580,13 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
       await render()
       await startUpgrade()
 
-      expect(upgradeLock("0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n })
+      expect(upgradeLock(h.config, "0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n })
     } finally {
       h.balance = { main: 0n, known: true }
       enter(null)
       walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
       await stored.balances.write(
-        oldVersionScope(dust.tuple.portal, "0xabc"),
+        oldVersionScope(h.config, dust.tuple.portal, "0xabc"),
         dust.tuple.l2Token,
         0n,
       )
@@ -685,7 +687,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
   it("reads the saved runs once a follower can start, and is still checking until then", async () => {
     snapshot = registration({ phase: "arriving" })
     saved(snapshot)
-    await acquireUpgradeLock("0xabc")
+    await acquireUpgradeLock(h.config, "0xabc")
     h.runMetadata.mockImplementationOnce((_c: unknown, opts: RunOptions) =>
       untilAborted(opts.signal),
     )
@@ -1038,7 +1040,9 @@ describe("MigrationDetectionMount — frozen sources", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000)
     })
-    expect(h.featureListed).toHaveBeenCalledWith([{ source: waiting.tuple, destination: current }])
+    expect(h.featureListed).toHaveBeenCalledWith(undefined, [
+      { source: waiting.tuple, destination: current },
+    ])
     expect(h.probe.mock.calls.length).toBe(probes)
 
     // The manifest gains the feature: the poll sees it and the probe runs once more.
@@ -2287,13 +2291,13 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(detectedModal()?.textContent).toContain("Upgrade to withdraw")
     expect(detectedModal()?.textContent).toContain("Checking whether your account needs to upgrade")
     expect(run).not.toHaveBeenCalled()
-    expect(upgradeLock("0xabc").state === "released").toBe(false)
+    expect(upgradeLock(h.config, "0xabc").state === "released").toBe(false)
     await act(async () => answer({ current, historic: [], residuals: [], pendingWithdrawals: 0 }))
     expect(upgradeStatus().state).toBe("none")
     expect(run).toHaveBeenCalledOnce()
     expect(detectedModal()).toBeNull()
     // Nothing to upgrade here: later checks never hold this account's actions.
-    expect(upgradeLock("0xabc").state === "released").toBe(true)
+    expect(upgradeLock(h.config, "0xabc").state === "released").toBe(true)
   })
 
   it("never reads the registration check as answered before it answers", async () => {
@@ -2323,7 +2327,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     await act(async () => answer({ current, historic: [], residuals: [], pendingWithdrawals: 0 }))
     expect(states).not.toContain("none")
     expect(run).not.toHaveBeenCalled()
-    expect(upgradeLock("0xabc").state === "released").toBe(false)
+    expect(upgradeLock(h.config, "0xabc").state === "released").toBe(false)
     await act(async () => needed(true))
     expect(states.at(-1)).toBe("offered")
     expect(run).not.toHaveBeenCalled()
@@ -2506,7 +2510,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       () =>
         selectEntry(
           stored.balances.view.get(),
-          oldVersionScope(tuple.portal, "0xabc"),
+          oldVersionScope(h.config, tuple.portal, "0xabc"),
           tuple.l2Token,
         )?.atomic,
     )
@@ -2674,7 +2678,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       card().querySelectorAll("[aria-hidden]").length === 3 && !/[$…]/.test(card().textContent!)
     const record = (amount: bigint) =>
       stored.balances.write(
-        oldVersionScope(funded.tuple.portal, "0xabc"),
+        oldVersionScope(h.config, funded.tuple.portal, "0xabc"),
         funded.tuple.l2Token,
         amount,
       )
@@ -2757,7 +2761,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     })
 
     it("leaves Home up after the new-version prompt", async () => {
-      markUpgradeMovesFunds("0xabc", true)
+      markUpgradeMovesFunds(h.config, "0xabc", true)
       await reboot()
       expect(choose()).not.toBeNull()
 
@@ -2770,7 +2774,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     })
 
     it("reports a dialog request made while it shows, and stays up", async () => {
-      markUpgradeMovesFunds("0xabc", true)
+      markUpgradeMovesFunds(h.config, "0xabc", true)
       await reboot()
 
       await act(async () => openMigrationDialog("residuals"))
@@ -3056,7 +3060,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     })
   const nothingLeft = () =>
     h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
-  const lock = () => upgradeLock("0xabc")
+  const lock = () => upgradeLock(h.config, "0xabc")
   const run = `metadata-migration/${BOOTED_PORTAL.toLowerCase()}/${"0x" + "03".repeat(20)}/0xabc`
 
   beforeEach(() => {
@@ -3082,15 +3086,15 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
       enter({ address: "0xabc", claimedAt: 0 })
       if (alreadyCurrent)
         walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
-      markOldHoldingsRead("0xabc")
+      markOldHoldingsRead(h.config, "0xabc")
       h.balance = { main: 2n * 10n ** 18n, known: true }
       await stored.balances.write(
-        oldVersionScope(source.tuple.portal, "0xabc"),
+        oldVersionScope(h.config, source.tuple.portal, "0xabc"),
         source.tuple.l2Token,
         20n * wad,
       )
       await stored.balances.write(
-        oldVersionScope(savingsSource.tuple.portal, "0xabc"),
+        oldVersionScope(h.config, savingsSource.tuple.portal, "0xabc"),
         savingsSource.tuple.l2Token,
         60n * wad,
       )
@@ -3139,7 +3143,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
       expect(atStart).toEqual({ state: "held", main: 21n * wad, savings: 57n * wad })
       await act(async () =>
         stored.balances.write(
-          oldVersionScope(savingsSource.tuple.portal, "0xabc"),
+          oldVersionScope(h.config, savingsSource.tuple.portal, "0xabc"),
           savingsSource.tuple.l2Token,
           0n,
         ),
@@ -3149,7 +3153,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
 
   it("starts only once the figure it holds is known", async () => {
     enter({ address: "0xabc", claimedAt: 0 })
-    markOldHoldingsRead("0xabc")
+    markOldHoldingsRead(h.config, "0xabc")
     h.balance = { main: 0n, known: false }
     withTokenService()
     session()
@@ -3173,7 +3177,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
   })
 
   it("tries a release that failed to save again", async () => {
-    await acquireUpgradeLock("0xabc", 7n)
+    await acquireUpgradeLock(h.config, "0xabc", 7n)
     withTokenService()
     session()
     nothingLeft()
@@ -3188,7 +3192,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
   })
 
   it("stays held while a probe reads nothing, as on a sign-out mid-check", async () => {
-    await acquireUpgradeLock("0xabc", 7n)
+    await acquireUpgradeLock(h.config, "0xabc", 7n)
     await render({ request: false })
 
     expect(upgradeStatus().state).toBe("checking")
@@ -3196,7 +3200,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
   })
 
   it("stays held until this inventory's registration check answers", async () => {
-    await acquireUpgradeLock("0xabc", 7n)
+    await acquireUpgradeLock(h.config, "0xabc", 7n)
     withTokenService()
     let answer!: (needed: boolean) => void
     needed = new Promise((resolve) => (answer = resolve))

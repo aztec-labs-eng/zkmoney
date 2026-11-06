@@ -2,6 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
+import { defaultConfig } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() })) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
@@ -15,7 +16,6 @@ const m = vi.hoisted(() => ({
   handOff: vi.fn(),
   error: vi.fn(),
   errorModal: vi.fn(),
-  config: { network: "sandbox", l1ChainId: 11155111 },
   screening: { cleared: true, screener: {} },
 }))
 const webdsMock = vi.hoisted(() => () => ({
@@ -50,7 +50,6 @@ const paylinkSourceMock = vi.hoisted(() => () => ({
   paylinkTuple: async () => ({ plainWithdrawalExecutor: m.executor }),
 }))
 vi.mock("../../../../src/features/paylink/paylinkSource", paylinkSourceMock) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
-vi.mock("../../../../src/config/env", () => ({ getConfig: () => m.config })) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
 const screeningMock = vi.hoisted(() => () => ({
   useScreenedAddress: () => m.screening,
   ScreeningNotice: () => <p>Screening</p>,
@@ -132,7 +131,10 @@ const quote = vi.hoisted(() => ({ minReceived: 24_500_000n, quoteTimestamp: 1, f
 // Echoes what it priced, so the confirmed quote shows the request it answers.
 const quoteBridgeOut = vi.hoisted(
   () =>
-    async ({ proverTip = 0n, ...request }: { proverTip?: bigint; chainId: number }) => ({
+    async (
+      _page: unknown,
+      { proverTip = 0n, ...request }: { proverTip?: bigint; chainId: number },
+    ) => ({
       ...quote,
       withdrawalFee: 0n,
       proverTip,
@@ -189,7 +191,7 @@ async function chooseBaseAndPaste() {
   await click(primary())
 }
 beforeEach(() => {
-  openTestSession()
+  openTestSession({ config: { ...defaultConfig, l1ChainId: 11155111 } })
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
   m.confirm.mockReturnValue(new Promise(() => {}))

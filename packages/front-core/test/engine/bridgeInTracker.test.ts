@@ -2,6 +2,7 @@
  * Bridge-ins are followed in the background: the tracker asks the provider about every pending
  * record and saves where it ends, whether or not a view is open.
  */
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import type {
@@ -171,6 +172,7 @@ describe("bridgeInTracker task", () => {
       db,
       milestones: { after: async () => true, reached: () => false },
       visible: visible.readonly,
+      pace: createPace(),
     })
     runtimes.push(runtime)
     return { store: bridgeIns, provider, chain, tracker, runtime, visible }

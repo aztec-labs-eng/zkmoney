@@ -1,5 +1,5 @@
 import { useEnsName } from "@obsidion/front-core"
-import { ensClient } from "../lib/ens"
+import { useSession } from "../session/session"
 import { shortL1Addr } from "./format"
 import { Blockie } from "./L1AddressText"
 
@@ -17,7 +17,7 @@ export function L1AddressLabel({
   name?: string
   href?: string
 }) {
-  const ens = useEnsName(address, ensClient)
+  const ens = useEnsName(address, useSession().page.chain.ensName)
   const label = (
     <>
       <Blockie address={address} />

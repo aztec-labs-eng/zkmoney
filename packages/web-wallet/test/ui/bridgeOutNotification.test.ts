@@ -1,24 +1,22 @@
-import { beforeAll, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
+import type { ConfigBridge } from "@obsidion/config-client"
 import type { NotificationEntry, WithdrawalRecord } from "@obsidion/front-core"
 import { notificationText } from "../../src/ui/notificationText"
-import { seedBridgeBootConfig } from "../support/seedBootConfig"
 
-beforeAll(() =>
-  seedBridgeBootConfig({
-    provider: "across",
-    apiUrl: "https://across.example",
-    chains: [
-      {
-        chainId: 8453,
-        name: "Base",
-        etaMinutes: 7,
-        rpcUrl: "https://base.example",
-        in: [],
-        out: [],
-      },
-    ],
-  }),
-)
+const bridge: ConfigBridge = {
+  provider: "across",
+  apiUrl: "https://across.example",
+  chains: [
+    {
+      chainId: 8453,
+      name: "Base",
+      etaMinutes: 7,
+      rpcUrl: "https://base.example",
+      in: [],
+      out: [],
+    },
+  ],
+}
 
 const record = (phase: WithdrawalRecord["phase"]) =>
   ({
@@ -35,7 +33,7 @@ const record = (phase: WithdrawalRecord["phase"]) =>
     },
   } as unknown as WithdrawalRecord)
 
-const text = (about: NotificationEntry["about"]) => notificationText({ about })
+const text = (about: NotificationEntry["about"]) => notificationText({ about }, bridge)
 
 describe("bridge-out notifications", () => {
   it("names the destination chain while live, and the chain and amount once it arrives", () => {

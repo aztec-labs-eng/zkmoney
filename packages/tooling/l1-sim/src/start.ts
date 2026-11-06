@@ -17,6 +17,7 @@ export async function startL1Sim(opts: L1ChainOptions = {}): Promise<StartedL1Si
   return {
     chain,
     rpcUrl: `http://127.0.0.1:${port}`,
-    stop: () => new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
+    stop: () =>
+      new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
   }
 }

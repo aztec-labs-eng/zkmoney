@@ -3,6 +3,7 @@
  * record. The rebuild reads its funding transaction for a bridge fill, stamps what it found on the
  * deposit, and rebuilds the bridge-in from the fill and the provider's record of it.
  */
+import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import type { AcrossFill } from "../../src/core/services/crossChain/acrossFill"
@@ -206,6 +207,7 @@ describe("bridgeInRebuild task", () => {
       db: h.db,
       milestones: { after: async () => true, reached: () => false },
       visible: memoryStore(true).readonly,
+      pace: createPace(),
     })
     runtimes.push(runtime)
     return () => runtime.wake(task)

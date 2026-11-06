@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import { acrossEscrowFactory, bridgeOutChains } from "../../../src/features/withdraw/bridgeOut"
-import { seedBridgeBootConfig } from "../../support/seedBootConfig"
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 const MANIFEST_FACTORY = `0x${"fa".repeat(20)}`
@@ -16,6 +15,8 @@ const chain = (chainId: number, name: string) => ({
     { symbol: "USDT", address: `0x${"07".repeat(20)}` },
   ],
 })
+/** A config whose only field the reads take is its bridge block. */
+const cfg = (bridge: object) => ({ bridge } as never)
 const across = (patch: object = {}) => ({
   provider: "across",
   apiUrl: "https://across.example",
@@ -24,36 +25,36 @@ const across = (patch: object = {}) => ({
 })
 
 describe("bridgeOutChains", () => {
-  it("offers nothing until the manifest or the profile names the escrow factory", async () => {
-    await seedBridgeBootConfig(across())
-    expect(bridgeOutChains({})).toEqual([])
-    expect(bridgeOutChains({ acrossBridgeEscrowFactory: MANIFEST_FACTORY })).toHaveLength(1)
-    await seedBridgeBootConfig(across({ escrowFactory: PROFILE_FACTORY }))
-    expect(bridgeOutChains({})).toHaveLength(1)
+  it("offers nothing until the manifest or the profile names the escrow factory", () => {
+    const config = cfg(across())
+    expect(bridgeOutChains(config, {})).toEqual([])
+    expect(bridgeOutChains(config, { acrossBridgeEscrowFactory: MANIFEST_FACTORY })).toHaveLength(1)
+    const profile = cfg(across({ escrowFactory: PROFILE_FACTORY }))
+    expect(bridgeOutChains(profile, {})).toHaveLength(1)
   })
 
-  it("prefers the manifest's escrow factory to the profile's", async () => {
-    await seedBridgeBootConfig(across({ escrowFactory: PROFILE_FACTORY, chains: [] }))
-    expect(acrossEscrowFactory({ acrossBridgeEscrowFactory: MANIFEST_FACTORY })).toBe(
+  it("prefers the manifest's escrow factory to the profile's", () => {
+    const config = cfg(across({ escrowFactory: PROFILE_FACTORY, chains: [] }))
+    expect(acrossEscrowFactory(config, { acrossBridgeEscrowFactory: MANIFEST_FACTORY })).toBe(
       MANIFEST_FACTORY,
     )
-    expect(acrossEscrowFactory({})).toBe(PROFILE_FACTORY)
+    expect(acrossEscrowFactory(config, {})).toBe(PROFILE_FACTORY)
   })
 
-  it("keeps the profile's tokens oxide's Across table delivers there, and drops chains it reaches none on", async () => {
-    await seedBridgeBootConfig(across({ chains: [chain(8453, "Base"), chain(424242, "Nowhere")] }))
-    const routes = bridgeOutChains({ acrossBridgeEscrowFactory: MANIFEST_FACTORY })
+  it("keeps the profile's tokens oxide's Across table delivers there, and drops chains it reaches none on", () => {
+    const config = cfg(across({ chains: [chain(8453, "Base"), chain(424242, "Nowhere")] }))
+    const routes = bridgeOutChains(config, { acrossBridgeEscrowFactory: MANIFEST_FACTORY })
     expect(routes.map((r) => r.chain.name)).toEqual(["Base"])
     expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
   })
 
-  it("offers no bridge-out for a provider oxide has no escrow for", async () => {
-    await seedBridgeBootConfig({
+  it("offers no bridge-out for a provider oxide has no escrow for", () => {
+    const config = cfg({
       provider: "lifi",
       apiUrl: "https://lifi.example",
       integrator: "zkmoney",
       chains: [],
     })
-    expect(bridgeOutChains({ acrossBridgeEscrowFactory: MANIFEST_FACTORY })).toEqual([])
+    expect(bridgeOutChains(config, { acrossBridgeEscrowFactory: MANIFEST_FACTORY })).toEqual([])
   })
 })

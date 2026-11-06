@@ -1,5 +1,5 @@
 import { Modal } from "../../ui/Modal"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { CornerButton } from "../../ui/flow/CornerButton/CornerButton"
 import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
@@ -66,9 +66,7 @@ export function OneTimeAddressWarning({
 }) {
   // A reading that improves while the dialog is open does not empty it: the last warning stays.
   const [shownWarning, setShownWarning] = useState(capacityWarning)
-  useEffect(() => {
-    if (capacityWarning) setShownWarning(capacityWarning)
-  }, [capacityWarning])
+  if (capacityWarning && capacityWarning !== shownWarning) setShownWarning(capacityWarning)
 
   return (
     <Modal

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { useId, useRef, useState, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import {
   aboutLimitsView,
@@ -11,6 +11,7 @@ import {
 import { LIMITS_DOCS_URL } from "../../lib/links"
 import { CheckAgainPill } from "../../ui/WaitingBlock"
 import * as copy from "./limitsCopy"
+import { useDomEffect } from "../../ui/useDomEffect"
 import "./aboutLimits.css"
 
 /** Label and value rows in the sheet's style, for a caller's own detail. */
@@ -64,7 +65,7 @@ function LimitsSection({
   const showRetry = !!view.canRetry && !!onRetry && !rowRetry
   // A successful retry removes the focused button. Keep keyboard focus in the section, unless the
   // user already moved it elsewhere.
-  useEffect(() => {
+  useDomEffect(() => {
     if (showRetry || !retried.current) return
     retried.current = false
     const status = statusRef.current

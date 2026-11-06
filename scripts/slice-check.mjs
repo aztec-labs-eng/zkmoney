@@ -10,6 +10,7 @@
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { commentsByLine } from "./comments.mjs"
 import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
 import { sessionCalls } from "./sessionAccessor.mjs"
 import {
@@ -31,6 +32,13 @@ const SCOPE = ["packages/web-wallet", "packages/front-core", "packages/passkey-w
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)
 const isView = (f) => !isTest(f) && (f.endsWith(".tsx") || /\/use[A-Z]\w*\.ts$/.test(f))
 const isComponent = (f) => !isTest(f) && f.endsWith(".tsx")
+// A hook can live in a file not named for it; its loops are a view's too.
+const HOOK = /^\s*(export\s+)?(function\s+use[A-Z]|const\s+use[A-Z]\w*\s*=)/m
+const hookFiles = new Map()
+const definesHook = (f) => {
+  if (!hookFiles.has(f)) hookFiles.set(f, f.endsWith(".ts") && HOOK.test(readFileSync(f, "utf8")))
+  return hookFiles.get(f)
+}
 // The module a vi.mock names; a call Prettier wrapped names it on the next line.
 const SPEC = /^\s*["'`]([^"'`]+)["'`]/
 const mockSpec = (text, next) => {
@@ -71,7 +79,29 @@ const RULES = [
       return removedMocks.has(`${f} ${target}`) || tookMockedCode(f, target)
     },
   },
-  { name: "timer-in-view", applies: isView, match: /\b(setInterval|setTimeout)\(/ },
+  // A pace's poll is a timer loop too (`@obsidion/core/cadence`).
+  {
+    name: "timer-in-view",
+    applies: (f) => isView(f) || (!isTest(f) && definesHook(f)),
+    match: /\b(setInterval|setTimeout)\(|\bpace\.(every|after|wait)\(/,
+  },
+  // Lint's tagged-disable rule cannot see a bare `eslint-disable`, which silences it too. These two
+  // read the comments that start on the line, not quoted text.
+  {
+    name: "untagged-disable",
+    applies: () => true,
+    js: true,
+    comment: true,
+    match: /eslint-disable(?![^\n]*--\s*ZKM-\d+)/,
+  },
+  // A block or file-wide disable silences every rule after it, tagged or not.
+  {
+    name: "wide-disable",
+    applies: () => true,
+    js: true,
+    comment: true,
+    match: /eslint-disable(?!-line|-next-line)\b/,
+  },
 ]
 const IGNORE = /\/\/\s*slice-check-ignore\b(:\s*(\S.*))?/
 
@@ -139,7 +169,7 @@ for (const row of diff.split("\n")) {
   if (!row.startsWith("-") || row.startsWith("--- ")) flushRemoved()
   if (row.startsWith("--- ")) oldFile = row.slice(4).replace(/^a\//, "")
   else if (row.startsWith("+++ "))
-    file = /\.tsx?$/.test(row) ? row.slice(4).replace(/^b\//, "") : null
+    file = /\.(tsx?|m?js)$/.test(row) ? row.slice(4).replace(/^b\//, "") : null
   else if (row.startsWith("@@")) line = Number(/\+(\d+)/.exec(row)[1])
   else if (row.startsWith("-")) {
     linesOf(removedLines, oldFile).add(row.slice(1).trim())
@@ -170,6 +200,10 @@ function tookMockedCode(file, target) {
   )
 }
 
+const addedFiles = new Set(added.map(({ file }) => file))
+const comments = new Map(
+  [...readTree("HEAD", (f) => addedFiles.has(f))].map(([f, text]) => [f, commentsByLine(text, f)]),
+)
 const hits = []
 for (const [i, { file, line, text }] of added.entries()) {
   const ignore = IGNORE.exec(text)
@@ -177,8 +211,10 @@ for (const [i, { file, line, text }] of added.entries()) {
   if (ignore) continue
   const next = added[i + 1]?.file === file ? added[i + 1].text : undefined
   for (const rule of RULES) {
-    if (rule.applies(file) && rule.match.test(text) && !rule.edit?.(file, text, next))
-      hits.push(`${file}:${line} ${rule.name} ${text.trim()}`)
+    if (!rule.js && !/\.tsx?$/.test(file)) continue
+    const texts = rule.comment ? (comments.get(file).get(line) ?? []) : [text]
+    if (!rule.applies(file) || !texts.some((t) => rule.match.test(t))) continue
+    if (!rule.edit?.(file, text, next)) hits.push(`${file}:${line} ${rule.name} ${text.trim()}`)
   }
 }
 
@@ -294,7 +330,13 @@ const globToRegExp = (glob) =>
       .replace(/\*/g, "[^/]*")
       .replace(/\0/g, "(?:.*/)?")}$`,
   )
-const lintGlobs = [...readFileSync(LINT_CONFIG, "utf8").matchAll(/"(src\/[^"]+)"/g)].map(([, glob]) =>
+// Only the lint lists; the exemption options name code that is not migrated.
+const lintLists = [
+  ...readFileSync(LINT_CONFIG, "utf8").matchAll(/^\s*(?:engine|react|views|tests): \[([^\]]*)\]/gm),
+]
+  .map(([, list]) => list)
+  .join("\n")
+const lintGlobs = [...lintLists.matchAll(/"(src\/[^"]+)"/g)].map(([, glob]) =>
   globToRegExp(`packages/web-wallet/${glob}`),
 )
 const linted = srcFiles.filter((f) => f.endsWith(".tsx") && lintGlobs.some((glob) => glob.test(f)))
@@ -362,6 +404,30 @@ for (const [file, text] of readTree("HEAD", (f) =>
 )) {
   const n = sessionCalls(text)
   if (n > 0) hits.push(`${file} session-accessor ${n} reads of the current session`)
+}
+
+// Debt disables (preamble "Lint and format"): each `eslint-disable… <rules> -- ZKM-<n>` comment
+// counts once per rule for each issue it names, and no issue's count may rise over the merge base.
+// A base whose lint config has no tagged-disable rule predates the tags, so the counts only print.
+const DISABLE_SCOPE = /^packages\/(core|sdk|front-core|passkey-web|web-wallet|backend\/[\w-]+)\/(src|test)\//
+const tagCounts = (rev) => {
+  const counts = new Map()
+  const sources = readTree(rev, (f) => DISABLE_SCOPE.test(f) && /\.(tsx?|m?js)$/.test(f))
+  for (const [file, text] of sources) {
+    if (!text.includes("eslint-disable")) continue
+    for (const comment of [...commentsByLine(text, file).values()].flat())
+      for (const [, rules, tags] of comment.matchAll(/eslint-disable[\w-]*(.*?)\s--+\s(.*)/g))
+        for (const [issue] of tags.matchAll(/ZKM-\d+/g))
+          counts.set(issue, (counts.get(issue) ?? 0) + Math.max(1, rules.split(",").length))
+  }
+  return counts
+}
+const tagged = git("show", `${mergeBase}:packages/lint-config/index.mjs`).includes("tagged-disable")
+const [before, after] = [tagCounts(mergeBase), tagCounts("HEAD")]
+for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort()) {
+  const [was, now] = [before.get(issue) ?? 0, after.get(issue) ?? 0]
+  console.log(`slice-check: debt disables ${issue} ${was} -> ${now}`)
+  if (tagged && now > was) hits.push(`debt-disables ${issue} rose from ${was} to ${now}`)
 }
 
 for (const hit of hits) console.log(hit)

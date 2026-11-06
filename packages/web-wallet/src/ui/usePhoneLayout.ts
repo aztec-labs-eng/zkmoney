@@ -1,30 +1,25 @@
-import { useCallback, useSyncExternalStore } from "react"
-
-const lists = new Map<string, MediaQueryList>()
-const getMedia = (query: string) => {
-  // jsdom has no matchMedia; without it no query matches.
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return undefined
-  let media = lists.get(query)
-  if (!media) {
-    media = window.matchMedia(query)
-    lists.set(query, media)
-  }
-  return media
-}
+import { useCallback, useMemo, useSyncExternalStore } from "react"
 
 /** Whether the CSS media `query` matches, following its changes. */
 export function useMediaQuery(query: string): boolean {
+  // jsdom has no matchMedia; without it no query matches.
+  const media = useMemo(
+    () =>
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia(query)
+        : undefined,
+    [query],
+  )
   const subscribe = useCallback(
     (notify: () => void) => {
-      const current = getMedia(query)
-      current?.addEventListener("change", notify)
-      return () => current?.removeEventListener("change", notify)
+      media?.addEventListener("change", notify)
+      return () => media?.removeEventListener("change", notify)
     },
-    [query],
+    [media],
   )
   return useSyncExternalStore(
     subscribe,
-    () => getMedia(query)?.matches ?? false,
+    () => media?.matches ?? false,
     () => false,
   )
 }

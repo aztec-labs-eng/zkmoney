@@ -156,7 +156,8 @@ export function DepositFlow({
   onClose: () => void
 }) {
   // Dev `/deposit?mock=` starts at the mocked step.
-  const mock = import.meta.env.DEV ? mockDeposit() : undefined
+  const { device, database, page } = useSession()
+  const mock = import.meta.env.DEV ? mockDeposit(page.config) : undefined
   const seeded = mock?.seed?.entry && mock
   const first: Step = intro ? "intro" : "pick"
   const [history, setHistory] = useState<Step[]>(seeded?.seed?.flow ?? [first])
@@ -167,7 +168,6 @@ export function DepositFlow({
   const [mode, setMode] = useState<PickerMode>("start")
   // Each opening remounts the picker, which starts it again from the current pick.
   const [opened, setOpened] = useState(0)
-  const { device, database } = useSession()
   const lastNetwork = lastDepositNetwork(useStore(device).lastDepositNetwork)
 
   const networks: PickerNetwork[] = [

@@ -26,6 +26,7 @@ import {
 import { bridgeFeeUsd, profileBridge } from "../../features/deposit/bridgeChains"
 import { OriginTokenIcon } from "../../features/deposit/DepositAddressSheet/DepositAddressSheet"
 import { ChainIcon } from "../ChainIcon"
+import { useSession } from "../../session/session"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
 import copy from "./DepositDetailModal.copy"
@@ -33,7 +34,7 @@ import { DepositProcessingNotice } from "../../features/deposit/DepositProcessin
 import { useSipaProcessing } from "../../features/deposit/sipaProcessing"
 import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
 import { originAddressUrl, originTxUrl } from "../../lib/explorer"
-import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
+import { useL1Links, whenLabel } from "../detailRows"
 import { tokenFigure, usdFigure } from "../format"
 import { coinFigure } from "../coinDecimals"
 import { L1AddressLabel } from "../L1AddressLabel"
@@ -87,6 +88,8 @@ export function DepositDetailModal({
   onBack?: () => void
   onClose: () => void
 }) {
+  const { l1TxUrl, l1AddressUrl } = useL1Links()
+  const { config } = useSession().page
   const depositTokens = useDepositTokens()
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
@@ -112,7 +115,7 @@ export function DepositDetailModal({
   const settlementSymbol = settledSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const bridged = bridgeIn?.record
   const bridgeChain = bridged
-    ? profileBridge()?.chains.find((c) => c.chainId === bridged.originChainId)
+    ? profileBridge(config)?.chains.find((c) => c.chainId === bridged.originChainId)
     : undefined
   const bridgedFigure = (atomic: string) =>
     bridged && coinFigure(formatUnits(BigInt(atomic), bridged.inputDecimals ?? 6), bridged.symbol)
@@ -342,6 +345,7 @@ export function TagPurchaseModal({
   price: string
   onClose: () => void
 }) {
+  const { l1AddressUrl } = useL1Links()
   return (
     <Modal
       variant="create"

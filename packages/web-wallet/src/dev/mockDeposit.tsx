@@ -19,7 +19,7 @@ import type {
   SIPADepositPhase,
   SipaDeposit,
 } from "@obsidion/front-core"
-import { getConfig } from "../config/env"
+import type { WebWalletConfig } from "../config/env"
 import { showReportableError } from "../errors/errorModal"
 import { isDemoMode } from "./demoFlag"
 import type { DepositFlowStep, DepositIntent } from "../features/deposit/DepositFlow/DepositFlow"
@@ -425,10 +425,13 @@ const MOCKS: Record<string, MockDef> = {
   },
 }
 
+/** The page config a mock reads. */
+export type MockConfig = Pick<WebWalletConfig, "l1ChainId" | "bridge">
+
 /** `ethereum`, `l1` or the L1's id; a bridge chain's name or id. */
-export function chainFor(network: string | null, bridged: boolean): number {
-  const l1 = getConfig().l1ChainId
-  const chains = profileBridge()?.chains ?? []
+export function chainFor(network: string | null, bridged: boolean, config: MockConfig): number {
+  const l1 = config.l1ChainId
+  const chains = profileBridge(config)?.chains ?? []
   const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "")
   if (network) {
     if (["ethereum", "l1", "mainnet", String(l1)].includes(slug(network))) return l1
@@ -470,7 +473,7 @@ let parsed: { search: string; mock: DepositMock | undefined } | undefined
 
 /** The mock `/deposit` was opened with; undefined anywhere else, and outside demo mode, whose fake
  *  L1, gateway and bridge keep every control off the network. */
-export function mockDeposit(): DepositMock | undefined {
+export function mockDeposit(config: MockConfig): DepositMock | undefined {
   if (!import.meta.env.DEV || typeof window === "undefined" || !isDemoMode()) return undefined
   if (window.location.pathname.replace(/\/$/, "") !== "/deposit") return undefined
   const search = window.location.search
@@ -478,13 +481,13 @@ export function mockDeposit(): DepositMock | undefined {
     // Another mock starts fresh, as on a page load.
     ended = errorShown = false
     sentRecord = connected = undefined
-    parsed = { search, mock: parse(search) }
+    parsed = { search, mock: parse(search, config) }
   }
   if (ended && parsed.mock?.seed) parsed.mock = { ...parsed.mock, seed: undefined }
   return parsed.mock
 }
 
-function parse(search: string): DepositMock | undefined {
+function parse(search: string, config: MockConfig): DepositMock | undefined {
   const q = new URLSearchParams(search)
   const name = q.get("mock")
   if (name === "list")
@@ -493,11 +496,11 @@ function parse(search: string): DepositMock | undefined {
       handle: HANDLE,
       connected: false,
       saved: [],
-      origin: { chainId: getConfig().l1ChainId },
+      origin: { chainId: config.l1ChainId },
     }
   const def = name ? MOCKS[name] : undefined
   if (!name || !def) return undefined
-  const chainId = chainFor(q.get("network"), !!def.bridge)
+  const chainId = chainFor(q.get("network"), !!def.bridge, config)
   const symbol = q.get("coin")?.toUpperCase() ?? def.coin ?? "USDC"
   const { bridge: step, ...rest } = def.seed ?? {}
   const seed: DepositSeed | undefined = def.seed && {
@@ -566,6 +569,7 @@ export function mockSentRecord(
   mock: DepositMock | undefined,
   sent: SentDeposit,
   tokens: DepositTokens,
+  l1ChainId: number,
 ): SipaDeposit | undefined {
   const phase = mock?.seed?.sent
   if (!phase) return undefined
@@ -590,7 +594,7 @@ export function mockSentRecord(
     fundingTokenSymbol: sent.tokenSymbol,
     tokenAddress: sent.tokenAddress,
     tokenDecimals: sent.tokenDecimals,
-    l1ChainId: getConfig().l1ChainId,
+    l1ChainId,
     startTime: start,
     fundingTxHash: sent.txHash,
     fundingFromAddress: ACCOUNT,
@@ -652,10 +656,10 @@ export function useMockL1(
 
 let bridgeIn: BridgeInProvider | undefined
 /** Quotes at 0.1% with each token's decimals; never sees a bridge call, so nothing fills. */
-export function mockBridgeIn(): BridgeInProvider {
+export function mockBridgeIn(config: MockConfig): BridgeInProvider {
   if (bridgeIn) return bridgeIn
   const decimals = new Map<string, number>()
-  for (const chain of profileBridge()?.chains ?? [])
+  for (const chain of profileBridge(config)?.chains ?? [])
     for (const token of chain.in) {
       const address = tokenAddress(token)
       if (address) decimals.set(address.toLowerCase(), decimalsOf(token.symbol))

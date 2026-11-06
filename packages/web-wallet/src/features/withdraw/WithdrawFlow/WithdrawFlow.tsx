@@ -8,8 +8,8 @@ import {
   NOMINAL_USD_VALUATION,
   exceedsBalance,
   upsertSavedL1WalletContact,
-  useContractServiceContext,
   useEnsAddress,
+  useLookup,
   useResource,
   useStore,
   withdrawalMaxNet,
@@ -25,7 +25,6 @@ import {
   Spinner,
 } from "@obsidion/web-ds"
 import walletIcon from "../../../assets/deposit/wallet-line.svg"
-import { getConfig } from "../../../config/env"
 import {
   mockBalances,
   mockEns,
@@ -36,12 +35,12 @@ import {
 } from "../../../dev/mockWithdraw/mockWithdraw"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
-import { ensClient } from "../../../lib/ens"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { beginSigning, endSigning } from "../../../platform/auth/signingAbort"
-import { l1AddressUrl } from "../../../ui/detailRows"
+import { l1Links } from "../../../ui/detailRows"
+import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
 import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
 import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard/FlowCard"
 import flowStyles from "../../../ui/flow/flow.module.css"
@@ -315,14 +314,15 @@ export function WithdrawFlow({
   onClose: () => void
 }) {
   // Dev `/withdraw?mock=` starts at the mocked view, on fakes (src/dev/mockWithdraw/mockWithdraw.tsx).
-  const mock = import.meta.env.DEV ? mockWithdraw() : undefined
-  const seed = mock?.seed
-  const config = getConfig()
   const session = useSession()
+  const { config, chain } = session.page
+  const { l1AddressUrl } = l1Links(config)
+  const mock = import.meta.env.DEV ? mockWithdraw(config) : undefined
+  const seed = mock?.seed
   const obsidionWallet = useResource(session.wallet)
   const obsidionAccount = useResource(session.account)
   const tokenService = useResource(session.token)
-  const { contractService } = useContractServiceContext()
+  const serviceReady = useStore(session.contractService, (s) => s.status === "ready")
   const balances = useStore(session.balances.view)
   const wallet = import.meta.env.DEV && mock ? mockBalances(balances, mock.balance) : balances
   const txAmountCap = useTxAmountCap()
@@ -390,19 +390,19 @@ export function WithdrawFlow({
   const ceremony = useRef<AbortController | undefined>(undefined)
   const [seededRecord, setSeededRecord] = useState(seed?.record)
   // A journey mock plays its seeded states in turn.
-  const journey = seed?.journey
-  useEffect(() => {
-    if (!journey) return
-    const timers = journey.map(({ at, signing, record }) =>
-      setTimeout(() => {
-        setSeededSigning(signing)
-        if (!record) return
-        setSeededRecord(record)
-        setSent((s) => s && { ...s, localId: record.localId })
-      }, at),
-    )
-    return () => timers.forEach(clearTimeout)
-  }, [journey])
+  useScreenFlow(seed?.journey, (live) => ({
+    start(signal) {
+      const timers = (live() ?? []).map(({ at, signing, record }) =>
+        setTimeout(() => {
+          setSeededSigning(signing)
+          if (!record) return
+          setSeededRecord(record)
+          setSent((s) => s && { ...s, localId: record.localId })
+        }, at),
+      )
+      signal.addEventListener("abort", () => timers.forEach(clearTimeout))
+    },
+  }))
   const cancelled = useRef(false)
   const left = useRef(false)
 
@@ -419,16 +419,11 @@ export function WithdrawFlow({
   const [replacing, setReplacing] = useState(false)
   const [keep, setKeep] = useState(true)
   const usingSaved = onEtherfi && !!savedEtherfi && !replacing
-  const etherfiReported = useRef(false)
-  useEffect(() => {
-    if (!onEtherfi || etherfiReported.current) return
-    etherfiReported.current = true
-    fireEvent("withdraw_opened", { method: "etherfi" })
-  }, [onEtherfi])
+  useOpened(() => onEtherfi && fireEvent("withdraw_opened", { method: "etherfi" }))
 
   // The address and ether.fi steps read the field; later steps read the chosen address.
   const search = query.trim()
-  const ensRead = useEnsAddress(search, ensClient)
+  const ensRead = useEnsAddress(search, chain.ensClient)
   const ens = (import.meta.env.DEV && mock && mockEns(search)) || ensRead
   const raw = usingSaved ? savedEtherfi : onEtherfi ? search : ens.name ? ens.address ?? "" : search
   const target = raw && isAddress(raw) ? getAddress(raw) : null
@@ -470,17 +465,12 @@ export function WithdrawFlow({
   const privacy = facts && ratePrivacy(facts, etherfiContact)
   const etherfiCash = etherfiContact || isEtherfiCash(etherfiRead)
   const contract = freshRead === "contract"
-  const screenKey = `${recipient}:${attempts.screening}`
-  // Any change of key, clearing the field included, starts the screening window again.
-  const [screenLate, setScreenLate] = useState({ key: screenKey, late: false })
-  if (screenLate.key !== screenKey) setScreenLate({ key: screenKey, late: false })
-  useEffect(() => {
-    if (!recipient) return
-    const timer = setTimeout(() => setScreenLate({ key: screenKey, late: true }), READ_WAIT_MS)
-    return () => clearTimeout(timer)
-  }, [recipient, screenKey])
+  // Answers once the same address and attempt have held for the screening window.
+  const late =
+    useLookup(recipient ? `${recipient}:${attempts.screening}` : undefined, async () => true, {
+      delayMs: READ_WAIT_MS,
+    }).status === "answered"
   const screenAnswer = screened.verdict?.status ?? "screening"
-  const late = screenLate.key === screenKey && screenLate.late
   const screenStatus = screenAnswer === "screening" && !fake && late ? "timeout" : screenAnswer
   // A timed-out read stops counting as in flight.
   const reading =
@@ -685,7 +675,7 @@ export function WithdrawFlow({
     if (!bridgeKey || bridgeChain === undefined || !quotedAtomic) return
     let stale = false
     const timer = setTimeout(() => {
-      quoteBridge({
+      quoteBridge(session.page, {
         chainId: bridgeChain,
         token: coin as BridgeOutToken,
         amount: quotedAtomic,
@@ -713,7 +703,7 @@ export function WithdrawFlow({
       stale = true
       clearTimeout(timer)
     }
-  }, [bridgeKey, bridgeChain, coin, quotedAtomic, tip, quoteBridge, floorRoute])
+  }, [bridgeKey, bridgeChain, coin, quotedAtomic, tip, quoteBridge, floorRoute, session.page])
   // A new tip re-prices the same bridge, so its last quote stays up meanwhile. A probe's quote
   // only names the floor.
   const bridgeAnswer = bridgeRead?.key === bridgeKey ? bridgeRead : undefined
@@ -858,7 +848,7 @@ export function WithdrawFlow({
     !overspent &&
     !ethOnContract &&
     screened.cleared
-  const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
+  const ready = !!(obsidionWallet && obsidionAccount && tokenService && serviceReady)
 
   const name = chosen?.name
   const short4 = recipient ? shortL1Addr(recipient) : ""

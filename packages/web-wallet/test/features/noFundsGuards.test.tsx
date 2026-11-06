@@ -23,16 +23,11 @@ vi.mock("../../src/features/withdraw/withdrawalFee", () => ({
   activeWithdrawalFee: async () => 0n,
   activeWithdrawalExecutor: async () => ({ fee: 0n }),
   withdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutorAt: async () => ({ fee: 0n }),
   useActiveWithdrawalFee: () => 0n,
 }))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
 }))
 vi.mock("../../src/features/paylink/sponsoredPaylink", () => ({
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
@@ -55,19 +50,10 @@ vi.mock("../../src/features/actionGate", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/actionGate")>()),
   useActionVerdict: () => "open",
 }))
-// An offline manifest and L1 client, whose portal cap is above every amount here.
+// An offline L1 client, whose portal cap is above every amount here.
 vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({ portal: `0x${"70".repeat(20)}` }),
   l1PublicClient: () => ({ readContract: async () => 10n ** 30n }),
-}))
-vi.mock("../../src/config/env", () => ({
-  getConfig: () => ({
-    l1ChainId: 11155111,
-    l1RpcUrl: "http://localhost:8545",
-    network: "sandbox",
-    rpId: "localhost",
-  }),
 }))
 vi.mock("../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
@@ -243,8 +229,10 @@ beforeEach(async () => {
   await contacts.addEntry({ tag: "alice", name: "Alice", address: `0x${"11".repeat(32)}` })
   await contacts.all()
   openTestSession({
+    primed: { tuple: { portal: `0x${"70".repeat(20)}` } as never },
     contacts,
     wallet: {},
+    contractService: {},
     account: {},
     token: { metadata: { decimals: 18 } },
     teeSigner: {},

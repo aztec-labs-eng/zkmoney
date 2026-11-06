@@ -1,5 +1,6 @@
 // @vitest-environment node
 /** A move retried by the user, over the real driver and flow, still reaches done. */
+import { createPace } from "@obsidion/core/cadence"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { RotationDriver, type BackupRotationRecord } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -23,7 +24,13 @@ const rerooted = (): BackupRotationRecord =>
   })
 
 function start(made: Made) {
-  driver.start({ store: made.store, deps: async () => made.deps, owns: () => true, pollMs: 0 })
+  driver.start({
+    store: made.store,
+    deps: async () => made.deps,
+    owns: () => true,
+    pollMs: 0,
+    pace: createPace(),
+  })
 }
 
 /** Finalizes every transaction and approves each chunk the driver waits on, until the record is done. */

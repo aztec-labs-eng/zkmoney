@@ -8,10 +8,12 @@ import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import type { Hex } from "viem"
+import { sepolia } from "viem/chains"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
+import { defaultConfig } from "../../support/page"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
@@ -24,10 +26,6 @@ const l1 = vi.hoisted(() => ({
   switchNetwork: vi.fn(),
 }))
 
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111, l1Chain: { name: "Sepolia" } }),
-}))
 vi.mock("../../../src/features/withdraw/selfFinalize", () => ({ selfFinalize: h.selfFinalize }))
 vi.mock("../../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
@@ -98,6 +96,7 @@ function SlotProbe() {
 
 beforeEach(() => {
   openTestSession({
+    config: { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia },
     wallet: { node: {} },
     account: { getAddress: () => ({}) },
     teeSigner: {},

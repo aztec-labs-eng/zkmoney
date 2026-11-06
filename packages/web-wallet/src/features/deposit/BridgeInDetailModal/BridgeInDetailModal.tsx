@@ -1,7 +1,6 @@
 import { useNavigate } from "react-router-dom"
 import { bridgeInSentAs, useStore } from "@obsidion/front-core"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
-import { getConfig } from "../../../config/env"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
 import {
@@ -22,14 +21,15 @@ export function BridgeInDetailModal({
   onClose: () => void
 }) {
   const navigate = useNavigate()
-  const record = useStore(useSession().bridgeIns.list, ({ records }) =>
+  const { bridgeIns, page } = useSession()
+  const record = useStore(bridgeIns.list, ({ records }) =>
     records.find((r) => bridgeInSentAs(r, originTxHash)),
   )
   const coins = useDepositTokens()?.offered ?? []
   const landing = bridgeLanding(coins)
   if (!record) return null
-  const { l1Chain } = getConfig()
-  const chain = profileBridge()?.chains.find((c) => c.chainId === record.originChainId)
+  const { l1Chain } = page.config
+  const chain = profileBridge(page.config)?.chains.find((c) => c.chainId === record.originChainId)
   return (
     <Modal
       variant="bare"

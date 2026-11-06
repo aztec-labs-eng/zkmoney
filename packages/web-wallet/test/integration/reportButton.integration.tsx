@@ -1,3 +1,4 @@
+import { Network } from "@obsidion/core/constants"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -8,7 +9,6 @@ import {
   type ReportEnvironment,
 } from "../../../backend/zkmoney-api/test/support/reportButtonServer"
 
-vi.mock("../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({ title, onClick, isDisabled }: any) => (
@@ -97,7 +97,7 @@ async function wallet(environment: ReportEnvironment, consent: boolean) {
   const errors = await import("../../src/errors/errorModal")
   const Host = (await import("../../src/errors/ErrorModalHost")).ErrorModalHost
   analytics.bindAnalyticsConsent(() => consent)
-  act(() => root.render(<Host />))
+  act(() => root.render(<Host network={Network.SANDBOX} />))
   return { analytics, errors }
 }
 

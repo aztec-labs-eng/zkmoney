@@ -12,7 +12,6 @@ import {
 } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
 import { errorMessage } from "../../../errors/catalog"
 import { useHoldEndpoints } from "../../../ui/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
@@ -40,7 +39,7 @@ import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
-import { type SignupStage } from "../oxideOnboarding"
+import type { SignupStage } from "../oxideOnboarding"
 import { registrationAddressPublished } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
@@ -196,9 +195,10 @@ export function OnboardingScreen({
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const next = useNextRoute()
-  const config = getConfig()
   const rendered = useSession()
+  const { config } = rendered.page
   const { pastUser, device } = rendered
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(rendered.wallet)
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
   // The paylink's hooks below fill in the ticket signup's hold and speed.
@@ -263,7 +263,7 @@ export function OnboardingScreen({
    * must never land on the invitation, which is the signup for someone with no account: that is the
    * loop where a passkey is touched, the sheet appears, and closing it returns to /claim.
    */
-  const alreadyEntered = enteredIdentity(identityView, passkeyMap) !== null
+  const alreadyEntered = enteredIdentity(identityView, passkeyMap, config.rpId) !== null
   const stage = useRegistrationStage(record)
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
   const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
@@ -1180,8 +1180,9 @@ export function OnboardingScreen({
       </>
     )
   }
+  const landing = freshStart && !draftTag
   return (
-    <InvitationChrome bare={freshStart && !draftTag} landing={freshStart && !draftTag}>
+    <InvitationChrome bare={landing} landing={landing} page={rendered.page}>
       {invitation}
       {modals}
     </InvitationChrome>

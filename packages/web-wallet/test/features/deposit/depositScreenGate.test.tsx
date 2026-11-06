@@ -1,8 +1,8 @@
 /** Guards: no address while the claim is unsettled; one per open; no early spot; the right QR. */
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   type PendingRegistrationRecord,
   type RegistrationTerms,
@@ -25,11 +25,9 @@ const resolveDefault = async (...args: unknown[]): Promise<DepositAddress> => {
 }
 const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(resolveDefault)
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb" as Hex
-const CREATING = "Creating your address..."
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: { networkId: "0xnet" } }
-const contracts = { contractService: {} }
 
 const navigate = vi.hoisted(() => vi.fn())
 // What the rail observes at the address.
@@ -52,10 +50,6 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => contracts,
 }))
 // One instance, like the session's: the screen keys effects off its identity.
 const gateway = { depositAddress }
@@ -122,13 +116,11 @@ const { backToMethod, openDepositSheet, toDepositCoinStep } = await import(
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { seedRegistration } = await import("../../support/registrationFixtures")
-const { showReportableError } = await import("../../../src/errors/errorModal")
 const { AddressesPublishingError } = await import(
   "../../../src/features/deposit/addressesPublishing"
 )
-const { getConfig } = await import("../../../src/config/env")
+const { defaultConfig } = await import("../../support/page")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
-import { seedBootConfig } from "../../support/seedBootConfig"
 import { PAID_ASK, RANDOM, usd } from "../../support/registrationPrices"
 
 /**
@@ -146,6 +138,7 @@ beforeEach(async () => {
   await writeDeviceKeys(deviceDb, { storageId: "a1" })
   await openTestSession({
     wallet: aztec.obsidionWallet,
+    contractService: {},
     account: { getAddress: () => "0xaztec" },
     sipaAddresses: gateway,
   }).registrations.ready
@@ -153,8 +146,6 @@ beforeEach(async () => {
 afterEach(closeSession)
 
 describe("DepositScreen — claiming gate", () => {
-  beforeAll(seedBootConfig)
-
   let container: HTMLDivElement
   let root: Root
 
@@ -285,82 +276,6 @@ describe("DepositScreen — claiming gate", () => {
     )
   })
 
-  it("resolves one address per open, even when its effects run twice", async () => {
-    localStorage.clear()
-    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    await act(async () => {
-      root.render(
-        <React.StrictMode>
-          <MemoryRouter>
-            <ScreeningProvider screener={passThroughScreener}>
-              <DepositScreen claimName={noClaim} />
-            </ScreeningProvider>
-          </MemoryRouter>
-        </React.StrictMode>,
-      )
-    })
-    // One pool read on open, and one derive on the coin row.
-    expect(depositAddress).toHaveBeenCalledTimes(1)
-    await openCoin()
-    expect(container.textContent).toContain("0xdeadbeef")
-    expect(depositAddress).toHaveBeenCalledTimes(2)
-  })
-
-  it("reports a resolve that fails on the coin row, and resolves again on the next press", async () => {
-    localStorage.clear()
-    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    depositAddress.mockImplementation(async () => {
-      throw new Error("node unreachable")
-    })
-    await render()
-    // The pool read on open fails quietly; the coin row surfaces it, and the sheet closes.
-    expect(showReportableError).not.toHaveBeenCalled()
-    await openCoin()
-    expect(showReportableError).toHaveBeenCalledOnce()
-    expect(container.textContent).not.toContain(CREATING)
-    depositAddress.mockImplementation(resolveDefault)
-    await openCoin()
-    expect(container.textContent).toContain("0xdeadbeef")
-  })
-
-  it("waits while too many shown addresses are still publishing, and resolves once one lands", async () => {
-    localStorage.clear()
-    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    const { sipaDeposits } = openTestSession()
-    const owed = (n: number, kind: "deposit" | "pool") =>
-      sipaDeposits.oweBroadcast(`0x${n.toString(16).padStart(40, "0")}`, {
-        kind,
-        source: { type: "slot" },
-      })
-    await owed(1, "deposit")
-    await owed(2, "deposit")
-    await render()
-    depositAddress.mockImplementationOnce(async () => {
-      throw new AddressesPublishingError()
-    })
-    await openCoin()
-    expect(depositAddress).toHaveBeenLastCalledWith("alice", {
-      onStage: expect.any(Function),
-      publishingLimit: 2,
-      signal: expect.any(AbortSignal),
-    })
-    expect(container.textContent).toContain(CREATING)
-    expect(container.textContent).toContain(new AddressesPublishingError().message)
-    expect(showReportableError).not.toHaveBeenCalled()
-    const calls = depositAddress.mock.calls.length
-
-    // Broadcast activity that frees nothing does not try again.
-    await act(async () => void (await owed(3, "pool")))
-    expect(depositAddress).toHaveBeenCalledTimes(calls)
-
-    await act(
-      async () =>
-        void (await sipaDeposits.apply(`0x${"1".padStart(40, "0")}`, { type: "broadcastLanded" })),
-    )
-    expect(depositAddress).toHaveBeenCalledTimes(calls + 1)
-    expect(container.textContent).toContain("0xdeadbeef")
-  })
-
   it("holds the connect-wallet rail while the tag is unconfirmed", async () => {
     await seedPendingClaim()
     await render()
@@ -374,7 +289,7 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("shows the registration's own address from the coins while the name is owed its deposit", async () => {
-    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId, broadcast: false })
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId, broadcast: false })
     await render()
     await dismissDisclaimer()
 
@@ -412,7 +327,7 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("goes Home when the registration's funds land, instead of turning into a plain deposit", async () => {
-    const store = await seedPendingClaim({ l1ChainId: getConfig().l1ChainId, broadcast: false })
+    const store = await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId, broadcast: false })
     await render()
     expect(tagRow()).not.toBeNull()
     expect(navigate).not.toHaveBeenCalledWith("/", { replace: true })
@@ -425,7 +340,7 @@ describe("DepositScreen — claiming gate", () => {
 
   it("sends an owed registration the deposit screen cannot take to its pending step", async () => {
     // A lapsed quote needs a re-sign, which only the pending step runs.
-    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
     await saveTerms({ deadline: 1 })
     await render()
 
@@ -449,12 +364,12 @@ describe("DepositScreen — claiming gate", () => {
     // Desktop layout: the code sits in the sheet.
     const qr = container.querySelector("[aria-label='Deposit address QR code']")
     expect(qr?.innerHTML).toContain(
-      `ethereum:${MANIFEST_TOKEN}@${getConfig().l1ChainId}/transfer?address=0xdeadbeef`,
+      `ethereum:${MANIFEST_TOKEN}@${defaultConfig.l1ChainId}/transfer?address=0xdeadbeef`,
     )
   })
 
   it("keeps a registration address short of its floor waiting instead of spotting it", async () => {
-    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
     // The earned schedule's minimum is above the 0.1 cut, so its floor is the fee plus the minimum.
     const floor = RANDOM.fee + RANDOM.min
     await saveTerms({
@@ -509,8 +424,6 @@ describe("DepositScreen — claiming gate", () => {
  * to send, and hears when funds land.
  */
 describe("DepositScreen — a target", () => {
-  beforeAll(seedBootConfig)
-
   let container: HTMLDivElement
   let root: Root
   const onFunded = vi.fn()

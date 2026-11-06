@@ -1,7 +1,7 @@
 /**
  * The provisioner sends PostgreSQL a SCRAM-SHA-256 verifier instead of the reader password. Logins
- * here use SCRAM: node-pg connects through the published port and libpq connects to the container's
- * own address, never the container's trusted loopback. A wrong password must fail on both paths.
+ * here use SCRAM: node-pg and libpq (psql) both connect over TCP, never the server's trusted socket. A wrong password
+ * must fail on both paths.
  */
 import { spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -17,7 +17,6 @@ const contractSettings: Record<string, string> = JSON.parse(
   ),
 ).reader.settings
 
-const container = process.env.ZKMONEY_API_TEST_DB_CONTAINER!
 const database = "credential"
 const role = (suffix: string) => `cloud-console-error-report-reader-credential-${suffix}`
 const verifierPattern =
@@ -29,7 +28,7 @@ function provision(name: string, password: string, target = database): string {
   return sql.toString()
 }
 
-/** node-pg SCRAM login through the published port; returns the SQLSTATE on failure. */
+/** node-pg SCRAM login over TCP; returns the SQLSTATE on failure. */
 async function nodeLogin(name: string, password: string, target = database): Promise<string> {
   const client = new pg.Client({ connectionString: readerUrl(name, password, target) })
   try {
@@ -43,30 +42,17 @@ async function nodeLogin(name: string, password: string, target = database): Pro
 }
 
 /**
- * The container's own address, where its pg_hba asks for a password: its bridge address, or loopback on the host's
- * network (test/support/globalSetup.ts sets loopback to scram-sha-256 there).
+ * libpq SCRAM login over TCP to the server's loopback address, where its pg_hba asks for a password (the trusted socket
+ * is psql's other path); credentials travel only in the environment.
  */
-const LOGIN_HOST =
-  process.env.TEST_DB_HOST_NETWORK === "1" ? "127.0.0.1" : '"$(hostname -i | cut -d " " -f 1)"'
-
-/** libpq SCRAM login to the container's own address; credentials travel only in the environment. */
 function libpqLogin(name: string, password: string, target = database): string {
+  const { hostname, port } = new URL(readerUrl(name, password, target))
   const result = spawnSync(
-    "docker",
-    [
-      "exec",
-      "-e",
-      "PGPASSWORD",
-      "-e",
-      "PGUSER",
-      "-e",
-      "PGDATABASE",
-      container,
-      "sh",
-      "-c",
-      `psql -X -h ${LOGIN_HOST} -Atc "SELECT current_user"`,
-    ],
-    { env: { ...process.env, PGPASSWORD: password, PGUSER: name, PGDATABASE: target } },
+    "psql",
+    ["-X", "-h", hostname, "-p", port || "5432", "-Atc", "SELECT current_user"],
+    {
+      env: { ...process.env, PGPASSWORD: password, PGUSER: name, PGDATABASE: target },
+    },
   )
   return result.status === 0 ? result.stdout.toString().trim() : result.stderr.toString()
 }
@@ -237,8 +223,8 @@ describe("reader credential", () => {
     expect(await nodeLogin(name, kept, target)).toBe(name)
     expect(await nodeLogin(name, rejected, target)).toBe("28P01")
 
-    const logs = spawnSync("docker", ["logs", container])
-    const log = logs.stdout.toString() + logs.stderr.toString()
+    // The server's own log, which the provisioner suite's isolated container writes (scripts/provisioner-suite.sh).
+    const log = readFileSync(process.env.ZKMONEY_API_TEST_PGLOG!, "utf8")
     expect(log).toContain(marker)
     expect(log).toContain("Reader holds privileges beyond the projection")
     expect(log).not.toContain(kept)

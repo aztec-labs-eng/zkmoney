@@ -125,9 +125,7 @@ platform platform/wallet.ts -> config/env.ts
 platform platform/wallet.ts -> lib/analytics.ts
 platform platform/wallet.ts -> lib/provingDevice.ts
 platform platform/wallet.ts -> ui/PxeBoot.tsx
-platform platform/xmtp/XmtpMount.tsx -> config/env.ts
 platform platform/xmtp/XmtpMount.tsx -> session/session.ts
-platform platform/xmtp/adapters.ts -> features/contacts/registryResolution.ts
 platform platform/xmtp/xmtpLifecycle.ts -> errors/catalog.copy.ts
 platform platform/xmtp/xmtpLifecycle.ts -> lib/externalState.ts
 rank features/allowance/readAllowanceUsage.ts -> features/broadcasts/slotExecutor.ts
@@ -168,5 +166,4 @@ rank features/savings/SavingsMoveDetailModal.tsx -> features/migration/oldVersio
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/migrationDialog.ts
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/oldVersionWithdraw.ts
 rank features/withdraw/oldVersionSelfRefund.ts -> features/migration/oldVersionWithdraw.ts
-rank features/withdraw/zkMoneyExit.ts -> features/migration/freezeWatch.ts
 rank features/withdraw/zkMoneyExit.ts -> features/migration/oldVersionWithdraw.ts

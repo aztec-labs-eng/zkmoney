@@ -1,6 +1,11 @@
 /** The send-from-wallet sheets, on Ethereum and bridged in: amount, waiting and arrival. */
 export default {
   title: "Send from your wallet",
+  payTitle: "Pay @{payee}",
+  browserOpened: "A page opened in your regular browser at",
+  browserCopyLink: "copy link",
+  browserCopied: "copied",
+  browserOpenedEnd: "and open it there yourself if nothing appeared.",
   bridgeTitle: "Bridge in",
   bridgeButton: "Bridge in",
   review: "Review",

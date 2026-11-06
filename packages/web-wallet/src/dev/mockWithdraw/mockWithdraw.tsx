@@ -23,7 +23,7 @@ import type {
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/front-core"
 import type { BridgeOutQuote, BridgeOutToken } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { bridgeOutChains } from "../../features/withdraw/bridgeOut"
 import type { BridgeOutChain } from "../../features/withdraw/bridgeOut"
 import type { AddressFacts, AddressFactsRead } from "../../features/withdraw/addressFacts"
@@ -202,7 +202,7 @@ interface MockDef {
   speed?: Speed
   /** The private balance in DAI; 1,240.50 when unset. */
   balance?: string
-  seed?: (routes: BridgeOutChain[]) => WithdrawSeed
+  seed?: (routes: BridgeOutChain[], l1ChainId: number) => WithdrawSeed
 }
 
 const RAINBOW = { recipient: RECIPIENT, name: "Rainbow" }
@@ -275,14 +275,14 @@ function bridgeQuote(amountAtomic: bigint, proverTip: bigint): BridgeOutQuote {
 }
 
 /** The withdrawal a status view shows: DAI direct, USDC with $5 of gas, or USDC on Base. */
-function sentPlan(kind: Kind, routes: BridgeOutChain[]): MockSent {
+function sentPlan(kind: Kind, routes: BridgeOutChain[], l1ChainId: number): MockSent {
   const base = { recipient: RECIPIENT, name: "Rainbow", proverTip: TIP, speed: "faster" as const }
   if (kind === "direct")
     return {
       chain: "Ethereum",
       plan: {
         ...base,
-        chainId: getConfig().l1ChainId,
+        chainId: l1ChainId,
         coin: "DAI",
         amountDisplay: "500",
         gasDisplay: "0",
@@ -297,7 +297,7 @@ function sentPlan(kind: Kind, routes: BridgeOutChain[]): MockSent {
       chain: "Ethereum",
       plan: {
         ...base,
-        chainId: getConfig().l1ChainId,
+        chainId: l1ChainId,
         coin: "USDC",
         amountDisplay: "500",
         gasDisplay: "5",
@@ -368,8 +368,8 @@ function sentRecord({ plan }: MockSent, phase: WithdrawalPhase): WithdrawalRecor
 
 const status =
   (kind: Kind, at: { stage?: WithdrawStage; signing?: boolean; phase?: WithdrawalPhase }) =>
-  (routes: BridgeOutChain[]): WithdrawSeed => {
-    const sent = sentPlan(kind, routes)
+  (routes: BridgeOutChain[], l1ChainId: number): WithdrawSeed => {
+    const sent = sentPlan(kind, routes, l1ChainId)
     return {
       entry: {},
       history: kind === "swap" ? AT_STATUS : ["address", "amount", "review", "status"],
@@ -389,8 +389,8 @@ const status =
   }
 
 /** 12.42 DAI to Rainbow on Ethereum with $5 of gas: confirm, prove, release, done. */
-const journey: MockDef["seed"] = (routes) => {
-  const direct = sentPlan("direct", routes)
+const journey: MockDef["seed"] = (routes, l1ChainId) => {
+  const direct = sentPlan("direct", routes, l1ChainId)
   const sent: MockSent = {
     ...direct,
     plan: {
@@ -403,7 +403,7 @@ const journey: MockDef["seed"] = (routes) => {
     },
   }
   return {
-    ...status("direct", { stage: "proving", signing: true })(routes),
+    ...status("direct", { stage: "proving", signing: true })(routes, l1ChainId),
     sent,
     journey: [
       { at: 3_500, signing: false },
@@ -681,8 +681,8 @@ const MOCKS: Record<string, MockDef> = {
 }
 
 /** Every profile route Across serves. */
-function mockRoutes(): BridgeOutChain[] {
-  return bridgeOutChains(DEMO_OXIDE_TUPLE)
+function mockRoutes(config: WebWalletConfig): BridgeOutChain[] {
+  return bridgeOutChains(config, DEMO_OXIDE_TUPLE)
 }
 
 /** Answers like the speed estimator after a short wait: Fast, none, never, or a failure. */
@@ -720,23 +720,23 @@ let ended = false
 let parsed: { search: string; mock: WithdrawMock | undefined } | undefined
 
 /** The mock `/withdraw` was opened with; undefined anywhere else, and outside demo mode. */
-export function mockWithdraw(): WithdrawMock | undefined {
+export function mockWithdraw(config: WebWalletConfig): WithdrawMock | undefined {
   if (!import.meta.env.DEV || typeof window === "undefined" || !isDemoMode()) return undefined
   if (window.location.pathname.replace(/\/$/, "") !== "/withdraw") return undefined
   const search = window.location.search
   if (parsed?.search !== search) {
     ended = false
-    parsed = { search, mock: parse(search) }
+    parsed = { search, mock: parse(search, config) }
   }
   if (ended && parsed.mock?.seed) parsed.mock = { ...parsed.mock, seed: undefined }
   return parsed.mock
 }
 
-function parse(search: string): WithdrawMock | undefined {
+function parse(search: string, config: WebWalletConfig): WithdrawMock | undefined {
   const name = new URLSearchParams(search).get("mock")
   const def = name ? MOCKS[name] : undefined
   if (!name || (!def && name !== "list")) return undefined
-  const routes = def?.noBridge ? [] : mockRoutes()
+  const routes = def?.noBridge ? [] : mockRoutes(config)
   const reads = new Map<string, AddressReads>([
     [RECIPIENT.toLowerCase(), READS[def?.reads ?? "fresh"]],
     [LEDGER.toLowerCase(), READS.fresh],
@@ -759,7 +759,7 @@ function parse(search: string): WithdrawMock | undefined {
     reads,
     speedNode: SPEED_NODE,
     loadSpeed: speedLoader(def?.speed ?? "ready"),
-    seed: def?.seed?.(routes),
+    seed: def?.seed?.(routes, config.l1ChainId),
   }
 }
 
@@ -849,12 +849,15 @@ export function mockSwapQuote({
 }
 
 /** A bridge-out quote after a short wait: $0.10 plus the tip off the amount. */
-export async function mockQuoteBridgeOut(args: {
-  chainId: number
-  token: BridgeOutToken
-  amount: bigint
-  proverTip?: bigint
-}): Promise<BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }> {
+export async function mockQuoteBridgeOut(
+  _page: unknown,
+  args: {
+    chainId: number
+    token: BridgeOutToken
+    amount: bigint
+    proverTip?: bigint
+  },
+): Promise<BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }> {
   const proverTip = args.proverTip ?? 0n
   await new Promise((resolve) => setTimeout(resolve, 500))
   return {

@@ -5,7 +5,6 @@ import { Network } from "@obsidion/sdk"
 import { errorMessage } from "../../../errors/catalog"
 import { depositLimits, isHoldRefusal, type UsdValuation } from "@obsidion/front-core"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
-import { getConfig } from "../../../config/env"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { amountError, floorTo, shortL1Addr, tokenFigure, usdFigure } from "../../../ui/format"
@@ -198,13 +197,13 @@ export function DepositFromWalletModal({
   // The picked token's row: its cap, its capacity bucket and the token it credits.
   const txAmountCap = useRowTxAmountCap(token.settlesIn)
   const depositTokens = useDepositTokens()
-  const config = getConfig()
+  const { config } = useSession().page
   const isSandbox = config.network === Network.SANDBOX
   const [amount, setAmount] = useState(
     fixedAmount ?? (initial?.side === "to" ? initial.amount : ""),
   )
   // Dev `/deposit?mock=` starts at the mocked phase.
-  const seed = import.meta.env.DEV && !payee ? mockDeposit()?.seed?.fund : undefined
+  const seed = import.meta.env.DEV && !payee ? mockDeposit(config)?.seed?.fund : undefined
   // `switching` waits on the wallet's chain switch; `switched` carries on into the send.
   const [phase, setPhase] = useState<"form" | "ready" | "switching" | "switched" | "depositing">(
     seed?.phase ?? "form",
@@ -224,9 +223,13 @@ export function DepositFromWalletModal({
   const [sendingFrom, setSendingFrom] = useState<Hex | null>()
   const account = phase === "depositing" && sendingFrom !== undefined ? sendingFrom : l1.account
   // Read through the app's own L1 node, so the wallet's current chain does not matter.
-  const balance = useL1TokenBalance({ account, token: token.address })
+  const balance = useL1TokenBalance({ account, token: token.address, pace: useSession().page.pace })
   // A later read supersedes the balance a rejected transfer reported.
-  useEffect(() => setShortfall(undefined), [balance])
+  const [read, setRead] = useState(balance)
+  if (read !== balance) {
+    setRead(balance)
+    setShortfall(undefined)
+  }
   const { verdict, cleared, rescreen } = useScreenedAddress(account, "deposit")
   const prompt = useWalletPrompt()
   const session = useSession()
@@ -340,10 +343,14 @@ export function DepositFromWalletModal({
     setMaxed(false)
     setSentText(next)
   }
-  useEffect(() => {
-    if (sentText === undefined) return
-    setAmount(sentText && fee != null ? receivedAmount(sentText, fee, token.decimals) ?? "" : "")
-  }, [sentText, fee, token.decimals])
+  // A typed From amount sets what lands, at the current fee.
+  const received =
+    sentText === undefined
+      ? undefined
+      : sentText && fee != null
+      ? receivedAmount(sentText, fee, token.decimals) ?? ""
+      : ""
+  if (received !== undefined && received !== amount) setAmount(received)
   useEffect(() => {
     onAmount?.(sentText === undefined ? { amount, side: "to" } : { amount: sentText, side: "from" })
   }, [amount, sentText, onAmount])
@@ -527,15 +534,15 @@ export function DepositFromWalletModal({
   const swapped = capacitySymbol !== token.symbol
   const browserNote = stage === "awaiting-browser" && submitUrl && (
     <p className="ww-deposit__note">
-      A page opened in your regular browser at <code>{submitUrl}</code> —{" "}
+      {copy.browserOpened} <code>{submitUrl}</code> —{" "}
       <button
         type="button"
         className="zkm-btn-reset ww-deposit__link"
         onClick={() => copyText(submitUrl)}
       >
-        {copied ? "copied" : "copy link"}
+        {copied ? copy.browserCopied : copy.browserCopyLink}
       </button>{" "}
-      and open it there yourself if nothing appeared.
+      {copy.browserOpenedEnd}
     </p>
   )
   const toName = payee ? `@${payee}` : handle ? fmt(copy.to, { handle }) : copy.toFallback
@@ -554,7 +561,7 @@ export function DepositFromWalletModal({
   const showBalance = !bridgeMode && !!account
   const formView = (
     <AmountStep
-      title={payee ? `Pay @${payee}` : copy.title}
+      title={payee ? fmt(copy.payTitle, { payee }) : copy.title}
       pill={
         account && !bridgeMode
           ? {
@@ -654,7 +661,7 @@ export function DepositFromWalletModal({
   const reviewView = (
     <DepositReview
       icon={<CoinIcon token={token} />}
-      title={payee ? `Pay @${payee}` : copy.title}
+      title={payee ? fmt(copy.payTitle, { payee }) : copy.title}
       from={from}
       to={toName}
       toDetail={!payee && handle ? copy.toFallback : undefined}

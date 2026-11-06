@@ -1,6 +1,7 @@
 /** Guards: the backup entry waits for its reads, fails closed, and counts Savings and refunds. */
 import { act } from "react"
 import { testPage, testCore } from "../../support/page"
+import { assignReads } from "../../support/fakeReads"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
@@ -36,12 +37,7 @@ vi.mock("../../../src/features/registration/registrationResume", () => ({
   }),
 }))
 const DAI = 10n ** 18n
-vi.mock("../../../src/features/token/oxideToken", () => ({
-  currentTxAmountCap: async () => 5n * DAI,
-}))
-vi.mock("../../../src/config/classArtifacts", () => ({ getWebOxideToken: async () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
-  getFeeTokenBridgeTuple: async () => ({}),
   l1PublicClient: () => ({}),
   requireTupleField: () => "0x",
 }))
@@ -66,10 +62,6 @@ vi.mock("../../../src/features/savings/savingsTasks", () => ({
 /** Wall time as the entry reads it. */
 vi.mock("../../../src/lib/clock", () => ({
   wallClock: { get: () => NOW * 1000, subscribe: () => () => {} },
-}))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({}),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -126,6 +118,10 @@ beforeEach(async () => {
   rescanned.set(undefined)
   wake.mockClear()
   const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+  assignReads(open.page.chain, {
+    currentTxAmountCap: async () => 5n * DAI,
+    feeTokenBridgeTuple: async () => ({}),
+  })
   Object.assign(open, {
     paylinkSweep: {
       rescanned: rescanned.readonly,

@@ -699,12 +699,10 @@ export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroo
  * the same function.
  */
 export function stripSettled(record: BackupRotationRecord): BackupRotationRecord {
-  /* eslint-disable @typescript-eslint/no-unused-vars -- the fields a settled record drops */
   const { envelopeHex: _envelope, ...backup } = record.backup
   if (!record.rotation) return { ...record, backup }
   const { signature: _signature, sharedSecretSalt, add, ...rest } = record.rotation
   const { envelope: _sealed, ...addRest } = add
-  /* eslint-enable @typescript-eslint/no-unused-vars */
   const rotation: BackupRotationStored = { ...rest, add: addRest }
   if ((record.fundings.some(fundingLanding) || record.unswept) && sharedSecretSalt) {
     rotation.sharedSecretSalt = sharedSecretSalt

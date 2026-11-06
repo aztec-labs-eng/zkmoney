@@ -1,6 +1,6 @@
 import { groupedCents } from "./groupedCents"
 
-const FINE = new Set(["ETH", "WETH", "BTC", "WBTC", "CBBTC", "TBTC"])
+const FINE: ReadonlySet<string> = new Set(["ETH", "WETH", "BTC", "WBTC", "CBBTC", "TBTC"])
 
 /** The decimals a coin's amounts show: 5 for ETH and BTC coins, 2 for stablecoins. */
 export function displayDecimals(symbol: string): number {

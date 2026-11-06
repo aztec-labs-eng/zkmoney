@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useL1Wallet } from "../../session/l1Wallet"
+import { useSession } from "../../session/session"
 import {
   WithdrawMockList,
   endWithdrawMock,
@@ -114,6 +114,7 @@ function FreshAddressHowTo() {
 function useReportPickerOpened() {
   const atPicker = useMatch("/withdraw") !== null
   const reported = useRef(false)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!atPicker || reported.current) return
     reported.current = true
@@ -133,8 +134,9 @@ export interface WithdrawLocationState {
  */
 export function WithdrawMethodScreen() {
   // Each dev mock mounts its own landing, so its seeded state starts over.
+  const { config } = useSession().page
   const mockKey = import.meta.env.DEV ? useLocation().search : undefined
-  const mock = import.meta.env.DEV ? mockWithdraw() : undefined
+  const mock = import.meta.env.DEV ? mockWithdraw(config) : undefined
   // Dev `/withdraw?mock=list`: links to every mocked view. Production drops it.
   if (import.meta.env.DEV && mock?.name === "list") return <WithdrawMockList />
   return <WithdrawLanding key={mockKey} />
@@ -142,10 +144,10 @@ export function WithdrawMethodScreen() {
 
 function WithdrawLanding() {
   // Dev `/withdraw?mock=<view>` (src/dev/mockWithdraw/mockWithdraw.tsx). Production drops it.
-  const mock = import.meta.env.DEV ? mockWithdraw() : undefined
+  const { config } = useSession().page
+  const mock = import.meta.env.DEV ? mockWithdraw(config) : undefined
   const freshAvailable = useFreshAddressAvailable()
   const available = mock ? true : freshAvailable
-  const config = getConfig()
   const savedWallets = useSavedL1Wallets(Infinity)
   const saved = mock?.saved ?? savedWallets
   const ratings = useWalletPrivacy(savedWallets)
@@ -154,7 +156,7 @@ function WithdrawLanding() {
   const etherfiAvailable = useEtherfiAvailable(etherfiEntryShown && !mock)
   const etherfi = etherfiEntryShown && (mock ? true : etherfiAvailable)
   const tuple = useOxideTuple()
-  const routes = mock?.routes ?? (tuple ? bridgeOutChains(tuple) : [])
+  const routes = mock?.routes ?? (tuple ? bridgeOutChains(config, tuple) : [])
   const withdrawChains = [
     { chainId: config.l1ChainId, name: "Ethereum" },
     ...routes.map(({ chain }) => chain),

@@ -27,7 +27,7 @@ import {
   type OriginChain,
 } from "@obsidion/front-core"
 import type { ConfigBridge, ConfigBridgeChain } from "@obsidion/config-client"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { isDemoMode } from "../../dev/demoFlag"
 import { amountError, usdFigure } from "../../ui/format"
@@ -222,20 +222,17 @@ export function firstDepositNetwork({
   return wallet ?? remembered ?? preferredBridgeChain(networks, l1ChainId)?.chainId ?? l1ChainId
 }
 
-let provider: BridgeInProvider | undefined
-export function bridgeInProvider(): BridgeInProvider | undefined {
-  const bridge = profileBridge()
-  if (!bridge || bridge.provider !== "across") return undefined
+/** The bridge provider `config` names, when this build speaks it. */
+export function bridgeInProvider(config: Pick<WebWalletConfig, "bridge">): BridgeInProvider | undefined {
+  const bridge = profileBridge(config)
+  if (!bridge) return undefined
   // Dev demo: quotes and fills with no provider behind them.
-  if (import.meta.env.DEV && isDemoMode()) {
-    provider ??= createBridgeIn({
+  if (import.meta.env.DEV && isDemoMode())
+    return createBridgeIn({
       provider: "fake",
       fill: async (hash) => (hash === DEMO_PENDING_BRIDGE_IN ? undefined : DEMO_FILL),
     })
-    return provider
-  }
-  provider ??= createBridgeIn({ provider: "across", apiUrl: bridge.apiUrl })
-  return provider
+  return createBridgeIn({ provider: "across", apiUrl: bridge.apiUrl })
 }
 /** Origin-chain reads on `chains`' RPCs. A chain not listed cannot be read. */
 export function originChainReader(chains: () => readonly ConfigBridgeChain[]): OriginChain {
@@ -293,28 +290,29 @@ export function originChainReader(chains: () => readonly ConfigBridgeChain[]): O
   }
 }
 
-const profileOrigin = originChainReader(() => profileBridge()?.chains ?? [])
 /** The session tracker's origin reads; the dev demo's bridge-ins have no origin call. */
-export const bridgeOriginChain: OriginChain = {
-  ...profileOrigin,
-  receipt: (chainId, hash) =>
-    import.meta.env.DEV && isDemoMode()
-      ? Promise.resolve(undefined)
-      : profileOrigin.receipt(chainId, hash),
+export function bridgeOriginChain(config: Pick<WebWalletConfig, "bridge">): OriginChain {
+  const origin = originChainReader(() => profileBridge(config)?.chains ?? [])
+  if (!import.meta.env.DEV || !isDemoMode()) return origin
+  return { ...origin, receipt: () => Promise.resolve(undefined) }
 }
 
-let deposits: AcrossBridgeIn | undefined
 /** The profile's Across deposits by id; none in the dev demo. */
-export function bridgeInDeposits(): BridgeInDepositLookup | undefined {
-  const bridge = profileBridge()
-  if (bridge?.provider !== "across" || (import.meta.env.DEV && isDemoMode())) return undefined
-  deposits ??= new AcrossBridgeIn(bridge.apiUrl)
-  return deposits
+export function bridgeInDeposits(
+  config: Pick<WebWalletConfig, "bridge">,
+): BridgeInDepositLookup | undefined {
+  const bridge = profileBridge(config)
+  if (!bridge || (import.meta.env.DEV && isDemoMode())) return undefined
+  return new AcrossBridgeIn(bridge.apiUrl)
 }
 
 /** The symbol the profile lists for `token` on bridge chain `chainId`. */
-export function listedBridgeSymbol(chainId: number, token: Address): string | undefined {
-  const chain = profileBridge()?.chains.find((c) => c.chainId === chainId)
+export function listedBridgeSymbol(
+  config: Pick<WebWalletConfig, "bridge">,
+  chainId: number,
+  token: Address,
+): string | undefined {
+  const chain = profileBridge(config)?.chains.find((c) => c.chainId === chainId)
   return chain?.in.find((t) => isAddressEqual(tokenAddress(t), token))?.symbol
 }
 
@@ -326,11 +324,11 @@ export function fillReader(client: Pick<PublicClient, "getTransactionReceipt">):
   }
 }
 
-let l1Fills: FillReader | undefined
-/** Bridge fills on the profile's L1. */
-export const bridgeFills: FillReader = {
-  fill: (hash, recipient) =>
-    (l1Fills ??= fillReader(l1PublicClient(getConfig()))).fill(hash, recipient),
+
+/** Bridge fills on `config`'s L1, over a client built on the first read. */
+export function bridgeFills(config: WebWalletConfig): FillReader {
+  let reader: FillReader | undefined
+  return { fill: (hash, recipient) => (reader ??= fillReader(l1PublicClient(config))).fill(hash, recipient) }
 }
 
 const DEMO_FILL = `0x${"d".repeat(64)}` as const

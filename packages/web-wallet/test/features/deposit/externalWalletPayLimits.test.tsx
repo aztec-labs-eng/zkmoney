@@ -36,32 +36,8 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
   useRowTxAmountCap: () => 5166n * 10n ** 18n,
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({
-    network: "sandbox",
-    l1ChainId: 31337,
-    bridge: {
-      provider: "across",
-      apiUrl: "https://across.example/api",
-      chains: [
-        {
-          chainId: 8453,
-          name: "Base",
-          etaMinutes: 7,
-          rpcUrl: "",
-          in: [{ symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" }],
-          out: [],
-        },
-      ],
-    },
-  }),
-}))
-// About limits reads the manifest for its policy section. The allowance hook is NOT mocked: the request page has no
-// AccountProvider, so the sheet must not reach useSponsoredAllowance here.
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({ token: L1_TOKEN }),
-}))
+// The allowance hook is NOT mocked: the request page has no AccountProvider, so the sheet must not
+// reach useSponsoredAllowance here.
 // The sandbox's one-row table.
 vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
   mockLoadDepositFacts(importOriginal, () =>
@@ -122,13 +98,32 @@ const { depositCapacityStore } = await import("../../../src/features/deposit/cap
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession())
+const { defaultConfig } = await import("../../support/page")
+/** The sandbox with an Across bridge that brings USDC in from Base. */
+const config = {
+  ...defaultConfig,
+  bridge: {
+    provider: "across" as const,
+    apiUrl: "https://across.example/api",
+    chains: [
+      {
+        chainId: 8453,
+        name: "Base",
+        etaMinutes: 7,
+        rpcUrl: "",
+        in: [{ symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as const }],
+        out: [],
+      },
+    ],
+  },
+}
+beforeEach(() => void openTestSession({ config, primed: { tuple: { token: L1_TOKEN } as never } }))
 afterEach(closeSession)
 
 /** A new read of the active bucket, as the store's poll or Check again would make. */
 const reread = async () => {
   await act(async () => {
-    await depositCapacityStore(FAKE_ACTIVE_KEY).retry()
+    await depositCapacityStore({} as never, FAKE_ACTIVE_KEY).retry()
   })
   for (let i = 0; i < 3; i++) await act(async () => {})
 }

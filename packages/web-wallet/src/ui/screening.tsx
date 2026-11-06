@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react"
-import { useAddressScreening, useScreener } from "@obsidion/front-core"
+import { useEffect, useMemo } from "react"
+import { useAddressScreening, useLookup, useScreener } from "@obsidion/front-core"
 import { fireEvent } from "../lib/analytics"
 
 export type ScreeningVerdict = ReturnType<typeof useAddressScreening>["lastScreened"]
@@ -16,27 +16,16 @@ export function useScreenedAddress(
 ) {
   const screener = useScreener()
   const { lastScreened, screen } = useAddressScreening(screener)
-  const debounceMs = opts.debounceMs ?? 0
-  // The address this hook has asked about: an earlier verdict for an address typed again waits
-  // for its new screen.
-  const [asked, setAsked] = useState<string | null>(null)
-  if (asked !== null && asked !== address) setAsked(null)
-  useEffect(() => {
-    if (!address) {
-      void screen("")
-      return
-    }
-    const timer = setTimeout(() => {
-      setAsked(address)
-      void screen(address)
-    }, debounceMs)
-    return () => clearTimeout(timer)
-  }, [address, debounceMs, screen])
+  // A screener that changes screens the address again.
+  const asked = useMemo(() => (address ? { address, screen } : undefined), [address, screen])
+  const lookup = useLookup(asked, (a) => a.screen(a.address), { delayMs: opts.debounceMs ?? 0 })
 
+  // An earlier verdict for an address typed again waits for its new screen.
   const verdict =
-    address && asked === address && lastScreened?.address === address.toLowerCase()
+    address && lookup.status === "answered" && lastScreened?.address === address.toLowerCase()
       ? lastScreened
       : null
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (verdict?.status === "blocked") fireEvent("screening_blocked", { flow })
   }, [verdict?.status, verdict?.address, flow])

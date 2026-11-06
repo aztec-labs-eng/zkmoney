@@ -10,7 +10,6 @@
 import { Link } from "react-router-dom"
 import { parseUnits } from "viem"
 import type { BridgeInProvider, RequestInlinePacket } from "@obsidion/front-core"
-import { getConfig } from "../config/env"
 import { buildErc20TransferUri } from "../features/requests/eip681"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { isDemoMode } from "./demoFlag"
@@ -23,6 +22,7 @@ import {
   SIPA,
   type BridgeStatus,
   type DepositSeed,
+  type MockConfig,
 } from "./mockDeposit"
 
 const REQUESTED = parseUnits("25", 18)
@@ -92,14 +92,14 @@ let ended = false
 let parsed: { at: string; mock: PayMock | undefined } | undefined
 
 /** The mock `/pay/<tag>` was opened with; undefined anywhere else, and outside demo mode. */
-export function mockPay(): PayMock | undefined {
+export function mockPay(config: MockConfig): PayMock | undefined {
   if (!import.meta.env.DEV || typeof window === "undefined" || !isDemoMode()) return undefined
   const tag = /^\/pay\/([^/]+)\/?$/.exec(window.location.pathname)?.[1]
   if (!tag) return undefined
   const at = `${tag}${window.location.search}`
   if (parsed?.at !== at) {
     ended = false
-    parsed = { at, mock: parse(decodeURIComponent(tag).toLowerCase(), window.location.search) }
+    parsed = { at, mock: parse(decodeURIComponent(tag).toLowerCase(), window.location.search, config) }
   }
   if (ended && parsed.mock?.seed) parsed.mock = { ...parsed.mock, seed: undefined }
   return parsed.mock
@@ -110,12 +110,12 @@ export function endPayMock(): void {
   ended = true
 }
 
-function parse(tag: string, search: string): PayMock | undefined {
+function parse(tag: string, search: string, config: MockConfig): PayMock | undefined {
   const q = new URLSearchParams(search)
   const name = q.get("mock")
   const def = name && name !== "list" ? MOCKS[name] : undefined
   if (!name || (name !== "list" && !def)) return undefined
-  const l1ChainId = getConfig().l1ChainId
+  const { l1ChainId } = config
   const packet: RequestInlinePacket = {
     requestId: `0x00${"5a".repeat(31)}`,
     requesterTag: tag,
@@ -139,7 +139,7 @@ function parse(tag: string, search: string): PayMock | undefined {
     deployment: "active",
   }
   if (!def) return { name, packet, result, connected: false }
-  const chainId = chainFor(q.get("network"), true)
+  const chainId = chainFor(q.get("network"), true, config)
   const symbol = q.get("coin")?.toUpperCase() ?? "USDC"
   const bridge = def.bridge && {
     step: def.bridge.step,
@@ -160,8 +160,8 @@ function parse(tag: string, search: string): PayMock | undefined {
 let provider: BridgeInProvider | undefined
 /** The deposit mock's quotes; every status read finds the bridge still pending, so nothing reads
  *  an origin chain. */
-export function mockPayBridgeIn(): BridgeInProvider {
-  provider ??= { ...mockBridgeIn(), status: async () => ({ status: "pending" }) }
+export function mockPayBridgeIn(config: MockConfig): BridgeInProvider {
+  provider ??= { ...mockBridgeIn(config), status: async () => ({ status: "pending" }) }
   return provider
 }
 

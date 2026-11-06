@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import styles from "./RingLoader.module.css"
+import { useDomEffect } from "../../useDomEffect"
 
 /**
  * Bridging: the front and back faces flip. Arriving: the landing coin breathes. Arrived and failed:
@@ -48,7 +49,7 @@ export function RingLoader({
       ? center
       : undefined
   if (displayed !== phase && !waitOn) setDisplayed(phase)
-  useEffect(() => {
+  useDomEffect(() => {
     const el = waitOn?.current
     if (!el) return
     const settle = (e: AnimationEvent) => e.target === el && setDisplayed(phase)

@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type AnimationEventHandler, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react"
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type AnimationEventHandler, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
+import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
 const SuspensionContext = createContext<{
@@ -20,7 +21,7 @@ export function ModalSuspension({ suspended, children }: { suspended: boolean; c
     else modal.resume()
     return () => { modals.current.delete(modal) }
   }, [])
-  useLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     active.current = suspended
     // Close from the top down; reopen in original show order so nested sheets stay on top.
     const stack = [...modals.current]
@@ -39,7 +40,9 @@ export function ModalSuspension({ suspended, children }: { suspended: boolean; c
  * non-modal so the prompt mounts on the body.
  */
 type DialogLayer = { reopen: () => void }
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const layers = new Set<DialogLayer>()
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let nonModal = false
 
 if (typeof window !== "undefined") {
@@ -168,7 +171,7 @@ function useDialogFocus() {
   const opened = useRef(false)
   const paused = useRef(false)
   const cleanupCloseEvents = useRef(0)
-  useLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     closing.current = false
     const dialog = overlay.current
     return () => {
@@ -191,7 +194,7 @@ function useDialogFocus() {
     }
   }, [])
   // Previous passive cleanups (including the menu) restore their opener before this capture.
-  useEffect(() => {
+  useDomEffect(() => {
     const dialog = overlay.current
     if (!dialog?.isConnected || closing.current) return
     opener.current = document.activeElement
@@ -272,7 +275,7 @@ export function ModalFrame({ label, role = "dialog", onClose, overlayClassName, 
     if (frameRef) frameRef.current = node
   }, [overlay, frameRef])
   useKeyboardInset(overlay)
-  useLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     const dialog = overlay.current
     // Native dismissal may change the step while keeping this frame mounted.
     if (!suspended && !paused.current && opened.current && dialog?.isConnected && !dialog.open && !closing.current) {
@@ -582,8 +585,8 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     observer.observe(next)
     detach.current = () => observer.disconnect()
   }, [dialog, enabled])
-  useLayoutEffect(sync)
-  useLayoutEffect(() => () => {
+  useDomLayoutEffect(sync)
+  useDomLayoutEffect(() => () => {
     detach.current?.()
     stop.current?.()
     card.current = null
@@ -656,11 +659,11 @@ export function Modal({
 }) {
   const steps = useContext(StepsContext)
   const stepDir = useStepDir(step ?? "", stepDepth)
-  useLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     steps?.setClose(onClose)
   })
   // A new step is a new card, keyed below; the host sees it only when told.
-  useLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     steps?.sync()
   }, [steps, step])
   const card = (

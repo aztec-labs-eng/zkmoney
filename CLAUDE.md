@@ -57,7 +57,7 @@ Repository invariants run on every CI run that passes the draft guard, independe
 
 The wallet is being refactored in place, one vertical slice at a time ([plan](./docs/proposals/web-wallet-rewrite.md#10-in-place-refactor-path-recommended-2026-10-22)). Every prompt or change that builds a slice starts from [the refactor preamble](./docs/proposals/web-wallet-refactor-preamble.md): its architecture rules, the invariants that must survive, the test policy and the stop-and-report cases.
 
-Migrated code meets one criterion: ESLint rules plus the repo's Prettier format, from `@obsidion/lint-config`, run by the package's `typecheck`. A slice adds the paths it migrated to its package's `eslint.config.mjs`; it never weakens the rules.
+Migrated code meets one criterion: ESLint rules plus the repo's Prettier format, from `@obsidion/lint-config`, run by the package's `typecheck`. A slice adds the paths it migrated to its package's `eslint.config.mjs`; it never weakens the rules. The debt rules (module state, effect hooks, page singletons) cover all of `src/` in web-wallet, front-core and passkey-web: each existing case carries an `eslint-disable` comment that names its rule and `-- ZKM-<n>`, slice-check fails when an issue's count rises, and a slice deletes its issue's disables.
 
 ## Workflow rule: public wallet export
 
@@ -75,6 +75,10 @@ Several agents share one host, and a package's full suite uses every core: the w
 - Run the package's full `pnpm test` once, after the narrow tests pass.
 - Write the full run's output to a log file and read the log: `LOG=<scratch dir>/test.log; pnpm test > "$LOG" 2>&1; echo rc=$?`, then `grep -E "FAIL|Test Files|Tests " "$LOG"`. Do not rerun a suite to see other lines of its output.
 - If a failure may predate your change, rerun only the failing files with your change reverted. Do not rerun the full suite for that.
+
+## Workflow rule: give a flaky test a retry entry
+
+A CI test that fails and then passes with no change, or fails for a reason unrelated to the change, is a flake. Do not rerun CI until it passes. Add a `.test_patterns.yml` retry entry for it, with the fields and the Linear link that [flaky tests](./docs/conventions/test-all.md#flaky-tests) lists. When the PR merges, LabsBox starts a session that fixes the flake and removes the entry.
 
 ## Style
 
@@ -135,7 +139,7 @@ pnpm build:sdk                                  # From a clean checkout: build t
 cd packages/sdk && pnpm test                   # SDK sandbox-free unit tests
 cd packages/sdk && pnpm test:sandbox <path> # Selected SDK integration tests (needs a sandbox)
 cd packages/front-core && pnpm test            # Front-core tests (Vitest)
-cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a local anvil (needs Foundry)
+cd packages/front-core && pnpm test:l1         # L1 recovery tests, each on an in-process L1 sim
 cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres
 pnpm build:backend                              # Aggregate build/typecheck across all backend services
 cd packages/web-wallet && pnpm typecheck        # Incremental; about 10s after the first run
@@ -234,7 +238,7 @@ Listed bottom-up; each layer may import from any layer below it, never from a la
 numbering is a strict ordering — `core` is the deepest, `web-wallet` is the shallowest, and the
 dependency arrows only point downward.
 
-**1. `@obsidion/core`** — The dependency-free leaf. Shared types and constants live under `./types` and `./constants`; narrowly scoped platform-neutral domain foundations live under explicit subpaths such as `./oxide`; there is no root export. `./errors` is the shared `WalletError`, error codes and helpers. It has zero workspace or runtime dependencies and pulls `@aztec/*` only through type-only `devDependencies`. This is the lever that lets backend code share manifest validation/acquisition and other foundations without building contract artifacts or taking the frontend graph. Do not turn it into a generic helper bucket: code belongs here only when it is cross-layer, platform-neutral, dependency-free, and cohesive with a named core subpath.
+**1. `@obsidion/core`** — The dependency-free leaf. Shared types and constants live under `./types` and `./constants`; narrowly scoped platform-neutral domain foundations live under explicit subpaths such as `./oxide`; there is no root export. `./errors` is the shared `WalletError`, error codes and helpers. `./cadence` is `Pace`, the per-page object every poll on outside state waits on; it holds no module state. It has zero workspace or runtime dependencies and pulls `@aztec/*` only through type-only `devDependencies`. This is the lever that lets backend code share manifest validation/acquisition and other foundations without building contract artifacts or taking the frontend graph. Do not turn it into a generic helper bucket: code belongs here only when it is cross-layer, platform-neutral, dependency-free, and cohesive with a named core subpath.
 
 **2. `@obsidion/contracts`** — Noir contract artifacts, contract codegen output, and the TS service
 layer that loads compiled artifacts into PXE. If it touches a `.nr` file, a generated artifact, or
@@ -255,7 +259,7 @@ Depends on sdk for on-chain types and a few utility entry points; never originat
 call of its own. It is becoming framework-free: `src/engine/` holds the primitives (`memoryStore`,
 `derived`, `batch`, the catch-up flag, the ticking `clock`, the async `Database` over a platform's
 `DatabaseBackend` with `persistentStore` and its indexed queries on it, error codes, and the task
-runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
+runtime `startRuntime`, whose backoff the `Database` keeps and whose cadence waits on the page's `Pace`), the domain stores built on them (`balances`,
 the account's last balance reads, written by the sync coordinator and fenced by anchor in
 `balanceTransition`, read by the views as bigint through `useSession().balances`; `transfers`, every transfer the
 chain shows that this device did not start; `requests`, which

@@ -10,6 +10,7 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import type { Address, Hex } from "viem"
+import { sepolia } from "viem/chains"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import * as copy from "../../../src/features/limits/limitsCopy"
 import errorWords from "../../../src/errors/catalog.copy"
@@ -33,14 +34,6 @@ const h = vi.hoisted(() => ({
   observer: { retry: (sipa: string) => h.retry(sipa) },
 }))
 
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({
-    l1ChainId: 11155111,
-    l1RpcUrl: "http://127.0.0.1:8545",
-    l1Chain: { name: "Sepolia", blockExplorers: { default: { url: EXPLORER } } },
-  }),
-}))
 vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/l1Wallet")>()),
   useL1Wallet: () => ({
@@ -160,6 +153,8 @@ const { SweepRefusedError } = await import("../../../src/features/sipa/sipaSweep
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
+const { defaultConfig } = await import("../../support/page")
+const config = { ...defaultConfig, l1ChainId: sepolia.id, l1Chain: sepolia }
 
 declare global {
   // eslint-disable-next-line no-var
@@ -183,7 +178,8 @@ const stuck = {
 
 beforeEach(
   () =>
-    openTestSession({ auth: fakeAuth(), sipaProcessingObserver: h.observer }).registrations.ready,
+    openTestSession({ config, auth: fakeAuth(), sipaProcessingObserver: h.observer }).registrations
+      .ready,
 )
 afterEach(closeSession)
 
@@ -491,7 +487,8 @@ describe("DepositExitModal — registration-backed deposit", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     localStorage.clear()
     h.wallet.current = {}
-    await openTestSession({ auth: fakeAuth(), wallet: h.wallet.current }).registrations.ready
+    await openTestSession({ config, auth: fakeAuth(), wallet: h.wallet.current }).registrations
+      .ready
     h.reusePasskeyAccount.mockResolvedValue({ secretKey: "0x1" })
     h.manualRegistrationSweep.mockResolvedValue(SWEEP_HASH)
   })
@@ -808,6 +805,7 @@ describe("StrandedRecoveryModal", () => {
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     await openTestSession({
+      config,
       auth: fakeAuth(),
       wallet: { networkId: "0x00000000000000000000000000000000000000e1" },
     }).registrations.ready

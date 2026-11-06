@@ -6,7 +6,6 @@ import {
   type PortalCapacityStore,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
-import { getConfig } from "../../../src/config/env"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
@@ -94,8 +93,8 @@ const storeNow = () => Date.now() + (checkedAgain && capacityState() === "clears
 
 const stores = new Map<string, PortalCapacityStore>()
 
-export const depositCapacityStore: typeof actual.depositCapacityStore = (key) => {
-  if (!isDemoMode()) return actual.depositCapacityStore(key)
+export const depositCapacityStore: typeof actual.depositCapacityStore = (page, key) => {
+  if (!isDemoMode()) return actual.depositCapacityStore(page, key)
   const id = `${key.chainId}|${key.portal.toLowerCase()}|${key.token.toLowerCase()}`
   let store = stores.get(id)
   if (!store) {
@@ -106,10 +105,10 @@ export const depositCapacityStore: typeof actual.depositCapacityStore = (key) =>
 }
 
 /** The demo tuple has no chain id; the demo's configured L1 chain stands in. */
-export const activeCapacityKey: typeof actual.activeCapacityKey = async (rowToken) => {
-  if (!isDemoMode()) return actual.activeCapacityKey(rowToken)
+export const activeCapacityKey: typeof actual.activeCapacityKey = async (page, rowToken) => {
+  if (!isDemoMode()) return actual.activeCapacityKey(page, rowToken)
   return portalCapacityKey({
-    chainId: getConfig().l1ChainId,
+    chainId: page.config.l1ChainId,
     portal: DEMO_OXIDE_TUPLE.portal,
     token: DEMO_OXIDE_TUPLE.token,
   })

@@ -3,6 +3,7 @@
  * wallet signs the provider's approvals and then its bridge call on the origin chain, and the sheet
  * follows the bridge until it fills or comes back.
  */
+import { createPace } from "@obsidion/core/cadence"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -129,9 +130,21 @@ function openTestSession() {
     db,
     milestones: { after: async () => true, reached: () => false },
     visible: core.memoryStore(true).readonly,
+    pace: createPace(),
   })
   const contacts = core.createContacts({ db })
-  return { bridgeIns, contacts, tasks: { bridgeInTracker: tracker }, wake: runtime.wake, runtime }
+  const sipaDeposits = core.createSipaDeposits({ db, account: true })
+  // The sheet reads only the dev mock's seed off the page's config, and demo mode is off.
+  const page = { config: {} }
+  return {
+    bridgeIns,
+    contacts,
+    page,
+    sipaDeposits,
+    tasks: { bridgeInTracker: tracker },
+    wake: runtime.wake,
+    runtime,
+  }
 }
 
 const session = () => live.session as ReturnType<typeof openTestSession>

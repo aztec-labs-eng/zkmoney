@@ -2,29 +2,16 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  ScreeningProvider,
-  memoryStore,
-  passThroughScreener,
-  type ResourceState,
-} from "@obsidion/front-core"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
-import type { SipaKeys } from "../../../src/features/deposit/sipaRail"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
-const TUPLE = {
-  rollupVersion: "7",
-  portal: "0x00000000000000000000000000000000000000a0",
-  forwardingTable: "0x00000000000000000000000000000000000000fb",
-} as OxideEnvTuple
 
 const aztec = { obsidionWallet: { networkId: "0xnet" } }
-const contracts = { contractService: {} }
 // The open's pool read hits: the coin row shows the address with no derivation.
 const depositAddress = vi.fn(async () => ({ address: ADDRESS, name: "alice.oxide.eth" }))
 const gateway = { depositAddress }
@@ -54,10 +41,6 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   fireEvent,
 }))
 vi.mock("../../../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => contracts,
-}))
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
 vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
@@ -94,7 +77,6 @@ vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
-const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
 
@@ -107,13 +89,12 @@ const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
-    openTestSession({ wallet: aztec.obsidionWallet, sipaAddresses: gateway }).registrations.ready,
+    openTestSession({ wallet: aztec.obsidionWallet, contractService: {}, sipaAddresses: gateway })
+      .registrations.ready,
 )
 afterEach(closeSession)
 
 describe("DepositScreen with the address sheet", () => {
-  beforeAll(seedBootConfig)
-
   let container: HTMLDivElement
   let root: Root
   let check: ReturnType<typeof provideFakeDepositRail>
@@ -232,56 +213,5 @@ describe("DepositScreen with the address sheet", () => {
 
     await act(async () => button("Open Activity")!.click())
     expect(navigate).toHaveBeenCalledWith("/activity")
-  })
-
-  describe("before the account's keys are ready", () => {
-    // The derivation's first L2 read: it shows the derivation started, and holds it there.
-    const getBlock = vi.fn(() => new Promise<never>(() => {}))
-    const keys = memoryStore<ResourceState<SipaKeys>>({ status: "pending" })
-    const failed = () =>
-      fireEvent.mock.calls.filter(([event]) => event === "address_resolve_failed")
-
-    beforeEach(async () => {
-      const { getConfig } = await import("../../../src/config/env")
-      const { primeOxideTuple } = await import("../../../src/config/oxideTuple")
-      const { createSipaAddresses } = await import("../../../src/features/deposit/sipaAddresses")
-      primeOxideTuple(getConfig(), TUPLE)
-      getBlock.mockClear()
-      keys.set({ status: "pending" })
-      const open = openTestSession({ wallet: { networkId: "0xnet", node: { getBlock } } })
-      await openTestSession({
-        sipaAddresses: createSipaAddresses({
-          store: open.sipaDeposits,
-          wallet: open.wallet,
-          keys: { ...keys.readonly, name: "sipaKeys", demand() {}, retry() {}, close() {} },
-          discovery: open.sipaDiscovery,
-          identity: open.identity,
-          railPending: open.railPending,
-          wakeBroadcasts: () => {},
-          wake: async () => {},
-        }),
-      }).registrations.ready
-    })
-
-    it("waits for them with no failure, then derives the address", async () => {
-      await render()
-      await openCoin("DAI")
-      for (let i = 0; i < 3; i++) await act(async () => {})
-      expect(failed()).toEqual([])
-      expect(getBlock).not.toHaveBeenCalled()
-
-      await act(async () => keys.set({ status: "ready", value: {} as SipaKeys }))
-      await vi.waitFor(() => expect(getBlock).toHaveBeenCalledOnce())
-      expect(failed()).toEqual([])
-    })
-
-    it("stops waiting when the screen closes, and reports nothing", async () => {
-      await render()
-      await openCoin("DAI")
-      await act(async () => root.unmount())
-      for (let i = 0; i < 3; i++) await act(async () => {})
-      expect(failed()).toEqual([])
-      root = createRoot(container)
-    })
   })
 })

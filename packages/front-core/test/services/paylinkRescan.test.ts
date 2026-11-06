@@ -192,7 +192,8 @@ describe("rebuildPaylinks", () => {
 
   // Claimed at the claim's block, whose time the source reads as 5_000.
   const CLAIMED = { isClaimed: true, claimedAt: 5_000, claimedBy: "self" }
-  const REFUNDED = { isRefunded: true, refundTxHash: "0xpayout" }
+  // Refunded 4 s after its funding: a cancel.
+  const REFUNDED = { isRefunded: true, refundTxHash: "0xpayout", refundKind: "cancel" }
   it.each([
     [
       "no payout: someone else claimed it",
@@ -267,6 +268,61 @@ describe("rebuildPaylinks", () => {
     } else {
       expect(payouts(store)).toEqual([])
     }
+  })
+})
+
+describe("a rebuilt refund's kind", () => {
+  const HOUR = 3_600_000
+  const payout = event({
+    txHash: "0xpayout",
+    from: "0xescrow",
+    to: ME,
+    blockNumber: 12,
+    paylinkCreated: undefined,
+    memo: undefined,
+  })
+  const atTimes = (deps: ReturnType<typeof makeDeps>["deps"], payoutAt: number | undefined) =>
+    deps.source.blockTimestampMs.mockImplementation(async (b: number) =>
+      b === 10 ? 1_000 : b === 12 ? payoutAt : undefined,
+    )
+
+  // Another device reads "Cancelled" where the creator's device does, not "Refunded".
+  it.each([
+    ["a cancel within a day of its funding", 1_000 + 22 * HOUR, "cancel"],
+    ["unnamed later, with no expiry to read", 1_000 + 30 * HOUR, undefined],
+    ["unnamed with no block time for it", undefined, undefined],
+  ])("reads a spent link's refund as %s", async (_, payoutAt, kind) => {
+    const { deps, store } = makeDeps([event({}), payout], {
+      paylinkClaimBlock: vi.fn(async () => 12),
+    })
+    atTimes(deps, payoutAt)
+
+    await rebuildPaylinks(deps)
+
+    const [written] = await filed(store)
+    expect(written).toMatchObject({ isRefunded: true })
+    expect((written as { refundKind?: string }).refundKind).toBe(kind)
+  })
+
+  it.each([
+    ["a cancel before it", 150_000, "cancel"],
+    ["a reclaim after it", 300_000, "reclaim"],
+    ["unnamed with no block time for it", undefined, undefined],
+  ])("reads a refund landing on a row that kept its expiry as %s", async (_, at, kind) => {
+    const { deps } = makeDeps([event({})])
+    const storage = seededActivity()
+    const pass = () =>
+      rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
+    // Rebuilt while unspent: its note gives the expiry, 200 s.
+    await pass()
+
+    deps.source.listIncoming.mockResolvedValue([event({}), payout])
+    atTimes(deps, at)
+    await pass()
+
+    const link = (await rowsOf(storage)).find((r) => r.txHash === "0x1") as PaylinkTransaction
+    expect(link).toMatchObject({ isRefunded: true })
+    expect(link.refundKind).toBe(kind)
   })
 })
 

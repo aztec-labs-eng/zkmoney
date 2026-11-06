@@ -1,4 +1,5 @@
 /** Guards: it refreshes while open and on focus, the newest read wins, a failed read keeps it. */
+import { createPace } from "@obsidion/core/cadence"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -9,6 +10,8 @@ vi.mock("../../../../src/features/deposit/l1DepositTokenBalance", () => ({
   readL1DepositTokenBalance: () => readL1DepositTokenBalance(),
 }))
 
+const { closeSession } = await import("../../../../src/session/session")
+const { openTestSession } = await import("../../../support/session")
 const { L1_BALANCE_REFRESH_MS, useL1TokenBalance } = await import(
   "../../../../src/features/deposit/useL1TokenBalance"
 )
@@ -21,9 +24,10 @@ const holds = (raw: bigint): L1TokenBalance => ({
   decimals: 0,
 })
 
+const pace = createPace()
 let balance: L1TokenBalance | undefined
 function Probe() {
-  balance = useL1TokenBalance({ account: "0x1" })
+  balance = useL1TokenBalance({ account: "0x1", pace })
   return null
 }
 
@@ -31,10 +35,12 @@ let root: Root
 beforeEach(() => {
   vi.useFakeTimers()
   readL1DepositTokenBalance.mockReset().mockImplementation(async () => holds(0n))
+  openTestSession()
   root = createRoot(document.createElement("div"))
 })
 afterEach(() => {
   act(() => root.unmount())
+  closeSession()
   vi.useRealTimers()
 })
 

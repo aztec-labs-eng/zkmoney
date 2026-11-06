@@ -2,10 +2,12 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { TxHash } from "@aztec-labs/stdlib/tx"
 import { setupTest } from "../../../sdk/test/utils/helper.js"
 import { lightWorld } from "../../../sdk/test/lightnode/snapshots.js"
 import type { World } from "../../../sdk/test/lightnode/world.js"
-import { createTransfers, type Transfers } from "../../src/engine/transfers"
+import { createTransfers } from "../../src/engine/transfers"
+import type { Transfers } from "../../src/engine/transfers"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
@@ -63,15 +65,17 @@ const notificationIdFor = (o: ConfirmationOutcome): string | null => {
   }
 }
 
+type Setup = Awaited<ReturnType<typeof setupTest>>
+
 describe("reorg e2e (light node)", () => {
-  let node: any
-  let wallet: any
-  let adminAddress: any
-  let sendOptions: any
+  let node: Setup["node"]
+  let wallet: Setup["wallet"]
+  let adminAddress: ReturnType<Setup["accounts"][number]["getAddress"]>
+  let sendOptions: Awaited<ReturnType<Setup["wallet"]["getDefaultSendOptions"]>>
   let storage: Transfers
   let rollupAddress: string
 
-  const txHashObjs = new Map<string, unknown>()
+  const txHashObjs = new Map<string, TxHash>()
   const outcomes: ConfirmationOutcome[] = []
   const activeMonitors = new Set<PausableSerialTask>()
   /** The light node behind the test's node client: its sequencer pause and its unwind. */
@@ -124,20 +128,17 @@ describe("reorg e2e (light node)", () => {
    * Submit a fresh Schnorr account deploy, the lightest tx there is. A rollback can leave the PXE anchored on a
    * pruned block; it re-anchors on its next sync, so retry the simulation a few times.
    */
-  const sendAccountDeploy = async (): Promise<any> => {
+  const sendAccountDeploy = async () => {
     const manager = await wallet.createSchnorrAccount(Fr.random(), Fr.random())
-    const instance = await manager.getInstance()
     const deployMethod = await manager.getDeployMethod()
-    const deployOpts = {
-      from: NO_FROM,
-      universalDeploy: true,
-      contractAddressSalt: instance.salt,
-      fee: sendOptions.fee,
-      wait: NO_WAIT,
-    }
     for (let attempt = 1; ; attempt++) {
       try {
-        return await deployMethod.send(deployOpts)
+        return await deployMethod.send({
+          // NO_FROM locks the deployer to universal.
+          from: NO_FROM,
+          fee: sendOptions.fee,
+          wait: NO_WAIT,
+        })
       } catch (err) {
         const msg = String((err as { message?: string })?.message ?? err)
         // "Block hash … not found when resolving query" is the node refusing a query anchored on

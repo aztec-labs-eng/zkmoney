@@ -24,9 +24,8 @@ import {
   type WithdrawalExit,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { getConfig } from "../../../config/env"
-import { ensClient } from "../../../lib/ens"
 import { fmt } from "../../../lib/fmt"
+import { useSession } from "../../../session/session"
 import { recoveryCopy } from "../../../features/backupPasskey/backupPasskeyCopy"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"
@@ -39,7 +38,7 @@ import {
   oldVersionRefundOffer,
   withdrawalSent,
 } from "../../../features/withdraw/oldVersionWithdrawals"
-import { l1TxUrl } from "../../detailRows"
+import { useL1Links } from "../../detailRows"
 import { rowTimestamp, shortL1Addr, tokenFigure, usdFigure } from "../../format"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import { ChainIcon } from "../../ChainIcon"
@@ -190,14 +189,15 @@ function TxRow({ item }: { item: RowItem }) {
                     actionStyle: gradient,
                     onClick: () =>
                       host.shareLink(
-                        paylinkRowShareUrl(row.paylink!),
+                        paylinkRowShareUrl(row.paylink!, host.network),
                         fmt(copy.shareText, { amount: figure }),
                       ),
                   }
                 : {
                     title: host.copiedLinkId === row.id ? copy.action.copied : copy.action.copyLink,
                     actionStyle: gradient,
-                    onClick: () => host.copyLink(row.id, paylinkRowShareUrl(row.paylink!)),
+                    onClick: () =>
+                      host.copyLink(row.id, paylinkRowShareUrl(row.paylink!, host.network)),
                   },
             ]
           : []),
@@ -212,7 +212,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
   const migration = intent === "migration"
   // A burn to a backup passkey's deposit address pays for the key; the add has this one row.
   const backup = intent === "backup"
-  const ensName = useEnsName(record.recipient, ensClient)
+  const ensName = useEnsName(record.recipient, useSession().page.chain.ensName)
   const hash = record.l2TxHash
   return (
     <ActivityListRow
@@ -313,7 +313,7 @@ function UpgradeRow({ item }: { item: Of<"upgrade"> }) {
   const value = upgradeRunValue(run, host.upgradePricing)
   return (
     <ActivityListRow
-      counterparty={upgradeRunTitle[upgradeRunAccount(run.run)]}
+      counterparty={upgradeRunTitle[upgradeRunAccount(useSession().page.config, run.run)]}
       counterpartyBadge={
         run.complete
           ? total === 1
@@ -372,7 +372,12 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           ? arriving.net !== undefined
             ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
             : ""
-          : depositRowAmount(record, !!offer, host.depositDecimals(record.tokenAddress))
+          : depositRowAmount(
+              record,
+              !!offer,
+              host.depositDecimals(record.tokenAddress),
+              item.tagPrice,
+            )
       }
       statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}
       avatar={
@@ -400,6 +405,7 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
 
 /** A "Withdraw to Ethereum" run from old versions; it opens its last refund on Ethereum. */
 function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> }) {
+  const { l1TxUrl } = useL1Links()
   const host = useActivityHost()
   const { record } = item
   const stuck = oldVersionRefundOffer(record)
@@ -450,7 +456,8 @@ function BridgeAvatar({
   name?: string
   badge: IconName
 }) {
-  const label = name ?? profileBridge()?.chains.find((c) => c.chainId === chainId)?.name ?? ""
+  const { config } = useSession().page
+  const label = name ?? profileBridge(config)?.chains.find((c) => c.chainId === chainId)?.name ?? ""
   return (
     <span className={`${styles.avatar} ww-badged`}>
       <ChainIcon chainId={chainId} name={label} size={44} />
@@ -462,9 +469,10 @@ function BridgeAvatar({
 }
 
 /** A withdrawal to Ethereum. */
-const EthereumAvatar = () => (
-  <BridgeAvatar chainId={getConfig().l1ChainId} name={copy.ethereum} badge="tray-withdraw" />
-)
+function EthereumAvatar() {
+  const { l1ChainId } = useSession().page.config
+  return <BridgeAvatar chainId={l1ChainId} name={copy.ethereum} badge="tray-withdraw" />
+}
 
 /** A bridge-in from another chain: what lands while it bridges, the origin amount once it ends short. */
 function BridgeInRow({ item }: { item: Of<"bridgeIn"> }) {

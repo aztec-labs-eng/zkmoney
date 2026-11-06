@@ -779,6 +779,16 @@ button.btn--ghost:hover {
 .panel--tag .panel__title {
   margin-top: -12px;
 }
+a.panel--tag {
+  text-decoration: none;
+  transition: border-color 0.2s ease;
+}
+a.panel--tag:hover {
+  border-color: rgba(253, 253, 253, 0.28);
+}
+a.panel--tag:focus-visible {
+  border-radius: 32px;
+}
 .field {
   display: flex;
   flex-direction: column;
@@ -821,6 +831,32 @@ button.btn--ghost:hover {
   color: var(--accent-green);
   font-size: 13px;
   line-height: 18px;
+}
+.field__caret {
+  display: none;
+  width: 1px;
+  height: 18px;
+  margin-left: 1px;
+  vertical-align: middle;
+  background: currentColor;
+  animation: caret-blink 1s steps(1) infinite;
+}
+.is-typing .field__caret {
+  display: inline-block;
+}
+.is-typing .field__ok,
+.is-typing .field__hint {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.is-typing.is-checked .field__ok,
+.is-typing.is-checked .field__hint {
+  opacity: 1;
+}
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
 }
 
 .panel--qr {
@@ -1148,6 +1184,7 @@ button.btn--ghost:hover {
   );
 }
 .eyebrow--left {
+  width: fit-content;
   padding: 0;
 }
 .faq__title {
@@ -1245,9 +1282,9 @@ button.btn--ghost:hover {
   background: rgba(7, 7, 7, 0.85);
 }
 .footer__inner {
-  display: grid;
-  grid-template-columns: 1fr 2fr;
-  gap: 32px;
+  display: flex;
+  justify-content: space-between;
+  gap: 64px;
   max-width: 1120px;
   margin: 0 auto;
 }
@@ -1262,10 +1299,10 @@ button.btn--ghost:hover {
 }
 .footer__cols {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 24px;
+  grid-template-columns: repeat(3, auto);
+  gap: 24px 80px;
 }
-.footer__cols h4 {
+.footer__cols h3 {
   margin-bottom: 12px;
   color: var(--text-secondary);
   font-size: 13px;
@@ -1282,12 +1319,6 @@ button.btn--ghost:hover {
 .footer__cols a:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
-}
-.footer__legal {
-  max-width: 1120px;
-  margin: 32px auto 0;
-  color: rgba(191, 194, 215, 0.6);
-  font-size: 13px;
 }
 
 /* ---- Film dialog ---- */
@@ -1436,7 +1467,7 @@ button.btn--ghost:hover {
   .nav--open .nav__toggle-bar:first-child {
     transform: translateY(4px) rotate(45deg);
   }
-  .nav--open .nav__toggle-bar:last-child {
+  .nav--open .nav__toggle-bar:nth-child(2) {
     transform: translateY(-4px) rotate(-45deg);
   }
 
@@ -1537,10 +1568,12 @@ button.btn--ghost:hover {
     font-size: 16px;
   }
   .footer__inner {
-    grid-template-columns: 1fr;
+    flex-direction: column;
+    gap: 40px;
   }
   .footer__cols {
     grid-template-columns: 1fr 1fr;
+    column-gap: 24px;
   }
 }
 

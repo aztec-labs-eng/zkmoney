@@ -3,10 +3,7 @@
  */
 import { defineChain, http, type Chain } from "viem"
 import type { ConfigBridge, ConfigBridgeChain } from "@obsidion/config-client"
-import { foundry, mainnet, sepolia } from "viem/chains"
-import { getConfig, l1ChainFor, type WebWalletConfig } from "../config/env"
-
-const L1_CHAIN_IDS = new Set<number>([mainnet.id, sepolia.id, foundry.id])
+import { l1ChainFor, type WebWalletConfig } from "../config/env"
 
 /** Chains whose gas token is not ETH; a wallet adding the chain is told its native currency. */
 const NATIVE: Record<number, { name: string; symbol: string }> = {
@@ -42,8 +39,8 @@ export function bridgeChainFor(chain: ConfigBridgeChain): Chain {
 
 /** The one bridge `config` offers, when this build speaks its provider. */
 export function profileBridge(
-  config: Pick<WebWalletConfig, "bridge"> = getConfig(),
-): ConfigBridge | undefined {
+  config: Pick<WebWalletConfig, "bridge">,
+): Extract<ConfigBridge, { provider: "across" }> | undefined {
   const { bridge } = config
   return bridge?.provider === "across" ? bridge : undefined
 }
@@ -63,10 +60,7 @@ export function walletChains(config: Pick<WebWalletConfig, "l1ChainId" | "bridge
   }
 }
 
-/** An L1 needs no profile; a bridge chain is the profile's. */
-export function walletChainFor(chainId: number): Chain {
-  const bridge = L1_CHAIN_IDS.has(chainId)
-    ? undefined
-    : profileBridge()?.chains.find((chain) => chain.chainId === chainId)
-  return bridge ? bridgeChainFor(bridge) : l1ChainFor(chainId)
+/** `chainId` among the wallet's `chains`, else an L1. */
+export function walletChainFor(chainId: number, chains: readonly Chain[]): Chain {
+  return chains.find((chain) => chain.id === chainId) ?? l1ChainFor(chainId)
 }
