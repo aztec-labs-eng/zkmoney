@@ -46,6 +46,7 @@ import {
   PROTON_PASS_AAGUID,
   WINDOWS_HELLO,
   localManagersClause,
+  providerNameFor,
 } from "../src/rules/passkeyProviders.js"
 import { passkeyRouteFor } from "../src/telemetry/passkeyTelemetry.js"
 import { hmac } from "@noble/hashes/hmac"
@@ -449,16 +450,16 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(withdrawn.run).rejects.toThrow(
       expect.objectContaining({
         name: "UnsupportedProviderError",
-        providerName: "Google Password Manager",
-        message: expect.stringContaining("Apple Passwords, or use your phone instead"),
+        providerName: providerNameFor(GPM_AAGUID),
+        message: expect.stringContaining(localManagersClause(["apple"])),
       }),
     )
     const hello = local({ aaguid: "08987058-cadc-4b81-b6e1-30de50dcbe96" })
     await expect(hello.run).rejects.toThrow(
       expect.objectContaining({
         name: "UnsupportedProviderError",
-        providerName: "Windows Hello",
-        message: expect.stringContaining("or use your phone instead"),
+        providerName: WINDOWS_HELLO,
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
     // A security key's id on this device's own answer is the contradiction the phone route
@@ -468,7 +469,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       expect.objectContaining({
         name: "UnsupportedProviderError",
         kind: "security-key",
-        message: expect.stringContaining("Google Password Manager (sign in to Chrome first)"),
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
   })
@@ -478,14 +479,14 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(bound.run).rejects.toThrow(
       expect.objectContaining({
         name: "DeviceBoundPasskeyError",
-        message: expect.stringContaining("or use your phone instead"),
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
     const single = local({ manager: "gpm", aaguid: GPM_AAGUID, secondSlot: false })
     await expect(single.run).rejects.toThrow(
       expect.objectContaining({
         name: "SingleSaltProviderError",
-        message: expect.stringContaining("or use your phone instead"),
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
     const none = local({
@@ -497,7 +498,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(none.run).rejects.toThrow(
       expect.objectContaining({
         name: "NoPrfError",
-        message: expect.stringContaining("or use your phone instead"),
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
   })
@@ -533,7 +534,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     await expect(unreported.run).rejects.toThrow(
       expect.objectContaining({
         name: "PhoneRequiredError",
-        message: expect.stringContaining("or use your phone instead"),
+        message: expect.stringContaining(localManagersClause(macChrome.managers)),
       }),
     )
   })
@@ -1204,7 +1205,7 @@ describe("runPasskeyCreation", () => {
     await expect(run).rejects.toMatchObject({
       name: "UnsupportedProviderError",
       kind: "manager",
-      providerName: "Bitwarden",
+      providerName: providerNameFor(BITWARDEN),
     })
     expect(ceremony.assertRequests).toHaveLength(0)
   })
@@ -1589,7 +1590,10 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
       const err = await refusal(
         create("laptop", { route: "local", aaguid: BITWARDEN }, { ...trusted, laptopHints }).run,
       )
-      expect(err).toMatchObject({ name: "PhoneRequiredError", providerName: "Bitwarden" })
+      expect(err).toMatchObject({
+        name: "PhoneRequiredError",
+        providerName: providerNameFor(BITWARDEN),
+      })
       expect(err.message).toContain(line)
     }
   })

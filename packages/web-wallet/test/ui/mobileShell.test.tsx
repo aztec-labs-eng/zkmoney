@@ -111,7 +111,6 @@ import { activeNamespace, closeSession, switchSession } from "../../src/session/
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
-import { seedBootConfig } from "../support/seedBootConfig"
 
 /** The session's identity, and the passkey record that entered it while `state.onboarded`. */
 async function seedIdentityState() {
@@ -174,7 +173,6 @@ beforeEach(async () => {
   milestones.mark("depositsReplayed")
   milestones.mark("historyAtHead")
   await vi.waitFor(() => expect(bell.get().sources.loaded).toBe(true))
-  await seedBootConfig()
   await seedIdentityState()
   vi.stubGlobal("matchMedia", () => ({
     get matches() {

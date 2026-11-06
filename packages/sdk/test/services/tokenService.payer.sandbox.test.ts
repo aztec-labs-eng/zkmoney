@@ -8,7 +8,6 @@ import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PXE } from "@aztec-labs/pxe/server"
 import { keccak256, toBytes, type Hex } from "viem"
 import {
   ContractService,
@@ -74,18 +73,6 @@ describe("sponsored send paid by another account's note", () => {
     getPasskeySet: () => over.getPasskeySet(),
     createAuthWit: () => Promise.reject(new Error("the payer signs nothing on this device")),
   })
-
-  /** Accounts register through the contract-service singleton's PXE, so a fresh PXE takes it over. */
-  const repoint = async (pxe: PXE) => {
-    ContractService.resetInstance()
-    await ContractService.getInstance(
-      new NodeContractServiceStorage(Network.SANDBOX),
-      sandbox.node,
-      pxe,
-      Network.SANDBOX,
-      { source: "local-ledger", oxideEnvProfile: null },
-    ).setContractAddress(DEFAULT_CONTRACTS.oxideToken, sandbox.tokenContract.address)
-  }
 
   const payerUses = async () =>
     (
@@ -279,43 +266,49 @@ describe("sponsored send paid by another account's note", () => {
     async () => {
       // The device opened with the backup key: the payer's note is read and nullified with the
       // master key, and only the acting account signs.
-      const fresh = await ObsidionWalletTest.create(sandbox.node, {
-        dataDirectory: `pxe-payer-fresh-${Date.now()}`,
-      })
-      await repoint(fresh.pxe)
-      try {
-        const payerHere = await fresh.createObsidionAccount(payerSecret, neverSigns(payerSigns))
-        expect(payerHere.getAddress().toString()).toBe(payer.getAddress().toString())
-        const actingHere = await fresh.createObsidionAccount(actingSecret, actingSigns)
-        await fresh.registerContract(
-          (await sandbox.node.getContract(fpc.fpcAddress))!,
-          fpc.fpcArtifact,
-        )
-        await fresh.registerContract(
-          (await sandbox.node.getContract(sandbox.tokenContract.address))!,
-          sandbox.tokenContract.artifact,
-        )
-        await fresh.pxe.sync()
-        const service = await TokenService.create(
-          fresh,
-          actingHere,
-          sandbox.tokenContract.address,
-          sandbox.teeSigner,
-        )
-        const before = { acting: await balanceOf(acting), uses: await payerUses() }
-        const sent = await service.sendTokenSponsored(
-          sandbox.accounts[1]!.getAddress(),
-          AMOUNT.toString(),
-          { ...sponsor, payer: payer.getAddress() },
-          { userAccount: actingHere, useRawAmount: true },
-        )
-        expect(sent.txHash).toBeTruthy()
-        await sandbox.wallet.pxe.sync()
-        expect(await balanceOf(acting)).toBe(before.acting - AMOUNT)
-        expect(await payerUses()).toBe(before.uses - 1)
-      } finally {
-        await repoint(sandbox.wallet.pxe)
-      }
+      const storage = new NodeContractServiceStorage(Network.SANDBOX)
+      await storage.setContractAddress(DEFAULT_CONTRACTS.oxideToken, sandbox.tokenContract.address)
+      const fresh = await ObsidionWalletTest.create(
+        sandbox.node,
+        { dataDirectory: `pxe-payer-fresh-${Date.now()}` },
+        undefined,
+        {
+          contractService: (node, pxe) =>
+            new ContractService(storage, node, pxe, Network.SANDBOX, {
+              source: "local-ledger",
+              oxideEnvProfile: null,
+            }),
+        },
+      )
+      const payerHere = await fresh.createObsidionAccount(payerSecret, neverSigns(payerSigns))
+      expect(payerHere.getAddress().toString()).toBe(payer.getAddress().toString())
+      const actingHere = await fresh.createObsidionAccount(actingSecret, actingSigns)
+      await fresh.registerContract(
+        (await sandbox.node.getContract(fpc.fpcAddress))!,
+        fpc.fpcArtifact,
+      )
+      await fresh.registerContract(
+        (await sandbox.node.getContract(sandbox.tokenContract.address))!,
+        sandbox.tokenContract.artifact,
+      )
+      await fresh.pxe.sync()
+      const service = await TokenService.create(
+        fresh,
+        actingHere,
+        sandbox.tokenContract.address,
+        sandbox.teeSigner,
+      )
+      const before = { acting: await balanceOf(acting), uses: await payerUses() }
+      const sent = await service.sendTokenSponsored(
+        sandbox.accounts[1]!.getAddress(),
+        AMOUNT.toString(),
+        { ...sponsor, payer: payer.getAddress() },
+        { userAccount: actingHere, useRawAmount: true },
+      )
+      expect(sent.txHash).toBeTruthy()
+      await sandbox.wallet.pxe.sync()
+      expect(await balanceOf(acting)).toBe(before.acting - AMOUNT)
+      expect(await payerUses()).toBe(before.uses - 1)
     },
     TIMEOUT * 3,
   )

@@ -17,6 +17,7 @@ import type { Hex } from "viem"
 import {
   createOxideL1Reader,
   deriveBootstrapKey,
+  readyValue,
   requireVerifiedIdentity,
   resolveOxideAccountFactory,
   resolveOxideIdentity,
@@ -44,8 +45,9 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
-import { getConfig, type WebWalletConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { WebWalletConfig } from "../../config/env"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import type { PageFacts } from "../../session/pageChain"
 import { collectOnboardingKeys, type OnboardingKeys } from "../../session/account"
 import { buildClaimSubscribeWitness } from "./registrationDeps"
 import {
@@ -178,7 +180,7 @@ export async function claimSponsorContext(
   opts: ClaimSponsorRailOptions = {},
 ): Promise<ClaimSponsorContext> {
   const { sponsor, rail } = await claimSponsorRail(deps, railName, opts)
-  const config = getConfig()
+  const { config } = deps.session.page
   if (opts.tuple && rail.gate !== "registration") {
     throw new WalletError(
       "config.invalid",
@@ -319,9 +321,9 @@ async function recoverNameClaim(
   nameClaims: Pick<NameClaims, "put">,
   secretKey: Parameters<typeof deriveBootstrapKey>[0],
   { address, tag }: { address: string; tag: string },
-  config: WebWalletConfig,
+  { config, chain }: PageFacts,
 ): Promise<NameClaimRecord | null> {
-  const tuple = await getOxideTuple(config)
+  const tuple = await readyValue(chain.oxideTuple)
   const accountFactory = resolveOxideAccountFactory({ tuple })
   const registry = requireTupleField(tuple, "registry") as Hex
   const publicClient = l1PublicClient(config)
@@ -335,19 +337,6 @@ async function recoverNameClaim(
     tag,
     l2Address: address,
   })
-}
-
-/**
- * The subscribe leg for this batch, or undefined when the account already holds this rail's
- * subscription (or holds no witness the rail's gate accepts). Requires the unlocked wallet: both
- * gates' witnesses carry a binding signature derived from the MSK, minted fresh here — no extra
- * user assertion, the flow's own covers the batch.
- */
-export async function subscribeContext(
-  deps: SponsorLegDeps,
-): Promise<ClaimSubscribeContext | undefined> {
-  if (!(await needsSubscription(deps))) return undefined
-  return subscribeLeg(deps)
 }
 
 /** The leg for an account read as holding no note. */
@@ -380,14 +369,14 @@ async function gateWitness(
   const tag = identity.get().value?.handle ?? ""
   const record =
     (await savedNameClaim(deps.session, deps.account)) ??
-    (await recoverNameClaim(nameClaims, keys.secretKey, { address, tag }, deps.config))
+    (await recoverNameClaim(nameClaims, keys.secretKey, { address, tag }, deps.session.page))
   if (!record) return undefined
 
   const claim = await buildClaimSubscribeWitness(
     record.handle,
     keys,
     { signature: record.signature as Hex, nonce: record.nonce, deadline: record.deadline },
-    deps.config,
+    deps.session.page,
     record.nameHash as Hex | undefined,
   )
   return { kind: "nameClaim", ...claim }
@@ -403,16 +392,16 @@ async function gateWitness(
 async function verifiedIdentityFor(
   deps: ClaimSponsorDeps,
   keys: OnboardingKeys,
-  config: WebWalletConfig,
 ): Promise<VerifiedOxideIdentity | undefined> {
   const l2Address = deps.account.getAddress().toString()
-  const generations = await loadOxideGenerations(deps.wallet, deps.contractService, config)
+  const { page } = deps.session
+  const generations = await loadOxideGenerations(deps.wallet, deps.contractService, page)
   return requireVerifiedIdentity(
     await resolveOxideIdentity(
       generations,
       deriveBootstrapKey(keys.secretKey).address,
       l2Address,
-      generationAddresses(config, keys.pubkeyHex)(keys.secretKey, l2Address),
+      generationAddresses(page, keys.pubkeyHex)(keys.secretKey, l2Address),
     ),
   )
 }
@@ -467,7 +456,7 @@ async function registrationSponsor(
   },
 ): Promise<ClaimSponsorContext> {
   const token = AztecAddress.fromStringUnsafe(
-    ctx.tuple?.l2Token ?? (await getOxideTuple(ctx.config)).l2Token,
+    ctx.tuple?.l2Token ?? (await readyValue(deps.session.page.chain.oxideTuple)).l2Token,
   )
   const { acting } = ctx.accounts
   // A note already held on the instance the caller asked for rides as it is: the FPC checks the
@@ -482,7 +471,7 @@ async function registrationSponsor(
   }
 
   const keys = await collectOnboardingKeys(deps.session, acting)
-  const identity = await verifiedIdentityFor(deps, keys, ctx.config)
+  const identity = await verifiedIdentityFor(deps, keys)
   const pinned = ctx.tuple ? ctx.sponsor.fpcAddress.toString() : undefined
   const targets = registrationTargets(ctx.sponsor, identity).filter(
     (generation) => !pinned || sameFpc(generation.fpcAddress, pinned),
@@ -513,7 +502,7 @@ async function registrationSponsor(
     const found = await registrationGateWitness(
       {
         wallet: deps.wallet,
-        config: ctx.config,
+        page: deps.session.page,
         identity,
         generation: { fpcAddress: generation.fpcAddress, namePortal: generation.namePortal },
       },

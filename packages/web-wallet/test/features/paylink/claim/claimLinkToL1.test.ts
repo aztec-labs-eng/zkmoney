@@ -5,6 +5,7 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { assignReads } from "../../../support/fakeReads"
 import { testPage, testCore } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -59,7 +60,6 @@ let escrowAmount = parseUnits("120", 18)
 
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111, network: "sandbox" }),
   l1Transport: () => ({}),
 }))
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped; swap tests
@@ -69,14 +69,10 @@ const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}`, l2Token: SWAP_TUPLE.l2Toke
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => mockTuple(),
   l1PublicClient: () => ({
     readContract: async ({ functionName }: { functionName: string }) =>
       functionName === "predictAccountAddress" ? ACCOUNT : undefined,
   }),
-}))
-vi.mock("../../../../src/features/token/oxideToken", () => ({
-  txAmountCap: async () => TX_AMOUNT_CAP,
 }))
 vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => FEE,
@@ -143,10 +139,14 @@ const { TxInFlightError, fixed } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
-beforeEach(
-  () =>
-    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
-)
+beforeEach(() => {
+  const page = testPage(fakeAuth())
+  assignReads(page.chain, {
+    oxideTuple: async () => mockTuple(),
+    txAmountCap: async () => TX_AMOUNT_CAP,
+  })
+  void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
+})
 afterEach(closeSession)
 const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>

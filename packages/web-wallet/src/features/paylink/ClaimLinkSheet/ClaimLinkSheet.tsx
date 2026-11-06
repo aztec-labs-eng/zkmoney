@@ -1,8 +1,8 @@
+import { WalletError } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
 import { bestEffort, useResource, useStore } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { getConfig } from "../../../config/env"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
@@ -68,13 +68,14 @@ export function ClaimLinkSheet({
   onReviewClosed: () => void
 }) {
   const session = useSession()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const wallet = useResource(session.wallet)
   const claimDeps = usePaylinkDeps()
   const chainNow = usePolledChainSeconds(wallet?.node)
   const guard = useActionGuard()
   const claimVerdict = useActionVerdict("claim")
   const navigate = useNavigate()
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const decimals = tokenDecimalsForNetwork(session.page.config.network)
   const inputs: ClaimInputs = {
     requested,
     onDone,
@@ -115,7 +116,7 @@ export function ClaimLinkSheet({
   // Grace window: the claim's timestamp check runs at inclusion, so a claim is offered only once
   // the window is known to be open.
   const claimWait = claimWaitSeconds(link?.claimableFrom, chainNow)
-  const countdown = useClaimCountdown(claimWait, chainNow, wallet?.node)
+  const countdown = useClaimCountdown(claimWait, chainNow, wallet?.node, session.page.seconds)
   const unreadable = s.readSettled && link?.status === "unclaimed" && link.claimableFrom == null
   // Nothing is offered off this tab's earlier read alone, nor once the reads stopped without the
   // note: only a read here supplies its token, email and commitment.
@@ -281,7 +282,7 @@ export function ClaimLinkSheet({
                 quote,
                 proverTip,
               )
-            : Promise.reject(new Error(copy.loading))
+            : Promise.reject(new WalletError("invariant", copy.loading))
         }
         node={wallet?.node}
       />

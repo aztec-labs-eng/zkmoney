@@ -27,8 +27,9 @@ What every change to the build or the tests holds to. A change that breaks one s
 - **In-process stand-ins replace the infrastructure.** The light node stands in for the Aztec local
   network and the L1 sim for anvil, each built from Aztec's and ethereumjs's own code where it can be,
   so a test exercises the real stores, receipts and contracts.
-- **Tests never sleep.** Every wait on outside state goes through `@obsidion/core/cadence`, which a
-  test world wakes when its chains change (see Polls). A fixed sleep in a test is a bug.
+- **Tests never sleep.** Every wait on outside state goes through the page's pace
+  (`@obsidion/core/cadence`), which a test world wakes when its chains change (see Polls). A fixed
+  sleep in a test is a bug.
 - **Tests start from a snapshot.** Building a world once and restoring it before each test is what
   makes the suite fast. The aim is one snapshot, built only when its inputs change, that initialises
   every test's state.
@@ -48,9 +49,9 @@ What every change to the build or the tests holds to. A change that breaks one s
   `beforeAll`, not inside the first test.
 - **Passing logs are clean.** A panic, a swallowed error or a recurring warning in a passing run is a
   bug in the test or the code, fixed where it starts, not filtered.
-- **Test seams are inert in production.** Code that tests reach into (cadence's test world, the PXE's
-  simulated kernels, env-named state directories) behaves exactly as before unless a test sets it, and
-  a change to test infrastructure changes no production behaviour.
+- **Test seams are inert in production.** Code that tests reach into (cadence's test world,
+  env-named state directories) behaves exactly as before unless a test sets it, and a change to test
+  infrastructure changes no production behaviour.
 - **The same commands everywhere.** `scripts/test-all.sh` here and `./ci.sh fast|full` on an instance
   run the commands CI3 runs, so a CI failure reproduces on a developer's machine.
 - **The light model is checked against the real thing.** Under `ci-full`, light suites also run
@@ -61,8 +62,8 @@ What every change to the build or the tests holds to. A change that breaks one s
   (`SLOW_TEST_SECONDS`), but a minute is the line to look into.
 
 Where the suite falls short today: the Postgres suites (`account-service`'s and `zkmoney-api`'s `test:pg`,
-the web wallet's `test:reports`) each start a throwaway Postgres container, the guard's one exception
-(`TEST_REAL_POSTGRES=1`), and the metadata settlement suite opens
+the web wallet's `test:reports`) need a real Postgres beside them, which CI3 starts as a compose project
+(`scripts/postgres-suite.sh`) rather than the test, and the metadata settlement suite opens
 loopback ports (`LIGHT_NODE_HTTP`) for its relayer's child process. Besides the E2E world's snapshot,
 the light node restores a checked-in L1 fixture, and light suites that share a setup snapshot it once
 per run.
@@ -124,7 +125,9 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | An SDK `*.sandbox.test.ts`, a deployer FPC suite or a front-core `test/e2e/*.e2e.ts` suite | Its own light node and L1, in the test process. |
 | A front-core `*.l1.test.ts` | Its own [L1 sim](../../packages/tooling/l1-sim). |
 | A web wallet E2E test | Its own E2E world in the Playwright worker. |
-| A package typecheck, a Postgres suite, a repository check | As the package defines it. |
+| A package typecheck, a repository check | As the package defines it. |
+| A Postgres suite (`test:pg`, the web wallet's `test:reports`) | A disposable Postgres 16 beside it, as a CI3 compose project (`scripts/postgres-suite.sh`), on the host's network: a project network's interface would make the E2E tests' browsers drop requests. The suite reads `TEST_DATABASE_URL` and runs no docker. |
+| The reader provisioner's suites (`zkmoney-api`'s `test:provisioner`, `ci-full` only) | Postgres 16's server and `psql`, fetched without root into a temporary directory of a container of its own (CI3's `ISOLATE=1`). |
 | The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own (CI3's `ISOLATE=1`), with the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
 
 Vitest runs with `--experimental.fsModuleCache`, so a source file is transformed once for every
@@ -133,14 +136,14 @@ would rewrite.
 
 ## Each test's own chain
 
-- **The light node** (`packages/sdk/test/lightnode`) is an Aztec node in the test's process: no
-  p2p and no sequencer. A transaction is executed and sealed into a block of its own, and the
-  PXE takes the kernels' outputs from its simulator instead of proving. Its L1 is an L1 sim
-  restored from a snapshot of Aztec's L1 contracts as the local network deploys them
+- **The light node** (`packages/sdk/test/lightnode`) is an Aztec node in the test's process: no p2p
+  and no sequencer. A transaction is executed and sealed into a block of its own. Its PXE runs with
+  proving off, so it proves kernelless: the kernels' outputs come from its simulator. Its L1 is an
+  L1 sim restored from a snapshot of Aztec's L1 contracts as the local network deploys them
   (`fixtures/aztec-l1.json`). The snapshot holds two such deployments, each with its own registry,
-  as two local networks on one anvil: a migration test starts a second light node on the other
-  one (`otherRollup`), and the others never see it. The metadata settlement suite's relayer is a
-  child process, so that suite's node and L1 also listen on local ports (`LIGHT_NODE_HTTP`).
+  as two local networks on one anvil: a migration test starts a second light node on the other one
+  (`otherRollup`), and the others never see it. The metadata settlement suite's relayer is a child
+  process, so that suite's node and L1 also listen on local ports (`LIGHT_NODE_HTTP`).
 - **The L1 sim** (`@obsidion/l1-sim`) is an `@ethereumjs/vm` chain behind an EIP-1193 provider or
   a local JSON-RPC URL. It mines each transaction as it arrives, or with automine off pools it for
   the next mine as anvil does, and answers anvil's cheat codes.
@@ -156,10 +159,14 @@ The PXE and kv-store patches these rely on change nothing unless a test sets the
 
 ## Polls
 
-Every wait on outside state goes through `@obsidion/core/cadence`. In an E2E world each page's
-polls wait for the world's signal, sent whenever its chains move, instead of a live network's
-interval; on a live network every poll keeps its interval. With no timer behind them, a signal that
-comes while a poll or a task is running is kept, and starts its next run as soon as this one ends.
+Every wait on outside state goes through a `Pace` (`@obsidion/core/cadence`) that the page builds
+once and passes to the runtime, the page wallet and each poll. A live page's pace keeps each poll's
+interval. An E2E build (`VITE_E2E_WALLET_HOOK`) takes its pace from the test world
+(`src/platform/pagePace.ts`): when the world sets its globals, every poll waits for the world's
+signal, sent whenever its chains move. With no timer behind them, a signal that comes while a poll
+or a task is running is kept, and starts its next run as soon as this one ends. A viem receipt wait
+keeps its own timer, which no signal reaches, so it polls at the pace's `foreignMs`, the world's
+short interval.
 
 ## One test on its own
 

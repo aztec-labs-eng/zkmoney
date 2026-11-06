@@ -22,10 +22,6 @@ vi.mock("../../../../src/features/registration/registrationDeps", async (importO
   ...(await importOriginal<object>()),
   accountServiceFor: () => ({ signDomain: mocks.signDomain }),
 }))
-vi.mock("../../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  getConfig: () => ({}),
-}))
 
 const RECORD = pendingRecord({
   account: "0x00000000000000000000000000000000000000aa",

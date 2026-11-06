@@ -31,7 +31,9 @@ let wallet: PasskeyAccountWallet
 beforeAll(async () => {
   const setup = await setupTest()
   node = setup.node
-  wallet = new PasskeyAccountWallet(setup.wallet.pxe, node, setup.wallet.networkId)
+  wallet = new PasskeyAccountWallet(setup.wallet.pxe, node, setup.wallet.networkId, {
+    contractService: () => setup.contractService,
+  })
 }, TIMEOUT)
 
 describe("passkeyRefundOwner", () => {

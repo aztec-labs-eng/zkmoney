@@ -5,33 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#070707" />
     <meta name="color-scheme" content="dark" />
-    <title>zk.money: private self-custodial wallet on Aztec</title>
-    <meta
-      name="description"
-      content="zk.money is a private, self-custodial crypto wallet on the Aztec Network. Pay by username, get paid with a paylink and earn on savings, without making any of it public."
-    />
+    <title>{{meta.title}}</title>
+    <meta name="description" content="{{meta.description}}" />
     <link rel="canonical" href="https://zk.money/" />
     <link rel="icon" type="image/png" sizes="180x180" href="/favicon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <meta property="og:site_name" content="zk.money" />
-    <meta property="og:title" content="zk.money: private self-custodial wallet on Aztec" />
-    <meta
-      property="og:description"
-      content="zk.money is a private, self-custodial crypto wallet on the Aztec Network. Pay by username, get paid with a paylink and earn on savings, without making any of it public."
-    />
+    <meta property="og:title" content="{{meta.title}}" />
+    <meta property="og:description" content="{{meta.description}}" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://zk.money/" />
     <meta property="og:image" content="https://zk.money/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="zk.money, your money is your business" />
+    <meta property="og:image:alt" content="{{meta.imageAlt}}" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="zk.money: private self-custodial wallet on Aztec" />
-    <meta
-      name="twitter:description"
-      content="zk.money is a private, self-custodial crypto wallet on the Aztec Network. Pay by username, get paid with a paylink and earn on savings, without making any of it public."
-    />
+    <meta name="twitter:title" content="{{meta.title}}" />
+    <meta name="twitter:description" content="{{meta.description}}" />
     <meta name="twitter:image" content="https://zk.money/og.png" />
     <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
     <link rel="stylesheet" href="/src/styles.css" />
@@ -63,7 +54,7 @@
           "@type": "SoftwareApplication",
           "name": "zk.money",
           "url": "https://wallet.zk.money/",
-          "description": "zk.money is a private, self-custodial crypto wallet on the Aztec Network. Pay by username, get paid with a paylink and earn on savings, without making any of it public.",
+          "description": "{{meta.description}}",
           "applicationCategory": "FinanceApplication",
           "operatingSystem": "Web",
           "offers": {
@@ -80,26 +71,26 @@
     </script>
   </head>
   <body>
-    <a class="skip" href="#main">Skip to content</a>
+    <a class="skip" href="#main">{{skip}}</a>
 
     <header class="nav" data-nav>
-      <a class="nav__brand" href="/" aria-label="zk.money home">
+      <a class="nav__brand" href="/" aria-label="{{home}}">
         <img src="/favicon.png" alt="" aria-hidden="true" width="28" height="28" />
         <span>zk.money</span>
       </a>
       <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="nav-links" data-nav-toggle>
         <span class="nav__toggle-bar"></span>
         <span class="nav__toggle-bar"></span>
-        <span class="sr-only">Menu</span>
+        <span class="sr-only">{{nav.menu}}</span>
       </button>
-      <nav class="nav__menu" id="nav-links" aria-label="Site">
-        <a href="#demo">Demo</a>
-        <a href="#features">Features</a>
-        <a href="#private">Privacy</a>
-        <a href="#how">How it works</a>
-        <a href="#faq">FAQ</a>
+      <nav class="nav__menu" id="nav-links" aria-label="{{nav.label}}">
+        <a href="#demo">{{nav.demo}}</a>
+        <a href="#features">{{nav.features}}</a>
+        <a href="#private">{{nav.privacy}}</a>
+        <a href="#how">{{nav.how}}</a>
+        <a href="#faq">{{nav.faq}}</a>
         <a class="btn btn--primary nav__cta" data-cta="nav_wallet" href="https://wallet.zk.money">
-          Open wallet <img src="/icons/i-arrow-right.svg" alt="" aria-hidden="true" width="20" height="20" />
+          {{openWallet}} <img src="/icons/i-arrow-right.svg" alt="" aria-hidden="true" width="20" height="20" />
         </a>
       </nav>
     </header>
@@ -108,46 +99,46 @@
       <section class="hero">
         <div class="wrap hero__grid">
           <div class="hero__inner">
-            <h1 class="hero__title">Your money, <br />private by default</h1>
+            <h1 class="hero__title">{{hero.title}} <br />{{hero.titleEnd}}</h1>
             <div class="actions">
-              <a class="btn btn--primary btn--lg" data-cta="hero_wallet" href="https://wallet.zk.money">Open wallet</a>
-              <button class="btn btn--ghost btn--lg" type="button" data-open-film>Watch the demo</button>
+              <a class="btn btn--primary btn--lg" data-cta="hero_wallet" href="https://wallet.zk.money">{{openWallet}}</a>
+              <button class="btn btn--ghost btn--lg" type="button" data-open-film>{{watchDemo}}</button>
             </div>
-            <ul class="pills" aria-label="At a glance">
-              <li><img src="/icons/i-key.svg" alt="" aria-hidden="true" width="16" height="16" />No seed phrase</li>
-              <li><img src="/icons/i-flash.svg" alt="" aria-hidden="true" width="16" height="16" />Gas-free payments</li>
-              <li><img src="/icons/i-shield.svg" alt="" aria-hidden="true" width="16" height="16" />Self-custodial</li>
-              <li><img src="/icons/i-code.svg" alt="" aria-hidden="true" width="16" height="16" />Open source</li>
+            <ul class="pills" aria-label="{{hero.pillsLabel}}">
+              <li><img src="/icons/i-key.svg" alt="" aria-hidden="true" width="16" height="16" />{{hero.pills.seed}}</li>
+              <li><img src="/icons/i-flash.svg" alt="" aria-hidden="true" width="16" height="16" />{{hero.pills.gas}}</li>
+              <li><img src="/icons/i-shield.svg" alt="" aria-hidden="true" width="16" height="16" />{{hero.pills.custody}}</li>
+              <li><img src="/icons/i-code.svg" alt="" aria-hidden="true" width="16" height="16" />{{hero.pills.source}}</li>
             </ul>
           </div>
           <div class="vault-wrap" data-vault>
-            <div class="vault__switch" role="group" aria-label="Whose view of the wallet">
-              <button type="button" aria-pressed="true" data-view="mine"><i></i>You see</button>
-              <button type="button" aria-pressed="false" data-view="public"><i></i>Everyone else sees</button>
+            <div class="vault__switch" role="group" aria-label="{{vault.switchLabel}}">
+              <button type="button" aria-pressed="true" data-view="mine"><i></i>{{vault.mine}}</button>
+              <button type="button" aria-pressed="false" data-view="public"><i></i>{{vault.public}}</button>
             </div>
             <div class="vault" aria-hidden="true">
               <div class="vault__card vault__card--back">
-                <span class="vault__acct">Savings</span>
-                <span class="vault__balance vault__balance--sm" data-scramble>$2,928.60</span>
+                <span class="vault__acct">{{vault.savings}}</span>
+                <span class="vault__balance vault__balance--sm" data-scramble>{{vault.savingsBalance}}</span>
               </div>
               <div class="vault__card">
-                <span class="vault__acct">Main Account</span>
-                <span class="vault__balance" data-scramble>$1,359.15</span>
+                <span class="vault__acct">{{vault.main}}</span>
+                <span class="vault__balance" data-scramble>{{vault.mainBalance}}</span>
                 <ul class="vault__rows">
                   <li>
-                    <span class="vault__av" style="--av: #8a1fd1">A</span>
-                    <span class="vault__who"><b data-scramble>@ada</b><small data-scramble>Dinner on Friday</small></span>
-                    <span class="vault__amt" data-scramble>−$24.00</span>
+                    <span class="vault__av" style="--av: #8a1fd1">{{vault.rows.ada.initial}}</span>
+                    <span class="vault__who"><b data-scramble>{{vault.rows.ada.who}}</b><small data-scramble>{{vault.rows.ada.memo}}</small></span>
+                    <span class="vault__amt" data-scramble>{{vault.rows.ada.amount}}</span>
                   </li>
                   <li>
-                    <span class="vault__av" style="--av: #17808c">B</span>
-                    <span class="vault__who"><b data-scramble>@bo</b><small data-scramble>Rent share</small></span>
-                    <span class="vault__amt vault__amt--in" data-scramble>+$650.00</span>
+                    <span class="vault__av" style="--av: #17808c">{{vault.rows.bo.initial}}</span>
+                    <span class="vault__who"><b data-scramble>{{vault.rows.bo.who}}</b><small data-scramble>{{vault.rows.bo.memo}}</small></span>
+                    <span class="vault__amt vault__amt--in" data-scramble>{{vault.rows.bo.amount}}</span>
                   </li>
                   <li>
-                    <span class="vault__av" style="--av: #3550d6">R</span>
-                    <span class="vault__who"><b data-scramble>@river</b><small data-scramble>Concert tickets</small></span>
-                    <span class="vault__amt" data-scramble>−$86.40</span>
+                    <span class="vault__av" style="--av: #3550d6">{{vault.rows.river.initial}}</span>
+                    <span class="vault__who"><b data-scramble>{{vault.rows.river.who}}</b><small data-scramble>{{vault.rows.river.memo}}</small></span>
+                    <span class="vault__amt" data-scramble>{{vault.rows.river.amount}}</span>
                   </li>
                 </ul>
               </div>
@@ -158,16 +149,10 @@
 
       <section class="showcase" id="demo" data-section="demo">
         <figure class="showcase__frame reveal">
-          <img
-            src="/media/film-still.jpg"
-            alt="The zk.money Home screen in demo mode, beside the line “Everything you hold, in one place. Balance, requests and activity, without publishing any of it.”"
-            width="1920"
-            height="1080"
-            loading="lazy"
-          />
+          <img src="/media/film-still.jpg" alt="{{demo.alt}}" width="1920" height="1080" loading="lazy" />
           <button class="film-btn" type="button" data-open-film>
             <span class="film-btn__icon" aria-hidden="true"></span>
-            Watch the demo
+            {{watchDemo}}
           </button>
         </figure>
       </section>
@@ -177,36 +162,33 @@
           <div class="wrap feature__inner reveal">
             <div class="feature__text">
               <p class="step" aria-hidden="true"><span>01</span><i></i><span>03</span></p>
-              <h2 class="feature__title">Pay a name, <br />not a complex 0x address</h2>
-              <p class="feature__lede">
-                Claim a tag like <b class="tag">@honktheg00se</b> to pay crypto by username. Payments between zk.money
-                users stay private: no amounts, senders or recipients are public.
-              </p>
+              <h2 class="feature__title">{{tags.title}}</h2>
+              <p class="feature__lede">{{tags.ledeBefore}} <b class="tag">@{{tags.tag}}</b> {{tags.ledeAfter}}</p>
               <ul class="checks">
-                <li>Send crypto without sharing a wallet address: tags resolve to private accounts</li>
-                <li>Add a memo and a payments chat with every contact</li>
-                <li>Request funds by tag, and see when they are paid</li>
+                <li>{{tags.checks.address}}</li>
+                <li>{{tags.checks.memo}}</li>
+                <li>{{tags.checks.request}}</li>
               </ul>
             </div>
             <a
               class="panel panel--tag"
               href="https://wallet.zk.money"
               data-cta="tag_card_wallet"
-              aria-label="Open zk.money wallet"
+              aria-label="{{tags.card.label}}"
               data-tag-typer
             >
               <span class="panel__badge"><img src="/icons/i-user-search.svg" alt="" aria-hidden="true" width="32" height="32" /></span>
-              <p class="panel__title panel__title--lg">Choose your zk.money @tag</p>
+              <p class="panel__title panel__title--lg">{{tags.card.title}}</p>
               <div class="field">
-                <span class="field__label">Your tag</span>
+                <span class="field__label">{{tags.card.field}}</span>
                 <span class="field__input">
-                  <span class="field__value"><span data-tag-text>honktheg00se</span><i class="field__caret"></i></span>
+                  <span class="field__value"><span data-tag-text>{{tags.tag}}</span><i class="field__caret"></i></span>
                   <span class="field__ok"><img src="/icons/i-micro-check.svg" alt="" aria-hidden="true" width="16" height="16" /></span>
-                  <span class="field__suffix">.zk.money</span>
+                  <span class="field__suffix">{{tags.card.suffix}}</span>
                 </span>
-                <span class="field__hint">Tag available</span>
+                <span class="field__hint">{{tags.card.hint}}</span>
               </div>
-              <span class="btn btn--primary btn--block">Open wallet</span>
+              <span class="btn btn--primary btn--block">{{openWallet}}</span>
             </a>
           </div>
         </section>
@@ -215,27 +197,27 @@
           <div class="wrap feature__inner reveal">
             <div class="feature__text">
               <p class="step" aria-hidden="true"><span>02</span><i></i><span>03</span></p>
-              <h2 class="feature__title">Pay or get paid <br />without sharing an address</h2>
-              <p class="feature__lede">Send a paylink to anyone, whether they’re on zk.money or not.</p>
+              <h2 class="feature__title">{{paylinks.title}} <br />{{paylinks.titleEnd}}</h2>
+              <p class="feature__lede">{{paylinks.lede}}</p>
               <ul class="checks">
-                <li>Each request gets a fresh deposit address, so payments can’t be linked</li>
-                <li>A live QR code for paying in person</li>
-                <li>Send a paylink to anyone. They claim it into zk.money or to any Ethereum address</li>
+                <li>{{paylinks.checks.fresh}}</li>
+                <li>{{paylinks.checks.qr}}</li>
+                <li>{{paylinks.checks.claim}}</li>
               </ul>
             </div>
             <div class="panel panel--qr" aria-hidden="true">
               <div class="panel__head">
-                <p class="eyebrow eyebrow--sm">Paylinks</p>
-                <p class="panel__title">Pay or get paid</p>
-                <p class="panel__sub">A link, a QR code or your @tag.</p>
+                <p class="eyebrow eyebrow--sm">{{paylinks.card.eyebrow}}</p>
+                <p class="panel__title">{{paylinks.card.title}}</p>
+                <p class="panel__sub">{{paylinks.card.sub}}</p>
               </div>
               <div class="qr">
                 <div class="qr__code">
                   <img src="/icons/qr.svg" alt="" aria-hidden="true" width="216" height="217" />
                   <span class="qr__badge"><img src="/favicon.png" alt="" aria-hidden="true" width="52" height="52" /></span>
                 </div>
-                <p class="qr__tag">@river.zk.money</p>
-                <p class="qr__link">wallet.zk.money/pay/river <img src="/icons/i-copy.svg" alt="" aria-hidden="true" width="12" height="12" /></p>
+                <p class="qr__tag">{{paylinks.card.tag}}</p>
+                <p class="qr__link">{{paylinks.card.link}} <img src="/icons/i-copy.svg" alt="" aria-hidden="true" width="12" height="12" /></p>
               </div>
             </div>
           </div>
@@ -245,22 +227,19 @@
           <div class="wrap feature__inner reveal">
             <div class="feature__text">
               <p class="step" aria-hidden="true"><span>03</span><i></i><span>03</span></p>
-              <h2 class="feature__title">Earn on crypto privately</h2>
-              <p class="feature__lede">
-                Move funds into your Savings account and earn a variable rate on them. zk.money takes none of
-                what you earn.
-              </p>
+              <h2 class="feature__title">{{savings.title}}</h2>
+              <p class="feature__lede">{{savings.lede}}</p>
               <ul class="checks">
-                <li>No lockup. Move funds back to Main Account whenever you like.</li>
-                <li>What you earn stays in Savings and earns too</li>
-                <li>Only you can see your Savings balance, and only you can move it</li>
+                <li>{{savings.checks.lockup}}</li>
+                <li>{{savings.checks.compound}}</li>
+                <li>{{savings.checks.private}}</li>
               </ul>
             </div>
             <div class="panel panel--chart" aria-hidden="true">
               <div class="panel__head">
-                <p class="eyebrow eyebrow--sm">Savings</p>
-                <p class="panel__title">Earn on what you hold</p>
-                <p class="panel__sub">The same deposit, growing as earnings build on earnings.</p>
+                <p class="eyebrow eyebrow--sm">{{savings.card.eyebrow}}</p>
+                <p class="panel__title">{{savings.card.title}}</p>
+                <p class="panel__sub">{{savings.card.sub}}</p>
               </div>
               <div class="chart">
                 <div class="chart__bars">
@@ -273,8 +252,8 @@
                   <span style="--g: 48px"></span>
                   <span style="--g: 60px"></span>
                 </div>
-                <p class="chart__axis"><span>Today</span><span>Over time</span></p>
-                <p class="chart__key"><span class="chart__key--earned">Earned</span><span>Deposited</span></p>
+                <p class="chart__axis"><span>{{savings.card.today}}</span><span>{{savings.card.later}}</span></p>
+                <p class="chart__key"><span class="chart__key--earned">{{savings.card.earned}}</span><span>{{savings.card.deposited}}</span></p>
               </div>
             </div>
           </div>
@@ -284,26 +263,26 @@
       <section class="band tone tone--grey" id="private" data-section="private">
         <div class="wrap reveal">
           <header class="band__head">
-            <p class="eyebrow">Privacy</p>
-            <h2 class="band__title">Private by default</h2>
+            <p class="eyebrow">{{privacy.eyebrow}}</p>
+            <h2 class="band__title">{{privacy.title}}</h2>
           </header>
           <div class="compare">
             <div class="compare__col">
-              <h3>On a public chain</h3>
+              <h3>{{privacy.public.title}}</h3>
               <ul class="marks marks--no">
-                <li>Your balance is public</li>
-                <li>Every amount is public</li>
-                <li>Everyone you pay is public</li>
-                <li>Your whole history, forever</li>
+                <li>{{privacy.public.balance}}</li>
+                <li>{{privacy.public.amounts}}</li>
+                <li>{{privacy.public.payees}}</li>
+                <li>{{privacy.public.history}}</li>
               </ul>
             </div>
             <div class="compare__col compare__col--zk">
-              <h3>On zk.money</h3>
+              <h3>{{privacy.zk.title}}</h3>
               <ul class="marks marks--yes">
-                <li>Only you can read your balance</li>
-                <li>Amounts stay between you and the recipient</li>
-                <li>No name reaches a chain</li>
-                <li>Your history is encrypted, and only your wallet can read it</li>
+                <li>{{privacy.zk.balance}}</li>
+                <li>{{privacy.zk.amounts}}</li>
+                <li>{{privacy.zk.names}}</li>
+                <li>{{privacy.zk.history}}</li>
               </ul>
             </div>
           </div>
@@ -313,26 +292,23 @@
       <section class="band tone tone--blue" id="passkeys" data-section="passkeys">
         <div class="wrap reveal">
           <header class="band__head">
-            <p class="eyebrow">Passkeys</p>
-            <h2 class="band__title">Your key is you</h2>
-            <p class="band__lede">
-              Your wallet unlocks with your face or fingerprint, signs payments, verifies zk.money, and restores on
-              new devices.
-            </p>
+            <p class="eyebrow">{{passkeys.eyebrow}}</p>
+            <h2 class="band__title">{{passkeys.title}}</h2>
+            <p class="band__lede">{{passkeys.lede}}</p>
           </header>
           <div class="keys">
             <article class="keys__main">
               <span class="badge"><img src="/icons/pk-main.svg" alt="" aria-hidden="true" width="32" height="32" /></span>
               <div>
-                <h3>Passkeys instead of seed phrases</h3>
-                <p>Your passkey is your account. A synced passkey is your backup. Lose every copy and you lose the wallet.</p>
+                <h3>{{passkeys.main.title}}</h3>
+                <p>{{passkeys.main.body}}</p>
               </div>
-              <a class="chip" data-cta="passkeys_docs" href="https://docs.zk.money/docs/passkeys">About passkeys</a>
+              <a class="chip" data-cta="passkeys_docs" href="https://docs.zk.money/docs/passkeys">{{passkeys.main.link}}</a>
             </article>
             <ul class="keys__list">
-              <li><span class="badge"><img src="/icons/pk-1.svg" alt="" aria-hidden="true" width="32" height="32" /></span>Keep it in iCloud Keychain, Google Password Manager, 1Password or a YubiKey 5</li>
-              <li><span class="badge"><img src="/icons/pk-2.svg" alt="" aria-hidden="true" width="32" height="32" /></span>A lookalike site gets nothing, because a passkey is bound to the real domain</li>
-              <li><span class="badge"><img src="/icons/pk-3.svg" alt="" aria-hidden="true" width="32" height="32" /></span>zk.money never sees your passkey and keeps no copy of it</li>
+              <li><span class="badge"><img src="/icons/pk-1.svg" alt="" aria-hidden="true" width="32" height="32" /></span>{{passkeys.points.providers}}</li>
+              <li><span class="badge"><img src="/icons/pk-2.svg" alt="" aria-hidden="true" width="32" height="32" /></span>{{passkeys.points.phishing}}</li>
+              <li><span class="badge"><img src="/icons/pk-3.svg" alt="" aria-hidden="true" width="32" height="32" /></span>{{passkeys.points.noCopy}}</li>
             </ul>
           </div>
         </div>
@@ -341,41 +317,31 @@
       <section class="band band--how tone tone--grey" id="how" data-section="how">
         <div class="wrap reveal">
           <header class="band__head">
-            <p class="eyebrow">How it works</p>
-            <h2 class="band__title">Built to be checked, not trusted</h2>
+            <p class="eyebrow">{{how.eyebrow}}</p>
+            <h2 class="band__title">{{how.title}}</h2>
           </header>
           <div class="cards">
             <article class="card">
               <span class="badge"><img src="/icons/how-1.svg" alt="" aria-hidden="true" width="32" height="32" /></span>
-              <h3>An Aztec Network wallet</h3>
-              <p>
-                zk.money is a privacy wallet for Ethereum. Your funds are private notes on Aztec, a privacy network
-                on Ethereum. Payments use zero-knowledge
-                proofs on your device, revealing only their validity to the chain.
-              </p>
+              <h3>{{how.aztec.title}}</h3>
+              <p>{{how.aztec.body}}</p>
             </article>
             <article class="card">
               <span class="badge"><img src="/icons/how-2.svg" alt="" aria-hidden="true" width="32" height="32" /></span>
-              <h3>Only you can spend</h3>
-              <p>
-                Every payment is signed by your passkey. No zk.money server holds keys to your wallet, so none
-                can move your funds.
-              </p>
+              <h3>{{how.spend.title}}</h3>
+              <p>{{how.spend.body}}</p>
             </article>
             <article class="card">
               <span class="badge"><img src="/icons/how-3.svg" alt="" aria-hidden="true" width="32" height="32" /></span>
-              <h3>No admin keys</h3>
-              <p>
-                Ethereum contracts can't be upgraded, and no function lets anyone take funds out of them. The final
-                step of each deposit and withdrawal is public, so you can complete it if all operators stop.
-              </p>
+              <h3>{{how.admin.title}}</h3>
+              <p>{{how.admin.body}}</p>
             </article>
           </div>
           <div class="chips">
-            <a class="chip" data-cta="how_docs" href="https://docs.zk.money/docs">How it works, in full</a>
-            <a class="chip" data-cta="how_trust" href="https://docs.zk.money/docs/trust">Trust model</a>
+            <a class="chip" data-cta="how_docs" href="https://docs.zk.money/docs">{{how.docs}}</a>
+            <a class="chip" data-cta="how_trust" href="https://docs.zk.money/docs/trust">{{trustModel}}</a>
             <a class="chip" data-cta="github" href="https://github.com/aztec-labs-eng/zkmoney-public" target="_blank" rel="noopener"
-              >Source on GitHub<span class="sr-only"> (opens in a new tab)</span></a
+              >{{github}}<span class="sr-only">{{newTab}}</span></a
             >
           </div>
         </div>
@@ -383,85 +349,54 @@
 
       <section class="faq-band" id="faq" data-section="faq">
         <div class="wrap reveal">
-          <p class="eyebrow eyebrow--left">FAQs</p>
-          <h2 class="faq__title">Questions, answered.</h2>
+          <p class="eyebrow eyebrow--left">{{faq.eyebrow}}</p>
+          <h2 class="faq__title">{{faq.title}}</h2>
           <div class="faq">
             <details class="faq__item">
-              <summary>Does zk.money hold my funds?</summary>
+              <summary>{{faq.custody.q}}</summary>
+              <p>{{faq.custody.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.visibility.q}}</summary>
+              <p>{{faq.visibility.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.lostPasskey.q}}</summary>
+              <p>{{faq.lostPasskey.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.start.q}}</summary>
+              <p>{{faq.start.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.assets.q}}</summary>
+              <p>{{faq.assets.a}}</p>
+            </details>
+            <details class="faq__item">
+              <summary>{{faq.limits.q}}</summary>
               <p>
-                No. zk.money is a self-custodial wallet. Only your passkey can sign a payment. A zk.money or Oxide service
-                can refuse or delay a transaction, but none can move your funds. There is no admin role and no
-                server with keys to your wallet.
+                {{faq.limits.aBefore}}
+                <a data-cta="faq_limits" href="https://docs.zk.money/docs/limits">{{faq.limits.link}}</a>{{faq.limits.aAfter}}
               </p>
             </details>
             <details class="faq__item">
-              <summary>Who can see my payments?</summary>
+              <summary>{{faq.where.q}}</summary>
               <p>
-                zk.money is a private crypto wallet. A payment between two zk.money users is not public: no amount and no name reaches a chain. Deposits
-                from Ethereum and withdrawals to Ethereum are public, like every Ethereum transaction. Your tag can
-                be looked up, so treat it as public, but it reveals nothing about your balance or payments.
+                {{faq.where.aBefore}}
+                <a data-cta="faq_desktop" href="https://download.zk.money">{{faq.where.link}}</a>{{faq.where.aAfter}}
               </p>
             </details>
             <details class="faq__item">
-              <summary>What if I lose my passkey?</summary>
-              <p>
-                You lose the wallet. zk.money keeps no copy and there is no recovery. A passkey saved in iCloud
-                Keychain, Google Password Manager or 1Password syncs to your other devices, and that sync is your
-                backup. A security key holds the only copy.
-              </p>
+              <summary>{{faq.nonUser.q}}</summary>
+              <p>{{faq.nonUser.a}}</p>
             </details>
             <details class="faq__item">
-              <summary>Do I need crypto to get started?</summary>
-              <p>
-                Yes, as little as $1. Start with a random tag and activate your account with $1, or buy the tag you
-                want for $5 and that purchase activates it. Deposit DAI, USDC or USDT on Ethereum, with a small
-                deposit fee. After that, payments inside zk.money pay no network fees.
-              </p>
+              <summary>{{faq.receive.q}}</summary>
+              <p>{{faq.receive.a}}</p>
             </details>
             <details class="faq__item">
-              <summary>Which assets can I use?</summary>
-              <p>
-                Deposit DAI, USDC or USDT from Ethereum, and withdraw to any Ethereum address. Your balance is
-                shown in dollars.
-              </p>
-            </details>
-            <details class="faq__item">
-              <summary>Are there limits or fees?</summary>
-              <p>
-                Every deposit, payment and withdrawal stays below $5,000 at launch, and you can hold as much as
-                you like. Payments inside zk.money cost no gas. Deposits, withdrawals and your tag carry
-                <a data-cta="faq_limits" href="https://docs.zk.money/docs/limits">small flat fees</a>.
-              </p>
-            </details>
-            <details class="faq__item">
-              <summary>Where can I use it?</summary>
-              <p>
-                The web wallet runs in your browser. The
-                <a data-cta="faq_desktop" href="https://download.zk.money">desktop app</a> runs the same wallet
-                on your own computer.
-              </p>
-            </details>
-            <details class="faq__item">
-              <summary>Can I pay someone who does not have zk.money?</summary>
-              <p>
-                Yes. Create a paylink and share it. The recipient can claim it into a new zk.money wallet or
-                send it to any Ethereum address. The other way round works too: anyone can pay your request link
-                from an ordinary Ethereum wallet.
-              </p>
-            </details>
-            <details class="faq__item">
-              <summary>How do I receive crypto privately?</summary>
-              <p>
-                Share your tag, a QR code or a request link to receive crypto privately. Each
-                request gets a fresh deposit address, so payments can’t be linked.
-              </p>
-            </details>
-            <details class="faq__item">
-              <summary>Is it open source?</summary>
-              <p>
-                Yes. The wallet, the contracts and the Oxide enclave are published, and anyone can run their own
-                enclave or relayer.
-              </p>
+              <summary>{{faq.openSource.q}}</summary>
+              <p>{{faq.openSource.a}}</p>
             </details>
           </div>
         </div>
@@ -470,10 +405,10 @@
       <section class="cta" data-section="closing">
         <div class="wrap cta__inner reveal">
           <img class="cta__coin" src="/earn-coin.webp" alt="" aria-hidden="true" width="96" height="96" loading="lazy" />
-          <h2 class="cta__title">Your money is <br /><span class="gradient-text">your business</span></h2>
+          <h2 class="cta__title">{{closing.title}} <br /><span class="gradient-text">{{closing.accent}}</span></h2>
           <div class="actions">
-            <a class="btn btn--primary btn--lg" data-cta="closing_wallet" href="https://wallet.zk.money">Open wallet</a>
-            <a class="btn btn--ghost btn--lg" data-cta="closing_docs" href="https://docs.zk.money/docs">Read the docs</a>
+            <a class="btn btn--primary btn--lg" data-cta="closing_wallet" href="https://wallet.zk.money">{{openWallet}}</a>
+            <a class="btn btn--ghost btn--lg" data-cta="closing_docs" href="https://docs.zk.money/docs">{{closing.docs}}</a>
           </div>
         </div>
       </section>
@@ -482,39 +417,39 @@
     <footer class="footer" data-section="footer">
       <div class="footer__inner">
         <div class="footer__brand">
-          <a class="nav__brand" href="/" aria-label="zk.money home">
+          <a class="nav__brand" href="/" aria-label="{{home}}">
             <img src="/favicon.png" alt="" aria-hidden="true" width="28" height="28" />
             <span>zk.money</span>
           </a>
-          <p>Built on the Aztec Network.</p>
+          <p>{{footer.tagline}}</p>
         </div>
-        <nav class="footer__cols" aria-label="Footer">
+        <nav class="footer__cols" aria-label="{{footer.label}}">
           <div>
-            <h3>Product</h3>
-            <a data-cta="footer_wallet" href="https://wallet.zk.money">Web wallet</a>
-            <a data-cta="footer_desktop" href="https://download.zk.money">Desktop app</a>
+            <h3>{{footer.product}}</h3>
+            <a data-cta="footer_wallet" href="https://wallet.zk.money">{{footer.wallet}}</a>
+            <a data-cta="footer_desktop" href="https://download.zk.money">{{footer.desktop}}</a>
           </div>
           <div>
-            <h3>Learn</h3>
-            <a data-cta="footer_get_started" href="https://docs.zk.money/docs/get-started">Get started</a>
-            <a data-cta="footer_docs" href="https://docs.zk.money/docs">Docs</a>
-            <a data-cta="footer_privacy" href="https://docs.zk.money/docs/privacy">Privacy model</a>
-            <a data-cta="footer_trust" href="https://docs.zk.money/docs/trust">Trust model</a>
+            <h3>{{footer.learn}}</h3>
+            <a data-cta="footer_get_started" href="https://docs.zk.money/docs/get-started">{{footer.getStarted}}</a>
+            <a data-cta="footer_docs" href="https://docs.zk.money/docs">{{footer.docs}}</a>
+            <a data-cta="footer_privacy" href="https://docs.zk.money/docs/privacy">{{footer.privacy}}</a>
+            <a data-cta="footer_trust" href="https://docs.zk.money/docs/trust">{{trustModel}}</a>
             <a data-cta="github" href="https://github.com/aztec-labs-eng/zkmoney-public" target="_blank" rel="noopener"
-              >Source on GitHub<span class="sr-only"> (opens in a new tab)</span></a
+              >{{github}}<span class="sr-only">{{newTab}}</span></a
             >
           </div>
           <div>
-            <h3>Legal</h3>
-            <a data-cta="footer_privacy_policy" href="https://docs.zk.money/privacy-policy">Privacy policy</a>
-            <a data-cta="footer_terms" href="https://docs.zk.money/terms">Terms</a>
+            <h3>{{footer.legal}}</h3>
+            <a data-cta="footer_privacy_policy" href="https://docs.zk.money/privacy-policy">{{footer.privacyPolicy}}</a>
+            <a data-cta="footer_terms" href="https://docs.zk.money/terms">{{footer.terms}}</a>
           </div>
         </nav>
       </div>
     </footer>
 
-    <dialog class="lightbox" data-film-dialog aria-label="The zk.money film">
-      <button class="lightbox__close" type="button" aria-label="Close" data-close-film>&times;</button>
+    <dialog class="lightbox" data-film-dialog aria-label="{{film.label}}">
+      <button class="lightbox__close" type="button" aria-label="{{film.close}}" data-close-film>&times;</button>
       <video class="lightbox__video" controls playsinline preload="none" poster="/media/film-sound.jpg" data-film-video>
         <source src="/media/film-sound.mp4" type="video/mp4" />
       </video>

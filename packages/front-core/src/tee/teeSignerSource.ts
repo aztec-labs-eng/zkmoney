@@ -1,7 +1,6 @@
-import { foreignPollMs } from "@obsidion/core/cadence"
 import { createPublicClient, fallback, http, type Chain, type Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { ContractService, loadTeeSigner, type RegisteredTeeSigner } from "@obsidion/sdk"
+import { loadTeeSigner, type ContractService, type RegisteredTeeSigner } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 
 /**
@@ -34,33 +33,10 @@ export function fleetSignerConnector(l1RpcUrl: string, l1Chain: Chain): FleetSig
   // domain and the `TeeRegistry` registration) that `FleetSigner.connect()` makes outside its own AbortController.
   const client = () =>
     createPublicClient({
-      pollingInterval: foreignPollMs(4_000),
       chain: l1Chain,
       transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
     }) as unknown as Parameters<typeof loadTeeSigner>[2]
   return (fleetUrl, portal) => loadTeeSigner(fleetUrl, portal, client())
-}
-
-/**
- * One signer per fleet and portal domain, shared by every flow that signs for that domain: one fleet serves every
- * token, and a request names its domain. A `FleetSigner` re-pins itself when its enclave goes, so only a failed connect
- * leaves the cache.
- */
-export function sharedFleetSigners(connect: FleetSignerConnector): FleetSignerConnector {
-  const signers = new Map<string, Promise<RegisteredTeeSigner>>()
-  return (fleetUrl, portal) => {
-    const key = `${fleetUrl}|${portal.toLowerCase()}`
-    let signer = signers.get(key)
-    if (!signer) {
-      const pending = connect(fleetUrl, portal)
-      signers.set(key, pending)
-      pending.catch(() => {
-        if (signers.get(key) === pending) signers.delete(key)
-      })
-      signer = pending
-    }
-    return signer
-  }
 }
 
 export interface OxideTeeSignerSourceOptions {
@@ -80,6 +56,8 @@ export interface OxideTeeSignerSourceOptions {
    * static, and its owner builds a new one when that deployment changes.
    */
   getTuple?(): Pick<OxideEnvTuple, "portal" | "enclaveUrl"> | undefined
+  /** The contract service's manifest client; undefined until the service is built. */
+  oxideClient(): ReturnType<ContractService["getOxideClient"]> | undefined
   /** How the source connects; a fresh signer per load when absent. */
   connect?: FleetSignerConnector
 }
@@ -93,26 +71,17 @@ export interface OxideTeeSignerSourceOptions {
  * An enclave that the portal's `TeeRegistry` does not register is refused at connect and never
  * reaches `TokenService`; the caller's retry re-pins.
  *
- * The client is resolved lazily inside each method — never at construction —
- * so the source can be built before `ContractService` has its singleton.
+ * The client is resolved inside each method, so the source can be built before the contract
+ * service.
  */
 export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions): TeeSignerSource {
-  const { l1Chain, transformEnclaveUrl, getTuple } = options
+  const { l1Chain, transformEnclaveUrl, getTuple, oxideClient } = options
   const connect = options.connect ?? fleetSignerConnector(options.l1RpcUrl, l1Chain)
-
-  const getClient = () => {
-    try {
-      return ContractService.getInstance().getOxideClient()
-    } catch {
-      // getInstance throws before the provider constructs the singleton.
-      return undefined
-    }
-  }
 
   return {
     label: `remote:${l1Chain.id}`,
     async load() {
-      const tuple = getTuple ? getTuple() : getClient()?.getCurrentTuple()
+      const tuple = getTuple ? getTuple() : oxideClient()?.getCurrentTuple()
       if (!tuple) return undefined // degraded boot — no manifest tuple yet
       const { portal, enclaveUrl } = tuple
       // Defend against a malformed portal. The client validates the manifest,
@@ -128,17 +97,12 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
       return await connect(resolvedEnclaveUrl, portal as Hex)
     },
     subscribe(onChange) {
-      const client = getTuple ? undefined : getClient()
+      const client = getTuple ? undefined : oxideClient()
       if (!client) return () => {}
       return client.subscribe(() => onChange())
     },
     refresh() {
-      if (getTuple) return
-      try {
-        void getClient()?.refresh()
-      } catch {
-        // getInstance can throw in teardown races; degraded state stands.
-      }
+      if (!getTuple) void oxideClient()?.refresh()
     },
   }
 }

@@ -8,7 +8,6 @@ import {
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
 import cancelArt from "../../../assets/contacts/cancel-request.webp"
-import { getConfig } from "../../../config/env"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { l2TxUrl } from "../../../lib/explorer"
@@ -104,6 +103,7 @@ export function RequestDetailModal({
   const [busy, setBusy] = useState(false)
   const session = useSession()
   const { requests } = session
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     let open = true
     // Loads once per open — the modal owns the row for its lifetime.
@@ -119,9 +119,10 @@ export function RequestDetailModal({
     return () => {
       open = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806
   }, [requestId])
 
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (step !== "cancelled") return
     const t = setTimeout(onClose, 1600)
@@ -159,7 +160,7 @@ export function RequestDetailModal({
     )
   }
 
-  const config = getConfig()
+  const { config } = session.page
   const status = STATUS_VIEW[row.status]
   const txHash = row.fulfillmentTxHash
   const handle = tag ?? row.contactTag

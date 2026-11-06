@@ -4,11 +4,12 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit && eslint",
+    "typecheck": "tsc --noEmit && eslint --max-warnings 0",
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
     "test": "vitest run",
     "test:pg": "vitest run --config vitest.pg.config.ts",
+    "test:provisioner": "vitest run --config vitest.provisioner.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "posthog:seed": "tsx src/posthog/seedCli.ts",
     "db:up": "docker compose up -d",

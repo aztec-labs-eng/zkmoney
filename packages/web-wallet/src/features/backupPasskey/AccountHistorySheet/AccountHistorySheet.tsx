@@ -25,9 +25,11 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
   const session = useSession()
   const history = useStore(session.accountHistory)
   const watcher = getPreviousAccountWatcher()
+  // eslint-disable-next-line local/held-service -- ZKM-1852
   const wallet = useResource(session.wallet)
   const hideBal = useStore(session.device, (s) => s.hideBalances)
   const leave = useRef<AbortController | undefined>(undefined)
+  // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     const controller = new AbortController()
     leave.current = controller

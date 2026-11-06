@@ -1,20 +1,19 @@
 // @vitest-environment node
-/** The active L1's ENS client: present only on a chain with an ENS registry. */
+/** The page's ENS client: present only on a chain with an ENS registry. */
 import { describe, expect, it } from "vitest"
 import type { PublicClient } from "viem"
+import { createPageChain } from "../../src/app/pageChain"
 import { resolveBootConfig } from "../../src/config/env"
-import { ensClient } from "../../src/lib/ens"
 import { serve, testnetProfile } from "../fixtures/sandboxProfile"
-import { seedBootConfig } from "../support/seedBootConfig"
+import { sandboxConfig } from "../support/seedBootConfig"
 
 describe("ensClient", () => {
   it("is null on a local chain", async () => {
-    await seedBootConfig()
-    expect(ensClient()).toBeNull()
+    expect(createPageChain(await sandboxConfig()).ensClient()).toBeNull()
   })
 
   it("is a client of the configured chain on Sepolia", async () => {
-    await resolveBootConfig({
+    const { config } = await resolveBootConfig({
       env: {
         VITE_NETWORK: "testnet",
         VITE_CONFIG_PROFILE_URL: "https://cdn.zk.money/profiles/v5/current.json",
@@ -22,7 +21,7 @@ describe("ensClient", () => {
       },
       fetchImpl: serve(testnetProfile()),
     })
-    const client = ensClient() as unknown as PublicClient | null
+    const client = createPageChain(config).ensClient() as unknown as PublicClient | null
     expect(client?.chain?.id).toBe(11155111)
   })
 })

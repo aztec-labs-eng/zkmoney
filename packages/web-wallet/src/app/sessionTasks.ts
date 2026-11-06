@@ -4,6 +4,7 @@
  */
 import {
   BroadcastDeferred,
+  readyValue,
   TransferEventScanner,
   WalletSyncCoordinator,
   balanceScope,
@@ -48,11 +49,10 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
-import { getConfig } from "../config/env"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
-import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
+import { l1PublicClient } from "../config/oxideTuple"
 import { rotationView } from "../features/backupPasskey/backupRotations"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
@@ -112,7 +112,6 @@ import {
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
-import { ensClient } from "../lib/ens"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
@@ -277,7 +276,7 @@ export function sessionTasks(session: Core) {
           rows: derived([built.reads.paying], (rows) => rows.records),
           approve: (address) => contacts.approveAutoAdded(address),
         }),
-        nameL1ContactsByEns(contacts, ensClient),
+        nameL1ContactsByEns(contacts, session.page.chain.ensName),
       )
     }
     return built
@@ -311,7 +310,7 @@ export function sessionTasks(session: Core) {
       token,
       contractService,
       tag: () => session.identity.get().value?.handle,
-      endpointScope: () => deps.endpointScope,
+      endpointScope: () => deps.page.config.nodeEndpointDigest,
       visible: deps.visible,
       coordinator: ({ wallet, account, token, contractService }, readBalances) =>
         new WalletSyncCoordinator({
@@ -327,12 +326,12 @@ export function sessionTasks(session: Core) {
           transactionStore: transfers,
           operations: session.operations,
           // A fresh manifest: the contact cache never vouches for a sender.
-          tags: createTagForwardResolver(resolveTagForCommit),
+          tags: createTagForwardResolver((tag) => resolveTagForCommit(deps.page, tag)),
           contacts: createContactsByL2(contacts),
           token: token.metadata,
           balance: {
             store: balanceStore,
-            scope: balanceScope(deps.network, account.getCompleteAddress().toString()),
+            scope: balanceScope(deps.page.config.network, account.getCompleteAddress().toString()),
             tokenAddress: token.metadata.address,
           },
           // A pending row settles wherever it sits, even past the newest rows.
@@ -343,7 +342,7 @@ export function sessionTasks(session: Core) {
     })
     const savings = savingsResource([wallet, account, token, contractService], () =>
       openSavings({
-        network: deps.network,
+        network: deps.page.config.network,
         refreshBalance: () => scan.refreshBalance(),
         session,
       }),
@@ -356,15 +355,17 @@ export function sessionTasks(session: Core) {
         operations: session.operations,
         db,
         secretKey: () => deps.auth.getSecretKey(),
-        endpointScope: () => deps.endpointScope,
+        endpointScope: () => deps.page.config.nodeEndpointDigest,
       }),
       wake,
     )
     const rescanDeps: RescanDeps = {
       store: withdrawals,
-      deployment: () => getOxideTuple(getConfig()),
-      l1Symbol: (token) => tokenMetadata(getConfig(), token).then((m) => m.symbol),
+      deployment: () => readyValue(session.page.chain.oxideTuple),
+      l1Symbol: (token) => tokenMetadata(session.page, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
+      readExecutor: session.page.chain.withdrawalExecutorAt,
+      chain: session.page.chain,
     }
     const rescan = rescanWithdrawals(rescanDeps)
     // Sky burns stay out: the Savings settle would try to claim their deposits for the session's
@@ -377,16 +378,16 @@ export function sessionTasks(session: Core) {
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
-      savingsLookup({ wallet, account, scan, lookup: savingsRescanToken }),
+      savingsLookup({ wallet, account, scan, lookup: savingsRescanToken(session.page) }),
       savingsMovesReplay({ wallet, account, token, savings }, milestones, {
         rescan,
-        savingsToken: savingsRescanToken,
+        savingsToken: savingsRescanToken(session.page),
       }),
       oldVersionWithdrawalTask({
         wallet,
         records: session.rollup.oldVersionWithdrawals(),
         settle: (id, wallet) =>
-          settleOldVersionWithdrawal(session.savingsMoves, id, (hash) =>
+          settleOldVersionWithdrawal(session.page.config, session.savingsMoves, id, (hash) =>
             broadcastState(wallet, hash),
           ),
       }),
@@ -410,7 +411,7 @@ export function sessionTasks(session: Core) {
           contractService,
           previousAccount: (ready) => previous.registeredAddress(ready),
           tag: () => session.identity.get().value?.handle,
-          endpointScope: () => deps.endpointScope,
+          endpointScope: () => deps.page.config.nodeEndpointDigest,
           scanner: ({ wallet, token, contractService }, address) =>
             new TransferEventScanner({
               source: createTransferEventSource({
@@ -421,7 +422,7 @@ export function sessionTasks(session: Core) {
               }),
               db,
               transactionStore: transfers,
-              tags: createTagForwardResolver(resolveTagForCommit),
+              tags: createTagForwardResolver((tag) => resolveTagForCommit(deps.page, tag)),
               contacts: createContactsByL2(contacts),
               token: token.metadata,
               // Its rows land live: the account's own scan holds the activity skeleton.
@@ -440,7 +441,7 @@ export function sessionTasks(session: Core) {
               accountAddress: address,
               masterSecret,
               networkId: wallet.networkId,
-              endpointScope: deps.endpointScope,
+              endpointScope: deps.page.config.nodeEndpointDigest,
               signal,
               paylinkService: new PaylinkService(wallet, account, token, contractService),
               linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
@@ -463,10 +464,10 @@ export function sessionTasks(session: Core) {
       ? accountWork(signIn, account, token, contacts, balanceStore)
       : null
   const sipaKeys = account
-    ? sipaKeysResource(wallet, account, () => deps.auth.getSecretKey())
+    ? sipaKeysResource(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
-  const sipaDiscovery = sipaDiscoveryResource(wallet)
-  const resolverDeployments = sipaKeys && resolverDeploymentsResource(sipaKeys)
+  const sipaDiscovery = sipaDiscoveryResource(deps.page, wallet, session.contractService)
+  const resolverDeployments = sipaKeys && resolverDeploymentsResource(deps.page, sipaKeys)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const pipeline =
     work && account && token && contacts && sipaKeys && resolverDeployments
@@ -488,6 +489,7 @@ export function sessionTasks(session: Core) {
           upgrades: session.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
           wakeBroadcasts,
+          page: deps.page,
         })
       : null
   const previous = signIn?.previousAccount
@@ -505,6 +507,7 @@ export function sessionTasks(session: Core) {
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
+      page: deps.page,
       store: sipaDeposits,
       wallet,
       keys: sipaKeys,
@@ -532,7 +535,7 @@ export function sessionTasks(session: Core) {
   const registrationReads = resource(
     "registrationReads",
     { from: [], lazy: true, backoff: "manual" },
-    () => buildWebDetectionDeps(getConfig(), registrationBroadcasts),
+    () => buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
   const detection = registrationDetection(session.registrations, registrationReads)
   const entering = registrationIdentity({
@@ -543,14 +546,16 @@ export function sessionTasks(session: Core) {
       const { storageId, msk } = deps.device.get()
       return storageId === namespace.id && msk !== null
     },
-    save: (identity) => saveIdentity(deps, identity),
+    save: (identity) => saveIdentity(deps.page, identity),
   })
-  const seeding = { ...registrationBroadcasts, config: getConfig }
-  const recovery = registrationRecovery(seeding)
-  const refunds = registrationRefunds({ ...seeding, recovery })
+  const recovery = registrationRecovery(registrationBroadcasts)
+  const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
   // A visitor's claim prices its link's split too.
-  const pricing = registrationPricing(chainPricing(getConfig))
-  const funding = fundingTransfers(chainFunding(getConfig), sipaDeposits)
+  const pricing = registrationPricing(chainPricing(() => session.page))
+  const funding = fundingTransfers(
+    chainFunding(() => session.page),
+    sipaDeposits,
+  )
   /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
   const confirmTag = async (record: Pick<PendingRegistrationRecord, "sipaAddress">) => {
     await session.registrations.confirmTag(record.sipaAddress)
@@ -569,11 +574,11 @@ export function sessionTasks(session: Core) {
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...gate,
     executors: (wallet) => ({
-      rotation: rotationExecutor(wallet, getConfig(), session),
+      rotation: rotationExecutor(wallet, session),
       slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
       registration: registrationExecutor(
         wallet,
-        getConfig(),
+        session.page.config,
         registrationBroadcasts,
         contractService,
       ),
@@ -594,8 +599,8 @@ export function sessionTasks(session: Core) {
     entry,
     ...(account
       ? [
-          registrationRederive({ wallet }, seeding),
-          registrationHeal({ wallet }, seeding),
+          registrationRederive({ wallet }, registrationBroadcasts),
+          registrationHeal({ wallet }, registrationBroadcasts),
           sponsoredRail({ wallet, account, contractService }, railPending, session),
         ]
       : []),
@@ -615,7 +620,7 @@ export function sessionTasks(session: Core) {
       wallet,
       withdrawals,
       operations,
-      activeSince: () => deps.activeSince,
+      activeSince: () => deps.page.activeSince.get(),
     }),
     ...(work?.tasks ?? []),
   ]
@@ -689,15 +694,17 @@ export function sessionTasks(session: Core) {
       sipaPipeline: pipeline,
       /** Sends `params` from the connected L1 wallet and stamps the transfer on its deposit. */
       fundDeposit(params: FundDepositParams) {
-        const config = getConfig()
+        const { config } = session.page
         return fundDeposit(params, {
           deposits: sipaDeposits,
           wakeBroadcasts,
-          tuple: () => getOxideTuple(config),
+          tuple: () => readyValue(session.page.chain.oxideTuple),
+          config,
           publicClient: l1PublicClient(config),
-          tokenMetadata: (token) => tokenMetadata(config, token),
-          displayFacts: loadDepositDisplayFacts,
-          balance: readL1DepositTokenBalance,
+          pace: page.pace,
+          tokenMetadata: (token) => tokenMetadata(session.page, token),
+          displayFacts: (token) => loadDepositDisplayFacts(session.page, token),
+          balance: (account, token) => readL1DepositTokenBalance(account, token, session.page),
           l1Clients: (chainId, from) => getL1Clients(page.wagmi, chainId, from),
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })

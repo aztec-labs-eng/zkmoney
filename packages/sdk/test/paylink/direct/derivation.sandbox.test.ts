@@ -88,7 +88,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       sandbox.teeSigner,
     )
 
-    const receiverSetup = await setupAdditionalPXE(node)
+    const receiverSetup = await setupAdditionalPXE(wallet)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]!
     receiverWallet = receiverSetup.wallet
     receiverTokenService = await TokenService.create(

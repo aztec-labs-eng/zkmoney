@@ -36,15 +36,8 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
   useRowTxAmountCap: () => 5166n * 10n ** 18n,
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
-}))
-// About limits reads the manifest for its policy section. The allowance hook is NOT mocked: the request page has no
-// AccountProvider, so the sheet must not reach useSponsoredAllowance here.
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({ token: L1_TOKEN }),
-}))
+// The allowance hook is NOT mocked: the request page has no AccountProvider, so the sheet must not
+// reach useSponsoredAllowance here.
 // The sandbox's one-row table.
 vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
   mockLoadDepositFacts(importOriginal, () =>
@@ -91,13 +84,13 @@ const { depositCapacityStore } = await import("../../../src/features/deposit/cap
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession())
+beforeEach(() => void openTestSession({ primed: { tuple: { token: L1_TOKEN } as never } }))
 afterEach(closeSession)
 
 /** A new read of the active bucket, as the store's poll or Check again would make. */
 const reread = async () => {
   await act(async () => {
-    await depositCapacityStore(FAKE_ACTIVE_KEY).retry()
+    await depositCapacityStore({} as never, FAKE_ACTIVE_KEY).retry()
   })
   for (let i = 0; i < 3; i++) await act(async () => {})
 }

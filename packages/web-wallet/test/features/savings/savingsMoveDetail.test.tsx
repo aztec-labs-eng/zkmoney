@@ -34,15 +34,14 @@ vi.mock("../../../src/ui/Modal", () => ({
     </div>
   ),
 }))
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox", nodeUrl: "http://node", l1ChainId: 31337 }),
-}))
 vi.mock("../../../src/features/operations/TabLine", () => ({ TabLine: () => null }))
 const sources = vi.hoisted(() => ({ list: [] as { savings: boolean }[] }))
 vi.mock("../../../src/features/migration/oldVersionWithdraw", () => ({
   useWithdrawableSources: () => sources.list,
 }))
 import { SavingsMoveDetailModal } from "../../../src/features/savings/SavingsMoveDetailModal"
+import { closeSession } from "../../../src/session/session"
+import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
 const move = (extra: Partial<SavingsMoveRecord> = {}): SavingsMoveRecord =>
@@ -64,12 +63,14 @@ const burn = (phase: WithdrawalRecord["phase"]) =>
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {
+  openTestSession()
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
 })
 afterEach(() => {
   act(() => root.unmount())
+  closeSession()
   host.remove()
   sources.list = []
 })

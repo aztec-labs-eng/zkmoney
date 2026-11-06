@@ -17,6 +17,7 @@ import {
   persistedRotation,
   PUBLISH_BOUND,
   publishLanded,
+  readyValue,
   recordPublishHash,
   recordPublishLanded,
   recordPublishSend,
@@ -31,7 +32,6 @@ import {
   buildClaimSubscribePayload,
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
-  ContractService,
   OxideSipaIntent,
   type ObsidionWallet,
   type PersistedRotation,
@@ -39,8 +39,7 @@ import {
 import { encodeAddPasskeyIntentData, encodeAddPasskeyProofs } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import type { WebWalletConfig } from "../../config/env"
-import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -101,7 +100,6 @@ function signedRotation(record: BackupRotationRecord): PersistedRotation {
 /** A visitor's session owes no rotation broadcast, and sends none. */
 export function rotationExecutor(
   wallet: ObsidionWallet,
-  config: WebWalletConfig,
   session: ExecutorSession,
 ): BroadcastExecutor<BroadcastJobOf<"rotation">> {
   const store = () => {
@@ -122,17 +120,18 @@ export function rotationExecutor(
       const rotation = signedRotation(record)
       const keys = await unlockedSessionKeys(session, wallet)
       if (!keys) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
-      const contractService = ContractService.getInstance()
+      const { config, chain } = session.page
+      const contractService = await readyValue(session.contractService)
       const sponsorDeps = { session, wallet, account: keys.account, contractService }
-      const tuple = await getFeeTokenBridgeTuple(config)
+      const tuple = await readyValue(chain.feeTokenBridgeTuple)
       const sipa = rotation.sipa
       const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
         getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
-        registeredBroadcaster(wallet, tuple),
+        registeredBroadcaster(chain, wallet, tuple),
         readSipaDeployed(l1PublicClient(config), sipa),
         getSipaSweepRoutes(
-          config,
+          session.page,
           tuple,
           rotation.deployArgs,
           "add-passkey",
@@ -190,6 +189,7 @@ export function rotationExecutor(
       })
       if (subscribe) noteSubscribed({ session, account: keys.account }, fpcAddress, railId)
       maybeRefuelFpc({
+        session,
         wallet,
         contractService,
         fpc: { address: fpcAddress, artifact: fpcArtifact },
@@ -203,7 +203,7 @@ export function rotationExecutor(
       if (!record || !job.txHash) return
       const receipt = await wallet.node.getTxReceipt(TxHash.fromString(job.txHash))
       if (receipt.blockNumber === undefined || isFailedSubmission(receipt))
-        throw new Error("the broadcast is not in a block")
+        throw new WalletError("unknown", "the broadcast is not in a block")
       await recordPublishLanded(bookkeeping(), record, {
         txHash: job.txHash as Hex,
         l2Block: receipt.blockNumber,
