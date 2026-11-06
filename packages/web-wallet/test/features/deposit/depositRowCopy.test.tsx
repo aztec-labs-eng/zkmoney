@@ -1,5 +1,6 @@
 // @vitest-environment node
-/** The row a funding token settles on, the funding tokens' labels, and a fee in a row token's units. */
+/** The row a funding token settles on, the funding tokens' labels, and fee and price figures. */
+import { parseUnits } from "viem"
 import { describe, expect, it } from "vitest"
 import {
   MAINNET_DAI,
@@ -8,14 +9,18 @@ import {
   ROW_SUSDS,
   ROW_USDC,
   savingsRowTokens,
+  singleToken,
   twoRowTokens,
 } from "../../support/depositTokens"
 import { settlementToken } from "../../../src/features/sipa/loadDepositFacts"
 import { tokenFigure } from "../../../src/ui/format"
+import { fmt } from "../../../src/lib/fmt"
 import {
+  formatDepositAmount,
   fundingAssetsLabel,
   swapAssetsLabel,
 } from "../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
+import copy from "../../../src/features/deposit/DepositTermsRows/DepositTermsRows.copy"
 
 describe("what a row's token credits", () => {
   it("finds the row a funding token settles on", () => {
@@ -32,6 +37,11 @@ describe("what a row's token credits", () => {
     expect(fundingAssetsLabel(savingsRowTokens())).toBe("DAI")
     expect(swapAssetsLabel(savingsRowTokens())).toBeUndefined()
   })
+
+  it("names the tokens a mainnet table swaps, and none for a single token", () => {
+    expect(swapAssetsLabel(mainnetTokens())).toBe(fmt(copy.or, { list: "USDC", last: "USDT" }))
+    expect(swapAssetsLabel(singleToken(MAINNET_DAI))).toBeUndefined()
+  })
 })
 
 describe("a fee in the row token's units", () => {
@@ -39,5 +49,12 @@ describe("a fee in the row token's units", () => {
     expect(tokenFigure("0.1", "USDC")).toBe("0.10 USDC")
     expect(tokenFigure("1200", "DAI")).toBe("1,200 DAI")
     expect(tokenFigure("0.000001", "USDC")).toBe("<0.01 USDC")
+  })
+})
+
+describe("a registration price", () => {
+  it("rounds to the nearest cent", () => {
+    expect(formatDepositAmount(parseUnits("15.005", 18), 18)).toBe("$15.01")
+    expect(formatDepositAmount(parseUnits("15.004", 18), 18)).toBe("$15.00")
   })
 })
