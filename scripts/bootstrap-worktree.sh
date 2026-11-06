@@ -124,11 +124,8 @@ union_args() {
 }
 
 OXIDE_PID=
-# oxide-build reads no Obsidion artifact, so it runs alongside the contract steps. A build that
-# wants Oxide's refund circuits leaves it to the targets' run: they compile with nargo, which shares
-# the host compile's dependency cache.
+# oxide-build reads no Obsidion artifact, so it runs alongside the contract steps.
 start_oxide_build() {
-  [ "${OXIDE_REFUND_CIRCUITS:-}" != required ] || return 0
   OXIDE_LOG=$(mktemp)
   step "oxide-build, in the background (log: $OXIDE_LOG)"
   pnpm --filter @obsidion/oxide-build run build >"$OXIDE_LOG" 2>&1 &

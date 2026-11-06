@@ -52,7 +52,7 @@ Re-pinning unchanged output gives identical bytes.
 
 Oxide re-pins with its `noir-projects/pin.sh`, and a `vendor/oxide` bump brings the new pin here.
 
-- **Token or broadcaster.** The new artifact is a new class. Agree with Oxide whether to deploy it, then re-pin the entry and run `pnpm codegen`.
+- **Token or broadcaster.** Re-pin the entry and compare the class id it prints with `pins.json`. A new class id needs a deploy decision with Oxide. Then run `pnpm codegen`.
 - **Refund circuit.** It is extracted without a check. A new verification key no longer matches the verifiers of deployed portals, so ask Oxide before you bump past it.
 - **Test contract.** No action is needed.
 

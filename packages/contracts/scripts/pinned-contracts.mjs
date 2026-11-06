@@ -107,7 +107,7 @@ export function toolchainDrift(pins = readPins()) {
 const repin = (name, pin) => {
   const effect =
     packageType(path.join(repoRoot, pin.dir)) === "contract"
-      ? "this deploys a new class"
+      ? "a new class id deploys a new class"
       : "this changes the circuit's verification key"
   // The zkJWT key lives in @obsidion/core/constants, which only recompile:paylinks refreshes.
   const steps =
