@@ -274,7 +274,7 @@ export default migrated({
     "src/platform/auth/sessionErrors.ts",
     "src/platform/auth/webauthnSigning.ts",
     "src/platform/bbWasm.ts",
-    "src/platform/bbWasmPath.ts",
+    "src/platform/barretenberg.ts",
     "src/platform/contracts/BrowserContractServiceStorage.ts",
     "src/platform/storage/createPxeStore.ts",
     "src/platform/storage/openPooledStore.ts",

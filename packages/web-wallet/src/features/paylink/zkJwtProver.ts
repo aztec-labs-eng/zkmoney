@@ -16,7 +16,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getZkJwtVkey, type JwtInput } from "@obsidion/sdk"
 import { PROOF_FIELD_COUNT } from "@obsidion/core/constants"
 import type { IZkJwtProver, ZkJwtProofResult } from "@obsidion/front-core"
-import { barretenbergWasm } from "../../platform/bbWasmPath"
+import { barretenbergWasm } from "../../platform/barretenberg"
 import type { NoirWasm } from "../../platform/noirProver"
 
 interface ZkJwtCircuit {

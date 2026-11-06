@@ -5,7 +5,7 @@
  */
 import { BarretenbergSync } from "@aztec-foundation/bb.js"
 import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
-import type { IosSettings } from "../../platform/bbWasmPath"
+import type { IosSettings } from "../../platform/barretenberg"
 import {
   bytesToHex,
   hashMessage,

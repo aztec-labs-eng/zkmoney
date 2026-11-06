@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { BackendType, Barretenberg, BarretenbergSync } from "@aztec-foundation/bb.js"
-import { barretenbergWasm, iosSettings } from "../../src/platform/bbWasmPath"
+import { barretenbergWasm, iosSettings } from "../../src/platform/barretenberg"
 import { warmBarretenberg } from "../../src/platform/bbWasm"
 
 const MAC =

@@ -6,7 +6,7 @@ import {
 } from "@obsidion/core/types"
 import { createNode, WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
-import { iosSettings } from "./bbWasmPath"
+import { iosSettings } from "./barretenberg"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
 
 /** Where the build serves each source generation's bundle, by Aztec major version. */

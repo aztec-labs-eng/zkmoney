@@ -1,7 +1,7 @@
 import { createLogger } from "@aztec-labs/foundation/log"
 import { createNode, ObsidionWallet, type ObsidionAccount } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
-import { barretenbergWasm } from "./bbWasmPath"
+import { barretenbergWasm } from "./barretenberg"
 import { SessionChangedError } from "./auth/sessionErrors"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
 import { createPxeStore } from "./storage/createPxeStore"

@@ -4,7 +4,7 @@ import { signMessage } from "wagmi/actions"
 import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { WebWalletConfig } from "../../config/env"
-import { iosSettings } from "../../platform/bbWasmPath"
+import { iosSettings } from "../../platform/barretenberg"
 import { NotPastUserError } from "./pastUserProof"
 import type { PastUserProofReply, PastUserProofRequest } from "./pastUserProof.worker"
 

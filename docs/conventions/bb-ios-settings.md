@@ -4,7 +4,7 @@ title: The bb.js iOS settings for a Mac user agent
 
 # The bb.js iOS settings for a Mac user agent
 
-`barretenbergWasm()` (`packages/web-wallet/src/platform/bbWasmPath.ts`) gives bb.js its iOS memory and SRS settings on an iPad and on an iPhone that requests the desktop website. It is an exception to the rule against copying `@aztec/*` logic, because it repeats two iOS values from `@aztec-foundation/bb.js` and widens the bb.js device check.
+`barretenbergWasm()` (`packages/web-wallet/src/platform/barretenberg.ts`) gives bb.js its iOS memory and SRS settings on an iPad and on an iPhone that requests the desktop website. It is an exception to the rule against copying `@aztec/*` logic, because it repeats two iOS values from `@aztec-foundation/bb.js` and widens the bb.js device check.
 
 ## Why it exists
 
@@ -22,7 +22,7 @@ The wallet identifies these devices by a Mac user agent with `navigator.maxTouch
 
 ## Drift test
 
-`packages/web-wallet/test/platform/bbWasmPath.test.ts` reads the settings that bb.js gives an iPhone user agent and asserts that the wallet passes the same values. A second test asserts that bb.js does not give those settings to a Mac user agent with touch points. That test fails when the bb.js pin includes the upstream fix.
+`packages/web-wallet/test/platform/barretenberg.test.ts` reads the settings that bb.js gives an iPhone user agent and asserts that the wallet passes the same values. A second test asserts that bb.js does not give those settings to a Mac user agent with touch points. That test fails when the bb.js pin includes the upstream fix.
 
 ## Removal
 

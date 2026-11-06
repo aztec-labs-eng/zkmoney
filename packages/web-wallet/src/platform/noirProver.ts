@@ -11,8 +11,8 @@ import initABI, {
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { WalletError } from "@obsidion/core/errors"
-import { barretenbergWasm } from "./bbWasmPath"
-import type { IosSettings } from "./bbWasmPath"
+import { barretenbergWasm } from "./barretenberg"
+import type { IosSettings } from "./barretenberg"
 
 export interface NoirCircuit {
   bytecode: string

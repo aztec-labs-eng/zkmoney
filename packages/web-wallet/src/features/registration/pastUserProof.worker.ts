@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { WalletError } from "@obsidion/core/errors"
 import { bytesToHex, type Hex } from "viem"
-import type { IosSettings } from "../../platform/bbWasmPath"
+import type { IosSettings } from "../../platform/barretenberg"
 import { initNoirWasm, proveNoirCircuit, type NoirCircuit } from "../../platform/noirProver"
 import { isPastUserAddress, NotPastUserError, pastUserInputs } from "./pastUserProof"
 
