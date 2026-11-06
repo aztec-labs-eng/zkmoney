@@ -26,7 +26,7 @@ The passkey you make at sign-up, your first passkey, must meet stricter rules th
 | Google Password Manager | Yes | Yes | Synced through your Google account |
 | 1Password | Yes | Yes | Synced through your 1Password account |
 | Proton Pass | Yes, except on an iPhone | Yes, except on an iPhone | Synced through your Proton account |
-| Samsung Pass | Yes, in Chrome on a Galaxy phone | Yes, on a Galaxy phone | Synced to your Galaxy devices |
+| Samsung Pass | Yes, on a Galaxy phone | Yes, on a Galaxy phone | Synced to your Galaxy devices |
 | Windows Hello | Yes, on Windows 11 | Yes, on Windows 11 | This computer only |
 | YubiKey 5 | Yes | Yes | The key only |
 | Trezor or Ledger | Yes, from a computer | Yes, from a computer | The device, restorable from its recovery phrase |
@@ -36,9 +36,9 @@ Proton Pass and Samsung Pass work only when the passkey is made on the device it
 through the QR code. On a computer, choose **Proton Pass** on the sign-up screen. It appears when
 the Proton Pass extension is recognized in Chrome, Edge, Brave or Safari 26.4 or later; Firefox
 cannot reach it. Proton Pass's iPhone app does not give zk.money your secret key, so a wallet made
-with Proton Pass cannot be opened on an iPhone. On a Galaxy phone, sign up in Chrome: Samsung
-Internet is not supported yet. A computer may not reach a Samsung Pass passkey through the QR code,
-so expect to open that wallet on the phone.
+with Proton Pass cannot be opened on an iPhone. For Samsung Pass, sign up on the Galaxy phone
+itself, in any browser. A computer may not reach a Samsung Pass passkey through the QR code, so
+expect to open that wallet on the phone.
 
 zk.money refuses other passkey managers, such as Bitwarden, LastPass, Dashlane and NordPass, and
 Windows Hello on Windows 10. It has not confirmed that they give the same secret key on every
@@ -178,7 +178,8 @@ When zk.money refuses a passkey at sign-up, the passkey may already have been sa
 ### <span id="provider-refused"></span>"That passkey provider isn't supported"
 
 The passkey was saved in a manager zk.money does not accept. Pick one from
-[Which passkeys work](#which-passkeys-work) and sign up again.
+[Which passkeys work](#which-passkeys-work) and sign up again. Samsung Pass works only on a Galaxy
+phone: open zk.money there and sign up.
 
 Bitwarden's browser extension answers every passkey request on a computer, whatever you pick, so
 the message says how to keep it out: in the extension's settings, add the site's address the

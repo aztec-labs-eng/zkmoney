@@ -10,7 +10,7 @@ never be given out. It gives you two keys, one for your funds and one for your p
 [Your two keys](/docs/passkeys#two-keys).
 
 zk.money works with a passkey saved in iCloud Keychain, Google Password Manager, 1Password or
-Proton Pass, in Samsung Pass when you sign up in Chrome on a Samsung Galaxy phone, in Windows Hello
+Proton Pass, in Samsung Pass when you sign up on a Samsung Galaxy phone, in Windows Hello
 on Windows 11, or kept on a YubiKey 5, Trezor or Ledger. [Passkeys](/docs/passkeys) explains how to
 reach yours on each device and what to do when it does not work.
 
@@ -42,7 +42,7 @@ Reserved names are the only exception. Every other tag is first come, first serv
 ## What you need to get started
 
 - A place to keep your passkey: iCloud Keychain, Google Password Manager, 1Password or Proton Pass,
-  Samsung Pass on a Galaxy phone (sign up in Chrome on the phone), or a YubiKey 5, Trezor or Ledger.
+  Samsung Pass on a Galaxy phone (sign up on the phone), or a YubiKey 5, Trezor or Ledger.
   A computer can save it in its own password manager, on your phone, or on a security key. See
   [Which passkeys work](/docs/passkeys#which-passkeys-work).
 - A first deposit of at least $10 in USDC, USDT or DAI. Claiming a tag costs $5, and you'll pay
