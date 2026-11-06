@@ -5,6 +5,12 @@ import { foundry } from "viem/chains"
 import { l1ApartClient } from "../../src/config/oxideTuple"
 import type { WebWalletConfig } from "../../src/config/env"
 
+/** The Desktop build, with the launcher's Tor setting on. */
+function torOn() {
+  vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+  vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit", capabilities: ["tor"] })
+}
+
 const config = { l1RpcUrl: "http://l1.test/rpc", l1Chain: foundry } as unknown as WebWalletConfig
 const TOKEN = "0x00000000000000000000000000000000000000a1" as Address
 const owners = [1, 2, 3, 4].map((i) => `0x${i.toString(16).padStart(40, "0")}` as Address)
@@ -16,8 +22,8 @@ afterEach(() => {
 })
 
 describe("l1ApartClient", () => {
-  it("in the Desktop build, sends each read alone, unfolded, started at least 200 ms apart", async () => {
-    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+  it("with Tor on in the Desktop build, sends each read alone, unfolded, started at least 200 ms apart", async () => {
+    torOn()
     vi.useFakeTimers()
     const posts: { at: number; body: { id: number; params: [{ to: string }] }[] }[] = []
     vi.stubGlobal(

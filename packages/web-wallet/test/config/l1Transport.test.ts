@@ -6,6 +6,12 @@ import { foundry } from "viem/chains"
 import { l1Transport, type WebWalletConfig } from "../../src/config/env"
 import { depositGroup, type IsolationGroup } from "../../src/config/isolation"
 
+/** The Desktop build, with the launcher's Tor setting on. */
+function torOn() {
+  vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+  vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit", capabilities: ["tor"] })
+}
+
 const RPC = "http://l1.test/rpc"
 const A = "0x00000000000000000000000000000000000000a1" as Address
 const B = "0x00000000000000000000000000000000000000b2" as Address
@@ -60,8 +66,8 @@ const named = (body: RpcBody[]) =>
   new Set(body.map((r) => String((r.params[0] as string).toLowerCase())))
 
 describe("l1Transport", () => {
-  it("in the Desktop build, sends each group, and each client made without one, in its own batch", async () => {
-    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+  it("with Tor on in the Desktop build, sends each group, and each client made without one, in its own batch", async () => {
+    torOn()
     await sameTick()
 
     expect(posts).toHaveLength(3)
@@ -70,8 +76,8 @@ describe("l1Transport", () => {
     expect(posts.find((p) => named(p.body).has(A))!.body).toHaveLength(2)
   })
 
-  it("in the Desktop build, keeps a caller's signalled request out of other groups' batches", async () => {
-    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+  it("with Tor on in the Desktop build, keeps a caller's signalled request out of other groups' batches", async () => {
+    torOn()
     const signal = new AbortController().signal
     const a = l1Transport(config, depositGroup(A))({ chain: foundry, retryCount: 0 })
     const b = l1Transport(config, depositGroup(B))({ chain: foundry, retryCount: 0 })
@@ -105,26 +111,41 @@ describe("l1Transport", () => {
   it.each([
     ["no headers", noHeaders],
     ["headers but a stalled body", stalledBody],
-  ])("in the Desktop build, gives up at the timeout on a server that sends %s", async (_, fake) => {
-    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
-    vi.useFakeTimers()
-    try {
-      vi.stubGlobal("fetch", vi.fn(fake))
-      const transport = l1Transport(config, depositGroup(A))({ chain: foundry, retryCount: 0 })
-      const read = transport.request({ method: "eth_getBalance", params: [A, "latest"] })
-      const settled = expect(read).rejects.toSatisfy(
-        (e) => e instanceof TimeoutError && !e.message.toLowerCase().includes(A.slice(2)),
-      )
-      await vi.advanceTimersByTimeAsync(14_999)
-      await vi.advanceTimersByTimeAsync(1)
-      await settled
-    } finally {
-      vi.useRealTimers()
-    }
-  })
+  ])(
+    "with Tor on in the Desktop build, gives up at the timeout on a server that sends %s",
+    async (_, fake) => {
+      torOn()
+      vi.useFakeTimers()
+      try {
+        vi.stubGlobal("fetch", vi.fn(fake))
+        const transport = l1Transport(config, depositGroup(A))({ chain: foundry, retryCount: 0 })
+        const read = transport.request({ method: "eth_getBalance", params: [A, "latest"] })
+        const settled = expect(read).rejects.toSatisfy(
+          (e) => e instanceof TimeoutError && !e.message.toLowerCase().includes(A.slice(2)),
+        )
+        await vi.advanceTimersByTimeAsync(14_999)
+        await vi.advanceTimersByTimeAsync(1)
+        await settled
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
 
-  it("in a browser build, sends every group in the one batch it sends today", async () => {
-    vi.stubEnv("VITE_DESKTOP_BUILD", "")
+  it.each([
+    ["a browser build", () => vi.stubEnv("VITE_DESKTOP_BUILD", "")],
+    [
+      "the Desktop build with Tor off",
+      () => {
+        vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+        vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", {
+          l1SubmitPath: "/l1-submit",
+          capabilities: [],
+        })
+      },
+    ],
+  ])("in %s, sends every group in one batch", async (_, build) => {
+    build()
     await sameTick()
 
     expect(posts).toHaveLength(1)

@@ -1,7 +1,10 @@
+import { desktopTorEnabled } from "../platform/desktopBridge"
+
 /**
- * Isolation groups: which L1 requests may travel together. The Desktop build gives each group its
- * own transport, so a JSON-RPC batch never names two groups, and a client made without a group gets
- * a new group of its own. Other builds ignore groups. Only long-running pollers use a named group.
+ * Isolation groups: which L1 requests may travel together. With Tor on, the Desktop build gives each
+ * group its own transport, so a JSON-RPC batch never names two groups, and a client made without a
+ * group gets a new group of its own. Otherwise groups are ignored. Only long-running pollers use a
+ * named group.
  */
 export type IsolationGroup =
   | `deposit:${string}`
@@ -25,7 +28,10 @@ export function withdrawalGroup(recordId: string): IsolationGroup {
   return `withdrawal:${recordId}`
 }
 
-/** Whether this build keeps groups apart: the Desktop build alone. */
+/**
+ * Whether groups are kept apart: in the Desktop build with Tor on. With Tor off every request
+ * leaves from one IP, so splitting them only adds load.
+ */
 export function groupsIsolated(): boolean {
-  return import.meta.env.VITE_DESKTOP_BUILD === "true"
+  return import.meta.env.VITE_DESKTOP_BUILD === "true" && desktopTorEnabled()
 }

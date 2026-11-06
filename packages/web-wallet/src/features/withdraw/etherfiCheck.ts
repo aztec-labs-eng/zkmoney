@@ -95,7 +95,7 @@ export function confirmNotEtherfi(
 export const PUBLIC_MAINNET_RPC_URL = "https://ethereum-rpc.publicnode.com"
 export const PUBLIC_OPTIMISM_RPC_URL = "https://optimism-rpc.publicnode.com"
 
-/** viem's timeout is off in the Desktop build: the group fetch sets a longer one for Tor. */
+/** viem's timeout is off when groups are isolated: the group fetch sets a longer one for Tor. */
 const transport = (url: string) =>
   http(url, groupsIsolated() ? { timeout: 0, fetchFn: l1Fetch() } : { timeout: 15_000 })
 

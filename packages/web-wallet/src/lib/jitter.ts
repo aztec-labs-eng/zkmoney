@@ -2,9 +2,9 @@ import { allAtOnce, type Spread } from "@obsidion/front-core"
 import { groupsIsolated } from "../config/isolation"
 
 /**
- * Spreads a poll's per-group reads over `windowMs` in the Desktop build, in random order and at
+ * Spreads a poll's per-group reads over `windowMs` when groups are isolated, in random order and at
  * random times at least `MIN_GAP_MS` apart, so the RPC never sees one burst that names several
- * groups. Other builds, and a single item, start everything at once.
+ * groups. Otherwise, and for a single item, everything starts at once.
  */
 export function spreadOver(windowMs: number, random: () => number = Math.random): Spread {
   if (!groupsIsolated()) return allAtOnce

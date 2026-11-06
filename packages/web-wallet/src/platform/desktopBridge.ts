@@ -100,6 +100,11 @@ export function getDesktopL1Bridge(): DesktopL1Bridge | null {
   }
 }
 
+/** The launcher's Tor setting is on: L1 RPC leaves the machine through Tor alone. */
+export function desktopTorEnabled(): boolean {
+  return getDesktopL1Bridge()?.capabilities.includes("tor") ?? false
+}
+
 /** Where the desktop launcher's settings page is, or null off the desktop. */
 export function getDesktopSettingsPath(): string | null {
   return getDesktopL1Bridge()?.settingsPath ?? null

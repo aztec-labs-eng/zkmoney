@@ -607,22 +607,22 @@ export async function resolveBootConfig(
 
 /**
  * The L1 transport for requests in `group`. Requests made in the same tick go out as one JSON-RPC
- * batch. In the Desktop build each call returns a new transport that batches only its own requests,
- * so a batch never mixes groups. Other builds ignore the group.
+ * batch. With groups isolated, each call returns a new transport that batches only its own
+ * requests, so a batch never mixes groups. Otherwise the group is ignored.
  */
 export function l1Transport(config: WebWalletConfig, _group?: IsolationGroup): HttpTransport {
   if (!groupsIsolated()) return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
   return groupTransport(config.l1RpcUrl)
 }
 
-/** The `fetch` for one L1 request made outside viem: on a group of its own in the Desktop build. */
+/** The `fetch` for one L1 request made outside viem: in a group of its own when isolated. */
 export function l1Fetch(): typeof fetch {
   return groupsIsolated() ? groupFetch("l1") : fetch
 }
 
 /**
- * The transport for TEE registry reads: a new group of its own in the Desktop build, else unbatched
- * with a 10 s timeout.
+ * The transport for TEE registry reads: a new group of its own when groups are isolated, else
+ * unbatched with a 10 s timeout.
  */
 export function teeRegistryTransport(config: WebWalletConfig): HttpTransport {
   return groupsIsolated() ? l1Transport(config) : http(config.l1RpcUrl, { timeout: 10_000 })

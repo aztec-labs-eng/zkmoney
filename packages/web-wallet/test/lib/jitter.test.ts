@@ -2,6 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { spreadOver } from "../../src/lib/jitter"
 
+/** The Desktop build, with the launcher's Tor setting on. */
+function torOn() {
+  vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+  vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit", capabilities: ["tor"] })
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
 })
@@ -9,6 +15,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
 })
 
 /** When each item started, ms after the pass began. */
@@ -22,8 +29,8 @@ function recorder() {
 }
 
 describe("spreadOver", () => {
-  it("in the Desktop build, starts each group in its own slot of the window, in shuffled order", async () => {
-    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+  it("with Tor on in the Desktop build, starts each group in its own slot of the window, in shuffled order", async () => {
+    torOn()
     // Two shuffle draws (swap c with a, then keep b), then one draw within each slot.
     const draws = [0, 0.9, 0.5, 0.1, 0.9]
     const spread = spreadOver(9_000, () => draws.shift()!)
@@ -37,7 +44,7 @@ describe("spreadOver", () => {
   })
 
   it("starts groups at least 200 ms apart however short the window", async () => {
-    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+    torOn()
     const { startedAt, run } = recorder()
     const pass = spreadOver(100, () => 0.5)(["a", "b", "c"], run)
     await vi.advanceTimersByTimeAsync(1_000)
@@ -46,7 +53,7 @@ describe("spreadOver", () => {
   })
 
   it("stops waiting when the pass is aborted", async () => {
-    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+    torOn()
     const controller = new AbortController()
     const { startedAt, run } = recorder()
     const pass = spreadOver(10_000, () => 0.5)(["a", "b"], run, controller.signal)
