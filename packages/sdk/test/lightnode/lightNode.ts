@@ -552,25 +552,31 @@ export class LightAztecNode {
   // Txs
   /** Txs this node mined, as a full node's pool keeps them after inclusion (getTxByHash serves them). */
   private readonly mined = new Map<string, Tx>()
+  /** Txs whose block is being built for their sendTx. */
+  private readonly building = new Map<string, Tx>()
   /** While held, as a paused sequencer, a sent tx waits in the pool and no block includes it. */
   private held = false
   async sendTx(tx: Tx) {
     const valid = await this.isValidTx(tx)
     if (valid.result !== "valid") throw new Error(`Invalid tx: ${valid.reason.join(", ")}`)
     const hash = (await tx.getTxHash()).toString()
-    // In the pool until mined: its block is visible before build returns, and a reader of the block's logs
-    // fetches it by hash, as Oxide's relayer does.
-    this.pending.set(hash, tx)
-    if (this.held) return
+    if (this.held) {
+      this.pending.set(hash, tx)
+      return
+    }
     if (!this.inclusionDelayMs) {
+      // Its block is visible before build returns, and a reader of the block's logs fetches it by hash, as Oxide's
+      // relayer does. Not in `pending`, which a resumed sequencer would build again.
+      this.building.set(hash, tx)
       try {
         await this.build(tx)
         this.mined.set(hash, tx)
       } finally {
-        this.pending.delete(hash)
+        this.building.delete(hash)
       }
       return
     }
+    this.pending.set(hash, tx)
     setTimeout(() => {
       this.build(tx)
         .then(() => this.mined.set(hash, tx))
@@ -592,7 +598,7 @@ export class LightAztecNode {
   }
   /** A sent tx, from the pool until mined, as a full node serves it. */
   private poolTx(hash: string) {
-    return this.mined.get(hash) ?? this.pending.get(hash)
+    return this.mined.get(hash) ?? this.building.get(hash) ?? this.pending.get(hash)
   }
   getPendingTxs() {
     return Promise.resolve([])
