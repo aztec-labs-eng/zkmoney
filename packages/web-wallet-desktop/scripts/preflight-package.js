@@ -19,9 +19,10 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"))
 }
 
-// The baked node URL must appear in the bundle beside it, or build-meta.json is
-// describing some other build — the shape a hand-written metadata file next to a
-// stale web/ takes, which no hostname comparison would catch.
+// The baked node and L1 RPC URLs must appear in the bundle beside it, or
+// build-meta.json is describing some other build — the shape a hand-written
+// metadata file next to a stale web/ takes, which no hostname comparison would
+// catch.
 function bundleContains(webDir, needle) {
   const assetsDir = path.join(webDir, "assets")
   if (!fs.existsSync(assetsDir)) return false
@@ -126,15 +127,13 @@ function assertPackagingInputs(root) {
     }
   }
 
-  if (
-    metadata?.bakedNodeUrl &&
-    !problems.length &&
-    !bundleContains(webDir, metadata.bakedNodeUrl)
-  ) {
-    problems.push(
-      `build-meta.json bakedNodeUrl (${metadata.bakedNodeUrl}) does not appear in web/ — the ` +
-        "metadata and the bundle come from different builds; re-run scripts/build-web.sh",
-    )
+  for (const key of ["bakedNodeUrl", "bakedL1RpcUrl"]) {
+    if (metadata?.[key] && !problems.length && !bundleContains(webDir, metadata[key])) {
+      problems.push(
+        `build-meta.json ${key} (${metadata[key]}) does not appear in web/ — the metadata and ` +
+          "the bundle come from different builds; re-run scripts/build-web.sh",
+      )
+    }
   }
 
   if (problems.length) {

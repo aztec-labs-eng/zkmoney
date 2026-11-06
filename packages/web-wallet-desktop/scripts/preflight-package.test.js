@@ -10,6 +10,7 @@ const { assertPackagingInputs } = require("./preflight-package")
 const NODE_URL = "https://node.example.invalid"
 const PAGE_HOSTNAME = "wallet.example.invalid"
 const PASSKEY_RP_ID = "rp.example.invalid"
+const L1_RPC_URL = "https://l1.example.invalid/v2/key"
 
 // A packageable tree, which each test then breaks in one way.
 function fixture(overrides = {}) {
@@ -21,11 +22,14 @@ function fixture(overrides = {}) {
     path.join(root, "web", "build-target.json"),
     overrides.buildTarget ?? JSON.stringify({ VITE_DESKTOP_BUILD: "true" }),
   )
-  fs.writeFileSync(path.join(root, "web", "assets", "walletBoot-abc.js"), `fetch("${NODE_URL}")`)
+  fs.writeFileSync(
+    path.join(root, "web", "assets", "walletBoot-abc.js"),
+    `fetch("${NODE_URL}");fetch("${L1_RPC_URL}")`,
+  )
   const metadata = {
     builtAt: "2026-09-25T16:25:19.291Z",
     bakedNodeUrl: NODE_URL,
-    bakedL1RpcUrl: "https://l1.example.invalid/v2/key",
+    bakedL1RpcUrl: L1_RPC_URL,
     pageHostname: PAGE_HOSTNAME,
     passkeyRpId: PASSKEY_RP_ID,
     ...overrides.metadata,
@@ -81,11 +85,19 @@ test("refuses a launcher config that disagrees with the metadata", () => {
   )
 })
 
-test("refuses metadata describing a different build than the bundle", () => {
-  withFixture({ metadata: { bakedNodeUrl: "https://other-node.example.invalid" } }, (root) => {
-    assert.throws(() => assertPackagingInputs(root), /does not appear in web\//)
+for (const [key, url] of [
+  ["bakedNodeUrl", "https://other-node.example.invalid"],
+  ["bakedL1RpcUrl", "https://other-l1.example.invalid/v2/key"],
+]) {
+  test(`refuses a ${key} from a different build than the bundle`, () => {
+    withFixture({ metadata: { [key]: url } }, (root) => {
+      assert.throws(
+        () => assertPackagingInputs(root),
+        new RegExp(`${key} .* does not appear in web/`),
+      )
+    })
   })
-})
+}
 
 for (const [label, buildTarget] of [
   ["without the desktop flag", JSON.stringify({})],
