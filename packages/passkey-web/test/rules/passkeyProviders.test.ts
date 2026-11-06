@@ -6,12 +6,15 @@ import {
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
+import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
+  type CreationRoute,
   LOCAL_MANAGER_NAMES,
   PASSKEY_MANAGER_AAGUIDS,
   PROTON_PASS,
   PROTON_PASS_AAGUID,
+  SAMSUNG_PASS_AAGUID,
   WINDOWS_HELLO as WINDOWS_HELLO_NAME,
   localManagerFor,
   localManagersClause,
@@ -188,6 +191,140 @@ describe("providerAllowed", () => {
     // Ids arrive from a parser that emits lowercase, but a caller's list is hand-written.
     expect(providerAllowed(UNMEASURED, false, [UNMEASURED.toUpperCase()])).toBe(true)
   })
+
+  describe("Samsung Pass, admitted only on its own Android phone", () => {
+    const ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko)"
+    const chromeAndroid = parseUserAgent({
+      userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36`,
+      userAgentData: {
+        platform: "Android",
+        brands: [
+          { brand: "Chromium", version: "155" },
+          { brand: "Google Chrome", version: "155" },
+        ],
+      },
+    })
+    const samsungInternet = parseUserAgent({
+      userAgent: `${ANDROID} SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36`,
+      userAgentData: {
+        platform: "Android",
+        brands: [
+          { brand: "Samsung Internet", version: "28.0" },
+          { brand: "Chromium", version: "130" },
+        ],
+      },
+    })
+    // A Chromium fork that names no brand reads as Chrome from the string alone.
+    const unbrandedChromium = parseUserAgent({
+      userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36`,
+    })
+    const edgeAndroid = parseUserAgent({
+      userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36 EdgA/155.0.0.0`,
+      userAgentData: {
+        platform: "Android",
+        brands: [
+          { brand: "Chromium", version: "155" },
+          { brand: "Microsoft Edge", version: "155" },
+        ],
+      },
+    })
+    const braveAndroid = parseUserAgent({
+      userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36`,
+      userAgentData: {
+        platform: "Android",
+        brands: [
+          { brand: "Chromium", version: "155" },
+          { brand: "Brave", version: "155" },
+        ],
+      },
+    })
+    const firefoxAndroid = parseUserAgent({
+      userAgent: "Mozilla/5.0 (Android 14; Mobile; rv:132.0) Gecko/132.0 Firefox/132.0",
+    })
+    const unnamedAndroid = parseUserAgent({
+      userAgent: "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko)",
+    })
+    const iphone = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+    })
+    const empty = parseUserAgent({ userAgent: "" })
+    const chromeMac = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+      userAgentData: { platform: "macOS", brands: [{ brand: "Google Chrome", version: "155" }] },
+    })
+    const phone = (userAgent: CreationRoute["userAgent"]): CreationRoute => ({
+      posture: "phone",
+      attachment: "platform",
+      userAgent,
+    })
+    const overQr: CreationRoute = {
+      posture: "laptop",
+      attachment: "cross-platform",
+      userAgent: chromeMac,
+    }
+
+    it("in every Android phone browser", () => {
+      const browsers = [
+        chromeAndroid,
+        samsungInternet,
+        unbrandedChromium,
+        edgeAndroid,
+        braveAndroid,
+        firefoxAndroid,
+        unnamedAndroid,
+      ]
+      expect(browsers.map((ua) => ua.browserFamily)).toEqual([
+        "chrome",
+        "samsung",
+        "chrome",
+        "edge",
+        "brave",
+        "firefox",
+        "unknown",
+      ])
+      for (const ua of browsers) {
+        expect(ua.osFamily).toBe("android")
+        expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], phone(ua))).toBe(true)
+      }
+      expect(
+        providerAllowed(SAMSUNG_PASS_AAGUID.toUpperCase(), false, [], phone(chromeAndroid)),
+      ).toBe(true)
+    })
+
+    it("refused over QR, in any laptop browser", () => {
+      for (const userAgent of [chromeMac, undefined]) {
+        const route: CreationRoute = { ...overQr, userAgent }
+        expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], route)).toBe(false)
+      }
+    })
+
+    it("refused on a phone that isn't Android or made no claims", () => {
+      expect(empty.osFamily).toBe("unknown")
+      for (const ua of [iphone, empty, undefined]) {
+        expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], phone(ua))).toBe(false)
+      }
+    })
+
+    it("refused as a laptop's own passkey, as a key's id, another device's on a phone, and with no route", () => {
+      const laptopLocal: CreationRoute = { ...overQr, attachment: "platform" }
+      expect(providerAllowed(SAMSUNG_PASS_AAGUID, false, [], laptopLocal)).toBe(false)
+      expect(providerAllowed(SAMSUNG_PASS_AAGUID, true, [], phone(chromeAndroid))).toBe(false)
+      for (const attachment of [undefined, "cross-platform"] as const) {
+        expect(
+          providerAllowed(SAMSUNG_PASS_AAGUID, false, [], { ...phone(chromeAndroid), attachment }),
+        ).toBe(false)
+      }
+      // The backup gate asks with no route; its own candidates admit Samsung Pass there.
+      expect(providerAllowed(SAMSUNG_PASS_AAGUID, false)).toBe(false)
+    })
+
+    it("admits no other unmeasured manager on those routes", () => {
+      expect(providerAllowed(UNMEASURED, false, [], phone(chromeAndroid))).toBe(false)
+      expect(providerAllowed(UNMEASURED, false, [], overQr)).toBe(false)
+    })
+  })
 })
 
 describe("refusalKindFor", () => {
@@ -212,7 +349,7 @@ describe("providerNameFor", () => {
   })
 
   it("can name everything it admits", () => {
-    for (const id of [...PASSKEY_MANAGER_AAGUIDS, ...SECURITY_KEY_AAGUIDS]) {
+    for (const id of [...PASSKEY_MANAGER_AAGUIDS, SAMSUNG_PASS_AAGUID, ...SECURITY_KEY_AAGUIDS]) {
       expect(providerNameFor(id)).toBeTruthy()
     }
   })

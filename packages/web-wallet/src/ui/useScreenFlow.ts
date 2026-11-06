@@ -21,3 +21,20 @@ export function useScreenFlow<I, F extends ScreenFlow>(inputs: I, open: (live: (
   }, [flow])
   return flow
 }
+
+/** A flow whose only work is to report the screen's opening: `fire` runs at its first start. */
+export function openedFlow(fire: () => void): ScreenFlow {
+  let opened = false
+  return {
+    start() {
+      if (opened) return
+      opened = true
+      fire()
+    },
+  }
+}
+
+/** Reports the screen's opening once per mount, a StrictMode replay included. */
+export function useOpened(fire: () => void): void {
+  useScreenFlow(fire, (live) => openedFlow(() => live()()))
+}

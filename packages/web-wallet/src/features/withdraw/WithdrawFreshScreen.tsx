@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -12,6 +12,7 @@ import { confirmNotEtherfi, isEtherfiCash, useEtherfiAddressVerdict } from "./et
 import { WithdrawFreshModal } from "./WithdrawFreshModal/WithdrawFreshModal"
 import copy from "./WithdrawFreshScreen.copy"
 import etherfiCopy from "./etherfiCheck.copy"
+import { useOpened } from "../../ui/useScreenFlow"
 
 export type VerdictKind = keyof typeof FRESH_ADDRESS_VERDICT_COPY
 
@@ -63,10 +64,7 @@ export function WithdrawFreshScreen() {
     rescreen,
   } = useScreenedAddress(parsed, "withdraw", { debounceMs: 300 })
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    fireEvent("withdraw_opened", { method: "fresh" })
-  }, [])
+  useOpened(() => fireEvent("withdraw_opened", { method: "fresh" }))
 
   const paste = () =>
     navigator.clipboard
