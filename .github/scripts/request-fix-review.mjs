@@ -33,7 +33,7 @@ async function request(env) {
   for (const identifier of fixedIssues(env.PR_BODY)) {
     const data = await query("query($id: String!) { issue(id: $id) { assignee { id } } }", {
       id: identifier,
-    }).catch(() => undefined) // a mistyped identifier
+    }).catch((error) => console.error(`request-fix-review: skipped ${identifier}: ${error}`))
     const name = logins[data?.issue?.assignee?.id]
     if (name && name !== author) names.add(name)
   }
