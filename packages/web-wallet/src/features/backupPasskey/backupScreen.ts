@@ -30,8 +30,7 @@ import {
   type BackupFailure,
   type BackupStep,
 } from "./backupFailure"
-import { formatDai } from "./backupPasskeyCopy"
-import { entryBlock, type EntryAction, type EntryBlock } from "./backupPasskeyEntry"
+import { entryBlocks, type EntryAction, type EntryBlock } from "./backupPasskeyEntry"
 import type { EntryFacts } from "./backupPasskeyFacts"
 import type { BackupRotationState } from "./backupRotations"
 
@@ -133,7 +132,13 @@ export type BackupAddState =
   | { kind: "checking" }
   | { kind: "unreadable" }
   | { kind: "ready"; links: number }
-  | { kind: "blocked"; screen: "blocked" | "unavailable" | "firstPasskey"; block: EntryBlock }
+  /** `block`: the first unmet of `blocks`, every condition. */
+  | {
+      kind: "blocked"
+      screen: "blocked" | "unavailable" | "firstPasskey"
+      block: EntryBlock
+      blocks: readonly EntryBlock[]
+    }
 
 /** The read a `unreadable` screen retries. */
 export type BackupRead = "keys" | "records" | "deps" | "entry"
@@ -359,7 +364,7 @@ function startScreen(
     }
   if (add.kind === "unreadable") return { id: "unreadable", read: "entry" }
   if (add.kind === "blocked") {
-    if (add.screen === "blocked") return { id: "blocked", blocks: [add.block] }
+    if (add.screen === "blocked") return { id: "blocked", blocks: add.blocks }
     if (add.screen === "unavailable") return { id: "unavailable" }
     return { id: "firstPasskey", keys: rowsOf(keys) }
   }
@@ -389,24 +394,24 @@ function addState(
   // On a one-key account the installed key is the sign-up passkey, so the session is root when its
   // key is the one installed; an unregistered account has that key alone.
   const sessionIsRoot = !verified || keys.keys.some((key) => key.signsHere)
-  const block = entryBlock(
-    {
-      ...facts,
-      sessionIsRoot,
-      verified,
-      registering: registering === true,
-      // An account with no subscription yet can start: the publish, its first batch, subscribes.
-      usesLeft: allowanceCovers(allowance.state, FIXED_USES + facts.links + facts.moves),
-    },
-    formatDai,
-  )
-  // In entryBlock's order: the first passkey before all, then registration, then the route.
-  const screen = !sessionIsRoot
-    ? "firstPasskey"
-    : verified && !registering && !facts.routeLive
-    ? "unavailable"
-    : "blocked"
-  if (block) return { kind: "blocked", screen, block }
+  const blocks = entryBlocks({
+    ...facts,
+    sessionIsRoot,
+    verified,
+    registering: registering === true,
+    // An account with no subscription yet can start: the publish, its first batch, subscribes.
+    usesLeft: allowanceCovers(allowance.state, FIXED_USES + facts.links + facts.moves),
+  })
+  const block = blocks.find((b) => !b.done)
+  if (block) {
+    const screen =
+      block.id === "firstPasskey"
+        ? "firstPasskey"
+        : block.id === "route"
+        ? "unavailable"
+        : "blocked"
+    return { kind: "blocked", screen, block, blocks }
+  }
   // Only a ready laptop entry waits on the phone probe; a blocked one keeps its reason.
   if (input.laptop && !input.entry.place) return { kind: "checking" }
   return { kind: "ready", links: facts.links }

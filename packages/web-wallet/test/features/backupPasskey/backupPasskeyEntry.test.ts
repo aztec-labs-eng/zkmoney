@@ -1,11 +1,12 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest"
 import {
-  entryBlock,
+  entryBlocks,
+  entryLine,
   type EntryConditions,
 } from "../../../src/features/backupPasskey/backupPasskeyEntry"
 
 const DAI = 10n ** 18n
-const amount = (atomic: bigint) => `${atomic / DAI} DAI`
 
 const ready: EntryConditions = {
   sessionIsRoot: true,
@@ -22,64 +23,87 @@ const ready: EntryConditions = {
   usesLeft: true,
 }
 
-const date = (sec: number) => `day ${sec}`
-
-const block = (over: Partial<EntryConditions>) => entryBlock({ ...ready, ...over }, amount, date)
+const blocks = (over: Partial<EntryConditions>) => entryBlocks({ ...ready, ...over })
+const open = (over: Partial<EntryConditions>) => blocks(over).filter((block) => !block.done)
 
 describe("the add entry's conditions", () => {
-  it("names each unmet condition", () => {
-    expect(block({ sessionIsRoot: false })?.line).toBe("Use your first passkey to add a backup")
-    expect(block({ verified: false })?.line).toBe("This account is not registered yet")
-    expect(block({ registering: true })?.line).toBe(
-      "Your registration is still finishing. Try again in a moment.",
-    )
-    expect(block({ routeLive: false })?.line).toBe("Not available on this network yet")
-    expect(block({ savingsMoving: true })).toEqual({
-      line: "Finish your Savings move first",
-      action: "savings",
-    })
-    expect(block({ withdrawalInFlight: true })).toEqual({
-      line: "Finish your withdrawal first",
-      action: "activity",
-    })
-    expect(block({ linkHold: { kind: "creating" } })).toEqual({
-      line: "Finish creating your paylink first",
-      action: "activity",
-    })
-    expect(block({ linkHold: { kind: "token" } })).toEqual({
-      line: "Cancel your paylinks from before the upgrade first",
-      action: "activity",
-    })
-    expect(block({ linkHold: { kind: "cancel" } })).toEqual({
-      line: "Cancel your paylink in Activity first",
-      action: "activity",
-    })
-    expect(block({ linkHold: { kind: "expiry", until: 2000 } })).toEqual({
-      line: "A paylink you made can't be cancelled until it expires on day 2000. Try again then.",
-    })
-    expect(block({ historicBalance: true })).toEqual({
-      line: "Finish your migration first",
-      action: "migration",
-    })
-    expect(block({ balance: DAI })?.line).toBe("You need at least 2 DAI to add a backup")
-    expect(block({ chunk: { kind: "short", chunk: 3n * DAI } })?.line).toBe(
-      "Your balance is in too many small pieces to fund this. Send yourself 3 DAI first.",
-    )
-    expect(block({ plan: false })?.line).toBe(
-      "Part of your balance is still syncing. Try again in a moment.",
-    )
-    expect(block({ usesLeft: false })?.line).toBe(
-      "Not enough sponsored transactions left this period",
-    )
+  it("lists every condition, all done when nothing holds the add", () => {
+    expect(blocks({}).map((block) => block.id)).toEqual([
+      "firstPasskey",
+      "registered",
+      "route",
+      "savings",
+      "withdrawal",
+      "link",
+      "migration",
+      "balance",
+      "pieces",
+      "synced",
+      "uses",
+    ])
+    expect(open({})).toEqual([])
   })
 
-  it("names a Savings move's burn as the move, not as a withdrawal", () => {
-    expect(block({ savingsMoving: true, withdrawalInFlight: true })?.line).toBe(
-      "Finish your Savings move first",
-    )
+  it("marks each unmet condition with what clears it and what its words need", () => {
+    expect(open({ sessionIsRoot: false })).toMatchObject([{ id: "firstPasskey" }])
+    expect(open({ verified: false })).toMatchObject([{ id: "registered", finishing: false }])
+    expect(open({ registering: true })).toMatchObject([{ id: "registered", finishing: true }])
+    expect(open({ routeLive: false })).toMatchObject([{ id: "route" }])
+    expect(open({ savingsMoving: true })).toMatchObject([{ id: "savings", action: "savings" }])
+    expect(open({ withdrawalInFlight: true })).toMatchObject([
+      { id: "withdrawal", action: "activity" },
+    ])
+    for (const hold of [{ kind: "creating" }, { kind: "token" }, { kind: "cancel" }] as const)
+      expect(open({ linkHold: hold })).toEqual([
+        { id: "link", hold, done: false, action: "activity" },
+      ])
+    expect(open({ linkHold: { kind: "expiry", until: 2000 } })).toEqual([
+      { id: "link", hold: { kind: "expiry", until: 2000 }, done: false },
+    ])
+    expect(open({ historicBalance: true })).toMatchObject([
+      { id: "migration", action: "migration" },
+    ])
+    expect(open({ balance: DAI })).toEqual([
+      { id: "balance", need: 2n * DAI, have: DAI, done: false, action: "deposit" },
+    ])
+    expect(open({ chunk: { kind: "short", chunk: 3n * DAI } })).toEqual([
+      { id: "pieces", send: 3n * DAI, done: false },
+    ])
+    expect(open({ plan: false })).toMatchObject([{ id: "synced" }])
+    expect(open({ usesLeft: false })).toMatchObject([{ id: "uses" }])
+  })
+
+  it("lists every unmet condition at once, in order", () => {
+    const ids = open({ withdrawalInFlight: true, balance: DAI, usesLeft: false }).map((b) => b.id)
+    expect(ids).toEqual(["withdrawal", "balance", "uses"])
+  })
+
+  it("counts a Savings move's burn as the move, not as a withdrawal", () => {
+    expect(open({ savingsMoving: true, withdrawalInFlight: true })).toMatchObject([
+      { id: "savings" },
+    ])
   })
 
   it("a balance exactly at the funding amount is enough", () => {
-    expect(block({ balance: 2n * DAI })).toBeUndefined()
+    expect(open({ balance: 2n * DAI })).toEqual([])
+  })
+})
+
+describe("the add row's line", () => {
+  const amount = (atomic: bigint) => `A${atomic / DAI}`
+  const date = (sec: number) => `D${sec}`
+  const line = (over: Partial<EntryConditions>) => entryLine(open(over)[0]!, amount, date)
+
+  it("fills in the amounts and the date its condition carries", () => {
+    expect(line({ balance: DAI })).toContain("A2")
+    expect(line({ chunk: { kind: "short", chunk: 3n * DAI } })).toContain("A3")
+    expect(line({ linkHold: { kind: "expiry", until: 2000 } })).toContain("D2000")
+  })
+
+  it("words each kind of paylink hold apart", () => {
+    const holds = (["creating", "token", "cancel"] as const).map((kind) =>
+      line({ linkHold: { kind } }),
+    )
+    expect(new Set(holds).size).toBe(3)
   })
 })

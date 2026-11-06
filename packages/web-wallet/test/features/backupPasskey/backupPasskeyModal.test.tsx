@@ -7,7 +7,8 @@ import { setIdentity } from "../../support/identity"
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
@@ -146,6 +147,7 @@ import {
   type MemoryBackend,
   type Store,
 } from "@obsidion/front-core"
+import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
 import type { RailPending } from "../../../src/features/registration/sponsoredRailReadiness"
 import type { AuthenticatorRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import {
@@ -434,7 +436,8 @@ describe("the Passkeys modal's add entry", () => {
     await rotations.put(createdRecord())
     await mount()
     await flush(2)
-    expect(text()).toContain("Couldn't read the account's keys.")
+    // The pending attempt's screens stand in place of the key read's sheet.
+    expect(text()).not.toContain(unreadableCopy.title.keys)
     expect(panel()).not.toBeNull()
     expect(entry()).toBeNull()
     expect(approveButton()?.textContent).toBe("Approve with your current passkey")
@@ -488,10 +491,11 @@ describe("the Passkeys modal's add entry", () => {
     h.resolveOxideIdentity.mockResolvedValueOnce({ kind: "inconclusive" })
     await mount()
     await flush(2)
-    expect(text()).toContain("Couldn't read the account's keys.")
+    expect(text()).toContain(unreadableCopy.title.keys)
+    expect(text()).not.toContain("Couldn't read the account's keys.")
     expect(text()).not.toContain("not registered yet")
     expect(entry()).toBeNull()
-    const retry = container.querySelector<HTMLButtonElement>('[data-testid="keys-retry"]')
+    const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-keys-retry"]')
     await act(async () => retry!.click())
     await flush(3)
     expect(entry()?.disabled).toBe(false)
@@ -503,7 +507,8 @@ describe("the Passkeys modal's add entry", () => {
     await mount()
     await flush(2)
     expect(panel()).toBeNull()
-    expect(text()).toContain("Could not check, try again")
+    expect(text()).toContain(unreadableCopy.title.deps)
+    expect(text()).toContain(unreadableCopy.lead)
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-deps-retry"]')
     await act(async () => retry!.click())
     await flush(2)

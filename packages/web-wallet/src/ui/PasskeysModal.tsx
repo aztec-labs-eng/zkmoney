@@ -24,6 +24,7 @@ import {
 import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import type { PageFacts } from "../session/pageChain"
+import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
@@ -294,7 +295,8 @@ export function PasskeysModal({
       </div>
       <div className="ww-addresses ww-passkeys">
         {keys === undefined && <p className="ww-sheet__note">Loading…</p>}
-        {keys === "unreadable" && (
+        {/* With the flag on, the backup's own sheet says the keys did not read. */}
+        {keys === "unreadable" && !backupPasskeySettingsEnabled && (
           <p className="ww-sheet__note">
             Couldn't read the account's keys.{" "}
             <button

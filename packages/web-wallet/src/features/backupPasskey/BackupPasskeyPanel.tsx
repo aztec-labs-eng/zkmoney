@@ -34,7 +34,7 @@ import {
   stepIndex,
   type NamedLine,
 } from "./backupPasskeyCopy"
-import type { EntryAction } from "./backupPasskeyEntry"
+import { entryLine, type EntryAction } from "./backupPasskeyEntry"
 import type {
   BackupActions,
   BackupPayFacts,
@@ -334,8 +334,10 @@ function CancelledLine() {
 
 const actionLabel: Record<EntryAction, string> = {
   activity: "Activity",
+  deposit: "Deposit",
   migration: "Upgrade",
   savings: "Savings",
+  signOut: "Sign out",
 }
 
 /**
@@ -357,7 +359,7 @@ function EntryStandIn({
       : add.kind === "unreadable"
       ? entryCopy.unreadable
       : add.kind === "blocked"
-      ? add.block.line
+      ? entryLine(add.block, formatDai)
       : undefined
   const action = add.kind === "blocked" ? add.block.action : undefined
   const deviceLine = device && windowsHelloBackupWarning(device)
