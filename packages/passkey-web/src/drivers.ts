@@ -244,10 +244,20 @@ export async function runPasskeyCreation(
     // provider gate lets a missing id through, and nothing else defends this binding.
     if (localManagers && !securityKey) {
       const verdict = localProviderVerdict(created.aaguid, localManagers, options.extraProviders)
-      if (verdict === "apple" || verdict === "unnamed") {
-        throw new LaptopPasskeyRefusedError(verdict, localManagers, {
+      if (verdict === "apple") {
+        throw new LaptopPasskeyRefusedError("apple", localManagers, {
           appleWithdrawn: options.localCreation?.appleWithdrawn,
         })
+      }
+      if (verdict === "unnamed") {
+        // On the row admitting Windows Hello, a Hello without TPM backing is the one admitted
+        // manager measured to withhold its id, so the retry names the row's other managers.
+        throw localManagers.includes("windows_hello")
+          ? new LaptopPasskeyRefusedError(
+              "windows-hello",
+              localManagers.filter((m) => m !== "windows_hello"),
+            )
+          : new LaptopPasskeyRefusedError("unnamed", localManagers)
       }
       if (verdict === "unsupported") {
         throw new UnsupportedProviderError("manager", {
