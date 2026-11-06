@@ -147,4 +147,20 @@ describe("holding", () => {
     held.subscribe(() => {})
     expect(events).toEqual(["hold", "changed", "release", "hold"])
   })
+
+  it("counts a reader's repeated cleanup once", () => {
+    const events: string[] = []
+    const held = holding(memoryStore(1).readonly, () => {
+      events.push("hold")
+      return () => events.push("release")
+    })
+    const a = held.subscribe(() => {})
+    const b = held.subscribe(() => {})
+    a()
+    a()
+    expect(events).toEqual(["hold"])
+    b()
+    held.subscribe(() => {})
+    expect(events).toEqual(["hold", "release", "hold"])
+  })
 })

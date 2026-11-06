@@ -82,7 +82,10 @@ export function holding<T>(store: ReadonlyStore<T>, acquire: () => () => void): 
     subscribe(listener) {
       const off = store.subscribe(listener)
       if (readers++ === 0) release = acquire()
+      let left = false
       return () => {
+        if (left) return
+        left = true
         off()
         if (--readers === 0) release?.()
       }
