@@ -144,9 +144,10 @@ import {
   memoryStore,
   type BackupRotations,
   type MemoryBackend,
+  type QueryState,
   type Store,
 } from "@obsidion/front-core"
-import type { RailPending } from "../../../src/features/registration/sponsoredRailReadiness"
+import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
 import type { AuthenticatorRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import {
   OWNER,
@@ -233,13 +234,16 @@ function listKeys(count: number) {
 
 let backend: MemoryBackend
 let rotations: BackupRotations
-let rail: Store<RailPending>
+let rail: Store<QueryState<RegistrationPending | false>>
+/** The sponsored-rail query's answer. */
+const answer = (value: RegistrationPending | false) =>
+  ({ status: "ready", value, refreshing: false } as const)
 const chain = () => ({ wallet: h.obsidionWallet, contractService: {} })
 
 beforeEach(async () => {
   backend = memoryBackend()
   rotations = testRotations(backend)
-  rail = memoryStore<RailPending>(false)
+  rail = memoryStore<QueryState<RegistrationPending | false>>(answer(false))
   openTestSession({
     auth: fakeAuth(),
     ...chain(),
@@ -333,18 +337,18 @@ describe("the Passkeys modal's add entry", () => {
 
   it("waits while the sign-up registration is still reaching the rollup", async () => {
     h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } }
-    rail.set({ pending: "message" })
+    rail.set(answer({ pending: "message" }))
     await mount()
     expect(entry()?.disabled).toBe(true)
     expect(entryLine()).toBe("Your registration is still finishing. Try again in a moment.")
     await act(async () => root.unmount())
     container.remove()
-    rail.set(undefined)
+    rail.set({ status: "pending" })
     await mount()
     expect(entryLine()).toBe("Checking…")
     await act(async () => root.unmount())
     container.remove()
-    rail.set({ pending: "read-error" })
+    rail.set(answer({ pending: "read-error" }))
     await mount()
     expect(entryLine()).toBe("Could not check, try again")
   })

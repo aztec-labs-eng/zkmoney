@@ -11,18 +11,19 @@ import {
   readyValue,
   selectPendingEntry,
   selectSipaDeposit,
+  service,
   task,
   valueOf,
   within,
   type IdentityView,
   type PendingRegistrationRecord,
+  type QueryEntry,
   type ReadonlyStore,
   type RegistrationRecovery,
   type RegistrationStore,
   type Resource,
   type SipaDeposit,
   type SipaDeposits,
-  type Store,
   type Task,
   type WalletIdentity,
 } from "@obsidion/front-core"
@@ -41,7 +42,8 @@ import { healRegistrationDeposits, type RegistrationSeedStores } from "./registr
 import type { RegistrationPricing } from "./registrationPricing"
 import { registrationCandidates, seedRegistrationCandidates } from "./registrationRederive"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
-import { sponsoredRailPending, type RailPending } from "./sponsoredRailReadiness"
+import { sponsoredRailPending } from "./sponsoredRailReadiness"
+import type { RegistrationPending } from "./registrationRail"
 import { hasCustody, runDetectionTick, type WebDetectionDeps } from "./webRegistration"
 
 const FAST_MS = 5_000
@@ -287,8 +289,8 @@ const RAIL_RECHECK_MS = 12_000
 
 /**
  * The one reader of whether the account can ride the sponsored rail: the route gate and the upgrade
- * read `railPending`. Asked again while pending, so a held screen opens on its own; a message the
- * rollup has yet to import is waited on through the node.
+ * subscribe to it. Asked again while pending and subscribed, so a held screen opens on its own; a
+ * message the rollup has yet to import is waited on through the node, then asked again.
  */
 export function sponsoredRail(
   needs: {
@@ -296,29 +298,34 @@ export function sponsoredRail(
     account: Resource<ObsidionAccount>
     contractService: Resource<ContractService>
   },
-  railPending: Store<RailPending>,
   session: ClaimSponsorDeps["session"],
-  rail?: { read: typeof sponsoredRailPending; imported: typeof waitForRegistrationMessage },
-): Task {
-  return task("sponsoredRail", {
-    needs,
-    every: RAIL_RECHECK_MS,
-    async run({ wallet, account, contractService, signal }) {
-      if (railPending.get() === false) return
-      const read = (rail?.read ?? sponsoredRailPending)({
-        session,
-        wallet,
-        account,
-        contractService,
-      })
-      const waiting = await within(read, "sponsoredRail", { signal })
-      railPending.set(waiting)
-      if (!waiting || waiting.pending !== "import") return
-      const wait = rail?.imported ?? waitForRegistrationMessage
+  rail = { read: sponsoredRailPending, imported: waitForRegistrationMessage },
+): QueryEntry<RegistrationPending | false> {
+  const inputs = service(
+    "sponsoredRailInputs",
+    { from: [needs.wallet, needs.account, needs.contractService], retry: "manual" },
+    async (ready) => ready,
+  )
+  return session.page.query<[], RegistrationPending | false>("sponsoredRail", {
+    async load(signal) {
+      const [wallet, account, contractService] = await inputs.ready(signal)
+      const read = () =>
+        within(rail.read({ session, wallet, account, contractService }), "sponsoredRail", {
+          signal,
+        })
+      const waiting = await read()
+      if (!waiting || waiting.pending !== "import") return waiting
       const timeoutSeconds = RAIL_RECHECK_MS / 1000
-      const imported = wait(wallet.node, waiting.messageHash, { timeoutSeconds }, wallet.pace)
+      const imported = rail.imported(
+        wallet.node,
+        waiting.messageHash,
+        { timeoutSeconds },
+        wallet.pace,
+      )
       await bestEffort("timeout", within(imported, "registration message", { signal }))
-      return { nextMs: 0 }
+      return read()
     },
-  })
+    poll: RAIL_RECHECK_MS,
+    final: (waiting) => waiting === false,
+  })()
 }

@@ -108,7 +108,7 @@ describe("recordShown", () => {
       keys: fixed("keys", KEYS),
       discovery: fixed("discovery", {} as never),
       identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
-      railPending: memoryStore(undefined).readonly,
+      railPending: memoryStore({ status: "pending" } as const).readonly,
       wakeBroadcasts: () => {},
       wake: async () => {},
     })

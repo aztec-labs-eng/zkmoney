@@ -100,7 +100,7 @@ import {
   registrationRefunds,
   sponsoredRail,
 } from "../features/registration/registrationTasks"
-import type { RailPending } from "../features/registration/sponsoredRailReadiness"
+import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
 import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
@@ -130,6 +130,8 @@ import { watchWithdrawReports } from "./withdrawReports"
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
 ).readonly
+/** A visitor has no account to ride the rail. */
+const UNREAD_RAIL: RailQuery = memoryStore({ status: "pending" } as const).readonly
 const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = memoryStore({
   records: [],
   hydrated: true,
@@ -504,7 +506,9 @@ export function sessionTasks(session: Core) {
       }),
     )
   }
-  const railPending = memoryStore<RailPending>(undefined)
+  const railPending: RailQuery = account
+    ? sponsoredRail({ wallet, account, contractService }, session)
+    : UNREAD_RAIL
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
@@ -514,7 +518,7 @@ export function sessionTasks(session: Core) {
       keys: sipaKeys,
       discovery: sipaDiscovery,
       identity: session.identity,
-      railPending: railPending.readonly,
+      railPending,
       wakeBroadcasts,
       wake,
     })
@@ -603,7 +607,6 @@ export function sessionTasks(session: Core) {
       ? [
           registrationRederive({ wallet }, registrationBroadcasts),
           registrationHeal({ wallet }, registrationBroadcasts),
-          sponsoredRail({ wallet, account, contractService }, railPending, session),
         ]
       : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
@@ -685,7 +688,7 @@ export function sessionTasks(session: Core) {
       /** Who funded each registration address, read once a view starts it. */
       fundingTransfers: funding,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
-      railPending: railPending.readonly,
+      railPending,
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
       /** The PXE's SIPA discovery setup, built on its first start. */
