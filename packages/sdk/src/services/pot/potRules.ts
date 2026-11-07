@@ -14,6 +14,8 @@ export const POT_MAX_MEMBERS = 8
 /** The pot's terms. */
 export interface PotConfig {
   token: AztecAddress
+  /** The most one transfer of `token` moves: its bridge's `maxNoteAmount` (see `pot/lib`). */
+  transferCap: bigint
   minContribution: bigint
   threshold: number
   /** One per invite. */
@@ -25,6 +27,7 @@ export interface PotConfig {
 /** A config as `open` takes it. */
 export interface PotConfigArgs {
   token: AztecAddress
+  transfer_cap: bigint
   min_contribution: bigint
   threshold: number
   max_members: number
@@ -65,6 +68,7 @@ export function potLinkInvitee(inviteSecret: Fr): Promise<Fr> {
 export function potConfigArgs(config: PotConfig): PotConfigArgs {
   return {
     token: config.token,
+    transfer_cap: config.transferCap,
     min_contribution: config.minContribution,
     threshold: config.threshold,
     max_members: config.maxMembers,

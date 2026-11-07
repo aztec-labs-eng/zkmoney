@@ -21,6 +21,8 @@ use pot_lib::{
 
 pub global START: u128 = 100;
 pub global MIN: u128 = 20;
+/// The pot's `transfer_cap`, so the most one member holds.
+pub global TRANSFER_CAP: u128 = 50;
 pub global DAY: u64 = 86_400;
 pub global POT_SECRET: Field = 0x907;
 pub global META: [Field; 7] = [1, 2, 3, 4, 5, 6, 7];
@@ -165,6 +167,7 @@ pub unconstrained fn cast_invites(w: World) -> [Field; MAX_MEMBERS] {
 pub unconstrained fn pot_config(w: World, threshold: u8, max_members: u8) -> PotConfig {
     PotConfig {
         token: w.token,
+        transfer_cap: TRANSFER_CAP,
         min_contribution: MIN,
         threshold,
         max_members,

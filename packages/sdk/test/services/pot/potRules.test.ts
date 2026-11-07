@@ -27,6 +27,7 @@ describe("pot rules", () => {
     expect((await potLinkInvitee(new Fr(7n))).toString()).toBe(LINK_VECTOR)
     const config = {
       token: address(0x70cn),
+      transferCap: 1000n,
       minContribution: 20n,
       threshold: 2,
       maxMembers: 5,
@@ -34,6 +35,7 @@ describe("pot rules", () => {
     }
     expect(potConfigArgs(config)).toEqual({
       token: config.token,
+      transfer_cap: 1000n,
       min_contribution: 20n,
       threshold: 2,
       max_members: 5,

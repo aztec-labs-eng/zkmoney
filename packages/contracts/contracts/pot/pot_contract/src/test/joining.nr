@@ -2,11 +2,10 @@ use crate::{
     Pot,
     test::utils::{
         authorize_transfer, cast, invite_claimed, is_member, join, join_with, link, META, MIN,
-        relay_join, secret, shares, state, TAG, wallet,
+        relay_join, secret, shares, state, TAG, TRANSFER_CAP, wallet,
     },
 };
 use aztec::test::helpers::test_environment::CallPrivateOptions;
-use pot_lib::shares::MAX_MEMBER_SHARES;
 
 #[test]
 unconstrained fn friend_claims_invite() {
@@ -91,5 +90,5 @@ unconstrained fn member_claims_one_invite() {
 #[test(should_fail_with = "shares above the member cap")]
 unconstrained fn join_cannot_pass_the_share_cap() {
     let c = cast();
-    join(c.w, c.setup, c.w.dave, MAX_MEMBER_SHARES + 1);
+    join(c.w, c.setup, c.w.dave, TRANSFER_CAP + 1);
 }

@@ -1,4 +1,4 @@
-use crate::{DOM_SEP__POT_LINK, MAX_MEMBERS};
+use crate::{DOM_SEP__POT_LINK, MAX_MEMBERS, shares::MAX_MEMBER_SHARES};
 use aztec::{
     macros::notes::note,
     protocol::{
@@ -13,6 +13,9 @@ use aztec::{
 #[note]
 pub struct PotConfig {
     pub token: AztecAddress,
+    // TODO(benesjan): read it from the token's `get_tx_amount_cap`:
+    // https://linear.app/aztec-labs/issue/OX-2425
+    pub transfer_cap: u128,
     pub min_contribution: u128,
     pub threshold: u8,
     /// One per invite.
@@ -30,6 +33,8 @@ pub fn compute_link_invitee(invite_secret: Field) -> Field {
 /// The rules `open` checks once. The expiry's check against the anchor block is the contract's.
 pub fn check_config(config: PotConfig, invites: [Field; MAX_MEMBERS]) {
     assert(!config.token.is_zero(), "token required");
+    assert(config.transfer_cap > 0, "transfer cap required");
+    assert(config.transfer_cap <= MAX_MEMBER_SHARES, "transfer cap above the share cap");
     assert(config.min_contribution > 0, "minimum contribution required");
     assert(config.threshold >= 2, "threshold must be at least two");
     assert(config.threshold <= config.max_members, "threshold above the member cap");
@@ -49,7 +54,7 @@ pub fn check_config(config: PotConfig, invites: [Field; MAX_MEMBERS]) {
 }
 
 mod test {
-    use crate::{DOM_SEP__POT_LINK, MAX_MEMBERS};
+    use crate::{DOM_SEP__POT_LINK, MAX_MEMBERS, shares::MAX_MEMBER_SHARES};
     use super::{check_config, compute_link_invitee, PotConfig};
     use aztec::protocol::{address::AztecAddress, traits::FromField};
 
@@ -66,6 +71,7 @@ mod test {
     fn config(threshold: u8, max_members: u8) -> PotConfig {
         PotConfig {
             token: AztecAddress::from_field(0x70c),
+            transfer_cap: 1000,
             min_contribution: 20,
             threshold,
             max_members,
@@ -114,6 +120,28 @@ mod test {
     fn rejects_zero_token() {
         let mut c = config(2, 5);
         c.token = AztecAddress::zero();
+        check_config(c, invites(5));
+    }
+
+    // Nobody could join.
+    #[test(should_fail_with = "transfer cap required")]
+    fn rejects_zero_transfer_cap() {
+        let mut c = config(2, 5);
+        c.transfer_cap = 0;
+        check_config(c, invites(5));
+    }
+
+    #[test]
+    fn accepts_the_share_cap_as_transfer_cap() {
+        let mut c = config(2, 5);
+        c.transfer_cap = MAX_MEMBER_SHARES;
+        check_config(c, invites(5));
+    }
+
+    #[test(should_fail_with = "transfer cap above the share cap")]
+    fn rejects_a_transfer_cap_above_the_share_cap() {
+        let mut c = config(2, 5);
+        c.transfer_cap = MAX_MEMBER_SHARES + 1;
         check_config(c, invites(5));
     }
 

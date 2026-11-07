@@ -46,7 +46,7 @@ pub contract Pot {
         MAX_MEMBERS,
         notes::{InvitesNote, RefundNote, ShareNote, StateNote},
         proposal::{check_proposal, Proposal},
-        shares::{MAX_MEMBER_SHARES, refund as refund_amount},
+        shares::refund as refund_amount,
     };
 
     global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
@@ -179,7 +179,7 @@ pub contract Pot {
         let config = self.storage.config.get_note();
         before_expiry(self.context, config.expires_at);
         assert(amount >= config.min_contribution, "below the minimum contribution");
-        assert(amount <= MAX_MEMBER_SHARES, "shares above the member cap");
+        assert(amount <= config.transfer_cap, "shares above the member cap");
 
         let invites = self.storage.invites.get_note().invitees;
         let invitee = compute_link_invitee(invite_secret);
@@ -232,7 +232,7 @@ pub contract Pot {
             .replace(
                 |note: ShareNote| {
                     assert(
-                        amount <= MAX_MEMBER_SHARES - note.shares,
+                        amount <= config.transfer_cap - note.shares,
                         "shares above the member cap",
                     );
                     ShareNote {

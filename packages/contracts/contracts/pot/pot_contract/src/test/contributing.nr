@@ -1,11 +1,11 @@
 use crate::{
     Pot,
     test::utils::{
-        authorize_transfer, cast, contribute, META, relay_contribute, shares, state, wallet,
+        authorize_transfer, cast, contribute, META, relay_contribute, shares, state, TRANSFER_CAP,
+        wallet,
     },
 };
 use aztec::test::helpers::test_environment::CallPrivateOptions;
-use pot_lib::shares::MAX_MEMBER_SHARES;
 
 #[test]
 unconstrained fn member_tops_up() {
@@ -50,8 +50,16 @@ unconstrained fn non_member_cannot_contribute() {
     contribute(c.w, c.pot, c.w.dave, 10);
 }
 
+// One transfer refunds them all.
+#[test]
+unconstrained fn member_tops_up_to_the_cap() {
+    let c = cast();
+    contribute(c.w, c.pot, c.w.bob, TRANSFER_CAP - 20);
+    assert_eq(shares(c.w, c.pot, c.w.bob), TRANSFER_CAP);
+}
+
 #[test(should_fail_with = "shares above the member cap")]
 unconstrained fn contribution_cannot_pass_the_member_cap() {
     let c = cast();
-    contribute(c.w, c.pot, c.w.bob, MAX_MEMBER_SHARES - 20 + 1);
+    contribute(c.w, c.pot, c.w.bob, TRANSFER_CAP - 20 + 1);
 }

@@ -5,8 +5,8 @@
 /// below 2^249, under the field modulus (above 2^253), so `refund` can divide over the field.
 pub global MAX_SHARES: u128 = 0x1000000000000000000000000000000;
 
-/// 2^116, the cap on one member's shares. Each member is capped alone, so no join or contribution
-/// reads the others, and 8 members stay under `MAX_SHARES`.
+/// 2^116, the highest `transfer_cap`, which caps one member's shares. Each member is capped alone,
+/// so no join or contribution reads the others, and 8 members stay under `MAX_SHARES`.
 pub global MAX_MEMBER_SHARES: u128 = 0x100000000000000000000000000000;
 
 /// What `shares` of `total` take of `balance`: the floor of their part, so the refunds never pay
