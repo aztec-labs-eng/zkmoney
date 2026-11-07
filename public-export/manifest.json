@@ -29,9 +29,9 @@
     "@obsidion/web-wallet"
   ],
   "excludedTestDependencies": {
-    "@obsidion/front-core": ["@obsidion/e2e-harness", "@oxide/migration-lib"],
-    "@obsidion/sdk": ["@obsidion/account-service", "@obsidion/e2e-harness"],
-    "@obsidion/web-wallet": ["@obsidion/e2e-harness", "@obsidion/zkmoney-api"]
+    "@obsidion/front-core": ["@obsidion/e2e-harness", "@obsidion/l1-sim", "@oxide/migration-lib"],
+    "@obsidion/sdk": ["@obsidion/account-service", "@obsidion/e2e-harness", "@obsidion/l1-sim"],
+    "@obsidion/web-wallet": ["@obsidion/e2e-harness", "@obsidion/sandbox-env", "@obsidion/zkmoney-api"]
   },
   "oxideSeeds": [
     "@oxide/experiments",
