@@ -1,5 +1,6 @@
 import { createPublicClient, erc20Abi, type Address, type Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   bridgeOfTuple,
   feeTokenBridge,
@@ -9,6 +10,7 @@ import {
   type OxideDeployment,
   type OxideDeploymentTable,
   type PinnedOxideDeployment,
+  type SipaIntentName,
 } from "@obsidion/core/oxide"
 import {
   readDeploymentTable,
@@ -16,8 +18,10 @@ import {
   type OxideTokenImmutables,
   type PortalDomain,
   type SipaPortalTerms,
+  type WithdrawalExecutor,
 } from "@obsidion/sdk"
 import {
+  DEFAULT_PORTAL_CAPACITY_POLICY,
   ensNames,
   deploymentScans,
   fetchSignupResolverRecord,
@@ -27,6 +31,7 @@ import {
   readSavingsVault,
   sipaIntentName,
   type Database,
+  type PortalCapacityKey,
   type QueryFactory,
   type RegistryTagResolution,
   type SkySavings,
@@ -51,15 +56,46 @@ import {
   readTokenImmutables,
   readWithRetry,
 } from "../features/token/oxideToken"
-import type { PageChain } from "../session/pageChain"
+import type { PageChain, PageFacts } from "../session/pageChain"
+import type { ArrivalGrid } from "../features/deposit/depositArrival"
+import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
+import { activeCapacityKey } from "../features/deposit/capacityStore"
 import { withTimeout } from "../lib/withTimeout"
 import { CHAIN_READS_PREFIX } from "../platform/storage/storageKeys"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const savings = () => import("../features/savings/savingsGateway")
 const depositFacts = () => import("../features/sipa/loadDepositFacts")
+const paylinkSource = () => import("../features/paylink/paylinkSource")
+const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
+const sourceGeneration = () => import("../platform/sourceGeneration")
+const depositArrival = () => import("../features/deposit/depositArrival")
+
+/** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
+export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
+  query<[], ArrivalGrid>("slotGrid", {
+    load: async () => (await depositArrival()).loadArrivalGrid(node()),
+  })()
+
+/** How long the accepted tokens wait before a failed read is read again, doubling to 5 min. */
+export const DEPOSIT_TOKENS_RETRY_MS = 5_000
+
+/**
+ * What a SIPA of the pinned table accepts for each intent. A failure retries while a screen shows
+ * them, and a read after the table's reuse window reads it again, so a changed route shows.
+ */
+export const depositTokenReads = (
+  query: QueryFactory,
+  page: PageFacts,
+  load = async (intent: SipaIntentName) => (await depositFacts()).loadDepositTokens(page, intent),
+) =>
+  query<[SipaIntentName], DepositTokens>("depositTokens", {
+    load,
+    stale: DEPLOYMENT_TABLE_TTL_MS,
+    retry: { baseMs: DEPOSIT_TOKENS_RETRY_MS, maxMs: 300_000 },
+  })
 
 /** What a page's reads start from in place of the manifest: the demo's fixtures. */
 export interface PrimedReads {
@@ -221,6 +257,26 @@ export function createPageChain(
       ),
   })
 
+  // A failed key retries on the capacity poll's interval, doubling to 5 min, so a failed manifest
+  // fetch does not stick until a reload.
+  const capacityKeys = query<[string | undefined], PortalCapacityKey>("capacityKey", {
+    load: (rowToken) => activeCapacityKey({ config, chain: reads }, rowToken),
+    retry: { baseMs: DEFAULT_PORTAL_CAPACITY_POLICY.refreshMs, maxMs: 300_000 },
+  })
+  const paylinkExecutors = query<[string], WithdrawalExecutor>("paylinkExecutor", {
+    load: async (token) => {
+      const [{ paylinkTuple }, { withdrawalExecutor }] = await Promise.all([
+        paylinkSource(),
+        withdrawalFee(),
+      ])
+      return withdrawalExecutor(reads, await paylinkTuple({ config, chain: reads }, token))
+    },
+  })
+  const retiredMajors = query<[string], string | null>("retiredRollupMajor", {
+    load: async (address) =>
+      (await (await sourceGeneration()).retiredRollupMajor(config, address)) ?? null,
+  })
+
   const reads: PageChain = {
     oxideTuple: tuple,
     oxideDeployment: deployment,
@@ -307,6 +363,7 @@ export function createPageChain(
       load: async (signal) =>
         txAmountCap(requireTupleField(await tuple.read(signal), "portal") as Address).read(signal),
     })(),
+    capacityKey: (rowToken) => capacityKeys(rowToken),
     portalDomain: query<[Address], PortalDomain>("portalDomain", {
       load: (portal) => portalContract(client(), portal).getPortalDomain(),
     }),
@@ -317,6 +374,13 @@ export function createPageChain(
       async (_args, _inputs, signal) => trackerRails(client(), await tuple.read(signal)),
     ),
     ...withdrawalReads(client, query),
+    activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
+      load: async (signal) => {
+        const { withdrawalExecutor } = await withdrawalFee()
+        return withdrawalExecutor(reads, await tuple.read(signal))
+      },
+    })(),
+    paylinkExecutor: paylinkExecutors,
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
     async teeSignerOfToken(token) {
       const [bridge, { portal }] = await Promise.all([
@@ -347,6 +411,7 @@ export function createPageChain(
       load: (portal) => readSavingsVault(client(), portal),
     }),
     tagResolution: (tag) => tagResolutions(tag.toLowerCase()),
+    retiredRollupMajor: retiredMajors,
     broadcasterArtifact: webBroadcasterArtifact(resolve),
     ensClient: () => {
       const chain = l1ChainFor(config.l1ChainId)

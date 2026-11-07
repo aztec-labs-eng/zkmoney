@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { UNREAD, useStore, type QueryState, type ReadonlyStore } from "@obsidion/front-core"
 import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -9,11 +10,11 @@ import {
 } from "@obsidion/sdk"
 import { formatUnits, type Address } from "viem"
 import { Warning } from "../../ui/Warning"
-import type { PageFacts, PageChain } from "../../session/pageChain"
+import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
-import { activeWithdrawalExecutor, withdrawalExecutor } from "./withdrawalFee"
+import { withdrawalExecutor } from "./withdrawalFee"
 
 /** The market fee a swap's relayer tip was priced at. */
 export type SwapGas = Pick<RelayerTipEstimate, "baseFee" | "priorityFee">
@@ -192,7 +193,7 @@ export function useSwapSimulation({
   network,
   sourceKey = "active",
   simulate = simulateSwap,
-  readExecutor = activeWithdrawalExecutor,
+  executor,
   proverTip = 0n,
   daiForGas = 0n,
   debounceMs = 300,
@@ -205,8 +206,8 @@ export function useSwapSimulation({
   network: Network
   sourceKey?: string
   simulate?: SimulateSwap
-  /** The source executor's fee and beneficiary. */
-  readExecutor?: (reads: PageChain) => Promise<ExecutorTerms>
+  /** The source executor's fee and beneficiary: the active one's when absent, none when null. */
+  executor?: ReadonlyStore<QueryState<ExecutorTerms>> | null
   /** Offered on the burn; every route's fee includes it. */
   proverTip?: bigint
   /** DAI the escrow swaps to ETH for the recipient; the route then always rides an escrow. */
@@ -234,28 +235,18 @@ export function useSwapSimulation({
     route: string
     state: WithdrawalQuoteState
   }>({ key: requestKey, scope, route, state: { status: "idle" } })
-  const [executorRead, setExecutorRead] = useState<{ scope: string; executor?: ExecutorTerms }>()
   const { page } = useSession()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    let active = true
-    readExecutor(page.chain).then(
-      (executor) => active && setExecutorRead({ scope, executor }),
-      () => active && setExecutorRead({ scope }),
-    )
-    return () => {
-      active = false
-    }
-  }, [page, readExecutor, scope])
-  const feeRead = executorRead?.scope === scope ? executorRead : undefined
+  const feeRead = useStore(
+    executor === undefined ? page.chain.activeWithdrawalExecutor : executor ?? UNREAD,
+  )
   const directState = (amount?: bigint): WithdrawalQuoteState =>
-    !feeRead
-      ? { status: "loading" }
-      : feeRead.executor === undefined
+    executor === null || feeRead.status === "failed"
       ? { status: "unavailable" }
+      : feeRead.status === "pending"
+      ? { status: "loading" }
       : {
           status: "ready",
-          fee: routeFee(proverTip, feeRead.executor),
+          fee: routeFee(proverTip, feeRead.value),
           estimate: echoEstimate(amount),
         }
 

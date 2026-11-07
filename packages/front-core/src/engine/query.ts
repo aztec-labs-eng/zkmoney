@@ -3,7 +3,7 @@ import { logger } from "../utils/logger"
 import { WalletError } from "./errors"
 import type { Backoff } from "./service"
 import { subscribedStore } from "./liveStore"
-import type { ReadonlyStore } from "./store"
+import { memoryStore, type ReadonlyStore } from "./store"
 
 /**
  * A remote value per key, read once and cached. Subscribing to an entry starts its read when it is
@@ -54,6 +54,11 @@ export interface QueryDeps {
 }
 
 export type Query<A extends unknown[], T> = (...args: A) => QueryEntry<T>
+
+/** The state of a read no view starts: for a view with nothing to read yet. */
+export const UNREAD: ReadonlyStore<QueryState<never>> = memoryStore<QueryState<never>>({
+  status: "pending",
+}).readonly
 
 const HEX = /^0x[0-9a-f]*$/i
 

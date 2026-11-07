@@ -19,12 +19,14 @@ import {
   useSwapSimulation,
   WithdrawalEstimate,
   withdrawalFeeDisplay,
+  type ExecutorTerms,
   type SimulateSwap,
   type SwapQuote,
   type WithdrawalQuoteState,
 } from "../../../src/features/withdraw/withdrawQuote"
 import type { WithdrawalReceiveAsset } from "../../../src/features/withdraw/withdrawAssets"
 import { openTestSession } from "../../support/session"
+import { testQuery } from "../../support/query"
 
 const TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */
@@ -70,8 +72,11 @@ function Harness({
   /** Every render's status, so a one-frame flash the DOM no longer holds is still catchable. */
   onState?: (state: WithdrawalQuoteState) => void
 }) {
-  const readExecutor = React.useCallback(
-    async () => ({ fee: await readExecutorFee(), beneficiary }),
+  const executor = React.useMemo(
+    () =>
+      testQuery()<[], ExecutorTerms>("executor", {
+        load: async () => ({ fee: await readExecutorFee(), beneficiary }),
+      })(),
     [readExecutorFee, beneficiary],
   )
   const state = useSwapSimulation({
@@ -81,7 +86,7 @@ function Harness({
     network,
     sourceKey,
     simulate,
-    readExecutor,
+    executor,
     proverTip,
     debounceMs: 300,
   })

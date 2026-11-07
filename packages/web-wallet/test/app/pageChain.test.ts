@@ -6,14 +6,16 @@ import type { QueryEntry } from "@obsidion/front-core"
 import {
   createPageChain,
   DEPLOYMENT_TABLE_TTL_MS,
+  depositTokenReads,
   RESOLVER_OPERATOR_REUSE_MS,
+  slotGrids,
 } from "../../src/app/pageChain"
 import { ASSET_TUPLE_TIMEOUT_MS } from "../../src/config/oxideTuple"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
 import { createPageWallet } from "../../src/platform/wallet"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { PageChain } from "../../src/session/pageChain"
-import { testChain } from "../support/query"
+import { testChain, testQuery } from "../support/query"
 
 const address = (byte: string) => `0x${byte.repeat(20)}` as const
 const PORTAL = address("a1")
@@ -199,6 +201,32 @@ describe("createPageChain", () => {
     expect(terms.get()).toBe(stopped)
   })
 
+  it("reads a failed capacity key again from 15 s, doubling, only while subscribed", async () => {
+    vi.useFakeTimers()
+    const reads = createPageChain(config, testChain())
+    // The pinned deployment has no bridge for this row.
+    const key = reads.capacityKey(address("0b"))
+    const retryAt = () => (key.get() as { retryAt?: number }).retryAt
+    const off = key.subscribe(() => {})
+    await vi.waitFor(() => expect(retryAt()).toBeDefined())
+    const first = retryAt()!
+    expect(first - Date.now()).toBeLessThanOrEqual(15_000)
+    await vi.advanceTimersByTimeAsync(first - Date.now())
+    await vi.waitFor(() => expect(retryAt()).toBeGreaterThan(first))
+    expect(retryAt()! - first).toBeGreaterThan(29_000)
+    off()
+    expect(key.get()).toMatchObject({ status: "failed" })
+    expect(retryAt()).toBeUndefined()
+  })
+
+  it("reads the slot grid off the page's node, with no wallet up", async () => {
+    const node = { getL1Constants: async () => ({ l1GenesisTime: 1_700n, slotDuration: 36 }) }
+    await expect(slotGrids(testQuery(), () => node as never).read()).resolves.toEqual({
+      l1GenesisTime: 1_700,
+      slotDuration: 36,
+    })
+  })
+
   it("starts no wallet, whatever read a page starts", async () => {
     vi.useFakeTimers()
     const { openWallet, walletWanted } = createPageWallet({} as never)
@@ -227,15 +255,19 @@ describe("createPageChain", () => {
       tokenMetadata: reads.tokenMetadata(FEE_TOKEN),
       txAmountCap: reads.txAmountCap(PORTAL),
       currentTxAmountCap: reads.currentTxAmountCap,
+      capacityKey: reads.capacityKey(FEE_TOKEN),
       portalDomain: reads.portalDomain(PORTAL),
       bridgeOfToken: reads.bridgeOfToken(FEE_TOKEN),
       withdrawalExecutorAt: reads.withdrawalExecutorAt(PORTAL),
       executorSubsidyAt: reads.executorSubsidyAt(PORTAL),
+      activeWithdrawalExecutor: reads.activeWithdrawalExecutor,
+      paylinkExecutor: reads.paylinkExecutor(FEE_TOKEN),
       skyFactoryPortalsAt: reads.skyFactoryPortalsAt(PORTAL),
       skySavings: reads.skySavings,
       savingsTuple: reads.savingsTuple,
       savingsVault: reads.savingsVault(PORTAL),
       tagResolution: reads.tagResolution("alice"),
+      retiredRollupMajor: reads.retiredRollupMajor(PORTAL),
     } satisfies Record<
       Exclude<
         keyof PageChain,
@@ -249,8 +281,13 @@ describe("createPageChain", () => {
       >,
       QueryEntry<unknown>
     >
+    // The page's reads beside its chain's.
+    const page = [
+      slotGrids(testQuery(), () => ({ getL1Constants: () => Promise.reject(new Error("down")) })),
+      depositTokenReads(testQuery(), { config, chain: reads })("deposit"),
+    ]
     const settled = Promise.allSettled([
-      ...Object.values(every).map((entry: QueryEntry<unknown>) => entry.read()),
+      ...[...Object.values(every), ...page].map((entry: QueryEntry<unknown>) => entry.read()),
       ...Object.values(services).map((built) => built.ready()),
       reads.teeSignerOfToken(FEE_TOKEN),
     ])

@@ -110,6 +110,8 @@ function typeInto(input: HTMLInputElement, value: string) {
 
 beforeEach(() => {
   openTestSession({
+    // The executor read takes the pinned tuple first.
+    primed: { tuple: {} as never },
     wallet: {},
     contractService: {},
     account: {},

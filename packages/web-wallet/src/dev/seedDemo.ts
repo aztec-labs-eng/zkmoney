@@ -22,6 +22,7 @@ import {
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import type { Pace } from "@obsidion/core/cadence"
 import type { WebBootConfig } from "../config/env"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
@@ -209,16 +210,17 @@ function demoHelp(): string {
 }
 
 /**
- * Seeds the scenario on a page it builds, its reads `primed`; null when this origin holds a real
- * wallet and was left untouched.
+ * Seeds the scenario on a page it builds over the boot's `pace`, its reads `primed`; null when this
+ * origin holds a real wallet and was left untouched.
  */
 export async function seedDemo(
   scenario: DemoScenario,
   boot: WebBootConfig,
   primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
+  pace?: Pace,
 ): Promise<Page | null> {
   const { config } = boot
-  const page = openPage(boot, { onboardingMock, demoDepositAddress, primed })
+  const page = openPage(boot, { onboardingMock, demoDepositAddress, primed, pace })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
   const foreign = await foreignWalletState(page, config.rpId)

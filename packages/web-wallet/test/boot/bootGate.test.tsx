@@ -142,11 +142,14 @@ const booted = async (): Promise<PageBoot> => ({ ...boot, page: await testPage()
 async function render(resolveBoot?: () => Promise<PageBoot>) {
   const { BootGate } = await import("../../src/BootGate")
   const page = await testPage()
-  const resolve = resolveBoot ?? (async () => ({ ...boot, page }))
+  const { testQuery } = await import("../support/query")
+  const read = testQuery()<[], PageBoot>("boot", {
+    load: resolveBoot ?? (async () => ({ ...boot, page })),
+  })()
   await act(async () => {
     root.render(
       <React.StrictMode>
-        <BootGate resolveBoot={resolve} />
+        <BootGate boot={read} />
       </React.StrictMode>,
     )
   })

@@ -8,6 +8,7 @@ import type {
   DeploymentScans,
   EnsClient,
   EnsNames,
+  PortalCapacityKey,
   RegistryTagResolution,
   QueryEntry,
   Service,
@@ -75,6 +76,8 @@ export interface PageChain {
   txAmountCap(portal: Address): QueryEntry<bigint>
   /** The pinned deployment's `TX_AMOUNT_CAP()`. */
   currentTxAmountCap: QueryEntry<bigint>
+  /** The capacity bucket new deposits of `rowToken`'s row fund, the pinned bridge's when unset. */
+  capacityKey(rowToken?: string): QueryEntry<PortalCapacityKey>
   /** The domain withdrawal messages of `portal` hash under. */
   portalDomain(portal: Address): QueryEntry<PortalDomain>
   /** The manifest bridge that lists `token`. */
@@ -84,6 +87,10 @@ export interface PageChain {
     address: Address,
     kind?: WithdrawalExecutorKind,
   ): QueryEntry<WithdrawalExecutor>
+  /** The pinned deployment's plain withdrawal executor, checked to serve its portal. */
+  activeWithdrawalExecutor: QueryEntry<WithdrawalExecutor>
+  /** The plain withdrawal executor of the deployment a paylink in `token` was made on. */
+  paylinkExecutor(token: string): QueryEntry<WithdrawalExecutor>
   /** The withdrawal subsidy the executor at `address` created. */
   executorSubsidyAt(address: Address): QueryEntry<Address>
   /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
@@ -105,6 +112,8 @@ export interface PageChain {
   broadcasterArtifact: ReturnType<typeof webBroadcasterArtifact>
   /** `tag`'s Registry resolution; a read once it settles reads again. */
   tagResolution(tag: string): QueryEntry<RegistryTagResolution>
+  /** The Aztec major of the retired rollup at `address`; null for the active or an unknown one. */
+  retiredRollupMajor(address: string): QueryEntry<string | null>
   /** The L1's ENS client, or null when that chain has no ENS registry (a local chain). */
   ensClient(): EnsClient | null
   /** ENS primary names over {@link ensClient}, one entry per address. */
