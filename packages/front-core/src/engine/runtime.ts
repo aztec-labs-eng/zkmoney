@@ -18,7 +18,12 @@ import type { ReadonlyStore } from "./store"
  * task hidden or a need not ready.
  */
 
-export type Needs = Record<string, ServiceInput<unknown>>
+/**
+ * A service, or a store of its state (a gate derived from other stores). A query entry is neither:
+ * a run reads it with `read(signal)`, so no task keeps its poll running.
+ */
+export type Need = ServiceInput<unknown> | (Input<unknown> & { read?: never })
+export type Needs = Record<string, Need>
 export type Ready<N extends Needs> = { [K in keyof N]: N[K] extends Input<infer V> ? V : never }
 
 export interface RunBase {
