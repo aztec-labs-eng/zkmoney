@@ -344,7 +344,7 @@ export function createPageChain(
       if (!chain.contracts?.ensUniversalResolver) return null
       return createPublicClient({ chain, transport: l1Transport(config) })
     },
-    ensName: ensNames(() => reads.ensClient()),
+    ensName: ensNames(query, () => reads.ensClient()),
     scans,
   }
   return reads

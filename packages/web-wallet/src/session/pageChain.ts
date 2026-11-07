@@ -105,7 +105,7 @@ export interface PageChain {
   tagResolution(tag: string): QueryEntry<RegistryTagResolution>
   /** The L1's ENS client, or null when that chain has no ENS registry (a local chain). */
   ensClient(): EnsClient | null
-  /** ENS primary names over {@link ensClient}, read once per address. */
+  /** ENS primary names over {@link ensClient}, one entry per address. */
   ensName: EnsNames
   /** Each deployment's start block and operator records, shared by every scan of the page. */
   scans: DeploymentScans

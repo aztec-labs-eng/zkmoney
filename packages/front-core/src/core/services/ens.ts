@@ -6,6 +6,7 @@ import {
   type PublicClient,
 } from "viem"
 import { normalize } from "viem/ens"
+import type { QueryEntry, QueryFactory } from "../../engine/query"
 
 /** A client on the L1 whose ENS names the lookups resolve. */
 export type EnsClient = Pick<PublicClient, "getEnsName" | "getEnsAddress">
@@ -20,28 +21,18 @@ function isNormalized(name: string): boolean {
   }
 }
 
-/** An address's ENS primary name. Best effort: any failure reads as none. */
-export type EnsNames = (address: Address) => Promise<string | null>
+/** An address's ENS primary name, or null for none. Readers take a failed lookup as none. */
+export type EnsNames = (address: Address) => QueryEntry<string | null>
 
-/** Primary-name lookups over `getClient`, cached per address; a failed one is read again. */
-export function ensNames(getClient: GetEnsClient): EnsNames {
-  const names = new Map<string, Promise<string | null>>()
-  return (address) => {
-    const key = address.toLowerCase()
-    let name = names.get(key)
-    if (!name) {
-      name = (async () => {
-        const primary = (await getClient()?.getEnsName({ address })) ?? null
-        // ENSIP-19: an unnormalized primary name reads as none, so a look-alike name never shows.
-        return primary && isNormalized(primary) ? primary : null
-      })().catch(() => {
-        names.delete(key)
-        return null
-      })
-      names.set(key, name)
-    }
-    return name
-  }
+/** Primary-name lookups over `getClient`, one per address; a failed one is read again. */
+export function ensNames(query: QueryFactory, getClient: GetEnsClient): EnsNames {
+  return query<[Address], string | null>("ensName", {
+    load: async (address) => {
+      const primary = (await getClient()?.getEnsName({ address })) ?? null
+      // ENSIP-19: an unnormalized primary name reads as none, so a look-alike name never shows.
+      return primary && isNormalized(primary) ? primary : null
+    },
+  })
 }
 
 /** Dotted text with no empty label: what ENS's guidelines say to look up. */
