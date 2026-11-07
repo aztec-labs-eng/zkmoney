@@ -8,10 +8,11 @@ import { chainClocks } from "../../../src/features/paylink/chainClock"
 
 const TIP = { block: 31, seconds: 1_794_004_842 }
 
-/** A node at `TIP` whose header reads wait for `release` while `held`. */
+/** A node at `TIP` whose reads wait for `release` while `held`, and fail while `down`. */
 function fakeNode() {
   const node = {
     held: false,
+    down: false,
     blockReads: 0,
     waiting: [] as (() => void)[],
     release() {
@@ -19,10 +20,11 @@ function fakeNode() {
     },
     async getBlockNumber() {
       node.blockReads++
+      if (node.held) await new Promise<void>((resolve) => node.waiting.push(resolve))
+      if (node.down) throw new Error("node down")
       return TIP.block
     },
     async getBlockData() {
-      if (node.held) await new Promise<void>((resolve) => node.waiting.push(resolve))
       return {
         header: { globalVariables: { blockNumber: TIP.block, timestamp: BigInt(TIP.seconds) } },
       }
@@ -65,20 +67,27 @@ describe("chainClocks", () => {
     offNext()
   })
 
-  it("withholds the last tip from a subscriber after a gap until its read lands", async () => {
+  it.each([
+    ["a read in flight", { held: true, down: false }],
+    ["a failed read", { held: false, down: true }],
+  ])("withholds the last tip from a subscriber after a gap, through %s", async (_, after) => {
     let now = 1_000_000
     const node = fakeNode()
-    const { clock } = clockOf(node, () => now)
+    const { pace, clock } = clockOf(node, () => now)
     const off = clock.subscribe(() => {})
     await settle()
     expect(clock.get()).toBe(TIP.seconds)
     off()
 
     now += 60_000
-    node.held = true
+    Object.assign(node, after)
     const offAgain = clock.subscribe(() => {})
+    await settle()
     expect(clock.get()).toBeUndefined()
+    // The next read succeeds: the one held, or the poll after the failure.
+    Object.assign(node, { down: false })
     node.release()
+    pace.wake()
     await settle()
     expect(clock.get()).toBe(TIP.seconds)
     offAgain()

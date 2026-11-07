@@ -49,7 +49,8 @@ function nodeTip(node: AztecNode, query: QueryFactory): QueryEntry<Tip> {
     async load() {
       const block = Number(await node.getBlockNumber())
       const held = tip.get()
-      if (held.status === "ready" && held.value.block === block) return held.value
+      // A new object, so a subscriber can tell this read from a failed one that kept the value.
+      if (held.status === "ready" && held.value.block === block) return { ...held.value }
       const header = (await node.getBlockData("latest"))?.header
       if (!header) throw new WalletError("unknown", "no L2 block")
       // The header's own number, not the one probed above: a block landing between the two reads
@@ -73,10 +74,13 @@ function nodeTip(node: AztecNode, query: QueryFactory): QueryEntry<Tip> {
 function subscribedSeconds(tip: QueryEntry<Tip>): ReadonlyStore<number | undefined> {
   return liveStore<number | undefined>(undefined, {
     whileSubscribed(set) {
+      /** The value held when this subscription's first read began: a failed read keeps it. */
+      let held: Tip | undefined
       let landed = false
       const show = () => {
         const s = tip.get()
-        if (s.status === "ready" && !s.refreshing) landed = true
+        if (s.status === "ready" && s.refreshing && !landed) held = s.value
+        if (s.status === "ready" && !s.refreshing && s.value !== held) landed = true
         set(landed && s.status === "ready" ? s.value.seconds : undefined)
       }
       const off = tip.subscribe(show)
