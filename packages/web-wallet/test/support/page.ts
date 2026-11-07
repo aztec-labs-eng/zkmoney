@@ -10,7 +10,7 @@ import {
   memoryStore,
   openDatabase,
   queries,
-  resource,
+  service,
   type Database,
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
@@ -42,6 +42,11 @@ import { chainClocks } from "../../src/features/paylink/chainClock"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 import { highFees } from "../../src/features/fees/highFees"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
+import { pageTokenServices } from "../../src/features/token/tokenServices"
+
+/** A service a suite's page never builds. */
+const never = (name: string) =>
+  service(name, { from: [], retry: "manual" }, () => new Promise<never>(() => {}))
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -143,22 +148,18 @@ export function testPage(
     teeSignerSource: { label: "test", load: async () => undefined },
     wagmi: testWagmi,
     ...wallet,
-    contractService: resource(
-      "contractService",
-      { from: [], lazy: true, backoff: "manual" },
-      () => new Promise<never>(() => {}),
-    ),
+    contractService: never("contractService"),
     capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
-    tokenServices: new WeakMap(),
+    tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClocks(query),
     networkReady: networkReadiness(query),
     highFees: highFees(query, config),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
-    speedupEstimators: new WeakMap(),
+    speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: {},
-    fpcRefuel: {},
+    fpcRefuel: never("fpcRefuel"),
   }
   return page
 }

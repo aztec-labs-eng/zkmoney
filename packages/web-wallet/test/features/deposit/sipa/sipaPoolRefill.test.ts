@@ -71,7 +71,7 @@ describe("sipaPool", () => {
       store,
       wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
       keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),
-      discovery: fixed("discovery", {} as never),
+      discovery: () => fixed("discovery", {} as never),
       identity: memoryStore({
         value: { handle: "alice", address: ACCOUNT, claimedAt: 1 },
         loaded: true,

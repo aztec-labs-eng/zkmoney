@@ -22,6 +22,8 @@ import {
   type RegistrationRecovery,
   type RegistrationStore,
   type Resource,
+  type Service,
+  type ServiceInput,
   type SipaDeposit,
   type SipaDeposits,
   type Task,
@@ -64,7 +66,7 @@ export function detectionCadence(record: PendingRegistrationRecord | null, nextM
  */
 export function registrationDetection(
   registrations: Pick<RegistrationStore, "view">,
-  reads: Resource<WebDetectionDeps>,
+  reads: () => Service<WebDetectionDeps>,
   tick?: typeof runDetectionTick,
 ): Task {
   return task("registrationDetection", {
@@ -75,9 +77,7 @@ export function registrationDetection(
     async run({ signal }) {
       const records = await within(loadRecords(registrations.view), "registrations", { signal })
       if (!currentRegistration(records)) return
-      if (reads.get().status === "failed") reads.retry()
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const deps = await readyValue(reads, signal)
+      const deps = await reads().ready(signal)
       const ticked = (tick ?? runDetectionTick)(deps)
       const { nextMs } = await within(ticked, "registrationDetection", { signal })
       const open = currentRegistration(registrations.view.get().records)
@@ -296,8 +296,8 @@ const RAIL_RECHECK_MS = 12_000
 export function sponsoredRail(
   needs: {
     wallet: Resource<ObsidionWallet>
-    account: Resource<ObsidionAccount>
-    contractService: Resource<ContractService>
+    account: ServiceInput<ObsidionAccount>
+    contractService: ServiceInput<ContractService>
   },
   session: ClaimSponsorDeps["session"],
   ended: AbortSignal,

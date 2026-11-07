@@ -21,14 +21,17 @@ import {
   deriveBootstrapKey,
   deriveSelfSipaKey,
   deriveStealthKey,
+  keyedService,
   readResolverDeployments,
   readyValue,
   resource,
   setupSipaDiscovery,
   sipaRowFundingTokens,
   sipaRows,
+  type KeyedService,
   type ResolverDeployment,
   type Resource,
+  type ServiceInput,
   type SipaRow,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -73,8 +76,8 @@ export const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
 /** The account's SIPA keys, rebuilt with the account; pending while the key cannot be read. */
 export function sipaKeysResource(
   page: PageFacts,
-  wallet: Resource<ObsidionWallet>,
-  account: Resource<ObsidionAccount>,
+  wallet: ServiceInput<ObsidionWallet>,
+  account: ServiceInput<ObsidionAccount>,
   secretKey: () => Promise<Fr | null | undefined>,
 ): Resource<SipaKeys> {
   // eslint-disable-next-line local/legacy-read -- ZKM-1914
@@ -109,18 +112,17 @@ export interface SipaDiscovery {
 /**
  * Registers the broadcaster contract, the resolver and the sponsor senders in the PXE. The tagging
  * pass needs their preimages to read this wallet's own `SIPA` events, so a broadcast needs it too.
- * Built on its first start.
+ * Built once something asks for it.
  */
-export function sipaDiscoveryResource(
+export function openSipaDiscovery(
   { config, chain }: PageFacts,
-  wallet: Resource<ObsidionWallet>,
-  contractService: Resource<ContractService>,
-): Resource<SipaDiscovery> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  return resource(
+  wallet: ServiceInput<ObsidionWallet>,
+  contractService: ServiceInput<ContractService>,
+): KeyedService<[], SipaDiscovery> {
+  return keyedService(
     "sipaDiscovery",
-    { from: [wallet, contractService], lazy: true, backoff: { baseMs: 5_000, maxMs: 300_000 } },
-    async ([wallet, contractService]) => {
+    { from: [wallet, contractService], retry: { baseMs: 5_000, maxMs: 300_000 } },
+    async (_, [wallet, contractService]) => {
       // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const tuple = await readyValue(chain.oxideTuple)
       const { address: sponsorFpc } = await contractService.getContractRecord(

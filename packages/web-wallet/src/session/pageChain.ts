@@ -10,6 +10,7 @@ import type {
   EnsNames,
   RegistryTagResolution,
   Resource,
+  Service,
   SkyFactoryPortals,
   SipaRecordRoute,
   SkySavings,
@@ -89,15 +90,15 @@ export interface PageChain {
   /** The withdrawal subsidy the executor at `address` created. */
   executorSubsidyAt(address: Address): Resource<Address>
   /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
-  withdrawalRails: Resource<TrackerRails | null>
+  withdrawalRails(): Service<TrackerRails | null>
   /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */
-  swapSimulator(tuple: OxideEnvTuple): Resource<SwapOnWithdrawSimulator>
+  swapSimulator(tuple: OxideEnvTuple): Service<SwapOnWithdrawSimulator>
   /** The portals a Sky escrow factory's escrows deposit into. */
   skyFactoryPortalsAt(factory: Address): Resource<SkyFactoryPortals>
   /** The co-signer of `token`'s deployment. */
-  teeSignerOfToken(token: string): Resource<RegisteredTeeSigner>
+  teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
   /** The co-signer of `fleet` for `portal`'s domain: one per fleet and domain. */
-  connectFleetSigner(fleet: string, portal: Hex): Resource<RegisteredTeeSigner>
+  connectFleetSigner(fleet: string, portal: Hex): Service<RegisteredTeeSigner>
   /** Sky savings on the pinned deployment; null where it names none. */
   skySavings: Resource<SkySavings | null>
   /** The Savings bridge; null where the pinned deployment has none. */

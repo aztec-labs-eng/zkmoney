@@ -21,7 +21,7 @@ import {
   previousAccountScan,
   provingBusy,
   rebuildPaylinks,
-  resource,
+  keyedService,
   reorg,
   savingsLookup,
   sipaBroadcasts,
@@ -36,9 +36,9 @@ import {
   type PendingRegistrationRecord,
   type ProvingGate,
   type ReadonlyStore,
-  type Resource,
   type SipaBroadcastsDeps,
   type SipaProcessingState,
+  type ServiceInput,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -68,7 +68,7 @@ import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBal
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import {
   resolverDeploymentsResource,
-  sipaDiscoveryResource,
+  openSipaDiscovery,
   sipaKeysResource,
 } from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
@@ -103,7 +103,7 @@ import {
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
-import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
+import { openSavingsSource, savingsMovesReplay } from "../features/savings/savingsTasks"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import {
@@ -287,8 +287,8 @@ export function sessionTasks(session: Core) {
   /** An account's chain sync, its Savings and the background work over them. */
   const accountWork = (
     signIn: SignInDeps,
-    account: Resource<ObsidionAccount>,
-    token: Resource<TokenService>,
+    account: ServiceInput<ObsidionAccount>,
+    token: ServiceInput<TokenService>,
     contacts: Contacts,
     balanceStore: BalanceStore,
   ) => {
@@ -342,7 +342,7 @@ export function sessionTasks(session: Core) {
           milestones,
         }),
     })
-    const savings = savingsResource([wallet, account, token, contractService], () =>
+    const savings = openSavingsSource([wallet, account, token, contractService], () =>
       openSavings({
         network: deps.page.config.network,
         refreshBalance: () => scan.refreshBalance(),
@@ -469,7 +469,7 @@ export function sessionTasks(session: Core) {
   const sipaKeys = account
     ? sipaKeysResource(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
-  const sipaDiscovery = sipaDiscoveryResource(deps.page, wallet, session.contractService)
+  const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
   const resolverDeployments = sipaKeys && resolverDeploymentsResource(deps.page, sipaKeys)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const pipeline =
@@ -537,11 +537,8 @@ export function sessionTasks(session: Core) {
     page,
     subscriptionChecks: session.subscriptionChecks,
   }
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const registrationReads = resource(
-    "registrationReads",
-    { from: [], lazy: true, backoff: "manual" },
-    () => buildWebDetectionDeps(session.page.config, registrationBroadcasts),
+  const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
+    buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
   const detection = registrationDetection(session.registrations, registrationReads)
   const entering = registrationIdentity({
@@ -691,7 +688,7 @@ export function sessionTasks(session: Core) {
       railPending,
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
-      /** The PXE's SIPA discovery setup, built on its first start. */
+      /** The PXE's SIPA discovery setup, built once something asks for it. */
       sipaDiscovery,
       /** The account's own deposit addresses; null for a visitor. */
       sipaAddresses,

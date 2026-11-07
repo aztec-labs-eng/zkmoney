@@ -6,7 +6,7 @@ import {
   nodeCapacityReference,
   type PortalCapacityRegistry,
   type QueryFactory,
-  type Resource,
+  type ServiceInput,
   valueOf,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
@@ -15,7 +15,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 /** Before boot (request landing, registration terms), its node is one built like the app's. */
 export function capacityRegistry(
   config: WebWalletConfig,
-  wallet: Resource<ObsidionWallet>,
+  wallet: ServiceInput<ObsidionWallet>,
   query: QueryFactory,
 ): PortalCapacityRegistry {
   let client: ReturnType<typeof l1PublicClient> | undefined

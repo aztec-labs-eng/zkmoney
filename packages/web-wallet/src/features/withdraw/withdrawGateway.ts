@@ -55,8 +55,7 @@ import {
   type AddressScreener,
   type FieldLike,
   type WithdrawalRecord,
-  type Withdrawals,
-} from "@obsidion/front-core"
+  type Withdrawals, type ServiceInput } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
@@ -169,8 +168,8 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
 export function withdrawalRescan(
   needs: {
     wallet: Resource<ObsidionWallet>
-    account: Resource<ObsidionAccount>
-    token: Resource<TokenService>
+    account: ServiceInput<ObsidionAccount>
+    token: ServiceInput<TokenService>
   },
   rescan: ReturnType<typeof rescanWithdrawals>,
 ): Task {

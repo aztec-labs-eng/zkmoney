@@ -12,7 +12,7 @@ import {
   fixed,
   memoryBackend,
   openDatabase,
-  type Resource,
+  type Service,
   type SavedPreviousAccount,
   type SavingsSource,
 } from "@obsidion/front-core"
@@ -201,9 +201,10 @@ function fakeWallet() {
 let saved: SavedPreviousAccount
 let offSaved: () => void
 /** The session's Savings, as `h.savingsSource` stands when the watcher reads it. */
-const savings: Resource<SavingsSource | null> = {
+const savings: Service<SavingsSource | null> = {
   ...fixed<SavingsSource | null>("savings", null),
   get: () => ({ status: "ready", value: (h.savingsSource ?? null) as SavingsSource | null }),
+  ready: async () => (h.savingsSource ?? null) as SavingsSource | null,
 }
 /** Waits for the session's saved copy of the previous account to read `address`. */
 const savedReads = (address: string | undefined) =>
@@ -298,7 +299,7 @@ beforeEach(() => {
   h.l2TokenService
     .mockReset()
     .mockImplementation(
-      async (_page: unknown, _wallet: unknown, _account: unknown, token: string) =>
+      async (_page: unknown, _account: unknown, token: string) =>
         token === SAVINGS_L2 ? h.savingsService : h.tokenService,
     )
   h.sponsor.mockReset().mockResolvedValue({ fpcAddress: "fpc", fpcArtifact: { artifact: true } })
@@ -470,11 +471,7 @@ describe("the check", () => {
     const [recipient, tokenServiceFor] = h.pipeline.passFor.mock.calls[0]!
     expect(recipient).toBe(PREVIOUS)
     await tokenServiceFor("0xl2")
-    expect(h.l2TokenService.mock.lastCall?.slice(1)).toEqual([
-      pxe.wallet,
-      pxe.previousAccount,
-      "0xl2",
-    ])
+    expect(h.l2TokenService.mock.lastCall?.slice(1)).toEqual([pxe.previousAccount, "0xl2"])
     expect(watcher.state.get()).toMatchObject({
       address: PREVIOUS_KEY,
       holdings: [main(2n * ONE)],

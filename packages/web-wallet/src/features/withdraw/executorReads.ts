@@ -9,6 +9,7 @@ import {
 } from "@obsidion/sdk"
 import {
   keyedResource,
+  keyedService,
   findBlockAtTime,
   readSkyFactoryPortals,
   resolveWithdrawalWiring,
@@ -48,23 +49,25 @@ export function trackerRails(client: PublicClient, tuple: OxideEnvTuple): Tracke
 
 /** The page's reads of executor and escrow-factory immutables, each read once. */
 export function withdrawalReads(client: () => PublicClient) {
-  // Each keeps the deployment reads (escrow implementation, feed, balance slot) across simulations.
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const simulators = keyedResource(
-    "swapSimulator",
-    async (_key: string, tuple: OxideEnvTuple) =>
-      new SwapOnWithdrawSimulator(client(), {
-        swapEscrowFactoryV2: requireTupleField(tuple, "swapEscrowFactoryV2") as Address,
-        operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-        token: requireTupleField(tuple, "token") as Address,
-      }),
-  )
   return {
-    swapSimulator: (tuple: OxideEnvTuple) =>
-      simulators(
-        [tuple.swapEscrowFactoryV2, tuple.operationExecutor, tuple.token].join("|"),
-        tuple,
-      ),
+    // Each keeps the deployment reads (escrow implementation, feed, balance slot) across simulations.
+    swapSimulator: keyedService(
+      "swapSimulator",
+      {
+        retry: "manual",
+        key: (tuple: OxideEnvTuple) => [
+          tuple.swapEscrowFactoryV2,
+          tuple.operationExecutor,
+          tuple.token,
+        ],
+      },
+      async ([tuple]) =>
+        new SwapOnWithdrawSimulator(client(), {
+          swapEscrowFactoryV2: requireTupleField(tuple, "swapEscrowFactoryV2") as Address,
+          operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
+          token: requireTupleField(tuple, "token") as Address,
+        }),
+    ),
     // eslint-disable-next-line local/legacy-read -- ZKM-1914
     withdrawalExecutorAt: keyedResource(
       "withdrawalExecutor",

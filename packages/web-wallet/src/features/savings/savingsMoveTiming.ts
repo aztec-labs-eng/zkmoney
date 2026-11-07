@@ -11,10 +11,8 @@ import {
   useResource,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { l1PublicClient } from "../../config/oxideTuple"
 import { loadArrivalGrid } from "../deposit/depositArrival"
 import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
-import { speedupEstimator } from "../withdraw/useFasterWithdrawal"
 import { useSession, type Session } from "../../session/session"
 
 /** A burn that has landed: its release is estimated from where it sits in its epoch. */
@@ -24,10 +22,10 @@ const LANDED = { expected: 0, earliest: 0, latest: 0 }
 export type SavingsMoveTimingLoad = { loading?: Promise<SavingsMoveTiming> }
 
 type SavingsNode = ObsidionWallet["node"]
-type TimingPage = Pick<Session["page"], "config" | "speedupEstimators">
+type TimingPage = Pick<Session["page"], "speedupEstimator">
 
 async function loadTiming(page: TimingPage, node: SavingsNode): Promise<SavingsMoveTiming> {
-  const estimator = speedupEstimator(page, node, l1PublicClient(page.config))
+  const estimator = await page.speedupEstimator.ready()
   const [grid, constants, calibration] = await Promise.all([
     loadArrivalGrid(node),
     node.getL1Constants(),

@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react"
 import {
   readyValue,
+  service,
   WithdrawalSpeedupEstimator,
   type BurnDurations,
+  type Service,
+  type ServiceInput,
   type WithdrawalSpeedupEstimate,
   type WithdrawalSpeedupNode,
 } from "@obsidion/front-core"
-import { quoteWithdrawalProverTip, type ProverTipQuote } from "@obsidion/sdk"
-import type { Address, PublicClient } from "viem"
+import { quoteWithdrawalProverTip, type ObsidionWallet, type ProverTipQuote } from "@obsidion/sdk"
+import type { Address } from "viem"
+import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { SWAP_QUOTE_REFRESH_MS } from "./withdrawQuote"
 import { burnLanding } from "./burnTiming"
@@ -51,36 +55,29 @@ export function fasterWithdrawalOffer({
     : undefined
 }
 
-/** The page's estimators, which keep the proof-latency calibration across quotes. */
-export type SpeedupEstimators = WeakMap<WithdrawalSpeedupNode, WithdrawalSpeedupEstimator>
-
-/** One estimator per node, so the proof-latency calibration is shared across flows. */
-export function speedupEstimator(
-  { speedupEstimators }: Pick<Session["page"], "speedupEstimators">,
-  node: WithdrawalSpeedupNode,
-  publicClient: PublicClient,
-): WithdrawalSpeedupEstimator {
-  let estimator = speedupEstimators.get(node)
-  if (!estimator) {
-    estimator = new WithdrawalSpeedupEstimator({ node, publicClient })
-    speedupEstimators.set(node, estimator)
-  }
-  return estimator
-}
+/** The page's estimator over its wallet's node: it keeps the proof-latency calibration across flows. */
+export const pageSpeedupEstimator = (
+  wallet: ServiceInput<ObsidionWallet>,
+  config: WebWalletConfig,
+): Service<WithdrawalSpeedupEstimator> =>
+  service(
+    "speedupEstimator",
+    { from: [wallet], retry: "manual" },
+    async ([wallet]) =>
+      new WithdrawalSpeedupEstimator({ node: wallet.node, publicClient: l1PublicClient(config) }),
+  )
 
 /** The offer's reads: this device's burn timing, the burn's checkpoint and the tip for it. */
 export const loadFasterWithdrawal = async (
-  node: WithdrawalSpeedupNode,
   durations: BurnDurations,
-  page: Pick<Session["page"], "config" | "chain" | "speedupEstimators">,
+  page: Pick<Session["page"], "config" | "chain" | "speedupEstimator">,
 ): ReturnType<LoadFasterWithdrawal> => {
   const { config, chain } = page
   // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(chain.oxideTuple)
   const publicClient = l1PublicClient(config)
-  const estimate = await speedupEstimator(page, node, publicClient).estimate(
-    await burnLanding(durations),
-  )
+  const estimator = await page.speedupEstimator.ready()
+  const estimate = await estimator.estimate(await burnLanding(durations))
   const quote = await quoteWithdrawalProverTip(publicClient, {
     chainId: BigInt(config.l1ChainId),
     proverSubsidy: tuple.proverSubsidy as Address | undefined,
@@ -137,7 +134,7 @@ export function useFasterWithdrawal({
       }
       inFlight = true
       try {
-        const loaded = await (load ? load(node) : loadFasterWithdrawal(node, burnDurations, page))
+        const loaded = await (load ? load(node) : loadFasterWithdrawal(burnDurations, page))
         if (!live) return
         loadedAt = Date.now()
         setOffer(fasterWithdrawalOffer(loaded))

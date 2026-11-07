@@ -421,8 +421,8 @@ export async function redeemLinkedGoldenTicket(
   if (!wallet) throw new WalletError("wallet.notReady")
   const outcome = await redeemGoldenTicketForLink({
     wallet,
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    contractService: await readyValue(session.contractService),
+
+    contractService: await session.contractService.ready(),
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,

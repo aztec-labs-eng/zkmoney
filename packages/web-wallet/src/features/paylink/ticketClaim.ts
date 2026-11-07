@@ -8,7 +8,7 @@ import {
   within,
   type BackupRotations,
   type OperationRecord,
-  type Resource,
+  type ServiceInput,
   type Task,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
@@ -120,7 +120,7 @@ export function ticketClaimView(
 }
 
 export type TicketClaimNeeds = {
-  [K in "wallet" | "account" | "tokenService" | "teeSigner" | "contractService"]: Resource<
+  [K in "wallet" | "account" | "tokenService" | "teeSigner" | "contractService"]: ServiceInput<
     ReadyPaylinkDeps[K]
   >
 }

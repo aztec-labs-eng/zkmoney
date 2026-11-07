@@ -19,7 +19,7 @@ const reads: string[] = []
 let page: PageFacts
 beforeAll(async () => {
   const tuple = { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple
-  const chain = { oxideTuple: fixed("oxideTuple", tuple) } as PageChain
+  const chain = { oxideTuple: fixed("oxideTuple", tuple) } as unknown as PageChain
   page = { config: await sandboxConfig(), chain }
 })
 

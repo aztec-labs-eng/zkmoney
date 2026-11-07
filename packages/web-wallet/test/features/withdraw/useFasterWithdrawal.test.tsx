@@ -195,12 +195,11 @@ describe("loadFasterWithdrawal", () => {
     sdkQuote.mockResolvedValue(tipQuote(TIP))
 
     const result = await loadFasterWithdrawal(
-      NODE,
       createBurnDurations({ db: openDatabase(memoryBackend()) }),
       {
         config: { network: "mainnet", l1ChainId: 1 },
         chain: { oxideTuple: fixed("oxideTuple", { proverSubsidy: PROVER_SUBSIDY }) },
-        speedupEstimators: new WeakMap(),
+        speedupEstimator: fixed("speedupEstimator", { estimate }),
       } as never,
     )
 

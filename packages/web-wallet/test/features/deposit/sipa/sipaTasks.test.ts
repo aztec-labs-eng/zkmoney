@@ -45,7 +45,7 @@ function start() {
     db,
     wallet: fixed("wallet", { networkId: "0xnet" } as never),
     keys: fixed("keys", {} as never),
-    discovery: fixed("discovery", {} as never),
+    discovery: () => fixed("discovery", {} as never),
     deployments: fixed("deployments", { at: 0, deployments: [] }),
     account: fixed("account", {} as never),
     token: fixed("token", {} as never),

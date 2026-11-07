@@ -41,6 +41,8 @@ import {
   type SipaScanResult,
   type SipaRow,
   type Task,
+  type Service,
+  type ServiceInput,
 } from "@obsidion/front-core"
 import {
   migrationDirectCommitment,
@@ -119,10 +121,10 @@ export interface SipaPipelineDeps {
   db: Pick<Database, "get" | "write">
   wallet: Resource<ObsidionWallet>
   keys: Resource<SipaKeys>
-  discovery: Resource<SipaDiscovery>
+  discovery: () => Service<SipaDiscovery>
   deployments: Resource<ResolverDeploymentsRead>
-  account: Resource<ObsidionAccount>
-  token: Resource<TokenService>
+  account: ServiceInput<ObsidionAccount>
+  token: ServiceInput<TokenService>
   milestones: Pick<Milestones, "mark" | "progress">
   visible: ReadonlyStore<boolean>
   catchUp: CatchUp
@@ -294,7 +296,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             ...claimDeps(wallet, keys.recipient, inputs, (l2Token) =>
               l2Token.toLowerCase() === pinnedL2Token
                 ? Promise.resolve(token)
-                : l2TokenService(deps.page, wallet, account, l2Token),
+                : l2TokenService(deps.page, account, l2Token),
             ),
             refreshBalance: deps.refreshBalance,
             onProgress: (done, total) => deps.milestones.progress("deposits", done, total),
@@ -365,8 +367,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     whenHidden: ACTIVE_MS,
     backoff: { baseMs: 12_000, maxMs: 300_000 },
     async run({ wallet, keys, signal, wake }) {
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      await readyValue(deps.discovery, signal)
+      await deps.discovery().ready(signal)
       const result: SipaScanResult = await within(
         oneAtATime("sipaScan", signal, async () => {
           const inputs = await railInputs(deps.page, store, wallet.networkId)
@@ -436,8 +437,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       const wallet = deps.wallet.get()
       const keys = deps.keys.get()
       if (wallet.status !== "ready" || keys.status !== "ready") return { completed: false }
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      await readyValue(deps.discovery)
+
+      await deps.discovery().ready()
       return oneAtATime("passFor", undefined, async () => {
         const inputs = await railInputs(deps.page, store, wallet.value.networkId)
         const scanned = await scanPass({
@@ -459,8 +460,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       const wallet = deps.wallet.get()
       const keys = deps.keys.get()
       if (wallet.status !== "ready" || keys.status !== "ready") return { completed: false }
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      await readyValue(deps.discovery)
+
+      await deps.discovery().ready()
       return oneAtATime("historyFor", undefined, async () => {
         const inputs = await railInputs(deps.page, store, wallet.value.networkId)
         const scanned = await scanSipaDeposits({

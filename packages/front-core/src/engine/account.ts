@@ -11,21 +11,21 @@ import type { Database, Write } from "./database"
 import type { Sourced } from "./legacyStore"
 import { encodeRecord, persistentStore } from "./persistentStore"
 import { WalletError } from "./errors"
-import { resource, type Resource, type ResourceState } from "./resource"
+import { readyOf, service, type Service, type ServiceInput, type ServiceState } from "./service"
 import { derived, memoryStore, type ReadonlyStore } from "./store"
 import { migrateAccount } from "../storageMigrations/account"
 
 export interface AccountDeps {
-  wallet: Resource<ObsidionWallet>
+  wallet: ServiceInput<ObsidionWallet>
   /** The unlock derives the account's address through it. */
-  contractService: Resource<ContractService>
+  contractService: ServiceInput<ContractService>
   accounts: Pick<AccountRecord, "get">
   auth(wallet: ObsidionWallet): AlphaAuthService
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
 }
 
-export interface AccountResource extends Resource<ObsidionAccount> {
+export interface AccountService extends Service<ObsidionAccount> {
   /** Installs the account a sign-in built in place of the unlocked one. */
   handOff(account: ObsidionAccount): void
 }
@@ -34,23 +34,28 @@ export interface AccountResource extends Resource<ObsidionAccount> {
  * The unlocked account: the stored account over the cached master key, with no prompt. It stays
  * pending with no stored account; a missing key or a failed unlock waits for `retry`.
  */
-export function accountResource(deps: AccountDeps): AccountResource {
+export function openAccount(deps: AccountDeps): AccountService {
   const handed = memoryStore(deps.handoff)
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const unlocked = resource(
+  const unlocked = service(
     "account",
-    { from: [deps.wallet, deps.contractService], backoff: "manual" },
-    ([wallet]) => Promise.resolve(handed.get() ?? unlock(wallet, deps)),
+    { from: [deps.wallet, deps.contractService], retry: "manual" },
+    async ([wallet]) => handed.get() ?? (await unlock(wallet, deps)) ?? null,
   )
   const state = derived(
     [unlocked, handed],
-    (s, account): ResourceState<ObsidionAccount> =>
-      account ? { status: "ready", value: account } : s,
+    (s, account): ServiceState<ObsidionAccount> =>
+      account
+        ? { status: "ready", value: account }
+        : s.status === "ready"
+        ? s.value
+          ? { status: "ready", value: s.value }
+          : { status: "pending" }
+        : s,
   )
   return {
     ...state,
     name: unlocked.name,
-    start: unlocked.start,
+    ready: (signal) => readyOf(state, unlocked.name, signal),
     retry: unlocked.retry,
     close: unlocked.close,
     handOff: (account) => handed.set(account),

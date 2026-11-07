@@ -37,6 +37,7 @@ import {
   type BroadcastJobOf,
   type SipaDeposit,
   type SipaRecoverCandidate,
+  type Service,
 } from "@obsidion/front-core"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { WebWalletConfig } from "../../config/env"
@@ -144,8 +145,8 @@ async function broadcastLanded(
   const keys = sipaKeys?.get()
   const salt = record?.messageSecret
   if (!salt || keys?.status !== "ready") return false
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  await readyValue(sipaDiscovery)
+
+  await sipaDiscovery().ready()
   // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(session.page.chain.oxideTuple)
   const events = await fetchSipaEvents(
@@ -181,8 +182,8 @@ async function broadcastSipa(
 ): Promise<string> {
   const { config } = opts.session.page
   const publicClient = l1PublicClient(config)
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const contractService = await readyValue(opts.session.contractService)
+
+  const contractService = await opts.session.contractService.ready()
   const derived =
     slot && (await deriveSipa(opts.session.page, wallet, tuple, keys, slot.day, slot.nonce))
   // The user already holds the address and may have shared it. Broadcasting anything else strands
@@ -226,8 +227,8 @@ async function broadcastSipa(
   const scopes = payer.equals(user) ? [user] : [payer, user]
   // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
   const token = await getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const { broadcaster } = await readyValue(opts.session.sipaDiscovery)
+
+  const { broadcaster } = await opts.session.sipaDiscovery().ready()
   const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: user,
     sharedSecretSalt: messageSecret,
@@ -275,8 +276,6 @@ async function broadcastSipa(
   if (subscribe) noteSubscribed({ ...opts, account: keys.account }, fpcAddress, railId)
   maybeRefuelFpc({
     session: opts.session,
-    wallet,
-    contractService,
     fpc: { address: fpcAddress, artifact: fpcArtifact },
   })
   return receipt.txHash.toString()
@@ -286,7 +285,7 @@ async function broadcastSipa(
 // Spelled out: a `Pick<Session, "sipaKeys">` here types the services by the tasks that build them.
 type SlotSession = ExecutorSession & {
   sipaKeys: Resource<SipaKeys> | null
-  sipaDiscovery: Resource<SipaDiscovery>
+  sipaDiscovery: () => Service<SipaDiscovery>
 }
 
 /** What the broadcasts task runs for the account's own deposit addresses. */
@@ -308,8 +307,8 @@ export function slotExecutor(
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
       // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const tuple = await readyValue(session.page.chain.oxideTuple)
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const contractService = await readyValue(session.contractService)
+
+      const contractService = await session.contractService.ready()
       let sponsor: ClaimSponsorContext
       try {
         sponsor = await claimSponsorContext(
@@ -342,8 +341,8 @@ export async function broadcastTxHashes(
 ): Promise<Set<string>> {
   // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(session.page.chain.oxideTuple)
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  await readyValue(session.sipaDiscovery)
+
+  await session.sipaDiscovery().ready()
   const token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))
   return readSipaBroadcastTxHashes(wallet, token, user, fromBlock)
 }

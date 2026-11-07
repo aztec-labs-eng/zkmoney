@@ -150,14 +150,14 @@ export const liveSavingsApy = (page: PageFacts): Resource<LiveApy> =>
 export const savingsRescanToken =
   (page: Pick<Session["page"], "chain" | "tokenServices">) =>
   async (
-    wallet: ObsidionWallet,
+    _wallet: ObsidionWallet,
     account: ObsidionAccount,
   ): Promise<(RescanToken & { tokenService: TokenService }) | undefined> => {
     // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const tuple = await readyValue(page.chain.savingsTuple)
     if (!tuple) return undefined
     const [tokenService, skyExecutors] = await Promise.all([
-      l2TokenService(page, wallet, account, tuple.l2Token),
+      l2TokenService(page, account, tuple.l2Token),
       knownSkyExecutors(page.chain),
     ])
     return {
@@ -269,8 +269,7 @@ export async function connectSavingsSigner(
   savings: OxideEnvTuple,
 ): Promise<RegisteredTeeSigner> {
   try {
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    return await readyValue(chain.teeSignerOfToken(savings.l2Token))
+    return await chain.teeSignerOfToken(savings.l2Token)
   } catch (cause) {
     throw new Error("The Savings co-signer isn't reachable. Try again in a moment.", { cause })
   }
@@ -320,19 +319,17 @@ export function createSavingsSource(
   )
   // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const factory = async () => (await readyValue(sky)).factory
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const savingsToken = resource("savingsToken", ON_START, async (): Promise<TokenService> => {
+  // The page's token services keep it.
+  const savingsToken = async (): Promise<TokenService> => {
     // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const { savings } = await readyValue(deployments)
-    return l2TokenService(deps.session.page, deps.wallet, deps.account, savings.l2Token)
-  })
-  // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then, and
-  // a failed connect is tried again on the next move out.
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const savingsSigner = resource("savingsSigner", ON_START, async () =>
+    return l2TokenService(deps.session.page, deps.account, savings.l2Token)
+  }
+  // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then. The
+  // page's fleet signers keep it, and a failed connect is tried again on the next move out.
+  const savingsSigner = async () =>
     // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    connectSavingsSigner(chain, (await readyValue(deployments)).savings),
-  )
+    connectSavingsSigner(chain, (await readyValue(deployments)).savings)
   // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const vault = resource(
     "savingsVault",
@@ -402,10 +399,8 @@ export function createSavingsSource(
       factoryAddress,
     )
     const source = direction === "in" ? main : savings
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    const sourceToken = direction === "in" ? deps.tokenService : await readyValue(savingsToken)
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    if (direction === "out") sourceToken.setTeeSigner(await readyValue(savingsSigner))
+    const sourceToken = direction === "in" ? deps.tokenService : await savingsToken()
+    if (direction === "out") sourceToken.setTeeSigner(await savingsSigner())
     // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const cap = await readyValue(chain.txAmountCap(source.portal as Address, client))
     if (direction === "in") assertWithinWithdrawalLimit(amount, cap)
@@ -576,13 +571,11 @@ export function createSavingsSource(
         recipient: deps.account.getAddress(),
         refreshBalance: deps.refreshBalance,
         main: destination(main, async () => deps.tokenService),
-        // eslint-disable-next-line local/legacy-read -- ZKM-1914
-        savings: destination(savings, () => readyValue(savingsToken)),
+        savings: destination(savings, savingsToken),
         destinationFor: async (move) => {
           const current =
             move.direction === "in"
-              // eslint-disable-next-line local/legacy-read -- ZKM-1914
-              ? destination(savings, () => readyValue(savingsToken))
+              ? destination(savings, savingsToken)
               : destination(main, async () => deps.tokenService)
           if (sameAddress(move.factory, (await factory()).address)) return current
           // A read that fails or stalls fails this move's search; the pass settles the others.
