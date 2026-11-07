@@ -41,15 +41,6 @@ export function stepIndex(record: BackupRotationRecord): number {
   }
 }
 
-/** A tipped funding is proven early, so it lands sooner. */
-const tipped = (record: BackupRotationRecord) => BigInt(record.plan?.proverTip ?? 0) > 0n
-
-/** The install waits on Ethereum finality, so the step says how long for the chosen speed and that the tab can go. */
-const finalityWait = (record: BackupRotationRecord) =>
-  `Ethereum has to finalize your funding before the key is installed, which ${
-    tipped(record) ? "takes about 20 minutes" : "can take up to 40 minutes"
-  }. You can close this tab and come back later to finish.`
-
 /** The line under the current step. */
 export function stepDetail(record: BackupRotationRecord): string | undefined {
   switch (record.phase) {
@@ -58,10 +49,11 @@ export function stepDetail(record: BackupRotationRecord): string | undefined {
     case "published":
       return landing(record) ? "Your funding is on its way." : undefined
     case "funded":
-      return `Your funding is on its way. ${finalityWait(record)}`
+      return "Your funding is on its way. You can close this tab and come back later to finish."
     case "swept":
+      return "Your funding was swept. Finishing on this device."
     case "installed":
-      return finalityWait(record)
+      return "Your backup is on your account. Finishing on this device."
     case "rerooted":
     case "moved": {
       const refunds = refundProgress(record)
@@ -185,7 +177,7 @@ export const fundCopy = {
       : `${now} now, then ${moves} to move your balance`,
   takes: "Takes",
   // Proposed: the chosen speed's ETA, worded as the speed picker words it.
-  /** The chosen speed's ETA line, or the finality bound when no speed is offered. */
+  /** The chosen speed's ETA line, or the withdrawal's own bound when no speed is offered. */
   takesValue: (eta?: string) => eta ?? "Up to 40 minutes",
   afterSend: "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",
   fund: "Fund and continue",
@@ -235,7 +227,7 @@ export const recoveryCopy = {
     held: "Adding this backup stopped. Your funding is safe at its deposit address.",
     damaged: "This attempt's record is damaged. Its funding is safe at the deposit address.",
     extra: "Funding arrived after your backup was added. It is safe at the deposit address.",
-    sent: "Recovery sent. Ethereum finalizes it within about 20 minutes. You can close this window.",
+    sent: "Recovery sent. It lands in a few minutes. You can close this window.",
     recovered: "Your funds were sent back. This backup was not added, so you can start a new one.",
   },
   funding: "Funding",
@@ -253,7 +245,7 @@ export const recoveryCopy = {
     // Proposed: the sheet's lines for each state.
     line: {
       held: "This backup was not added. Its funding is safe at the deposit address until you recover it.",
-      sent: "Recovery sent. Ethereum finalizes it within about 20 minutes.",
+      sent: "Recovery sent. It lands in a few minutes.",
       recovered: "This backup was not added. Your funds were sent back to Ethereum.",
       unread: "Whether this backup was added is not known yet. Passkeys shows where it stands.",
     },
