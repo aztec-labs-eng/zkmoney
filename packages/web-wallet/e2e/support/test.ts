@@ -54,12 +54,18 @@ function wakePages(): void {
         })
 }
 
-/** The poll waits a page was still in, as one log line. */
+/** The poll waits a page was still in, as one log line. A page that doesn't answer in 2 s is skipped. */
 async function waitingPolls(page: Page): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const stacks = await page.evaluate(() =>
-      (globalThis as { __obsidionWaitingPolls?: () => string[] }).__obsidionWaitingPolls?.(),
-    )
+    const stacks = await Promise.race([
+      page.evaluate(() =>
+        (globalThis as { __obsidionWaitingPolls?: () => string[] }).__obsidionWaitingPolls?.(),
+      ),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("no answer in 2 s")), 2_000)
+      }),
+    ])
     const frames = (stacks ?? []).map((stack) =>
       stack
         .split("\n")
@@ -70,6 +76,8 @@ async function waitingPolls(page: Page): Promise<string> {
     return `[waiting polls] ${page.url()} (${frames.length}):\n  ${frames.join("\n  ")}`
   } catch (err) {
     return `[waiting polls] could not read ${page.url()}: ${String(err)}`
+  } finally {
+    clearTimeout(timer)
   }
 }
 
