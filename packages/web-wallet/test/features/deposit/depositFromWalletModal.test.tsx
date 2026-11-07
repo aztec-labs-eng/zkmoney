@@ -23,6 +23,7 @@ import {
   twoRowTokens,
 } from "../../support/depositTokens"
 import { fmt } from "../../../src/lib/fmt"
+import { tokenFigure } from "../../../src/ui/format"
 import sendCopy from "../../../src/features/deposit/sendFromWallet.copy"
 import amountCopy from "../../../src/ui/flow/AmountStep/AmountStep.copy"
 import flowCopy from "../../../src/ui/flow/flow.copy"
@@ -271,7 +272,7 @@ afterEach(async () => {
 describe("DepositFromWalletModal paying someone else", () => {
   const confirm = async () => {
     await act(async () => button("Review").click())
-    await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
+    await act(async () => button(sendCopy.payButton).click())
     await settleReads()
   }
 
@@ -627,16 +628,39 @@ describe("DepositFromWalletModal shared capacity", () => {
     expect(onSendFailed).not.toHaveBeenCalled()
   })
 
-  it("stops before the transfer when the fee read for the send differs from the one shown", async () => {
-    await render("0.5")
-    await type("2")
-    await act(async () => button("Review").click())
-    checkedDeposit("0.6")
-    await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
-    expect(transfer).not.toHaveBeenCalled()
-    expect(reason()).toBe("The deposit fee changed. Review the new amount before sending.")
-    expect(onFeeChanged).toHaveBeenCalledOnce()
-  })
+  it.each([
+    [
+      "the fee read for the send differs from the one shown",
+      async () => {
+        checkedDeposit("0.6")
+        await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
+        expect(transfer).not.toHaveBeenCalled()
+        expect(onFeeChanged).toHaveBeenCalledOnce()
+      },
+    ],
+    ["the fee moves on the review", async () => {}],
+  ] as const)(
+    "stays on the review with the new fee and says so when %s, until the user goes back",
+    async (_case, change) => {
+      await render("0.5")
+      await type("2")
+      await act(async () => button("Review").click())
+      expect(reason()).toBeUndefined()
+      await change()
+      await render("0.6")
+      const send = button(fmt(sendCopy.send, { coin: "DAI" }))
+      expect(send).toBeDefined()
+      expect(container.textContent).toContain(tokenFigure("2.6", "DAI"))
+      expect(reason()).toBe(sendCopy.progress.feeChanged)
+
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click(),
+      )
+      expect(reason()).toBeUndefined()
+      await act(async () => button("Review").click())
+      expect(reason()).toBeUndefined()
+    },
+  )
 
   it.each([
     [

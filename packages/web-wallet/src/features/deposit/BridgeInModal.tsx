@@ -5,6 +5,7 @@ import {
   formatUnits,
   http,
   isAddressEqual,
+  parseUnits,
   type Address,
   type Hex,
 } from "viem"
@@ -35,11 +36,14 @@ import { CoinIcon, OriginTokenIcon } from "./DepositAddressSheet/DepositAddressS
 import { AmountStep } from "../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../ui/flow/AmountStep/AmountStep.copy"
 import { DepositReview } from "./DepositReview/DepositReview"
+import { breakdown, FeeInfoButton } from "../../ui/FeeBreakdown/FeeBreakdown"
 import reviewCopy from "./DepositReview/DepositReview.copy"
 import { BridgeInStatus, bridgeInStatusSheet, bridgeInUnits } from "./BridgeInStatus/BridgeInStatus"
 import {
+  addDollars,
   bridgeChainFor,
   bridgeCharged,
+  bridgeDepositFee,
   bridgeFeeUsd,
   bridgeLanding,
   bridgeRefusedFee,
@@ -186,8 +190,7 @@ export function BridgeInModal({
   l1ChainName,
   coins,
   origin: picked,
-  arriving,
-  needed,
+  depositFee,
   carry,
   recipient,
   onSent,
@@ -221,13 +224,8 @@ export function BridgeInModal({
   coins: DepositTokenOption[]
   /** The chain and token to start from, where they were picked before this sheet. */
   origin?: { chainId: number; symbol: string }
-  /** What reaches the private balance for `amount` landing as `token`. */
-  arriving: (
-    token: DepositTokenOption,
-    amount: bigint,
-  ) => { amount: string; symbol: string } | undefined
-  /** What must land as `token` for `amount` to reach the private balance: `arriving` reversed. */
-  needed?: (token: DepositTokenOption, amount: bigint) => bigint | undefined
+  /** The fee the sweep keeps from what lands, decimal in the landing coin; unknown until read. */
+  depositFee: string | undefined
   /** The amount typed on another sheet, which this one starts from and keeps. */
   carry?: AmountCarry
   /** A fresh deposit address for this bridge-in. */
@@ -249,6 +247,8 @@ export function BridgeInModal({
 }) {
   const wagmi = useConfig()
   const landing = bridgeLanding(coins)
+  const sweepFee =
+    landing && depositFee !== undefined ? bridgeDepositFee(landing, depositFee) : undefined
   const routes = useMemo(() => bridgeRoutes(bridge, landing), [bridge, landing])
   // Dev `/deposit?mock=` or `/pay/<tag>?mock=` starts at the mocked step, with the origin balance
   // it would read.
@@ -378,7 +378,7 @@ export function BridgeInModal({
     balance,
     inDecimals,
     outDecimals,
-    needed: landing && needed ? (atomic) => needed(landing, atomic) : undefined,
+    needed: sweepFee?.needed,
   })
   const {
     toTyped,
@@ -395,10 +395,10 @@ export function BridgeInModal({
   // The most the wallet is charged, which the review shows as From.
   const charged = (q: BridgeInQuote) => bridgeCharged(q, fixedAmount !== undefined)
   const lands = exactOutput ? outputAtomic : quote?.outputAmount
-  const landed = landing && lands ? arriving(landing, lands) : undefined
+  const landed = sweepFee && lands ? sweepFee.arriving(lands) : undefined
   const settled = coins.find((c) => c.symbol === (landed?.symbol ?? landing?.symbol)) ?? coins[0]
   const landedText = (atomic: bigint) => {
-    const next = landing && arriving(landing, atomic)
+    const next = sweepFee?.arriving(atomic)
     return next ? `${next.amount} ${next.symbol}` : undefined
   }
 
@@ -627,18 +627,42 @@ export function BridgeInModal({
   const inFigure = (atomic: bigint) => coinFigure(formatUnits(atomic, inDecimals), symbol ?? "")
   // A dollar coin reads in dollars; ETH or BTC reads in its own units.
   const dollars = coins.some((c) => c.symbol === symbol)
-  /** The fee in dollars, decimal: a dollar coin's own, else the provider's price or the quote's rate. */
+  /** The bridge's fee in dollars, decimal: a dollar coin's own, else the provider's or quote's price. */
   const feeDollars = (q: BridgeInQuote) =>
     dollars ? formatUnits(q.fee, inDecimals) : bridgeFeeUsd(q, outDecimals)
+  /** The whole fee in dollars, decimal: the bridge's plus the deposit fee, a dollar coin's. */
+  const wholeDollars = (q: BridgeInQuote) => {
+    const usd = feeDollars(q)
+    return usd !== undefined && depositFee !== undefined ? addDollars(usd, depositFee) : undefined
+  }
   const totalValue = (q: BridgeInQuote) => {
     const usd = dollars
       ? formatUnits(charged(q), inDecimals)
       : bridgeUsdValue(q, charged(q), outDecimals)
     return usd !== undefined ? usdFigure(usd) : inFigure(charged(q))
   }
+  /** The whole fee; unpriced, nothing lands and the bridge's fee alone shows, in the origin coin. */
   const feeValue = (q: BridgeInQuote) => {
-    const usd = feeDollars(q)
+    if (depositFee === undefined) return undefined
+    const usd = wholeDollars(q)
     return usd !== undefined ? usdFigure(usd) : inFigure(q.fee)
+  }
+  const feeInfo = (q: BridgeInQuote) => {
+    const usd = feeDollars(q)
+    if (usd === undefined || depositFee === undefined) return undefined
+    const kept = parseUnits(depositFee, 18)
+    const whole = parseUnits(usd, 18) + kept
+    const rows = breakdown(copy.fees.bridging, whole, [[copy.fees.deposit, kept]], 18)
+    // One row would only repeat the fee line.
+    return (
+      rows.length > 1 && (
+        <FeeInfoButton
+          rows={rows}
+          total={usdFigure(formatUnits(whole, 18))}
+          testId="bridge-in-fee-info"
+        />
+      )
+    )
   }
   const chainName = route?.chain.name ?? ""
   const from = account
@@ -674,6 +698,7 @@ export function BridgeInModal({
   const feeOrigin = route && originAddress && `${route.chain.chainId}:${originAddress}`
   const feeQuote =
     quote ?? (quoting && lastQuote && lastQuote.origin === feeOrigin ? lastQuote.quote : undefined)
+  const feeShown = feeQuote && feeValue(feeQuote)
 
   const fixed = fixedAmount !== undefined
   const refusedFee = bridgeRefusedFee({
@@ -686,9 +711,11 @@ export function BridgeInModal({
     outDecimals,
     rate: lastQuote?.quote,
     symbol: symbol ?? "",
+    depositFee: depositFee ?? "0",
   })
-  // The amount cannot cover the bridge's fee: nothing lands, or Across says so.
-  const belowFee = (!!quote && quote.outputAmount <= 0n) || refusedFee !== undefined
+  // The amount cannot cover the whole fee: nothing reaches the private funds, or Across says so.
+  const belowFee =
+    (!!quote && quote.outputAmount <= (sweepFee?.atomic ?? 0n)) || refusedFee !== undefined
   const belowFeeFigure = refusedFee ?? (quote && feeValue(quote))
   const amountStep = route && origin && (
     <AmountStep
@@ -705,10 +732,6 @@ export function BridgeInModal({
         inputTestId: "bridge-in-amount",
         value: fromShown,
         onChange: fixed ? undefined : typeFrom,
-        note:
-          account && fixed && quote
-            ? fmt(copy.youSend, { amount: inFigure(charged(quote)) })
-            : undefined,
         balance: account
           ? { figure: coinFigure(maxText ?? "0", symbol ?? ""), loading: balance === undefined }
           : undefined,
@@ -724,7 +747,13 @@ export function BridgeInModal({
               }
             : undefined,
         asset: {
-          icon: <OriginTokenIcon symbol={origin.symbol} coins={coins} />,
+          icon: (
+            <OriginTokenIcon
+              symbol={origin.symbol}
+              coins={coins}
+              chain={{ chainId: route.chain.chainId, name: chainName }}
+            />
+          ),
           symbol: origin.symbol,
           chain: chainName,
           onPick: onChangeOrigin ?? (() => setStep("chain")),
@@ -734,6 +763,7 @@ export function BridgeInModal({
         who: toLabel ?? (handle ? fmt(copy.to, { handle }) : copy.toFallback),
         testId: "bridge-in-to",
         inputTestId: "bridge-in-receive",
+        feeTestId: "bridge-in-fee",
         value: fixed ? landed?.amount ?? "0" : toShown,
         onChange: fixed ? undefined : typeTo,
         // Every bridge is quoted: what lands follows from a typed From.
@@ -742,8 +772,8 @@ export function BridgeInModal({
           ? "none"
           : refusedFee !== undefined
           ? { figure: refusedFee }
-          : feeQuote
-          ? { figure: feeValue(feeQuote), stale: !quote }
+          : feeShown
+          ? { figure: feeShown, stale: !quote }
           : quoteError
           ? { error: copy.quoteFailed }
           : "unknown",
@@ -795,7 +825,8 @@ export function BridgeInModal({
       ]}
       send={inFigure(charged(quote))}
       receive={landedText(quote.outputAmount) ?? "…"}
-      feeUsd={feeValue(quote)}
+      feeUsd={feeValue(quote) ?? "…"}
+      feeInfo={feeInfo(quote)}
       totalUsd={totalValue(quote)}
       network={{
         hops: [chainName, l1ChainName],
@@ -817,7 +848,7 @@ export function BridgeInModal({
         </>
       }
       button={{
-        title: copy.bridgeButton,
+        title: toLabel ? copy.payButton : copy.bridgeButton,
         testId: "bridge-in-send",
         loading: sending,
         onClick: () => void send(),

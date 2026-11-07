@@ -1,13 +1,15 @@
-/** The send-from-wallet sheets, on Ethereum and bridged in: amount, waiting and arrival. */
+/** The send-from-wallet sheets, on Ethereum and bridged in. */
 export default {
   title: "Send from your wallet",
   payTitle: "Pay @{payee}",
+  payTitleAmount: "Pay {amount} to @{payee}",
   browserOpened: "A page opened in your regular browser at",
   browserCopyLink: "copy link",
   browserCopied: "copied",
   browserOpenedEnd: "and open it there yourself if nothing appeared.",
   bridgeTitle: "Bridge in",
   bridgeButton: "Bridge in",
+  payButton: "Pay",
   review: "Review",
   from: "{wallet} · {address}",
   browserWallet: "Your browser wallet",
@@ -16,8 +18,6 @@ export default {
   connect: "Connect wallet",
   to: "{handle}.zk.money",
   toFallback: "Your private balance",
-  eta: "~{minutes} min",
-  youSend: "You send {amount}",
   belowMinimum: "The amount is below the minimum of {min}.",
   quoteFailed: "Couldn't get a quote. Check the amount and try again.",
   short: "Balance not enough",
@@ -36,26 +36,16 @@ export default {
     switchFailed: "Switch your wallet to {network}, then try again.",
     repriced: "The bridge price changed. Check the new amounts.",
     unreachable: "Couldn't reach {network}. Try again in a few minutes.",
+    feeChanged: "The fee changed. Check the new amounts before sending.",
   },
-  waiting: {
-    title: "Waiting for your {coin}",
-    body: "Approved in your wallet. From {route} → your private balance. You can close this; we'll notify you.",
-    confirming: "Confirming · step 1 of 2",
-    left: "{amount} left {place}",
-    yourWallet: "your wallet",
+  fees: {
+    bridging: "Bridging fee",
+    deposit: "Deposit fee",
   },
   arrived: {
     sentTitle: "{amount} sent",
-    body: "Your funds reached {network} and are on their way to your private balance.",
-    bodyMinutes:
-      "Your funds reached {network} and are on their way to your private balance, about {minutes} minutes.",
-    status: "Arriving in your balance",
-    sent: "{amount} sent",
-    arriving: "{amount} arriving",
     approx: "≈ {amount}",
-    landed: "In your private balance",
     landedLine: "{amount} arrived",
-    note: "You can close this screen. We'll notify you when the deposit arrives.",
     close: "Close",
   },
   failed: {

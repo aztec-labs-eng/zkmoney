@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { formatUnits, parseUnits, type Address } from "viem"
+import { formatUnits, type Address } from "viem"
 import {
   bestEffort,
   depositsOffered,
@@ -9,10 +9,13 @@ import {
   maximumSendAtomic,
   maximumSendForCapacity,
   memoryStore,
+  selectSipaDeposit,
+  sipaSweepsReceived,
   unresolvedSendState,
   useStore,
   type AddressRoute,
   type SIPADepositPhase,
+  type SipaDeposit,
   type UnresolvedSend,
   useResource,
 } from "@obsidion/front-core"
@@ -31,7 +34,6 @@ import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { amountBucket, failureCode, fireEvent, fireOnboardingEvent } from "../../../lib/analytics"
 import { useCopy } from "../../../ui/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../../ui/format"
-import { groupedCents } from "../../../ui/groupedCents"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
@@ -54,7 +56,14 @@ import {
   DepositFromWalletModal,
   type CarriedAmount,
 } from "../DepositFromWalletModal/DepositFromWalletModal"
-import { DepositSentSheet } from "../DepositSentSheet"
+import {
+  DepositSentStatus,
+  depositArrivedFigure,
+  depositSentStatusSheet,
+} from "../DepositSentStatus/DepositSentStatus"
+import sentStatusCopy from "../DepositSentStatus/DepositSentStatus.copy"
+import { Modal } from "../../../ui/Modal"
+import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
@@ -137,13 +146,14 @@ import {
   mockSentRecord,
   showMockError,
   useMockL1,
+  useMockSentClock,
 } from "../../../dev/mockDeposit"
 
 /** How long the sheet says "Address copied!" before it waits for the funds. */
 const COPIED_MS = 2_000
 
-/** A sent deposit in these phases never credits: it shows its detail, not the progress sheet. */
-const SENT_ENDED: SIPADepositPhase[] = ["failed", "recoverable", "recovered"]
+/** A sent deposit in these phases shows its detail and its Recover action, not its status. */
+const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]
 
 /** The smallest deposit the relayer sweeps, as the limits drawer states it. */
 const MINIMUM_DEPOSIT = "$1"
@@ -377,10 +387,26 @@ function DepositScreenBody({
   // A close whose clear failed still closes; the saved hold reopens this sheet on the next visit.
   const [closedArrival, setClosedArrival] = useState<string>()
   const arrivedShown = arrived && arrived.sipaAddress !== closedArrival ? arrived : undefined
+  const mockNow = useMockSentClock(session.page, mock)
   const stored = sent
-    ? (import.meta.env.DEV && mockSentRecord(session.page, mock, sent, tokens, l1ChainId)) ||
+    ? (import.meta.env.DEV &&
+        mockSentRecord(session.page, mock, sent, tokens, l1ChainId, mockNow)) ||
       records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
+  const shownRecord = useStore(session.sipaDeposits.view, (set) =>
+    shown ? selectSipaDeposit(set, shown.address) : undefined,
+  )
+  const addressRecord =
+    (import.meta.env.DEV &&
+      seededAddress === "arrived" &&
+      opening &&
+      mockSentRecord(session.page, mock, opening.sentFrom, tokens, l1ChainId, mockNow)) ||
+    shownRecord
+  // The spotted deposit is in the private funds once the rail has claimed its sweeps.
+  const landed =
+    addressRecord && sipaSweepsReceived(addressRecord)
+      ? depositArrivedFigure(addressRecord, tokens)
+      : undefined
   // The user's explicit choice; the hold stays until the saved marker is really gone.
   const clearHold = useCallback(
     (only?: { address?: string }) =>
@@ -560,7 +586,9 @@ function DepositScreenBody({
   const maxSend = maximumSendAtomic(route, valuation)
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity({ kind: "active", token: token.settlesIn })
-  const arrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node)
+  const nodeArrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node)
+  // Dev `/deposit?mock=` seeds the arrival the demo has no node to time.
+  const arrivalMinutes = mock?.seed?.arrivalMinutes ?? nodeArrivalMinutes
   const capacityEligibility = targetEligibility(capacity, { status: "unknown" })
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
@@ -900,20 +928,8 @@ function DepositScreenBody({
           token.symbol,
         )
       : undefined
-  const bridgeArriving = (coin: DepositTokenOption, amount: bigint) =>
-    depositFee == null
-      ? undefined
-      : {
-          amount:
-            groupedCents(
-              String(Math.max(0, Number(formatUnits(amount, coin.decimals)) - Number(depositFee))),
-            ) ?? "0",
-          symbol: settlementOf(tokens, coin).symbol,
-        }
   // The amount follows the user between the Ethereum and bridge-in sheets.
   const [carried] = useState(() => memoryStore<CarriedAmount | undefined>(seed?.amount))
-  const bridgeNeeded = (coin: DepositTokenOption, amount: bigint) =>
-    depositFee == null ? undefined : amount + parseUnits(depositFee, coin.decimals)
   // A mocked bridge-in never sends.
   const bridgeRecipient = async () =>
     import.meta.env.DEV && mock
@@ -1042,6 +1058,7 @@ function DepositScreenBody({
   const addressSheet = (flow?: InFlow) => (
     <DepositAddressSheet
       token={token}
+      chainId={l1ChainId}
       chainName={chainName}
       phase={phase}
       address={shown?.address}
@@ -1057,7 +1074,7 @@ function DepositScreenBody({
       onCheck={refresh}
       funded={funded}
       arriving={arriving}
-      swapInto={swap ? settlement.symbol : undefined}
+      swapInto={swap ? settlement : undefined}
       limitNow={limitNow}
       limits={limitsDrawer}
       capacityNote={capacityNote}
@@ -1078,6 +1095,7 @@ function DepositScreenBody({
       readError={readError}
       problem={spottedProblem}
       limitLabel={formatPublicLimit()}
+      arrived={landed}
       onOpenActivity={() => navigate("/activity")}
       ask={owed && <RegistrationAskLine />}
       onBack={flow?.onBack}
@@ -1149,6 +1167,30 @@ function DepositScreenBody({
         }}
       />
     )
+  /** A sent deposit's status, or its detail once it needs recovery. */
+  const sentSheet = (record: SipaDeposit, onDone: () => void) =>
+    SENT_ENDED.includes(record.phase) ? (
+      <DepositDetailModal record={record} onClose={onDone} />
+    ) : (
+      <Modal
+        variant="bare"
+        label={sentStatusCopy.label}
+        className={`ww-deposit-warning ww-deposit-sheet ww-bridge-sheet ${depositSentStatusSheet}`}
+        onClose={onDone}
+      >
+        <div className="ww-deposit-warning__close">
+          <CornerButton kind="close" label={sendCopy.arrived.close} onClick={onDone} />
+        </div>
+        <DepositSentStatus
+          record={record}
+          tokens={tokens}
+          l1ChainId={l1ChainId}
+          l1ChainName={chainName}
+          minutes={arrivalMinutes}
+          onClose={onDone}
+        />
+      </Modal>
+    )
   const otherSheets = (
     <>
       {arrivedShown && (
@@ -1175,18 +1217,20 @@ function DepositScreenBody({
     <>
       {sheetOpen && addressSheet()}
       {fundSheet()}
-      {sentRecord && (
-        <DepositDetailModal
-          record={sentRecord}
-          onClose={() => {
-            setSent(undefined)
-            // A registration's deposit is in flight: asking for it again risks a second payment.
-            if (!target) return
-            if (onClose) onClose()
-            else navigate("/")
-          }}
-        />
-      )}
+      {sentRecord &&
+        (target ? (
+          <DepositDetailModal
+            record={sentRecord}
+            onClose={() => {
+              setSent(undefined)
+              // A registration's deposit is in flight: asking for it again risks a second payment.
+              if (onClose) onClose()
+              else navigate("/")
+            }}
+          />
+        ) : (
+          sentSheet(sentRecord, () => setSent(undefined))
+        ))}
       {otherSheets}
     </>
   )
@@ -1209,8 +1253,7 @@ function DepositScreenBody({
         l1ChainId={l1ChainId}
         l1ChainName={chainName}
         coins={coins}
-        arriving={bridgeArriving}
-        needed={bridgeNeeded}
+        depositFee={depositFee}
         carry={carried}
         recipient={bridgeRecipient}
         onSent={dropAddress}
@@ -1272,7 +1315,6 @@ function DepositScreenBody({
           subtitle={owed ? undefined : fmt(depositCopy.coinSubtitle, { chain: chainName })}
           coins={coins}
           coinName={coinName}
-          chainName={chainName}
           token={token}
           onPick={setToken}
           rows={
@@ -1363,21 +1405,7 @@ function DepositScreenBody({
       clearTimeout(waitTimer.current)
       setSheetOpen(false)
     }
-    // A deposit that cannot credit shows its detail and exit.
-    if (sentRecord && SENT_ENDED.includes(sentRecord.phase))
-      return { key: "sent", node: <DepositDetailModal record={sentRecord} onClose={closeSent} /> }
-    if (sentRecord)
-      return {
-        key: "sent",
-        node: (
-          <DepositSentSheet
-            record={sentRecord}
-            network={chainName}
-            minutes={arrivalMinutes}
-            onClose={closeSent}
-          />
-        ),
-      }
+    if (sentRecord) return { key: "sent", node: sentSheet(sentRecord, closeSent) }
     // Over the fund or bridge sheet it was asked from.
     const switchTo = switchSheet(inFlow(() => steps.dropAccount()))
     if (switchTo) return { key: "switch", node: switchTo }

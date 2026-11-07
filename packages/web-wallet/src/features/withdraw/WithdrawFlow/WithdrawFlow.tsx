@@ -123,8 +123,8 @@ import { FEE_UNAVAILABLE_COPY, settledFloor, useSwapSimulation } from "../withdr
 import { tokenName } from "../../token/tokenName"
 import { WITHDRAWAL_RECEIVE_ASSETS, withdrawalReceiveAsset } from "../withdrawAssets"
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
-import { FeeInfoButton } from "./FeeBreakdown/FeeBreakdown"
-import type { FeeRow } from "./FeeBreakdown/FeeBreakdown"
+import { breakdown, FeeInfoButton } from "../../../ui/FeeBreakdown/FeeBreakdown"
+import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import { connectedRecipient, followOutcome, walletPillName } from "./walletRecipient"
 import type { WalletFollow } from "./walletRecipient"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
@@ -232,19 +232,6 @@ const dollars = (atomic?: bigint) =>
 const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
 /** Over a bridge's fixed fees, DAI enough for a quote that prices its escrow tip and Across fee. */
 const FLOOR_PROBE = 100n * 10n ** BigInt(DEFAULT_DECIMALS)
-const cents = (atomic: bigint) => (atomic + CENT / 2n) / CENT
-
-/** The fee's rows: the withdrawal fee takes the rest, so the rows add up to the total. */
-function breakdown(label: string, totalAtomic: bigint, others: [string, bigint][]): FeeRow[] {
-  const shown = others.filter(([, value]) => value > 0n)
-  const rest = shown.reduce((sum, [, value]) => sum - value, totalAtomic)
-  const restCents = shown.reduce((sum, [, value]) => sum - cents(value), cents(totalAtomic))
-  const withdrawal = usdFigure(formatUnits(restCents > 0n ? restCents : 0n, 2))
-  return [
-    ...(rest > 0n ? [{ label, value: withdrawal }] : []),
-    ...shown.map(([name, value]) => ({ label: name, value: dollars(value) })),
-  ]
-}
 
 const phrase = (pair: { clear: string; weak: string }, tone: RingTone) =>
   tone === "unknown" ? undefined : tone === "clear" ? pair.clear : pair.weak
@@ -754,6 +741,22 @@ export function WithdrawFlow({
     (onL1 ? feeAtomic !== undefined && fundsAtomic <= feeAtomic : underFixed || bridgeBelow)
   // The fee the floor message names: on a bridge, the floor its last quote or refusal named.
   const floorFee = onL1 ? feeAtomic : bridgeFloorAtomic
+  // The review's whole fee: the amount step's, and on Ethereum what the gas adds.
+  const whole = feeAtomic === undefined ? undefined : feeAtomic + (onL1 ? topUp : 0n)
+  const wholeFigure = whole !== undefined ? dollars(whole) : undefined
+  // The fee the review was entered with, and whether it has moved since.
+  const [review, setReview] = useState<{ fee: string | undefined; changed: boolean }>({
+    fee: undefined,
+    changed: !!seed?.feeChanged,
+  })
+  if (step === "review" && !pricing && wholeFigure !== undefined && wholeFigure !== review.fee) {
+    // A fee first priced on the review was never shown, so it is no change.
+    setReview({ fee: wholeFigure, changed: review.changed || review.fee !== undefined })
+  }
+  const enterReview = () => {
+    setReview({ fee: wholeFigure, changed: false })
+    go("review")
+  }
   // To, in the coin's units: DAI is From less the fee exactly; a swap's is the no-gas quote's
   // output, since the main quote's lands the gas share too.
   const receivedAtomic = belowFee
@@ -1035,6 +1038,7 @@ export function WithdrawFlow({
       setPicking(false)
       return setWalletPicking(false)
     }
+    if (step === "review") setReview({ fee: undefined, changed: false })
     setHistory((h) => h.slice(0, -1))
   }
   const openPicker = () => {
@@ -1546,7 +1550,7 @@ export function WithdrawFlow({
           testId: "withdraw-amount-continue",
           disabled: !wallet.live || !valid,
           onClick: () => {
-            if (!gasStep) return go("review")
+            if (!gasStep) return enterReview()
             setGas(defaultGas)
             go("gas")
           },
@@ -1627,7 +1631,7 @@ export function WithdrawFlow({
           title={gas > 0 ? fmt(copy.gas.with, { gas: gasFigure }) : copy.gas.without}
           testId="withdraw-gas-continue"
           isDisabled={!valid}
-          onClick={() => go("review")}
+          onClick={enterReview}
           className="ww-deposit-sheet__cta"
         />
       </>,
@@ -1637,26 +1641,33 @@ export function WithdrawFlow({
   const reviewStep = () => {
     const amountFigure = shownAmount(charged ?? "0", "DAI")
     const fb = copy.review.feeBreakdown
-    // The whole fee: the amount step's, and on Ethereum what the gas adds.
-    const whole = feeAtomic === undefined ? undefined : feeAtomic + (onL1 ? topUp : 0n)
     let feeRows: FeeRow[] | undefined
     if (onL1 && whole !== undefined && (appliedGas === 0 || gasTopUp !== undefined)) {
-      feeRows = breakdown(fb.withdrawal, whole, [
-        [fb.fast, tipInFee],
-        [fb.gas, topUp],
-      ])
+      feeRows = breakdown(
+        fb.withdrawal,
+        whole,
+        [
+          [fb.fast, tipInFee],
+          [fb.gas, topUp],
+        ],
+        DEFAULT_DECIMALS,
+      )
     } else if (!onL1 && bridgeQuote && whole !== undefined) {
       const acrossFee = parseUnits(
         formatUnits(bridgeQuote.acrossFee, BRIDGE_DECIMALS),
         DEFAULT_DECIMALS,
       )
       // Only Across's cut is the bridge's own; the escrow tip and swap floor stay in the rest.
-      feeRows = breakdown(fb.withdrawal, whole, [
-        [fb.bridge, acrossFee],
-        [fb.fast, bridgeQuote.proverTip],
-      ])
+      feeRows = breakdown(
+        fb.withdrawal,
+        whole,
+        [
+          [fb.bridge, acrossFee],
+          [fb.fast, bridgeQuote.proverTip],
+        ],
+        DEFAULT_DECIMALS,
+      )
     }
-    const wholeFigure = whole !== undefined ? dollars(whole) : undefined
     const speedName = fastSpeed ? copy.review.fast : copy.review.standard
     return card(
       copy.title,
@@ -1709,7 +1720,9 @@ export function WithdrawFlow({
             // One row would only repeat the fee line.
             feeRows &&
             feeRows.length > 1 &&
-            wholeFigure !== undefined && <FeeInfoButton rows={feeRows} total={wholeFigure} />
+            wholeFigure !== undefined && (
+              <FeeInfoButton rows={feeRows} total={wholeFigure} testId="withdraw-fee-info" />
+            )
           }
           total={dollars(burnAtomic)}
           network={{
@@ -1718,6 +1731,7 @@ export function WithdrawFlow({
           }}
         />
         {blockers}
+        {review.changed && <Warning title={copy.review.feeChanged} />}
         <LocalPasskeyHint />
         <PrimaryGradientButton
           title={busy ? busyLabel : ready ? copy.review.confirm : copy.review.connecting}

@@ -123,7 +123,8 @@
   background: rgba(255, 224, 113, 0.1);
   color: #ffe071;
 }
-.note[data-tone="wait"] {
+.note[data-tone="wait"],
+.note[data-tone="pending"] {
   border-color: rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.06);
   color: var(--text-primary);
@@ -148,8 +149,15 @@
   background: var(--accent-green);
   animation: blink 1.2s ease-in-out infinite;
 }
+.note[data-tone="wait"] .dot {
+  background: #ffe071;
+}
+.note[data-tone="pending"] {
+  font-weight: 400;
+}
 .note[data-tone="warning"] .mark > span,
-.note[data-tone="wait"] .mark > svg {
+.note[data-tone="wait"] .mark > svg,
+.note[data-tone="pending"] .mark > svg {
   opacity: 0;
 }
 .note + .button {

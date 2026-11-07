@@ -108,6 +108,8 @@ export interface WithdrawSeed {
   side?: "from" | "to"
   gas?: number
   speed?: WithdrawalSpeed
+  /** The review's fee changed since the user entered it. */
+  feeChanged?: boolean
   stage?: WithdrawStage
   /** The passkey prompt is up. */
   signing?: boolean
@@ -604,6 +606,16 @@ const MOCKS: Record<string, MockDef> = {
     group: "Review",
     about: "USDC on Base, no gas",
     seed: bridged({ history: ["address", "amount", "review"] }),
+  },
+  "review-fee-changed": {
+    group: "Review",
+    about: "Review: the fee changed before confirming",
+    seed: amount({
+      history: ["address", "amount", "review"],
+      amount: "500",
+      speed: "standard",
+      feeChanged: true,
+    }),
   },
   "status-building": {
     group: "Status",

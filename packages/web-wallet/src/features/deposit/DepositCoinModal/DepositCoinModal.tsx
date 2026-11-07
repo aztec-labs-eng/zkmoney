@@ -1,21 +1,24 @@
-import { useState, type ReactNode } from "react"
-import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
-import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
+import { useId, useRef, useState, type ReactNode } from "react"
+import {
+  GradientText,
+  Icon,
+  PrimaryGradientButton,
+  Spinner,
+  TopNavIconButton,
+} from "@obsidion/web-ds"
 import { Modal } from "../../../ui/Modal"
-import { PickerList } from "../../../ui/PickerList"
-import { fmt } from "../../../lib/fmt"
+import { usePickerDismiss } from "../../../ui/usePickerDismiss"
 import { CoinIcon } from "../DepositAddressSheet/DepositAddressSheet"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import copy from "./DepositCoinModal.copy"
 import styles from "./DepositCoinModal.module.css"
 
-/** The coin the user sends, picked before the address; "Select token" is its own step. */
+/** The coin the user sends, with what the deposit costs and its least amount, before the address. */
 export function DepositCoinModal({
   title,
   subtitle,
   coins = [],
   coinName = (coin) => coin.symbol,
-  chainName,
   token,
   onPick = () => {},
   rows,
@@ -30,7 +33,6 @@ export function DepositCoinModal({
   subtitle?: string
   coins?: DepositTokenOption[]
   coinName?: (token: DepositTokenOption) => string
-  chainName?: string
   /** Unset until the accepted tokens are read; `status` then says why. */
   token?: DepositTokenOption
   onPick?: (token: DepositTokenOption) => void
@@ -44,91 +46,100 @@ export function DepositCoinModal({
   onContinue?: () => void
   onClose: () => void
 }) {
-  const [picking, setPicking] = useState(false)
-  const detail = (coin: DepositTokenOption) =>
-    [coinName(coin), chainName].filter(Boolean).join(" · ")
+  const [open, setOpen] = useState(false)
+  const listboxId = useId()
+  const labelId = useId()
+  const anchorRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  usePickerDismiss(open, setOpen, anchorRef, triggerRef)
 
   return (
     <Modal
       variant="bare"
-      label={picking ? copy.selectToken : title}
+      label={title}
       className="ww-deposit-warning ww-deposit-sheet"
       onClose={onClose}
     >
-      {picking && (
-        <div className="ww-deposit-warning__back">
-          <CornerButton kind="back" onClick={() => setPicking(false)} />
-        </div>
-      )}
       <div className="ww-deposit-warning__close">
-        <CornerButton kind="close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
-      {picking && token ? (
-        <>
-          <GradientText size={20} weight={700}>
-            {copy.selectToken}
-          </GradientText>
-          <PickerList
-            searchLabel={copy.searchTokens}
-            section={chainName ? fmt(copy.onlyOn, { chain: chainName }) : copy.tokens}
-            selected={token.symbol}
-            items={coins.map((coin) => ({
-              id: coin.symbol,
-              icon: <CoinIcon token={coin} size={32} badge={false} />,
-              title: coinName(coin),
-              tag: coin.symbol,
-              detail: chainName,
-            }))}
-            onPick={(symbol) => {
-              const coin = coins.find((c) => c.symbol === symbol)
-              if (coin) onPick(coin)
-              setPicking(false)
-            }}
-          />
-        </>
-      ) : (
-        <>
-          <div className="ww-deposit-sheet__head">
-            <GradientText size={24} weight={700}>
-              {title}
-            </GradientText>
-            {subtitle && <p>{subtitle}</p>}
-          </div>
-          {status ??
-            (token && (
-              <>
-                <div className={styles.fields}>
-                  <div className={styles.field}>
-                    <span>{copy.whichCoin}</span>
-                    <button
-                      type="button"
-                      className={`zkm-btn-reset ${styles.select}`}
-                      data-testid="deposit-coin-select"
-                      onClick={() => setPicking(true)}
-                    >
-                      <CoinIcon token={token} />
-                      <span className="ww-deposit__coin-name">
-                        {token.symbol}
-                        <small>{detail(token)}</small>
-                      </span>
-                      <Icon name="chevron-down" size={16} />
-                    </button>
+      <div className="ww-deposit-sheet__head">
+        <span className={styles.icon}>
+          <Icon name="arrow-down" size={32} color="#fff" />
+        </span>
+        <GradientText size={24} weight={700}>
+          {title}
+        </GradientText>
+        {subtitle && <p>{subtitle}</p>}
+      </div>
+      {status ??
+        (token && (
+          <>
+            <div className={styles.fields}>
+              <div className={styles.field} ref={anchorRef}>
+                <span id={labelId}>{copy.whichCoin}</span>
+                <button
+                  ref={triggerRef}
+                  type="button"
+                  className={`zkm-btn-reset ${styles.select}`}
+                  data-testid="deposit-coin-select"
+                  aria-haspopup="listbox"
+                  aria-expanded={open}
+                  aria-controls={listboxId}
+                  aria-labelledby={labelId}
+                  onClick={() => setOpen((current) => !current)}
+                >
+                  <CoinIcon token={token} />
+                  <span className="ww-deposit__coin-name">
+                    {token.symbol}
+                    <small>{coinName(token)}</small>
+                  </span>
+                  <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
+                </button>
+                {open && (
+                  <div
+                    id={listboxId}
+                    className={`ww-deposit__picker ${styles.list}`}
+                    role="listbox"
+                    aria-labelledby={labelId}
+                  >
+                    {coins.map((coin) => (
+                      <button
+                        key={coin.symbol}
+                        type="button"
+                        role="option"
+                        className="zkm-btn-reset ww-deposit__picker-row"
+                        data-testid={`deposit-coin-${coin.symbol}`}
+                        aria-selected={coin.symbol === token.symbol}
+                        onClick={() => {
+                          onPick(coin)
+                          setOpen(false)
+                          triggerRef.current?.focus()
+                        }}
+                      >
+                        <CoinIcon token={coin} size={30} />
+                        <span>
+                          <b>{coin.symbol}</b>
+                          <small>{coinName(coin)}</small>
+                        </span>
+                      </button>
+                    ))}
                   </div>
-                  {note && <p className={styles.note}>{note}</p>}
-                  {rows && <div className={styles.rows}>{rows}</div>}
-                </div>
-                <PrimaryGradientButton
-                  title={copy.continue}
-                  testId="deposit-coin-continue"
-                  isDisabled={!canContinue}
-                  onClick={onContinue}
-                  className="ww-deposit-sheet__cta"
-                />
-                {footer}
-              </>
-            ))}
-        </>
-      )}
+                )}
+              </div>
+              {note && <p className={styles.note}>{note}</p>}
+              {rows && <div className={styles.rows}>{rows}</div>}
+            </div>
+            <PrimaryGradientButton
+              title={copy.continue}
+              testId="deposit-coin-continue"
+              isDisabled={!canContinue}
+              onClick={onContinue}
+              className="ww-deposit-sheet__cta"
+            />
+            {footer}
+          </>
+        ))}
     </Modal>
   )
 }

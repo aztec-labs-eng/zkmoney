@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { getAddress, parseUnits } from "viem"
+import { formatUnits, getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { liveBalances } from "../../support/balances"
@@ -11,7 +11,7 @@ import { openTestSession } from "../../support/session"
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 /** The executor's protocol fee: $0.10. */
 const FEE = 10n ** 17n
-const h = vi.hoisted(() => ({ live: true }))
+const h = vi.hoisted(() => ({ live: true, fee: 10n ** 17n }))
 
 const frontcoreMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -64,9 +64,9 @@ vi.mock("../../../src/features/withdraw/useFasterWithdrawal", useFasterWithdrawa
 const withdrawQuoteMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("../../../src/features/withdraw/withdrawQuote")>()),
   useSwapSimulation: ({ amountAtomic }: { amountAtomic?: bigint }) => {
-    const floorAtomic = FEE + WITHDRAW_RELAYER_TIP
+    const floorAtomic = h.fee + WITHDRAW_RELAYER_TIP
     const fee = {
-      withdrawalFee: FEE,
+      withdrawalFee: h.fee,
       withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
       swapRelayerTip: 0n,
       proverTip: 0n,
@@ -83,6 +83,10 @@ vi.mock("../../../src/features/withdraw/withdrawQuote", withdrawQuoteMock) // sl
 
 const { WithdrawFlow } = await import("../../../src/features/withdraw/WithdrawFlow/WithdrawFlow")
 const { default: amountCopy } = await import("../../../src/ui/flow/AmountStep/AmountStep.copy")
+const { default: copy } = await import(
+  "../../../src/features/withdraw/WithdrawFlow/WithdrawFlow.copy"
+)
+const { usdFigure } = await import("../../../src/ui/format")
 
 const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
 
@@ -120,6 +124,7 @@ describe("WithdrawFlow", () => {
 
   beforeEach(() => {
     h.live = true
+    h.fee = FEE
     openTestSession({
       wallet: {},
       contractService: {},
@@ -155,5 +160,30 @@ describe("WithdrawFlow", () => {
     expect(balance().hasAttribute("aria-busy")).toBe(false)
     expect(maxButton().disabled).toBe(false)
     expect(continueButton().disabled).toBe(false)
+  })
+
+  it("shows a fee that moves on the review, and says so until the user goes back", async () => {
+    const feeShown = () => usdFigure(formatUnits(h.fee + WITHDRAW_RELAYER_TIP, 18))
+    const feeNote = () =>
+      [...document.querySelectorAll(".ww-withdraw__warning")].some(
+        (n) => n.textContent === copy.review.feeChanged,
+      )
+    await render()
+    await settle()
+    await type("20")
+    await act(async () => continueButton().click())
+    expect(byTestId("withdraw-confirm")).not.toBeNull()
+    expect(document.body.textContent).toContain(feeShown())
+    expect(feeNote()).toBe(false)
+
+    h.fee = 2n * FEE
+    await render()
+    expect(document.body.textContent).toContain(feeShown())
+    expect(feeNote()).toBe(true)
+
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click())
+    await settle()
+    await act(async () => continueButton().click())
+    expect(feeNote()).toBe(false)
   })
 })

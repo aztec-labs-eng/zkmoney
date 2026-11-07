@@ -1,4 +1,5 @@
 import { Modal } from "../../../ui/Modal"
+import { Warning } from "../../../ui/Warning"
 import { useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
@@ -225,6 +226,19 @@ export function DepositFromWalletModal({
   const [aboutLimits, setAboutLimits] = useState(false)
   // Why the last send stopped before any transfer, until the amount changes.
   const [preflightNote, setPreflightNote] = useState<string | undefined>(seed?.note)
+  // The fee the review was entered with, and whether it has moved since.
+  const [review, setReview] = useState<{ fee: string | undefined; changed: boolean }>(() => ({
+    fee: seed && seed.phase !== "form" ? fee : undefined,
+    changed: seed?.feeChanged ?? false,
+  }))
+  if (phase !== "form" && fee != null && fee !== review.fee) {
+    // A fee first read on the review was never shown, so it is no change.
+    setReview({ fee, changed: review.changed || review.fee !== undefined })
+  }
+  const enterReview = () => {
+    setReview({ fee, changed: false })
+    setPhase("ready")
+  }
   const { copied, copy: copyText } = useCopy()
   // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
   // browser, so there is no connected account to screen or to check a balance against.
@@ -331,7 +345,9 @@ export function DepositFromWalletModal({
     capacity.view.canFund &&
     (bridgeMode || !!l1.account)
   // A capacity hold is said once, by the capacity line.
-  const actionReason = gatesPass && !capacity.view.canFund ? undefined : preflightNote
+  const actionReason =
+    (gatesPass && !capacity.view.canFund ? undefined : preflightNote) ??
+    (phase !== "form" && review.changed ? copy.progress.feeChanged : undefined)
   // Set when the From field was typed: what lands follows from it.
   const [sentText, setSentText] = useState(
     fixedAmount === undefined && initial?.side === "from" ? initial.amount : undefined,
@@ -464,14 +480,20 @@ export function DepositFromWalletModal({
         setPhase("form")
         return
       }
-      // Stopped before any transfer: the form shows the new capacity and fee.
+      // Stopped before any transfer: the review shows the new fee.
+      if (e instanceof FundingPreflightError && e.reason === "quote-changed") {
+        onFeeChanged?.()
+        setReview((r) => ({ ...r, changed: true }))
+        setPhase("ready")
+        return
+      }
+      // Stopped before any transfer: the form shows the new capacity.
       if (
         e instanceof FundingPreflightError ||
         e instanceof DesktopRecheckTimeoutError ||
         e instanceof DesktopBridgeUpdateRequiredError ||
         e instanceof DesktopSendOpenError
       ) {
-        if (e instanceof FundingPreflightError && e.reason === "quote-changed") onFeeChanged?.()
         setPreflightNote(e.message)
         setPhase("form")
         return
@@ -507,7 +529,15 @@ export function DepositFromWalletModal({
     if (phase !== "depositing") onClose()
   }
   // Back on every step but the transfer itself.
-  const back = phase === "form" ? onBack : phase === "ready" ? () => setPhase("form") : undefined
+  const back =
+    phase === "form"
+      ? onBack
+      : phase === "ready"
+      ? () => {
+          setReview({ fee: undefined, changed: false })
+          setPhase("form")
+        }
+      : undefined
   const busy = phase === "switching" || phase === "switched" || phase === "depositing"
 
   const from = bridgeMode
@@ -549,6 +579,11 @@ export function DepositFromWalletModal({
     </p>
   )
   const toName = payee ? `@${payee}` : handle ? fmt(copy.to, { handle }) : copy.toFallback
+  const title = !payee
+    ? copy.title
+    : fixedAmount
+    ? fmt(copy.payTitleAmount, { amount: tokenFigure(fixedAmount, token.symbol), payee })
+    : fmt(copy.payTitle, { payee })
 
   const actionNote = actionReason && !busy && (
     <p className="ww-capacity__reason" data-testid="funding-action-reason">
@@ -564,7 +599,7 @@ export function DepositFromWalletModal({
   const showBalance = !bridgeMode && !!account
   const formView = (
     <AmountStep
-      title={payee ? fmt(copy.payTitle, { payee }) : copy.title}
+      title={title}
       pill={
         account && !bridgeMode
           ? {
@@ -657,14 +692,14 @@ export function DepositFromWalletModal({
           {actionNote}
         </>
       }
-      button={{ title: copy.review, disabled: !canStart, onClick: () => setPhase("ready") }}
+      button={{ title: copy.review, disabled: !canStart, onClick: enterReview }}
     />
   )
   const sending = charged ?? sends ?? "0"
   const reviewView = (
     <DepositReview
       icon={<CoinIcon token={token} />}
-      title={payee ? fmt(copy.payTitle, { payee }) : copy.title}
+      title={title}
       from={from}
       to={toName}
       toDetail={!payee && handle ? copy.toFallback : undefined}
@@ -694,11 +729,11 @@ export function DepositFromWalletModal({
       notices={
         <>
           {browserNote}
-          {actionNote}
+          {actionReason && !busy && <Warning title={actionReason} testId="funding-action-reason" />}
         </>
       }
       button={{
-        title: fmt(copy.send, { coin: token.symbol }),
+        title: payee ? copy.payButton : fmt(copy.send, { coin: token.symbol }),
         loading: busy,
         disabled: !canStart,
         onClick: () => void chainSwitch.send(),

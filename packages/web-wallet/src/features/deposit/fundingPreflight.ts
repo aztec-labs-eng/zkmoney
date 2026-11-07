@@ -50,7 +50,7 @@ export async function runFundingPreflight(input: {
   ) {
     throw new FundingPreflightError(
       "quote-changed",
-      "The deposit fee changed. Review the new amount before sending.",
+      "The fee changed. Check the new amounts before sending.",
     )
   }
   const policy = input.unknownCapacity ?? "hold"

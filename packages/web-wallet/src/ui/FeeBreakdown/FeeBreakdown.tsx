@@ -1,9 +1,11 @@
 import { useId, useState } from "react"
+import { formatUnits } from "viem"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
-import { InfoButton } from "../../../limits/InfoButton"
-import { Modal } from "../../../../ui/Modal"
-import { DepositFact } from "../../../../ui/screens/DepositFact"
-import { useMediaQuery } from "../../../../ui/usePhoneLayout"
+import { InfoButton } from "../../features/limits/InfoButton"
+import { Modal } from "../Modal"
+import { DepositFact } from "../screens/DepositFact"
+import { usdFigure } from "../format"
+import { useMediaQuery } from "../usePhoneLayout"
 import copy from "./FeeBreakdown.copy"
 import styles from "./FeeBreakdown.module.css"
 
@@ -13,10 +15,44 @@ export interface FeeRow {
 }
 
 /**
+ * A fee's rows in dollars, from dollar amounts in `decimals`: `label` takes the rest, so the rows
+ * add up to the total in cents.
+ */
+export function breakdown(
+  label: string,
+  totalAtomic: bigint,
+  others: [string, bigint][],
+  decimals: number,
+): FeeRow[] {
+  const cent = 10n ** BigInt(decimals - 2)
+  const cents = (atomic: bigint) => (atomic + cent / 2n) / cent
+  const shown = others.filter(([, value]) => value > 0n)
+  const rest = shown.reduce((sum, [, value]) => sum - value, totalAtomic)
+  const restCents = shown.reduce((sum, [, value]) => sum - cents(value), cents(totalAtomic))
+  return [
+    ...(rest > 0n
+      ? [{ label, value: usdFigure(formatUnits(restCents > 0n ? restCents : 0n, 2)) }]
+      : []),
+    ...shown.map(([name, value]) => ({
+      label: name,
+      value: usdFigure(formatUnits(value, decimals)),
+    })),
+  ]
+}
+
+/**
  * The fee's info icon: hovering or focusing it shows what the fee is made of, and on a device
  * that cannot hover a tap opens it as a sheet.
  */
-export function FeeInfoButton({ rows, total }: { rows: FeeRow[]; total: string }) {
+export function FeeInfoButton({
+  rows,
+  total,
+  testId,
+}: {
+  rows: FeeRow[]
+  total: string
+  testId: string
+}) {
   const id = useId()
   const touch = useMediaQuery("(hover: none)")
   const [open, setOpen] = useState(false)
@@ -26,7 +62,7 @@ export function FeeInfoButton({ rows, total }: { rows: FeeRow[]; total: string }
       <>
         <InfoButton
           label={copy.info}
-          testId="withdraw-fee-info"
+          testId={testId}
           icon="information-line"
           className="ww-info-button--outline"
           onClick={() => setOpen(true)}
@@ -72,7 +108,7 @@ export function FeeInfoButton({ rows, total }: { rows: FeeRow[]; total: string }
     <span className={styles.info}>
       <InfoButton
         label={copy.info}
-        testId="withdraw-fee-info"
+        testId={testId}
         icon="information-line"
         className="ww-info-button--outline"
         describedBy={id}

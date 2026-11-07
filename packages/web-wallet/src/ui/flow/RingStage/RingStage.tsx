@@ -23,8 +23,11 @@ export interface RingStageBlock {
   /** A second line under `line`, such as a time estimate. */
   subline?: string
   note?: ReactNode
-  /** Shows the note as a banner: yellow with a warning sign, or grey with a blinking green dot. */
-  noteTone?: "warning" | "wait"
+  /**
+   * Shows the note as a banner: yellow with a warning sign, or grey with a blinking dot: bold with
+   * a yellow dot while waiting on the user, plain with a green dot while waiting on a chain.
+   */
+  noteTone?: "warning" | "wait" | "pending"
   button?: { label: string; onClick: () => void }
 }
 

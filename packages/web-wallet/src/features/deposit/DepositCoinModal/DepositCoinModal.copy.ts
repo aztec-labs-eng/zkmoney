@@ -1,9 +1,5 @@
 export default {
   close: "Close",
-  selectToken: "Select token",
-  searchTokens: "Search tokens",
-  onlyOn: "Only on {chain}",
-  tokens: "Tokens",
   whichCoin: "Which coin are you sending?",
   continue: "Continue",
   tokensFailed: "Couldn't load the tokens you can deposit",

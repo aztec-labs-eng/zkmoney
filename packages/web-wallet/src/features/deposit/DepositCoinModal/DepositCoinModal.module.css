@@ -1,4 +1,13 @@
 /* The coin step before the address: the pick, the fee and the minimum. */
+.icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--gradient-brand);
+  box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
+}
 .fields {
   display: flex;
   flex-direction: column;
@@ -32,6 +41,11 @@
 .select:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 2px;
+}
+:global(.ww-deposit__picker).list {
+  top: calc(100% + 4px);
+  left: 0;
+  width: 100%;
 }
 .rows {
   display: flex;

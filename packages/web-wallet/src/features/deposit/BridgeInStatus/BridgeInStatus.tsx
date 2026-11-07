@@ -116,8 +116,8 @@ export function BridgeInStatus({
         ? fmt(copy.paying.line, { amount, chain: chainName, payee })
         : fmt(copy.bridging.line, { amount, chain: chainName }),
       subline: fillMinutes === undefined ? undefined : fmt(copy.about, { minutes: fillMinutes }),
-      note: fmt(copy.bridging.note, { coin: record.symbol, network: l1ChainName }),
-      noteTone: "warning",
+      note: fmt(copy.confirming, { network: chainName }),
+      noteTone: "pending",
     },
     {
       key: "arriving",

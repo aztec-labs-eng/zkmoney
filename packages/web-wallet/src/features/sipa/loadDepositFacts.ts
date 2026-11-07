@@ -47,7 +47,8 @@ export interface DepositTokens {
 }
 
 /** Icons by symbol; any other token shows the generic one. */
-const ICONS: Record<string, string> = { DAI: daiIcon, USDC: usdcIcon, USDT: usdtIcon }
+/** The logo a listed symbol shows, on any chain. */
+export const ICONS: Record<string, string> = { DAI: daiIcon, USDC: usdcIcon, USDT: usdtIcon }
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 

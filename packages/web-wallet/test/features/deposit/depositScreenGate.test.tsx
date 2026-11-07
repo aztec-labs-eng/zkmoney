@@ -481,7 +481,7 @@ describe("DepositScreen — a target", () => {
         document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-select']")!.click(),
       )
       await act(async () =>
-        document.querySelector<HTMLButtonElement>("[data-testid='picker-USDC']")!.click(),
+        document.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-USDC']")!.click(),
       )
       await press("Continue")
       held.mockResolvedValue(fee)

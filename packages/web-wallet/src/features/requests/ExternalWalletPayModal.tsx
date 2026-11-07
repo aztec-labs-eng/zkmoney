@@ -48,7 +48,6 @@ import {
   type DepositFlowSheet,
   type DepositOrigin,
 } from "../deposit/DepositFlow/DepositFlow"
-import { groupedCents } from "../../ui/groupedCents"
 import {
   settlementToken,
   useDepositTokens,
@@ -189,6 +188,9 @@ export function ExternalWalletPayModal({
     token: result.token,
   })
   const fixed = packet.amountAtomic > 0n
+  const payTitle = fixed
+    ? `Pay ${tokenFigure(amountDisplay, token.symbol)} to @${packet.requesterTag}`
+    : `Pay @${packet.requesterTag}`
   const maxSend = maximumSendAtomic(route, valuation)
   const expired = result.deployment === "expired"
   const target: CapacityTarget =
@@ -298,14 +300,13 @@ export function ExternalWalletPayModal({
   const summary = (
     <div className="ww-paylink-summary">
       <span className="ww-paylink-summary__label">Pay @{packet.requesterTag}</span>
-      <span className="ww-paylink-summary__amount">
-        {total ? usdBalance(total) : amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+      <span
+        className={`ww-paylink-summary__amount${
+          amountDisplay ? "" : " ww-paylink-summary__amount--open"
+        }`}
+      >
+        {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
       </span>
-      {total && (
-        <span className="ww-paylink-summary__note" data-testid="request-fee">
-          Includes a {tokenFigure(fee, token.symbol)} deposit fee
-        </span>
-      )}
       {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
     </div>
   )
@@ -339,7 +340,7 @@ export function ExternalWalletPayModal({
   const addressSheet = (nav: DepositFlowNav) => (
     <Modal
       variant="bare"
-      label="Pay with an Ethereum wallet"
+      label="Pay with a wallet"
       className="ww-deposit-warning ww-deposit-sheet ww-reqpay"
       onClose={close}
     >
@@ -490,18 +491,12 @@ export function ExternalWalletPayModal({
             l1={l1}
             walletName={l1.walletName ?? "Wallet"}
             toLabel={packet.requesterTag}
-            title={`Pay @${packet.requesterTag}`}
+            title={payTitle}
             fixedAmount={total}
             l1ChainId={l1ChainId}
             l1ChainName="Ethereum"
             coins={[token]}
-            arriving={(coin, amount) => ({
-              amount:
-                groupedCents(
-                  String(Math.max(0, Number(formatUnits(amount, coin.decimals)) - Number(fee))),
-                ) ?? "0",
-              symbol: coin.symbol,
-            })}
+            depositFee={fee}
             recipient={async () => payee}
             onSent={(originTxHash) => {
               // Kept until the payer chooses to pay again: the bridge may still be filling.

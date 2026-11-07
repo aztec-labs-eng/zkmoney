@@ -138,6 +138,7 @@ export default {
     network: "Ethereum",
     confirm: "Withdraw privately",
     connecting: "Connecting…",
+    feeChanged: "The fee changed. Check the new amounts before confirming.",
   },
   status: {
     label: "Withdrawing",
@@ -148,8 +149,8 @@ export default {
     line: "{amount} is leaving zk.money privately to {name}.",
     onItsWay: "{amount} is on its way to {name}.",
     onItsWayGas: "{amount} is on its way to {name}, with {gas} of ETH for gas.",
-    passkey: "Confirm with your passkey",
-    keepOpen: "Keep this open until your proof reaches Aztec.",
+    passkey: "Confirm with your passkey to start the withdrawal.",
+    keepOpen: "Preparing your private withdrawal. Keep this tab open.",
     note: "You can close this. We'll notify you when it arrives.",
   },
   done: {

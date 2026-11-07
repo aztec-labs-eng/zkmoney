@@ -128,6 +128,20 @@ export interface WithdrawLocationState {
   withdraw: WithdrawFlowEntry
 }
 
+/** `.ww-privacy__pop`'s distance from the row's center, and the room it keeps from the edge. */
+const POP_GAP = 17
+const POP_MARGIN = 8
+
+/** Whether a privacy row's popover fits between its badge and the page's visible bottom. */
+function popFitsBelow(row: HTMLElement) {
+  const pop = row.querySelector<HTMLElement>(".ww-privacy__pop")
+  if (!pop) return true
+  const rect = row.getBoundingClientRect()
+  const main = row.closest(".ww-main")?.getBoundingClientRect().bottom ?? window.innerHeight
+  const top = rect.top + rect.height / 2 + POP_GAP
+  return top + pop.offsetHeight + POP_MARGIN <= Math.min(main, window.innerHeight)
+}
+
 /**
  * `/withdraw`: the entry banners over the saved wallets, each opening `WithdrawFlow`.
  * `/withdraw/fresh`, `/withdraw/bridge` and `/withdraw/etherfi` open it on that entry, and a
@@ -155,6 +169,8 @@ function WithdrawLanding() {
   const ratings = useWalletPrivacy(savedWallets)
   const rated = mock?.rated ?? ratings
   const [ratedOpen, setRatedOpen] = useState(false)
+  // The saved wallet whose privacy popover opens above its badge.
+  const [popAbove, setPopAbove] = useState<string>()
   const etherfiAvailable = useEtherfiAvailable(etherfiEntryShown && !mock)
   const etherfi = etherfiEntryShown && (mock ? true : etherfiAvailable)
   const tuple = useOxideTuple()
@@ -343,7 +359,14 @@ function WithdrawLanding() {
                   )
                   if (!privacy) return row
                   return (
-                    <div key={wallet.address} className="ww-privacy-row">
+                    <div
+                      key={wallet.address}
+                      className="ww-privacy-row"
+                      data-place={popAbove === wallet.address ? "above" : undefined}
+                      onPointerEnter={(e) =>
+                        setPopAbove(popFitsBelow(e.currentTarget) ? undefined : wallet.address)
+                      }
+                    >
                       {row}
                       <PrivacyPopover
                         privacy={privacy}

@@ -15,7 +15,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
-import { createPublicClient, formatUnits, type PublicClient } from "viem"
+import { createPublicClient, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   decodeRequestInline,
@@ -38,7 +38,7 @@ import {
 } from "@obsidion/web-ds"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analytics"
-import { usdBalance, usdFigure } from "../../ui/format"
+import { usdBalance } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
 import { enteredIdentity } from "../../session/account"
@@ -546,11 +546,7 @@ function AccountlessRequest({
     if (state.kind === "error") return "Couldn't prepare a payment address."
     if (!result) return "Preparing a payment address…"
     if (result.deployment === "expired") return "This link has expired."
-    return packet.amountAtomic > 0n
-      ? `Pay ${usdFigure(
-          formatUnits(result.grossAtomic, result.decimals),
-        )} with fee. Public onchain payment.`
-      : "Public onchain payment."
+    return signedIn ? "Public onchain payment." : "A fee applies. Public onchain payment."
   }
 
   return (
@@ -577,7 +573,7 @@ function AccountlessRequest({
               </p>
             )}
             <p className="ww-paylink-summary__caption">
-              {signedIn ? "Pay with an Ethereum wallet" : "Choose how to pay"}
+              {signedIn ? "A fee applies." : "Choose how to pay"}
             </p>
             <div className="ww-paymethods">
               {!signedIn && (
@@ -614,7 +610,7 @@ function AccountlessRequest({
                   <Icon name="wallet" size={24} color="#fff" />
                 </span>
                 <span className="ww-deposit__connect-text">
-                  <b>Pay with an Ethereum wallet</b>
+                  <b>Pay with a wallet</b>
                   <span>{externalCaption()}</span>
                 </span>
                 {state.kind === "loading" ? (

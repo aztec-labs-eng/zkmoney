@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react"
+import { Link } from "react-router-dom"
 import type { CSSProperties } from "react"
 import { ChainIcon } from "../../../ui/ChainIcon"
-import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { StyledQr } from "../../../ui/StyledQr"
@@ -10,6 +11,7 @@ import { useTabBoundOperation } from "../../operations/operations"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { DepositFact } from "../../../ui/screens/DepositFact"
 import { tokenAmountLabel } from "../AddressLimits"
+import { ICONS } from "../../sipa/loadDepositFacts"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import ethLogo from "../../../assets/deposit/eth.svg"
 import wethLogo from "../../../assets/deposit/weth.svg"
@@ -17,7 +19,16 @@ import wbtcLogo from "../../../assets/deposit/wbtc.svg"
 import { WaitingBlock } from "../../../ui/WaitingBlock"
 import { L1AddressText } from "../../../ui/L1AddressText"
 import ethBadge from "../../../assets/deposit/eth-fill.svg"
-import { fmt } from "../../../lib/fmt"
+import { fmt, fmtNodes } from "../../../lib/fmt"
+import {
+  RING_TOKEN_SIZE,
+  RingStage,
+  ringStageSheet,
+  type RingPhase,
+  type RingStageBlock,
+} from "../../../ui/flow/RingStage/RingStage"
+import bridgeCopy from "../BridgeInStatus/BridgeInStatus.copy"
+import sendCopy from "../sendFromWallet.copy"
 import copy from "./DepositAddressSheet.copy"
 import styles from "./DepositAddressSheet.module.css"
 
@@ -60,23 +71,31 @@ export function CoinIcon({
   )
 }
 
-const ORIGIN_LOGOS: Record<string, string> = { ETH: ethLogo, WETH: wethLogo, WBTC: wbtcLogo }
+const ORIGIN_LOGOS: Record<string, string> = {
+  ...ICONS,
+  ETH: ethLogo,
+  WETH: wethLogo,
+  WBTC: wbtcLogo,
+}
 
 /** A bridge-in token's icon: a listed coin's own, else its logo, else its initial; never another coin's. */
 export function OriginTokenIcon({
   symbol,
   coins,
   size = 32,
+  chain,
 }: {
   symbol: string
   coins: readonly DepositTokenOption[]
   size?: number
+  /** The chain the token is on, shown as its badge. */
+  chain?: { chainId: number; name: string }
 }) {
   const coin = coins.find((c) => c.symbol === symbol)
-  if (coin) return <CoinIcon token={coin} size={size} badge={false} />
+  if (coin) return <CoinIcon token={coin} size={size} badge={!!chain} chain={chain} />
   const logo = ORIGIN_LOGOS[symbol]
   return logo ? (
-    <CoinIcon token={{ icon: logo }} size={size} badge={false} />
+    <CoinIcon token={{ icon: logo }} size={size} badge={!!chain} chain={chain} />
   ) : (
     <ChainIcon chainId={0} name={symbol} size={size} />
   )
@@ -110,12 +129,107 @@ export function LimitsRow({
   )
 }
 
+/** What the spotted blocks read. */
+export interface SpottedView {
+  /** The amount seen at the address. */
+  amount: string
+  /** What it credits after the fee; absent for a swapped coin or an unknown fee. */
+  arriving?: string
+  swapInto?: string
+  problem?: DepositSpottedProblem
+  minutes?: number
+  /** The per-transaction limit, named when the amount is over it. */
+  limit?: string
+  /** What the private funds received, once the deposit is in them. */
+  arrived?: string
+}
+
+/** The ring phase and block spotted funds show, and every block the stage stacks. */
+export function spottedStage(
+  view: SpottedView,
+  { onClose, onOpenActivity }: { onClose: () => void; onOpenActivity?: () => void },
+): { ring: RingPhase; active: string; blocks: RingStageBlock[] } {
+  const { problem, minutes } = view
+  const title = fmt(copy.spotted.title, { amount: view.amount })
+  const close = { label: copy.close, onClick: onClose }
+  if (problem === "limit")
+    return {
+      ring: "failed",
+      active: "limit",
+      blocks: [
+        {
+          key: "limit",
+          title,
+          line: fmt(copy.spotted.limit, { limit: view.limit ?? copy.spotted.limitFallback }),
+          note: copy.spotted.limitNote,
+          button: onOpenActivity ? { label: copy.openActivity, onClick: onOpenActivity } : close,
+        },
+      ],
+    }
+  const arrival = minutes === undefined ? copy.arrivalFew : fmt(copy.arrivalMinutes, { minutes })
+  const arrived = view.arrived !== undefined
+  // Linked only while shown; a hidden block only reserves space.
+  const activity = fmtNodes(bridgeCopy.arrived.note, {
+    activity: arrived ? (
+      <Link to="/activity" onClick={onClose}>
+        {bridgeCopy.arrived.activity}
+      </Link>
+    ) : (
+      bridgeCopy.arrived.activity
+    ),
+  })
+  return {
+    ring: arrived ? "arrived" : "arriving",
+    active: arrived ? "arrived" : problem ?? "arriving",
+    blocks: [
+      {
+        key: "arriving",
+        chip: {
+          text:
+            minutes === undefined
+              ? bridgeCopy.arriving.chip
+              : fmt(bridgeCopy.chipAbout, { chip: bridgeCopy.arriving.chip, minutes }),
+          tone: "live",
+        },
+        title,
+        line: view.arriving
+          ? fmt(copy.spotted.arriving, { amount: view.arriving })
+          : view.swapInto
+          ? fmt(copy.spotted.swapping, { token: view.swapInto })
+          : fmt(copy.spotted.sent, { amount: view.amount }),
+        note: bridgeCopy.arriving.note,
+        button: close,
+      },
+      {
+        key: "capacity",
+        chip: { text: copy.spotted.capacityChip, tone: "live" },
+        title,
+        line: fmt(copy.spotted.capacity, { arrival }),
+        note: bridgeCopy.arriving.note,
+        button: close,
+      },
+      {
+        key: "arrived",
+        chip: { text: bridgeCopy.arrived.chip, tone: "done" },
+        title: fmt(sendCopy.arrived.landedLine, {
+          amount: view.arrived ?? view.arriving ?? view.amount,
+        }),
+        line: bridgeCopy.arrived.line,
+        note: activity,
+        button: { label: bridgeCopy.arrived.done, onClick: onClose },
+      },
+    ],
+  }
+}
+
 /**
- * The address for one coin, from its creation to the funds being spotted. The screen owns the
- * address, the balance reads and the phase; the sheet only shows them and asks for copies and reads.
+ * The address for one coin, from its creation until the funds are in the private funds. The screen
+ * owns the address, the balance reads and the phase; the sheet only shows them and asks for copies
+ * and reads.
  */
 export function DepositAddressSheet({
   token,
+  chainId,
   chainName,
   phase,
   publishing = false,
@@ -141,12 +255,14 @@ export function DepositAddressSheet({
   readError = false,
   problem,
   limitLabel,
+  arrived,
   onOpenActivity,
   ask,
   onBack,
   onClose,
 }: {
   token: DepositTokenOption
+  chainId: number
   chainName: string
   phase: DepositSheetPhase
   /** The address's broadcast has not landed. Shown only once funds wait on it. */
@@ -169,7 +285,7 @@ export function DepositAddressSheet({
   /** What the spotted amount credits after the fee, as a `$` figure; absent for a swapped coin. */
   arriving?: string
   /** The settlement token a spotted amount is swapped into, when the coin is not it. */
-  swapInto?: string
+  swapInto?: Pick<DepositTokenOption, "symbol" | "icon">
   /** The `$` figure that fits right now, on the limits row. */
   limitNow: string
   /** The limits drawer's rows; no drawer without them. */
@@ -186,6 +302,8 @@ export function DepositAddressSheet({
   problem?: DepositSpottedProblem
   /** The per-transaction limit as a `$` figure, named when the spotted amount is over it. */
   limitLabel?: string
+  /** What the private funds received, once the spotted deposit is in them. */
+  arrived?: string
   onOpenActivity?: () => void
   /** How much to send, when the address asks for a set amount. */
   ask?: ReactNode
@@ -199,38 +317,19 @@ export function DepositAddressSheet({
   const [limitsOpen, setLimitsOpen] = useState(false)
   const { symbol, decimals } = token
   const copiedNow = copied && phase === "ready"
-  const arrivalPhrase =
-    arrivalMinutes === undefined
-      ? copy.arrivalFew
-      : fmt(copy.arrivalMinutes, { minutes: arrivalMinutes })
-  const fundedLabel = tokenAmountLabel(funded ?? 0n, decimals, symbol)
 
   const title =
     phase === "creating"
       ? copy.title.creating
       : phase === "ready"
       ? fmt(copy.title.ready, { symbol })
-      : phase === "waiting"
-      ? fmt(copy.title.waiting, { symbol })
-      : fmt(copy.title.spotted, { amount: fundedLabel })
+      : fmt(copy.title.waiting, { symbol })
   const subtitle =
     phase === "creating"
       ? creatingNote ?? copy.subtitle.creating
       : phase === "ready"
       ? fmt(copy.subtitle.ready, { symbol, chain: chainName })
-      : phase === "waiting"
-      ? fmt(copy.subtitle.waiting, { symbol, chain: chainName })
-      : problem === "limit"
-      ? fmt(copy.subtitle.limit, { limit: limitLabel ?? copy.subtitle.limitFallback })
-      : problem === "capacity"
-      ? fmt(copy.subtitle.capacity, { arrival: arrivalPhrase })
-      : fmt(copy.subtitle.arriving, { arrival: arrivalPhrase })
-  const spottedWhen =
-    problem === "capacity"
-      ? copy.spotted.whenCapacity
-      : arrivalMinutes === undefined
-      ? copy.spotted.whenFew
-      : fmt(copy.spotted.whenMinutes, { minutes: arrivalMinutes })
+      : fmt(copy.subtitle.waiting, { symbol, chain: chainName })
 
   const showQr = !phone && !!paymentUri
   const copyButton = (className: string, children: ReactNode) =>
@@ -312,11 +411,27 @@ export function DepositAddressSheet({
       </div>
     )
 
+  const spotted = phase === "spotted"
+  const stage =
+    spotted &&
+    spottedStage(
+      {
+        amount: tokenAmountLabel(funded ?? 0n, decimals, symbol),
+        arriving,
+        swapInto: swapInto?.symbol,
+        problem,
+        minutes: arrivalMinutes,
+        limit: limitLabel,
+        arrived,
+      },
+      { onClose, onOpenActivity },
+    )
+
   return (
     <Modal
       variant="bare"
       label={copy.label}
-      className="ww-deposit-warning ww-deposit-sheet"
+      className={`ww-deposit-warning ww-deposit-sheet${spotted ? ` ${ringStageSheet}` : ""}`}
       onClose={onClose}
     >
       {onBack && (phase === "ready" || phase === "waiting") && (
@@ -327,72 +442,42 @@ export function DepositAddressSheet({
       <div className="ww-deposit-warning__close">
         <CornerButton kind="close" onClick={onClose} />
       </div>
-      <div className="ww-deposit-sheet__head">
-        {phase === "waiting" || phase === "creating" ? (
-          <span className={styles.coinSpin} aria-busy="true" data-testid="deposit-coin-spin">
-            <span
-              className={`${styles.coinRing} ${tabBound ? "is-tab-bound" : "is-safe"}`}
-              data-testid="deposit-coin-ring"
-            />
-            <CoinIcon token={token} />
-          </span>
-        ) : phase === "spotted" ? (
-          <Icon name="check" size={44} color="var(--accent-green)" strokeWidth={2.5} />
-        ) : (
-          <CoinIcon token={token} />
-        )}
-        <GradientText size={24} weight={700}>
-          {title}
-        </GradientText>
-        <p className={phase === "creating" || phase === "ready" ? "" : styles.subSm}>{subtitle}</p>
-        {phase !== "spotted" && ask}
-      </div>
-
-      {phase === "spotted" ? (
-        <>
-          <div
-            className={`${styles.status} ${
-              problem === "limit" ? styles.statusHeld : styles.statusSpotted
-            }`}
-            data-testid="deposit-spotted"
-          >
-            <span className="ww-deposit-sheet__dot" />
-            <span className="ww-deposit-sheet__status-text">
-              <b>
-                {problem === "limit"
-                  ? copy.spotted.limit
-                  : problem === "capacity"
-                  ? copy.spotted.capacity
-                  : copy.spotted.arriving}
-              </b>
-              <span data-testid="deposit-arriving">
-                {fmt(copy.spotted.sent, { amount: fundedLabel })}
-                {problem === "limit"
-                  ? copy.spotted.recovery
-                  : `${arriving ? fmt(copy.spotted.arrivingAmount, { amount: arriving }) : ""}${fmt(
-                      copy.spotted.when,
-                      { when: spottedWhen },
-                    )}`}
-              </span>
-              {swapInto && problem !== "limit" && (
-                <span data-testid="deposit-swap-line">
-                  {fmt(copy.spotted.swap, { token: swapInto })}
-                </span>
-              )}
+      {!stage && (
+        <div className="ww-deposit-sheet__head">
+          {phase === "waiting" || phase === "creating" ? (
+            <span className={styles.coinSpin} aria-busy="true" data-testid="deposit-coin-spin">
+              <span
+                className={`${styles.coinRing} ${tabBound ? "is-tab-bound" : "is-safe"}`}
+                data-testid="deposit-coin-ring"
+              />
+              <CoinIcon token={token} />
             </span>
-            {problem !== "limit" && <Spinner size={26} />}
-          </div>
+          ) : (
+            <CoinIcon token={token} />
+          )}
+          <GradientText size={24} weight={700}>
+            {title}
+          </GradientText>
+          <p className={phase === "creating" || phase === "ready" ? "" : styles.subSm}>
+            {subtitle}
+          </p>
+          {ask}
+        </div>
+      )}
+
+      {stage ? (
+        <div className={styles.spotted} data-testid="deposit-spotted">
+          <RingStage
+            active={stage.active}
+            ring={stage.ring}
+            front={<CoinIcon token={token} size={RING_TOKEN_SIZE} badge={false} />}
+            back={<ChainIcon chainId={chainId} name={chainName} size={RING_TOKEN_SIZE} />}
+            landing={<CoinIcon token={swapInto ?? token} size={RING_TOKEN_SIZE} badge={false} />}
+            blocks={stage.blocks}
+          />
           {/* Funds wait at the address until its broadcast lands. */}
           {publishing && !problem && address && <BroadcastStatusRow address={address} />}
-          <p className={styles.note}>{problem === "limit" ? copy.note.limit : copy.note.close}</p>
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
-            onClick={problem === "limit" && onOpenActivity ? onOpenActivity : onClose}
-          >
-            {problem === "limit" && onOpenActivity ? copy.openActivity : copy.close}
-          </button>
-        </>
+        </div>
       ) : (
         <>
           {phase === "waiting"

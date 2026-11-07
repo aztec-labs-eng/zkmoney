@@ -4294,12 +4294,16 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-privacy-row {
   position: relative;
 }
+/* Hidden, it stays laid out so the row can measure it, and grows up from the row's bottom so it
+   never stretches the page's scroll. */
 .ww-privacy__pop {
   position: absolute;
-  top: calc(50% + 17px);
+  bottom: 0;
   right: 16px;
   z-index: 5;
-  display: none;
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
   flex-direction: column;
   gap: 12px;
   width: max-content;
@@ -4320,7 +4324,20 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-privacy-row:has(.ww-privacy:hover) .ww-privacy__pop,
 .ww-privacy__pop:hover,
 .ww-privacy__pop:focus-within {
-  display: flex;
+  top: calc(50% + 17px);
+  bottom: auto;
+  visibility: visible;
+  pointer-events: auto;
+}
+/* A row too near the page's bottom opens it above the badge. */
+.ww-privacy-row[data-place="above"]:has(.ww-privacy:hover) .ww-privacy__pop,
+.ww-privacy-row[data-place="above"] .ww-privacy__pop:hover,
+.ww-privacy-row[data-place="above"] .ww-privacy__pop:focus-within {
+  top: auto;
+  bottom: calc(50% + 17px);
+}
+.ww-privacy-row[data-place="above"] .ww-privacy__pop::before {
+  inset: 100% 0 -8px;
 }
 /* A direct link's headline and answer. */
 .ww-privacy__pop [data-tone="direct"] {
@@ -4950,6 +4967,14 @@ dialog.ww-modal-overlay[data-closing] {
 }
 .ww-reqpay .ww-paylink-summary__amount {
   font-size: 32px;
+}
+/* An open request names no figure: the line reads as a note, not an amount. */
+.ww-paylink-summary__amount.ww-paylink-summary__amount--open {
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 /* The sheet is the one scroller; the stack inside it does not scroll or inset again. */
 .ww-reqpay .ww-deposit__stealth {

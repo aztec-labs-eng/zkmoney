@@ -136,9 +136,10 @@ vi.mock("../../../src/ui/screens/DepositDetailModal", () => ({
     </div>
   ),
 }))
-// In the deposit flow a sent deposit still on its way shows the sent sheet.
-const depositSentSheetMock = vi.hoisted(() => () => ({
-  DepositSentSheet: ({
+// In the deposit flow a sent deposit still on its way shows its status.
+const depositSentStatusMock = vi.hoisted(() => () => ({
+  depositSentStatusSheet: "",
+  DepositSentStatus: ({
     record,
     onClose,
   }: {
@@ -151,7 +152,7 @@ const depositSentSheetMock = vi.hoisted(() => () => ({
     </div>
   ),
 }))
-vi.mock("../../../src/features/deposit/DepositSentSheet", depositSentSheetMock) // slice-check-ignore: unmigrated screen, a stub like the DepositDetailModal one
+vi.mock("../../../src/features/deposit/DepositSentStatus/DepositSentStatus", depositSentStatusMock) // slice-check-ignore: unmigrated screen, a stub like the DepositDetailModal one
 vi.mock("../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => ({
     account: null,

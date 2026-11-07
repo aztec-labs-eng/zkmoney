@@ -22,6 +22,8 @@ export interface DepositReviewProps {
   /** What lands, in its coin. */
   receive: string
   feeUsd: string
+  /** An info button beside the fee, showing what it is made of. */
+  feeInfo?: ReactNode
   /** `send` in dollars. */
   totalUsd: string
   network: MoveRoute
@@ -62,6 +64,7 @@ export function DepositReview(props: DepositReviewProps) {
         receive={fmt(copy.receive, { amount: props.receive })}
         feeLabel={copy.fee}
         fee={props.feeUsd}
+        feeInfo={props.feeInfo}
         total={props.totalUsd}
         network={props.network}
       />

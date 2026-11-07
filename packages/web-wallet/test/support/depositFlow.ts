@@ -87,8 +87,7 @@ export async function openDepositSheet(symbol: string) {
   await press("deposit-privacy-continue")
 }
 
-const ADDRESS_TITLE =
-  /^(Creating your address\.\.\.|Send \S+ to this address|Waiting for your \S+|.+ spotted)/
+const ADDRESS_TITLE = /^(Creating your address\.\.\.|Send \S+ to this address|Waiting for your \S+)/
 
 /** The address sheet: its own dialog over Home, or the deposit flow's current step on the page. */
 export function depositAddressSheet(): HTMLElement | null {
@@ -98,8 +97,10 @@ export function depositAddressSheet(): HTMLElement | null {
     ".ww-modal.ww-deposit-sheet:not(.ww-bridge-sheet)",
   )
   return (
-    [...steps].find((card) =>
-      ADDRESS_TITLE.test(card.querySelector(".ww-deposit-sheet__head")?.textContent ?? ""),
+    [...steps].find(
+      (card) =>
+        !!card.querySelector("[data-testid='deposit-spotted']") ||
+        ADDRESS_TITLE.test(card.querySelector(".ww-deposit-sheet__head")?.textContent ?? ""),
     ) ?? null
   )
 }

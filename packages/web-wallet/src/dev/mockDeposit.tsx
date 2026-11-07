@@ -8,7 +8,7 @@
  * its controls then run the real handlers against the fakes. Closing the flow ends the seed.
  * `import.meta.env.DEV` is a build-time literal at every call site — production drops this module.
  */
-import { memoryStore, useStore, type Store } from "@obsidion/front-core"
+import { memoryStore, useStore, type ReadonlyStore, type Store } from "@obsidion/front-core"
 import type { Config } from "wagmi"
 import { Link } from "react-router-dom"
 import { parseUnits, type Address, type Hex } from "viem"
@@ -72,6 +72,7 @@ type AddressPhase =
   | "waiting"
   | "read-error"
   | "spotted"
+  | "arrived"
   | "over-limit"
 
 /** Where a view starts. Each part is read by the component that owns that state. */
@@ -84,9 +85,13 @@ export interface DepositSeed {
   /** A desktop send that may still land holds new deposits. */
   held?: boolean
   amount?: CarriedAmount
-  fund?: { phase: FundPhase; stage?: DepositStage; note?: string }
+  fund?: { phase: FundPhase; stage?: DepositStage; note?: string; feeChanged?: boolean }
   /** The sent deposit's phase on Ethereum. */
   sent?: SIPADepositPhase
+  /** Plays the sent deposit from funding to sweeping at 4s to claimed at 10s. */
+  sentJourney?: boolean
+  /** Minutes from spotted or sent to credited. */
+  arrivalMinutes?: number
   bridge?: {
     step: "amount" | "progress" | "status"
     sending?: boolean
@@ -141,6 +146,7 @@ interface MockDef {
 }
 export type BridgeStatus = BridgeInRecord["status"]
 
+const ARRIVAL_MINUTES = 2
 const FROM_500: CarriedAmount = { amount: "500", side: "from" }
 const ADDRESS_FLOW: DepositFlowStep[] = ["pick", "privacy"]
 const PICK: DepositFlowStep[] = ["pick"]
@@ -152,15 +158,18 @@ const fund = (fund: DepositSeed["fund"], extra: MockDef["seed"] = {}): MockDef["
   fund,
   ...extra,
 })
-const sent = (phase: SIPADepositPhase): MockDef["seed"] => ({
+const sent = (phase: SIPADepositPhase, journey?: boolean): MockDef["seed"] => ({
   entry: { intent: "wallet" },
   flow: PICK,
   sent: phase,
+  sentJourney: journey,
+  arrivalMinutes: ARRIVAL_MINUTES,
 })
 const address = (phase: AddressPhase): MockDef["seed"] => ({
   entry: { intent: "address" },
   flow: ADDRESS_FLOW,
   address: phase,
+  ...((phase === "spotted" || phase === "arrived") && { arrivalMinutes: ARRIVAL_MINUTES }),
 })
 const bridge = (
   step: "amount" | "progress" | "status",
@@ -250,6 +259,11 @@ const MOCKS: Record<string, MockDef> = {
     about: "500 USDC spotted",
     seed: address("spotted"),
   },
+  "address-arrived": {
+    group: "Deposit address",
+    about: "Arrived in the private funds",
+    seed: address("arrived"),
+  },
   "address-over-limit": {
     group: "Deposit address",
     about: "Spotted over the deposit limit",
@@ -269,12 +283,9 @@ const MOCKS: Record<string, MockDef> = {
   },
   "send-eth-fee-changed": {
     group: "Send from wallet (Ethereum)",
-    about: "Back on the amount: the fee changed before sending",
+    about: "Review: the fee changed before sending",
     connected: true,
-    seed: fund({
-      phase: "form",
-      note: "The deposit fee changed. Review the new amount before sending.",
-    }),
+    seed: fund({ phase: "ready", feeChanged: true }),
   },
   "send-eth-review": {
     group: "Send from wallet (Ethereum)",
@@ -310,25 +321,31 @@ const MOCKS: Record<string, MockDef> = {
   },
   "waiting-eth": {
     group: "Send from wallet (Ethereum)",
-    about: "Sent, waiting for Ethereum to confirm",
+    about: "Sent, confirming on Ethereum",
     connected: true,
     seed: sent("funding"),
   },
   "arrived-eth": {
     group: "Send from wallet (Ethereum)",
-    about: "Confirmed, arriving in the balance",
+    about: "Confirmed, arriving in the private funds",
     connected: true,
     seed: sent("sweeping"),
   },
   "landed-eth": {
     group: "Send from wallet (Ethereum)",
-    about: "In your private balance",
+    about: "In the private funds",
     connected: true,
     seed: sent("claimed"),
   },
+  "sent-journey": {
+    group: "Send from wallet (Ethereum)",
+    about: "Sent, confirms at 4s, arrives at 10s",
+    connected: true,
+    seed: sent("funding", true),
+  },
   "deposit-failed": {
     group: "Send from wallet (Ethereum)",
-    about: "Failed deposit: detail sheet",
+    about: "Failed deposit: status with an Activity link",
     connected: true,
     seed: sent("failed"),
   },
@@ -442,8 +459,10 @@ interface DepositMockState {
   parsed?: { search: string; mock: DepositMock | undefined }
   ended: boolean
   errorShown: boolean
-  /** One object per sent deposit, as a store's. */
+  /** One object per sent deposit and phase, as a store's. */
   sentRecord?: SipaDeposit
+  /** When the sent journey's record was first read. */
+  journeyFrom?: number
   connected: Store<boolean | undefined>
   bridgeIn?: BridgeInProvider
 }
@@ -456,6 +475,8 @@ const depositState = (page: MockPage) =>
   }))
 
 const NOT_CONNECTED = memoryStore<boolean | undefined>(undefined).readonly
+/** A clock that never ticks, read where no journey plays. */
+const STILL = memoryStore(0).readonly
 
 /** `ethereum`, `l1` or the L1's id; a bridge chain's name or id. */
 export function chainFor(network: string | null, bridged: boolean, config: MockConfig): number {
@@ -508,7 +529,7 @@ export function mockDeposit(page: MockPage): DepositMock | undefined {
   if (state.parsed?.search !== search) {
     // Another mock starts fresh, as on a page load.
     state.ended = state.errorShown = false
-    state.sentRecord = undefined
+    state.sentRecord = state.journeyFrom = undefined
     state.connected = memoryStore<boolean | undefined>(undefined)
     state.parsed = { search, mock: parse(search, page.config) }
   }
@@ -576,8 +597,8 @@ export function showMockError(page: MockPage, mock: DepositMock | undefined): vo
 /** The balance the address sheet spots. */
 export function mockFunded(mock: DepositMock | undefined, token: DepositTokenOption) {
   const phase = mock?.seed?.address
-  if (phase !== "spotted" && phase !== "over-limit") return undefined
-  return parseUnits(phase === "spotted" ? "500" : "25000", token.decimals)
+  if (phase !== "spotted" && phase !== "arrived" && phase !== "over-limit") return undefined
+  return parseUnits(phase === "over-limit" ? "25000" : "500", token.decimals)
 }
 
 /** The broadcast the sent-deposit mocks start from. */
@@ -594,20 +615,45 @@ export function mockSent(token: DepositTokenOption): SentDeposit {
   }
 }
 
-/** The store's record for a mocked sent deposit, at the seeded phase; one object, as a store's. */
+/** The wall time a sent journey reads; it ticks only while one plays. */
+export function useMockSentClock(
+  page: { seconds: ReadonlyStore<number> },
+  mock: DepositMock | undefined,
+): number {
+  return useStore(mock?.seed?.sentJourney ? page.seconds : STILL)
+}
+
+/** The seeded phase, or the journey's at `now`. */
+function sentPhase(state: DepositMockState, seed: DepositSeed, now: number) {
+  if (!seed.sentJourney) return seed.sent
+  state.journeyFrom ??= now
+  const elapsed = now - state.journeyFrom
+  return elapsed >= 10_000 ? "claimed" : elapsed >= 4_000 ? "sweeping" : "funding"
+}
+
+/**
+ * The store's record for a mocked sent deposit, at the seeded phase or the journey's at `now`, or
+ * for an address whose deposit arrived; one object per phase, as a store's.
+ */
 export function mockSentRecord(
   page: MockPage,
   mock: DepositMock | undefined,
   sent: SentDeposit,
   tokens: DepositTokens,
   l1ChainId: number,
+  now: number,
 ): SipaDeposit | undefined {
-  const phase = mock?.seed?.sent
   const state = depositState(page)
+  const seed = mock?.seed
+  const phase =
+    state &&
+    seed &&
+    (seed.address === "arrived" ? "claimed" : seed.sent && sentPhase(state, seed, now))
   if (!phase || !state) return undefined
   const { sentRecord } = state
   if (
     sentRecord &&
+    sentRecord.phase === phase &&
     sentRecord.sipaAddress === sent.address &&
     sentRecord.tokenAddress === sent.tokenAddress
   )
@@ -638,6 +684,7 @@ export function mockSentRecord(
     recipientHash: `0x${"0c".repeat(32)}`,
     recoveryAddress: ACCOUNT,
     ...(["claimed", "failed", "recovered"].includes(phase) && { endTime: start + 3 * 60_000 }),
+    ...(phase === "claimed" && { claimedInboxIndexes: ["0"] }),
     ...(phase === "failed" && { error: "The sweep reverted on Ethereum." }),
   }
   return state.sentRecord

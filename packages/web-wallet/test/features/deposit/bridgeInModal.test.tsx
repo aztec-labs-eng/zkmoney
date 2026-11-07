@@ -17,6 +17,7 @@ import type {
 import type { ConfigBridge } from "@obsidion/config-client"
 import { BridgeInModal } from "../../../src/features/deposit/BridgeInModal"
 import moveCopy from "../../../src/ui/MoveReview.copy"
+import reviewCopy from "../../../src/features/deposit/DepositReview/DepositReview.copy"
 import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
@@ -198,16 +199,11 @@ describe("BridgeInModal", () => {
   const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
   const press = (id: string) => act(async () => byTestId(id)!.click())
   const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(500)))
-  const render = (
-    fixedAmount?: string,
-    more: {
-      needed?: (token: DepositTokenOption, amount: bigint) => bigint | undefined
-      toLabel?: string
-    } = {},
-  ) =>
+  const render = (fixedAmount?: string, more: { depositFee?: string; toLabel?: string } = {}) =>
     act(async () =>
       root.render(
         <BridgeInModal
+          depositFee="0.5"
           {...more}
           fixedAmount={fixedAmount}
           bridge={bridge}
@@ -218,7 +214,6 @@ describe("BridgeInModal", () => {
           l1ChainId={1}
           l1ChainName="Ethereum"
           coins={coins}
-          arriving={(_, amount) => ({ amount: String(Number(amount) / 1e18 - 0.5), symbol: "DAI" })}
           recipient={recipient}
           onSent={onSent}
           onEthereum={onEthereum}
@@ -237,11 +232,11 @@ describe("BridgeInModal", () => {
     await settle()
   }
 
-  /** A review fact's value, by its label. */
+  /** A review fact's value, by its label, which an info button may follow. */
   const fact = (label: string) =>
     [...document.querySelectorAll(".ww-sheet__fact")]
-      .find((row) => row.querySelector("span")?.textContent === label)
-      ?.querySelector("b")?.textContent
+      .find((row) => row.querySelector("span")?.firstChild?.textContent === label)
+      ?.querySelector(":scope > b")?.textContent
 
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -290,7 +285,7 @@ describe("BridgeInModal", () => {
   it("bridges what was typed to a fresh deposit address, approvals first, and follows it to the fill", async () => {
     await render()
     await enter("500.5")
-    expect((byTestId("bridge-in-receive") as HTMLInputElement).value).toBe("499.5")
+    expect((byTestId("bridge-in-receive") as HTMLInputElement).value).toBe("499.50")
     await press("bridge-in-review")
     await press("bridge-in-send")
     await settle()
@@ -350,8 +345,25 @@ describe("BridgeInModal", () => {
     )
   })
 
+  it("charges the bridge fee plus the deposit fee as the fee, Send less Receive", async () => {
+    await render(undefined, { depositFee: "0.4" })
+    await enter("20")
+    expect(byTestId("bridge-in-fee")?.textContent).toContain("$0.90")
+    expect((byTestId("bridge-in-receive") as HTMLInputElement).value).toBe("19.10")
+    await press("bridge-in-review")
+    expect(fact(reviewCopy.fee)).toBe("$0.90")
+    expect(fact(moveCopy.send)).toBe("20 USDC") // slice-check-ignore: a figure, not copy
+    expect(fact(moveCopy.receive)).toBe("≈ 19.10 DAI") // slice-check-ignore: a figure, not copy
+  })
+
+  it("charges for a typed To landing with the deposit fee on top", async () => {
+    await render(undefined, { depositFee: "0.4" })
+    await enter("100", "bridge-in-receive")
+    expect((byTestId("bridge-in-amount") as HTMLInputElement).value).toBe("100.9")
+  })
+
   it("stays on the amount step when Review's quote costs more than the balance", async () => {
-    await render(undefined, { needed: (_, amount) => amount })
+    await render()
     await enter("100", "bridge-in-receive")
     const quote = provider.quote.getMockImplementation()!
     provider.quote.mockImplementationOnce(async (request) => ({
@@ -365,7 +377,7 @@ describe("BridgeInModal", () => {
   })
 
   it("stays on the amount step when Review's quote fails", async () => {
-    await render(undefined, { needed: (_, amount) => amount })
+    await render()
     await enter("100", "bridge-in-receive")
     provider.quote.mockRejectedValueOnce(new Error("quote down"))
     await press("bridge-in-review")

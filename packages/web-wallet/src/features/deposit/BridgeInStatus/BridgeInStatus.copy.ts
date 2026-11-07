@@ -2,7 +2,6 @@ export default {
   bridging: {
     title: "Bridging your {coin}",
     line: "{amount} from {chain} to your private funds.",
-    note: "Keep this open until your {coin} reaches {network}.",
   },
   arriving: {
     title: "Arriving in your private funds",
@@ -18,6 +17,7 @@ export default {
     done: "Done",
   },
   about: "About {minutes} min.",
+  confirming: "Confirming on {network}. You can find it in Activity once it arrives.",
   chipAbout: "{chip} · about {minutes} min",
   paying: {
     title: "Paying @{payee}",

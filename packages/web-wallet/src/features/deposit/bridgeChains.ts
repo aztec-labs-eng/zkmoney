@@ -32,6 +32,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { isDemoMode } from "../../dev/demoFlag"
 import { amountError, usdFigure } from "../../ui/format"
 import { coinFigure } from "../../ui/coinDecimals"
+import { groupedCents } from "../../ui/groupedCents"
 import { bridgeChainFor, profileBridge } from "../../session/walletChains"
 import type { DepositTokenOption } from "../sipa/loadDepositFacts"
 
@@ -86,6 +87,30 @@ export function bridgeUsdValue(
   if (sent <= 0n) return undefined
   return formatUnits((atomic * bridged.outputAmount) / sent, outputDecimals)
 }
+
+/**
+ * The deposit fee the sweep keeps from a bridge-in's landing, `depositFee` decimal in the landing
+ * coin: what reaches the private funds for what lands, and what must land for `target` to.
+ */
+export function bridgeDepositFee(
+  landing: { symbol: string; decimals: number },
+  depositFee: string,
+) {
+  const fee = parseUnits(depositFee, landing.decimals)
+  return {
+    /** The fee in the landing coin's base units. */
+    atomic: fee,
+    arriving: (landed: bigint) => ({
+      amount: groupedCents(formatUnits(landed > fee ? landed - fee : 0n, landing.decimals)) ?? "0",
+      symbol: landing.symbol,
+    }),
+    needed: (target: bigint) => target + fee,
+  }
+}
+
+/** Decimal dollar amounts added, to 18 places. */
+export const addDollars = (a: string, b: string) =>
+  formatUnits(parseUnits(a, 18) + parseUnits(b, 18), 18)
 
 /** The L1 coin every bridge-in lands as: the one the sweep deposits unswapped. */
 export const bridgeLanding = (coins: DepositTokenOption[]) =>
@@ -152,8 +177,9 @@ export const bridgeCharged = (
 ) => (request ? quote.maxInputAmount : quote.inputAmount)
 
 /**
- * The fee Across names when refusing an amount under it, as a figure: the typed amount times their
- * ratio, in dollars at the landing coin or `rate`'s, else in the origin coin.
+ * The whole fee an amount Across refuses would pay, as a figure: the typed amount times their ratio
+ * plus `depositFee`, in dollars at the landing coin or `rate`'s, else the bridge's share alone in the
+ * origin coin.
  */
 export function bridgeRefusedFee({
   refused,
@@ -165,6 +191,7 @@ export function bridgeRefusedFee({
   outDecimals,
   rate,
   symbol,
+  depositFee,
 }: {
   refused: { amount: bigint; fee: bigint } | undefined
   typed: bigint | undefined
@@ -177,15 +204,16 @@ export function bridgeRefusedFee({
   /** The last quote, for its rate into the landing coin. */
   rate?: BridgeInQuote
   symbol: string
+  /** The deposit fee, decimal in the landing coin, a dollar coin. */
+  depositFee: string
 }): string | undefined {
   if (!refused || !typed || refused.amount === 0n) return undefined
   const share = (atomic: bigint) => (atomic * refused.fee) / refused.amount
-  if (exactOutput) return usdFigure(formatUnits(share(output ?? typed), outDecimals))
-  if (dollars) return usdFigure(formatUnits(share(typed), inDecimals))
+  const whole = (usd: string) => usdFigure(addDollars(usd, depositFee))
+  if (exactOutput) return whole(formatUnits(share(output ?? typed), outDecimals))
+  if (dollars) return whole(formatUnits(share(typed), inDecimals))
   const usd = rate && bridgeUsdValue(rate, share(typed), outDecimals)
-  return usd !== undefined
-    ? usdFigure(usd)
-    : coinFigure(formatUnits(share(typed), inDecimals), symbol)
+  return usd !== undefined ? whole(usd) : coinFigure(formatUnits(share(typed), inDecimals), symbol)
 }
 
 /** Where bridging opens: the profile's first chain that is not the L1. */

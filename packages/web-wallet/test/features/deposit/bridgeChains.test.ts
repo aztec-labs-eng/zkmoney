@@ -4,6 +4,7 @@ import type { BridgeInQuote } from "@obsidion/front-core"
 import type { ConfigBridge } from "@obsidion/config-client"
 import {
   bridgeCharged,
+  bridgeDepositFee,
   bridgeFeeUsd,
   bridgeRefusedFee,
   bridgeRoutes,
@@ -168,6 +169,7 @@ describe("bridgeRefusedFee", () => {
     inDecimals: 6,
     outDecimals: 18,
     symbol: "USDC",
+    depositFee: "0.4",
   }
   const rate = {
     inputAmount: 1n * 10n ** 18n,
@@ -176,19 +178,19 @@ describe("bridgeRefusedFee", () => {
   } as BridgeInQuote
 
   it.each([
-    ["a dollar coin's fee in dollars", {}, "$3.31"],
+    ["a dollar coin's whole fee in dollars", {}, "$3.71"],
     [
-      "an exact output's fee at the landing coin",
+      "an exact output's whole fee at the landing coin",
       { exactOutput: true, output: 3n * 10n ** 18n },
-      "$3.31",
+      "$3.71",
     ],
     [
-      "another coin's fee at the last quote's rate",
+      "another coin's whole fee at the last quote's rate",
       { dollars: false, inDecimals: 18, typed: 10n ** 15n, symbol: "ETH", rate },
-      "$3.31",
+      "$3.71",
     ],
     [
-      "another coin's fee in that coin without a quote",
+      "another coin's bridge fee in that coin without a quote",
       { dollars: false, inDecimals: 18, typed: 10n ** 15n, symbol: "ETH" },
       "0.0011 ETH",
     ],
@@ -197,6 +199,22 @@ describe("bridgeRefusedFee", () => {
     ["nothing before an amount is typed", { typed: undefined }, undefined],
   ])("names %s", (_, over, figure) => {
     expect(bridgeRefusedFee({ ...base, ...over })).toBe(figure)
+  })
+})
+
+describe("bridgeDepositFee", () => {
+  const dai = { symbol: "DAI", decimals: 18 }
+  const { arriving, needed } = bridgeDepositFee(dai, "0.4")
+
+  it.each([
+    ["the landing less the deposit fee", 2_660_000_000_000_000_000n, "2.26"],
+    ["nothing when the landing does not cover the fee", 300_000_000_000_000_000n, "0"],
+  ])("reaches the private funds with %s", (_, landed, amount) => {
+    expect(arriving(landed)).toEqual({ amount, symbol: "DAI" })
+  })
+
+  it("asks to land the target plus the deposit fee", () => {
+    expect(needed(2_220_000_000_000_000_000n)).toBe(2_620_000_000_000_000_000n)
   })
 })
 

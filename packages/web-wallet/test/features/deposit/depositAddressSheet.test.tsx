@@ -79,11 +79,21 @@ const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
+const { forceSipaDeposit } = await import("../../support/sipaDeposits")
+const { MAINNET_DAI } = await import("../../support/depositTokens")
+const { default: addressCopy } = await import(
+  "../../../src/features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
+)
+const { default: bridgeCopy } = await import(
+  "../../../src/features/deposit/BridgeInStatus/BridgeInStatus.copy"
+)
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
 const button = (text: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === text)
 const sheet = depositAddressSheet
+/** The spotted stage's block on show; the others only reserve its height. */
+const shownBlock = () => sheet()!.querySelector("[data-testid='deposit-spotted'] [data-active]")
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
@@ -131,6 +141,7 @@ describe("DepositScreen with the address sheet", () => {
 
   afterEach(async () => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
     await act(async () => root.unmount())
     container.remove()
   })
@@ -145,13 +156,41 @@ describe("DepositScreen with the address sheet", () => {
     held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
-    expect(sheet()!.textContent).toContain("50 DAI spotted")
-    expect(sheet()!.textContent).toContain("over what the network can take right now")
-    expect(sheet()!.textContent).toContain("Waiting for capacity")
-    expect(sheet()!.textContent).not.toContain("should arrive in about")
-    expect(byTestId("deposit-arriving")!.textContent).toBe(
-      "50 DAI sent · 49.75 DAI arriving · once capacity frees up",
+    expect(shownBlock()!.textContent).toContain("50 DAI spotted")
+    expect(shownBlock()!.textContent).toContain(addressCopy.spotted.capacityChip)
+  })
+
+  it("shows the spotted deposit in the private funds once the rail claims its sweep", async () => {
+    vi.useFakeTimers()
+    // Without motion the stage switches blocks at once; jsdom never ends the ring's animation.
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: media === "(prefers-reduced-motion: reduce)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    await render()
+    await openCoin("DAI")
+    await act(async () => byTestId("deposit-copy")!.click())
+    await tick(2000)
+    held.mockResolvedValue(50n * 10n ** 18n)
+    await act(async () => byTestId("deposit-check-again")!.click())
+    expect(shownBlock()!.textContent).toContain(bridgeCopy.arriving.chip)
+
+    await act(() =>
+      forceSipaDeposit(ADDRESS, {
+        phase: "claimed",
+        tokenAddress: MAINNET_DAI,
+        tokenSymbol: "DAI",
+        amount: "50",
+        fee: (25n * 10n ** 16n).toString(),
+        netAmount: (4975n * 10n ** 16n).toString(),
+        claimedInboxIndexes: ["0"],
+      }),
     )
+
+    expect(shownBlock()!.textContent).toContain(bridgeCopy.arrived.chip)
+    expect(shownBlock()!.textContent).toContain("49.75 DAI")
   })
 
   it("forgets a copy's hand-off when the sheet closes before it", async () => {
@@ -201,15 +240,9 @@ describe("DepositScreen with the address sheet", () => {
     held.mockResolvedValue(BigInt(LIMIT + 100) * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
-    expect(sheet()!.textContent).toContain(`${grouped(LIMIT + 100)} DAI spotted`)
-    expect(sheet()!.textContent).toContain(`This deposit is over the ${LIMIT_USD} limit`)
-    expect(sheet()!.textContent).toContain("Over the limit")
-    expect(byTestId("deposit-arriving")!.textContent).toBe(
-      `${grouped(LIMIT + 100)} DAI sent · recovery needed`,
-    )
-    expect(sheet()!.textContent).not.toContain("arriving")
-    expect(sheet()!.querySelector('[data-testid="deposit-spotted"] .zkm-spinner-icon')).toBeNull()
-    expect(sheet()!.textContent).toContain("Recovery sends the whole amount")
+    expect(shownBlock()!.textContent).toContain(`${grouped(LIMIT + 100)} DAI spotted`)
+    expect(shownBlock()!.textContent).toContain(`over the ${LIMIT_USD} limit`)
+    expect(sheet()!.textContent).not.toContain(bridgeCopy.arriving.chip)
 
     await act(async () => button("Open Activity")!.click())
     expect(navigate).toHaveBeenCalledWith("/activity")
