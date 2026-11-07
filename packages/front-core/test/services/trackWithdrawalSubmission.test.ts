@@ -2,13 +2,18 @@ import { memoryBackend } from "../../src/engine/memoryBackend"
 import { openDatabase } from "../../src/engine/database"
 import { beforeEach, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
-import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
+import { ProvingStage } from "@obsidion/core/types"
+import { createProver } from "../../src/engine/prover"
 import { createWithdrawals, type Withdrawals } from "../../src/engine/withdrawals"
 import { stampWithdrawal, trackWithdrawalSubmission } from "../../src/engine/withdrawalTracker"
 import { createOperations } from "../../src/engine/operations"
 import type { Database } from "../../src/engine/database"
 
 const hash = `0x${"11".repeat(32)}` as const
+const prover = createProver()
+/** The wallet's send reaching Mining with its hash, in its own turn. */
+const mining = (operationId: string, txHash: string) =>
+  prover.turn(async (progress) => progress.stage(ProvingStage.Mining, operationId, txHash))
 let db: Database
 let store: Withdrawals
 beforeEach(async () => {
@@ -30,9 +35,9 @@ beforeEach(async () => {
 it.each([TxStatus.DROPPED, TxStatus.PROVEN])(
   "does not recover unsuccessful receipt %s as pending",
   async (status) => {
-    const monitor = trackWithdrawalSubmission(store, "test", "op")
+    const monitor = trackWithdrawalSubmission(prover.progress, store, "test", "op")
     try {
-      provingProgress.emitStageStart(ProvingStage.Mining, "op", hash)
+      await mining("op", hash)
       const node = {
         getTxReceipt: vi.fn(async () => ({ status, executionResult: TxExecutionResult.REVERTED })),
       }
@@ -44,17 +49,17 @@ it.each([TxStatus.DROPPED, TxStatus.PROVEN])(
 )
 
 it("keeps an ambiguous transport failure and ignores unrelated operations", async () => {
-  const monitor = trackWithdrawalSubmission(store, "test", "op")
+  const monitor = trackWithdrawalSubmission(prover.progress, store, "test", "op")
   const node = {
     getTxReceipt: vi.fn(async () => {
       throw new Error("offline")
     }),
   }
   try {
-    provingProgress.emitStageStart(ProvingStage.Mining, "unrelated", hash)
+    await mining("unrelated", hash)
     expect(await monitor.recover(node as never)).toBeNull()
     await monitor.stamp(hash)
-    provingProgress.emitStageStart(ProvingStage.Mining, "op", hash)
+    await mining("op", hash)
     expect(await monitor.recover(node as never)).toMatchObject({
       phase: "submitting",
       l2TxHash: hash,
@@ -62,7 +67,7 @@ it("keeps an ambiguous transport failure and ignores unrelated operations", asyn
   } finally {
     monitor.stop()
   }
-  provingProgress.emitStageStart(ProvingStage.Mining, "op", `0x${"33".repeat(32)}`)
+  await mining("op", `0x${"33".repeat(32)}`)
   expect((await store.get("test"))?.l2TxHash).toBe(hash)
 })
 

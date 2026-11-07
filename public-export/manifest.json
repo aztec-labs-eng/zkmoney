@@ -24,7 +24,6 @@
     "@obsidion/metrics-policy",
     "@obsidion/oxide-build",
     "@obsidion/passkey-web",
-    "@obsidion/proving-progress",
     "@obsidion/sdk",
     "@obsidion/web-ds",
     "@obsidion/web-wallet"

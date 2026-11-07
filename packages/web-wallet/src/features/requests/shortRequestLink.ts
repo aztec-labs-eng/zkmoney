@@ -76,7 +76,7 @@ export async function announceCode(
   const payload = subscribe
     ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
     : await buildClaimSponsorPayload(common)
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
     // The user tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
     await wallet.sendTx(payload, {

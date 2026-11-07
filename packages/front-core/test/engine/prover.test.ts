@@ -5,6 +5,7 @@
  * the one before it to release the wallet's anchor pin.
  */
 import { beforeEach, describe, expect, it } from "vitest"
+import { ProvingStage } from "@obsidion/core/types"
 import { createProver, provingBusy, userFlowActive, type Prover } from "../../src/engine/prover"
 
 const died = new Error("proof died")
@@ -149,5 +150,39 @@ describe("prover", () => {
     first.resolve()
     await Promise.all([a, b])
     expect(steps).toEqual([10, 11, 20, 21])
+  })
+
+  it("shows the stages of the send whose turn is open, and only its", async () => {
+    const hash = `0x${"ab".repeat(32)}`
+    await prover.turn(async ({ stage }) => {
+      stage(ProvingStage.Simulating, "first")
+      stage(ProvingStage.Mining, "first", hash)
+    })
+    expect(prover.progress.get().stages.first).toMatchObject({
+      stage: ProvingStage.Mining,
+      txHash: hash,
+    })
+    await prover.turn(async ({ stage }) => stage(ProvingStage.Simulating, "second"))
+    expect(Object.keys(prover.progress.get().stages)).toEqual(["second"])
+  })
+
+  it("shows while the open turn waits for the last send's tx", async () => {
+    const seen: boolean[] = []
+    await prover.turn(async ({ lastSendWait }) => {
+      lastSendWait(true)
+      seen.push(prover.progress.get().waitingForLastSend)
+      lastSendWait(false)
+    })
+    expect([...seen, prover.progress.get().waitingForLastSend]).toEqual([true, false])
+  })
+
+  it("counts each passkey signature, and shows whether the last one failed", () => {
+    prover.signing.start()
+    expect(prover.progress.get().signing).toEqual({ started: 1, ended: 0, failed: false })
+    prover.signing.end(true)
+    expect(prover.progress.get().signing).toEqual({ started: 1, ended: 1, failed: true })
+    prover.signing.start()
+    prover.signing.end()
+    expect(prover.progress.get().signing).toEqual({ started: 2, ended: 2, failed: false })
   })
 })

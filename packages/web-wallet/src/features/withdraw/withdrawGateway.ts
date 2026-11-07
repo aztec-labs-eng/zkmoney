@@ -285,7 +285,7 @@ export interface BurnResult {
 /** What a burn writes in the session it runs in. */
 export type BurnSession = Pick<
   Session,
-  "withdrawals" | "operations" | "db" | "wake" | "withdrawalTracker" | "wallet"
+  "withdrawals" | "operations" | "db" | "wake" | "withdrawalTracker" | "wallet" | "page"
 >
 
 export interface BurnInput<R extends BurnResult> {
@@ -331,7 +331,10 @@ export async function runBurn<R extends BurnResult>(
     operationId: op.operationId,
     networkId: wallet.networkId,
   })
-  const submission = trackWithdrawalSubmission(store, localId, op.operationId, { db, operations })
+  const submission = trackWithdrawalSubmission(session.page.prover.progress, store, localId, op.operationId, {
+    db,
+    operations,
+  })
   let result: R
   try {
     await input.onSeeded?.(record)

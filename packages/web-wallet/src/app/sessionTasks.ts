@@ -651,7 +651,7 @@ export function sessionTasks(session: Core) {
       stops.push(
         page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
         session.owedRefuels.subscribe(() => session.owedRefuels.get().size && void wake(refuels)),
-        followProving(session.operations),
+        followProving(session.page.prover.progress, session.operations),
         watchWithdrawReports({
           withdrawals,
           funnel: session.withdrawFunnel,

@@ -211,9 +211,10 @@ export function openPage(
   bindTestDatabase(database)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
   bindPasskeyEnvironment(() => core.device.get().passkeyEnv)
+  const prover = createProver()
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
-    core,
+    { ...core, signing: prover.signing },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(config, contractServiceOptions.resolveClassArtifact, primed)
@@ -260,7 +261,7 @@ export function openPage(
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
-    prover: createProver(),
+    prover,
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(auth),

@@ -183,7 +183,7 @@ async function sendResolved(
       ...(args.requestId ? { requestId: args.requestId } : {}),
     },
   })
-  const submission = trackSubmission(operationId)
+  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
 
   // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
   // so there is no pre-mine handle to broadcast against.

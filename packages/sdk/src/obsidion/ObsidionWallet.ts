@@ -86,13 +86,7 @@ import {
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
-import {
-  ProvingStage,
-  provingProgress,
-  type OriginalFlowKind,
-  type ProvingOperationContext,
-  type TxKind,
-} from "@obsidion/proving-progress"
+import { ProvingStage, type OriginalFlowKind, type TxKind } from "@obsidion/core/types"
 import {
   proveTxWithProgress,
   readPerfLogFlag,
@@ -115,7 +109,7 @@ import {
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec-labs/aztec.js/wallet"
 import { createPace, type Pace } from "@obsidion/core/cadence"
-import { serialTurns, type SendTurns } from "./sendTurns.js"
+import { serialTurns, type SendProgress, type SendTurns } from "./sendTurns.js"
 import { waitForTx } from "../utils/waitForTx.js"
 import { displayDebugLogs } from "@aztec-labs/pxe/client/lazy"
 import { inspect } from "util"
@@ -204,7 +198,7 @@ const _nextOperationId = (kind: TxKind) => `${kind}_${++_operationCounter}_${Dat
 
 /**
  * Lets the UI mint the op id at Confirm and pass it through `sendTx` opts, so its row and the
- * wallet's `provingProgress` events share one id.
+ * stages the wallet reports share one id.
  */
 export function nextOperationId(kind: TxKind): string {
   return _nextOperationId(kind)
@@ -797,14 +791,10 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Drives provingProgress events around the upstream send.
-   *
-   * Emits: the last-send wait while it waits for the last send's tx; reset on entry; Simulating
-   * right before `pxe.proveTx` (inside `proveTxWithProgress`; Witgen/Proving come only from an
-   * injected prover that emits them); Mining after `toTx()` and right before `aztecNode.sendTx`.
-   *
-   * Builds, proves and submits inside `withProvingScope`. Persist happens after a successful
-   * submit, so a submit error has nothing to clean up.
+   * Builds, proves and submits, and reports to the turn's progress: the wait for the last send's
+   * tx while it lasts, then its stages under its operation id: Simulating right before
+   * `pxe.proveTx`, and Mining after `toTx()` and right before `aztecNode.sendTx`. Persist happens
+   * after a successful submit, so a submit error has nothing to clean up.
    *
    * Waits its turn on the prover, which holds the anchor pin for the send's whole life. A second
    * send that started inside that window would re-select the notes the first is spending, and the
@@ -814,9 +804,9 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: SendTxOptions<W>,
   ): Promise<SendReturn<W>> {
-    return this.prover.turn(async () => {
-      await this.lastSendIncluded()
-      return this.sendPinned(executionPayload, opts)
+    return this.prover.turn(async (progress) => {
+      await this.lastSendIncluded(progress)
+      return this.sendPinned(executionPayload, opts, progress)
     })
   }
 
@@ -829,19 +819,19 @@ export class ObsidionWallet extends BaseWallet {
    * proposed block, the tip the PXE syncs to, until the tx is dropped or expires, or the cap passes.
    * A failed receipt read is no answer, so it is read again.
    */
-  private async lastSendIncluded(): Promise<void> {
+  private async lastSendIncluded(progress: SendProgress): Promise<void> {
     const last = this.submitted
     const waitMs = last ? Math.min(last.expiresAtMs - Date.now(), LAST_SEND_WAIT_CAP_MS) : 0
     if (last && waitMs > 0) {
       const deadline = Date.now() + waitMs
-      provingProgress.emitLastSendWait(true)
+      progress.lastSendWait(true)
       await waitForTx(
         { getTxReceipt: (txHash) => this.receiptBy(txHash, deadline) },
         last.txHash,
         { waitForStatus: TxStatus.PROPOSED, timeout: waitMs / 1000 },
         this.pace,
       ).catch(() => undefined)
-      provingProgress.emitLastSendWait(false)
+      progress.lastSendWait(false)
     }
     this.submitted = undefined
   }
@@ -863,6 +853,7 @@ export class ObsidionWallet extends BaseWallet {
   private async sendPinned<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
     opts: SendTxOptions<W>,
+    progress: SendProgress,
   ): Promise<SendReturn<W>> {
     // Read before the entry sync: the sync is the first timed phase.
     const timingBench = readTimingBenchFlag()
@@ -906,9 +897,6 @@ export class ObsidionWallet extends BaseWallet {
     const opId: string = opts.operationId ?? _nextOperationId(flowKind)
 
     try {
-      // Inside the try: a throwing listener must not leak the pin.
-      provingProgress.emitReset()
-
       if (timingBench) {
         // Bench-only anchor-drift probe; compared against the proven anchor below.
         let simAnchorBlock = "?"
@@ -976,7 +964,7 @@ export class ObsidionWallet extends BaseWallet {
         }),
       )
       // ─── (0b) Staged finalize ───────────────────────────────────────────
-      // Runs outside `withProvingScope`: a throw here is a plain rejection with no terminal emit.
+      // A throw here is a plain rejection: nothing was proven.
       let effectivePayload = executionPayload
       let declaredDeltaGas = Gas.empty()
       if (opts.finalize) {
@@ -1082,8 +1070,7 @@ export class ObsidionWallet extends BaseWallet {
       )
       const pre_prove_ms = Date.now() - t_pre_prove_start
 
-      const scopeResult = await this.withProvingScope(
-        async () => {
+      const scopeResult = await (async () => {
           const provenTx = await proveTxWithProgress(
             this.pxe,
             txRequest,
@@ -1091,7 +1078,7 @@ export class ObsidionWallet extends BaseWallet {
               scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
               senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
             },
-            { perfLog: proveTxPerfLogs, logger: this.log },
+            { perfLog: proveTxPerfLogs, logger: this.log, progress, operationId: opId },
           )
           const proveTimings = proveTxPerfLogs ? provenTx.stats?.timings : undefined
           // Prove-side benchmark scalars, read+cached in-process BEFORE
@@ -1161,7 +1148,7 @@ export class ObsidionWallet extends BaseWallet {
 
           // The op id and the client-side txHash let the caller stamp the real hash on its row
           // before submit (`trackSubmission`), without waiting for the post-mining patch.
-          provingProgress.emitStageStart(ProvingStage.Mining, opId, txHash.toString())
+          progress.stage(ProvingStage.Mining, opId, txHash.toString())
           this.log.debug(`Sending transaction ${txHash}`)
 
           await this.aztecNode.sendTx(tx).catch((err) => {
@@ -1204,10 +1191,7 @@ export class ObsidionWallet extends BaseWallet {
           }
 
           return { txHash, offchainOutput, proveTimings }
-        },
-        flowKind,
-        { operationId: opId },
-      )
+      })()
 
       const { txHash, offchainOutput, proveTimings } = scopeResult
 
@@ -1239,47 +1223,15 @@ export class ObsidionWallet extends BaseWallet {
         this.pace,
       )
       this.submitted = undefined
-      provingProgress.emitStageComplete(ProvingStage.Mining, opId)
 
       if (receipt.isMined() && receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
       }
 
       return { receipt, ...offchainOutput } as SendReturn<W>
-    } catch (err) {
-      provingProgress.emitReset()
-      throw err
     } finally {
       // Also covers a `wait`-ful caller's `waitForTx`.
       releaseAnchorPin()
-    }
-  }
-
-  // ────────────────────────────────────────────────────────────────────────
-  // Proving scope: one registered proving operation at a time
-  // ────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Run `fn` in a fresh `ProvingOperationContext`, so stage events carry this operation's id.
-   * Throws `LocalProvingInFlight` if one is already registered. The context is cleared on exit.
-   */
-  public async withProvingScope<T>(
-    fn: (ctx: ProvingOperationContext) => Promise<T>,
-    kind: TxKind,
-    opts?: { operationId?: string },
-  ): Promise<T> {
-    const ctx: ProvingOperationContext = {
-      operationId: opts?.operationId ?? _nextOperationId(kind),
-      kind,
-    }
-    provingProgress.registerOperationContext(ctx)
-    try {
-      return await fn(ctx)
-    } finally {
-      const live = provingProgress.getCurrentOperationContext()
-      if (live && live.operationId === ctx.operationId) {
-        provingProgress.clearOperationContext()
-      }
     }
   }
 
