@@ -164,6 +164,26 @@ describe("query", () => {
     expect(entry.get()).toEqual({ status: "ready", value: 1, refreshing: false })
   })
 
+  it.each([
+    ["lands", true],
+    ["fails", false],
+  ])("gives a reader that a load's result starts its own load, when it %s", async (_, ok) => {
+    const { query } = page()
+    const { calls, load } = loads<number>()
+    const entry = query("q", { load, stale: 0 })()
+    let late: Promise<number> | undefined
+    entry.subscribe(() => {
+      if (!late && entry.get().status !== "pending") late = entry.read()
+    })
+    const first = entry.read().catch((e: unknown) => e)
+    if (ok) calls[0].done.resolve(1)
+    else calls[0].done.reject(new Error("down"))
+    await first
+    expect(calls).toHaveLength(2)
+    calls[1].done.resolve(2)
+    await expect(late).resolves.toBe(2)
+  })
+
   it("loads a failed entry again on its next read or subscribe when onRead, and never on its own", async () => {
     const { query } = page()
     let fail = true

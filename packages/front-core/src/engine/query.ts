@@ -139,10 +139,13 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
         cancelPoll = pace.after(spec.poll, load, since)
       }
 
-      const settle = (ok: boolean, result: unknown) => {
+      /** This load's readers, taken before its result notifies, so a reader added then waits for its own. */
+      const taken = () => {
         const settling = [...waiters]
         waiters.clear()
-        for (const waiter of settling) waiter(ok, result)
+        return (ok: boolean, result: unknown) => {
+          for (const waiter of settling) waiter(ok, result)
+        }
       }
 
       function load() {
@@ -161,6 +164,7 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
             dueAt = undefined
             loadedAt = now()
             if (spec.final?.(value)) latched = true
+            const settle = taken()
             state.set({ status: "ready", value, refreshing: false })
             settle(true, value)
             schedulePoll(since)
@@ -169,6 +173,7 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
             if (current.signal.aborted) return
             run = undefined
             logger.warn(`[query] ${entryName} failed:`, error)
+            const settle = taken()
             const held = state.get()
             state.set(
               held.status === "ready"
