@@ -34,7 +34,6 @@ import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/k
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { accountContacts, contactBook } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
-import { wallClock } from "../../../lib/clock"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -146,6 +145,7 @@ function ContactDetail() {
   )
   const { feed } = useFeed({ rows: chatRows })
   // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.
+  const { wallClock } = useSession().page
   const thread = useStore(
     wallClock,
     (now) => ({

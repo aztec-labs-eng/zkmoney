@@ -98,7 +98,6 @@ import { retryChoiceFor } from "./createFailure"
 import { openSignupFlow, type SignupInputs } from "./signupFlow"
 import type { InviteNote } from "./signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { wallClock } from "../../../lib/clock"
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
@@ -234,6 +233,7 @@ export function OnboardingScreen({
   const identityView = useStore(rendered.identity)
   const { passkeyMap } = useStore(device)
   const record = flow.record()
+  const { wallClock } = useSession().page
   const nowMs = useStore(wallClock)
   const { ticketAttempt } = s
   const resumingTicket = ticketAttempt !== null && !isTicketSignupCreating(ticketAttempt)

@@ -41,7 +41,6 @@ import type { PageFacts, PageChain } from "../../session/pageChain"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { useSession, type Session, type SessionDeps } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
-import { wallClock } from "../../lib/clock"
 import type { SignupStash } from "./signupStash"
 
 /** A session's registrations, as the reads below take them. */
@@ -388,6 +387,7 @@ export function useTagPresentationPending(): boolean {
  */
 export function useRegistrationEscalated(): boolean {
   const registrations = useRegistrationReads()
+  const { wallClock } = useSession().page
   const now = useStore(wallClock)
   return (
     registrationUiState(currentRegistration(loadedRegistrations(registrations)), now) ===

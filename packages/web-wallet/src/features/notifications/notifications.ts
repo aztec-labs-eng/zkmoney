@@ -25,7 +25,6 @@ import {
   type Transaction,
 } from "@obsidion/front-core"
 import { mergedRows } from "../../ui/activity/feedSources"
-import { wallClock } from "../../lib/clock"
 import type { FeedBase } from "../../ui/activity/feedSources"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
@@ -191,6 +190,7 @@ export interface Bell {
 export function bell(
   sources: ReadonlyStore<NotificationSources>,
   notifications: Notifications,
+  wallClock: ReadonlyStore<number>,
 ): ReadonlyStore<Bell> {
   return derived(
     [sources, notifications.state, notifications.events, notifications.stamped, wallClock] as const,

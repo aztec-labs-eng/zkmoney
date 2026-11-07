@@ -77,7 +77,6 @@ import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersion
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
 import { useWithdrawals } from "../../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitModal"
-import { wallClock } from "../../../lib/clock"
 import { writeClipboard } from "../../hooks"
 import { usdFigure } from "../../format"
 import { PasskeysModal } from "../../PasskeysModal"
@@ -255,6 +254,7 @@ export function ActivityDetailHost({
       }),
   }
   const timing = useSavingsMoveTiming()
+  const { wallClock } = useSession().page
   const now = useStore(wallClock)
   const registrationDeposit = useRegistrationDepositEntry()
   // A just-created paylink or a tapped notification lands here with its row key in router state;

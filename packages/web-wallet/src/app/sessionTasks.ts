@@ -111,7 +111,6 @@ import {
   withdrawalRescan,
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
-import { wallClock } from "../lib/clock"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
@@ -192,6 +191,7 @@ function views(session: Core) {
         : NO_OLD_VERSION_WITHDRAWALS,
     },
     rotationView(session),
+    session.page.wallClock,
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open)
   const sources = notificationSources(
@@ -213,7 +213,7 @@ function views(session: Core) {
     homeRows,
     feed: feedSources(base, homeRows),
     contactActivity: contactActivity(transfers, reads, requests, withdrawals, sipaDeposits),
-    bell: bell(sources, notifications),
+    bell: bell(sources, notifications, session.page.wallClock),
     sources,
     /** Only Settings reads it, so it is built on first read. */
     get accountHistory() {
@@ -269,7 +269,7 @@ export function sessionTasks(session: Core) {
   const open = () => {
     if (built) return built
     built = views(session)
-    stops.push(watchNotifications(built.sources, wallClock, notifications))
+    stops.push(watchNotifications(built.sources, page.wallClock, notifications))
     if (contacts) {
       stops.push(
         // The payer of each paid request becomes a full contact.

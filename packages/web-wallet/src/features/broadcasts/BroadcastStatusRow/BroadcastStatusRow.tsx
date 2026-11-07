@@ -7,7 +7,6 @@ import { ProvingStage } from "@obsidion/core/types"
 import { selectSipaDeposit, useStore } from "@obsidion/front-core"
 import type { SipaBroadcast } from "@obsidion/front-core"
 import { Spinner } from "@obsidion/web-ds"
-import { wallClock } from "../../../lib/clock"
 import { useSession } from "../../../session/session"
 import copy from "./BroadcastStatusRow.copy"
 
@@ -47,6 +46,7 @@ export function BroadcastStatusRow({
 }) {
   const { sipaDeposits, tasks, wake, page } = useSession()
   const job = useStore(sipaDeposits.view, (set) => selectSipaDeposit(set, address)?.broadcast)
+  const { wallClock } = useSession().page
   const now = useStore(wallClock)
   const operationId = job?.operationId
   const stage = useStore(page.prover.progress, (p) =>

@@ -7,7 +7,7 @@ import {
   memoryStore,
   useStore,
 } from "@obsidion/front-core"
-import { wallClock } from "../../lib/clock"
+import { useSession } from "../../session/session"
 
 const NO_CLOCK = memoryStore(0).readonly
 
@@ -44,6 +44,7 @@ export function useDepositArrivalMinutes(node: AztecNode | undefined): number | 
   }, [node])
 
   // The clock ticks only once the grid is read.
+  const { wallClock } = useSession().page
   const nowSeconds = Math.floor(useStore(grid ? wallClock : NO_CLOCK) / 1000)
   return grid && depositArrivalMinutes(depositArrivalSeconds({ nowSeconds, ...grid }))
 }

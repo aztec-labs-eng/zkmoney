@@ -143,6 +143,8 @@ export interface Page extends PageSessions, PageWallet {
   query: QueryFactory
   /** Wall time each second, ticking while a countdown reads it. */
   seconds: ReadonlyStore<number>
+  /** Wall time every 30 s, for selectors: request expiry, stuck clocks, elapsed waits. */
+  wallClock: ReadonlyStore<number>
   /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
   leaving: Store<boolean>
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
@@ -271,6 +273,7 @@ export function openPage(
     pace,
     query,
     seconds: createClock(1000),
+    wallClock: createClock(30_000),
     leaving: memoryStore(false),
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
     activeSince: memoryStore(performance.timeOrigin),

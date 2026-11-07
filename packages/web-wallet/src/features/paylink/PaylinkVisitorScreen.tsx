@@ -55,7 +55,6 @@ import { senderLine } from "./senderLine"
 import type { PaymentLink } from "./types"
 import { useSession } from "../../session/session"
 import { useOpened } from "../../ui/useScreenFlow"
-import { wallClock } from "../../lib/clock"
 
 const NO_CLOCK = memoryStore(0).readonly
 
@@ -120,6 +119,7 @@ export function PaylinkVisitorScreen({
   // once the burn is sent.
   const [openedAt] = useState(Date.now)
   const burned = !!withdrawal?.l2TxHash
+  const { wallClock } = useSession().page
   const now = useStore(burned ? wallClock : NO_CLOCK, (t) => (burned ? t : openedAt))
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A

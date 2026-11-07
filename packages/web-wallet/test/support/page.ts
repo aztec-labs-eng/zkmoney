@@ -134,6 +134,7 @@ export function testPage(
     pace,
     query,
     seconds: createClock(1000, () => Date.now()),
+    wallClock: createClock(30_000, () => Date.now()),
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),

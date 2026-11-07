@@ -58,10 +58,6 @@ let replayed: boolean | undefined = true
 vi.mock("../../../src/features/savings/savingsTasks", () => ({
   useSavingsMovesReplayed: () => replayed,
 }))
-/** Wall time as the entry reads it. */
-vi.mock("../../../src/lib/clock", () => ({
-  wallClock: { get: () => NOW * 1000, subscribe: () => () => {} },
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => ({}),
@@ -116,7 +112,10 @@ beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   rescanned.set(undefined)
   wake.mockClear()
-  const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+  const open = switchSession(
+    activeNamespace(testCore().device),
+    pageSessionDeps({ ...testPage(), wallClock: memoryStore(NOW * 1000).readonly }),
+  )
   assignReads(open.page.chain, {
     currentTxAmountCap: async () => 5n * DAI,
     feeTokenBridgeTuple: async () => ({}),

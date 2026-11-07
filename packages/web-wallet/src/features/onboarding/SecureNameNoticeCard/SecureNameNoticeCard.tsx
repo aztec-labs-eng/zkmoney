@@ -57,7 +57,6 @@ import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { useSession } from "../../../session/session"
-import { wallClock } from "../../../lib/clock"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SecureNameNoticeCard.copy"
 
@@ -140,6 +139,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const session = useSession()
   const { config } = session.page
   const escalated = useRegistrationEscalated()
+  const { wallClock } = useSession().page
   const nowMs = useStore(wallClock)
   const open = useOpenRegistration()
   const record = open?.record ?? null
