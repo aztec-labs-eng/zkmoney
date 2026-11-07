@@ -6,6 +6,7 @@ import {
   createProvingGate,
   createTurn,
   openDatabase,
+  queries,
   readyValue,
   resolveAssetConstants,
   syncCatchUp,
@@ -18,6 +19,7 @@ import {
   type ReadonlyStore,
   type Store,
   type PortalCapacityRegistry,
+  type QueryFactory,
   type Resource,
   type TeeSignerSource,
   valueOf,
@@ -80,6 +82,7 @@ import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import type { TokenServices } from "../features/token/l2TokenService"
 import { chainClocks, type ChainClock } from "../features/paylink/chainClock"
+import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
 import type { SpeedupEstimators } from "../features/withdraw/useFasterWithdrawal"
 import type { SavingsMoveTimingLoad } from "../features/savings/savingsMoveTiming"
 import type { FpcRefuel } from "../features/fees/fpcRefuel"
@@ -125,6 +128,8 @@ export interface Page extends PageSessions, PageWallet {
   visible: ReadonlyStore<boolean>
   /** Every poll on outside state waits on it; a test world wakes it. */
   pace: Pace
+  /** Every remote value of the page, read at its pace while the page is visible. */
+  query: QueryFactory
   /** Wall time each second, ticking while a countdown reads it. */
   seconds: ReadonlyStore<number>
   /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
@@ -148,6 +153,8 @@ export interface Page extends PageSessions, PageWallet {
   tokenServices: TokenServices
   /** The chain seconds the page's views gate on, one clock per node. */
   chainClock: ChainClock
+  /** Whether a node's network has proven a checkpoint. */
+  networkReady: NetworkReady
   speedupEstimators: SpeedupEstimators
   savingsMoveTiming: SavingsMoveTimingLoad
   fpcRefuel: FpcRefuel
@@ -228,6 +235,7 @@ export function openPage(
   const wagmi = wagmiConfig(config)
   const noirWasm = pageNoirWasm()
   const pace = pagePace()
+  const query = queries({ pace, visible: documentVisible })
   const page: Page = {
     config,
     chain,
@@ -236,6 +244,7 @@ export function openPage(
     auth,
     visible: documentVisible,
     pace,
+    query,
     seconds: createClock(1000),
     leaving: memoryStore(false),
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
@@ -266,10 +275,11 @@ export function openPage(
     wagmi,
     ...wallet,
     contractService,
-    capacity: capacityRegistry(config, wallet.wallet),
+    capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
     tokenServices: new WeakMap(),
-    chainClock: chainClocks(pace),
+    chainClock: chainClocks(query),
+    networkReady: networkReadiness(query),
     speedupEstimators: new WeakMap(),
     savingsMoveTiming: {},
     fpcRefuel: {},

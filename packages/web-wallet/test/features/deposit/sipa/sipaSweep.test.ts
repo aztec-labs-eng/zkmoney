@@ -25,6 +25,7 @@ import {
   type SipaDepositEvent,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { testQuery } from "../../../support/query"
 const pace = createPace()
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -426,7 +427,7 @@ describe("selfSweepDeposit", () => {
       }))
       const registry = createPortalCapacityRegistry({
         read,
-        visibility: { isVisible: () => true, onResume: () => () => {} },
+        query: testQuery(),
         policy: { maxHeadAgeMs: Infinity },
       })
       const readTerms = vi.fn(async () => ({

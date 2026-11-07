@@ -9,6 +9,7 @@ import {
   fixed,
   memoryStore,
   openDatabase,
+  queries,
   resource,
   type Database,
 } from "@obsidion/front-core"
@@ -38,6 +39,7 @@ import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClocks } from "../../src/features/paylink/chainClock"
+import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -104,14 +106,17 @@ export function testPage(
   const noirWasm = pageNoirWasm()
   const wallet = createPageWallet({} as never)
   const pace = createPace()
+  const visible = memoryStore(true).readonly
+  const query = queries({ pace, visible })
   const page: Page = {
     ...testCore(),
     config,
     chain: createPageChain(config, undefined, primed),
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
-    visible: memoryStore(true).readonly,
+    visible,
     pace,
+    query,
     seconds: createClock(1000, () => Date.now()),
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
@@ -141,10 +146,11 @@ export function testPage(
       { from: [], lazy: true, backoff: "manual" },
       () => new Promise<never>(() => {}),
     ),
-    capacity: capacityRegistry(config, wallet.wallet),
+    capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
     tokenServices: new WeakMap(),
-    chainClock: chainClocks(pace),
+    chainClock: chainClocks(query),
+    networkReady: networkReadiness(query),
     speedupEstimators: new WeakMap(),
     savingsMoveTiming: {},
     fpcRefuel: {},

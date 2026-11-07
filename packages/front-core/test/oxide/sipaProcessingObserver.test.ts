@@ -6,11 +6,9 @@ import type { RecordSet } from "../../src/engine/persistentStore"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import { memoryStore } from "../../src/engine/store"
 import { sipaSweepAllowed } from "../../src/core/services/deposits/sipaProcessing"
-import {
-  createPortalCapacityRegistry,
-  type PortalCapacityKey,
-  type VisibilitySource,
-} from "../../src/oxide/portalCapacityStore"
+import { createPace } from "@obsidion/core/cadence"
+import { createPortalCapacityRegistry, type PortalCapacityKey } from "../../src/oxide/portalCapacityStore"
+import { queries } from "../../src/engine/query"
 import { createSipaProcessingObserver } from "../../src/oxide/sipaProcessingObserver"
 import type { SipaRecordRoute } from "../../src/oxide/sipaRoute"
 import { SipaIntent } from "@oxide/l1-contracts"
@@ -38,7 +36,6 @@ const route = (forwardingTable: Address): SipaRecordRoute => ({
   intent: SipaIntent.Deposit,
 })
 
-const visibility: VisibilitySource = { isVisible: () => true, onResume: () => () => {} }
 
 function snapshot(portal: Address, availableAtomic: bigint): PortalCapacitySnapshot {
   return {
@@ -100,7 +97,7 @@ function setup() {
   })
   const registry = createPortalCapacityRegistry({
     read,
-    visibility,
+    query: queries({ pace: createPace(), visible: memoryStore(true).readonly }),
     policy: { maxHeadAgeMs: Infinity },
   })
   const termsFailures = new Set<string>()

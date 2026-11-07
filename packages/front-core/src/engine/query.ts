@@ -76,6 +76,8 @@ export function queryKey(args: readonly unknown[]): string {
   return part(args)
 }
 
+export type QueryFactory = ReturnType<typeof queries>
+
 /** The page's query constructor, over its pace, visibility and clock. */
 export function queries({ pace, visible, now = Date.now }: QueryDeps) {
   return function query<A extends unknown[], T>(name: string, spec: QuerySpec<A, T>): Query<A, T> {
