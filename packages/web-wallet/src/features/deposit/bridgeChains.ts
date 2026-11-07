@@ -77,6 +77,22 @@ export function bridgeFeeUsd(
   return bridged.feeUsd ?? bridgeUsdValue(bridged, bridged.fee, outputDecimals)
 }
 
+/**
+ * A dollar coin's bridge fee in dollars, decimal: what the wallet is `charged` less what lands, both
+ * read 1:1 as dollars, so From less the fee is what lands.
+ */
+export function bridgeDollarFee(
+  quote: Pick<BridgeInQuote, "outputAmount">,
+  charged: bigint,
+  inDecimals: number,
+  outDecimals: number,
+): string {
+  const lost =
+    parseUnits(formatUnits(charged, inDecimals), 18) -
+    parseUnits(formatUnits(quote.outputAmount, outDecimals), 18)
+  return formatUnits(lost > 0n ? lost : 0n, 18)
+}
+
 /** `atomic` of a bridge-in's origin coin in dollars, decimal, at the quote's own rate. */
 export function bridgeUsdValue(
   bridged: { fee: bigint; inputAmount: bigint; outputAmount: bigint },

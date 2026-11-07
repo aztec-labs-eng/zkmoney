@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { acrossEscrowFactory, bridgeOutChains } from "../../../src/features/withdraw/bridgeOut"
+import {
+  acrossEscrowFactory,
+  bridgeOutChains,
+  bridgeOutDecimals,
+} from "../../../src/features/withdraw/bridgeOut"
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 const MANIFEST_FACTORY = `0x${"fa".repeat(20)}`
@@ -56,5 +60,15 @@ describe("bridgeOutChains", () => {
       chains: [],
     })
     expect(bridgeOutChains(config, { acrossBridgeEscrowFactory: MANIFEST_FACTORY })).toEqual([])
+  })
+})
+
+describe("bridgeOutDecimals", () => {
+  it.each([
+    ["USDC", 8453, 6],
+    ["USDC", 56, 18],
+    ["USDT", 56, 18],
+  ] as const)("lands %s on chain %i in %i decimals", (token, chainId, decimals) => {
+    expect(bridgeOutDecimals(token, chainId)).toBe(decimals)
   })
 })

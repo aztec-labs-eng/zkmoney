@@ -148,6 +148,7 @@ const bridgeOutMock = vi.hoisted(() => () => ({
       tokens: [{ symbol: "USDC", address: "0x3333333333333333333333333333333333333333" }],
     },
   ],
+  bridgeOutDecimals: () => 6,
   quoteBridgeOut,
 }))
 vi.mock("../../../../src/features/withdraw/bridgeOut", bridgeOutMock) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx

@@ -116,8 +116,14 @@ export function belowFloorCost(e: unknown): bigint | undefined {
   return across === undefined ? undefined : BigInt(across) * ACROSS_INPUT_TO_DAI
 }
 
-/** Across's input on Ethereum is USDC or USDT, 6 decimals; DAI has 18. */
+/** Across's input on Ethereum, USDC or USDT. Its fee is in these units. */
+export const ACROSS_INPUT_DECIMALS = 6
+/** Scales Across's input units to DAI's 18 decimals. */
 export const ACROSS_INPUT_TO_DAI = 10n ** 12n
+
+/** The decimals of what Across lands: the token on that chain, 18 for USDC and USDT on BNB. */
+export const bridgeOutDecimals = (token: BridgeOutToken, chainId: number): number =>
+  acrossBridgeRoute(token, chainId)?.acrossOutputTokenDecimals ?? ACROSS_INPUT_DECIMALS
 
 /** The least burn a bridge-out clears: the withdrawal's fee and tips, then what the bridge costs. */
 export const bridgeFloor = (
@@ -228,6 +234,7 @@ export async function planBridgeLeg(
     escrow: built.escrowOptions,
     record: {
       swapOutput: args.token,
+      swapOutputDecimals: route.acrossOutputTokenDecimals,
       swapEscrow: built.escrow,
       swapEscrowFactory: factory,
       bridgeOut: {

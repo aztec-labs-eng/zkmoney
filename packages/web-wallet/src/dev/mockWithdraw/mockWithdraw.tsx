@@ -10,7 +10,7 @@
  * `import.meta.env.DEV` is a build-time literal at every call site — production drops this module.
  */
 import { Link } from "react-router-dom"
-import { parseUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import type { Address, Hex } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type {
@@ -27,7 +27,12 @@ import type { WebWalletConfig } from "../../config/env"
 import type { Page } from "../../app/sessionDeps"
 import { delay } from "../delay"
 import { mockState } from "../mockDeposit"
-import { bridgeOutChains } from "../../features/withdraw/bridgeOut"
+import {
+  ACROSS_INPUT_DECIMALS,
+  ACROSS_INPUT_TO_DAI,
+  bridgeOutChains,
+  bridgeOutDecimals,
+} from "../../features/withdraw/bridgeOut"
 import type { BridgeOutChain } from "../../features/withdraw/bridgeOut"
 import type { AddressFacts, AddressFactsRead } from "../../features/withdraw/addressFacts"
 import { ETHERFI_CONTACT_NAME, ETHERFI_PROVIDER } from "../../features/withdraw/etherfi"
@@ -263,12 +268,17 @@ const quoteFor = (amountOut: bigint, decimals: number, proverTip: bigint): Fresh
   proverTip,
 })
 
-function bridgeQuote(amountAtomic: bigint, proverTip: bigint): BridgeOutQuote {
+/** Oxide's bridge-out quote: the escrow tip, the 1% swap floor, then Across's fee. */
+function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number): BridgeOutQuote {
+  const relayerTip = dai("0.05")
+  const acrossFee = parseUnits("0.05", ACROSS_INPUT_DECIMALS)
+  const atFloor =
+    ((amountAtomic - proverTip - BASE_FEE - relayerTip) * 9_900n) / 10_000n / ACROSS_INPUT_TO_DAI
   return {
-    acrossFee: parseUnits("0.05", 6),
-    minReceived: (amountAtomic - BASE_FEE - proverTip) / 10n ** 12n,
+    acrossFee,
+    minReceived: (atFloor - acrossFee) * 10n ** BigInt(decimals - ACROSS_INPUT_DECIMALS),
     tip: {
-      relayerTip: dai("0.05"),
+      relayerTip,
       minPayout: dai("0.04"),
       gasUsed: 180_000n,
       maxFeePerGas: 2_000_000_000n,
@@ -313,6 +323,8 @@ function sentPlan(kind: Kind, routes: BridgeOutChain[], l1ChainId: number): Mock
       },
     }
   const route = baseChain(routes)!
+  const decimals = bridgeOutDecimals("USDC", route.chain.chainId)
+  const quote = bridgeQuote(dai("500"), TIP, decimals)
   return {
     chain: route.chain.name,
     plan: {
@@ -322,10 +334,10 @@ function sentPlan(kind: Kind, routes: BridgeOutChain[], l1ChainId: number): Mock
       amountDisplay: "500",
       gasDisplay: "0",
       burnDisplay: "500",
-      receivedDisplay: "499.5",
+      receivedDisplay: formatUnits(quote.minReceived, decimals),
       route: {
         kind: "bridge",
-        choice: { chain: route.chain, token: "USDC", quote: bridgeQuote(dai("500"), TIP) },
+        choice: { chain: route.chain, token: "USDC", quote },
       },
       fresh: false,
     },
@@ -888,7 +900,7 @@ export async function mockQuoteBridgeOut(
   const proverTip = args.proverTip ?? 0n
   await delay(500)
   return {
-    ...bridgeQuote(args.amount, proverTip),
+    ...bridgeQuote(args.amount, proverTip, bridgeOutDecimals(args.token, args.chainId)),
     withdrawalFee: BASE_FEE - WITHDRAW_RELAYER_TIP,
     proverTip,
   }

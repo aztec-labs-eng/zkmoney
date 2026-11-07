@@ -44,6 +44,7 @@ import {
   bridgeChainFor,
   bridgeCharged,
   bridgeDepositFee,
+  bridgeDollarFee,
   bridgeFeeUsd,
   bridgeLanding,
   bridgeRefusedFee,
@@ -627,9 +628,9 @@ export function BridgeInModal({
   const inFigure = (atomic: bigint) => coinFigure(formatUnits(atomic, inDecimals), symbol ?? "")
   // A dollar coin reads in dollars; ETH or BTC reads in its own units.
   const dollars = coins.some((c) => c.symbol === symbol)
-  /** The bridge's fee in dollars, decimal: a dollar coin's own, else the provider's or quote's price. */
+  /** The bridge's fee in dollars, decimal: a dollar coin's loss to what lands, else its price. */
   const feeDollars = (q: BridgeInQuote) =>
-    dollars ? formatUnits(q.fee, inDecimals) : bridgeFeeUsd(q, outDecimals)
+    dollars ? bridgeDollarFee(q, charged(q), inDecimals, outDecimals) : bridgeFeeUsd(q, outDecimals)
   /** The whole fee in dollars, decimal: the bridge's plus the deposit fee, a dollar coin's. */
   const wholeDollars = (q: BridgeInQuote) => {
     const usd = feeDollars(q)

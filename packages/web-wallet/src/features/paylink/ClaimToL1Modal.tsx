@@ -56,6 +56,7 @@ import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import claimCopy from "./ClaimToL1Modal.copy"
 import {
   bridgeOutChains,
+  bridgeOutDecimals,
   quoteBridgeOut,
   type BridgeOutChain,
   type BridgeOutChoice,
@@ -562,7 +563,13 @@ export function ClaimToL1Modal({
     amountAtomic !== undefined && directFeeAtomic !== undefined && amountAtomic > directFeeAtomic
       ? amountAtomic - directFeeAtomic
       : 0n
-  const bridgeReceived = bridgeQuote ? formatUnits(bridgeQuote.minReceived, 6) : undefined
+  const bridgeReceived =
+    bridgeQuote && bridgeRoute && bridgeToken
+      ? formatUnits(
+          bridgeQuote.minReceived,
+          bridgeOutDecimals(bridgeToken, bridgeRoute.chain.chainId),
+        )
+      : undefined
   const fee = bridging
     ? bridgeReceived && amountAtomic !== undefined
       ? String(

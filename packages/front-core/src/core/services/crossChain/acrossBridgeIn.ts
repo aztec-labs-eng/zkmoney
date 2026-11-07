@@ -19,13 +19,19 @@ interface AcrossTx {
   value?: string
 }
 
+interface AcrossFee {
+  amount: string
+  amountUsd?: string
+}
+
 interface AcrossSwapApproval {
   inputAmount: string
   /** What the bridge call may pull, slippage included. */
   maxInputAmount?: string
   expectedOutputAmount: string
   minOutputAmount?: string
-  fees: { total: { amount: string; amountUsd?: string } }
+  /** In the input token. `total` nets the expected swap impact; `totalMax` matches the min output. */
+  fees: { total: AcrossFee; totalMax?: AcrossFee }
   expectedFillTime: number
   quoteExpiryTimestamp: number
   approvalTxns?: AcrossTx[]
@@ -123,13 +129,14 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
     }
     const pull = BigInt(body.maxInputAmount ?? body.inputAmount)
     const approvals = (body.approvalTxns ?? []).map((approval) => exactApproval(approval, pull))
-    const usd = body.fees.total.amountUsd
+    const fee = body.fees.totalMax ?? body.fees.total
+    const usd = fee.amountUsd
     const feeUsd = usd && Number.isFinite(Number(usd)) ? usd : undefined
     return {
       inputAmount: BigInt(body.inputAmount),
       maxInputAmount: pull,
       outputAmount,
-      fee: BigInt(body.fees.total.amount),
+      fee: BigInt(fee.amount),
       ...(feeUsd !== undefined && { feeUsd }),
       fillSeconds: body.expectedFillTime,
       // Some routes come back with 0.

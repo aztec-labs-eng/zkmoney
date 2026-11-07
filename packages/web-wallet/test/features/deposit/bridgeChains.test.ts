@@ -5,6 +5,7 @@ import type { ConfigBridge } from "@obsidion/config-client"
 import {
   bridgeCharged,
   bridgeDepositFee,
+  bridgeDollarFee,
   bridgeFeeUsd,
   bridgeRefusedFee,
   bridgeRoutes,
@@ -78,6 +79,17 @@ describe("bridgeFeeUsd", () => {
 
   it("falls back to the quote's rate into the landing coin", () => {
     expect(bridgeFeeUsd(quote, 6)).toBe("3")
+  })
+})
+
+describe("bridgeDollarFee", () => {
+  it("is what is charged less what lands, across decimals", () => {
+    const quote = { outputAmount: 99_846_700_000_000_000_000n }
+    expect(bridgeDollarFee(quote, 100_000_000n, 6, 18)).toBe("0.1533")
+  })
+
+  it("is never below zero", () => {
+    expect(bridgeDollarFee({ outputAmount: 5_000_001n }, 5_000_000n, 6, 6)).toBe("0")
   })
 })
 

@@ -68,6 +68,15 @@ describe("AcrossBridgeIn", () => {
     expect(unpriced).not.toHaveProperty("feeUsd")
   })
 
+  it("charges the fee ceiling that matches the least that lands, else the expected fee", async () => {
+    const quoted = (fees: unknown) =>
+      new AcrossBridgeIn("https://a", respond(200, { ...quoteFixture, fees })).quote(request)
+    const total = { amount: "23407", amountUsd: "0.0234" }
+    const ceiling = await quoted({ total, totalMax: { amount: "123337", amountUsd: "0.1233" } })
+    expect(ceiling).toMatchObject({ fee: 123_337n, feeUsd: "0.1233" })
+    expect(await quoted({ total })).toMatchObject({ fee: 23_407n, feeUsd: "0.0234" })
+  })
+
   it("names no expiry when Across returns 0", async () => {
     const body = { ...quoteFixture, quoteExpiryTimestamp: 0 }
     const quote = await new AcrossBridgeIn("https://a", respond(200, body)).quote(request)

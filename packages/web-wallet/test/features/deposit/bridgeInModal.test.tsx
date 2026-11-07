@@ -356,6 +356,19 @@ describe("BridgeInModal", () => {
     expect(fact(moveCopy.receive)).toBe("≈ 19.10 DAI") // debt-check-ignore: a figure, not copy
   })
 
+  it("charges a dollar coin's whole loss to what lands, whatever fee the provider names", async () => {
+    const quote = provider.quote.getMockImplementation()!
+    provider.quote.mockImplementation(async (request) => ({
+      ...(await quote(request)),
+      fee: 23_407n,
+    }))
+    await render(undefined, { depositFee: "0.4" })
+    await enter("20")
+    await press("bridge-in-review")
+    expect(fact(reviewCopy.fee)).toBe("$0.90")
+    expect(fact(moveCopy.receive)).toBe("≈ 19.10 DAI") // debt-check-ignore: a figure, not copy
+  })
+
   it("charges for a typed To landing with the deposit fee on top", async () => {
     await render(undefined, { depositFee: "0.4" })
     await enter("100", "bridge-in-receive")

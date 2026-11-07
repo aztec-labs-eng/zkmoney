@@ -85,9 +85,11 @@ import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
 import { useUserFlowActive } from "../../operations/operations"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import {
+  ACROSS_INPUT_DECIMALS,
   ACROSS_INPUT_TO_DAI,
   BridgeBelowFloorError,
   bridgeFloor,
+  bridgeOutDecimals,
   quoteBridgeOut,
   submitBridgeOut,
 } from "../bridgeOut"
@@ -204,9 +206,6 @@ export interface WithdrawPlan {
   etaMinutes?: number
 }
 
-/** A bridge fill's units: Across pays the stablecoins at 6 decimals. */
-const BRIDGE_OUT_DECIMALS = 6
-
 /** A token amount floored to its coin's display decimals, grouped. */
 const shownAmount = (display: string, symbol: string) => {
   const places = displayDecimals(symbol)
@@ -223,8 +222,8 @@ const GAS_CHIPS = [0, 1, 5, 10, 15]
 /** Where an address without ETH starts, when the balance covers it; then $1, then None. */
 const DEFAULT_GAS = 5
 
-/** USDC and USDT, the tokens Across lands. */
-const BRIDGE_DECIMALS = 6
+/** USDC and USDT on Ethereum. */
+const STABLE_DECIMALS = 6
 const ETHEREUM = "Ethereum"
 
 const dollars = (atomic?: bigint) =>
@@ -530,8 +529,12 @@ export function WithdrawFlow({
   const appliedGas = gasStep && history.includes("gas") ? gas : 0
 
   const balance = wallet.main?.atomic ?? 0n
-  // The units To is typed and quoted in: the stablecoins have 6 decimals, DAI and ETH 18.
-  const toDecimals = coin === "USDC" || coin === "USDT" ? BRIDGE_DECIMALS : DEFAULT_DECIMALS
+  // The units To is typed and quoted in: off Ethereum, the token Across lands there.
+  const toDecimals = !onL1
+    ? bridgeOutDecimals(coin as BridgeOutChoice["token"], network.chainId)
+    : coin === "USDC" || coin === "USDT"
+    ? STABLE_DECIMALS
+    : DEFAULT_DECIMALS
   const typedDecimals = side === "to" ? toDecimals : DEFAULT_DECIMALS
   const typedText = chargedAmount(amount, "0", typedDecimals)
   const typedAtomic =
@@ -698,8 +701,7 @@ export function WithdrawFlow({
     !bridgeAnswer?.below &&
     (underFixed ? !bridgeAnswer : !bridgeQuote || bridgeQuote.proverTip !== tip)
   const bridgeLanded =
-    bridgeQuote &&
-    parseUnits(formatUnits(bridgeQuote.minReceived, BRIDGE_DECIMALS), DEFAULT_DECIMALS)
+    bridgeQuote && parseUnits(formatUnits(bridgeQuote.minReceived, toDecimals), DEFAULT_DECIMALS)
 
   // The whole fee the amount step quotes, which comes out of From on every route.
   const feeAtomic = onL1
@@ -1650,7 +1652,7 @@ export function WithdrawFlow({
       )
     } else if (!onL1 && bridgeQuote && whole !== undefined) {
       const acrossFee = parseUnits(
-        formatUnits(bridgeQuote.acrossFee, BRIDGE_DECIMALS),
+        formatUnits(bridgeQuote.acrossFee, ACROSS_INPUT_DECIMALS),
         DEFAULT_DECIMALS,
       )
       // Only Across's cut is the bridge's own; the escrow tip and swap floor stay in the rest.
@@ -1808,8 +1810,13 @@ export function WithdrawFlow({
     const exact =
       p.route.kind === "direct"
         ? quoted
-        : filled !== undefined
-        ? landed(formatUnits(BigInt(filled), BRIDGE_OUT_DECIMALS))
+        : filled !== undefined && p.route.kind === "bridge"
+        ? landed(
+            formatUnits(
+              BigInt(filled),
+              bridgeOutDecimals(p.route.choice.token, p.route.choice.chain.chainId),
+            ),
+          )
         : undefined
     const estimate =
       p.route.kind === "direct" ? quoted : fmt(sendCopy.arrived.approx, { amount: quoted })

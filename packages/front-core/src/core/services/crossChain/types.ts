@@ -27,8 +27,9 @@ export interface BridgeInQuote {
   /** The most the bridge call may pull, slippage included: what the approvals grant. */
   maxInputAmount: bigint
   outputAmount: bigint
+  /** The most the bridge keeps, the one that leaves `outputAmount` landing. */
   fee: bigint
-  /** The fee in dollars, decimal, where the provider prices it. */
+  /** `fee` in dollars, decimal, where the provider prices it. */
   feeUsd?: string
   fillSeconds: number
   /** ms; the bridge call reverts once mined after this. Undefined when the provider names none. */
