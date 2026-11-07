@@ -274,7 +274,7 @@ Views get the **Session** through `useSession`. Code outside React never reads "
 
 Any long-lived process is scheduled as a **Task** and orchestrated via the **Runtime**. A **Task** can define a cadence, be woken on demand, declare the **Services** and **Stores** it needs as `needs`, and declare the **Milestones** it waits for as `after`. The **Session** defines **Milestones** to control boot order, and every wait on a **Milestone** is bounded. A **Task** runs while every need is ready, and a run in flight aborts when a **Service** it needs goes away. Inside a run, it reads a **Query** with `read()`. A **Task**'s output is persistent records in **Stores**.
 
-The **Runtime** never runs two copies of a **Task** at once. It aborts a run when the run is no longer needed, and it retries a failed run with a backoff that survives a reload. Components never run their own timers or loops (`setInterval`, `setTimeout`, `*Mount` components). The current time comes from the shared **Page** clock.
+The **Runtime** never runs two copies of a **Task** at once. It aborts a run when the run is no longer needed. A **Task** that sets a backoff retries a failed run on it, and the backoff survives a reload. A best-effort **Task** leaves it out and runs again on its next change or wake. Components never run their own timers or loops (`setInterval`, `setTimeout`, `*Mount` components). The current time comes from the shared **Page** clock.
 
 #### Example: tasks
 
