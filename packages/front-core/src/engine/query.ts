@@ -191,8 +191,9 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
             if (!latched && !run) load()
           })
         if (run) return
+        // A retry owed outlives the subscription, whether the entry failed or kept its value.
+        if (dueAt !== undefined) return dueAt > now() ? arm() : load()
         const s = state.get()
-        if (s.status === "failed" && dueAt !== undefined && dueAt > now()) return arm()
         if (!fresh(s)) return load()
         if (spec.poll && !latched && visible.get())
           cancelPoll = pace.after(Math.max(0, spec.poll - (now() - loadedAt)), load)

@@ -136,6 +136,34 @@ describe("query", () => {
     expect(load).toHaveBeenCalledTimes(2)
   })
 
+  it.each([
+    ["no stale rule or poll", {}],
+    ["a poll", { poll: 60_000 }],
+    ["a stale value", { stale: 1 }],
+  ])("keeps a retry owed over a kept value across a resubscribe, with %s", async (_, rule) => {
+    const { query } = page()
+    let fail = false
+    const load = vi.fn(async () => {
+      if (fail) throw new Error("down")
+      return 1
+    })
+    const entry = query("q", { load, retry: { baseMs: 1_000, maxMs: 1_000 }, ...rule })()
+    const off = subscribe(entry)
+    await flush()
+    fail = true
+    entry.refresh()
+    await flush()
+    off()
+    subscribe(entry)
+    await flush()
+    // The backoff still holds: no load yet, then the retry.
+    expect(load).toHaveBeenCalledTimes(2)
+    fail = false
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(load).toHaveBeenCalledTimes(3)
+    expect(entry.get()).toEqual({ status: "ready", value: 1, refreshing: false })
+  })
+
   it("loads a failed entry again on its next read or subscribe when onRead, and never on its own", async () => {
     const { query } = page()
     let fail = true
