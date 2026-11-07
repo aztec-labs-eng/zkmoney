@@ -12,7 +12,9 @@ vi.mock("../../src/features/registration/sponsoredRailReadiness", () => ({
   useSponsoredRailPending: () => false,
 }))
 
-const { actionVerdict, useActionGuard } = await import("../../src/features/actionGate")
+const { actionVerdict, claimVerdictNow, useActionGuard } = await import(
+  "../../src/features/actionGate"
+)
 const { migrationDialogReason, setUpgradeStatus } = await import(
   "../../src/features/migration/migrationDialog"
 )
@@ -29,6 +31,7 @@ const ready: State = {
   current: false,
   locked: false,
   lockChecked: true,
+  recordCurrent: false,
   demo: false,
   oldWithdrawable: false,
   moving: false,
@@ -75,17 +78,28 @@ describe("whether an action may start", () => {
   })
 
   it.each(ACTIONS)(
+    "starts %s while the check runs or after it failed once the account's record names it here, and only then",
+    (action) => {
+      const named = { ...ready, recordCurrent: true }
+      for (const upgrade of ["checking", "failed"] as const)
+        expect(actionVerdict(action, { ...named, upgrade })).toBe("open")
+      for (const upgrade of ["offered", "running", "stopped", "finishing"] as const)
+        expect(actionVerdict(action, { ...named, upgrade })).toBe("upgrade")
+    },
+  )
+
+  const known = { ...ready, current: true, recordCurrent: true }
+
+  it.each(ACTIONS)(
     "asks to upgrade first while the lock is held, even if %s's account is current",
     (action) => {
       for (const upgrade of ["none", "checking", "failed"] as const)
-        expect(actionVerdict(action, { ...ready, upgrade, current: true, locked: true })).toBe(
-          "upgrade",
-        )
+        expect(actionVerdict(action, { ...known, upgrade, locked: true })).toBe("upgrade")
     },
   )
 
   it.each(ACTIONS)("holds %s until the page has read the account's upgrade runs", (action) => {
-    expect(actionVerdict(action, { ...ready, current: true, lockChecked: false })).toBe("holding")
+    expect(actionVerdict(action, { ...known, lockChecked: false })).toBe("holding")
   })
 
   it("never holds the demo", () => {
@@ -212,6 +226,16 @@ describe("starting an action from a press", () => {
     const reason = migrationDialogReason() as { action: Action; then?: () => void }
     expect(reason.action).toBe("savings")
     reason.then!()
+    expect(run).toHaveBeenCalledOnce()
+    run.leave()
+  })
+
+  it("starts a press and a claim at once while the check runs once the record names the account here", async () => {
+    setUpgradeStatus({ state: "checking", registration: false })
+    expect(await claimVerdictNow(defaultConfig, "0xabc", null)).toBe("holding")
+    setUpgradeStatus({ state: "checking", registration: false, recordCurrent: true })
+    expect(await claimVerdictNow(defaultConfig, "0xabc", null)).toBe("open")
+    const run = press("receive")
     expect(run).toHaveBeenCalledOnce()
     run.leave()
   })

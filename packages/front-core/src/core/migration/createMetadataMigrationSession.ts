@@ -6,7 +6,7 @@ import {
   readBridgeDestination,
   metadataMigrationContext,
   readNameClaimLog,
-  recordNamesOtherAccount,
+  readAccountRecordState,
   SipaSelfResolver,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
@@ -116,18 +116,18 @@ async function accountOwner(
   )
 }
 
-/** Whether the account's L1 record still names another account or rollup. L1 reads only. */
-export async function accountRecordStale(
+/** What the account's L1 record names on the destination rollup. L1 reads only. */
+export async function accountRecordState(
   o: Pick<
     MetadataMigrationSessionOptions,
     "account" | "current" | "metadataCurrent" | "secretKey" | "client"
   >,
-): Promise<boolean> {
+) {
   const [destination, owner] = await Promise.all([
     readBridgeDestination(o.client, o.metadataCurrent ?? o.current),
     accountOwner(o),
   ])
-  return recordNamesOtherAccount(
+  return readAccountRecordState(
     o.client,
     destination.metadataRegistry,
     owner,

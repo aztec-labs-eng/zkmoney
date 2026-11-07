@@ -31,7 +31,7 @@ const h = vi.hoisted(() => ({
   demo: false,
   tokenCreate: vi.fn(),
   featureListed: vi.fn(async () => false),
-  recordStale: vi.fn(),
+  recordState: vi.fn(),
   oldVersionsRead: vi.fn(),
   event: vi.fn(),
   /** A saved run's storage key by source portal; one key for every source when absent. */
@@ -242,7 +242,7 @@ vi.mock("../../../src/features/migration/createWebMetadataMigration", () => {
         }
       }
     },
-    webAccountRecordStale: () => h.recordStale(),
+    webAccountRecordState: () => h.recordState(),
     webMetadataMigrationKey: (current: { portal: string }, historic: { portal: string }) =>
       h.keyFor?.(historic.portal) ??
       (historic.portal.toLowerCase() === current.portal.toLowerCase()
@@ -337,7 +337,7 @@ beforeEach(() => {
   walletStorage.removeItem("webwallet.upgradeLock/0xabc")
   walletStorage.removeItem("webwallet.version/0xabc")
   h.probe.mockResolvedValue(null)
-  h.recordStale.mockResolvedValue(false)
+  h.recordState.mockResolvedValue("none")
   // 1 Choose shows once a session: these tests start from the offer.
   sessionStorage.setItem("zkm:upgrade-choose-shown", "1")
   sessionStorage.setItem("zkm:upgrade-moving-shown", "1")
@@ -2347,18 +2347,88 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(run).not.toHaveBeenCalled()
   })
 
-  it.each([["failed", () => h.probe.mockRejectedValueOnce(new Error("node unreachable"))]])(
-    "starts a held action for an account current here while the check %s, as a press now would",
-    async (_, check) => {
-      walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
-      check()
-      await render({ request: false })
-      const run = vi.fn()
-      await act(async () => openMigrationDialog({ action: "send", then: run }))
-      expect(run).toHaveBeenCalledOnce()
-      expect(detectedModal()).toBeNull()
-    },
-  )
+  it.each([
+    [
+      "marked current here, while the check failed",
+      () => {
+        walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
+        h.probe.mockRejectedValueOnce(new Error("node unreachable"))
+      },
+      { state: "failed" },
+    ],
+    [
+      "whose record names it here, while the check runs",
+      () => {
+        h.recordState.mockResolvedValue("current")
+        h.probe.mockReturnValue(new Promise(() => {}))
+      },
+      { state: "checking", recordCurrent: true },
+    ],
+  ])("starts a held action for an account %s, as a press now would", async (_, setup, status) => {
+    setup()
+    await render({ request: false })
+    const run = vi.fn()
+    await act(async () => openMigrationDialog({ action: "send", then: run }))
+    expect(run).toHaveBeenCalledOnce()
+    expect(detectedModal()).toBeNull()
+    expect(upgradeStatus()).toMatchObject(status)
+  })
+
+  it("holds an action for another account until that account's own record reads current", async () => {
+    h.recordState.mockResolvedValue("current")
+    h.probe.mockReturnValue(new Promise(() => {}))
+    await render({ request: false })
+    expect(upgradeStatus().recordCurrent).toBe(true)
+    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xdef" }) }
+    let answer = (_: string) => {}
+    h.recordState.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await render({ request: false })
+    const run = vi.fn()
+    await act(async () => openMigrationDialog({ action: "send", then: run }))
+    expect(run).not.toHaveBeenCalled()
+    await act(async () => answer("current"))
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ["says stale", () => h.recordState.mockResolvedValue("stale")],
+    ["fails", () => h.recordState.mockRejectedValue(new Error("rpc down"))],
+  ])("stops counting a current record once a later read of it %s", async (_, next) => {
+    h.recordState.mockResolvedValue("current")
+    h.probe.mockReturnValue(new Promise(() => {}))
+    await render({ request: false })
+    expect(upgradeStatus().recordCurrent).toBe(true)
+    next()
+    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
+    await render({ request: false })
+    expect(upgradeStatus().recordCurrent).toBeUndefined()
+  })
+
+  it.each([
+    [
+      "the registration check fails",
+      () => {
+        needsMigration.mockRejectedValue(new Error("rpc down"))
+        probe()
+      },
+    ],
+    [
+      "an old version's read fails beside funds it found to move",
+      async () => {
+        const found = await h.metadataSession()
+        h.metadataSession.mockResolvedValue({ ...found, holdings: async () => false })
+        probe(source)
+      },
+    ],
+  ])("holds an action once %s, though the record reads current", async (_, setup) => {
+    h.recordState.mockResolvedValue("current")
+    await setup()
+    await render({ request: false })
+    const run = vi.fn()
+    await act(async () => openMigrationDialog({ action: "send", then: run }))
+    expect(upgradeStatus().state).toBe("failed")
+    expect(run).not.toHaveBeenCalled()
+  })
 
   it("reads a failed scan as failed, with a retry on the bell, and opens nothing", async () => {
     h.probe.mockResolvedValue({
@@ -2730,20 +2800,20 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     })
 
     it("shows Home if the record misses its wait, and keeps Home when it answers late", async () => {
-      let stale = (_: boolean) => {}
-      h.recordStale.mockReturnValue(new Promise((resolve) => (stale = resolve)))
+      let answer = (_: string) => {}
+      h.recordState.mockReturnValue(new Promise((resolve) => (answer = resolve)))
       await reboot()
 
       await act(async () => vi.advanceTimersByTimeAsync(RECORD_CHECK_WAIT_MS))
       expect(splash()).toBe(false)
 
-      await act(async () => stale(true))
+      await act(async () => answer("stale"))
       expect(choose()).toBeNull()
     })
 
     it("keeps the boot screen up through a failed check until the record answers", async () => {
-      let stale = (_: boolean) => {}
-      h.recordStale.mockReturnValue(new Promise((resolve) => (stale = resolve)))
+      let answer = (_: string) => {}
+      h.recordState.mockReturnValue(new Promise((resolve) => (answer = resolve)))
       act(() => root.unmount())
       root = createRoot(container)
       h.probe.mockRejectedValue(new Error("node unreachable"))
@@ -2753,7 +2823,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(upgradeStatus().state).toBe("failed")
       expect(splash()).toBe(true)
 
-      await act(async () => stale(true))
+      await act(async () => answer("stale"))
 
       expect(splash()).toBe(false)
       expect(choose()).toBeNull()
@@ -2788,7 +2858,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     it("shows the probe's figure while it reads what moves, when a stale record chose it", async () => {
       withTokenService()
       session()
-      h.recordStale.mockResolvedValue(true)
+      h.recordState.mockResolvedValue("stale")
       let quoted = () => {}
       quote.mockImplementationOnce(
         () =>
@@ -2818,7 +2888,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     it("leaves deposits still waiting out of the probe's figure", async () => {
       withTokenService()
       session()
-      h.recordStale.mockResolvedValue(true)
+      h.recordState.mockResolvedValue("stale")
       quote.mockImplementationOnce(() => new Promise(() => {}))
       h.probe.mockResolvedValue({
         ...found,

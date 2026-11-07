@@ -1,5 +1,5 @@
 import {
-  accountRecordStale,
+  accountRecordState,
   createMetadataMigrationSession,
   pubkeyToR1KeyArg,
   readSavingsPrice,
@@ -47,8 +47,8 @@ export const webMetadataMigrationKey = (
 ) =>
   `metadata-migration/${current.portal.toLowerCase()}/${historic.portal.toLowerCase()}/${account.getAddress()}`
 
-/** `accountRecordStale` with this session's key and the pinned deployment. */
-export async function webAccountRecordStale(
+/** `accountRecordState` with this session's key and the pinned deployment. */
+export async function webAccountRecordState(
   session: Pick<Session, "auth" | "page">,
   account: ObsidionAccount,
 ) {
@@ -58,7 +58,7 @@ export async function webAccountRecordStale(
     readyValue(pageChain.oxideTuple),
     readyValue(pageChain.feeTokenBridgeTuple),
   ])
-  return accountRecordStale({
+  return accountRecordState({
     account,
     current,
     metadataCurrent,

@@ -23,6 +23,7 @@ import {
   type K1PointArg,
 } from "@oxide/l1-contracts"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
+import { sameAddress } from "../../oxide/address.js"
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
@@ -81,20 +82,24 @@ export async function readUserByNameHash(
   }
 }
 
-/** Whether `account`'s record names another L2 account or rollup. An account with no record reads false. */
-export async function recordNamesOtherAccount(
+export type AccountRecordState = "current" | "stale" | "none"
+
+/**
+ * What `account`'s record names: `l2Address` on `rollupVersion`, another account or rollup, or
+ * nothing.
+ */
+export async function readAccountRecordState(
   publicClient: PublicClient,
   accountMetadataRegistry: Address,
   account: Address,
   l2Address: Hex,
   rollupVersion: bigint,
-): Promise<boolean> {
-  if (!(await hasUserRecord(publicClient, accountMetadataRegistry, account))) return false
+): Promise<AccountRecordState> {
+  if (!(await hasUserRecord(publicClient, accountMetadataRegistry, account))) return "none"
   const record = await getUserRecord(publicClient, accountMetadataRegistry, account)
-  return (
-    record.rollupVersion !== rollupVersion ||
-    record.l2Address.toLowerCase() !== l2Address.toLowerCase()
-  )
+  const namesThis =
+    record.rollupVersion === rollupVersion && sameAddress(record.l2Address, l2Address)
+  return namesThis ? "current" : "stale"
 }
 
 /**

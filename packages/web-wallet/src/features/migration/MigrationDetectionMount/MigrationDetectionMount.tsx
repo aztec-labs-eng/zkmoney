@@ -130,7 +130,7 @@ import "../migration.css"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
-  webAccountRecordStale,
+  webAccountRecordState,
   webMetadataMigrationKey,
 } from "../createWebMetadataMigration"
 import {
@@ -327,6 +327,7 @@ export function MigrationDetectionMount() {
   // upgrade, read within `RECORD_CHECK_WAIT_MS`.
   const account = obsidionAccount?.getAddress().toString()
   const [bootChoice, setBootChoice] = useState<{ account: string; choose: boolean }>()
+  const [recordCurrentFor, setRecordCurrentFor] = useState<string>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionAccount) return
@@ -339,20 +340,23 @@ export function MigrationDetectionMount() {
     if (answered !== undefined) decide(answered)
     // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
-    webAccountRecordStale(session, obsidionAccount)
-      .then((stale) => {
-        console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
-        decide(stale)
+    webAccountRecordState(session, obsidionAccount)
+      .then((record) => {
+        console.info(`[migration] record ${record} at ${Math.round(performance.now())}ms`)
+        decide(record === "stale")
+        if (live) setRecordCurrentFor(record === "current" ? account : undefined)
       })
       .catch((error) => {
         console.warn("[migration] record check failed:", error)
         decide(false)
+        if (live) setRecordCurrentFor(undefined)
       })
     return () => {
       live = false
       clearTimeout(wait)
     }
-  }, [session, config, obsidionAccount])
+    // `checks`: trying the check again reads the record again.
+  }, [session, config, obsidionAccount, checks])
   const chooseFirst =
     account === undefined
       ? undefined
@@ -1334,6 +1338,9 @@ export function MigrationDetectionMount() {
   const registration = metadataFlow && (!!source || finishing)
   // A run's operation keeps the tab, as the bell says.
   const keepOpen = metadataFlow && runActive && losesTransaction
+  // A current record counts until the check finds an upgrade or cannot read the registration.
+  const recordCurrent =
+    !!account && recordCurrentFor === account && !source && !registrationFailed && !finishing
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(
     () =>
@@ -1342,8 +1349,9 @@ export function MigrationDetectionMount() {
         phase: runPhase,
         registration,
         keepOpen: keepOpen || undefined,
+        recordCurrent: recordCurrent || undefined,
       }),
-    [state, runPhase, registration, keepOpen],
+    [state, runPhase, registration, keepOpen, recordCurrent],
   )
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
@@ -1416,6 +1424,7 @@ export function MigrationDetectionMount() {
     current: lock.state === "released",
     locked: lock.state === "held",
     lockChecked: lock.checked,
+    recordCurrent,
   })
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
