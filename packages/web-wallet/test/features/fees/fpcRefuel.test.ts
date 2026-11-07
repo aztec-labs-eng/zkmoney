@@ -88,6 +88,25 @@ describe("the FPC refuel task", () => {
     expect(log).toEqual(["0xa", "flow"])
   })
 
+  it("runs a user flow started during the first of two checks before the second", async () => {
+    const { prover, log, owe, checked } = refuels()
+    owe(fpc("0xa"))
+    owe(fpc("0xb"))
+    await settle()
+    expect(log).toEqual(["0xa"])
+    const running = prover.runUserFlow(async () => {
+      log.push("flow")
+      owe(fpc("0xa"))
+    })
+    checked.resolve()
+    await running
+    await settle()
+    expect(log).toEqual(["0xa", "flow", "0xb"])
+    // The flow owes 0xa again: its next check waits for the cooldown.
+    await vi.advanceTimersByTimeAsync(REFUEL_COOLDOWN_MS)
+    expect(log).toEqual(["0xa", "flow", "0xb", "0xa"])
+  })
+
   it("gives two sponsored flows that end in a burst one check", async () => {
     const { prover, log, owe, checked } = refuels()
     checked.resolve()

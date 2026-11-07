@@ -43,7 +43,7 @@ const cooldown = (signal: AbortSignal) =>
     signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true })
   })
 
-/** The task that runs the refuel checks a session owes, each FPC once per check. */
+/** The task that runs the refuel checks a session owes, each FPC once per run. */
 export function fpcRefuels(deps: {
   owed: Store<ReadonlyMap<string, FpcRefuelTarget>>
   refuel: ServiceInput<Pick<FpcRefuelService, "refuel">>
@@ -55,18 +55,27 @@ export function fpcRefuels(deps: {
     every: "once",
     async run({ refuel, signal }) {
       if (owed.get().size === 0) return
-      await deps.prover
-        .runBackground(async () => {
-          // Read once the prover is free: a flow that ended meanwhile joins this check. An FPC
-          // stays owed until its check ends, so a failed check leaves the rest owed.
-          for (const fpc of signal.aborted ? [] : [...owed.get().values()]) {
+      const checked = new Set<string>()
+      const next = () =>
+        [...owed.get().values()].find((fpc) => !checked.has(fpc.address.toString()))
+      try {
+        // One background proof per check, so a user flow waits for the check in flight only.
+        while (!signal.aborted && next()) {
+          await deps.prover.runBackground(async () => {
+            // Read once the prover is free: an FPC owed meanwhile joins this run. An FPC stays
+            // owed until its check ends, so a failed check leaves the rest owed.
+            const fpc = signal.aborted ? undefined : next()
+            if (!fpc) return
+            checked.add(fpc.address.toString())
             await refuel.refuel(fpc)
             const rest = new Map(owed.get())
             rest.delete(fpc.address.toString())
             owed.set(rest)
-          }
-        })
-        .finally(() => cooldown(signal))
+          })
+        }
+      } finally {
+        await cooldown(signal)
+      }
     },
   })
 }
