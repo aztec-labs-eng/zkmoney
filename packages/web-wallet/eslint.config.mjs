@@ -204,6 +204,7 @@ export default migrated({
     "src/features/deposit/depositReadErrors.ts",
     "src/features/deposit/depositValuation.ts",
     "src/features/deposit/fundingPreflight.ts",
+    "src/features/deposit/l1Balances.ts",
     "src/features/deposit/l1DepositTokenBalance.ts",
     "src/features/deposit/processingCopy.ts",
     "src/features/deposit/sentDepositRecord.ts",
