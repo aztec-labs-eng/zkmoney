@@ -193,6 +193,16 @@ const gzip = (buf) => {
   return out
 }
 
+// pins.json records the tree's version, so only that toolchain compiles.
+function toolchainBin() {
+  const version = treeAztecVersion()
+  const bin = path.join(os.homedir(), ".aztec", "versions", version, "bin")
+  if (!existsSync(path.join(bin, "aztec"))) {
+    throw new Error(`no Aztec ${version} toolchain at ${bin}; run pnpm bootstrap to install it`)
+  }
+  return bin
+}
+
 async function pin(names) {
   const pins = existsSync(PINS) ? readPins() : {}
   const dirs = new Map(
@@ -203,18 +213,12 @@ async function pin(names) {
     if (!dirs.has(name)) throw new Error(`${name}: no compilable Noir package has that name`)
     rmSync(path.join(TARGET, name), { recursive: true, force: true })
   }
-  // pins.json records the tree's version, so only that toolchain compiles.
-  const version = treeAztecVersion()
-  const bin = path.join(os.homedir(), ".aztec", "versions", version, "bin")
-  if (!existsSync(path.join(bin, "aztec"))) {
-    throw new Error(`no Aztec ${version} toolchain at ${bin}; run pnpm bootstrap to install it`)
-  }
   execFileSync("bash", ["packages/contracts/scripts/build_contracts.sh"], {
     cwd: repoRoot,
     stdio: "inherit",
     env: {
       ...process.env,
-      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      PATH: `${toolchainBin()}${path.delimiter}${process.env.PATH}`,
       PIN_REBUILD: selected.join(" "),
     },
   })
@@ -238,7 +242,7 @@ async function pin(names) {
     pins[name] = {
       dir,
       source: sourceKey(dir),
-      aztecVersion: version,
+      aztecVersion: treeAztecVersion(),
       deps: gitDeps(dir),
       artifacts,
     }
@@ -259,7 +263,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     else if (cmd === "verify") await verify()
     else if (cmd === "dirs") for (const p of Object.values(readPins())) console.log(p.dir)
     else if (cmd === "pin") await pin(rest)
-    else throw new Error("usage: pinned-contracts.mjs extract|check|verify|dirs|pin [pkg ...]")
+    else if (cmd === "toolchain") console.log(toolchainBin())
+    else
+      throw new Error(
+        "usage: pinned-contracts.mjs extract|check|verify|dirs|toolchain|pin [pkg ...]",
+      )
   } catch (err) {
     console.error(`pinned-contracts ${cmd ?? ""}: ${err.message}`)
     process.exit(1)
