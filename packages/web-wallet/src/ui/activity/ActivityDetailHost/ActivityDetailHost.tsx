@@ -57,7 +57,7 @@ import { useRemind, type RemindState } from "../../../features/contacts/useRemin
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
 import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
-import { upgradeRunAccount, upgradeRunToken } from "../../../features/migration/upgradeRunAccount"
+import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import {
   useRegistrationDepositEntry,
@@ -245,16 +245,7 @@ export function ActivityDetailHost({
   const sharePrice = savingsPosition?.sharePrice
   const settleTask = session.tasks.savingsSettle
   const depositTokens = useDepositTokens()
-  const upgradePricing: UpgradePricing = {
-    mainToken: depositTokens?.settlement.address,
-    savingsToken: savingsAsset,
-    sharePrice,
-    runToken: (run) =>
-      upgradeRunToken(session.page.config, run, {
-        main: depositTokens?.settlement.address,
-        savings: savingsAsset,
-      }),
-  }
+  const upgradePricing = useStore(session.upgradePricing)
   const timing = useSavingsMoveTiming()
   const { wallClock } = useSession().page
   const now = useStore(wallClock)

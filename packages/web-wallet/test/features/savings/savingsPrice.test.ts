@@ -13,6 +13,7 @@ import {
 } from "../../../src/features/savings/savingsTasks"
 
 const ONE = 10n ** 18n
+const ASSET = `0x${"5d".repeat(20)}`
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 function harness() {
@@ -26,7 +27,7 @@ function harness() {
     reads++
     const next = answers.shift() ?? { sharePrice: ONE, readAt: reads }
     if (next instanceof Error) throw next
-    return next
+    return { ...next, asset: ASSET }
   }
   const price = savingsPrices(
     queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() }),

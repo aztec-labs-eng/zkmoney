@@ -47,15 +47,21 @@ export const openSavingsSource = (
 /** How often the vault's share price is read while something shows it. */
 export const SAVINGS_PRICE_INTERVAL_MS = 60_000
 
+/** The vault's share price, with the Savings asset of the tuple it was read on. */
+export type ChainSavingsPrice = SavingsPrice & { asset: string }
+
 /** The vault's share price on L1; null where the profile has no Savings. */
 export async function readChainSavingsPrice(
   { config, chain }: PageFacts,
   signal: AbortSignal,
-): Promise<SavingsPrice | null> {
+): Promise<ChainSavingsPrice | null> {
   const tuple = await chain.savingsTuple.read(signal)
   if (!tuple) return null
   const vault = await chain.savingsVault(tupleField(tuple, "portal")).read(signal)
-  return readSavingsPrice(l1PublicClient(config), vault, { l1ChainId: config.l1ChainId })
+  const price = await readSavingsPrice(l1PublicClient(config), vault, {
+    l1ChainId: config.l1ChainId,
+  })
+  return { ...price, asset: tuple.underlying ?? tuple.token }
 }
 
 /**
@@ -65,9 +71,9 @@ export async function readChainSavingsPrice(
 export const savingsPrices = (
   query: QueryFactory,
   milestones: Pick<Milestones, "after">,
-  read: (signal: AbortSignal) => Promise<SavingsPrice | null>,
+  read: (signal: AbortSignal) => Promise<ChainSavingsPrice | null>,
 ) =>
-  query<[], SavingsPrice | null>("savingsPrice", {
+  query<[], ChainSavingsPrice | null>("savingsPrice", {
     poll: SAVINGS_PRICE_INTERVAL_MS,
     load: async (signal) => {
       if (!(await milestones.after({ firstBalance: true }, signal)))
@@ -77,12 +83,19 @@ export const savingsPrices = (
     stale: SAVINGS_PRICE_INTERVAL_MS,
   })()
 
+export type SavingsPriceQuery = ReturnType<typeof savingsPrices>
+
 /** The share price a move out's tray line names; a failed read is logged and names none. */
 export const exitSharePrice = async (price: Pick<QueryEntry<SavingsPrice | null>, "read">) =>
   (await bestEffort("unknown", price.read()))?.sharePrice
 
+/** A visitor's: it holds no Savings. */
+export const NO_PRICE: ReadonlyStore<QueryState<ChainSavingsPrice | null>> = memoryStore<
+  QueryState<ChainSavingsPrice | null>
+>({ status: "ready", value: null, refreshing: false }).readonly
+
 /** The vault's price a read gave, null after a failed first read; undefined before one answers. */
-export const priceOf = (read: QueryState<SavingsPrice | null>): SavingsPrice | null | undefined =>
+export const priceOf = <P extends SavingsPrice>(read: QueryState<P | null>): P | null | undefined =>
   read.status === "ready" ? read.value : read.status === "failed" ? null : undefined
 
 /** How often a pending move's deposit is looked for, shown or hidden. */

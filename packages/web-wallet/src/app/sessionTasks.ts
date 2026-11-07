@@ -45,6 +45,7 @@ import {
   type SipaBroadcastsDeps,
   type SipaProcessingState,
   type Service,
+  type UpgradePricing,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -111,6 +112,7 @@ import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
 import {
   NO_HOLDING,
+  NO_PRICE,
   NO_REPLAY,
   NO_SETTLE_DUE,
   openSavingsSource,
@@ -119,7 +121,9 @@ import {
   savingsMovesReplay,
   savingsPrices,
   savingsSettle,
+  type SavingsPriceQuery,
 } from "../features/savings/savingsTasks"
+import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import {
@@ -173,7 +177,7 @@ function accountHistory(session: Core): ReadonlyStore<AccountHistory> {
 }
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
-function views(session: Core) {
+function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
   const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = session
   const processing = session.sipaProcessingObserver()?.states ?? NOTHING_WAITS
   const reads = activityReads(transfers, paylinks, session.operations)
@@ -229,7 +233,7 @@ function views(session: Core) {
     homeRows,
     feed: feedSources(base, homeRows),
     contactActivity: contactActivity(transfers, reads, requests, withdrawals, sipaDeposits),
-    bell: bell(sources, notifications, session.page.wallClock),
+    bell: bell(sources, pricing, notifications, session.page.wallClock),
     sources,
     /** Only Settings reads it, so it is built on first read. */
     get accountHistory() {
@@ -282,8 +286,13 @@ export function sessionTasks(session: Core) {
     }
   }
   const opened = memoryStore<ReturnType<typeof views> | undefined>(undefined)
+  // The vault's share price: what Savings' figures and the bell's upgrade runs are valued at.
+  const price = signIn
+    ? savingsPrices(page.query, milestones, (signal) => readChainSavingsPrice(page, signal))
+    : null
+  const runPricing = upgradePricing(page, price ?? NO_PRICE)
   const open = () => {
-    const built = opened.get() ?? views(session)
+    const built = opened.get() ?? views(session, runPricing)
     opened.set(built)
     return built
   }
@@ -332,6 +341,7 @@ export function sessionTasks(session: Core) {
     token: Service<TokenService>,
     contacts: Contacts,
     balanceStore: BalanceStore,
+    price: SavingsPriceQuery,
   ) => {
     const claim = ticketClaim(
       { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
@@ -384,9 +394,6 @@ export function sessionTasks(session: Core) {
           milestones,
         }),
     })
-    const price = savingsPrices(page.query, milestones, (signal) =>
-      readChainSavingsPrice(page, signal),
-    )
     const savings = openSavingsSource([wallet, account, token, contractService], () =>
       openSavings({
         network: deps.page.config.network,
@@ -529,8 +536,8 @@ export function sessionTasks(session: Core) {
     return { scan, savings, settle, settleDue, replay, holding, paylinks, claim, tasks }
   }
   const work =
-    signIn && account && token && contacts && balanceStore
-      ? accountWork(signIn, account, token, contacts, balanceStore)
+    signIn && account && token && contacts && balanceStore && price
+      ? accountWork(signIn, account, token, contacts, balanceStore, price)
       : null
   const sipaKeys = account
     ? openSipaKeys(deps.page, wallet, account, () => deps.auth.getSecretKey())
@@ -790,6 +797,8 @@ export function sessionTasks(session: Core) {
       savings: work?.savings ?? null,
       /** The Savings shares at the vault's price; a visitor holds none. */
       savingsHolding: work?.holding ?? NO_HOLDING,
+      /** What values an upgrade run: the tokens it credits and the Savings share price. */
+      upgradePricing: runPricing,
       /** Whether this session rebuilt its Savings burns; a visitor's never does. */
       savingsReplayed: work?.replay.replayed ?? NO_REPLAY,
       /** What the settle pass has left; nothing for a visitor. */
@@ -838,6 +847,7 @@ declare module "../session/session" {
     savingsHolding: Services["savingsHolding"]
     savingsReplayed: Services["savingsReplayed"]
     savingsSettleDue: Services["savingsSettleDue"]
+    upgradePricing: Services["upgradePricing"]
     paylinkSweep: Services["paylinkSweep"]
   }
 }
