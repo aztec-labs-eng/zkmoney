@@ -11,7 +11,8 @@ import { parseUnits, type Address } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import type { RecordSet } from "../engine/persistentStore"
 import { isUnfundedSipaDeposit, type SipaDeposit } from "../engine/sipaDeposits"
-import { memoryStore, type ReadonlyStore } from "../engine/store"
+import { liveStore } from "../engine/liveStore"
+import type { ReadonlyStore } from "../engine/store"
 import {
   isAwaitingSweep,
   nextSipaSweepBlocker,
@@ -75,7 +76,7 @@ export type SipaCapacityKey =
 export interface SipaProcessingObserver {
   /**
    * Why each deposit waiting for its sweep waits, by lowercase address; a new value also when a portal lookup settles.
-   * The first watcher starts the capacity reads for the pending deposits; the last one stops them.
+   * Reads the pending deposits' capacity while subscribed.
    */
   readonly states: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>
   /** Undefined for a deposit that is not waiting for a sweep. */
@@ -172,10 +173,9 @@ export function createSipaProcessingObserver(
   const blockers = new Map<string, SipaSweepBlocker>()
   /** The largest funding a manual sweep read, per deposit, kept in memory while it can be newer than the store. */
   const liveFunding = new Map<string, LiveFunding>()
-  const state = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map())
-  let watchers = 0
+  /** Publishes `states`, while subscribed. */
+  let publish: ((states: ReadonlyMap<string, SipaProcessingState>) => void) | undefined
   const buckets = new Map<string, () => void>()
-  let stopDeposits: (() => void) | undefined
   let emitted = ""
   /** Bumped when a portal lookup settles, so a key change reaches subscribers even for a deposit with no reason. */
   let lookups = 0
@@ -274,7 +274,7 @@ export function createSipaProcessingObserver(
       states.push([record.sipaAddress.toLowerCase(), computed.state])
       if (computed.key) keys.set(portalCapacityKeyId(computed.key), computed.key)
     }
-    if (watchers === 0) return
+    if (!publish) return
     for (const [id, stop] of buckets) {
       if (keys.has(id)) continue
       stop()
@@ -292,7 +292,7 @@ export function createSipaProcessingObserver(
     )
     if (serialized === emitted) return
     emitted = serialized
-    state.set(new Map(states))
+    publish(new Map(states))
   }
 
   const recordOf = (sipaAddress: string) => {
@@ -344,28 +344,20 @@ export function createSipaProcessingObserver(
   }
 
   return {
-    states: {
-      get: state.get,
-      subscribe(listener) {
-        const off = state.subscribe(listener)
-        if (watchers++ === 0) {
-          stopDeposits = options.deposits.subscribe(() => update())
-          update()
-        }
-        let done = false
+    states: liveStore<ReadonlyMap<string, SipaProcessingState>>(new Map(), {
+      whileSubscribed(set) {
+        publish = set
+        const stopDeposits = options.deposits.subscribe(() => update())
+        update()
         return () => {
-          if (done) return
-          done = true
-          off()
-          if (--watchers > 0) return
-          stopDeposits?.()
-          stopDeposits = undefined
+          publish = undefined
+          stopDeposits()
           for (const stop of buckets.values()) stop()
           buckets.clear()
           emitted = ""
         }
       },
-    },
+    }),
     stateFor,
     capacityKeyFor(sipaAddress) {
       const record = recordOf(sipaAddress)
