@@ -1,6 +1,7 @@
 /** A second send waits for the first to release the anchor pin, instead of failing at once. */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
+import { provingProgress } from "@obsidion/proving-progress"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
 import {
@@ -25,7 +26,11 @@ function deferred() {
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+  provingProgress.removeAllListeners("last-send-wait")
+})
 
 describe("serialTurns", () => {
   it("runs turns in call order, and a failed turn lets the next one run", async () => {
@@ -75,80 +80,136 @@ describe("ObsidionWallet send turns", () => {
   })
 })
 
+/**
+ * A wallet over a fake PXE and node whose sends each submit a tx that expires `expiresInS` after
+ * it is proven. The node holds every tx pending until the test sets `chain.mined`; the pace moves
+ * the clock by each wait.
+ */
+function sendsOverFakeChain(expiresInS = 0) {
+  const chain = { mined: false }
+  const sent: string[] = []
+  const syncs: { mined: boolean; at: number }[] = []
+  const pxe = {
+    sync: async () => void syncs.push({ mined: chain.mined, at: Date.now() }),
+    getSyncedBlockHeader: async () => ({ globalVariables: { blockNumber: 1 } }),
+    proveTx: async () => ({
+      publicInputs: {
+        gasUsed: Gas.empty(),
+        expirationTimestamp: expiresInS ? BigInt(Math.floor(Date.now() / 1000) + expiresInS) : 0n,
+        constants: { anchorBlockHeader: { globalVariables: { timestamp: 0n } } },
+      },
+      getOffchainEffects: () => [],
+      toTx: async () => ({ getTxHash: () => TxHash.fromField(new Fr(sent.length + 1)) }),
+    }),
+  }
+  const node = {
+    getNodeInfo: async () => ({
+      l1ChainId: 1,
+      rollupVersion: 1,
+      txsLimits: { gas: { daGas: 1e9, l2Gas: 1e9 } },
+    }),
+    getTxEffect: async () => undefined,
+    sendTx: async (tx: { getTxHash(): TxHash }) => void sent.push(tx.getTxHash().toString()),
+    getTxReceipt: async (hash: TxHash) =>
+      chain.mined
+        ? new MinedTxReceipt(
+            hash,
+            TxStatus.PROPOSED,
+            TxExecutionResult.SUCCESS,
+            1n,
+            {} as never,
+            1 as never,
+            1 as never,
+            0,
+            1 as never,
+            undefined,
+          )
+        : new PendingTxReceipt(hash, undefined),
+  }
+  vi.spyOn(BaseWallet.prototype, "simulateViaEntrypoint").mockResolvedValue(
+    TxSimulationResultWithAppOffset.fromResultAndOffset(
+      {
+        privateExecutionResult: {
+          entrypoint: { offchainEffects: [], nestedExecutionResults: [] },
+        },
+        publicInputs: { gasUsed: Gas.empty() },
+      } as never,
+      0,
+    ),
+  )
+  vi.spyOn(BaseWallet.prototype, "createTxExecutionRequestFromPayloadAndFee").mockResolvedValue(
+    {} as never,
+  )
+  const wallet = new ObsidionWallet(pxe as never, node as never, "0xrollup", {
+    pace: {
+      wait: async (ms) => {
+        vi.setSystemTime(Date.now() + ms)
+        await flush()
+      },
+    },
+  })
+  const payload = { calls: [{}], authWitnesses: [], capsules: [], extraHashedArgs: [] }
+  const send = (wait?: typeof NO_WAIT) =>
+    wallet.sendTx(
+      payload as never,
+      { from: NO_FROM, wait, fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } } } as never,
+    )
+  return { chain, sent, syncs, send }
+}
+
 describe("ObsidionWallet sends after a send that did not wait", () => {
   // A pending tx's nullifiers reach the PXE only in a block: an earlier sync re-selects its notes.
   it("syncs the next send only once a block includes the last one's tx", async () => {
-    let mined = false
-    const sent: string[] = []
-    const syncs: boolean[] = []
-    const pxe = {
-      sync: async () => void syncs.push(mined),
-      getSyncedBlockHeader: async () => ({ globalVariables: { blockNumber: 1 } }),
-      proveTx: async () => ({
-        publicInputs: {
-          gasUsed: Gas.empty(),
-          expirationTimestamp: 0n,
-          constants: { anchorBlockHeader: { globalVariables: { timestamp: 0n } } },
-        },
-        getOffchainEffects: () => [],
-        toTx: async () => ({ getTxHash: () => TxHash.fromField(new Fr(sent.length + 1)) }),
-      }),
-    }
-    const node = {
-      getNodeInfo: async () => ({
-        l1ChainId: 1,
-        rollupVersion: 1,
-        txsLimits: { gas: { daGas: 1e9, l2Gas: 1e9 } },
-      }),
-      getTxEffect: async () => undefined,
-      sendTx: async (tx: { getTxHash(): TxHash }) => void sent.push(tx.getTxHash().toString()),
-      getTxReceipt: async (hash: TxHash) =>
-        mined
-          ? new MinedTxReceipt(
-              hash,
-              TxStatus.PROPOSED,
-              TxExecutionResult.SUCCESS,
-              1n,
-              {} as never,
-              1 as never,
-              1 as never,
-              0,
-              1 as never,
-              undefined,
-            )
-          : new PendingTxReceipt(hash, undefined),
-    }
-    vi.spyOn(BaseWallet.prototype, "simulateViaEntrypoint").mockResolvedValue(
-      TxSimulationResultWithAppOffset.fromResultAndOffset(
-        {
-          privateExecutionResult: {
-            entrypoint: { offchainEffects: [], nestedExecutionResults: [] },
-          },
-          publicInputs: { gasUsed: Gas.empty() },
-        } as never,
-        0,
-      ),
-    )
-    vi.spyOn(BaseWallet.prototype, "createTxExecutionRequestFromPayloadAndFee").mockResolvedValue(
-      {} as never,
-    )
-    const wallet = new ObsidionWallet(pxe as never, node as never, "0xrollup", {
-      pace: { wait: () => new Promise((r) => setTimeout(r, 1)) },
-    })
-    const payload = { calls: [{}], authWitnesses: [], capsules: [], extraHashedArgs: [] }
-    const opts = {
-      from: NO_FROM,
-      wait: NO_WAIT,
-      fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } },
-    }
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { chain, sent, syncs, send } = sendsOverFakeChain()
 
-    await wallet.sendTx(payload as never, opts as never)
-    const second = wallet.sendTx(payload as never, opts as never)
+    await send(NO_WAIT)
+    const second = send(NO_WAIT)
     await flush()
-    expect(syncs).toEqual([false])
-    mined = true
+    expect(syncs.map((s) => s.mined)).toEqual([false])
+    chain.mined = true
     await second
-    expect(syncs).toEqual([false, true])
+    expect(syncs.map((s) => s.mined)).toEqual([false, true])
     expect(sent).toHaveLength(2)
+  })
+
+  it("syncs the next send once the last one's tx expires, though no block includes it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { syncs, send } = sendsOverFakeChain(60)
+
+    await send(NO_WAIT)
+    const expiresAt = syncs[0]!.at + 60_000
+    await send(NO_WAIT)
+    expect(syncs[1]!.at).toBeGreaterThanOrEqual(expiresAt - 1_000)
+    expect(syncs[1]!.at).toBeLessThan(expiresAt + 2_000)
+  })
+
+  it("reports the wait for the last send's tx while it lasts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { chain, send } = sendsOverFakeChain()
+    const waits: boolean[] = []
+    provingProgress.on("last-send-wait", (e: { waiting: boolean }) => waits.push(e.waiting))
+
+    await send(NO_WAIT)
+    expect(waits).toEqual([])
+    const second = send(NO_WAIT)
+    await flush()
+    expect(waits).toEqual([true])
+    chain.mined = true
+    await second
+    expect(waits).toEqual([true, false])
+  })
+
+  it("leaves nothing to wait for after a send that waited for its own receipt", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { chain, syncs, send } = sendsOverFakeChain()
+    const waits: boolean[] = []
+    provingProgress.on("last-send-wait", (e: { waiting: boolean }) => waits.push(e.waiting))
+    chain.mined = true
+
+    await send()
+    await send(NO_WAIT)
+    expect(syncs).toHaveLength(2)
+    expect(waits).toEqual([])
   })
 })

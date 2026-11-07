@@ -136,6 +136,14 @@ class ProvingProgressEmitter extends EventEmitter {
   }
 
   /**
+   * A send waits until a block includes the last send's tx, or it expires: `last-send-wait` with
+   * `waiting: true` as the wait starts and `false` as it ends.
+   */
+  emitLastSendWait(waiting: boolean) {
+    this.emit("last-send-wait", { waiting })
+  }
+
+  /**
    * Bracket a manual signing ceremony — emitted around the passkey /
    * WebAuthn assertion (a system modal whose duration depends on the user, not
    * the prover). UIs that show a time-based proving affordance (e.g. a fixed

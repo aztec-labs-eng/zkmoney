@@ -792,9 +792,9 @@ export class ObsidionWallet extends BaseWallet {
   /**
    * Drives provingProgress events around the upstream send.
    *
-   * Emits: reset on entry; Simulating right before `pxe.proveTx` (inside `proveTxWithProgress`;
-   * Witgen/Proving come only from an injected prover that emits them); Mining after
-   * `toTx()` and right before `aztecNode.sendTx`.
+   * Emits: the last-send wait while it waits for the last send's tx; reset on entry; Simulating
+   * right before `pxe.proveTx` (inside `proveTxWithProgress`; Witgen/Proving come only from an
+   * injected prover that emits them); Mining after `toTx()` and right before `aztecNode.sendTx`.
    *
    * Builds, proves and submits inside `withProvingScope`. Persist happens after a successful
    * submit, so a submit error has nothing to clean up.
@@ -813,21 +813,27 @@ export class ObsidionWallet extends BaseWallet {
     })
   }
 
-  /** The tx the last send submitted, until the next send waits for it. */
-  private submitted: TxHash | undefined
+  /** The tx the last send submitted and when it expires, until a block or the next send sees it. */
+  private submitted: { txHash: TxHash; expiresAtMs: number } | undefined
 
   /**
    * The PXE sees a note spent only once a block holds its nullifier, so a send that syncs while the
    * last send's tx is pending selects the same notes. A `NO_WAIT` send ends at submit. Waits for a
-   * proposed block, the tip the PXE syncs to, or for the tx to be dropped or time out.
+   * proposed block, the tip the PXE syncs to, until the tx is dropped or expires.
    */
   private async lastSendIncluded(): Promise<void> {
-    const txHash = this.submitted
+    const last = this.submitted
     this.submitted = undefined
-    if (!txHash) return
-    await waitForTx(this.aztecNode, txHash, { waitForStatus: TxStatus.PROPOSED }, this.pace).catch(
-      () => undefined,
-    )
+    const timeout = last ? (last.expiresAtMs - Date.now()) / 1000 : 0
+    if (!last || timeout <= 0) return
+    provingProgress.emitLastSendWait(true)
+    await waitForTx(
+      this.aztecNode,
+      last.txHash,
+      { waitForStatus: TxStatus.PROPOSED, timeout },
+      this.pace,
+    ).catch(() => undefined)
+    provingProgress.emitLastSendWait(false)
   }
 
   private async sendPinned<W extends InteractionWaitOptions = undefined>(
@@ -1126,9 +1132,8 @@ export class ObsidionWallet extends BaseWallet {
           if (await this.aztecNode.getTxEffect(txHash)) {
             throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
           }
-          await opts.onTxHash?.(txHash.toString(), {
-            expiresAtMs: txExpiresAtMs(provenTx.publicInputs.expirationTimestamp),
-          })
+          const expiresAtMs = txExpiresAtMs(provenTx.publicInputs.expirationTimestamp)
+          await opts.onTxHash?.(txHash.toString(), { expiresAtMs })
 
           // The op id and the client-side txHash let the caller stamp the real hash on its row
           // before submit (`trackSubmission`), without waiting for the post-mining patch.
@@ -1138,7 +1143,7 @@ export class ObsidionWallet extends BaseWallet {
           await this.aztecNode.sendTx(tx).catch((err) => {
             throw this.contextualizeError(err, inspect(tx))
           })
-          this.submitted = txHash
+          this.submitted = { txHash, expiresAtMs }
           this.log.info(`Sent transaction ${txHash}`)
 
           // Only after a successful submit (a persist-error tx is still on-chain, so before the
@@ -1209,6 +1214,7 @@ export class ObsidionWallet extends BaseWallet {
         { ...this.defaultWaitOpts, ...waitOpts },
         this.pace,
       )
+      this.submitted = undefined
       provingProgress.emitStageComplete(ProvingStage.Mining, opId)
 
       if (receipt.isMined() && receipt.debugLogs?.length) {
