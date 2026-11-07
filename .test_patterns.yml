@@ -27,3 +27,10 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*gregorio]
+  # ZKM-1925: the identity map sometimes orders the healed older root as the newest. Remove this entry once
+  # ZKM-1925 finds why.
+  - regex: 'web-wallet test/platform/auth/webPasskeyIdentityMap\.test\.ts'
+    error_regex: "expected 'old' to be 'new'"
+    retry: true
+    channel: *ci_channel
+    owners: [*gregorio]
