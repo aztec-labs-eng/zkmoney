@@ -52,7 +52,8 @@ const PLAIN = new Set([
 /** Services the session builds once something asks: a value stands as the one each builds. */
 const ASKED = new Set(["sipaDiscovery"])
 
-const isResource = (value: unknown) => typeof value === "object" && !!value && "start" in value
+const isResource = (value: unknown) =>
+  typeof value === "object" && !!value && ("start" in value || "ready" in value)
 
 /**
  * A test page, `over` in place, whose `switchTo` opens real sessions. `testPage` stubs it, so it

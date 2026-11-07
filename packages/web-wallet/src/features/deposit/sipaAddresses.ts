@@ -223,7 +223,7 @@ export async function deriveSipa(
 export interface SipaAddressesDeps {
   page: PageFacts
   store: SipaDeposits
-  wallet: Resource<ObsidionWallet>
+  wallet: Service<ObsidionWallet>
   keys: Resource<SipaKeys>
   discovery: () => Service<SipaDiscovery>
   /** Whose pooled addresses a hand-out takes. */
@@ -424,8 +424,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       )
         throw new AddressesPublishingError()
       const [wallet, keys] = await Promise.all([
-        // eslint-disable-next-line local/legacy-read -- ZKM-1914
-        readyValue(deps.wallet, opts?.signal),
+        deps.wallet.ready(opts?.signal),
         // eslint-disable-next-line local/legacy-read -- ZKM-1914
         readyValue(deps.keys, opts?.signal),
       ])
@@ -444,7 +443,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
      */
     async recordShown(sipa: Address): Promise<boolean> {
       // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const [wallet, keys] = await Promise.all([readyValue(deps.wallet), readyValue(deps.keys)])
+      const [wallet, keys] = await Promise.all([deps.wallet.ready(), readyValue(deps.keys)])
       // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const tuple = await readyValue(deps.page.chain.oxideTuple)
       const factory = requireTupleField(tuple, "sipaFactory") as Address

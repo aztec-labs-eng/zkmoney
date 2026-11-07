@@ -14,7 +14,6 @@ import {
 } from "../core/services/transactions/TransferEventScanner"
 import { bestEffort, WalletError } from "./errors"
 import { BOOT_WAIT_MS, type After } from "./milestones"
-import type { Resource } from "./resource"
 import type { ServiceInput } from "./service"
 import { task, within, type Needs, type RunCtx, type Task } from "./runtime"
 import type { ReadonlyStore } from "./store"
@@ -137,7 +136,7 @@ type SavingsToken = { tokenService: BalanceReader & { tokenAddress: { toString()
 
 /** Savings' token, looked up after the first balance; from then on its shares are read beside Main's. */
 export function savingsLookup<W, A>(deps: {
-  wallet: Resource<W>
+  wallet: ServiceInput<W>
   account: ServiceInput<A>
   lookup(wallet: W, account: A): Promise<SavingsToken | undefined>
   scan: Pick<TransferScan, "alsoRead" | "refreshBalance">
@@ -240,7 +239,7 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
 }
 
 export interface PreviousAccountHistoryDeps {
-  wallet: Resource<ObsidionWallet>
+  wallet: ServiceInput<ObsidionWallet>
   account: ServiceInput<ObsidionAccount>
   /** One scan of the account's deposit addresses, with no claim; answers whether it read all. */
   read(wallet: ObsidionWallet): Promise<boolean>
@@ -265,7 +264,7 @@ export function previousAccountHistory(deps: PreviousAccountHistoryDeps): Task {
 }
 
 export interface PreviousAccountFindDeps {
-  wallet: Resource<ObsidionWallet>
+  wallet: ServiceInput<ObsidionWallet>
   account: ServiceInput<ObsidionAccount>
   /** Finds the account from the session's keys and record, and saves it for the feed and bell. */
   find(wallet: ObsidionWallet): Promise<unknown>

@@ -1,12 +1,18 @@
 /**
- * The page's wallet: one PXE per page, over the store the active tab opened. Lazy, so a pay page
- * that waits for a start boots nothing until a screen needs it. A failed boot waits for a reload.
+ * The page's wallet: one PXE per page, over the store the active tab opened. It boots once the page
+ * wants it, so a pay page boots nothing until a screen needs it. A failed boot waits for a reload.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
-import { memoryStore, resource, type ReadonlyStore, type Resource } from "@obsidion/front-core"
+import {
+  memoryStore,
+  service,
+  WalletError,
+  type ReadonlyStore,
+  type Service,
+} from "@obsidion/front-core"
 import { ObsidionWallet, type ContractServiceFactory } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { fireEvent } from "../lib/analytics"
@@ -104,6 +110,9 @@ export const createWallet =
     )
   }
 
+/** Never settles: the page is reloading, so the boot stays pending. */
+const reloading = () => new Promise<never>(() => {})
+
 /**
  * Boots the PXE. A tab another tab took over while it booted keeps it pending: it is reloading, and
  * closed the store under the PXE, so a failure is expected. A failed module download reloads the
@@ -123,45 +132,51 @@ async function boot(
       ...provingDevice(),
     })
     clearDownloadReloads()
-    return isActiveTab() ? wallet : undefined
+    return isActiveTab() ? wallet : reloading()
   } catch (e) {
-    if (!isActiveTab()) return undefined
+    if (!isActiveTab()) return reloading()
     const error = isNodeFetchFailure(e) ? new NodeUnreachableError(e) : e
-    if (isModuleDownloadFailure(error) && takeDownloadReload()) return void reloadPage()
+    if (isModuleDownloadFailure(error) && takeDownloadReload()) {
+      void reloadPage()
+      return reloading()
+    }
     throw error
   }
 }
 
 /** The page's wallet, the no-wallet stand-in until the active tab opens its store. */
 export interface PageWallet {
-  /** Pending until `openWallet`: demo mode opens none. */
-  wallet: Resource<ObsidionWallet>
-  /** A screen asked for the opened wallet. */
-  walletStarted: ReadonlyStore<boolean>
+  /** Pending until the page wants it over an opened store: demo mode opens none. `ready()` wants it. */
+  wallet: Service<ObsidionWallet>
+  /** The page wants the wallet; the PXE boots while it holds. */
+  walletWanted: ReadonlyStore<boolean>
+  /** The boot asks for the wallet. Before `openWallet` it asks for nothing. */
+  wantWallet(): void
   /** Builds the wallet over the active tab's store; the first call wins. */
   openWallet(node: AztecNode, target: PxeTarget, create: CreateWallet): void
 }
 
-/** A start before the store opens boots nothing, even once it opens. */
+/** A want before the store opens boots nothing, even once it opens. */
 export function createPageWallet(contractService: ContractServiceFactory): PageWallet {
-  const started = memoryStore(false)
-  let opened: (() => Promise<ObsidionWallet | undefined>) | undefined
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const built = resource("wallet", { from: [], lazy: true, backoff: "manual" }, async () =>
-    opened?.(),
-  )
-  return {
-    wallet: {
-      ...built,
-      start() {
-        if (!opened) return
-        started.set(true)
-        built.start()
-      },
+  const wanted = memoryStore(false)
+  const opened = memoryStore<(() => Promise<ObsidionWallet>) | undefined>(undefined)
+  const wallet = service(
+    "wallet",
+    { from: [], when: wanted.readonly, dispose: (w) => w.pxe.stop(), retry: "manual" },
+    () => {
+      const open = opened.get()
+      if (!open) throw new WalletError("invariant", "the wallet is wanted before its store opened")
+      return open()
     },
-    walletStarted: started.readonly,
+  )
+  const wantWallet = () => void (opened.get() && wanted.set(true))
+  return {
+    // A flow that waits for the wallet asks for it, as a boot screen does.
+    wallet: { ...wallet, ready: (signal) => (wantWallet(), wallet.ready(signal)) },
+    walletWanted: wanted.readonly,
+    wantWallet,
     openWallet(node, target, create) {
-      opened ??= () => boot(node, target, create, contractService)
+      if (!opened.get()) opened.set(() => boot(node, target, create, contractService))
     },
   }
 }

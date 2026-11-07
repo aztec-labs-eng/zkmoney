@@ -119,7 +119,7 @@ export interface SipaPipelineDeps {
   store: SipaDeposits
   registrations: Registrations
   db: Pick<Database, "get" | "write">
-  wallet: Resource<ObsidionWallet>
+  wallet: ServiceInput<ObsidionWallet>
   keys: Resource<SipaKeys>
   discovery: () => Service<SipaDiscovery>
   deployments: Resource<ResolverDeploymentsRead>

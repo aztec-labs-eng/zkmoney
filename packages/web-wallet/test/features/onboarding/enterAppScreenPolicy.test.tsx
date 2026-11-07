@@ -231,7 +231,7 @@ async function openPage() {
     contractService: openContractService({} as never),
   })
   page.openWallet({} as never, target, async () => ({ wallet: true, node: {} } as never))
-  page.wallet.start()
+  page.wantWallet()
   await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
   assignReads(page.chain, { oxideTuple: h.getOxideTuple })
   const deps = pageSessionDeps(page)

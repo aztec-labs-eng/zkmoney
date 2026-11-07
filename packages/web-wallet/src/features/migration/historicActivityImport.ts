@@ -10,10 +10,8 @@ import {
   task,
   type Contacts,
   type HistoricActivityImported,
-  type Resource,
   type RetiredDatabase,
-  type Task,
-} from "@obsidion/front-core"
+  type Task, type ServiceInput } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { Session, SessionDeps } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
@@ -65,7 +63,7 @@ export function importHistoricActivityOnce(
  * a failed import is tried again next boot. They wait for the wallet: the rows carry its network.
  */
 export function historicImports(
-  wallet: Resource<unknown>,
+  wallet: ServiceInput<unknown>,
   { storageId, contacts }: { storageId: string; contacts: Contacts },
   own: ImportSession,
   imports = {
