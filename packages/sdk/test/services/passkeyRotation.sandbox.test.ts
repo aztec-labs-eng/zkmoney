@@ -604,23 +604,19 @@ describe("backup passkey rotation on the sandbox L1", () => {
   let oneApplied: TransactionReceipt
 
   it(
-    "finds the route dead until the subsidy pays a profit, has a cap, and holds the token",
+    "finds the route live on its row alone, whatever the subsidy pays or holds",
     async () => {
-      const reason = async () => {
-        const read = await liveness()
-        return read.live ? "live" : read.reason
-      }
       await configureSubsidy({ profit: 0n, max: 0n, minCredited: 0n })
-      expect(await reason()).toBe("the subsidy pays no relayer profit")
-      await configureSubsidy({ profit: TIP, max: 0n, minCredited: 0n })
-      expect(await reason()).toBe("the subsidy's cap is zero")
-      await configureSubsidy(LIVE_SUBSIDY)
-      expect(await reason()).toBe("the subsidy holds none of the token")
-      await mintTestTokens(relayerWallet, publicClient, l1.testToken, depositSubsidy, SUBSIDY_FUNDS)
-      const live = await liveness()
-      expect(live).toMatchObject({
+      expect(await liveness()).toMatchObject({
         live: true,
         row: { sweepTip: TIP, beneficiaryFee: 0n },
+        config: { targetRelayerProfit: 0n, maxSubsidyPerOperation: 0n, minCreditedAmount: 0n },
+        balance: 0n,
+      })
+      await configureSubsidy(LIVE_SUBSIDY)
+      await mintTestTokens(relayerWallet, publicClient, l1.testToken, depositSubsidy, SUBSIDY_FUNDS)
+      expect(await liveness()).toMatchObject({
+        live: true,
         config: {
           targetRelayerProfit: TIP,
           maxSubsidyPerOperation: SUBSIDY_CAP,
