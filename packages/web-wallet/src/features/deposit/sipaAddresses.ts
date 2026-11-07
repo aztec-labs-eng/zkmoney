@@ -344,8 +344,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     keys: SipaKeys,
     maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   ) => {
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    const tuple = await readyValue(deps.page.chain.oxideTuple)
+    const tuple = await deps.page.chain.oxideTuple.read()
     const oldestDay = (Date.now() - maxAgeMs) / DAY_MS
     const account = keys.recipient.toString()
     const pooled = (await loadRecords(store.view)).filter((r) =>
@@ -406,8 +405,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         signal?: AbortSignal
       },
     ): Promise<DepositAddress> {
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const tuple = await readyValue(deps.page.chain.oxideTuple)
+      const tuple = await deps.page.chain.oxideTuple.read()
       const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
       const account = deps.identity.get().value?.address
       const pooled = account && (await handOutPooled(account, tuple, SIPA_POOL_MAX_AGE_MS, true))
@@ -444,8 +442,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     async recordShown(sipa: Address): Promise<boolean> {
       // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const [wallet, keys] = await Promise.all([deps.wallet.ready(), readyValue(deps.keys)])
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const tuple = await readyValue(deps.page.chain.oxideTuple)
+      const tuple = await deps.page.chain.oxideTuple.read()
       const factory = requireTupleField(tuple, "sipaFactory") as Address
       const implementation = await readDepositSIPAImplementation(
         l1PublicClient(deps.page.config),
@@ -478,8 +475,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     async readyAddress(maxAgeMs: number): Promise<{ address: Address; day: number } | null> {
       const account = deps.identity.get().value?.address
       if (!account) return null
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const tuple = await readyValue(deps.page.chain.oxideTuple)
+      const tuple = await deps.page.chain.oxideTuple.read()
       const pooled = await handOutPooled(account, tuple, maxAgeMs, false)
       wanted = Math.min(wanted ?? maxAgeMs, maxAgeMs)
       void deps.wake(pool)

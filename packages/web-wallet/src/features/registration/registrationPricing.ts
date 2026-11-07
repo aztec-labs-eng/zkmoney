@@ -4,7 +4,6 @@ import type { RegistrationSchedule } from "@obsidion/core/types"
 import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
 import {
   deploymentSipaRoute,
-  readyValue,
   resource,
   useResource,
   useStore,
@@ -28,8 +27,7 @@ export const chainPricing = (page: () => PageFacts): PricingReads => ({
   sweepFee: async () =>
     readDepositFee(
       l1PublicClient(page().config),
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      deploymentSipaRoute(await readyValue(page().chain.oxideTuple), OxideSipaIntent.Registration),
+      deploymentSipaRoute(await page().chain.oxideTuple.read(), OxideSipaIntent.Registration),
     ),
   schedule: () => readRegistrationSchedule(page()),
 })

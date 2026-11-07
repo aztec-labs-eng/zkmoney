@@ -124,7 +124,7 @@ import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { runLinkBurn } from "./linkBurn"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { canCancelAt, linkMadeBy, readyValue } from "@obsidion/front-core"
+import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
@@ -1176,8 +1176,7 @@ export async function registrationSlice(
   if (noteAmount === undefined) {
     throw new RegistrationFundingError("unpriced", "the link's amount is unknown")
   }
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
+  const tuple = await deps.session.page.chain.oxideTuple.read()
   const unpriced = (what: string, err: unknown) =>
     new RegistrationFundingError(
       "unpriced",
@@ -1333,8 +1332,7 @@ async function seedRegistrationBurn(
   const store = deps.session.withdrawals
   await store.ready
   const token = await deps.tokenService.fetchTokenInformation()
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const tuple = await readyValue(deps.session.page.chain.oxideTuple)
+  const tuple = await deps.session.page.chain.oxideTuple.read()
   const localId = newWithdrawalLocalId()
   const startTime = Date.now()
   await store.create({
@@ -1359,7 +1357,12 @@ async function seedRegistrationBurn(
     deployment: await currentDeployment(tuple),
   })
   // The claim's own write sends the operation.
-  const submission = trackWithdrawalSubmission(deps.session.page.prover.progress, store, localId, operationId)
+  const submission = trackWithdrawalSubmission(
+    deps.session.page.prover.progress,
+    store,
+    localId,
+    operationId,
+  )
   return {
     /** Saves the burn's hash on its record; rejects when it did not persist. */
     stamp: (hash: string, w?: Write) => submission.stampIn(hash, w),
@@ -1520,8 +1523,7 @@ async function claimLinkToL1Flow(
   const decimals = tokenDecimalsForNetwork(config.network)
   assertWithinWithdrawalLimit(
     amount,
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    await readyValue(chain.txAmountCap(tuple.portal as Address)),
+    await chain.txAmountCap(tuple.portal as Address).read(),
     "link",
     decimals,
   )

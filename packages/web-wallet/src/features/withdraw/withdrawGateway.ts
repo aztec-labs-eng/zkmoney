@@ -43,7 +43,6 @@ import {
   trackWithdrawalSubmission,
   withdrawalRecipients,
   bestEffort,
-  readyValue,
   task,
   within,
   WalletError,
@@ -210,11 +209,13 @@ async function rescanToken(
       accountAddress: owner,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
-        // eslint-disable-next-line local/legacy-read -- ZKM-1914
-        readyValue(deps.readExecutor(address, executorKind(address))).catch((err: unknown) => {
-          forget()
-          throw err
-        }),
+        deps
+          .readExecutor(address, executorKind(address))
+          .read()
+          .catch((err: unknown) => {
+            forget()
+            throw err
+          }),
     }),
     store: deps.store,
     keep: deps.keep,
@@ -331,10 +332,16 @@ export async function runBurn<R extends BurnResult>(
     operationId: op.operationId,
     networkId: wallet.networkId,
   })
-  const submission = trackWithdrawalSubmission(session.page.prover.progress, store, localId, op.operationId, {
-    db,
-    operations,
-  })
+  const submission = trackWithdrawalSubmission(
+    session.page.prover.progress,
+    store,
+    localId,
+    op.operationId,
+    {
+      db,
+      operations,
+    },
+  )
   let result: R
   try {
     await input.onSeeded?.(record)
@@ -439,8 +446,7 @@ export async function planSwapLeg(
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const tuple = source ?? (await readyValue(reads.oxideTuple))
+  const tuple = source ?? (await reads.oxideTuple.read())
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
   const nonce = Fr.random().toString() as Hex
@@ -530,8 +536,7 @@ async function submitSponsoredWithdrawalFlow(
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
   const { decimals } = await kit.tokenService.fetchTokenInformation()
   const amount = parseUnits(amountDisplay, decimals)
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  assertWithinWithdrawalLimit(amount, await readyValue(deps.session.page.chain.currentTxAmountCap))
+  assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
   const ctx = await burnContext(kit, recipient)
   const swap = await planSwapLeg(
     deps.session.page.chain,
@@ -563,8 +568,7 @@ export async function burnContext(deps: WithdrawKit, recipient: Address) {
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
   const { chain } = deps.session.page
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const tuple = await readyValue(chain.oxideTuple)
+  const tuple = await chain.oxideTuple.read()
   const unit = await tokenMetadata({ chain }, bridgeUnderlying(tuple) as Address)
   return {
     tokenSymbol: unit.symbol,

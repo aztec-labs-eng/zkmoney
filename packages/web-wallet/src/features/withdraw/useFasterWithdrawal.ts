@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 import {
-  readyValue,
   service,
   WithdrawalSpeedupEstimator,
   type BurnDurations,
@@ -73,8 +72,7 @@ export const loadFasterWithdrawal = async (
   page: Pick<Session["page"], "config" | "chain" | "speedupEstimator">,
 ): ReturnType<LoadFasterWithdrawal> => {
   const { config, chain } = page
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const tuple = await readyValue(chain.oxideTuple)
+  const tuple = await chain.oxideTuple.read()
   const publicClient = l1PublicClient(config)
   const estimator = await page.speedupEstimator.ready()
   const estimate = await estimator.estimate(await burnLanding(durations))

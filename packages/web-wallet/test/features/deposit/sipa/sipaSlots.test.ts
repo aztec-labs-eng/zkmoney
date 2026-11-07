@@ -20,6 +20,7 @@ import {
   unpublishedSlots,
 } from "../../../../src/features/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
+import { answered } from "../../../support/query"
 
 const MAX_NONCE = 1_000_000
 const nonceOf = (slot: number) => MAX_NONCE - 1 - slot
@@ -120,7 +121,7 @@ describe("the unpublished slot cap", () => {
     // The derivation's first L2 read: past the cap, the derivation is under way.
     const getBlock = vi.fn(() => new Promise<never>(() => {}))
     const addresses = createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
+      page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
       store,
       wallet: fixed("wallet", { node: { getBlock } } as never),
       keys: fixed("keys", { recipient: { toString: () => USER } } as never),

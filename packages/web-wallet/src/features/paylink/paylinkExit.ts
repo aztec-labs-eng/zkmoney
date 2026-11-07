@@ -26,7 +26,6 @@ import {
 } from "@obsidion/core/constants"
 import {
   bestEffort,
-  readyValue,
   withdrawalRecipients,
   paylinkIdentity,
   type AddressScreener,
@@ -176,8 +175,7 @@ async function cashOutLinkFlow(
   const decimals = tokenDecimalsForNetwork(deps.session.page.config.network)
   assertWithinWithdrawalLimit(
     amount,
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    await readyValue(deps.session.page.chain.txAmountCap(tuple.portal as Address)),
+    await deps.session.page.chain.txAmountCap(tuple.portal as Address).read(),
     "link",
     decimals,
   )
@@ -188,8 +186,7 @@ async function cashOutLinkFlow(
   const tokenAddress = note.tokenAddress
   const [signer, token] = await Promise.all([
     historicTeeSigner(deps.session.page.chain, tuple),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(deps.session.page.chain.tokenImmutablesOf(tuple.l2Token)),
+    deps.session.page.chain.tokenImmutablesOf(tuple.l2Token).read(),
   ])
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns escrow recovery.

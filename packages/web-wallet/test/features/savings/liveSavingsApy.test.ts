@@ -6,6 +6,7 @@ import { encodeAbiParameters, toFunctionSelector, type Hex } from "viem"
 import { PORTAL } from "../../fixtures/sandboxProfile"
 import { createPageChain } from "../../../src/app/pageChain"
 import { sandboxConfig } from "../../support/seedBootConfig"
+import { testQuery } from "../../support/query"
 
 const MANIFEST_URL = "http://profile-oxide.test/sandbox.json"
 const L1_URL = "http://profile-l1.test"
@@ -100,7 +101,7 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 /** A page over the sandbox config, with chain reads of its own. */
-const page = () => ({ config, chain: createPageChain(config) })
+const page = () => ({ config, chain: createPageChain(config, testQuery()) })
 
 const gateway = () => import("../../../src/features/savings/savingsGateway")
 

@@ -15,7 +15,6 @@ import {
   unreadDeposits,
   withNotes,
   withOperation,
-  readyValue,
   type BackupRotationRecord,
   type OutcomeNode,
   type PaylinkRecord,
@@ -259,12 +258,10 @@ export async function buildBackupFlowDeps(input: {
   if (!credentialId) throw new Error("wallet locked")
   const rootKey = await sessionRootKey(session, wallet)
   const { keys, rootPubkeyHex } = rootKey
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const envTuple = await readyValue(chain.feeTokenBridgeTuple)
+  const envTuple = await chain.feeTokenBridgeTuple.read()
   const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(chain.oxideEnv),
+    chain.oxideEnv.read(),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")

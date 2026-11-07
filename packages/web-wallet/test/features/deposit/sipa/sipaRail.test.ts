@@ -16,6 +16,7 @@ import {
 } from "@obsidion/sdk"
 import { sipaKeysResource } from "../../../../src/features/deposit/sipaRail"
 import { defaultConfig } from "../../../support/page"
+import { answered } from "../../../support/query"
 
 const TUPLE = {
   rollupVersion: "1",
@@ -48,7 +49,7 @@ describe("sipaKeysResource", () => {
 
     const keys = await readyValue(
       sipaKeysResource(
-        { config: defaultConfig, chain: { oxideTuple: fixed("tuple", TUPLE) } } as never,
+        { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
         fixed("wallet", undefined as unknown as ObsidionWallet),
         fixed("account", account),
         async () => msk,

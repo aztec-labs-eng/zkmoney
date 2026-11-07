@@ -4,7 +4,6 @@ import {
   AccountServiceError,
   composeWireNameHash,
   deriveBootstrapKey,
-  readyValue,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
@@ -61,8 +60,7 @@ export async function grantPastUser(
   proven: PastUserProof,
   tag: string,
 ): Promise<string> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const tuple = await readyValue(chain.oxideTuple)
+  const tuple = await chain.oxideTuple.read()
   const nameHash = composeWireNameHash(tag, requireTupleField(tuple, "ensDomain"))
   try {
     const client = new AccountServiceClient(config.accountServiceUrl, { readOnly: true })

@@ -23,7 +23,6 @@ import {
   deriveStealthKey,
   keyedService,
   readResolverDeployments,
-  readyValue,
   resource,
   setupSipaDiscovery,
   sipaRowFundingTokens,
@@ -49,8 +48,7 @@ export async function pinnedToken(
 
 /** The pinned table's rows the pipeline claims through, each token's metadata read off L1. */
 export async function railRows({ config, chain }: PageFacts): Promise<SipaRow[]> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const table = await readyValue(chain.deploymentTable)
+  const table = await chain.deploymentTable.read()
   return sipaRows(table, config.l1ChainId, (token) => tokenMetadata({ chain }, token))
 }
 
@@ -87,8 +85,7 @@ export function sipaKeysResource(
     async ([, account]) => {
       const msk = await secretKey()
       if (!msk) return undefined
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const tuple = await readyValue(page.chain.oxideTuple)
+      const tuple = await page.chain.oxideTuple.read()
       return {
         account,
         recipient: account.getAddress(),
@@ -123,8 +120,7 @@ export function openSipaDiscovery(
     "sipaDiscovery",
     { from: [wallet, contractService], retry: { baseMs: 5_000, maxMs: 300_000 } },
     async (_, [wallet, contractService]) => {
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const tuple = await readyValue(chain.oxideTuple)
+      const tuple = await chain.oxideTuple.read()
       const { address: sponsorFpc } = await contractService.getContractRecord(
         DEFAULT_CONTRACTS.claimFpc,
       )
@@ -167,8 +163,7 @@ export function resolverDeploymentsResource(
     "resolverDeployments",
     { from: [keys], lazy: true, backoff: "manual" },
     async ([keys]) => {
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const tuple = await readyValue(chain.oxideTuple)
+      const tuple = await chain.oxideTuple.read()
       const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
       const deployments = await readResolverDeployments({
         publicClient: l1PublicClient(config),

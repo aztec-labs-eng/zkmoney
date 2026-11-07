@@ -144,8 +144,7 @@ export interface SipaPipelineDeps {
 /** A pass's inputs read once per run. */
 async function railInputs(page: PageFacts, store: SipaDeposits, networkId: string) {
   const { config } = page
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const tuple = await readyValue(page.chain.oxideTuple)
+  const tuple = await page.chain.oxideTuple.read()
   const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
   // Every sweep recorded before rows was claimed through the pinned bridge.
   await store.stampSweepRows(networkId, {
@@ -212,9 +211,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
         (await deps.page.chain.scans.range(publicClient, inputs.tuple, head)).fromBlock,
-      txAmountCap: (row: SipaRow) =>
-        // eslint-disable-next-line local/legacy-read -- ZKM-1914
-        readyValue(deps.page.chain.txAmountCap(row.portal, publicClient)),
+      txAmountCap: (row: SipaRow) => deps.page.chain.txAmountCap(row.portal).read(),
     }
   }
 

@@ -5,7 +5,7 @@
  */
 import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import { readyValue, type SipaDeposit } from "@obsidion/front-core"
+import { type SipaDeposit } from "@obsidion/front-core"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import type { Session } from "../../../session/session"
@@ -49,10 +49,8 @@ export async function findFrozenDeposit(
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(session.page.chain.oxideTuple),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(session.page.chain.retiredRollupSources),
+    session.page.chain.oxideTuple.read(),
+    session.page.chain.retiredRollupSources.read(),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   for (const tuple of sources) {

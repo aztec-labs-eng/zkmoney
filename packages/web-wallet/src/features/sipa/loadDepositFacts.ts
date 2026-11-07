@@ -9,12 +9,7 @@ import {
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import {
-  depositRows,
-  depositTokenRoutes,
-  readyValue,
-  type SipaFundingToken,
-} from "@obsidion/front-core"
+import { depositRows, depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { useSession } from "../../session/session"
@@ -58,8 +53,7 @@ export function settlementOf(tokens: DepositTokens, token: DepositTokenOption): 
 
 /** A token's ERC-20 symbol and decimals, off the page's read. */
 export const tokenMetadata = ({ chain }: Pick<PageFacts, "chain">, token: Address) =>
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  readyValue(chain.tokenMetadata(token))
+  chain.tokenMetadata(token).read()
 
 /** The chain whose SIPA swap rule applies. A dev demo shows the mainnet shape on any chain. */
 function swapChainId(config: WebWalletConfig): bigint {
@@ -76,10 +70,8 @@ export async function loadDepositTokens(
   intent: SipaIntentName = "deposit",
 ): Promise<DepositTokens> {
   const [{ pinned }, table] = await Promise.all([
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(chain.oxideDeployment),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(chain.deploymentTable),
+    chain.oxideDeployment.read(),
+    chain.deploymentTable.read(),
   ])
   const routes = depositTokenRoutes(table, swapChainId(config), intent)
   if (routes.length === 0) {
@@ -272,8 +264,7 @@ export async function loadDepositDisplayFacts(
   token?: Pick<DepositTokenOption, "settlesIn">,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositDisplayFacts> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const { deployment, pinned } = await readyValue(chain.oxideDeployment)
+  const { deployment, pinned } = await chain.oxideDeployment.read()
   const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
   const bridge = bridgeByToken(deployment, settlesIn)
   if (!bridge || !deployment.forwardingTable) {

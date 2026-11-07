@@ -9,7 +9,6 @@ import {
   latestRegistration,
   memoryStore,
   normalizeTag,
-  readyValue,
   selectPendingExit,
   TxInFlightError,
   valueOf,
@@ -1653,8 +1652,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
           }
           if (!peekTicketSignup(tabStash)?.paid)
             prewarmGoldenTicket(session.page.preparedTicket, chain, ticketFragment)
-          // eslint-disable-next-line local/legacy-read -- ZKM-1914
-          await readyValue(session.page.chain.oxideEnv)
+          await session.page.chain.oxideEnv.read()
         }
         void bestEffort("unknown", warm())
       }

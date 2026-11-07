@@ -217,7 +217,9 @@ export function openPage(
     { ...core, signing: prover.signing },
     () => followSavedSession(core.device, sessions),
   )
-  const chain = createPageChain(config, contractServiceOptions.resolveClassArtifact, primed)
+  const pace = pagePace()
+  const query = queries({ pace, visible: documentVisible })
+  const chain = createPageChain(config, query, contractServiceOptions.resolveClassArtifact, primed)
   // The Main token's co-signer; it shares every token's fleet signers.
   const teeSignerSource = createOxideTeeSignerSource({
     l1RpcUrl: config.l1RpcUrl,
@@ -241,8 +243,6 @@ export function openPage(
   })
   const wagmi = wagmiConfig(config)
   const noirWasm = pageNoirWasm()
-  const pace = pagePace()
-  const query = queries({ pace, visible: documentVisible })
   const page: Page = {
     config,
     chain,

@@ -29,7 +29,6 @@ import {
   balanceMovingNow,
   BROADCAST_WAIT_MS,
   BroadcastDeferred,
-  readyValue,
   sipaDeployArgCandidates,
   type Resource,
   WalletError,
@@ -146,8 +145,7 @@ async function broadcastLanded(
   if (!salt || keys?.status !== "ready") return false
 
   await sipaDiscovery().ready()
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const tuple = await readyValue(session.page.chain.oxideTuple)
+  const tuple = await session.page.chain.oxideTuple.read()
   const events = await fetchSipaEvents(
     wallet,
     AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
@@ -304,8 +302,7 @@ export function slotExecutor(
       // The broadcast pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.value.recipient.toString()))
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      const tuple = await readyValue(session.page.chain.oxideTuple)
+      const tuple = await session.page.chain.oxideTuple.read()
 
       const contractService = await session.contractService.ready()
       let sponsor: ClaimSponsorContext
@@ -338,8 +335,7 @@ export async function broadcastTxHashes(
   user: AztecAddress,
   fromBlock: number,
 ): Promise<Set<string>> {
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  const tuple = await readyValue(session.page.chain.oxideTuple)
+  const tuple = await session.page.chain.oxideTuple.read()
 
   await session.sipaDiscovery().ready()
   const token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))

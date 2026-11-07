@@ -1,4 +1,3 @@
-import { readyValue } from "@obsidion/front-core"
 import { useEffect, useState } from "react"
 import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -134,8 +133,7 @@ function routeFee(
  * no amount at all prices the route on a reference amount.
  */
 const simulateSwap: SimulateSwap = async (args, page) =>
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  simulateSwapForTuple(args, await readyValue(page.chain.oxideTuple), page)
+  simulateSwapForTuple(args, await page.chain.oxideTuple.read(), page)
 
 export async function simulateSwapForTuple(
   args: SwapArgs,

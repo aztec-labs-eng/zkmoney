@@ -4,7 +4,6 @@ import {
   pubkeyToR1KeyArg,
   readSavingsPrice,
   readSavingsVault,
-  readyValue,
   savingsValue,
   UpgradeActivity,
   WalletSyncCoordinator,
@@ -55,10 +54,8 @@ export async function webAccountRecordStale(
   const { config, chain: pageChain } = session.page
   const [keys, current, metadataCurrent] = await Promise.all([
     collectOnboardingKeys(session, account),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(pageChain.oxideTuple),
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    readyValue(pageChain.feeTokenBridgeTuple),
+    pageChain.oxideTuple.read(),
+    pageChain.feeTokenBridgeTuple.read(),
   ])
   return accountRecordStale({
     account,
@@ -136,8 +133,7 @@ export async function createWebMetadataMigration(params: {
       sourceSweptDeposits(scan),
       sourceSavingsDeposits({
         ...scan,
-        // eslint-disable-next-line local/legacy-read -- ZKM-1914
-        sourceTuples: [params.historic, ...(await readyValue(pageChain.retiredRollupSources))],
+        sourceTuples: [params.historic, ...(await pageChain.retiredRollupSources.read())],
       }),
     ])
     const all = [...sipas.descriptors, ...savings, ...(params.extraDeposits ?? [])]
@@ -149,8 +145,7 @@ export async function createWebMetadataMigration(params: {
    * reads as none: that source cannot move yet, and no other source is blocked.
    */
   const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    const { deployment } = await readyValue(pageChain.oxideDeployment).catch((error) => {
+    const { deployment } = await pageChain.oxideDeployment.read().catch((error) => {
       throw new ManifestUnavailableError(error)
     })
     try {
@@ -188,8 +183,7 @@ export async function createWebMetadataMigration(params: {
     contracts: params.contractService,
     tokenService: params.toTokenService,
     current: params.current,
-    // eslint-disable-next-line local/legacy-read -- ZKM-1914
-    metadataCurrent: await readyValue(pageChain.feeTokenBridgeTuple).catch((error) => {
+    metadataCurrent: await pageChain.feeTokenBridgeTuple.read().catch((error) => {
       throw new ManifestUnavailableError(error)
     }),
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
