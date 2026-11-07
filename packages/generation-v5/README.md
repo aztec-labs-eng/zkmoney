@@ -13,12 +13,12 @@ The build checks out the wallet commit in `source.json` at `.source/`, extracts 
 
 The bundle's Noir artifacts come from two pins, and `scripts/pins.mjs` checks every file's sha256 before it extracts it:
 
-- `pinned/v5-wallet-artifacts.tar.gz` holds the wallet commit's own contracts and circuits. `pinned/v5-wallet-artifacts.json` records each file's sha256 and each contract's class id.
+- `pinned/v5-wallet-artifacts.tar.gz` holds the wallet commit's own contracts and circuits. `pinned/v5-wallet-artifacts.json` records the wallet commit, each file's sha256 and each contract's class id. The build fails when that commit is not `walletCommit`, or when the `oxidePin` commit does not descend from the wallet commit's vendored Oxide.
 - Oxide's v5 token, broadcaster and refund circuits come from Oxide's pin, `noir-projects/pinned-noir-artifacts.tar.gz`, at the `oxidePin` commit in `source.json`, on Oxide's `v5-pinned` branch.
 
 Each pinned file names its source paths from the bundle's fixed roots (`v5-wallet/`, `nargo/`), so a pinned build gives the same bundle as a build from source.
 
-To move the wallet pin, change `walletCommit` to a v5 commit. In a checkout of that commit, put the v5 toolchain on `PATH` and run `pnpm install` and `pnpm build-contracts`. Then run `GENERATION_V5_SOURCE=<that checkout> node scripts/pins.mjs pin` and commit `pinned/`. The adapter in `adapter/` compiles against that commit's packages, and the build typechecks it there.
+To move the wallet pin, change `walletCommit` to a v5 commit. In a checkout of that commit, put the v5 toolchain on `PATH` and run `pnpm install` and `pnpm build-contracts`. Then run `GENERATION_V5_SOURCE=<that checkout> node scripts/pins.mjs pin` with GNU tar on `PATH`, and commit `pinned/`. The adapter in `adapter/` compiles against that commit's packages, and the build typechecks it there.
 
 ## Check
 

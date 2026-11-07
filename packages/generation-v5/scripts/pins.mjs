@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url"
 const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 export const WALLET_ARCHIVE = path.join(pkg, "pinned/v5-wallet-artifacts.tar.gz")
 export const WALLET_MANIFEST = path.join(pkg, "pinned/v5-wallet-artifacts.json")
-const { oxidePin } = JSON.parse(readFileSync(path.join(pkg, "source.json"), "utf8"))
+const { walletCommit, oxidePin } = JSON.parse(readFileSync(path.join(pkg, "source.json"), "utf8"))
 
 // The Oxide contracts the v5 wallet bundles and the refund circuits it proves with.
 const OXIDE_CONTRACTS = ["oxide_token_contract", "broadcaster_contract"]
@@ -50,6 +50,9 @@ const fromOxide = (text) =>
 const sha256 = (data) => createHash("sha256").update(data).digest("hex")
 const targetOf = (source) => path.join(source, "packages/contracts/src/artifacts/target")
 
+const headOf = (source) =>
+  execFileSync("git", ["-C", source, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()
+
 const readMember = (archive, member) =>
   execFileSync("tar", ["-xzOf", archive, `./${member}`], { maxBuffer: 1 << 30 })
 
@@ -62,14 +65,21 @@ const oxideFile = (source, file) =>
 
 // Calls fn with a reader of Oxide's v5 pin that checks each file against Oxide's manifest.
 function withOxidePin(source, fn) {
-  execFileSync("git", [
-    "-C",
-    path.join(source, "vendor/oxide"),
-    "fetch",
-    "--quiet",
-    "origin",
-    oxidePin.commit,
-  ])
+  const vendor = path.join(source, "vendor/oxide")
+  execFileSync("git", ["-C", vendor, "fetch", "--quiet", "origin", oxidePin.commit])
+  // Oxide's v5-pinned branch builds on the Oxide commit that the wallet commit vendors.
+  try {
+    execFileSync("git", [
+      "-C",
+      vendor,
+      "merge-base",
+      "--is-ancestor",
+      headOf(vendor),
+      oxidePin.commit,
+    ])
+  } catch {
+    throw new Error(`oxidePin ${oxidePin.commit} does not descend from ${source}'s vendor/oxide`)
+  }
   const archive = path.join(mkdtempSync(path.join(tmpdir(), "oxide-v5-pin-")), "pin.tar.gz")
   writeFileSync(archive, oxideFile(source, "pinned-noir-artifacts.tar.gz"))
   try {
@@ -89,7 +99,11 @@ function withOxidePin(source, fn) {
 export function extractContracts(source) {
   const target = targetOf(source)
   const wallet = JSON.parse(readFileSync(WALLET_MANIFEST, "utf8"))
-  for (const [member, { sha256: expected }] of Object.entries(wallet)) {
+  if (wallet.walletCommit !== walletCommit)
+    throw new Error(
+      `pinned/ holds ${wallet.walletCommit}'s artifacts, not ${walletCommit}'s: re-pin`,
+    )
+  for (const [member, { sha256: expected }] of Object.entries(wallet.artifacts)) {
     const bytes = readMember(WALLET_ARCHIVE, member)
     if (sha256(bytes) !== expected) throw new Error(`pinned/${member} differs from its manifest`)
     mkdirSync(path.dirname(path.join(target, member)), { recursive: true })
@@ -111,9 +125,7 @@ export function extractContracts(source) {
  */
 export function extractRefundCircuits(source) {
   const vendor = path.join(source, "vendor/oxide")
-  const vendorSha = execFileSync("git", ["-C", vendor, "rev-parse", "HEAD"], {
-    encoding: "utf8",
-  }).trim()
+  const vendorSha = headOf(vendor)
   withOxidePin(source, (_, member) => {
     for (const name of OXIDE_CIRCUITS) {
       const dir = path.join(vendor, "noir-projects", name, "target")
@@ -126,13 +138,15 @@ export function extractRefundCircuits(source) {
 
 /** Re-pins the v5 wallet's own artifacts from a checkout that built them from source. */
 async function pin(source) {
+  if (headOf(source) !== walletCommit)
+    throw new Error(`${source} is not at walletCommit ${walletCommit}`)
   const target = targetOf(source)
   const require = createRequire(path.join(source, "packages/contracts/package.json"))
   const { loadContractArtifact } = await import(require.resolve("@aztec/stdlib/abi"))
   const { getContractClassFromArtifact } = await import(require.resolve("@aztec/stdlib/contract"))
   const stage = mkdtempSync(path.join(tmpdir(), "v5-wallet-pin-"))
   try {
-    const manifest = {}
+    const artifacts = {}
     for (const name of readdirSync(target).sort()) {
       if (name.startsWith(".") || OXIDE_CONTRACTS.includes(name)) continue
       for (const file of readdirSync(path.join(target, name)).sort()) {
@@ -148,7 +162,7 @@ async function pin(source) {
           entry.classId = (
             await getContractClassFromArtifact(loadContractArtifact(json))
           ).id.toString()
-        manifest[`${name}/${file}`] = entry
+        artifacts[`${name}/${file}`] = entry
       }
     }
     mkdirSync(path.dirname(WALLET_ARCHIVE), { recursive: true })
@@ -172,8 +186,8 @@ async function pin(source) {
       { maxBuffer: 1 << 30 },
     )
     writeFileSync(WALLET_ARCHIVE, execFileSync("gzip", ["-9n"], { input: tar, maxBuffer: 1 << 30 }))
-    writeFileSync(WALLET_MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`)
-    console.log(`pinned ${Object.keys(manifest).length} v5 wallet artifacts`)
+    writeFileSync(WALLET_MANIFEST, `${JSON.stringify({ walletCommit, artifacts }, null, 2)}\n`)
+    console.log(`pinned ${Object.keys(artifacts).length} v5 wallet artifacts`)
   } finally {
     rmSync(stage, { recursive: true, force: true })
   }
