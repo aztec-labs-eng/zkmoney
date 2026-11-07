@@ -183,6 +183,7 @@ export function SwapExitModal({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setRefused(e.message)
         return
       }

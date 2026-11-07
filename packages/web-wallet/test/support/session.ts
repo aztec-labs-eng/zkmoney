@@ -49,7 +49,7 @@ const PLAIN = new Set([
   "railPending",
 ])
 
-const isResource = (value: unknown) => typeof value === "object" && !!value && "demand" in value
+const isResource = (value: unknown) => typeof value === "object" && !!value && "start" in value
 
 /**
  * A test page, `over` in place, whose `switchTo` opens real sessions. `testPage` stubs it, so it

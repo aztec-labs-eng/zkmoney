@@ -100,13 +100,13 @@ describe("registrationDetection", () => {
     const h = harness()
     const registrations = view(records)
     const reads = later<WebDetectionDeps>("registrationReads")
-    const demand = vi.fn()
+    const start = vi.fn()
     const tick = vi.fn(async () => ({ outcome: "pending" as const, nextMs: 0 }))
     reads.ready({} as WebDetectionDeps)
     h.tasks.push(
-      registrationDetection({ view: registrations.readonly }, { ...reads.resource, demand }, tick),
+      registrationDetection({ view: registrations.readonly }, { ...reads.resource, start }, tick),
     )
-    return { h, registrations, demand, tick }
+    return { h, registrations, start, tick }
   }
 
   it("ticks every 45 s while a record waits on a deposit, and pauses while hidden", async () => {
@@ -118,11 +118,11 @@ describe("registrationDetection", () => {
     const d = detection([])
     d.h.start()
     await vi.advanceTimersByTimeAsync(90_000)
-    expect(d.demand).not.toHaveBeenCalled()
+    expect(d.start).not.toHaveBeenCalled()
     expect(d.tick).not.toHaveBeenCalled()
     d.registrations.set({ records: [pendingRecord()], loaded: true, failed: false })
     await vi.advanceTimersByTimeAsync(45_000)
-    expect(d.demand).toHaveBeenCalled()
+    expect(d.start).toHaveBeenCalled()
     expect(d.tick).toHaveBeenCalledTimes(1)
   })
 

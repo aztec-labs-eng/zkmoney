@@ -1,5 +1,5 @@
-// Which components have styles of their own, for slice-check's component-folder rule. Tests:
-// `node --test scripts/slice-check-styles.test.mjs`.
+// Which components have styles of their own, for debt-check's component-folder rule. Tests:
+// `node --test scripts/debt-check-styles.test.mjs`.
 
 const CLASS = /^[a-z][\w-]*$/i
 const COMPARED_BEFORE = /[!=]==?\s*$/

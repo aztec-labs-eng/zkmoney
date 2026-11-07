@@ -57,7 +57,7 @@ export function detectionCadence(record: PendingRegistrationRecord | null, nextM
 }
 
 /**
- * Carries the open registration to its close. No open record, no RPC: `reads` is demanded only
+ * Carries the open registration to its close. No open record, no RPC: `reads` is started only
  * for one. A failed tick backs off.
  */
 export function registrationDetection(

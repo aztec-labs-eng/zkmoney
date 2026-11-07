@@ -49,7 +49,7 @@ export function accountResource(deps: AccountDeps): AccountResource {
   return {
     ...state,
     name: unlocked.name,
-    demand: unlocked.demand,
+    start: unlocked.start,
     retry: unlocked.retry,
     close: unlocked.close,
     handOff: (account) => handed.set(account),

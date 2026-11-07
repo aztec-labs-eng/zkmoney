@@ -6,6 +6,7 @@
 #   scripts/run_test.sh tf-check        the Terraform format and validation check, with the pinned Terraform
 #   scripts/run_test.sh stand-ins-only  that a test is refused anvil, a local network and docker, and every package
 #                                       runner holds to it
+#   scripts/run_test.sh debt-check      the refactor's debt rules over what HEAD adds since its merge base with main
 # A package with needs of its own (a config per kind of file, a database) has its own scripts/run_test.sh, which this
 # hands the test to. Every test runs under scripts/stand-ins-only.sh.
 set -euo pipefail
@@ -25,8 +26,7 @@ fi
 case "$1" in
   graph-check)
     pnpm graph:check
-    exec node --test .github/scripts/check-manifest-factory.test.mjs \
-      .github/scripts/publish-manifest.seed-envelope.test.mjs .github/scripts/dist-cache-keys.test.mjs \
+    exec node --test '.github/scripts/*.test.mjs' \
       'iac/modules/app-tier/**/*.test.mjs' iac/accounts/prod/function/apex-links.test.mjs
     ;;
   tf-check)
@@ -34,6 +34,10 @@ case "$1" in
     data=$(mktemp -d)
     trap 'rm -r "$data"' EXIT
     PATH=$PWD/.test-all/bin/terraform-1.10.5:$PATH TF_DATA_DIR=$data .github/scripts/tf-check.sh
+    ;;
+  debt-check)
+    node --test scripts/debtTags.test.mjs scripts/debt-check-styles.test.mjs scripts/comments.test.mjs
+    exec node scripts/debt-check.mjs
     ;;
   stand-ins-only)
     for cmd in anvil aztec docker; do

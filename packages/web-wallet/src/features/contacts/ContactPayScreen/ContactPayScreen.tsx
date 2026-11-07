@@ -200,6 +200,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (phase !== "sent") return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(finish, 1500)
     return () => clearTimeout(timer)
   }, [phase, finish])

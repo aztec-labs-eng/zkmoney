@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { classesOf, classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
+import { classesOf, classUsersOf, hasOwnStyles } from "./debt-check-styles.mjs"
 
 const shared = `<div className="ww-send-to__note">x</div>`
 const ownStylesOf = (component) => hasOwnStyles(component, classUsersOf([component, shared]))

@@ -9,7 +9,7 @@ import {
   openedSession,
   switchSession,
 } from "../../src/session/session"
-import { bootWaitsForDemand } from "../../src/ui/PxeBoot"
+import { bootWaitsForStart } from "../../src/ui/PxeBoot"
 import { testWalletDbs } from "../support/fakeWalletDb"
 import { seedDeviceKeys, testCore, testPage } from "../support/page"
 
@@ -97,6 +97,6 @@ describe("the session's identity", () => {
     const { identity, device } = openedSession.get()!
     expect(identity.get()).toMatchObject({ failed: true })
     expect(enteredIdentity(identity.get(), device.get().passkeyMap, "localhost")).toBeUndefined()
-    expect(bootWaitsForDemand(identity.get(), "/pay/river")).toBe(false)
+    expect(bootWaitsForStart(identity.get(), "/pay/river")).toBe(false)
   })
 })
