@@ -213,11 +213,13 @@ function portalWithRoom(availableAtomic: bigint) {
   const observer = createSipaProcessingObserver({
     deposits: session.sipaDeposits.view,
     capacity: (key) => registry.store(key),
-    readTerms: async () => ({
-      portal: PORTAL,
-      token: TOKEN,
-      depositFee: DAI / 10n,
-      txAmountCap: 10_000n * DAI,
+    terms: testQuery()("terms", {
+      load: async () => ({
+        portal: PORTAL,
+        token: TOKEN,
+        depositFee: DAI / 10n,
+        txAmountCap: 10_000n * DAI,
+      }),
     }),
     l1ChainId: 11155111,
   })

@@ -69,6 +69,9 @@ const lower = (address: string) => address.toLowerCase()
 /** How long a read of the table's rows is reused. The owner can change a row at any time. */
 export const DEPLOYMENT_TABLE_TTL_MS = 30_000
 
+/** How long a failed SIPA terms read waits before it reads again, while a deposit's reason is shown. */
+const TERMS_RETRY_MS = 15_000
+
 /** How long a resolver-operator selection is reused. Selecting one scans the deployment's whole
  *  operator log history, and the tag step starts it ahead of the claim. */
 export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
@@ -166,17 +169,17 @@ export function createPageChain(
   const portalTerms = query<[SipaRecordRoute, string | undefined], SipaPortalTerms>(
     "sipaPortalTerms",
     {
-      load: async (route, token) => {
-        const { loadDepositTokens, settlementToken } = await depositFacts()
-        const tokens = await loadDepositTokens(
-          { config, chain: reads },
-          sipaIntentName(route.intent),
-        )
+      load: async (route, token, signal) => {
+        const [{ recordedRowToken }, pinned] = await Promise.all([
+          depositFacts(),
+          deployment.read(signal),
+        ])
         return readSipaPortalTerms(client(), {
           ...route,
-          token: settlementToken(tokens, token) ?? tokens.settlement.address,
+          token: recordedRowToken(config, pinned, sipaIntentName(route.intent), token),
         })
       },
+      retry: { baseMs: TERMS_RETRY_MS, maxMs: TERMS_RETRY_MS },
     },
   )
   const tagResolutions = query<[string], RegistryTagResolution>("tagResolution", {

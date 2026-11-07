@@ -1,11 +1,14 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../session/pageChain"
 import { useCallback, useEffect, useState } from "react"
-import { formatUnits, type Address } from "viem"
-import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
+import { formatUnits, getAddress, type Address } from "viem"
+import { depositPayoutTokenFor, MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
   bridgeByToken,
   SIPA_INTENT_NAMES,
+  sipaIntentToken,
+  type PinnedOxideDeployment,
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
@@ -300,6 +303,24 @@ export function settlementSymbol(
 ): string {
   const funded = token && tokens?.options.find((t) => sameAddress(t.address, token))
   return funded && tokens ? settlementOf(tokens, funded).symbol : fallback
+}
+
+/**
+ * The row token a recorded SIPA's funds in `token` settle on, by the swap rule and the intent's row
+ * rule: the pinned bridge's underlying for a record that predates token tracking. Reads nothing.
+ */
+export function recordedRowToken(
+  config: WebWalletConfig,
+  { deployment, pinned }: PinnedOxideDeployment,
+  intent: SipaIntentName,
+  token: string | undefined,
+): Address {
+  const funded = token
+    ? getAddress(
+        depositPayoutTokenFor(swapChainId(config), EthAddress.fromString(token)).toString(),
+      )
+    : pinned.underlying
+  return sipaIntentToken(deployment, intent, funded) as Address
 }
 
 /**
