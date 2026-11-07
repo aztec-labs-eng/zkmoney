@@ -1,7 +1,6 @@
 use crate::test::utils::{
     approve, close_down, deploy_pot, execute, expire, invite_claimed, join, link, MIN, new_member,
-    no_invites, open, open_with, pay, pot_config, POT_SECRET, propose, refund, wallet, World,
-    world,
+    no_invites, open, open_with, pay, pot_config, POT_SECRET, propose, refund, wallet, World, world,
 };
 use aztec::protocol::address::AztecAddress;
 use pot_lib::{config::compute_link_invitee, MAX_MEMBERS, proposal::Proposal};
