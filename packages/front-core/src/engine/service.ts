@@ -1,0 +1,145 @@
+import { logger } from "../utils/logger"
+import { bestEffort, WalletError } from "./errors"
+import type { Backoff, Input, Resource, ResourceState, Values } from "./resource"
+import { memoryStore, type ReadonlyStore } from "./store"
+
+/**
+ * An object with a lifetime, such as a PXE or a token service. It is built once every input is
+ * ready. An input that changes or leaves ready aborts the build in flight and disposes the value it
+ * replaces, and `close()` disposes it too. Its state has the resource shape, so a service is an
+ * input of a resource or a task and a resource is an input of a service.
+ */
+
+export type ServiceState<T> = ResourceState<T>
+
+export interface Service<T> extends ReadonlyStore<ServiceState<T>> {
+  readonly name: string
+  /** The value once built. Rejects when a build fails, the service closes, or `signal` aborts. */
+  ready(signal?: AbortSignal): Promise<T>
+  /** Builds again now, ahead of any backoff; the only retry of a "manual" service. */
+  retry(): void
+  /** Aborts the build in flight and disposes the value. */
+  close(): void
+}
+
+export interface ServiceSpec<From, T> {
+  /** Services, resources, or any store of their state. A lazy resource is started. */
+  from: From
+  /** Releases a value the service no longer holds. A failure is logged. */
+  dispose?: (value: T) => void | Promise<void>
+  /** A failed build retries after `baseMs`, doubling to `maxMs`; "manual" waits for `retry()`. */
+  retry: Backoff | "manual"
+}
+
+const startable = (input: Input<unknown>): input is Resource<unknown> => "start" in input
+
+export function service<const From extends readonly Input<unknown>[], T>(
+  name: string,
+  spec: ServiceSpec<From, T>,
+  build: (inputs: Values<From>, signal: AbortSignal) => Promise<T>,
+): Service<T> {
+  const state = memoryStore<ServiceState<T>>({ status: "pending" })
+  let closed = false
+  /** The input values of the build in flight or of the value in place. */
+  let built: unknown[] | undefined
+  let run: AbortController | undefined
+  let failures = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const dispose = (value: T) => {
+    if (spec.dispose) void bestEffort("unknown", Promise.resolve(value).then(spec.dispose))
+  }
+
+  const release = (next: ServiceState<T>) => {
+    clearTimeout(timer)
+    run?.abort()
+    run = undefined
+    built = undefined
+    const now = state.get()
+    if (now.status === "ready") dispose(now.value)
+    if (now.status !== "pending" || next.status !== "pending") state.set(next)
+  }
+
+  const inputs = (): unknown[] | undefined => {
+    const states = spec.from.map((input) => input.get())
+    return states.every((s) => s.status === "ready")
+      ? states.map((s) => (s as { value: unknown }).value)
+      : undefined
+  }
+
+  const buildFrom = (values: unknown[]) => {
+    release({ status: "pending" })
+    const current = (run = new AbortController())
+    built = values
+    const { signal } = current
+    new Promise<T>((resolve) => resolve(build(values as Values<From>, signal))).then(
+      (value) => {
+        if (signal.aborted) return dispose(value)
+        failures = 0
+        state.set({ status: "ready", value })
+      },
+      (error: unknown) => {
+        if (signal.aborted) return
+        logger.warn(`[service] ${name} failed:`, error)
+        if (spec.retry === "manual") return state.set({ status: "failed", error })
+        failures++
+        const delay = Math.min(spec.retry.baseMs * 2 ** (failures - 1), spec.retry.maxMs)
+        state.set({ status: "failed", error, retryAt: Date.now() + delay })
+        timer = setTimeout(() => follow(true), delay)
+      },
+    )
+  }
+
+  /** Builds once every input is ready, unless the value in place was built from the same ones. */
+  const follow = (force = false) => {
+    if (closed) return
+    const values = inputs()
+    if (!values) return release({ status: "pending" })
+    const same = built?.length === values.length && values.every((v, i) => Object.is(v, built?.[i]))
+    if (force || !same) buildFrom(values)
+  }
+
+  const startInputs = () => {
+    for (const input of spec.from) if (startable(input)) input.start()
+  }
+
+  const offs = spec.from.map((input) => input.subscribe(() => follow()))
+  startInputs()
+  follow()
+
+  return {
+    ...state.readonly,
+    name,
+    ready: (signal) =>
+      new Promise<T>((resolve, reject) => {
+        let done = false
+        const end = (settle: () => void) => {
+          done = true
+          off()
+          signal?.removeEventListener("abort", aborted)
+          settle()
+        }
+        const aborted = () => end(() => reject(new WalletError("aborted", `${name} aborted`)))
+        const check = () => {
+          if (done) return
+          const now = state.get()
+          if (now.status === "ready") end(() => resolve(now.value))
+          else if (now.status === "failed") end(() => reject(now.error))
+        }
+        const off = state.subscribe(check)
+        if (signal?.aborted) return aborted()
+        signal?.addEventListener("abort", aborted)
+        check()
+      }),
+    retry() {
+      startInputs()
+      follow(true)
+    },
+    close() {
+      if (closed) return
+      closed = true
+      for (const off of offs) off()
+      release({ status: "failed", error: new WalletError("aborted", `${name} closed`) })
+    },
+  }
+}

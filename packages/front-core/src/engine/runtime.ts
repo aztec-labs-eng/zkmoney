@@ -3,7 +3,7 @@ import { logger } from "../utils/logger"
 import type { Database } from "./database"
 import { bestEffort, WalletError } from "./errors"
 import type { After, Milestone, Milestones } from "./milestones"
-import type { Backoff, Resource } from "./resource"
+import type { Backoff, Input } from "./resource"
 import type { ReadonlyStore } from "./store"
 
 /**
@@ -17,8 +17,8 @@ import type { ReadonlyStore } from "./store"
  * task hidden or a need not ready.
  */
 
-export type Needs = Record<string, Resource<unknown>>
-export type Ready<N extends Needs> = { [K in keyof N]: N[K] extends Resource<infer V> ? V : never }
+export type Needs = Record<string, Input<unknown>>
+export type Ready<N extends Needs> = { [K in keyof N]: N[K] extends Input<infer V> ? V : never }
 
 export interface RunBase {
   /**
