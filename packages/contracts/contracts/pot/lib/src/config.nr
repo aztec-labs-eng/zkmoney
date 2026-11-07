@@ -20,8 +20,8 @@ pub struct PotConfig {
     pub threshold: u8,
     /// One per invite.
     pub max_members: u8,
-    /// From this unix time the pot only refunds. Every pot expires, so its funds are out before
-    /// the network is migrated.
+    /// From this unix time the pot only refunds. Should be set far enough before the network is
+    /// migrated for every member to take their refund.
     pub expires_at: u64,
 }
 
