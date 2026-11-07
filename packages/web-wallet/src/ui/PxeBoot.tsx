@@ -32,7 +32,6 @@ import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 import { openedSession, type Session } from "../session/session"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
-import { createExternalState } from "../lib/externalState"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { NodeUnreachableError } from "../platform/wallet"
 
@@ -381,8 +380,8 @@ const mountedSplashes: { inShell: boolean; covers: boolean }[] = []
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let bootScreenShown = false
 /** The app has drawn its first screen, so a screen standing in for it must go. */
-// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1778 ZKM-1914
-const firstScreen = createExternalState(false)
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+const firstScreen = memoryStore(false)
 
 export function useFirstScreenShown(): boolean {
   return useSyncExternalStore(firstScreen.subscribe, firstScreen.get)

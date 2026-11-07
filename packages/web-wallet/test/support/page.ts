@@ -47,6 +47,7 @@ import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 import { highFees } from "../../src/features/fees/highFees"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
 import { pageTokenServices } from "../../src/features/token/tokenServices"
+import { pageBackupReminder } from "../../src/features/backupPasskey/backupReminder"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
@@ -167,6 +168,8 @@ export function testPage(
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
     screening: screenings(query, passThroughScreener),
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
+    notificationsOpen: memoryStore(false),
+    backupReminder: pageBackupReminder(),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
     fpcRefuel: never("fpcRefuel"),

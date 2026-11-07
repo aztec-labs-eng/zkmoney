@@ -1,5 +1,5 @@
 import { Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
-import { useCallback, useSyncExternalStore } from "react"
+import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   bestEffort,
@@ -9,7 +9,6 @@ import {
   type NotificationEntry,
   type OperationRecord,
 } from "@obsidion/front-core"
-import { createExternalState } from "../../lib/externalState"
 import { fmt } from "../../lib/fmt"
 import { rowTimestamp } from "../format"
 import { Modal } from "../Modal"
@@ -26,12 +25,10 @@ import { pendingTicketRegistration } from "../../features/paylink/ticketContinua
 import { TabLine, type TabPlace } from "../../features/operations/TabLine"
 import styles from "./NotificationsPanel.module.css"
 
-// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1778 ZKM-1914
-const panelOpen = createExternalState(false)
-
-/** Panel visibility, shared so any flow can open what the bell owns. */
+/** Panel visibility, the page's, so any flow can open what the bell owns. */
 export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] {
-  return [useSyncExternalStore(panelOpen.subscribe, panelOpen.get), panelOpen.set]
+  const open = useSession().page.notificationsOpen
+  return [useStore(open), open.set]
 }
 
 /** SF Symbol names the entries carry → web-ds glyphs. */

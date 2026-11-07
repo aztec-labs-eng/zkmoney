@@ -2,14 +2,14 @@
  * "Notify me when ready": a browser notification when a run this page watches ends. It reaches an
  * open tab only.
  */
+import { memoryStore } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
-import { createExternalState } from "../../lib/externalState"
 
 /** A page can show a notification. Android's browsers show them only from a service worker. */
 export const notifySupported = () =>
   typeof Notification !== "undefined" && !/Android/i.test(navigator.userAgent)
-// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1625 ZKM-1914
-const armed = createExternalState(false)
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+const armed = memoryStore(false)
 
 /** The user asked to be notified. */
 export const useNotifyArmed = () => useSyncExternalStore(armed.subscribe, armed.get)

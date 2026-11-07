@@ -1,5 +1,5 @@
 import { semiDeviceBound } from "@obsidion/passkey-web"
-import { createExternalState } from "../../lib/externalState"
+import { memoryStore } from "@obsidion/front-core"
 import type { BackupRecord } from "../../platform/auth/WebPasskeyIdentityMap"
 
 /**
@@ -37,13 +37,15 @@ export function backupReminderApplies(facts: BackupReminderFacts): boolean {
   return deviceBound(record) && !hasBackup(record)
 }
 
-/** "Not now" hides the reminder until the page loads again, the next session. */
-// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1710 ZKM-1914
-export const backupReminderDismissed = createExternalState(false)
+/** The page's reminder state. */
+export const pageBackupReminder = () => ({
+  /** "Not now" hides the reminder until the page loads again, the next session. */
+  dismissed: memoryStore(false),
+  /**
+   * Set when the Passkeys sheet reads more than one key on the account. Held for the page, which
+   * serves one account; the next sign-in here writes the chain's key set to the record.
+   */
+  seenOnChain: memoryStore(false),
+})
 
-/**
- * Set when the Passkeys sheet reads more than one key on the account. Held for the page, which
- * serves one account; the next sign-in here writes the chain's key set to the record.
- */
-// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1710 ZKM-1914
-export const backupSeenOnChain = createExternalState(false)
+export type BackupReminder = ReturnType<typeof pageBackupReminder>
