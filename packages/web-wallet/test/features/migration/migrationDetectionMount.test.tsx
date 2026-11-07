@@ -155,6 +155,7 @@ vi.mock("../../../src/session/session", async () => {
     },
     balanceStore: stored.balances,
     registrations,
+    savingsHolding: { get: () => h.savings, subscribe: () => () => {} },
   }
   return {
     openedSession: core.memoryStore({ operations }).readonly,
@@ -169,7 +170,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     WalletSyncCoordinator: Object.assign(Object.create(real.WalletSyncCoordinator), {
       refresh: () => h.asset.current.loadAssets(),
     }),
-    useSavingsPosition: () => h.savings,
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
     readSavingsVault: async () => "0x" + "0e".repeat(20),

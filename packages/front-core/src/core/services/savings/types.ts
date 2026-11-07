@@ -63,7 +63,7 @@ export interface SavingsMoveRecord extends SavingsMove {
   retired?: true
 }
 
-/** What a front composes over its deployments; `useSavings` reads it. */
+/** What a front composes over its deployments: the session's Savings. */
 export interface SavingsSource {
   /** L1 asset whose shares the vault prices. */
   assetAddress?: string
@@ -77,6 +77,6 @@ export interface SavingsSource {
     amount: bigint,
     onStage: (stage: SavingsMoveStage) => void,
   ): Promise<SavingsMoveRecord>
-  /** Claims the deposits of moves whose escrows have run. */
-  settle(): Promise<void>
+  /** Claims the deposits of moves whose escrows have run; an abort stops the pass. */
+  settle(signal: AbortSignal): Promise<void>
 }

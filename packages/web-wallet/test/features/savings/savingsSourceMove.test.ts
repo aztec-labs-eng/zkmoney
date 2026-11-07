@@ -303,7 +303,7 @@ describe("createSavingsSource move", () => {
     h.bridges.mockImplementation(async (_client: unknown, deployments: unknown, factory: string) =>
       deployments === listed && factory === "0xold" ? { main: TUPLE, savings: older } : undefined,
     )
-    await source().settle()
+    await source().settle(new AbortController().signal)
     const { destinationFor } = h.settle.mock.calls[0][1] as {
       destinationFor: (move: object) => Promise<{ portal: string }>
     }
@@ -322,7 +322,7 @@ describe("createSavingsSource move", () => {
   it("fails the search of a move whose factory no deployment lists, and looks again on the next pass", async () => {
     h.manifestDeployments.mockResolvedValue([])
     h.bridges.mockReturnValue(undefined)
-    await source().settle()
+    await source().settle(new AbortController().signal)
     const { destinationFor } = h.settle.mock.calls.at(-1)![1] as {
       destinationFor: (move: object) => Promise<{ portal: string }>
     }
