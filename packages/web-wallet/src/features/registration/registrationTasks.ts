@@ -8,7 +8,6 @@ import {
   currentRegistration,
   isRegistrationEscalated,
   loadRecords,
-  readyValue,
   selectPendingEntry,
   selectSipaDeposit,
   task,
@@ -20,7 +19,6 @@ import {
   type ReadonlyStore,
   type RegistrationRecovery,
   type RegistrationStore,
-  type Resource,
   type Service,
   type ServiceInput,
   type SipaDeposit,
@@ -224,11 +222,10 @@ export function registrationEntry(
       const record = currentRegistration(records)
       if (!record || record.tagConfirmed === true) return
       // Only an earned tag's refund reads the sweep fee; only an unsigned quote reads the schedule.
-      const prices: Resource<unknown>[] = []
+      const prices: QueryEntry<unknown>[] = []
       if (expectsEarned(record)) prices.push(own.sweepFee)
       if (signedWithoutSchedule(record.terms)) prices.push(own.registrationSchedule)
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      await Promise.all(prices.map((r) => readyValue(r, signal)))
+      await Promise.all(prices.map((r) => r.read(signal)))
       if (!pendingEntry(own, record, Date.now(), own.linkFunds).settles) return
       await within(own.confirmTag(record), "registrationEntry", { signal })
     },

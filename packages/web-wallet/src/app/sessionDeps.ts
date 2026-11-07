@@ -94,7 +94,7 @@ import { highFees, type HighFees } from "../features/fees/highFees"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
-import type { SavingsMoveTimingLoad } from "../features/savings/savingsMoveTiming"
+import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { pageFpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
@@ -174,7 +174,7 @@ export interface Page extends PageSessions, PageWallet {
   /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
-  savingsMoveTiming: SavingsMoveTimingLoad
+  savingsMoveTiming: SavingsMoveTimings
   fpcRefuel: Service<FpcRefuelService>
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
@@ -304,7 +304,7 @@ export function openPage(
     ),
     ensAddress: ensAddresses(query, () => chain.ensClient()),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
-    savingsMoveTiming: {},
+    savingsMoveTiming: savingsMoveTimings(query, () => page),
     fpcRefuel: pageFpcRefuel(wallet.wallet, config),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,

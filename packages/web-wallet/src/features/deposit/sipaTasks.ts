@@ -17,7 +17,6 @@ import {
   ensureDirectMigrationDepositRecords,
   loadRecords,
   scanSipaDeposits,
-  readyValue,
   RESOLVER_SLOTS,
   SELF_SLOTS,
   selfSipaResolverKeys,
@@ -63,7 +62,7 @@ import {
   pinnedToken,
   railRows,
   windowKeys,
-  type ResolverDeploymentsRead,
+  type ResolverDeployments,
   type SipaDiscovery,
   type SipaKeys,
 } from "./sipaRail"
@@ -74,8 +73,6 @@ const WATCH_MS = 4_000
 const ACTIVE_MS = 12_000
 /** A full pass once nothing is expected to change soon. */
 const IDLE_MS = 60_000
-/** How long one read of the resolver deployments serves the window. */
-const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
 /**
  * Reports each address's first claim once, and only one that settled from `since` on: records load
@@ -123,7 +120,7 @@ export interface SipaPipelineDeps {
   wallet: ServiceInput<ObsidionWallet>
   keys: Resource<SipaKeys>
   discovery: () => Service<SipaDiscovery>
-  deployments: Resource<ResolverDeploymentsRead>
+  deployments: ResolverDeployments
   account: ServiceInput<ObsidionAccount>
   token: ServiceInput<TokenService>
   milestones: Pick<Milestones, "mark" | "progress">
@@ -232,16 +229,9 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
 
   /** The resolver's addresses with no record yet, read while the page is shown. */
   const resolverCandidates = async (keys: SipaKeys, signal: AbortSignal) => {
-    const read = deps.deployments.get()
-    if (
-      read.status === "failed" ||
-      (read.status === "ready" && Date.now() - read.value.at > RESOLVER_DEPLOYMENTS_TTL_MS)
-    )
-      deps.deployments.retry()
     return window(
       windowKeys(keys),
-      // eslint-disable-next-line local/legacy-read -- ZKM-1914
-      (await readyValue(deps.deployments, signal)).deployments,
+      await deps.deployments(keys).read(signal),
       await loadRecords(store.view),
       chainNow(),
     )

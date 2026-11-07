@@ -1,7 +1,6 @@
 /**
- * What every part of the browser's SIPA rail reads: the pinned deployment, its table's rows, and
- * three session resources, the account's SIPA keys, the PXE's SIPA discovery setup and the
- * resolver's deployments.
+ * What every part of the browser's SIPA rail reads: the pinned deployment, its table's rows, the
+ * account's SIPA keys, the PXE's SIPA discovery setup and the resolver's deployments.
  */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -28,6 +27,7 @@ import {
   sipaRowFundingTokens,
   sipaRows,
   type KeyedService,
+  type QueryFactory,
   type ResolverDeployment,
   type Resource,
   type ServiceInput,
@@ -62,6 +62,8 @@ export interface SipaKeys {
   nullifierHidingKey: GrumpkinScalar
   /** The account the recovery commitment of every self-derived address binds. */
   recoveryAccount: Address
+  /** The account's address: a query reads keys by it. */
+  toString(): string
 }
 
 /** The keys the resolver's and the account's own address windows derive with. */
@@ -86,9 +88,11 @@ export function sipaKeysResource(
       const msk = await secretKey()
       if (!msk) return undefined
       const tuple = await page.chain.oxideTuple.read()
+      const recipient = account.getAddress()
       return {
         account,
-        recipient: account.getAddress(),
+        recipient,
+        toString: () => recipient.toString(),
         msk,
         stealthKey: deriveStealthKey(msk),
         nullifierHidingKey: await sipaNullifierHidingKey(account),
@@ -146,26 +150,17 @@ export function openSipaDiscovery(
   )
 }
 
-/** The resolver's deployments for the account's keys, and when they were read, ms epoch. */
-export interface ResolverDeploymentsRead {
-  at: number
-  deployments: ResolverDeployment[]
-}
+/** How long one read of the resolver deployments serves the window. */
+const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
-/** Read on its first start. Its reader rebuilds it once stale or failed: `retry()`. */
-export function resolverDeploymentsResource(
-  page: PageFacts,
-  keys: Resource<SipaKeys>,
-): Resource<ResolverDeploymentsRead> {
+/** The resolver's deployments for the account's keys, read again once stale or after a failure. */
+export function resolverDeployments(query: QueryFactory, page: PageFacts) {
   const { config, chain } = page
-  // eslint-disable-next-line local/legacy-read -- ZKM-1914
-  return resource(
-    "resolverDeployments",
-    { from: [keys], lazy: true, backoff: "manual" },
-    async ([keys]) => {
+  return query<[SipaKeys], ResolverDeployment[]>("resolverDeployments", {
+    load: async (keys) => {
       const tuple = await chain.oxideTuple.read()
       const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
-      const deployments = await readResolverDeployments({
+      return readResolverDeployments({
         publicClient: l1PublicClient(config),
         sources: [
           {
@@ -182,7 +177,9 @@ export function resolverDeploymentsResource(
         recipient: keys.recipient,
         stealthPublicKey: keys.stealthKey.publicKey,
       })
-      return { at: Date.now(), deployments }
     },
-  )
+    stale: RESOLVER_DEPLOYMENTS_TTL_MS,
+  })
 }
+
+export type ResolverDeployments = ReturnType<typeof resolverDeployments>

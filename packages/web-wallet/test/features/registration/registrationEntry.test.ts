@@ -8,9 +8,11 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  queries,
   startRuntime,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
+import { createPace } from "@obsidion/core/cadence"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { registrationEntry } from "../../../src/features/registration/registrationTasks"
 import {
@@ -22,13 +24,21 @@ import { PAID, RANDOM } from "../../support/registrationPrices"
 import {
   fakeClock,
   flush,
-  later,
   sessions,
   table,
   type Step,
 } from "../../../../front-core/test/engine/taskTable"
 
 fakeClock()
+
+/** A price whose read lands once the test sets it. */
+function later<T>(name: string) {
+  let land!: (value: T) => void
+  const value = new Promise<T>((resolve) => (land = resolve))
+  const query = queries({ pace: createPace({ signalled: false }), visible: memoryStore(true) })
+  return { resource: query<[], T>(name, { load: () => value })(), ready: (v: T) => land(v) }
+}
+
 const ends: (() => void)[] = []
 afterEach(() => {
   for (const end of ends.splice(0)) end()

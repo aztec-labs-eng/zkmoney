@@ -168,7 +168,7 @@ export function testPage(
     screening: screenings(query, passThroughScreener),
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
     speedupEstimator: never("speedupEstimator"),
-    savingsMoveTiming: {},
+    savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
     fpcRefuel: never("fpcRefuel"),
   }
   return page

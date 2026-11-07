@@ -2,15 +2,16 @@
  * What a move's time note is built from: the slot grid the deposit screen reads, and
  * the release ETA the withdrawal flow's estimator gives for a burn landing at a given time.
  */
-import { useEffect, useState } from "react"
-import { bestEffort } from "@obsidion/core/errors"
 import {
   estimateWithdrawalSpeedup,
+  memoryStore,
+  type QueryFactory,
+  type QueryState,
   type SavingsMoveEta,
   type SavingsMoveTiming,
   useResource,
+  useStore,
 } from "@obsidion/front-core"
-import type { ObsidionWallet } from "@obsidion/sdk"
 import { loadArrivalGrid } from "../deposit/depositArrival"
 import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
 import { useSession, type Session } from "../../session/session"
@@ -18,14 +19,13 @@ import { useSession, type Session } from "../../session/session"
 /** A burn that has landed: its release is estimated from where it sits in its epoch. */
 const LANDED = { expected: 0, earliest: 0, latest: 0 }
 
-/** The page's one timing load, kept once it lands. */
-export type SavingsMoveTimingLoad = { loading?: Promise<SavingsMoveTiming> }
+type TimingPage = Pick<Session["page"], "speedupEstimator" | "wallet">
 
-type SavingsNode = ObsidionWallet["node"]
-type TimingPage = Pick<Session["page"], "speedupEstimator">
-
-async function loadTiming(page: TimingPage, node: SavingsNode): Promise<SavingsMoveTiming> {
-  const estimator = await page.speedupEstimator.ready()
+async function loadTiming(page: TimingPage, signal: AbortSignal): Promise<SavingsMoveTiming> {
+  const [{ node }, estimator] = await Promise.all([
+    page.wallet.ready(signal),
+    page.speedupEstimator.ready(signal),
+  ])
   const [grid, constants, calibration] = await Promise.all([
     loadArrivalGrid(node),
     node.getL1Constants(),
@@ -39,29 +39,22 @@ async function loadTiming(page: TimingPage, node: SavingsNode): Promise<SavingsM
   }
 }
 
-/** The timing every move's note shares; undefined while it loads or where a read failed. */
+/** The timing every move's note shares: read once per page, and again after a failed read. */
+export const savingsMoveTimings = (query: QueryFactory, page: () => TimingPage) =>
+  query<[], SavingsMoveTiming>("savingsMoveTiming", {
+    load: (signal) => loadTiming(page(), signal),
+  })
+
+export type SavingsMoveTimings = ReturnType<typeof savingsMoveTimings>
+
+const UNREAD = memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending" }).readonly
+
+/** The shared timing once the wallet is up; undefined while it loads or where a read failed. */
 export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {
   const { page, wallet } = useSession()
-  const node = useResource(wallet)?.node
-  const [timing, setTiming] = useState<SavingsMoveTiming>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!node) return
-    let live = true
-    const load = page.savingsMoveTiming
-    const loading = (load.loading ??= loadTiming(page, node).catch((err) => {
-      load.loading = undefined
-      throw err
-    }))
-    void bestEffort(
-      "unknown",
-      loading.then((loaded) => live && setTiming(loaded)),
-    )
-    return () => {
-      live = false
-    }
-  }, [page, node])
-  return timing
+  const up = useResource(wallet) !== undefined
+  const timing = useStore(up ? page.savingsMoveTiming() : UNREAD)
+  return timing.status === "ready" ? timing.value : undefined
 }
 
 /** "About 12 min left" while a leg counts down, "Usually about 25 min" for a typical duration. */
