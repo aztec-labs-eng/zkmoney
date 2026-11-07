@@ -72,8 +72,8 @@ export function useRegistrationPricing(enabled: boolean, schedule = false) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!enabled) return
-    sweepFee.demand()
-    if (schedule) registrationSchedule.demand()
+    sweepFee.start()
+    if (schedule) registrationSchedule.start()
   }, [enabled, schedule, sweepFee, registrationSchedule])
   const fee = useResource(sweepFee)
   const amounts = useResource(registrationSchedule)

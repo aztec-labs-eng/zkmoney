@@ -71,7 +71,7 @@ export function OneTimeAddressWarning({
   return (
     <Modal
       variant="bare"
-      label="Network capacity" // slice-check-ignore: existing label, unmigrated component
+      label="Network capacity" // debt-check-ignore: existing label, unmigrated component
       className="ww-deposit-warning"
       onClose={onClose}
     >

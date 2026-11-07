@@ -7,7 +7,7 @@ import { testPage } from "../../support/page"
 afterEach(() => vi.unstubAllGlobals())
 
 describe("tagResolution", () => {
-  it("shares a running read, fails with it, and reads again on the next demand", async () => {
+  it("shares a running read, fails with it, and reads again on the next start", async () => {
     const fetch = vi.fn(async () => {
       throw new TypeError("network down")
     })

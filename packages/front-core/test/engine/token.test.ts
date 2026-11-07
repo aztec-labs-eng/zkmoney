@@ -63,13 +63,13 @@ function setup(
 fakeClock()
 
 describe("teeSignerResource", () => {
-  it("connects nothing before it is demanded, then logs the connect with the source's label", async () => {
+  it("connects nothing before it is started, then logs the connect with the source's label", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
     const { source } = fakeSource()
     const tee = teeSignerResource(source)
     await flush()
     expect(source.load).not.toHaveBeenCalled()
-    tee.demand()
+    tee.start()
     await flush()
     expect(valueOf(tee)).toBe(SIGNER)
     expect(log).toHaveBeenCalledWith(
@@ -81,7 +81,7 @@ describe("teeSignerResource", () => {
   it("stays pending when the source has nothing to connect, asking no refresh", async () => {
     const { source } = fakeSource({ load: vi.fn(async () => undefined) })
     const tee = teeSignerResource(source)
-    tee.demand()
+    tee.start()
     await flush()
     expect(tee.get().status).toBe("pending")
     expect(source.refresh).not.toHaveBeenCalled()
@@ -92,7 +92,7 @@ describe("teeSignerResource", () => {
     const load = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue(SIGNER)
     const { source } = fakeSource({ load, subscribe: undefined })
     const tee = teeSignerResource(source)
-    tee.demand()
+    tee.start()
     await flush()
     expect(tee.get()).toMatchObject({ status: "failed", error: failure })
     expect(source.refresh).toHaveBeenCalledTimes(1)
@@ -107,7 +107,7 @@ describe("teeSignerResource", () => {
       .mockImplementationOnce(() => new Promise(() => {}))
       .mockResolvedValue(SIGNER)
     const tee = teeSignerResource(fakeSource({ load, subscribe: undefined }).source)
-    tee.demand()
+    tee.start()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(tee.get()).toMatchObject({
       status: "failed",
@@ -122,8 +122,8 @@ describe("teeSignerResource", () => {
     const { source, emit } = fakeSource()
     const tee = teeSignerResource(source)
     const { token, tokens } = setup(tee)
-    tee.demand()
-    token.demand()
+    tee.start()
+    token.start()
     await flush()
     expect(tokens[0].setTeeSigner).toHaveBeenLastCalledWith(SIGNER)
     vi.mocked(source.load).mockResolvedValueOnce(B)
@@ -138,7 +138,7 @@ describe("teeSignerResource", () => {
     const unsubscribe = vi.fn()
     const load = vi.fn().mockRejectedValue(new Error("down"))
     const tee = teeSignerResource(fakeSource({ load, subscribe: vi.fn(() => unsubscribe) }).source)
-    tee.demand()
+    tee.start()
     await flush()
     tee.close()
     expect(unsubscribe).toHaveBeenCalled()
@@ -149,8 +149,8 @@ describe("teeSignerResource", () => {
   it("connects with no account behind it: a link's visitor cashing out", async () => {
     const tee = teeSignerResource(fakeSource().source)
     const { token, create } = setup(tee, later<object>("account").resource)
-    tee.demand()
-    token.demand()
+    tee.start()
+    token.start()
     await flush()
     expect(valueOf(tee)).toBe(SIGNER)
     expect(create).not.toHaveBeenCalled()
@@ -158,11 +158,11 @@ describe("teeSignerResource", () => {
 })
 
 describe("tokenResource", () => {
-  it("builds nothing before it is demanded", async () => {
+  it("builds nothing before it is started", async () => {
     const { token, create } = setup(fixed("teeSigner", SIGNER))
     await flush()
     expect(create).not.toHaveBeenCalled()
-    token.demand()
+    token.start()
     await flush()
     expect(valueOf(token)).toBeDefined()
   })
@@ -170,7 +170,7 @@ describe("tokenResource", () => {
   it("builds once a late account arrives, and hands it the signer connected before", async () => {
     const account = later<object>("account")
     const { token, tokens } = setup(fixed("teeSigner", SIGNER), account.resource)
-    token.demand()
+    token.start()
     await flush()
     expect(token.get().status).toBe("pending")
     account.ready({})
@@ -183,7 +183,7 @@ describe("tokenResource", () => {
     const account = later<object>("account")
     account.ready({})
     const { token, tokens } = setup(fixed("teeSigner", SIGNER), account.resource)
-    token.demand()
+    token.start()
     await flush()
     account.ready({})
     await flush()
@@ -200,7 +200,7 @@ describe("tokenResource", () => {
       tokens.push(t)
       return t as unknown as TokenService
     })
-    token.demand()
+    token.start()
     await flush()
     expect(token.get().status).toBe("failed")
     await vi.advanceTimersByTimeAsync(4_000)
@@ -209,7 +209,7 @@ describe("tokenResource", () => {
 
   it("renders the right figure over a row stored with the wrong decimals", async () => {
     const { token } = setup(fixed("teeSigner", SIGNER))
-    token.demand()
+    token.start()
     await flush()
     const balances = createBalances(
       memoryStore({

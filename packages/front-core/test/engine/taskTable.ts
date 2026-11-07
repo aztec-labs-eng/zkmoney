@@ -39,7 +39,7 @@ export function fakeClock() {
 /** A resource pending until the test makes it ready, replaces its value, or loses it. */
 export function later<T>(name: string) {
   const state = memoryStore<ResourceState<T>>({ status: "pending" })
-  const resource: Resource<T> = { ...state.readonly, name, demand() {}, retry() {}, close() {} }
+  const resource: Resource<T> = { ...state.readonly, name, start() {}, retry() {}, close() {} }
   return {
     resource,
     ready: (value: T) => state.set({ status: "ready", value }),

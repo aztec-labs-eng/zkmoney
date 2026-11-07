@@ -168,11 +168,13 @@ export function useFasterWithdrawal({
       }
     }
     void run()
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const interval = window.setInterval(() => void run(), refreshMs)
     const giveUp =
       answerWithinMs === undefined
         ? undefined
-        : window.setTimeout(() => live && setAnswered(true), answerWithinMs)
+        : // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+          window.setTimeout(() => live && setAnswered(true), answerWithinMs)
     return () => {
       live = false
       window.clearInterval(interval)

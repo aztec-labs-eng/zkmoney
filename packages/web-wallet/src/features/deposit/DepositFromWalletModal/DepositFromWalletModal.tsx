@@ -454,6 +454,7 @@ export function DepositFromWalletModal({
       })
     } catch (e) {
       if (e instanceof WalletPromptOpenError) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setPreflightNote(e.message)
         setPhase("ready")
         return
@@ -494,6 +495,7 @@ export function DepositFromWalletModal({
         e instanceof DesktopBridgeUpdateRequiredError ||
         e instanceof DesktopSendOpenError
       ) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setPreflightNote(e.message)
         setPhase("form")
         return

@@ -321,6 +321,7 @@ export function ActivityDetailHost({
     if (!(await writeClipboard(url))) return
     setCopiedLinkId(id)
     clearTimeout(copiedTimer.current)
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
   }, [])
 

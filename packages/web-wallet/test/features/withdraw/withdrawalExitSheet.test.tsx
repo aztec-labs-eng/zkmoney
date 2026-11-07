@@ -72,7 +72,6 @@ const { WithdrawalExitModal } = await import("../../../src/features/withdraw/Wit
 const { ManualExitSheet } = await import("../../../src/features/withdraw/ManualExitSheet")
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 

@@ -165,7 +165,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       n > 0 ? WATCHING : custody ? IN_CUSTODY : UNWATCHED,
     ),
     name: "sipaShownAddresses",
-    demand() {},
+    start() {},
     retry() {},
     close() {},
   }

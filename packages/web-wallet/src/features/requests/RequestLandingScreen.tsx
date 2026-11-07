@@ -389,7 +389,7 @@ function AccountlessRequest({
   // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
   const [receiving, setReceiving] = useState(false)
   const [payOpen, setPayOpen] = useState(() => !!(import.meta.env.DEV && mockPay(page)?.seed))
-  const { demandBoot } = usePxeBoot(page)
+  const { startBoot } = usePxeBoot(page)
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
   // Keep one resolution per packet/attempt, including development effect replay.
@@ -582,7 +582,7 @@ function AccountlessRequest({
                   className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
                   onClick={() => {
                     // Both ways on from here need the PXE.
-                    demandBoot()
+                    startBoot()
                     setReceiving(true)
                   }}
                 >

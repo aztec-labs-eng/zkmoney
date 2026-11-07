@@ -46,7 +46,8 @@ export function useL1TokenBalance(opts: {
       if (document.visibilityState === "visible") void read()
     }
     void read()
-    const timer = pace.every(L1_BALANCE_REFRESH_MS, read) // slice-check-ignore: ZKM-1630
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1630
+    const timer = pace.every(L1_BALANCE_REFRESH_MS, read)
     window.addEventListener("focus", read)
     document.addEventListener("visibilitychange", onVisible)
     return () => {

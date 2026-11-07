@@ -1,0 +1,169 @@
+cycle features/allowance -> features/broadcasts  # ZKM-1881
+cycle features/backupPasskey -> features/broadcasts  # ZKM-1881
+cycle features/backupPasskey -> features/deposit  # ZKM-1881
+cycle features/backupPasskey -> features/migration  # ZKM-1881
+cycle features/backupPasskey -> features/operations  # ZKM-1881
+cycle features/backupPasskey -> features/paylink  # ZKM-1881
+cycle features/backupPasskey -> features/savings  # ZKM-1710
+cycle features/backupPasskey -> features/withdraw  # ZKM-1881
+cycle features/broadcasts -> features/deposit  # ZKM-1881
+cycle features/contacts -> features/allowance  # ZKM-1881
+cycle features/contacts -> features/limits  # ZKM-1881
+cycle features/contacts -> features/migration  # ZKM-1881
+cycle features/contacts -> features/operations  # ZKM-1881
+cycle features/contacts -> features/paylink  # ZKM-1881
+cycle features/contacts -> features/requests  # ZKM-1881
+cycle features/contacts -> features/withdraw
+cycle features/cutover -> features/identity  # ZKM-1881
+cycle features/deposit -> features/broadcasts  # ZKM-1881
+cycle features/deposit -> features/cutover  # ZKM-1881
+cycle features/deposit -> features/identity  # ZKM-1881
+cycle features/deposit -> features/limits  # ZKM-1881
+cycle features/deposit -> features/migration  # ZKM-1881
+cycle features/deposit -> features/operations  # ZKM-1881
+cycle features/deposit -> features/requests  # ZKM-1881
+cycle features/deposit -> features/withdraw  # ZKM-1881
+cycle features/identity -> features/contacts  # ZKM-1881
+cycle features/identity -> features/paylink  # ZKM-1881
+cycle features/limits -> features/allowance  # ZKM-1881
+cycle features/limits -> features/deposit  # ZKM-1881
+cycle features/migration -> features/contacts  # ZKM-1881
+cycle features/migration -> features/cutover  # ZKM-1881
+cycle features/migration -> features/operations  # ZKM-1881
+cycle features/migration -> features/paylink  # ZKM-1881
+cycle features/migration -> features/savings  # ZKM-1881
+cycle features/migration -> features/withdraw  # ZKM-1881
+cycle features/onboarding -> features/broadcasts  # ZKM-1881
+cycle features/onboarding -> features/contacts  # ZKM-1881
+cycle features/onboarding -> features/deposit  # ZKM-1881
+cycle features/onboarding -> features/identity  # ZKM-1881
+cycle features/onboarding -> features/limits  # ZKM-1881
+cycle features/onboarding -> features/migration  # ZKM-1881
+cycle features/onboarding -> features/operations  # ZKM-1881
+cycle features/onboarding -> features/paylink  # ZKM-1881
+cycle features/onboarding -> features/savings  # ZKM-1881
+cycle features/onboarding -> features/withdraw  # ZKM-1881
+cycle features/operations -> features/allowance  # ZKM-1881
+cycle features/operations -> features/contacts  # ZKM-1881
+cycle features/operations -> features/paylink  # ZKM-1881
+cycle features/paylink -> features/allowance  # ZKM-1881
+cycle features/paylink -> features/backupPasskey  # ZKM-1881
+cycle features/paylink -> features/broadcasts  # ZKM-1881
+cycle features/paylink -> features/contacts  # ZKM-1881
+cycle features/paylink -> features/limits  # ZKM-1881
+cycle features/paylink -> features/migration  # ZKM-1881
+cycle features/paylink -> features/onboarding  # ZKM-1881
+cycle features/paylink -> features/operations  # ZKM-1881
+cycle features/paylink -> features/withdraw  # ZKM-1881
+cycle features/requests -> features/contacts  # ZKM-1881
+cycle features/requests -> features/deposit  # ZKM-1881
+cycle features/requests -> features/limits  # ZKM-1881
+cycle features/requests -> features/migration  # ZKM-1881
+cycle features/requests -> features/onboarding  # ZKM-1881
+cycle features/requests -> features/operations  # ZKM-1881
+cycle features/savings -> features/allowance  # ZKM-1881
+cycle features/savings -> features/deposit  # ZKM-1881
+cycle features/savings -> features/limits  # ZKM-1881
+cycle features/savings -> features/migration  # ZKM-1881
+cycle features/savings -> features/operations  # ZKM-1881
+cycle features/savings -> features/withdraw  # ZKM-1881
+cycle features/withdraw -> features/allowance  # ZKM-1881
+cycle features/withdraw -> features/cutover  # ZKM-1881
+cycle features/withdraw -> features/deposit  # ZKM-1881
+cycle features/withdraw -> features/limits  # ZKM-1881
+cycle features/withdraw -> features/migration  # ZKM-1881
+cycle features/withdraw -> features/operations  # ZKM-1881
+dev BootGate.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
+dev features/contacts/registryResolution.ts -> dev/contactDemo.ts  # ZKM-1881
+dev features/deposit/BridgeInModal.tsx -> dev/mockDeposit.tsx
+dev features/deposit/BridgeInModal.tsx -> dev/mockPay.tsx
+dev features/deposit/DepositFlow/DepositFlow.tsx -> dev/mockDeposit.tsx
+dev features/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx -> dev/mockDeposit.tsx
+dev features/deposit/DepositScreen/DepositScreen.tsx -> dev/mockDeposit.tsx
+dev features/receive/useReceiveCode.ts -> dev/demoReceiveCode.ts  # ZKM-1881
+dev features/requests/ExternalWalletPayModal.tsx -> dev/mockDeposit.tsx
+dev features/requests/ExternalWalletPayModal.tsx -> dev/mockPay.tsx
+dev features/requests/RequestLandingScreen.tsx -> dev/mockPay.tsx
+dev features/withdraw/WithdrawFlow/WithdrawFlow.tsx -> dev/mockWithdraw/mockWithdraw.tsx
+dev features/withdraw/WithdrawMethodScreen.tsx -> dev/mockWithdraw/mockWithdraw.tsx
+dev features/withdraw/selfFinalize.ts -> dev/demoFinalization.ts  # ZKM-1881
+dev ui/BootErrorScreen.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
+dev ui/screens/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx  # ZKM-1881
+dev walletBoot.tsx -> dev/configDraft.ts  # ZKM-1881
+dev walletBoot.tsx -> dev/demoProfile.ts  # ZKM-1881
+dev walletBoot.tsx -> dev/mockOnboarding.ts  # ZKM-1881
+dev walletBoot.tsx -> dev/seedDemo.ts  # ZKM-1881
+engine features/identity/UnlockGate/UnlockGate.tsx  # ZKM-1881
+engine features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx  # ZKM-1881
+engine ui/PxeBoot.tsx  # ZKM-1881
+engine ui/activity/feedSources.ts  # ZKM-1881
+folder features/contacts/ChatBubble/ChatBubble.tsx no-copy  # ZKM-1881
+folder features/cutover/ChooseTransactions/ChooseTransactions.tsx no-copy  # ZKM-1881
+folder features/deposit/ChooseNameSheet/ChooseNameSheet.tsx no-css  # ZKM-1881
+folder features/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1625
+folder features/onboarding/ActivationHome/ActivationHome.tsx no-css  # ZKM-1881
+folder features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal.tsx no-css  # ZKM-1881
+folder features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.tsx no-css  # ZKM-1881
+folder features/onboarding/steps/DepositAddress/DepositAddress.tsx no-css  # ZKM-1881
+folder features/registration/PastUserAddressInput/PastUserAddressInput.tsx no-css  # ZKM-1881
+folder features/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css  # ZKM-1881
+folder features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css  # ZKM-1881
+folder features/registration/VerifyPastUserModal/VerifyPastUserModal.tsx no-css  # ZKM-1881
+folder features/savings/SavingsProvider/SavingsProvider.tsx no-copy  # ZKM-1881
+folder ui/NotificationsBell/NotificationsBell.tsx no-copy  # ZKM-1881
+folder ui/NotificationsPanel/NotificationsPanel.tsx no-copy  # ZKM-1881
+folder ui/activity/ActivityDetailHost/ActivityDetailHost.tsx no-copy  # ZKM-1881
+folder ui/activity/ActivityRow/ActivityRow.tsx no-copy  # ZKM-1881
+folder ui/activity/pagedRows/pagedRows.tsx no-copy  # ZKM-1881
+platform platform/auth/WebAlphaAuthService.ts -> features/onboarding/backupSignIn.ts  # ZKM-1881
+platform platform/auth/useAuthenticator.ts -> lib/passkeyTelemetry.ts  # ZKM-1881
+platform platform/auth/webauthnSigning.ts -> lib/passkeyTelemetry.ts  # ZKM-1881
+platform platform/sourceGeneration.ts -> config/env.ts  # ZKM-1881
+platform platform/sourceRollupWallet.ts -> config/env.ts  # ZKM-1881
+platform platform/storage/freshOrigin.ts -> lib/externalState.ts  # ZKM-1881
+platform platform/wallet.ts -> config/env.ts  # ZKM-1881
+platform platform/wallet.ts -> lib/analytics.ts  # ZKM-1881
+platform platform/wallet.ts -> lib/provingDevice.ts  # ZKM-1881
+platform platform/wallet.ts -> ui/PxeBoot.tsx  # ZKM-1881
+platform platform/xmtp/XmtpMount.tsx -> session/session.ts  # ZKM-1881
+platform platform/xmtp/xmtpLifecycle.ts -> errors/catalog.copy.ts  # ZKM-1881
+platform platform/xmtp/xmtpLifecycle.ts -> lib/externalState.ts  # ZKM-1881
+rank features/allowance/readAllowanceUsage.ts -> features/broadcasts/slotExecutor.ts  # ZKM-1881
+rank features/contacts/ContactPayScreen/ContactPayScreen.tsx -> features/requests/requestOpened.ts  # ZKM-1881
+rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/NonContactRequestsScreen.tsx  # ZKM-1881
+rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/nonContactView.ts  # ZKM-1881
+rank features/deposit/DepositAddressSheet/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx  # ZKM-1881
+rank features/deposit/DepositScreen/DepositScreen.tsx -> features/requests/eip681.ts  # ZKM-1881
+rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationDialog.ts  # ZKM-1881
+rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationErrors.ts  # ZKM-1881
+rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/withdraw/ManualExitSheet.tsx  # ZKM-1881
+rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/createWebMetadataMigration.ts  # ZKM-1881
+rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/sourceSipaSources.ts  # ZKM-1881
+rank features/deposit/recovery/frozenDepositRefund.ts -> features/withdraw/frozenExitRun.ts  # ZKM-1881
+rank features/deposit/recovery/previousVersionSipa.ts -> features/migration/historicTokenContext.ts  # ZKM-1881
+rank features/deposit/recovery/previousVersionSipa.ts -> features/migration/sourceHistoryReplay.ts  # ZKM-1881
+rank features/deposit/recovery/previousVersionSipa.ts -> features/migration/sourceSipaSources.ts  # ZKM-1881
+rank features/identity/OpenInBrowser/OpenInBrowser.tsx -> features/contacts/connectReceive.ts  # ZKM-1881
+rank features/identity/OpenInBrowser/OpenInBrowser.tsx -> features/paylink/claimStash.ts  # ZKM-1881
+rank features/limits/aboutLimitsFacts.ts -> features/deposit/fundingCapacity.ts  # ZKM-1881
+rank features/limits/aboutLimitsView.ts -> features/deposit/fundingCapacity.ts  # ZKM-1881
+rank features/limits/capacitySources.ts -> features/deposit/targetCapacity.ts  # ZKM-1881
+rank features/limits/useAboutLimitsCapacity.ts -> features/deposit/capacityStore.ts  # ZKM-1881
+rank features/limits/useAboutLimitsCapacity.ts -> features/deposit/fundingCapacity.ts  # ZKM-1881
+rank features/migration/MigrationDetectionMount/MigrationDetectionMount.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
+rank features/migration/probeAccountResiduals.ts -> features/paylink/chainTime.ts  # ZKM-1881
+rank features/operations/OperationHandOff.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
+rank features/operations/operationCopy.ts -> features/paylink/claimWindow.ts  # ZKM-1881
+rank features/paylink/ClaimLinkModal.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
+rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/backupPasskey/backupPasskeyCopy.ts  # ZKM-1881
+rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/onboarding/steps/ClaimReviewStep.tsx  # ZKM-1881
+rank features/paylink/NewLinkScreen/NewLinkScreen.tsx -> features/contacts/SendScreen/SendScreen.tsx  # ZKM-1881
+rank features/paylink/PaylinkOnboardingScreen.tsx -> features/onboarding/OnboardingScreen/OnboardingScreen.tsx  # ZKM-1881
+rank features/paylink/PaylinkVisitorScreen.tsx -> features/onboarding/InvitationChrome.tsx  # ZKM-1881
+rank features/paylink/sponsoredPaylink.ts -> features/contacts/registryResolution.ts  # ZKM-1881
+rank features/savings/SavingsMoveDetailModal.tsx -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/migrationDialog.ts  # ZKM-1881
+rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank features/withdraw/oldVersionSelfRefund.ts -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank features/withdraw/zkMoneyExit.ts -> features/migration/oldVersionWithdraw.ts  # ZKM-1881

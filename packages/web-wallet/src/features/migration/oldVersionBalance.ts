@@ -64,6 +64,7 @@ export function setOldVersionDestinations(
       tuple.portal.toLowerCase() === current.toLowerCase() ? [] : [source.toLowerCase()],
     ),
   )
+  // eslint-disable-next-line local/legacy-store -- ZKM-1625
   walletStorage.setItem(savingsSourcesKey(config), JSON.stringify([...sources]))
   savingsSources.set(sources)
 }

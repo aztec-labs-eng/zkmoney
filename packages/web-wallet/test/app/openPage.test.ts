@@ -20,15 +20,15 @@ it("counts its tab as active from the page's start until the gate says when", as
   expect(page.activeSince.get()).toBe(performance.timeOrigin)
 })
 
-it("boots the wallet on a demand after the tab opens its store, never on one before", async () => {
+it("boots the wallet on a start after the tab opens its store, never on one before", async () => {
   const page = openPage(await sandboxBoot())
   const create = vi.fn(() => new Promise<never>(() => {}))
-  page.wallet.demand()
+  page.wallet.start()
   page.openWallet({} as never, {} as never, create)
   await Promise.resolve()
   expect(create).not.toHaveBeenCalled()
-  expect(page.walletDemanded.get()).toBe(false)
-  page.wallet.demand()
+  expect(page.walletStarted.get()).toBe(false)
+  page.wallet.start()
   await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
-  expect(page.walletDemanded.get()).toBe(true)
+  expect(page.walletStarted.get()).toBe(true)
 })

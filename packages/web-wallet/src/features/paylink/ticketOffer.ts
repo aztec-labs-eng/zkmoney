@@ -1,6 +1,6 @@
 import {
   AccountServiceClient,
-  ON_DEMAND,
+  ON_START,
   readyValue,
   resource,
   valueOf,
@@ -33,11 +33,11 @@ async function fetchGoldenTicketOffer(config: WebWalletConfig): Promise<GoldenTi
 }
 
 /**
- * The page's offer reads. The pre-boot visitor page demands `early`, the page's first read takes
+ * The page's offer reads. The pre-boot visitor page starts `early`, the page's first read takes
  * it, and every later read fetches the offer again.
  */
 export function pageTicketOffer(config: WebWalletConfig) {
-  const early = resource("goldenTicketOffer", ON_DEMAND, () => fetchGoldenTicketOffer(config))
+  const early = resource("goldenTicketOffer", ON_START, () => fetchGoldenTicketOffer(config))
   let taken = false
   return {
     early,

@@ -64,7 +64,7 @@ const FUNDING_BACKOFF = { baseMs: 24_000, maxMs: 300_000 }
 type FundingRead = (token: Address, sipa: Address) => Promise<RegistrationFunding | null>
 
 /**
- * The session's funding reads, one per registration address, each built on its first demand and
+ * The session's funding reads, one per registration address, each built on its first start and
  * retried on `FUNDING_BACKOFF`. A rise in the address's held amount reads again: a top-up adds to
  * the total.
  */
@@ -132,6 +132,6 @@ export function useFundingTransfer(record: PendingRegistrationRecord | null) {
   const { fundingTransfers } = useSession()
   const read = record ? fundingTransfers.of(record) : null
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => read?.demand(), [read])
+  useEffect(() => read?.start(), [read])
   return useResource(read)
 }

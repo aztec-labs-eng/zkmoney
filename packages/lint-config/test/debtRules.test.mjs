@@ -161,3 +161,213 @@ test("a tagged next-line disable passes", async () => {
   const code = "// eslint-disable-next-line no-restricted-syntax -- ZKM-1778\nexport let held = 1\n"
   assert.deepEqual(await lint(code), [])
 })
+
+const lintAt = async (file, code) => {
+  const [result] = await eslint.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+  return result.messages.map((m) => m.message)
+}
+const count = (messages, text) => messages.filter((m) => m === text).length
+
+const CURRENT = "Take the session the code runs in, not the current one (openedSession.get(), session())."
+test("code outside React reads no current session, through any import", async () => {
+  for (const [code, reads] of [
+    ['import { openedSession } from "../session/session"\nexport const a = () => openedSession.get()\n', 1],
+    ['import { openedSession as o } from "./session"\nexport const a = () => o.get()\n', 1],
+    ['import { session } from "../../session/session"\nexport const a = () => [session(), session()]\n', 2],
+    ['import * as s from "../session/session"\nexport const a = () => [s.session(), s.openedSession.get()]\n', 2],
+    ['export const a = async () => {\n  const { session: o } = await import("../session/session")\n  return o()\n}\n', 1],
+    ['export const a = async () => {\n  const m = await import("../session/session")\n  return m.openedSession.get()\n}\n', 1],
+    ['export const a = async () => (await import("../session/session")).session()\n', 1],
+    ['export const a = async () => {\n  let m: any\n  m = await import("../session/session")\n  return m.session()\n}\n', 1],
+    ['export const a = async () => {\n  let o: any\n  ;({ openedSession: o } = await import("../session/session"))\n  return o.get()\n}\n', 1],
+  ])
+    assert.equal(count(await lintAt("src/flow.ts", code), CURRENT), reads, code)
+  const script = 'import { openedSession } from "../src/session/session"\nexport const a = () => openedSession.get()\n'
+  assert.equal(count(await lintAt("scripts/fixture.ts", script), CURRENT), 1)
+  assert.equal(count(await lintAt("src/flow.test.ts", script), CURRENT), 1)
+})
+
+test("a subscription, a type, another module, the defining module and a test read no current session", async () => {
+  for (const [file, code] of [
+    ["src/View.tsx", 'import { openedSession } from "../session/session"\nexport const a = (u: any) => u(openedSession)\n'],
+    ["src/flow.ts", 'import type { Session } from "../session/session"\nexport const a = (s: Session) => s\n'],
+    ["src/flow.ts", 'import { session } from "../dev/demoFlag"\nexport const a = () => session()\n'],
+    ["src/session/session.ts", "const c: any = 0\nexport const openedSession = c\nexport const a = () => openedSession.get()\n"],
+    ["test/flow.test.ts", 'import { openedSession } from "../src/session/session"\nopenedSession.get()\n'],
+  ])
+    assert.equal(count(await lintAt(file, code), CURRENT), 0, `${file}: ${code}`)
+})
+
+const UNTAGGED = "Name the issue that removes this disable: `-- ZKM-<n>`."
+test("a disable in any package file names its issue and disables one line", async () => {
+  for (const file of ["test/view.test.tsx", "scripts/fixture.ts", "e2e/support.ts", "vite.config.ts"]) {
+    const untagged = "// eslint-disable-next-line no-restricted-syntax\nexport const a = 1\n"
+    assert.ok((await lintAt(file, untagged)).includes(UNTAGGED), file)
+    assert.ok((await lintAt(file, "/* eslint-disable -- ZKM-1778 */\nexport const a = 1\n")).includes(RANGE), file)
+  }
+})
+
+const RULELESS = "Name the rules this disable turns off."
+test("a same-line disable cannot hide its own missing rules or tag", async () => {
+  for (const file of ["src/probe.ts", "test/view.test.tsx"]) {
+    const messages = await lintAt(file, "export const a = 1 // eslint-disable-line\n")
+    assert.ok(messages.includes(RULELESS), file)
+    const named = await lintAt(file, "export const a = 1 // eslint-disable-line local/tagged-disable\n")
+    assert.ok(named.includes(UNTAGGED), file)
+  }
+  const tagged = "export let held = 1 // eslint-disable-line no-restricted-syntax -- ZKM-1778\n"
+  assert.deepEqual(await lintAt("src/probe.ts", tagged), [])
+})
+
+test("no disable hides a missing tag, not even a tagged disable of the tag rule", async () => {
+  const code =
+    "// eslint-disable-next-line local/tagged-disable -- ZKM-1778\n" +
+    "// eslint-disable-next-line no-restricted-syntax\n" +
+    "export let held = 1\n"
+  const messages = await lintAt("src/probe.ts", code)
+  assert.ok(messages.includes(UNTAGGED), messages.join("\n"))
+})
+
+test("an inline config cannot turn the disable checks off", async () => {
+  const code =
+    '/* eslint "local/tagged-disable": "off" */\n' +
+    "// eslint-disable-next-line no-restricted-syntax\n" +
+    "export let held = 1\n"
+  const messages = await lintAt("src/probe.ts", code)
+  assert.ok(messages.includes(UNTAGGED), messages.join("\n"))
+  assert.ok(messages.includes("Do not configure rules in a comment."), messages.join("\n"))
+})
+
+const STORAGE = "Read and write through a persistent store on the Database, or the platform storage helpers."
+const touches = (messages) => messages.filter((m) => m.endsWith(STORAGE)).length
+test("source outside platform storage, migrations and dev touches no browser storage", async () => {
+  for (const code of [
+    'localStorage.getItem("a")\n',
+    "export const s = () => window.sessionStorage\n",
+    "export const has = () => typeof indexedDB\n",
+  ]) {
+    assert.equal(touches(await lintAt("src/feature.ts", code)), 1, code)
+    assert.equal(touches(await lintAt("src/storageMigrations/old.ts", `/** Storage migration: a. Remove when b. */\n${code}`)), 0, code)
+  }
+  const none = 'export const labels = { localStorage: "Sign-in" }\nexport const k = (d: any) => [d.sessionStorage(), "indexedDB"]\n'
+  assert.equal(touches(await lintAt("src/feature.ts", none)), 0)
+})
+
+const HEADER = 'Open a storage migration with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
+test("a storage migration opens with a comment that names it and when it goes", async () => {
+  const file = "src/storageMigrations/transfers.ts"
+  const stated = "/** Storage migration: the transfer rows. Remove when no device holds them. */"
+  for (const code of [
+    "export {}\n",
+    "/** The transfer rows. */\n// Remove when x\nexport {}\n",
+    `import { a } from "./a"\n${stated}\nexport { a }\n`,
+    "/** Remove when x. */\nexport {}\n",
+    "// Storage migration: the rows. Remove when gone.\nexport {}\n",
+  ])
+    assert.equal(count(await lintAt(file, code), HEADER), 1, code)
+  for (const code of [
+    `${stated}\nexport {}\n`,
+    "/**\n * Storage migration: the transfer rows. Remove\n * when no device holds them.\n */\nexport {}\n",
+    "\n/**\n * The transfer rows. Storage\n * migration: Remove when no device holds them.\n */\nexport {}\n",
+  ])
+    assert.equal(count(await lintAt(file, code), HEADER), 0, code)
+  assert.equal(count(await lintAt("src/transfers.ts", "export {}\n"), HEADER), 0)
+})
+
+test("platform storage and the listed dev code may touch browser storage", async () => {
+  const exempt = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: import.meta.dirname,
+      debt: true,
+      react: ["src/probe.ts"],
+      platformStorage: ["src/platform/storage/**"],
+      browserStorage: ["src/dev/**/*.ts"],
+    }),
+  })
+  const use = 'localStorage.getItem("a")\n'
+  const at = async (file) => {
+    const [result] = await exempt.lintText(use, { filePath: `${import.meta.dirname}/${file}` })
+    return touches(result.messages.map((m) => m.message))
+  }
+  assert.equal(await at("src/platform/storage/tabStash.ts"), 0)
+  assert.equal(await at("src/dev/configDraft.ts"), 0)
+  assert.equal(await at("src/features/foo.ts"), 1)
+})
+
+const TIMER = "No timer or poll in a view or hook: run it as a runtime task, or read the clock store."
+test("a view or a file that defines a hook starts no timer or pace poll", async () => {
+  for (const [file, code] of [
+    ["src/View.tsx", "export const View = () => { setTimeout(() => {}, 1); return null }\n"],
+    ["src/View.tsx", "export const View = () => { window.setInterval(() => {}, 1); return null }\n"],
+    ["src/useTick.ts", "export const useTick = (pace: any) => pace.every(1, () => {})\n"],
+    ["src/ticks.ts", "export function useTick(s: any) {\n  return s.pace.after(1, () => {})\n}\n"],
+    ["scripts/fixture.tsx", "export const F = (p: any) => { p.pace.wait(1); return null }\n"],
+  ])
+    assert.equal(count(await lintAt(file, code), TIMER), 1, `${file}: ${code}`)
+})
+
+test("engine code, a test and another object's every are no view timer", async () => {
+  for (const [file, code] of [
+    ["src/ticks.ts", "export const tick = (pace: any) => pace.every(1, () => {})\n"],
+    ["src/ticks.ts", "export const later = () => setTimeout(() => {}, 1)\n"],
+    ["src/View.tsx", "export const View = (xs: any) => { xs.every(Boolean); return null }\n"],
+    ["test/view.test.tsx", "setTimeout(() => {}, 1)\n"],
+    ["src/View.test.tsx", "setTimeout(() => {}, 1)\n"],
+  ])
+    assert.equal(count(await lintAt(file, code), TIMER), 0, `${file}: ${code}`)
+})
+
+const MESSAGE = "Keep err.message out of a view: keep the error's code and render its copy."
+test("a view reads no error's message into state or onto the screen", async () => {
+  for (const code of [
+    "export const f = (set: any) => { try { set(1) } catch (x) { set((x as any).message) } }\n",
+    "export const f = (p: Promise<void>, set: any) => p.catch((failure) => set(failure.message))\n",
+    "export const f = (p: Promise<void>, set: any) => p.then(() => {}, (r) => set(r.message))\n",
+    "export const f = (c: unknown, set: any) => set((c as Error).message)\n",
+    "class PublishError extends Error {}\nexport const f = (set: any) => set(new PublishError().message)\n",
+    "export const f = (x: unknown) => <p>{x instanceof Error ? x.message : null}</p>\n",
+    "export const V = (error: Error) => <p>{error.message}</p>\n",
+    "export const V = (props: any) => <p title={props.error.message} />\n",
+  ])
+    assert.equal(count(await lintAt("src/View.tsx", code), MESSAGE), 1, code)
+  const hook = "export const useError = (err: Error, set: any) => set(err.message)\n"
+  assert.equal(count(await lintAt("src/useError.ts", hook), MESSAGE), 1, hook)
+})
+
+test("copy fields, a returned message, a write, a check and engine code are no error message in a view", async () => {
+  for (const [file, code] of [
+    ["src/View.tsx", "export const V = (notice: any) => <p>{notice.message}</p>\n"],
+    ["src/View.tsx", "export function f(e: Error) {\n  return e.message\n}\n"],
+    ["src/View.tsx", "export const f = (e: Error) => {\n  e.message = 'x'\n}\n"],
+    ["src/View.tsx", "export const f = (e: Error) => e.message.includes('x')\n"],
+    ["src/failure.ts", "export const f = (e: Error, set: any) => set(e.message)\n"],
+    ["test/view.test.tsx", "export const f = (e: Error, set: any) => set(e.message)\n"],
+  ])
+    assert.equal(count(await lintAt(file, code), MESSAGE), 0, `${file}: ${code}`)
+})
+
+// A wallet package's path inside the test's own directory, as lint sees a file on disk.
+const WALLET = "src/repo/packages/web-wallet/src"
+test("a wallet source file's legacy channel is debt, reported at its first use", async () => {
+  const code = 'export const a = 1\nwalletStorage.getItem("k")\nwalletStorage.setItem("k", "v")\n'
+  const [result] = await eslint.lintText(code, { filePath: `${import.meta.dirname}/${WALLET}/features/x/store.ts` })
+  const found = result.messages.filter((m) => m.ruleId === "local/legacy-store")
+  assert.deepEqual(
+    found.map((m) => [m.line, m.message]),
+    [[2, "A legacy store (walletStorage): keep its records in a persistent store on the Database."]],
+  )
+  const tagged = `// eslint-disable-next-line local/legacy-store -- ZKM-1625\n${code.split("\n").slice(1).join("\n")}`
+  assert.deepEqual(await lintAt(`${WALLET}/features/x/store.ts`, tagged), [])
+})
+
+test("storage migrations, channel implementations and other packages hold no legacy store", async () => {
+  const code = 'walletStorage.getItem("k")\n'
+  for (const file of [
+    `${WALLET}/platform/storage/storageMigrations/old.ts`,
+    `${WALLET}/platform/storage/walletStorage.ts`,
+    "src/repo/packages/sdk/src/store.ts",
+  ])
+    assert.equal((await lintAt(file, code)).filter((m) => m.startsWith("A legacy store")).length, 0, file)
+})

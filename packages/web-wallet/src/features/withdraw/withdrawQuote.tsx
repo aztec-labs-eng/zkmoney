@@ -307,7 +307,9 @@ export function useSwapSimulation({
         inFlight = false
       }
     }
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = window.setTimeout(() => void run(), debounceMs)
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const interval = window.setInterval(() => void run(), refreshMs)
     return () => {
       active = false

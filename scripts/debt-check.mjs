@@ -1,44 +1,54 @@
 #!/usr/bin/env node
 // Checks the lines a refactor slice adds against the preamble rules that lint does not cover
 // (docs/proposals/web-wallet-refactor-preamble.md). Usage:
-//   node scripts/slice-check.mjs [base] [--write-layout-baseline] [--write-store-baseline]
-// A line ending in `// slice-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
-// The base must be an ancestor of HEAD: a stale or missing base would count its own commits as added.
+//   node scripts/debt-check.mjs [base] [--write-layout-baseline]
+// A line ending in `// debt-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
+// The lines count from the merge base with the target branch, main unless CI3 names another
+// (see countFrom).
 // The layout check reads the web wallet's imports at HEAD and fails on each one the baseline does not
-// list; `--write-layout-baseline` rewrites the baseline from HEAD. The storage check does the
-// same for legacy stores and banned browser storage, but `--write-store-baseline` only prunes.
+// list; `--write-layout-baseline` rewrites the baseline from HEAD.
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { commentsByLine } from "./comments.mjs"
-import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
-import { sessionCalls } from "./sessionAccessor.mjs"
-import {
-  directUses,
-  isWalletSource,
-  lacksRemovalCondition,
-  readTree,
-  storeChannels,
-} from "./storeMap.mjs"
+import { changesIn, ratchetCounts, rises } from "./debtTags.mjs"
+import { classUsersOf, hasOwnStyles } from "./debt-check-styles.mjs"
+import { readTree } from "./storeMap.mjs"
 
+const NAME = "debt-check"
 // Paths are the repository's, wherever the caller runs.
 process.chdir(execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim())
 
 const writeLayoutBaseline = process.argv.includes("--write-layout-baseline")
-const writeStoreBaseline = process.argv.includes("--write-store-baseline")
-const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "origin/main"
+// The branch a PR targets, or the pushed branch (CI3's TARGET_BRANCH).
+const TARGET = process.env.TARGET_BRANCH || "main"
+const remote = `origin/${TARGET}`
+const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? remote
 const SCOPE = ["packages/web-wallet", "packages/front-core", "packages/passkey-web"]
 
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)
-const isView = (f) => !isTest(f) && (f.endsWith(".tsx") || /\/use[A-Z]\w*\.ts$/.test(f))
 const isComponent = (f) => !isTest(f) && f.endsWith(".tsx")
-// A hook can live in a file not named for it; its loops are a view's too.
-const HOOK = /^\s*(export\s+)?(function\s+use[A-Z]|const\s+use[A-Z]\w*\s*=)/m
-const hookFiles = new Map()
-const definesHook = (f) => {
-  if (!hookFiles.has(f)) hookFiles.set(f, f.endsWith(".ts") && HOOK.test(readFileSync(f, "utf8")))
-  return hookFiles.get(f)
-}
+const globToRegExp = (glob) =>
+  new RegExp(
+    `^${glob
+      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*\*\//g, "\0")
+      .replace(/\*/g, "[^/]*")
+      .replace(/\0/g, "(?:.*/)?")}$`,
+  )
+// Each package's lint lists, by name, as repo-path patterns; the exemption options name code that
+// is not migrated.
+const LISTS = SCOPE.flatMap((pkg) =>
+  [
+    ...readFileSync(`${pkg}/eslint.config.mjs`, "utf8").matchAll(
+      /^\s*(engine|react|views|tests): \[([^\]]*)\]/gm,
+    ),
+  ].flatMap(([, list, globs]) =>
+    [...globs.matchAll(/"([^"]+)"/g)].map(([, glob]) => ({ list, glob: globToRegExp(`${pkg}/${glob}`) })),
+  ),
+)
+// Whether one of these lint lists names the file, so lint checks all of it.
+const onList = (f, lists) => LISTS.some(({ list, glob }) => lists.includes(list) && glob.test(f))
+const SOURCE_LISTS = ["engine", "react", "views"]
 // The module a vi.mock names; a call Prettier wrapped names it on the next line.
 const SPEC = /^\s*["'`]([^"'`]+)["'`]/
 const mockSpec = (text, next) => {
@@ -48,16 +58,20 @@ const mockSpec = (text, next) => {
 }
 
 const RULES = [
-  { name: "throw-error", applies: (f) => !isTest(f), match: /\bthrow new Error\(/ },
+  // Outside the lint lists, which check whole files.
   {
-    name: "message-in-state",
-    applies: isView,
-    match: /set\w+\(.*\.message|^\s*(?!return\b)[^=]*\.message\s*\}?\)?\s*$/,
+    name: "throw-error",
+    applies: (f) => !isTest(f) && !onList(f, SOURCE_LISTS),
+    match: /\bthrow new Error\(/,
   },
-  { name: "jsx-text", applies: isComponent, match: /(?<![=-])>\s*[A-Za-z][^<{}]*<[/A-Za-z]/ },
+  {
+    name: "jsx-text",
+    applies: (f) => isComponent(f) && !onList(f, ["views"]),
+    match: /(?<![=-])>\s*[A-Za-z][^<{}]*<[/A-Za-z]/,
+  },
   {
     name: "jsx-attr-literal",
-    applies: isComponent,
+    applies: (f) => isComponent(f) && !onList(f, ["views"]),
     match: /\b(title|label|placeholder|aria-label|alt)="[^"]*[A-Za-z]/,
   },
   {
@@ -79,56 +93,60 @@ const RULES = [
       return removedMocks.has(`${f} ${target}`) || tookMockedCode(f, target)
     },
   },
-  // A pace's poll is a timer loop too (`@obsidion/core/cadence`).
-  {
-    name: "timer-in-view",
-    applies: (f) => isView(f) || (!isTest(f) && definesHook(f)),
-    match: /\b(setInterval|setTimeout)\(|\bpace\.(every|after|wait)\(/,
-  },
-  // Lint's tagged-disable rule cannot see a bare `eslint-disable`, which silences it too. These two
-  // read the comments that start on the line, not quoted text.
-  {
-    name: "untagged-disable",
-    applies: () => true,
-    js: true,
-    comment: true,
-    match: /eslint-disable(?![^\n]*--\s*ZKM-\d+)/,
-  },
-  // A block or file-wide disable silences every rule after it, tagged or not.
-  {
-    name: "wide-disable",
-    applies: () => true,
-    js: true,
-    comment: true,
-    match: /eslint-disable(?!-line|-next-line)\b/,
-  },
 ]
-const IGNORE = /\/\/\s*slice-check-ignore\b(:\s*(\S.*))?/
+const IGNORE = new RegExp(String.raw`//\s*${NAME}-ignore\b(:\s*(\S.*))?`)
 
-try {
-  execFileSync("git", ["merge-base", "--is-ancestor", base, "HEAD"], { stdio: "ignore" })
-} catch {
-  console.error(
-    `slice-check: ${base} is missing or not an ancestor of HEAD. Fetch it and rebase onto it first ` +
-      "(for example `git fetch origin main`).",
-  )
+const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 })
+const tryGit = (...args) => {
+  try {
+    return git(...args).trim()
+  } catch {
+    return undefined
+  }
+}
+const fail = (message) => {
+  console.error(`${NAME}: ${message}`)
   process.exit(2)
 }
 
-const diff = execFileSync(
-  "git",
-  ["diff", "-U0", "--diff-filter=AMRD", `${base}...HEAD`, "--", ...SCOPE],
-  {
-    encoding: "utf8",
-    maxBuffer: 1 << 28,
-  },
-)
+// The commit the slice's lines are counted from. An explicit base must be an ancestor of HEAD, since
+// one that moved since HEAD left it would count its old commits as HEAD's. The default is the merge
+// base with the target branch, or HEAD's parent when HEAD is on it. A shallow clone (CI3's) fetches
+// the branch and deepens until the merge base is there.
+function countFrom() {
+  if (base !== remote) {
+    if (tryGit("merge-base", "--is-ancestor", base, "HEAD") === undefined)
+      fail(`${base} is missing or not an ancestor of HEAD. Rebase onto it, or omit it.`)
+    return git("rev-parse", base)
+  }
+  const head = git("rev-parse", "HEAD").trim()
+  const shallow = () => git("rev-parse", "--is-shallow-repository").trim() === "true"
+  // A shallow clone deepens HEAD too, fetched by sha; CI3 runs only pushed commits.
+  const fetch = (...args) => {
+    const refs = [...(shallow() ? [head] : []), `+refs/heads/${TARGET}:refs/remotes/${remote}`]
+    if (tryGit("fetch", "--quiet", ...args, "origin", ...refs) === undefined)
+      fail(`cannot fetch ${TARGET} from origin.`)
+  }
+  if (tryGit("rev-parse", "--verify", "--quiet", `${remote}^{commit}`) === undefined)
+    fetch(...(shallow() ? ["--depth=1"] : []))
+  for (let depth = 50; ; depth *= 2) {
+    const found = tryGit("merge-base", "HEAD", remote)
+    if (found !== undefined && found !== head) return found
+    if (found === head) {
+      if (tryGit("rev-parse", "--verify", "--quiet", "HEAD^") === undefined) fetch("--deepen=1")
+      return git("rev-parse", "HEAD^")
+    }
+    if (!shallow() || depth > 25_600) fail(`HEAD and ${remote} share no history.`)
+    fetch(`--deepen=${depth}`)
+  }
+}
+const mergeBase = countFrom().trim()
+
+const diff = git("diff", "-U0", "--diff-filter=AMRD", `${mergeBase}..HEAD`, "--", ...SCOPE)
 
 // A mock specifier resolves to a repo path at its revision: the base for a removed line, HEAD for
 // an added one. A removed mock's module maps through git's renames to where HEAD keeps it, commit by
 // commit, so a pure move stays a move after a later commit rewrites the file.
-const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 })
-const mergeBase = git("merge-base", base, "HEAD").trim()
 const tree = (rev) => new Set(git("ls-tree", "-r", "--name-only", rev).split("\n"))
 const baseFiles = tree(mergeBase)
 const headFiles = tree("HEAD")
@@ -200,10 +218,6 @@ function tookMockedCode(file, target) {
   )
 }
 
-const addedFiles = new Set(added.map(({ file }) => file))
-const comments = new Map(
-  [...readTree("HEAD", (f) => addedFiles.has(f))].map(([f, text]) => [f, commentsByLine(text, f)]),
-)
 const hits = []
 for (const [i, { file, line, text }] of added.entries()) {
   const ignore = IGNORE.exec(text)
@@ -211,9 +225,7 @@ for (const [i, { file, line, text }] of added.entries()) {
   if (ignore) continue
   const next = added[i + 1]?.file === file ? added[i + 1].text : undefined
   for (const rule of RULES) {
-    if (!rule.js && !/\.tsx?$/.test(file)) continue
-    const texts = rule.comment ? (comments.get(file).get(line) ?? []) : [text]
-    if (!rule.applies(file) || !texts.some((t) => rule.match.test(t))) continue
+    if (!/\.tsx?$/.test(file) || !rule.applies(file) || !rule.match.test(text)) continue
     if (!rule.edit?.(file, text, next)) hits.push(`${file}:${line} ${rule.name} ${text.trim()}`)
   }
 }
@@ -224,10 +236,10 @@ for (const [i, { file, line, text }] of added.entries()) {
 // (stores, selectors, transitions, tasks) stays out of ui/ and component folders, and a component on
 // a lint list has its folder, copy file and CSS module.
 const SRC = "packages/web-wallet/src"
-const LAYOUT_BASELINE = "scripts/slice-check-layout-baseline.txt"
+const LAYOUT_BASELINE = `scripts/${NAME}-layout-baseline.txt`
 const PREAMBLE = "docs/proposals/web-wallet-refactor-preamble.md"
 const order = /The order: (.*?)\. A slice/s.exec(readFileSync(PREAMBLE, "utf8"))?.[1]
-if (!order) throw new Error(`slice-check: no "The order:" feature list in ${PREAMBLE}`)
+if (!order) throw new Error(`${NAME}: no "The order:" feature list in ${PREAMBLE}`)
 const rank = new Map([...order.matchAll(/`(\w+)`/g)].map(([, name], i) => [name, i]))
 
 const srcFiles = [...headFiles].filter(
@@ -321,25 +333,9 @@ for (const [file, text] of contents) {
 // Each component a lint list names, by path or by glob, has its folder and copy file, and a CSS
 // module when it has styles of its own: it imports a CSS module, or one of its class names appears in
 // no other file. A component styled only by shared sheets needs none.
-const LINT_CONFIG = "packages/web-wallet/eslint.config.mjs"
-const globToRegExp = (glob) =>
-  new RegExp(
-    `^${glob
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*\*\//g, "\0")
-      .replace(/\*/g, "[^/]*")
-      .replace(/\0/g, "(?:.*/)?")}$`,
-  )
-// Only the lint lists; the exemption options name code that is not migrated.
-const lintLists = [
-  ...readFileSync(LINT_CONFIG, "utf8").matchAll(/^\s*(?:engine|react|views|tests): \[([^\]]*)\]/gm),
-]
-  .map(([, list]) => list)
-  .join("\n")
-const lintGlobs = [...lintLists.matchAll(/"(src\/[^"]+)"/g)].map(([, glob]) =>
-  globToRegExp(`packages/web-wallet/${glob}`),
+const linted = srcFiles.filter(
+  (f) => f.endsWith(".tsx") && onList(f, [...SOURCE_LISTS, "tests"]),
 )
-const linted = srcFiles.filter((f) => f.endsWith(".tsx") && lintGlobs.some((glob) => glob.test(f)))
 const classUsers = classUsersOf(contents.values())
 for (const file of linted) {
   const name = path.posix.basename(file, ".tsx")
@@ -352,9 +348,8 @@ for (const file of linted) {
 }
 
 // A baseline line is an entry, then optionally `  # <owning issue>`, which a rewrite keeps. Returns
-// the entries the baseline does not list. With `prune`, a rewrite only drops the lines whose entry
-// no longer occurs, so a new entry stays a hit until someone lists it with its owner.
-function unlisted(file, entries, write, flag, prune = false) {
+// the entries the baseline does not list.
+function unlisted(file, entries, write, flag) {
   const owners = new Map(
     readFileSync(file, "utf8")
       .split("\n")
@@ -362,8 +357,7 @@ function unlisted(file, entries, write, flag, prune = false) {
       .map((row) => row.split("  # ")),
   )
   const listed = new Set(owners.keys())
-  const kept = new Set([...listed].filter((entry) => entries.has(entry)))
-  const baseline = !write ? listed : prune ? kept : entries
+  const baseline = write ? entries : listed
   if (write)
     writeFileSync(
       file,
@@ -374,7 +368,7 @@ function unlisted(file, entries, write, flag, prune = false) {
     )
   const gone = [...baseline].filter((entry) => !entries.has(entry)).length
   if (gone > 0)
-    console.log(`slice-check: ${gone} entries in ${file} no longer occur; prune them with ${flag}`)
+    console.log(`${NAME}: ${gone} entries in ${file} no longer occur; prune them with ${flag}`)
   return [...entries].sort().filter((entry) => !baseline.has(entry))
 }
 
@@ -383,53 +377,23 @@ const layoutFlag = "--write-layout-baseline"
 for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layoutFlag))
   hits.push(`${SRC} layout-${entry}`)
 
-// Storage (preamble "Lint and format"): each legacy store channel (storeMap.mjs) and each direct
-// use of browser storage outside platform storage, storage migrations and dev/ is an entry, which
-// fails unless the store baseline lists it. A storage migration states its removal condition.
-const STORE_BASELINE = "scripts/store-map-baseline.txt"
-const storage = new Set()
-for (const [file, text] of readTree("HEAD", isWalletSource)) {
-  for (const channel of [...storeChannels(file, text), ...directUses(file, text)])
-    storage.add(`storage ${file} ${channel}`)
-  if (lacksRemovalCondition(file, text)) hits.push(`${file} storage-migration-without-remove-when`)
-}
-const storeFlag = "--write-store-baseline"
-for (const entry of unlisted(STORE_BASELINE, storage, writeStoreBaseline, storeFlag, true))
-  hits.push(entry)
-
-// Reads of the current session: wallet code that calls `openedSession.get()` outside React gets
-// whichever session is current, not the one it runs in. Tests may read it to see which is current.
-for (const [file, text] of readTree("HEAD", (f) =>
-  /^packages\/web-wallet\/(src|scripts)\/.*\.tsx?$/.test(f),
-)) {
-  const n = sessionCalls(text)
-  if (n > 0) hits.push(`${file} session-accessor ${n} reads of the current session`)
-}
-
 // Debt disables (preamble "Lint and format"): each `eslint-disable… <rules> -- ZKM-<n>` comment
 // counts once per rule for each issue it names, and no issue's count may rise over the merge base.
-// A base whose lint config has no tagged-disable rule predates the tags, so the counts only print.
+// A tag the change adds over a line whose code the base already had is old debt made visible, and
+// does not count; a tag the base had there counts on both sides (debtTags.mjs). A base whose lint config has no tagged-disable rule predates the tags, so
+// the counts only print.
 const DISABLE_SCOPE = /^packages\/(core|sdk|front-core|passkey-web|web-wallet|backend\/[\w-]+)\/(src|test)\//
-const tagCounts = (rev) => {
-  const counts = new Map()
-  const sources = readTree(rev, (f) => DISABLE_SCOPE.test(f) && /\.(tsx?|m?js)$/.test(f))
-  for (const [file, text] of sources) {
-    if (!text.includes("eslint-disable")) continue
-    for (const comment of [...commentsByLine(text, file).values()].flat())
-      for (const [, rules, tags] of comment.matchAll(/eslint-disable[\w-]*(.*?)\s--+\s(.*)/g))
-        for (const [issue] of tags.matchAll(/ZKM-\d+/g))
-          counts.set(issue, (counts.get(issue) ?? 0) + Math.max(1, rules.split(",").length))
-  }
-  return counts
-}
+const disableSources = (rev) =>
+  readTree(rev, (f) => DISABLE_SCOPE.test(f) && /\.(tsx?|m?js)$/.test(f))
+const changes = changesIn(git("diff", "-U0", "-M", `${mergeBase}..HEAD`, "--", "packages"))
+const { before, after } = ratchetCounts(disableSources(mergeBase), disableSources("HEAD"), changes)
+for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort())
+  console.log(`${NAME}: debt disables ${issue} ${before.get(issue) ?? 0} -> ${after.get(issue) ?? 0}`)
 const tagged = git("show", `${mergeBase}:packages/lint-config/index.mjs`).includes("tagged-disable")
-const [before, after] = [tagCounts(mergeBase), tagCounts("HEAD")]
-for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort()) {
-  const [was, now] = [before.get(issue) ?? 0, after.get(issue) ?? 0]
-  console.log(`slice-check: debt disables ${issue} ${was} -> ${now}`)
-  if (tagged && now > was) hits.push(`debt-disables ${issue} rose from ${was} to ${now}`)
-}
+if (tagged)
+  for (const [issue, was, now] of rises(before, after))
+    hits.push(`debt-disables ${issue} rose from ${was} to ${now}`)
 
 for (const hit of hits) console.log(hit)
-console.log(hits.length === 0 ? "slice-check: no hits" : `slice-check: ${hits.length} hit(s)`)
+console.log(hits.length === 0 ? `${NAME}: no hits` : `${NAME}: ${hits.length} hit(s)`)
 process.exit(hits.length === 0 ? 0 : 1)
