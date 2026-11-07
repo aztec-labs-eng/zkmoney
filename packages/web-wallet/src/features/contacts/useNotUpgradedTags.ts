@@ -18,6 +18,7 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
     void Promise.all(
       key.split("\n").map(async (tag) => {
         // Each list visit reads again. A failed read gives undefined.
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         const resolution = await readyValue(session.page.chain.tagResolution(tag)).catch(
           () => undefined,
         )

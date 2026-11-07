@@ -465,6 +465,7 @@ async function moveDeps(
   if (keys.authProvider !== previous.signer)
     throw new WalletError("aborted", "a new session took over")
   const destination = keys.account.getAddress()
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const contractService = await readyValue(session.contractService)
   const node = walletOutcomeNode(wallet)
   let named: Promise<boolean> | undefined
@@ -519,6 +520,7 @@ async function namedOnL1(
   secretKey: Fr,
   l2Address: string,
 ): Promise<boolean> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const contractService = await readyValue(session.contractService)
   const generations = await loadOxideGenerations(wallet, contractService, session.page)
   const outcome = await resolveOxideIdentity(

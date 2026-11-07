@@ -33,11 +33,11 @@ export interface UpgradeStatus {
   keepOpen?: boolean
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1625 ZKM-1914
 const requests = createExternalState(0)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let requestReason: MigrationDialogReason | undefined
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1625 ZKM-1914
 const status = createExternalState<UpgradeStatus>({ state: "checking", registration: false })
 
 /**

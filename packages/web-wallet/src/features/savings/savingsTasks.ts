@@ -30,12 +30,13 @@ export const savingsResource = (
   from: Resources<Ready>,
   open: (...ready: Ready) => Promise<SavingsSource | null>,
 ) =>
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   resource("savings", { from, backoff: RETRY }, (ready, { signal }) =>
     within(open(...ready), "savings", { signal }),
   )
 
 /** The latest replay on this page: the account it ran for and whether it ended clean. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1629 ZKM-1914
 const replayed = createExternalState<{ account: string; complete: boolean } | undefined>(undefined)
 
 /**

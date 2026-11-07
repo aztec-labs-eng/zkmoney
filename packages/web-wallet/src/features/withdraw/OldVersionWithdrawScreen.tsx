@@ -91,6 +91,7 @@ async function scanSources(config: WebWalletConfig, sources: readonly Withdrawab
 
 /** The own-wallet route's gas, in USD: every refund it sends, at the withdrawal subsidy's model. */
 async function refundGasUsd({ config, chain }: PageFacts, reads: readonly SourceRead[]) {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const subsidy = (await readyValue(chain.oxideTuple)).withdrawalSubsidy
   if (!subsidy) return undefined
   const kinds = reads.flatMap(({ read }) => planFrozenSelfRefunds(read).map((batch) => batch.kind))

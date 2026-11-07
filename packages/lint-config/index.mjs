@@ -155,6 +155,12 @@ const PAGE_STATICS = { "^@obsidion/(sdk|contracts)(?:/.*)?$": { ContractService:
 const HELD_SERVICE = "A view holds no wallet or contract service (ZKM-1852): the flow reads it with readyValue."
 const SERVICES = /^(wallet|contractService)$/
 const RESOURCE_HOOK = /^@obsidion\/front-core(\/.*)?$|\/useResource(\.[jt]sx?)?$/
+// The read primitives that service and query replace, by the module that exports them.
+const LEGACY_READ = "A legacy read primitive (ZKM-1914): build a service or a query."
+const LEGACY_READS = {
+  [frontCore("engine", "resource")]: ["resource", "keyedResource", "readyValue", "ON_START"],
+  [relative("externalState")]: ["createExternalState"],
+}
 const EFFECT = "Effect state (ZKM-1720): run the work in a screen flow, a runtime task or a store."
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect", "useInsertionEffect"]
 const DOM_EFFECTS = "^(useDomEffect|useDomLayoutEffect)$"
@@ -410,6 +416,30 @@ const local = {
               if (arg?.type === "MemberExpression" && SERVICES.test(memberKey(arg) ?? ""))
                 context.report({ node: hook.parent, messageId: "held" })
             }
+          }
+        },
+      }),
+    },
+    // Each use of a legacy read primitive, through any import of its module: a call, a spread or an
+    // alias, which would hide its calls.
+    "legacy-read": {
+      meta: { type: "problem", schema: [], messages: { read: LEGACY_READ } },
+      create: (context) => ({
+        ImportDeclaration(node) {
+          if (node.importKind === "type") return
+          const names = Object.entries(LEGACY_READS)
+            .filter(([regex]) => new RegExp(regex).test(node.source.value))
+            .flatMap(([, list]) => list)
+          for (const spec of names.length > 0 ? node.specifiers : []) {
+            const whole = spec.type === "ImportNamespaceSpecifier"
+            if (spec.importKind === "type" || (!whole && !names.includes(spec.imported?.name))) continue
+            for (const { references } of context.sourceCode.getDeclaredVariables(spec))
+              for (const { identifier: id } of references) {
+                if (/^(TSTypeQuery|TSQualifiedName)$/.test(id.parent.type)) continue
+                const member = whole && id.parent.type === "MemberExpression" && id.parent.object === id && id.parent
+                if (!whole) context.report({ node: id, messageId: "read" })
+                else if (member && names.includes(memberKey(member))) context.report({ node: member, messageId: "read" })
+              }
           }
         },
       }),
@@ -719,7 +749,7 @@ export function migrated({
       rules: STORAGE_RULES,
     },
     debt && { files: MIGRATIONS, rules: { "local/storage-migration-header": "error" } },
-    debt && { files: SOURCE, rules: { "local/legacy-store": "error" } },
+    debt && { files: SOURCE, rules: { "local/legacy-store": "error", "local/legacy-read": "error" } },
     debt && {
       files: ["**/*.{ts,tsx}"],
       ignores: TESTS,

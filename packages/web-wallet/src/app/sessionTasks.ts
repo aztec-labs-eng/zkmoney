@@ -361,6 +361,7 @@ export function sessionTasks(session: Core) {
     )
     const rescanDeps: RescanDeps = {
       store: withdrawals,
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       deployment: () => readyValue(session.page.chain.oxideTuple),
       l1Symbol: (token) => tokenMetadata(session.page, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
@@ -532,6 +533,7 @@ export function sessionTasks(session: Core) {
     page,
     subscriptionChecks: session.subscriptionChecks,
   }
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const registrationReads = resource(
     "registrationReads",
     { from: [], lazy: true, backoff: "manual" },
@@ -698,6 +700,7 @@ export function sessionTasks(session: Core) {
         return fundDeposit(params, {
           deposits: sipaDeposits,
           wakeBroadcasts,
+          // eslint-disable-next-line local/legacy-read -- ZKM-1914
           tuple: () => readyValue(session.page.chain.oxideTuple),
           config,
           publicClient: l1PublicClient(config),

@@ -57,6 +57,7 @@ export async function rollupScanFloor(
 ): Promise<bigint | undefined> {
   try {
     const [deployments, head] = await Promise.all([
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       readyValue(reads.manifestDeployments),
       publicClient.getBlockNumber({ cacheTime: 0 }),
     ])

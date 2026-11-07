@@ -122,6 +122,7 @@ function createAppServices(
   device: ReadonlyStore<DeviceState>,
   { config, chain }: PageFacts,
 ) {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   TokenService.setImmutablesSource((token) => readyValue(chain.tokenImmutablesOf(token.toString())))
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => device.get().analyticsConsent)

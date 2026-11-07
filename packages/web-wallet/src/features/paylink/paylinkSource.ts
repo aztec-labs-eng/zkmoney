@@ -6,6 +6,7 @@ import type { PageFacts } from "../../session/pageChain"
 import { findHistoricTuple } from "../migration/historicTokenContext"
 
 export async function paylinkTuple(page: PageFacts, tokenAddress: string): Promise<OxideEnvTuple> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const active = await readyValue(page.chain.oxideTuple)
   if (active.l2Token.toLowerCase() === tokenAddress.toLowerCase()) return active
   const source = await findHistoricTuple(page.config, tokenAddress)

@@ -118,6 +118,7 @@ export async function resolveLocalTag(
   identity: WalletIdentity | null,
 ): Promise<string | null> {
   if (!identity) return null
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(chain.oxideTuple)
   const ensDomain = requireTupleField(tuple, "ensDomain")
   return matchWireNameHash(identity.handle, ensDomain, nameHash)
@@ -153,6 +154,7 @@ export async function buildWebDetectionDeps(
   session: DetectionStores,
   extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const { tuple, env, publicClient } = await readyValue(session.page.chain.oxideEnv)
   const { registrations, sipaDeposits, identity } = session
   return {
@@ -305,6 +307,7 @@ export function cacheConfirmedNameClaim(
   subject: ConfirmedClaimSubject,
 ): void {
   void (async () => {
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const tuple = await readyValue(chain.oxideTuple)
     const registry = requireTupleField(tuple, "registry") as Address
     await cacheNameClaimFromLog(nameClaims, l1PublicClient(config), registry, subject)

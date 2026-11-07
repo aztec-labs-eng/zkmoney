@@ -49,7 +49,9 @@ export async function findFrozenDeposit(
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(session.page.chain.oxideTuple),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     readyValue(session.page.chain.retiredRollupSources),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
@@ -75,13 +77,17 @@ export async function findFrozenDeposit(
         source: tuple,
         open: async (tipRecipient) =>
           createWebMetadataMigration({
+            // eslint-disable-next-line local/legacy-read -- ZKM-1914
             wallet: await readyValue(wallet),
+            // eslint-disable-next-line local/legacy-read -- ZKM-1914
             account: await readyValue(account),
             deposits: sipaDeposits,
             auth,
             own: session,
             handle: session.identity.get().value?.handle,
+            // eslint-disable-next-line local/legacy-read -- ZKM-1914
             contractService: await readyValue(contractService),
+            // eslint-disable-next-line local/legacy-read -- ZKM-1914
             toTokenService: await readyValue(token),
             historic: tuple,
             current,

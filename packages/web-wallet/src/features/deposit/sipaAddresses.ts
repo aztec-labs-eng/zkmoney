@@ -250,6 +250,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
    * its funds for {@link RESOLVER_LOOKBACK_DAYS} chain days, and Settings recovery after that.
    */
   const eventSalts = async (wallet: ObsidionWallet, tuple: OxideEnvTuple, keys: SipaKeys) => {
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     await readyValue(deps.discovery)
     const events = await fetchSipaEvents(
       wallet,
@@ -343,6 +344,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     keys: SipaKeys,
     maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   ) => {
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     const tuple = await readyValue(deps.page.chain.oxideTuple)
     const oldestDay = (Date.now() - maxAgeMs) / DAY_MS
     const account = keys.recipient.toString()
@@ -402,6 +404,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         signal?: AbortSignal
       },
     ): Promise<DepositAddress> {
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const tuple = await readyValue(deps.page.chain.oxideTuple)
       const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
       const account = deps.identity.get().value?.address
@@ -419,7 +422,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       )
         throw new AddressesPublishingError()
       const [wallet, keys] = await Promise.all([
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         readyValue(deps.wallet, opts?.signal),
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         readyValue(deps.keys, opts?.signal),
       ])
       opts?.onStage?.("resolving")
@@ -436,7 +441,9 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
      * searched offline from the deployment's first day: Settings recovery's search. False when not.
      */
     async recordShown(sipa: Address): Promise<boolean> {
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const [wallet, keys] = await Promise.all([readyValue(deps.wallet), readyValue(deps.keys)])
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const tuple = await readyValue(deps.page.chain.oxideTuple)
       const factory = requireTupleField(tuple, "sipaFactory") as Address
       const implementation = await readDepositSIPAImplementation(
@@ -470,6 +477,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     async readyAddress(maxAgeMs: number): Promise<{ address: Address; day: number } | null> {
       const account = deps.identity.get().value?.address
       if (!account) return null
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const tuple = await readyValue(deps.page.chain.oxideTuple)
       const pooled = await handOutPooled(account, tuple, maxAgeMs, false)
       wanted = Math.min(wanted ?? maxAgeMs, maxAgeMs)

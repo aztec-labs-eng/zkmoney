@@ -323,6 +323,7 @@ async function recoverNameClaim(
   { address, tag }: { address: string; tag: string },
   { config, chain }: PageFacts,
 ): Promise<NameClaimRecord | null> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(chain.oxideTuple)
   const accountFactory = resolveOxideAccountFactory({ tuple })
   const registry = requireTupleField(tuple, "registry") as Hex
@@ -456,6 +457,7 @@ async function registrationSponsor(
   },
 ): Promise<ClaimSponsorContext> {
   const token = AztecAddress.fromStringUnsafe(
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     ctx.tuple?.l2Token ?? (await readyValue(deps.session.page.chain.oxideTuple)).l2Token,
   )
   const { acting } = ctx.accounts

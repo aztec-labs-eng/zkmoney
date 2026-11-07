@@ -144,7 +144,9 @@ async function broadcastLanded(
   const keys = sipaKeys?.get()
   const salt = record?.messageSecret
   if (!salt || keys?.status !== "ready") return false
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   await readyValue(sipaDiscovery)
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(session.page.chain.oxideTuple)
   const events = await fetchSipaEvents(
     wallet,
@@ -179,6 +181,7 @@ async function broadcastSipa(
 ): Promise<string> {
   const { config } = opts.session.page
   const publicClient = l1PublicClient(config)
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const contractService = await readyValue(opts.session.contractService)
   const derived =
     slot && (await deriveSipa(opts.session.page, wallet, tuple, keys, slot.day, slot.nonce))
@@ -223,6 +226,7 @@ async function broadcastSipa(
   const scopes = payer.equals(user) ? [user] : [payer, user]
   // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
   const token = await getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const { broadcaster } = await readyValue(opts.session.sipaDiscovery)
   const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: user,
@@ -302,7 +306,9 @@ export function slotExecutor(
       // The broadcast pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.value.recipient.toString()))
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const tuple = await readyValue(session.page.chain.oxideTuple)
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const contractService = await readyValue(session.contractService)
       let sponsor: ClaimSponsorContext
       try {
@@ -334,7 +340,9 @@ export async function broadcastTxHashes(
   user: AztecAddress,
   fromBlock: number,
 ): Promise<Set<string>> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(session.page.chain.oxideTuple)
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   await readyValue(session.sipaDiscovery)
   const token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))
   return readSipaBroadcastTxHashes(wallet, token, user, fromBlock)

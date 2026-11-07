@@ -141,6 +141,7 @@ export interface SipaPipelineDeps {
 /** A pass's inputs read once per run. */
 async function railInputs(page: PageFacts, store: SipaDeposits, networkId: string) {
   const { config } = page
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(page.chain.oxideTuple)
   const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
   // Every sweep recorded before rows was claimed through the pinned bridge.
@@ -215,6 +216,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       historyStartBlock: async (head: bigint) =>
         (await deps.page.chain.scans.range(publicClient, inputs.tuple, head)).fromBlock,
       txAmountCap: (row: SipaRow) =>
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         readyValue(deps.page.chain.txAmountCap(row.portal, publicClient)),
     }
   }
@@ -243,6 +245,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       deps.deployments.retry()
     return window(
       windowKeys(keys),
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       (await readyValue(deps.deployments, signal)).deployments,
       await loadRecords(store.view),
       chainNow(),
@@ -367,6 +370,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     whenHidden: ACTIVE_MS,
     backoff: { baseMs: 12_000, maxMs: 300_000 },
     async run({ wallet, keys, signal, wake }) {
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       await readyValue(deps.discovery, signal)
       const result: SipaScanResult = await within(
         oneAtATime("sipaScan", signal, async () => {
@@ -434,6 +438,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       const wallet = deps.wallet.get()
       const keys = deps.keys.get()
       if (wallet.status !== "ready" || keys.status !== "ready") return { completed: false }
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       await readyValue(deps.discovery)
       return oneAtATime("passFor", undefined, async () => {
         const inputs = await railInputs(deps.page, store, wallet.value.networkId)
@@ -456,6 +461,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       const wallet = deps.wallet.get()
       const keys = deps.keys.get()
       if (wallet.status !== "ready" || keys.status !== "ready") return { completed: false }
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       await readyValue(deps.discovery)
       return oneAtATime("historyFor", undefined, async () => {
         const inputs = await railInputs(deps.page, store, wallet.value.networkId)

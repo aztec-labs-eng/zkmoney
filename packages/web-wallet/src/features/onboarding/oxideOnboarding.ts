@@ -421,6 +421,7 @@ export async function redeemLinkedGoldenTicket(
   if (!wallet) throw new WalletError("wallet.notReady")
   const outcome = await redeemGoldenTicketForLink({
     wallet,
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     contractService: await readyValue(session.contractService),
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
@@ -800,6 +801,7 @@ export async function enterWithPasskey(
   },
 ): Promise<EnterResult> {
   const { config } = page
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(page.chain.oxideTuple)
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))

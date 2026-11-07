@@ -120,6 +120,7 @@ export interface FeatureWait {
  */
 export async function migrationFeatureListed(reads: PageChain, waiting: readonly FeatureWait[]) {
   reads.invalidateDeployment()
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const { deployment } = await readyValue(reads.oxideDeployment)
   return waiting.some(({ source, destination }) =>
     hasMigrationRoute(deployment, source, destination),
@@ -166,9 +167,11 @@ export async function probeAccountResiduals(
   const publicClient = l1MulticallClient(config)
   const storageId = session.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const otherSources = await readyValue(pageChain.otherManifestSources).catch((error) => {
     throw new ManifestUnavailableError(error)
   })
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const savings = await readyValue(pageChain.savingsTuple).catch((error) => {
     console.warn("[migration] the Savings deployment failed to load:", error)
     return undefined
@@ -268,6 +271,7 @@ export async function probeAccountResiduals(
           escrows: async () =>
             sourceFrozenEscrows({
               chain,
+              // eslint-disable-next-line local/legacy-read -- ZKM-1914
               contractService: await readyValue(session.contractService),
               tuple,
               masterSecret: msk,
@@ -388,6 +392,7 @@ export async function probeAccountResiduals(
   let pinned: Promise<Parameters<typeof hasMigrationRoute>[0]> | undefined
   const pinnedDeployment = () =>
     (pinned ??= Promise.resolve()
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       .then(() => readyValue(pageChain.oxideDeployment))
       .then(({ deployment }) => deployment)
       .catch((error) => {

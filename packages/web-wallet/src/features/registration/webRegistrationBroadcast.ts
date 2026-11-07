@@ -71,6 +71,7 @@ export async function cacheFreshClaim(
   deps: Pick<WebRegistrationBroadcasterDeps, "account" | "handle" | "session">,
   payload: RegistrationBroadcastPayload,
 ): Promise<void> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(deps.session.page.chain.oxideTuple)
   await deps.session.nameClaims.put({
     address: deps.account.getAddress().toString(),
@@ -130,6 +131,7 @@ export async function registrationBroadcastCalls(
 ): Promise<ContractFunctionInteraction[]> {
   const { wallet, contractService, config } = deps
   // A registration settles on the fee token's row, so it sweeps through that bridge.
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(deps.session.page.chain.feeTokenBridgeTuple)
   const l1 = l1PublicClient(config)
   const routes = getSipaSweepRoutes(

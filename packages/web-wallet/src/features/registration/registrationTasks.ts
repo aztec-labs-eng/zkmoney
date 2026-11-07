@@ -74,6 +74,7 @@ export function registrationDetection(
       const records = await within(loadRecords(registrations.view), "registrations", { signal })
       if (!currentRegistration(records)) return
       if (reads.get().status === "failed") reads.retry()
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       const deps = await readyValue(reads, signal)
       const ticked = (tick ?? runDetectionTick)(deps)
       const { nextMs } = await within(ticked, "registrationDetection", { signal })
@@ -225,6 +226,7 @@ export function registrationEntry(
       const prices: Resource<unknown>[] = []
       if (expectsEarned(record)) prices.push(own.sweepFee)
       if (signedWithoutSchedule(record.terms)) prices.push(own.registrationSchedule)
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       await Promise.all(prices.map((r) => readyValue(r, signal)))
       if (!pendingEntry(own, record, Date.now(), own.linkFunds).settles) return
       await within(own.confirmTag(record), "registrationEntry", { signal })

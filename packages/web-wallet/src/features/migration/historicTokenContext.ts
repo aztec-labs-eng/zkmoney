@@ -93,5 +93,6 @@ export async function historicTokenContext(
 }
 
 export function historicTeeSigner(chain: PageChain, historic: OxideEnvTuple) {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return readyValue(chain.teeSignerOfToken(historic.l2Token))
 }

@@ -31,6 +31,7 @@ export function sipaProcessingObserver(
     readTerms: async (route) =>
       readSipaPortalTerms((client ??= l1PublicClient(config)), {
         ...route,
+        // eslint-disable-next-line local/legacy-read -- ZKM-1914
         token: requireTupleField(await readyValue(chain.oxideTuple), "token") as Address,
       }),
     l1ChainId: config.l1ChainId,

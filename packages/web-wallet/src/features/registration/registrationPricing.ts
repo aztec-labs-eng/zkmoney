@@ -28,6 +28,7 @@ export const chainPricing = (page: () => PageFacts): PricingReads => ({
   sweepFee: async () =>
     readDepositFee(
       l1PublicClient(page().config),
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       deploymentSipaRoute(await readyValue(page().chain.oxideTuple), OxideSipaIntent.Registration),
     ),
   schedule: () => readRegistrationSchedule(page()),
@@ -41,9 +42,11 @@ export interface RegistrationPricing {
 }
 
 export function registrationPricing(reads: PricingReads): RegistrationPricing {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const sweepFee = resource("sweepFee", { from: [], lazy: true, backoff: BACKOFF }, () =>
     reads.sweepFee(),
   )
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const registrationSchedule = resource(
     "registrationSchedule",
     { from: [sweepFee], lazy: true, backoff: BACKOFF },

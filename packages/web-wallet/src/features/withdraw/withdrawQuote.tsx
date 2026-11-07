@@ -134,6 +134,7 @@ function routeFee(
  * no amount at all prices the route on a reference amount.
  */
 const simulateSwap: SimulateSwap = async (args, page) =>
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   simulateSwapForTuple(args, await readyValue(page.chain.oxideTuple), page)
 
 export async function simulateSwapForTuple(
@@ -141,6 +142,7 @@ export async function simulateSwapForTuple(
   tuple: OxideEnvTuple,
   page: PageFacts,
 ): Promise<SwapQuote> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const simulator = await readyValue(page.chain.swapSimulator(tuple))
   const proverTip = args.proverTip ?? 0n
   const daiForGas = args.daiForGas ?? 0n

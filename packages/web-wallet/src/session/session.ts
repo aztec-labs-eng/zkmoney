@@ -341,6 +341,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       wallet,
       store: withdrawals,
       operations,
+      // eslint-disable-next-line local/legacy-read -- ZKM-1914
       rails: () => readyValue(deps.page.chain.withdrawalRails),
     }),
     wake,
@@ -685,7 +686,9 @@ export type ChainSession = Pick<Session, "wallet" | "contractService">
 
 /** The page's wallet and contracts, once both are ready. */
 export const chainOf = async (session: ChainSession) => ({
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   wallet: await readyValue(session.wallet),
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   contractService: await readyValue(session.contractService),
 })
 export type Chain = Awaited<ReturnType<typeof chainOf>>
@@ -697,7 +700,9 @@ export async function accountKitOf(session: ChainSession & Pick<Session, "accoun
   const chain = await chainOf(session)
   return {
     ...chain,
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     account: await readyValue(session.account),
+    // eslint-disable-next-line local/legacy-read -- ZKM-1914
     tokenService: await readyValue(session.token),
   }
 }

@@ -20,6 +20,7 @@ const TEE_CONNECT_MS = 60_000
  * refresh before the retry.
  */
 export function teeSignerResource(source: TeeSignerSource): Resource<RegisteredTeeSigner> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return resource(
     "teeSigner",
     {
@@ -60,6 +61,7 @@ export interface TokenDeps {
 
 /** The wallet token's service, with its metadata read and the current TEE signer attached. */
 export function tokenResource(deps: TokenDeps): Resource<TokenService> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   return resource(
     "token",
     { from: [deps.wallet, deps.account, deps.contractService], lazy: true, backoff: RETRY },

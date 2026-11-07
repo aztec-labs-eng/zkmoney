@@ -25,7 +25,7 @@ export interface WithdrawableSource {
   registration(): ReturnType<typeof createWebMetadataMigration>
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1625 ZKM-1914
 const withdrawable = createExternalState<readonly WithdrawableSource[]>([])
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let published: readonly WithdrawableSource[] = []
@@ -60,7 +60,7 @@ export function useWithdrawableSources(): readonly WithdrawableSource[] {
   return useSyncExternalStore(withdrawable.subscribe, withdrawable.get)
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
+// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1625 ZKM-1914
 const withdrawals = createExternalState(0)
 
 /** A withdrawal ended: the migration check reads the old versions again. */

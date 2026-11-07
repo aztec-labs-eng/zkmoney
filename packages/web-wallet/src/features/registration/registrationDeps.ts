@@ -97,6 +97,7 @@ export async function registrationAddressDeps(
   l1Client?: PublicClient,
   grantToken?: string,
 ) {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const { tuple, env, publicClient: envClient } = await readyValue(page.chain.oxideEnv)
   const publicClient = l1Client ?? envClient
   return {
@@ -172,6 +173,7 @@ export async function buildRetrySignDeps(
   deposits: Pick<SipaDeposits, "get" | "apply">,
   account: AccountOf,
 ): Promise<OxideSignDeps> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const { tuple, env, publicClient } = await readyValue(page.chain.oxideEnv)
   return {
     masterSecret: keys.secretKey,
@@ -225,6 +227,7 @@ export async function buildClaimSubscribeWitness(
   { chain }: PageFacts,
   nameHash?: Hex,
 ): Promise<NameClaimWitness> {
+  // eslint-disable-next-line local/legacy-read -- ZKM-1914
   const tuple = await readyValue(chain.oxideTuple)
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const node = nameHash ?? composeWireNameHash(handle, ensDomain)
