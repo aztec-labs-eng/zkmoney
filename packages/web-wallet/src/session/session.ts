@@ -733,16 +733,19 @@ export function useSession(): Session {
 export type ChainSession = Pick<Session, "wallet" | "contractService">
 
 /** The page's wallet and contracts, once both are ready. */
-export const chainOf = async (session: ChainSession) => ({
-  wallet: await session.wallet.ready(),
-  contractService: await session.contractService.ready(),
+export const chainOf = async (session: ChainSession, signal?: AbortSignal) => ({
+  wallet: await session.wallet.ready(signal),
+  contractService: await session.contractService.ready(signal),
 })
 export type Chain = Awaited<ReturnType<typeof chainOf>>
 
 /** An account session's wallet, contracts and account, once each is ready. */
-export async function signerKitOf(session: ChainSession & Pick<Session, "account">) {
+export async function signerKitOf(
+  session: ChainSession & Pick<Session, "account">,
+  signal?: AbortSignal,
+) {
   if (!session.account) throw new WalletError("wallet.notReady", "no account session")
-  return { ...(await chainOf(session)), account: await session.account.ready() }
+  return { ...(await chainOf(session, signal)), account: await session.account.ready(signal) }
 }
 
 /** An account session's wallet, contracts, account and token, once each is ready. */

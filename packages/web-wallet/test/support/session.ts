@@ -35,6 +35,7 @@ export interface SessionValues {
   registrationSchedule?: unknown
   receiveCodes?: unknown
   railPending?: unknown
+  sponsoredAllowance?: unknown
 }
 
 /** Values the session holds as they are, not as services. */
@@ -52,6 +53,7 @@ const PLAIN = new Set([
   "backupRotations",
   "receiveCodes",
   "railPending",
+  "sponsoredAllowance",
 ])
 
 /** Services the session builds once something asks: a value stands as the one each builds. */
