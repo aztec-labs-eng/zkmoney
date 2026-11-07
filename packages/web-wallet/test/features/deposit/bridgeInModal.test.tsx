@@ -34,7 +34,7 @@ const wagmiMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) =
   ...(await importOriginal<typeof import("wagmi")>()),
   useConfig: () => ({}),
 }))
-vi.mock("wagmi", wagmiMock) // slice-check-ignore: no WagmiProvider in the test tree
+vi.mock("wagmi", wagmiMock) // debt-check-ignore: no WagmiProvider in the test tree
 const l1WalletMock = vi.hoisted(() => () => ({
   isWalletRejection: () => false,
   getL1Clients: async () => ({
@@ -47,7 +47,7 @@ const l1WalletMock = vi.hoisted(() => () => ({
     },
   }),
 }))
-vi.mock("../../../src/session/l1Wallet", l1WalletMock) // slice-check-ignore: the wallet's origin-chain clients
+vi.mock("../../../src/session/l1Wallet", l1WalletMock) // debt-check-ignore: the wallet's origin-chain clients
 // The origin chain's RPC: approval receipts, and the bridge call's as `chain.receipt` says, where
 // undefined is none yet and a throw a failed read. The account sent `chain.sent` transactions
 // before; `chain.mined` are the ones since, by block. `chain.time` is the head's timestamp in s.
@@ -100,8 +100,8 @@ const viemMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) =>
     }),
   }
 })
-vi.mock("viem", viemMock) // slice-check-ignore: the origin chain's RPC
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() })) // slice-check-ignore: pins which failures reach the error sheet
+vi.mock("viem", viemMock) // debt-check-ignore: the origin chain's RPC
+vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() })) // debt-check-ignore: pins which failures reach the error sheet
 // Each test's session: its bridge-in store, followed by its tracker over the test's provider and RPC.
 const live = vi.hoisted(() => ({
   provider: undefined as BridgeInProvider | undefined,
@@ -112,7 +112,7 @@ const sessionMock = vi.hoisted(() => () => ({
   useSession: () => live.session,
   session: () => live.session,
 }))
-vi.mock("../../../src/session/session", sessionMock) // slice-check-ignore: the bridge's sessionless test tracker, over its own provider and RPC
+vi.mock("../../../src/session/session", sessionMock) // debt-check-ignore: the bridge's sessionless test tracker, over its own provider and RPC
 const core = await import("@obsidion/front-core")
 
 function openTestSession() {
@@ -311,7 +311,7 @@ describe("BridgeInModal", () => {
     await render()
     await enter("500.5")
     await press("bridge-in-review")
-    expect(fact(moveCopy.send)).toBe("500.50 USDC") // slice-check-ignore: a figure, not copy
+    expect(fact(moveCopy.send)).toBe("500.50 USDC") // debt-check-ignore: a figure, not copy
     expect(recipient).not.toHaveBeenCalled()
     expect(sent.txs).toEqual([])
     expect(onSent).not.toHaveBeenCalled()
@@ -352,8 +352,8 @@ describe("BridgeInModal", () => {
     expect((byTestId("bridge-in-receive") as HTMLInputElement).value).toBe("19.10")
     await press("bridge-in-review")
     expect(fact(reviewCopy.fee)).toBe("$0.90")
-    expect(fact(moveCopy.send)).toBe("20 USDC") // slice-check-ignore: a figure, not copy
-    expect(fact(moveCopy.receive)).toBe("≈ 19.10 DAI") // slice-check-ignore: a figure, not copy
+    expect(fact(moveCopy.send)).toBe("20 USDC") // debt-check-ignore: a figure, not copy
+    expect(fact(moveCopy.receive)).toBe("≈ 19.10 DAI") // debt-check-ignore: a figure, not copy
   })
 
   it("charges for a typed To landing with the deposit fee on top", async () => {
@@ -447,7 +447,7 @@ describe("BridgeInModal", () => {
     expect(onSent).not.toHaveBeenCalled()
     expect(byTestId("bridge-in-repriced")).not.toBeNull()
     // The review shows the fresh figures; Bridge in again sends them.
-    expect(fact(moveCopy.receive)).toBe("≈ 18 DAI") // slice-check-ignore: a figure, not copy
+    expect(fact(moveCopy.receive)).toBe("≈ 18 DAI") // debt-check-ignore: a figure, not copy
     await press("bridge-in-send")
     await settle()
     expect(sent.txs).toHaveLength(2)
@@ -512,7 +512,7 @@ describe("BridgeInModal", () => {
       await render("20", { toLabel: "bob" })
       await settle()
       await press("bridge-in-review")
-      expect(fact(moveCopy.send)).toBe("20.60 USDC") // slice-check-ignore: a figure, not copy
+      expect(fact(moveCopy.send)).toBe("20.60 USDC") // debt-check-ignore: a figure, not copy
       provider.quote.mockImplementationOnce(async (request) => ({
         ...(await quote(request)),
         maxInputAmount: 20_900_000n,
@@ -524,7 +524,7 @@ describe("BridgeInModal", () => {
       )
       expect(sent.txs).toEqual([])
       expect(byTestId("bridge-in-repriced")).not.toBeNull()
-      expect(fact(moveCopy.send)).toBe("20.90 USDC") // slice-check-ignore: a figure, not copy
+      expect(fact(moveCopy.send)).toBe("20.90 USDC") // debt-check-ignore: a figure, not copy
     })
 
     it("sends a fresh quote that pulls at most 1% more than the review", async () => {

@@ -79,6 +79,7 @@ import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"
 import { useMockL1 } from "../../dev/mockDeposit"
 import { endPayMock, mockPay, mockPayBridgeIn } from "../../dev/mockPay"
+import payCopy from "./ExternalWalletPayModal.copy"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
@@ -327,7 +328,7 @@ export function ExternalWalletPayModal({
         before you pay again.
       </p>
       <PrimaryGradientButton
-        title="Pay again"
+        title={payCopy.payAgain}
         buttonStyle="dark"
         onClick={() => {
           void bestEffort("unknown", clearPayment(database, config.network, payee))
@@ -340,7 +341,7 @@ export function ExternalWalletPayModal({
   const addressSheet = (nav: DepositFlowNav) => (
     <Modal
       variant="bare"
-      label="Pay with a wallet"
+      label={payCopy.payWithWallet}
       className="ww-deposit-warning ww-deposit-sheet ww-reqpay"
       onClose={close}
     >
@@ -361,13 +362,13 @@ export function ExternalWalletPayModal({
           {!total && (
             <div className="ww-deposit__facts">
               <div className="ww-deposit__fact">
-                <span>Fee</span>
+                <span>{payCopy.fee}</span>
                 <b>{tokenFigure(fee, token.symbol)}</b>
               </div>
             </div>
           )}
           <div className="ww-deposit__input">
-            <span>Pay to</span>
+            <span>{payCopy.payTo}</span>
             <button
               type="button"
               className="zkm-btn-reset ww-deposit__addr"
@@ -412,7 +413,7 @@ export function ExternalWalletPayModal({
           </p>
         ) : (
           result.feeAtomic >= packet.amountAtomic && (
-            <p className="ww-deposit__note">The fee exceeds what was requested.</p>
+            <p className="ww-deposit__note">{payCopy.feeExceeds}</p>
           )
         )}
       </div>

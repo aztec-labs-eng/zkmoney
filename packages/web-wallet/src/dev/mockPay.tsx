@@ -185,7 +185,7 @@ export function mockPayBridgeIn(page: MockPage): BridgeInProvider {
 export function PayMockList({ tag }: { tag: string }) {
   return (
     <div className="ww-move-landing" style={{ gap: 16 }}>
-      <h1>Pay mocks</h1>
+      <h1>Pay mocks{/* // debt-check-ignore: dev mock list, never shipped */}</h1>
       <p style={{ color: "var(--text-secondary)" }}>
         A $25 request from @{tag}. Add <code>&amp;network=base|arbitrum|optimism</code> or{" "}
         <code>&amp;coin=USDT</code> to a bridge link.

@@ -25,6 +25,7 @@ import { WalletError } from "@obsidion/front-core"
 import type { BridgeOutQuote, BridgeOutToken } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import type { Page } from "../../app/sessionDeps"
+import { delay } from "../delay"
 import { mockState } from "../mockDeposit"
 import { bridgeOutChains } from "../../features/withdraw/bridgeOut"
 import type { BridgeOutChain } from "../../features/withdraw/bridgeOut"
@@ -703,7 +704,7 @@ function mockRoutes(config: WebWalletConfig): BridgeOutChain[] {
 function speedLoader(speed: Speed): LoadFasterWithdrawal {
   return async () => {
     if (speed === "loading") return new Promise(() => {})
-    await new Promise((resolve) => setTimeout(resolve, 600))
+    await delay(600)
     if (speed === "failed")
       throw new WalletError("withdrawal.failed", "mock: speed estimate unavailable")
     const estimate = {
@@ -885,7 +886,7 @@ export async function mockQuoteBridgeOut(
   },
 ): Promise<BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }> {
   const proverTip = args.proverTip ?? 0n
-  await new Promise((resolve) => setTimeout(resolve, 500))
+  await delay(500)
   return {
     ...bridgeQuote(args.amount, proverTip),
     withdrawalFee: BASE_FEE - WITHDRAW_RELAYER_TIP,

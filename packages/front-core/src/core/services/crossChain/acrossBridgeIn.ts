@@ -184,7 +184,12 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
     if (response.status === 404 && name === "deposit status") return undefined
     if (!response.ok) {
       const { message } = (await response.json().catch(() => ({}))) as { message?: string }
-      throw new Error(`Across ${name} returned ${response.status}${message ? `: ${message}` : ""}`) // slice-check-ignore: no code fits an Across HTTP failure; its words stay until one is added
+      const status = String(response.status)
+      throw new WalletError(
+        "unknown",
+        `Across ${name} returned ${status}${message ? `: ${message}` : ""}`,
+        { data: { status, message: message ?? "" } },
+      )
     }
     return response.json()
   }

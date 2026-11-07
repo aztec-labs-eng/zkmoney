@@ -74,7 +74,7 @@ describe("bridge-in notifications", () => {
         endTime: 1,
       },
     })
-    expect(failed.description).toContain("20.50 USDC") // slice-check-ignore: a figure, not copy
+    expect(failed.description).toContain("20.50 USDC") // debt-check-ignore: a figure, not copy
     expect(failed.description).toContain("Base")
   })
 })

@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import { fmt } from "../../../src/lib/fmt"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -156,7 +157,9 @@ describe("DepositScreen with the address sheet", () => {
     held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
-    expect(shownBlock()!.textContent).toContain("50 DAI spotted")
+    expect(shownBlock()!.textContent).toContain(
+      fmt(addressCopy.spotted.title, { amount: "50 DAI" }),
+    )
     expect(shownBlock()!.textContent).toContain(addressCopy.spotted.capacityChip)
   })
 
@@ -190,7 +193,7 @@ describe("DepositScreen with the address sheet", () => {
     )
 
     expect(shownBlock()!.textContent).toContain(bridgeCopy.arrived.chip)
-    expect(shownBlock()!.textContent).toContain("49.75 DAI")
+    expect(shownBlock()!.textContent).toContain("49.75 DAI") // debt-check-ignore: a figure, not copy
   })
 
   it("forgets a copy's hand-off when the sheet closes before it", async () => {
@@ -240,8 +243,12 @@ describe("DepositScreen with the address sheet", () => {
     held.mockResolvedValue(BigInt(LIMIT + 100) * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
-    expect(shownBlock()!.textContent).toContain(`${grouped(LIMIT + 100)} DAI spotted`)
-    expect(shownBlock()!.textContent).toContain(`over the ${LIMIT_USD} limit`)
+    expect(shownBlock()!.textContent).toContain(
+      fmt(addressCopy.spotted.title, { amount: `${grouped(LIMIT + 100)} DAI` }),
+    )
+    expect(shownBlock()!.textContent).toContain(
+      fmt(addressCopy.spotted.limit, { limit: LIMIT_USD }),
+    )
     expect(sheet()!.textContent).not.toContain(bridgeCopy.arriving.chip)
 
     await act(async () => button("Open Activity")!.click())

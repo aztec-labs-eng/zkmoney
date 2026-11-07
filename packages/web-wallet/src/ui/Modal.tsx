@@ -3,6 +3,7 @@ import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
+import { delay, untilEvent } from "./afterEvent"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
@@ -147,18 +148,16 @@ function playClosing(dialog: HTMLDialogElement) {
     document.body.appendChild(ghost)
     ghost.showPopover()
     for (const [i, top] of scrolled) nodes[i].scrollTop = top
-    let done = false
-    const remove = () => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      if (ghost.matches(":popover-open")) ghost.hidePopover()
-      ghost.remove()
-    }
-    ghost.addEventListener("animationend", (e) => {
-      if (e.animationName === "ww-overlay-out") remove()
-    })
-    const timer = setTimeout(remove, CLOSE_MS + 100)
+    untilEvent<AnimationEvent>(
+      ghost,
+      "animationend",
+      (e) => e.animationName === "ww-overlay-out",
+      CLOSE_MS + 100,
+      () => {
+        if (ghost.matches(":popover-open")) ghost.hidePopover()
+        ghost.remove()
+      },
+    )
   })
 }
 
@@ -426,9 +425,9 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     void el.offsetHeight
     el.style.transition = HEIGHT_TRANSITION
     el.style.height = `${next}px`
+    let cancelEnd = () => {}
     const clear = () => {
-      el.removeEventListener("transitionend", onEnd)
-      clearTimeout(timer)
+      cancelEnd()
       el.style.transition = ""
       el.style.height = ""
       el.style.overflow = ""
@@ -439,11 +438,13 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       clear()
       if (el === card.current) animate(el)
     }
-    const onEnd = (e: TransitionEvent) => {
-      if (e.target === el && e.propertyName === "height") done()
-    }
-    el.addEventListener("transitionend", onEnd)
-    const timer = setTimeout(done, 300)
+    cancelEnd = untilEvent<TransitionEvent>(
+      el,
+      "transitionend",
+      (e) => e.target === el && e.propertyName === "height",
+      300,
+      done,
+    )
     stop.current = clear
   }
   /**
@@ -451,20 +452,9 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
    * returns what cancels the wait.
    */
   function after(target: HTMLElement, event: "animationend" | "transitionend", ms: number, then: () => void): () => void {
-    const on = (e: Event) => {
-      if (event === "transitionend" ? e.target === target : (e.target as Node).parentNode === target) go()
-    }
-    const go = () => {
-      cancel()
-      then()
-    }
-    const timer = setTimeout(go, ms + SLACK_MS) // slice-check-ignore: an end event's fallback, as the height ease has
-    target.addEventListener(event, on)
-    const cancel = () => {
-      clearTimeout(timer)
-      target.removeEventListener(event, on)
-    }
-    return cancel
+    const matches = (e: Event) =>
+      event === "transitionend" ? e.target === target : (e.target as Node).parentNode === target
+    return untilEvent(target, event, matches, ms + SLACK_MS, then)
   }
   /** A flow's first card, when it opens on the picker: the step rises as the dialog opens. */
   function open(next: HTMLElement) {
@@ -527,17 +517,17 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
         if (--left === 0) finish()
       }
       let cancelEnter = () => {}
-      const early = setTimeout(() => { // slice-check-ignore: a point within the size ease
+      const cancelEarly = delay(ms * ENTER_AT, () => {
         next.dataset.phase = "enter"
         cancelEnter = after(next, "animationend", phaseMs(next, "--flow-enter"), part)
-      }, ms * ENTER_AT)
+      })
       const cancelSize = after(next, "transitionend", ms, () => {
         next.style.transition = ""
         next.style.width = ""
         part()
       })
       cancel = () => {
-        clearTimeout(early)
+        cancelEarly()
         cancelSize()
         cancelEnter()
       }

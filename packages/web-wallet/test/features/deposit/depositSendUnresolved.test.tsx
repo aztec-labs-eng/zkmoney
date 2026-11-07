@@ -152,7 +152,7 @@ const depositSentStatusMock = vi.hoisted(() => () => ({
     </div>
   ),
 }))
-vi.mock("../../../src/features/deposit/DepositSentStatus/DepositSentStatus", depositSentStatusMock) // slice-check-ignore: unmigrated screen, a stub like the DepositDetailModal one
+vi.mock("../../../src/features/deposit/DepositSentStatus/DepositSentStatus", depositSentStatusMock) // debt-check-ignore: unmigrated screen, a stub like the DepositDetailModal one
 vi.mock("../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => ({
     account: null,

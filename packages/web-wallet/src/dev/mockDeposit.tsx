@@ -109,7 +109,7 @@ export interface DepositSeed {
   }
   switching?: boolean
   /** The reportable error a failure raises. */
-  error?: { context: string; message: string }
+  error?: { context: string; text: string }
 }
 
 export interface DepositMock {
@@ -193,7 +193,7 @@ const bridge = (
     landed: extra.landed,
     journey: extra.journey,
   },
-  ...(extra.error && { error: { context: "deposit:bridge-in", message: extra.error } }),
+  ...(extra.error && { error: { context: "deposit:bridge-in", text: extra.error } }),
 })
 
 const MOCKS: Record<string, MockDef> = {
@@ -314,7 +314,7 @@ const MOCKS: Record<string, MockDef> = {
       {
         error: {
           context: "deposit:send",
-          message: "The transfer reverted on Ethereum: transfer amount exceeds balance.",
+          text: "The transfer reverted on Ethereum: transfer amount exceeds balance.",
         },
       },
     ),
@@ -591,7 +591,7 @@ export function showMockError(page: MockPage, mock: DepositMock | undefined): vo
   const state = depositState(page)
   if (!error || !state || state.errorShown) return
   state.errorShown = true
-  showReportableError(new Error(error.message), error.context)
+  showReportableError(new Error(error.text), error.context)
 }
 
 /** The balance the address sheet spots. */
@@ -769,10 +769,11 @@ export function DepositMockList() {
   )
   return (
     <div className="ww-move-landing" style={{ gap: 16 }}>
-      <h1>Deposit mocks</h1>
+      <h1>Deposit mocks{/* // debt-check-ignore: dev mock list, never shipped */}</h1>
       <p style={{ color: "var(--text-secondary)" }}>
-        Add <code>&amp;network=base|arbitrum|optimism|ethereum</code> or <code>&amp;coin=USDT</code>{" "}
-        to any link.
+        Add <code>&amp;network=base|arbitrum|optimism|ethereum</code> or
+        {/* // debt-check-ignore: dev mock list, never shipped */} <code>&amp;coin=USDT</code> to
+        any link.
       </p>
       {Object.entries(groups).map(([group, entries]) => (
         <section key={group}>

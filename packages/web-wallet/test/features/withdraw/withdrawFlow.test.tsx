@@ -18,7 +18,7 @@ const frontcoreMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T
   useEnsAddress: () => ({}),
   upsertSavedL1WalletContact: vi.fn(),
 }))
-vi.mock("@obsidion/front-core", frontcoreMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
+vi.mock("@obsidion/front-core", frontcoreMock) // debt-check-ignore: WithdrawFlow reads this module directly, with no injected seam
 const l1WalletMock = vi.hoisted(() => () => ({
   useL1Wallet: () => ({
     account: undefined,
@@ -31,12 +31,12 @@ const l1WalletMock = vi.hoisted(() => () => ({
     switchAccount: vi.fn(),
   }),
 }))
-vi.mock("../../../src/session/l1Wallet", l1WalletMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
+vi.mock("../../../src/session/l1Wallet", l1WalletMock) // debt-check-ignore: WithdrawFlow reads this module directly, with no injected seam
 const etherfiCheckMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("../../../src/features/withdraw/etherfiCheck")>()),
   useEtherfiAddressVerdict: () => ({ kind: "rejected" }),
 }))
-vi.mock("../../../src/features/withdraw/etherfiCheck", etherfiCheckMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
+vi.mock("../../../src/features/withdraw/etherfiCheck", etherfiCheckMock) // debt-check-ignore: WithdrawFlow reads this module directly, with no injected seam
 // The swap stack is off, so Ethereum pays DAI straight to the address with no gas step.
 const freshAddressAvailabilityMock = vi.hoisted(
   () => async (importOriginal: <T>() => Promise<T>) => ({
@@ -46,7 +46,7 @@ const freshAddressAvailabilityMock = vi.hoisted(
     useFreshAddressAvailable: () => false,
   }),
 )
-vi.mock("../../../src/features/withdraw/freshAddressAvailability", freshAddressAvailabilityMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
+vi.mock("../../../src/features/withdraw/freshAddressAvailability", freshAddressAvailabilityMock) // debt-check-ignore: WithdrawFlow reads this module directly, with no injected seam
 const addressFactsMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("../../../src/features/withdraw/addressFacts")>()),
   useAddressFacts: () => ({
@@ -54,12 +54,12 @@ const addressFactsMock = vi.hoisted(() => async (importOriginal: <T>() => Promis
     facts: { code: false, nonce: 0, balance: 0n, local: null, withdrawals: 0, localRead: true },
   }),
 }))
-vi.mock("../../../src/features/withdraw/addressFacts", addressFactsMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
+vi.mock("../../../src/features/withdraw/addressFacts", addressFactsMock) // debt-check-ignore: WithdrawFlow reads this module directly, with no injected seam
 const useFasterWithdrawalMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("../../../src/features/withdraw/useFasterWithdrawal")>()),
   useFasterWithdrawal: () => ({ loading: false }),
 }))
-vi.mock("../../../src/features/withdraw/useFasterWithdrawal", useFasterWithdrawalMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
+vi.mock("../../../src/features/withdraw/useFasterWithdrawal", useFasterWithdrawalMock) // debt-check-ignore: WithdrawFlow reads this module directly, with no injected seam
 // The direct route: the executor's fee and the release's relayer tip, the amount paid as typed.
 const withdrawQuoteMock = vi.hoisted(() => async (importOriginal: <T>() => Promise<T>) => ({
   ...(await importOriginal<typeof import("../../../src/features/withdraw/withdrawQuote")>()),
@@ -79,7 +79,7 @@ const withdrawQuoteMock = vi.hoisted(() => async (importOriginal: <T>() => Promi
     return { status: "ready", fee, estimate }
   },
 }))
-vi.mock("../../../src/features/withdraw/withdrawQuote", withdrawQuoteMock) // slice-check-ignore: WithdrawFlow reads this module directly, with no injected seam
+vi.mock("../../../src/features/withdraw/withdrawQuote", withdrawQuoteMock) // debt-check-ignore: WithdrawFlow reads this module directly, with no injected seam
 
 const { WithdrawFlow } = await import("../../../src/features/withdraw/WithdrawFlow/WithdrawFlow")
 const { default: amountCopy } = await import("../../../src/ui/flow/AmountStep/AmountStep.copy")

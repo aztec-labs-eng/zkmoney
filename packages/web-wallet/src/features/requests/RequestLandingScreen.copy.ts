@@ -13,6 +13,7 @@ export default {
     requesterMoved: "@{tag} moved to a new account. Ask them for a new request link.",
     requesterChanged: "@{tag} now belongs to a different account. Don't pay this link.",
   },
+  payWithWallet: "Pay with a wallet",
   /** Over the pay buttons when the link's @tag could not be checked against its address. */
   tagWarning: "{warning} — check with them before sending.",
   tagWarnings: {

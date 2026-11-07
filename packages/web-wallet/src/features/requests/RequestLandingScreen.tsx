@@ -610,7 +610,7 @@ function AccountlessRequest({
                   <Icon name="wallet" size={24} color="#fff" />
                 </span>
                 <span className="ww-deposit__connect-text">
-                  <b>Pay with a wallet</b>
+                  <b>{copy.payWithWallet}</b>
                   <span>{externalCaption()}</span>
                 </span>
                 {state.kind === "loading" ? (

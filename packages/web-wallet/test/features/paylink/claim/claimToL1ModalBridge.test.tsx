@@ -5,7 +5,7 @@ import type { PaymentLink } from "../../../../src/features/paylink/types"
 import { defaultConfig } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
 
-vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() })) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() })) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
 
 const m = vi.hoisted(() => ({
   verify: vi.fn(),
@@ -40,23 +40,23 @@ const webdsMock = vi.hoisted(() => () => ({
     <button aria-label={ariaLabel} onClick={onClick} />
   ),
 }))
-vi.mock("@obsidion/web-ds", webdsMock) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("@obsidion/web-ds", webdsMock) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
 const emailClaimMock = vi.hoisted(() => () => ({
   obtainEmailL1Proof: m.verify,
   emailL1Caller: m.caller,
 }))
-vi.mock("../../../../src/features/paylink/emailClaim", emailClaimMock) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/features/paylink/emailClaim", emailClaimMock) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
 const paylinkSourceMock = vi.hoisted(() => () => ({
   paylinkTuple: async () => ({ plainWithdrawalExecutor: m.executor }),
 }))
-vi.mock("../../../../src/features/paylink/paylinkSource", paylinkSourceMock) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/features/paylink/paylinkSource", paylinkSourceMock) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
 const screeningMock = vi.hoisted(() => () => ({
   useScreenedAddress: () => m.screening,
   ScreeningNotice: () => <p>Screening</p>,
 }))
-vi.mock("../../../../src/ui/screening", screeningMock) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
-vi.mock("../../../../src/session/l1Wallet", () => ({ useL1Wallet: () => ({}) })) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
-vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] })) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/ui/screening", screeningMock) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/session/l1Wallet", () => ({ useL1Wallet: () => ({}) })) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] })) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
 // A priced direct route with no swap. `route` switches it to the two states where the fee is
 // missing — still being read, and reported as unreadable.
 const DIRECT_FEE = vi.hoisted(() => 350_000_000_000_000_000n)
@@ -84,7 +84,7 @@ const withdrawQuoteMock = vi.hoisted(() => async () => {
     WithdrawalEstimate: () => null,
   }
 })
-vi.mock("../../../../src/features/withdraw/withdrawQuote", withdrawQuoteMock) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/features/withdraw/withdrawQuote", withdrawQuoteMock) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
 // The faster option the review offers; undefined offers no speed choice.
 const faster = vi.hoisted(() => ({
   offer: undefined as
@@ -105,20 +105,20 @@ const useFasterWithdrawalMock = vi.hoisted(() => async (importOriginal: <T>() =>
   useFasterWithdrawal: ({ active }: { active: boolean }) =>
     active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
 }))
-vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", useFasterWithdrawalMock) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
-vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true })) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/features/withdraw/useFasterWithdrawal", useFasterWithdrawalMock) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true })) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
 const formatMock = vi.hoisted(() => () => ({
   shortAddr: (v: string) => v,
   shortL1Addr: (v: string) => v,
   usdFigure: (v: string) => v,
   tokenAmount: (v: string) => v,
 }))
-vi.mock("../../../../src/ui/format", formatMock) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/ui/format", formatMock) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
 const errorModalMock = vi.hoisted(() => () => ({
   showReportableError: m.error,
   showErrorModal: m.errorModal,
 }))
-vi.mock("../../../../src/errors/errorModal", errorModalMock) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/errors/errorModal", errorModalMock) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
 const base = vi.hoisted(() => ({
   chainId: 84532,
   name: "Base Sepolia",
@@ -150,7 +150,7 @@ const bridgeOutMock = vi.hoisted(() => () => ({
   ],
   quoteBridgeOut,
 }))
-vi.mock("../../../../src/features/withdraw/bridgeOut", bridgeOutMock) // slice-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
+vi.mock("../../../../src/features/withdraw/bridgeOut", bridgeOutMock) // debt-check-ignore: unmigrated screen, as in claimToL1Modal.test.tsx
 const { ClaimToL1Modal } = await import("../../../../src/features/paylink/ClaimToL1Modal")
 const address = "0x2222222222222222222222222222222222222222"
 let container: HTMLDivElement

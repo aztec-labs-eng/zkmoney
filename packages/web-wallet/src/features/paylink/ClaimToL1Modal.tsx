@@ -53,6 +53,7 @@ import { useTxAmountCap } from "../token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon"
 import { PickerList } from "../../ui/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
+import claimCopy from "./ClaimToL1Modal.copy"
 import {
   bridgeOutChains,
   quoteBridgeOut,
@@ -585,7 +586,7 @@ export function ClaimToL1Modal({
     <div className="ww-deposit__facts">
       {bridging ? (
         <div className="ww-deposit__fact">
-          <span>You receive</span>
+          <span>{claimCopy.youReceive}</span>
           <b data-testid="claim-bridge-receive">
             {bridgeReceived
               ? `≈ ${Number(bridgeReceived).toFixed(2)} ${bridgeToken}`
@@ -620,7 +621,7 @@ export function ClaimToL1Modal({
       )}
       {phase === "recipient" && bridging ? (
         <AssetPicker
-          label="Token"
+          label={claimCopy.token}
           value={bridgeToken!}
           options={bridgeRoute!.tokens.map((t) => withdrawalReceiveAsset(t.symbol))}
           onChange={(token) => setBridgeToken(token as BridgeOutChoice["token"])}

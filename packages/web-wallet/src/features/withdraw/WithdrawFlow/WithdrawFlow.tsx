@@ -41,6 +41,7 @@ import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { l1Links } from "../../../ui/detailRows"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
+import { openWithdrawJourney } from "./withdrawJourneyFlow"
 import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
 import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard/FlowCard"
 import flowStyles from "../../../ui/flow/flow.module.css"
@@ -376,19 +377,14 @@ export function WithdrawFlow({
   const ceremony = useRef<AbortController | undefined>(undefined)
   const [seededRecord, setSeededRecord] = useState(seed?.record)
   // A journey mock plays its seeded states in turn.
-  useScreenFlow(seed?.journey, (live) => ({
-    start(signal) {
-      const timers = (live() ?? []).map(({ at, signing, record }) =>
-        setTimeout(() => {
-          setSeededSigning(signing)
-          if (!record) return
-          setSeededRecord(record)
-          setSent((s) => s && { ...s, localId: record.localId })
-        }, at),
-      )
-      signal.addEventListener("abort", () => timers.forEach(clearTimeout))
-    },
-  }))
+  useScreenFlow(seed?.journey, (live) =>
+    openWithdrawJourney(live, ({ signing, record }) => {
+      setSeededSigning(signing)
+      if (!record) return
+      setSeededRecord(record)
+      setSent((s) => s && { ...s, localId: record.localId })
+    }),
+  )
   const cancelled = useRef(false)
   const left = useRef(false)
 

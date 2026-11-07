@@ -79,8 +79,16 @@ vi.mock("../../../src/features/requests/accountlessRequest", async (importOrigin
 }))
 // The sheet pulls wagmi/RainbowKit; the landing is what these cover.
 vi.mock("../../../src/features/requests/ExternalWalletPayModal", () => ({
-  ExternalWalletPayModal: ({ onPaid }: { onPaid?: () => void }) => (
-    <button onClick={onPaid}>pay-sheet</button>
+  ExternalWalletPayModal: ({
+    onPaid,
+    result,
+  }: {
+    onPaid?: () => void
+    result: { paymentUri: string }
+  }) => (
+    <button data-uri={result.paymentUri} onClick={onPaid}>
+      pay-sheet
+    </button>
   ),
 }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -286,7 +294,7 @@ describe("RequestLandingScreen accountless landing", () => {
       )
       expect(resolve).toHaveBeenCalledTimes(2)
       expect(resolve.mock.calls[1][0].requestId).toBe(nextId)
-      expect(button("Pay with a wallet").textContent).toContain("Public onchain payment")
+      expect(button("Pay with a wallet").disabled).toBe(false)
       await act(async () => {
         if (outcome === "reject") rejectOld(new Error("stale failure"))
         else
@@ -299,7 +307,8 @@ describe("RequestLandingScreen accountless landing", () => {
           })
       })
       expect(container.textContent).not.toContain("stale failure")
-      expect(button("Pay with a wallet").textContent).toContain("Public onchain payment")
+      await click("Pay with a wallet")
+      expect(button("pay-sheet").dataset.uri).toBe("ethereum:new")
       expect(resolve).toHaveBeenCalledTimes(2)
     },
   )
