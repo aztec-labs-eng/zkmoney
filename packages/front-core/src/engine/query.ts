@@ -2,11 +2,12 @@ import type { Pace } from "@obsidion/core/cadence"
 import { logger } from "../utils/logger"
 import { WalletError } from "./errors"
 import type { Backoff } from "./resource"
-import { memoryStore, type ReadonlyStore } from "./store"
+import { subscribedStore } from "./liveStore"
+import type { ReadonlyStore } from "./store"
 
 /**
- * A remote value per key, read once and cached. Watching an entry (subscribing to it) starts its
- * read when it is pending or stale, and polls it while watched. `read()` returns a fresh value,
+ * A remote value per key, read once and cached. Subscribing to an entry starts its read when it is
+ * pending or stale, and polls it while subscribed. `read()` returns a fresh value,
  * and every reader in the meantime shares one load. A value stays on screen, marked refreshing,
  * while it is read again, and a failed re-read keeps it.
  */
@@ -19,7 +20,7 @@ export type QueryState<T> =
 
 export interface QueryEntry<T> extends ReadonlyStore<QueryState<T>> {
   readonly name: string
-  /** A fresh value: the cached one, or the result of the load in flight or a new one. */
+  /** A fresh value: the cached one if not stale, else that of the load in flight or a new one. */
   read(signal?: AbortSignal): Promise<T>
   /** Reads again now. A load in flight is dropped for the new one. */
   refresh(): void
@@ -30,13 +31,13 @@ export interface QuerySpec<A extends unknown[], T> {
   load: (...args: [...A, AbortSignal]) => Promise<T>
   /** When a ready value must be read again: after `ms`, or when the rule says so. Never by default. */
   stale?: number | ((value: T, ageMs: number) => boolean)
-  /** Reads again every `ms` while watched and the page is visible. */
+  /** Reads again every `ms` while subscribed and the page is visible. */
   poll?: number
   /** A value that can no longer change: the entry stops polling and is never stale again. */
   final?: (value: T) => boolean
   /**
-   * A backoff retries a failed load while the entry is watched. "onRead" (default) loads it again on
-   * the next read or watch.
+   * A backoff retries a failed load while the entry is subscribed. "onRead" (default) loads it again
+   * on the next read or subscribe.
    */
   retry?: Backoff | "onRead"
 }
@@ -91,15 +92,20 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
     }
 
     function createEntry(entryName: string, args: A): QueryEntry<T> {
-      const state = memoryStore<QueryState<T>>({ status: "pending" })
+      // The read a subscribe starts reaches the first subscriber, which is listening by then.
+      const state = subscribedStore<QueryState<T>>({ status: "pending" }, () => {
+        subscribed = true
+        onSubscribed()
+        return onUnsubscribed
+      })
       /** Readers waiting on the load in flight, or on the one a refresh puts in its place. */
       const waiters = new Set<(ok: boolean, result: unknown) => void>()
       let run: AbortController | undefined
       let loadedAt = 0
       let latched = false
-      let watchers = 0
+      let subscribed = false
       let failures = 0
-      /** When a backoff retry is due; armed only while watched. */
+      /** When a backoff retry is due; armed only while subscribed. */
       let dueAt: number | undefined
       let retryTimer: ReturnType<typeof setTimeout> | undefined
       let cancelPoll: (() => void) | undefined
@@ -118,9 +124,9 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
         stopPoll()
       }
 
-      /** The backoff retry due at `dueAt`, while watched; shown on a failed entry. */
+      /** The backoff retry due at `dueAt`, while subscribed; shown on a failed entry. */
       const arm = () => {
-        if (dueAt === undefined || watchers === 0 || run) return
+        if (dueAt === undefined || !subscribed || run) return
         retryTimer = setTimeout(load, Math.max(0, dueAt - now()))
         const s = state.get()
         if (s.status === "failed") state.set({ status: "failed", error: s.error, retryAt: dueAt })
@@ -128,7 +134,7 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
 
       /** The next poll, `since` the pace mark the last load began at. */
       const schedulePoll = (since: number) => {
-        if (!spec.poll || watchers === 0 || latched || run || !visible.get()) return
+        if (!spec.poll || !subscribed || latched || run || !visible.get()) return
         stopPoll()
         cancelPoll = pace.after(spec.poll, load, since)
       }
@@ -178,7 +184,7 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
         )
       }
 
-      const watched = () => {
+      const onSubscribed = () => {
         if (spec.poll)
           offVisible = visible.subscribe(() => {
             if (!visible.get()) return stopPoll()
@@ -192,7 +198,8 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
           cancelPoll = pace.after(Math.max(0, spec.poll - (now() - loadedAt)), load)
       }
 
-      const unwatched = () => {
+      const onUnsubscribed = () => {
+        subscribed = false
         offVisible?.()
         offVisible = undefined
         disarm()
@@ -202,25 +209,13 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
       }
 
       return {
+        ...state.readonly,
         name: entryName,
-        get: state.get,
-        subscribe(listener) {
-          // Listening first: the read a watch starts reaches this listener.
-          const off = state.subscribe(listener)
-          if (watchers++ === 0) watched()
-          let done = false
-          return () => {
-            if (done) return
-            done = true
-            off()
-            if (--watchers === 0) unwatched()
-          }
-        },
         read(signal) {
           if (signal?.aborted)
             return Promise.reject(new WalletError("aborted", `${entryName} aborted`))
           const s = state.get()
-          if (!run && fresh(s) && s.status === "ready") return Promise.resolve(s.value)
+          if (fresh(s) && s.status === "ready") return Promise.resolve(s.value)
           return new Promise<T>((resolve, reject) => {
             const aborted = () => {
               waiters.delete(waiter)

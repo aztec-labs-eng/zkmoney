@@ -1,4 +1,5 @@
 export * from "./store"
+export { liveStore } from "./liveStore"
 export * from "./catchUp"
 export * from "./balances"
 export * from "./legacyStore"

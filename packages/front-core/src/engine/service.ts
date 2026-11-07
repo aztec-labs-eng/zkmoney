@@ -1,16 +1,22 @@
 import { logger } from "../utils/logger"
 import { bestEffort, WalletError } from "./errors"
-import type { Backoff, Input, Resource, ResourceState, Values } from "./resource"
+import type { Backoff, Resource, ResourceState, Values } from "./resource"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 /**
  * An object with a lifetime, such as a PXE or a token service. It is built once every input is
- * ready. An input that changes or leaves ready aborts the build in flight and disposes the value it
- * replaces, and `close()` disposes it too. Its state has the resource shape, so a service is an
+ * ready and `when` holds. An input that changes or leaves ready aborts the build in flight and
+ * disposes the value it replaces, and `close()` disposes it too. Its state has the resource shape, so a service is an
  * input of a resource or a task and a resource is an input of a service.
  */
 
 export type ServiceState<T> = ResourceState<T>
+
+/**
+ * What a service or a task builds from. A query is none: its value is read in the build or the run
+ * with `read(signal)`.
+ */
+export type ServiceInput<V> = Resource<V> | Service<V>
 
 export interface Service<T> extends ReadonlyStore<ServiceState<T>> {
   readonly name: string
@@ -23,17 +29,19 @@ export interface Service<T> extends ReadonlyStore<ServiceState<T>> {
 }
 
 export interface ServiceSpec<From, T> {
-  /** Services, resources, or any store of their state. A lazy resource is started. */
+  /** A lazy resource is started. */
   from: From
+  /** Builds only while true; false aborts the build in flight and disposes the value. */
+  when?: ReadonlyStore<boolean>
   /** Releases a value the service no longer holds. A failure is logged. */
   dispose?: (value: T) => void | Promise<void>
   /** A failed build retries after `baseMs`, doubling to `maxMs`; "manual" waits for `retry()`. */
   retry: Backoff | "manual"
 }
 
-const startable = (input: Input<unknown>): input is Resource<unknown> => "start" in input
+const startable = (input: ServiceInput<unknown>): input is Resource<unknown> => "start" in input
 
-export function service<const From extends readonly Input<unknown>[], T>(
+export function service<const From extends readonly ServiceInput<unknown>[], T>(
   name: string,
   spec: ServiceSpec<From, T>,
   build: (inputs: Values<From>, signal: AbortSignal) => Promise<T>,
@@ -61,6 +69,7 @@ export function service<const From extends readonly Input<unknown>[], T>(
   }
 
   const inputs = (): unknown[] | undefined => {
+    if (spec.when && !spec.when.get()) return undefined
     const states = spec.from.map((input) => input.get())
     return states.every((s) => s.status === "ready")
       ? states.map((s) => (s as { value: unknown }).value)
@@ -90,7 +99,7 @@ export function service<const From extends readonly Input<unknown>[], T>(
     )
   }
 
-  /** Builds once every input is ready, unless the value in place was built from the same ones. */
+  /** Builds once every input is ready and `when` holds, unless the value in place was built from the same ones. */
   const follow = (force = false) => {
     if (closed) return
     const values = inputs()
@@ -103,7 +112,9 @@ export function service<const From extends readonly Input<unknown>[], T>(
     for (const input of spec.from) if (startable(input)) input.start()
   }
 
-  const offs = spec.from.map((input) => input.subscribe(() => follow()))
+  const offs = [...spec.from, ...(spec.when ? [spec.when] : [])].map((input) =>
+    input.subscribe(() => follow()),
+  )
   startInputs()
   follow()
 

@@ -2,7 +2,6 @@
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it, vi } from "vitest"
 import { queries, queryKey, type QueryState } from "../../src/engine/query"
-import { service } from "../../src/engine/service"
 import { memoryStore, type ReadonlyStore } from "../../src/engine/store"
 import { fakeClock, flush } from "./taskTable"
 
@@ -38,17 +37,17 @@ function counted() {
   return { load, count: () => load.mock.calls.length }
 }
 
-const watch = <T>(entry: ReadonlyStore<QueryState<T>>) => entry.subscribe(() => {})
+const subscribe = <T>(entry: ReadonlyStore<QueryState<T>>) => entry.subscribe(() => {})
 
 describe("query", () => {
   fakeClock()
 
-  it("shares one load among concurrent reads and a watch, and keeps the value", async () => {
+  it("shares one load among concurrent reads and a subscribe, and keeps the value", async () => {
     const { query } = page()
     const { calls, load } = loads<string>()
     const entry = query("q", { load })()
     const reads = [entry.read(), entry.read()]
-    const off = watch(entry)
+    const off = subscribe(entry)
     calls[0].done.resolve("v")
     await expect(Promise.all(reads)).resolves.toEqual(["v", "v"])
     await expect(entry.read()).resolves.toBe("v")
@@ -57,6 +56,23 @@ describe("query", () => {
   })
 
   const highOrOld = (v: number, age: number) => v > 1 || age > 5_000
+  it("returns a fresh cached value during a load, and a stale one joins the load", async () => {
+    const { query } = page()
+    const { calls, load } = loads<number>()
+    let rule = false
+    const entry = query("q", { load, stale: () => rule })()
+    const first = entry.read()
+    calls[0].done.resolve(1)
+    await first
+    entry.refresh()
+    await expect(entry.read()).resolves.toBe(1)
+    rule = true
+    const joined = entry.read()
+    calls[1].done.resolve(2)
+    await expect(joined).resolves.toBe(2)
+    expect(calls).toHaveLength(2)
+  })
+
   it.each([
     ["a number of ms", 1_000, 999, 1],
     ["a number of ms, reached", 1_000, 1_000, 2],
@@ -102,13 +118,13 @@ describe("query", () => {
     expect(entry.get()).toEqual({ status: "ready", value: 1, refreshing: false })
   })
 
-  it("retries a failed load on a backoff while watched, showing when, and stops unwatched", async () => {
+  it("retries a failed load on a backoff while subscribed, showing when, and stops once unsubscribed", async () => {
     const { query } = page()
     const load = vi.fn(async (): Promise<number> => {
       throw new Error("down")
     })
     const entry = query("q", { load, retry: { baseMs: 1_000, maxMs: 1_500 } })()
-    const off = watch(entry)
+    const off = subscribe(entry)
     await flush()
     expect(entry.get()).toMatchObject({ status: "failed", retryAt: Date.now() + 1_000 })
     await vi.advanceTimersByTimeAsync(1_000)
@@ -120,7 +136,7 @@ describe("query", () => {
     expect(load).toHaveBeenCalledTimes(2)
   })
 
-  it("loads a failed entry again on its next read or watch when onRead, and never on its own", async () => {
+  it("loads a failed entry again on its next read or subscribe when onRead, and never on its own", async () => {
     const { query } = page()
     let fail = true
     const load = vi.fn(async () => {
@@ -128,27 +144,27 @@ describe("query", () => {
       return 1
     })
     const entry = query("q", { load })()
-    const off = watch(entry)
+    const off = subscribe(entry)
     await flush()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error) })
     off()
     fail = false
-    watch(entry)
+    subscribe(entry)
     await flush()
     expect(entry.get()).toEqual({ status: "ready", value: 1, refreshing: false })
     expect(load).toHaveBeenCalledTimes(2)
   })
 
-  it("polls only while watched, and stops at the last unwatch", async () => {
+  it("polls only while subscribed, and stops at the last unsubscribe", async () => {
     const { query } = page()
     const { load, count } = counted()
     const entry = query("q", { load, poll: 1_000 })()
     await entry.read()
     await vi.advanceTimersByTimeAsync(5_000)
     expect(count()).toBe(1)
-    const offA = watch(entry)
-    const offB = watch(entry)
+    const offA = subscribe(entry)
+    const offB = subscribe(entry)
     // Older than one poll: read at once.
     await flush()
     expect(count()).toBe(2)
@@ -166,7 +182,7 @@ describe("query", () => {
     const { query, visible } = page()
     const { load, count } = counted()
     const entry = query("q", { load, poll: 1_000 })()
-    const off = watch(entry)
+    const off = subscribe(entry)
     await flush()
     visible.set(false)
     await vi.advanceTimersByTimeAsync(5_000)
@@ -183,7 +199,7 @@ describe("query", () => {
     const { query, pace } = page({ signalled: true })
     const { calls, load } = loads<number>()
     const entry = query("q", { load, poll: 1_000 })()
-    const off = watch(entry)
+    const off = subscribe(entry)
     calls[0].done.resolve(1)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(calls).toHaveLength(1)
@@ -201,25 +217,25 @@ describe("query", () => {
     const { query } = page()
     const { load, count } = counted()
     const entry = query("q", { load, poll: 1_000, stale: 0, final: (n) => n >= 2 })()
-    const off = watch(entry)
+    const off = subscribe(entry)
     await vi.advanceTimersByTimeAsync(5_000)
     expect(count()).toBe(2)
     await expect(entry.read()).resolves.toBe(2)
     off()
-    watch(entry)
+    subscribe(entry)
     await flush()
     expect(count()).toBe(2)
   })
 
-  it("ends a watch that starts during a load with that load's value, and polls for it", async () => {
+  it("ends a subscribe that starts during a load with that load's value, and polls for it", async () => {
     // Signalled, as in a test world: a poll reads only on a wake.
     const { query, pace } = page({ signalled: true })
     const { calls, load } = loads<number>()
     const entry = query("clock", { load, poll: 5_000 })()
-    const offFirst = watch(entry)
-    // The view that watched leaves and the next one opens before the read in flight returns.
+    const offFirst = subscribe(entry)
+    // The view that subscribed leaves and the next one opens before the read in flight returns.
     offFirst()
-    const offNext = watch(entry)
+    const offNext = subscribe(entry)
     calls[0].done.resolve(31)
     await flush()
     expect(entry.get()).toEqual({ status: "ready", value: 31, refreshing: false })
@@ -274,12 +290,5 @@ describe("query", () => {
     expect(queryKey([1n])).not.toBe(queryKey([1]))
     expect(queryKey([undefined])).not.toBe(queryKey([null]))
     expect(queryKey([{ toString: () => "0xDEF" }])).toBe(queryKey(["0xdef"]))
-  })
-
-  it("is an input of a service, which watching starts", async () => {
-    const { query } = page()
-    const entry = query("q", { load: async () => 2 })()
-    const svc = service("svc", { from: [entry], retry: "manual" }, async ([n]) => n * 10)
-    await expect(svc.ready()).resolves.toBe(20)
   })
 })

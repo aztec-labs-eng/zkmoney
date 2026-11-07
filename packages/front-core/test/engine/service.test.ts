@@ -5,10 +5,10 @@ import { createCatchUp } from "../../src/engine/catchUp"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { createMilestones } from "../../src/engine/milestones"
-import { readyValue, resource, valueOf, type ResourceState } from "../../src/engine/resource"
+import { readyValue, resource, valueOf } from "../../src/engine/resource"
 import { startRuntime, task } from "../../src/engine/runtime"
 import { service } from "../../src/engine/service"
-import { derived, memoryStore } from "../../src/engine/store"
+import { memoryStore } from "../../src/engine/store"
 import { fakeClock, flush, later } from "./taskTable"
 
 function deferred<T>() {
@@ -38,7 +38,7 @@ function controlled() {
 describe("service", () => {
   fakeClock()
 
-  it("builds once every input is ready, whether a resource, a service or a plain store", async () => {
+  it("builds once every input is ready, whether a resource or a service", async () => {
     const a = later<number>("a")
     const doubled = service(
       "doubled",
@@ -183,17 +183,34 @@ describe("service", () => {
     runtime.stop()
   })
 
-  it("waits for a trigger store, mapped onto an input", async () => {
-    const wanted = memoryStore(false)
-    const when = derived(
-      [wanted],
-      (on): ResourceState<true> => (on ? { status: "ready", value: true } : { status: "pending" }),
+  it("builds only while `when` holds; false aborts the build in flight and disposes the value", async () => {
+    const input = later<number>("input")
+    const when = memoryStore(false)
+    const builds: { signal: AbortSignal; done: ReturnType<typeof deferred<string>> }[] = []
+    const disposed: string[] = []
+    const pxe = service(
+      "pxe",
+      { from: [input.resource], when, dispose: (v) => void disposed.push(v), retry: "manual" },
+      (_, signal) => {
+        const done = deferred<string>()
+        builds.push({ signal, done })
+        return done.promise
+      },
     )
-    const build = vi.fn(async () => "pxe")
-    const pxe = service("pxe", { from: [when], retry: "manual" }, build)
+    input.ready(1)
     await flush()
-    expect(build).not.toHaveBeenCalled()
-    wanted.set(true)
-    await expect(pxe.ready()).resolves.toBe("pxe")
+    expect(builds).toHaveLength(0)
+    when.set(true)
+    expect(builds).toHaveLength(1)
+    when.set(false)
+    expect(builds[0].signal.aborted).toBe(true)
+    when.set(true)
+    builds[1].done.resolve("pxe")
+    await flush()
+    expect(valueOf(pxe)).toBe("pxe")
+    when.set(false)
+    await flush()
+    expect(pxe.get().status).toBe("pending")
+    expect(disposed).toEqual(["pxe"])
   })
 })
