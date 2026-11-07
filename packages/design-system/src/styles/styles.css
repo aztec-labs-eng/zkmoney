@@ -24,9 +24,12 @@
   --text-primary: #fdfdfd; /* AppTheme.primaryText */
   --text-secondary: #bfc2d7; /* AppTheme.secondaryText */
   --text-tab-inactive: #c7cdea; /* AppTheme.inactiveTabText */
+  --text-muted: #8b8fa8; /* finished and upcoming steps */
 
   /* ---- Semantic accents ---- */
-  --accent-gold: #eed04e; /* warning / awaiting */
+  --accent-gold: #eed04e; /* warning / awaiting: status text and gold surfaces */
+  --accent-warning: #dec971; /* Figma "warning": alert glyphs and gold text actions */
+  --accent-violet: #b99cff; /* the step in progress */
   --accent-green: #56e79d; /* success / credit */
   --accent-pink: #fe708b; /* destructive / error */
   --accent-amber: #f5a524; /* tx-race: mined despite cancel */
@@ -324,7 +327,14 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
   color: var(--accent-pink);
 }
-.zkm-primary-btn--danger.zkm-primary-btn--disabled {
+/* After the base disabled rule, so the label keeps its color and only the opacity dims it. */
+.zkm-primary-btn--plain {
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.zkm-primary-btn--danger.zkm-primary-btn--disabled,
+.zkm-primary-btn--plain.zkm-primary-btn--disabled {
   opacity: 0.4;
 }
 .zkm-primary-btn__label {
@@ -511,6 +521,25 @@
   font-family: var(--font-body);
   font-size: 12px;
   font-weight: 500;
+}
+
+.zkm-alert-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--gradient-brand);
+}
+.zkm-alert-badge::before {
+  content: "!";
+  color: #fff;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 /* ============================================================

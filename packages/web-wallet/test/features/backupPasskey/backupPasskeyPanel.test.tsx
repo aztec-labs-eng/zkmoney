@@ -1,4 +1,4 @@
-/** Guards: the backup panel offers only safe actions, publishes once, and stops once closed. */
+/** Guards: the backup screens offer only safe actions, publish once, and stop once closed. */
 import { createPace } from "@obsidion/core/cadence"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -10,7 +10,8 @@ import {
 } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@obsidion/web-ds", () => ({
+vi.mock("@obsidion/web-ds", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   PrimaryGradientButton: ({
     title,
     onClick,
@@ -62,8 +63,11 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
   ),
 }))
 
-import { BackupPasskeyPanel } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
+import { BackupPasskeyScreens } from "../../../src/features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
+import { panelCopy, recoveryCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
+import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
 import { EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
@@ -100,36 +104,41 @@ function recordState(store: BackupRotations) {
   }
 }
 
-/** Renders the panel over whatever the store holds, as the modal does. */
+/** Renders the screens over whatever the store holds, as the host does once the deps are built. */
 function Host({
   deps,
   approver,
-  onCancelled,
   onFinished,
 }: {
   deps: BackupFlowDeps
   approver?: string
-  onCancelled: () => void
   onFinished: () => void
 }) {
   const [state] = useState(() => recordState(deps.store))
   const record = useSyncExternalStore(state.subscribe, state.get, state.get)
-  return record ? (
-    <BackupPasskeyPanel
-      record={record}
-      deps={deps}
-      approver={approver}
-      onCancelled={onCancelled}
-      onFinished={onFinished}
+  return (
+    <BackupPasskeyScreens
+      keys={{
+        keys: [
+          {
+            pubkeyHex: "ab",
+            role: "sign-up",
+            signsHere: true,
+            ...(approver && { name: approver }),
+          },
+        ],
+        count: 1,
+      }}
+      saved={record}
+      contractService={null}
+      flow={{ state: "ready", deps, retry: () => {} }}
+      onReadKeys={onFinished}
     />
-  ) : (
-    <p data-testid="no-record" />
   )
 }
 
 let root: Root
 let container: HTMLDivElement
-const onCancelled = vi.fn()
 const onFinished = vi.fn()
 
 const flush = async (rounds = 1) => {
@@ -160,13 +169,15 @@ async function untilPhase(store: BackupRotations, phase: string, cap = 40) {
   }
 }
 
-/** Flushes until the text shows, or gives up after `cap` rounds. */
-async function untilText(line: string, cap = 40) {
+/** Flushes until `found` holds, or gives up after `cap` rounds. */
+async function until(found: () => boolean, cap = 40) {
   for (let i = 0; i < cap; i++) {
-    if (text().includes(line)) return
+    if (found()) return
     await flush()
   }
 }
+
+const untilText = (line: string) => until(() => text().includes(line))
 
 /** The session's driver over the test's store, as the wallet's mount starts it. */
 function drive(made: Made, pollMs: number) {
@@ -186,9 +197,7 @@ async function render(made: Made, strict: boolean, pollMs = 0, approver?: string
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  const host = (
-    <Host deps={made.deps} approver={approver} onCancelled={onCancelled} onFinished={onFinished} />
-  )
+  const host = <Host deps={made.deps} approver={approver} onFinished={onFinished} />
   await act(async () => {
     root.render(strict ? <StrictMode>{host}</StrictMode> : host)
   })
@@ -197,8 +206,11 @@ async function render(made: Made, strict: boolean, pollMs = 0, approver?: string
 }
 
 const text = () => container.textContent ?? ""
-const button = (label: string) =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent === label)
+/** A button by its label or its test id. */
+const button = (name: string) =>
+  [...container.querySelectorAll("button")].find(
+    (b) => b.textContent === name || b.dataset.testid === name,
+  )
 const click = async (label: string) => {
   const b = button(label)
   if (!b) throw new Error(`no button ${label}`)
@@ -210,15 +222,14 @@ const row = (label: string) =>
   [...container.querySelectorAll(".ww-sheet__fact")]
     .find((fact) => fact.firstElementChild?.textContent === label)
     ?.querySelector("b")?.textContent
-const fundScreen = () => container.querySelector('[data-testid="backup-fund"]')
+const fundScreen = () => container.querySelector('[data-testid="backup-fund-continue"]')
 const errorText = () => container.querySelector('[data-testid="backup-error"]')?.textContent
 const badge = () => container.querySelector('[data-testid="badge"]')?.textContent
 
 const FIRST_HASH = word(0x101)
-const DECLINED = "The passkey request was closed or timed out."
-
 const approveMove = () =>
   container.querySelector<HTMLButtonElement>('[data-testid="backup-move-approve"]')
+const retryMove = () => container.querySelector('[data-testid="backup-move-retry"]')
 
 afterEach(async () => {
   getRotationDriver().stop()
@@ -228,35 +239,37 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 
-describe("BackupPasskeyPanel", () => {
+describe("BackupPasskeyScreens", () => {
   it("keeps Cancel beside Try again when a signed record's checks fail", async () => {
     const made = makeFlowDeps()
     ;(made.deps.route as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc down"))
     await made.store.put(signedRecord())
     await render(made, false)
     await flush(3)
-    expect(errorText()).toBe("Could not check, try again")
+    expect(current()).toContain(panelCopy.unverifiable)
+    // Announced, since the tracker's own line is not a live region.
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(panelCopy.unverifiable)
     expect(button("Try again")).toBeDefined()
     expect(button("Cancel")).toBeDefined()
     await click("Cancel")
-    expect(onCancelled).toHaveBeenCalledTimes(1)
+    expect(await made.store.get(OWNER)).toBeNull()
+    expect(container.querySelector('[data-testid="backup-cancelled"]')).not.toBeNull()
   })
 
   it("a parked route whose recheck fails says so, and the next recheck can still return it", async () => {
     const made = await mount(signedRecord(), { world: { route: "route" } }, NO_POLL)
     await untilPhase(made.store, "attention")
     await flush(2)
-    expect(text()).toContain("The network is not paying for this right now.")
+    expect(errorText()).toBeUndefined()
     const route = made.deps.route as ReturnType<typeof vi.fn>
     route.mockRejectedValueOnce(new Error("rpc down"))
-    await click("Check again")
+    await click("backup-failed-check")
     await flush(3)
-    expect(text()).toContain("Could not check, try again")
-    expect(text()).not.toContain("The network is not paying for this right now.")
+    expect(errorText()).toBe(panelCopy.unverifiable)
     expect((await made.store.get(OWNER))?.attention).toBe("route")
-    expect(button("Cancel")).toBeDefined()
+    expect(button("backup-failed-cancel")).toBeDefined()
     made.world.route = "ok"
-    await click("Check again")
+    await click("backup-failed-check")
     await untilPhase(made.store, "published")
     await flush(3)
     expect(fundScreen()).not.toBeNull()
@@ -292,12 +305,13 @@ describe("BackupPasskeyPanel", () => {
     const made = makeFlowDeps({
       world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) },
     })
-    await made.store.put(signedRecord({ phase: "funded", ...sent() }))
+    // Sent now, so the add is still within its time.
+    await made.store.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
     const sweep = made.deps.l1.sweep as ReturnType<typeof vi.fn>
     sweep.mockRejectedValue(new Error("rpc down"))
     await render(made, false)
     await flush(3)
-    expect(errorText()).toBe("Could not check, try again")
+    expect(current()).toContain(panelCopy.unverifiable)
     expect(container.querySelector('[data-testid="backup-watch-retry"]')).not.toBeNull()
     expect((await made.store.get(OWNER))?.phase).toBe("funded")
     const asked = sweep.mock.calls.length
@@ -305,7 +319,7 @@ describe("BackupPasskeyPanel", () => {
     expect(sweep.mock.calls.length).toBeGreaterThan(asked)
     sweep.mockResolvedValue(undefined)
     await flush(3)
-    expect(errorText()).toBe("")
+    expect(current()).not.toContain(panelCopy.unverifiable)
     expect(current()).toContain("Waiting for the network")
   })
 
@@ -321,6 +335,7 @@ describe("BackupPasskeyPanel", () => {
     )
     await untilText("Adding this backup stopped.")
     expect(container.querySelector(".ww-backup__step")).toBeNull()
+    expect(container.querySelector(".zkm-sheet-shell h2")?.textContent).toBe(panelCopy.title)
     expect(badge()).toBe("Needs recovery")
     // What reached the address, not the 2.00 DAI sent: the withdrawal kept its charges.
     expect(row("Funding")).toBe("1.80 DAI")
@@ -394,6 +409,43 @@ describe("BackupPasskeyPanel", () => {
     expect((await sentBack.store.get(OWNER))?.recovery?.txHash).toBe(`0x${"ab".repeat(32)}`)
   })
 
+  it("keeps an empty deposit address to the attempt it was checked under", async () => {
+    const stranded = (attemptId: string) =>
+      signedRecord({
+        attemptId,
+        phase: "attention",
+        attention: "stranded",
+        suspended: "funded",
+        ...sent(),
+      })
+    const pending = { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) }
+    const made = await mount(stranded("attempt-1"), { world: pending }, NO_POLL)
+    await flush(2)
+    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
+    await click("Recover funds")
+    expect(text()).toContain(recoveryCopy.nothingYet)
+    await act(async () => void (await made.store.put(stranded("attempt-2"))))
+    await flush(2)
+    expect(text()).not.toContain(recoveryCopy.nothingYet)
+    expect(text()).toContain(recoveryCopy.gas)
+  })
+
+  it("says an attempt was dropped while the key read is out, and once it failed", async () => {
+    openTestSession()
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+    const idle = new Proxy({}, { get: () => () => {} }) as BackupActions
+    const cancelled = () => container.querySelector('[data-testid="backup-cancelled"]')
+    for (const screen of [
+      { id: "loading", rotation: false, cancelled: true },
+      { id: "unreadable", read: "keys", cancelled: true },
+    ] as const) {
+      await act(async () => root.render(<BackupStandIn screen={screen} actions={idle} />))
+      expect(cancelled()).not.toBeNull()
+    }
+  })
+
   it("offers a declined move's retry only once no earlier chunk is back in flight", async () => {
     const made = makeFlowDeps()
     const first = word(0x1a0)
@@ -426,32 +478,29 @@ describe("BackupPasskeyPanel", () => {
       pollMs: NO_POLL,
       pace: createPace(),
     })
+    openTestSession()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
     await act(async () => {
-      root.render(<Host deps={made.deps} onCancelled={onCancelled} onFinished={onFinished} />)
+      root.render(<Host deps={made.deps} onFinished={onFinished} />)
     })
     await flush(3)
     // Checking: the earlier chunk may be back in flight, so no decline is offered yet.
-    expect(button("Try again")).toBeUndefined()
-    expect(errorText()).toBe("")
-    expect(text()).toContain("Moving your balance (0 of 2).")
+    expect(retryMove()).toBeNull()
     built(made.deps)
     await flush(5)
-    expect(button("Try again")).toBeUndefined()
-    expect(errorText()).toBe("")
+    expect(retryMove()).toBeNull()
     made.world.receipts.set(first, receipt(TxStatus.PROPOSED))
     getRotationDriver().check(OWNER)
-    await untilText(DECLINED)
-    expect(button("Try again")).toBeDefined()
-    expect(text()).toContain("Approve moving part 2 of 2 of your balance to your new account.")
+    await until(() => retryMove() !== null)
+    expect(retryMove()).not.toBeNull()
     expect(made.deps.move.send).not.toHaveBeenCalled()
   })
 
   it("asks for no passkey after the panel closes mid-approval", async () => {
     const made = await mount(signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) }))
-    await untilText("Approve moving part 1 of 2")
+    await until(() => approveMove() !== null)
     const shape = made.deps.move.shape as ReturnType<typeof vi.fn>
     let read!: () => void
     shape.mockImplementationOnce(
@@ -473,15 +522,16 @@ describe("BackupPasskeyPanel", () => {
     const made = makeFlowDeps()
     await made.store.put(signedRecord({ phase: "published" }))
     getRotationDriver().stop()
+    openTestSession()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
     await act(async () => {
-      root.render(<Host deps={made.deps} onCancelled={onCancelled} onFinished={onFinished} />)
+      root.render(<Host deps={made.deps} onFinished={onFinished} />)
     })
     await flush(5)
-    expect(text()).toContain("Checking…")
-    expect(text()).not.toContain("Could not check")
+    expect(fundScreen()).toBeNull()
+    expect(text()).not.toContain(panelCopy.unverifiable)
     expect(made.deps.verify).not.toHaveBeenCalled()
     drive(made, 0)
     await flush(3)

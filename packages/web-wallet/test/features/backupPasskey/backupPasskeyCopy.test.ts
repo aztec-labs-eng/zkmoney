@@ -1,102 +1,68 @@
 // @vitest-environment node
-/** Which step, line and action each backup add record picks, and the figures its lines carry. */
-import type { BackupRotationRecord, MoveChunkRecord } from "@obsidion/front-core"
+/** Which step and line each stage of a backup add picks, and the figures its lines carry. */
 import { describe, expect, it } from "vitest"
 import {
   approveCopy,
-  attentionCopy,
   fundCopy,
-  linksCopy,
   moveCopy,
-  rotationSteps,
   stepDetail,
   stepIndex,
 } from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import { createdRecord, sent, signedRecord } from "../../support/backupAdd"
+import type {
+  BackupProgress,
+  BackupStage,
+} from "../../../src/features/backupPasskey/backupScreen"
 
 /** The figures a line shows, in order. */
 const figures = (line: string | undefined) => line?.match(/\d+/g) ?? []
 
-const at = (phase: BackupRotationRecord["phase"], over: Partial<BackupRotationRecord> = {}) =>
-  signedRecord({ phase, ...over })
-const landing = sent()
-
-const chunk = (state: MoveChunkRecord["state"]): MoveChunkRecord => ({
-  token: "tok",
-  amount: "1",
-  state,
+const at = (stage: BackupStage, over: Partial<BackupProgress> = {}): BackupProgress => ({
+  step: 2,
+  stage,
+  ...over,
 })
-/** A move whose latest run planned `total` chunks, `included` of them mined. */
-const moving = (included: number, total: number): Partial<BackupRotationRecord> => ({
-  move: {
-    runs: [
-      {
-        plannedAt: 1,
-        m: total,
-        depositBound: false,
-        chunks: Array.from({ length: total }, (_, i) => chunk(i < included ? "mined" : "planned")),
-      },
-    ],
-  },
-})
-/** Refunds of `total` links, `landed` of them mined. */
-const refunding = (landed: number, total: number): Partial<BackupRotationRecord> => ({
-  refunds: {
-    links: Array.from({ length: total }, (_, i) => ({
-      link: `link-${i}`,
-      state: i < landed ? ("mined" as const) : ("planned" as const),
-    })),
-  },
-})
+const refunds = (landed: number, total: number) => ({ refunds: { landed, total } })
+const moved = (included: number, total: number) => ({ moved: { included, total } })
 
 describe("stepIndex", () => {
-  it("puts each phase on its step, a published record on Fund only once a funding may land", () => {
-    expect(stepIndex(createdRecord())).toBe(1)
-    expect(stepIndex(at("signed"))).toBe(2)
-    expect(stepIndex(at("published"))).toBe(2)
-    expect(stepIndex(at("published", landing))).toBe(3)
-    for (const phase of ["funded", "swept", "installed"] as const)
-      expect(stepIndex(at(phase))).toBe(3)
-    for (const phase of ["rerooted", "moved"] as const) expect(stepIndex(at(phase))).toBe(4)
-  })
-
-  it("counts every step done past the move", () => {
-    expect(stepIndex(at("done"))).toBe(rotationSteps.length)
+  it("puts each stage on its step, paying on Fund and a funding that may land on the wait", () => {
+    expect(stepIndex(at("sign"))).toBe(1)
+    for (const stage of ["publish", "pay"] as const) expect(stepIndex(at(stage))).toBe(2)
+    for (const stage of ["landing", "funded", "final"] as const)
+      expect(stepIndex(at(stage))).toBe(3)
+    for (const stage of ["installing", "moving"] as const) expect(stepIndex(at(stage))).toBe(4)
   })
 })
 
 describe("stepDetail", () => {
-  it("has no line before the signature, for a published record with nothing landing, or once done", () => {
-    expect(stepDetail(createdRecord())).toBeUndefined()
-    expect(stepDetail(at("published"))).toBeUndefined()
-    expect(stepDetail(at("done"))).toBeUndefined()
+  it("has no line before the signature, or for a payment nothing has reached yet", () => {
+    expect(stepDetail(at("sign"))).toBeUndefined()
+    expect(stepDetail(at("pay"))).toBeUndefined()
   })
 
-  it("gives the signed, landing and funded steps lines of their own, funded's ending on the wait", () => {
-    const lines = [at("signed"), at("published", landing), at("funded")].map(stepDetail)
+  it("gives the publish, landing and funded stages lines of their own, funded's ending on the wait", () => {
+    const lines = [at("publish"), at("landing"), at("funded")].map(stepDetail)
     expect(new Set(lines).size).toBe(3)
-    expect(stepDetail(at("swept"))).toBe(stepDetail(at("installed")))
-    expect(stepDetail(at("funded"))!.endsWith(stepDetail(at("swept"))!)).toBe(true)
+    expect(stepDetail(at("funded"))!.endsWith(stepDetail(at("final"))!)).toBe(true)
   })
 
   it("counts the refunds while one has yet to land, ahead of the move", () => {
-    expect(figures(stepDetail(at("moved", { ...refunding(1, 2), ...moving(0, 3) })))).toEqual([
+    expect(figures(stepDetail(at("moving", { ...refunds(1, 2), ...moved(0, 3) })))).toEqual([
       "1",
       "2",
     ])
   })
 
   it("counts a move still sending, and says the same as no move once every chunk is in", () => {
-    const noMove = stepDetail(at("moved"))
-    expect(figures(stepDetail(at("moved", moving(1, 3))))).toEqual(["1", "3"])
-    expect(stepDetail(at("moved", moving(3, 3)))).toBe(noMove)
-    expect(stepDetail(at("rerooted", refunding(2, 2)))).toBe(noMove)
+    const noMove = stepDetail(at("moving"))
+    expect(figures(stepDetail(at("moving", moved(1, 3))))).toEqual(["1", "3"])
+    expect(stepDetail(at("moving", moved(3, 3)))).toBe(noMove)
   })
 
-  it("names the install for a rerooted record with no move and no refunds", () => {
-    const install = stepDetail(at("rerooted"))
+  it("names the install apart from the move", () => {
+    const install = stepDetail(at("installing"))
     expect(install).toBeDefined()
-    expect(install).not.toBe(stepDetail(at("moved")))
+    expect(install).not.toBe(stepDetail(at("moving")))
   })
 })
 
@@ -114,22 +80,15 @@ describe("approveCopy", () => {
 
 describe("moveCopy.line", () => {
   it("counts the next refund from one, and has no count for a single link", () => {
-    expect(figures(moveCopy.line(at("moved", refunding(0, 2))))).toEqual(["1", "2"])
-    expect(figures(moveCopy.line(at("moved", refunding(0, 1))))).toEqual([])
+    expect(figures(moveCopy.line(at("moving", refunds(0, 2))))).toEqual(["1", "2"])
+    expect(figures(moveCopy.line(at("moving", refunds(0, 1))))).toEqual([])
   })
 
   it("counts the next part of a move in parts, and asks for the whole balance otherwise", () => {
-    const whole = moveCopy.line(at("moved"))
-    expect(figures(moveCopy.line(at("moved", moving(1, 3))))).toEqual(["2", "3"])
-    expect(moveCopy.line(at("moved", moving(0, 1)))).toBe(whole)
-    expect(whole).not.toBe(moveCopy.line(at("moved", refunding(0, 1))))
-  })
-})
-
-describe("linksCopy", () => {
-  it("counts several links and names a single one", () => {
-    expect(figures(linksCopy(3))).toEqual(["3"])
-    expect(figures(linksCopy(1))).toEqual([])
+    const whole = moveCopy.line(at("moving"))
+    expect(figures(moveCopy.line(at("moving", moved(1, 3))))).toEqual(["2", "3"])
+    expect(moveCopy.line(at("moving", moved(0, 1)))).toBe(whole)
+    expect(whole).not.toBe(moveCopy.line(at("moving", refunds(0, 1))))
   })
 })
 
@@ -144,29 +103,5 @@ describe("fundCopy.approvalsValue", () => {
     const shape = (refunds: number) => fundCopy.approvalsValue(1, 2, refunds).replace(/\d+/g, "#")
     expect(shape(1)).not.toBe(shape(2))
     expect(shape(2)).toBe(shape(3))
-  })
-})
-
-describe("attentionCopy", () => {
-  const parked = (suspended: BackupRotationRecord["phase"], over = {}) =>
-    at("attention", { attention: "route", suspended, ...over })
-
-  it("offers a paused route a recheck, and the cancel only where the attempt may still drop", () => {
-    expect(attentionCopy("route", parked("published", landing)).actions).toEqual([])
-    expect(attentionCopy("route", parked("signed")).actions).toEqual(["checkAgain", "cancel"])
-    expect(attentionCopy("route", parked("funded")).actions).toEqual(["checkAgain"])
-  })
-
-  it("offers a damaged record a fresh start and a paused move a retry, each with its own line", () => {
-    const corrupt = attentionCopy("corrupt", at("attention"))
-    const move = attentionCopy("move", at("attention"))
-    expect(corrupt.actions).toEqual(["startOver"])
-    expect(move.actions).toEqual(["retry"])
-    const route = attentionCopy("route", parked("signed"))
-    expect(new Set([corrupt.line, move.line, route.line]).size).toBe(3)
-  })
-
-  it("refuses a reason it does not know", () => {
-    expect(() => attentionCopy("unknown" as never, at("attention"))).toThrow()
   })
 })

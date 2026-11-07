@@ -1,66 +1,124 @@
 // @vitest-environment node
-/** Which one-device accounts Home reminds to add a backup passkey. */
+/** Which one-passkey accounts Home and Settings nudge to add a backup passkey, and with which card. */
 import { GPM_AAGUID } from "@obsidion/core/constants"
 import { PROTON_PASS_AAGUID } from "@obsidion/passkey-web"
 import { describe, expect, it } from "vitest"
-import { backupReminderApplies } from "../../../src/features/backupPasskey/backupReminder"
+import {
+  backupNudge,
+  balanceThreshold,
+  homeNudge,
+  type HomeNudgeFacts,
+} from "../../../src/features/backupPasskey/backupReminder"
 import type { BackupRecord } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 
-const applies = (record: BackupRecord) =>
-  backupReminderApplies({
+const DOLLAR = 10n ** 18n
+
+const nudge = (record: BackupRecord | undefined) =>
+  backupNudge({ enabled: true, record, noAddSaved: true, backupOnChain: false })
+
+const home = (over: Partial<HomeNudgeFacts>) =>
+  homeNudge({
     enabled: true,
-    record,
+    record: { backupEligible: true },
     noAddSaved: true,
     backupOnChain: false,
-    dismissed: false,
+    balance: 0n,
+    busy: false,
+    putOffAt: null,
+    hiddenForSession: false,
+    awaitsApproval: false,
+    ...over,
   })
 
-describe("backupReminderApplies", () => {
+describe("backupNudge", () => {
   it("reads the authenticator's backup flag where the record keeps it", () => {
-    expect(applies({ backupEligible: false })).toBe(true)
-    expect(applies({ backupEligible: true, securityKey: true })).toBe(false)
+    expect(nudge({ backupEligible: false })).toBe("oneDevice")
+    expect(nudge({ backupEligible: true, securityKey: true })).toBe("oneKey")
   })
 
-  it("reminds a Proton Pass passkey as a one-device one, by the provider id its creation recorded", () => {
+  it("counts a Proton Pass passkey as one device, by the provider id its creation recorded", () => {
     const proton = { backupEligible: true, prfAaguid: PROTON_PASS_AAGUID }
-    expect(applies(proton)).toBe(true)
-    expect(applies({ backupEligible: true, prfAaguid: GPM_AAGUID })).toBe(false)
+    expect(nudge(proton)).toBe("oneDevice")
+    expect(nudge({ backupEligible: true, prfAaguid: GPM_AAGUID })).toBe("oneKey")
     // An adopted or older record carries no id.
-    expect(applies({ backupEligible: true })).toBe(false)
-    expect(applies({ ...proton, backup: { account: "0xowner", envelope: "0x01" } })).toBe(false)
-    expect(applies({ ...proton, passkeySet: ["ab", "cd"] })).toBe(false)
+    expect(nudge({ backupEligible: true })).toBe("oneKey")
+    expect(nudge({ ...proton, backup: { account: "0xowner", envelope: "0x01" } })).toBeUndefined()
+    expect(nudge({ ...proton, passkeySet: ["ab", "cd"] })).toBeUndefined()
   })
 
   it("counts a record without the flag as one device only when it is a security key", () => {
-    expect(applies({ securityKey: true })).toBe(true)
-    expect(applies({})).toBe(false)
+    expect(nudge({ securityKey: true })).toBe("oneDevice")
+    expect(nudge({})).toBe("oneKey")
   })
 
-  it("never reminds a two-key account or one with a backup", () => {
-    expect(applies({ backupEligible: false, passkeySet: ["ab"] })).toBe(true)
-    expect(applies({ backupEligible: false, passkeySet: ["ab", "cd"] })).toBe(false)
-    expect(
-      applies({ backupEligible: false, backup: { account: "0xowner", envelope: "0x01" } }),
-    ).toBe(false)
+  it("never nudges a two-key account or one with a backup", () => {
+    expect(nudge({ backupEligible: false, passkeySet: ["ab"] })).toBe("oneDevice")
+    expect(nudge({ backupEligible: false, passkeySet: ["ab", "cd"] })).toBeUndefined()
+    const backup = { account: "0xowner", envelope: "0x01" }
+    expect(nudge({ backupEligible: false, backup })).toBeUndefined()
+    expect(nudge({ backupEligible: true, backup })).toBeUndefined()
   })
 
-  it("reminds no one while the build lacks the add, once dismissed, or when a backup or add exists", () => {
+  it("nudges no one while the build lacks the add, or once a backup or add exists", () => {
     const facts = {
       enabled: true,
-      record: { backupEligible: false },
+      record: { backupEligible: true },
       noAddSaved: true,
       backupOnChain: false,
-      dismissed: false,
     }
-    expect(backupReminderApplies(facts)).toBe(true)
+    expect(backupNudge(facts)).toBe("oneKey")
     for (const over of [
       { enabled: false },
-      { dismissed: true },
       { backupOnChain: true },
       { noAddSaved: false },
       { record: undefined },
     ]) {
-      expect(backupReminderApplies({ ...facts, ...over })).toBe(false)
+      expect(backupNudge({ ...facts, ...over })).toBeUndefined()
     }
+  })
+})
+
+describe("balanceThreshold", () => {
+  it("steps tenfold from $100", () => {
+    expect(balanceThreshold(100n * DOLLAR - 1n)).toBeUndefined()
+    expect(balanceThreshold(100n * DOLLAR)).toBe(100n * DOLLAR)
+    expect(balanceThreshold(1_000n * DOLLAR - 1n)).toBe(100n * DOLLAR)
+    expect(balanceThreshold(25_000n * DOLLAR)).toBe(10_000n * DOLLAR)
+  })
+})
+
+describe("homeNudge", () => {
+  it("asks for a waiting add's last approval before anything else, only in a build with the add", () => {
+    expect(home({ awaitsApproval: true, noAddSaved: false })).toEqual({ kind: "finish" })
+    expect(home({ awaitsApproval: true, enabled: false })).toBeUndefined()
+  })
+
+  it("shows a passkey on one device once Main holds funds, until put off for the session", () => {
+    const oneDevice = { record: { backupEligible: false } }
+    expect(home({ ...oneDevice, balance: 0n })).toBeUndefined()
+    expect(home({ ...oneDevice, balance: undefined })).toBeUndefined()
+    expect(home({ ...oneDevice, balance: 1n, putOffAt: "unread" })).toEqual({ kind: "oneDevice" })
+    expect(home({ ...oneDevice, balance: 1n, hiddenForSession: true })).toBeUndefined()
+  })
+
+  it("shows any other one-passkey account at a threshold, and after a Not now only at a higher one", () => {
+    expect(home({ balance: 99n * DOLLAR })).toBeUndefined()
+    expect(home({ balance: 150n * DOLLAR })).toEqual({ kind: "oneKey", threshold: 100n * DOLLAR })
+    expect(home({ balance: 150n * DOLLAR, hiddenForSession: true })).toEqual({
+      kind: "oneKey",
+      threshold: 100n * DOLLAR,
+    })
+    const putOff = { putOffAt: 100n * DOLLAR }
+    expect(home({ ...putOff, balance: 999n * DOLLAR })).toBeUndefined()
+    expect(home({ ...putOff, balance: 1_000n * DOLLAR })).toEqual({
+      kind: "oneKey",
+      threshold: 1_000n * DOLLAR,
+    })
+  })
+
+  it("waits while a withdrawal or Savings move runs, and while the saved Not now does not read", () => {
+    const at = { balance: 150n * DOLLAR }
+    expect(home({ ...at, busy: true })).toBeUndefined()
+    expect(home({ ...at, putOffAt: "unread" })).toBeUndefined()
   })
 })
