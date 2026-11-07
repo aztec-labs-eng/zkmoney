@@ -10,7 +10,7 @@ import {
   provingBusy,
   userFlowActive,
   type ProvingGate,
-} from "../../src/engine/provingGate"
+} from "../../src/engine/prover"
 
 const died = new Error("proof died")
 let prover: ProvingGate
