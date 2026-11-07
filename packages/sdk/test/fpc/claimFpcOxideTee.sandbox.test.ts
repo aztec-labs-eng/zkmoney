@@ -397,8 +397,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
     TIMEOUT,
   )
 
-  // The web wallet uses no email paylink feature.
-  it.skip(
+  it(
     "sponsored create + zkJWT claim of a REAL-token EMAIL paylink, TEE-attested",
     async () => {
       const { wallet, node, tokenContract, teeSigner, contractService } = sandbox
