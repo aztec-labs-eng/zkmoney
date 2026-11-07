@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { WebWalletConfig } from "../../src/config/env"
-import { testQuery } from "../support/query"
+import { testChain } from "../support/query"
 
 const h = vi.hoisted(() => ({ readDeploymentTable: vi.fn() }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -65,7 +65,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe("sipaDeploymentTable", () => {
   it("reads an earlier table over the pinned bridges, then every other bridge the manifest lists", async () => {
-    await createPageChain(config, testQuery()).sipaDeploymentTable(EARLIER_TABLE).read()
+    await createPageChain(config, testChain()).sipaDeploymentTable(EARLIER_TABLE).read()
 
     const [, read] = h.readDeploymentTable.mock.calls[0] as [unknown, OxideDeployment]
     expect(read.forwardingTable).toBe(EARLIER_TABLE)

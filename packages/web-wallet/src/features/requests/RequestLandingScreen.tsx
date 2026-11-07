@@ -422,7 +422,6 @@ function AccountlessRequest({
               resolveAccountlessRequest(packet, {
                 tuple,
                 publicClient,
-                scans: chain.scans,
                 resolveRequester: payee ? () => payee : (tag) => resolveTagForCommit(page, tag),
                 chainId: config.l1ChainId,
                 acceptedTokens: accepted.options.map((t) => t.address),

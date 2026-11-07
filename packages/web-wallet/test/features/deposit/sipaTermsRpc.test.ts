@@ -17,7 +17,7 @@ import { createPageChain } from "../../../src/app/pageChain"
 import { createL1RpcHandler, DEMO_L1_TOKEN } from "../../../src/dev/fakeL1Rpc"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { defaultConfig } from "../../support/page"
-import { testQuery } from "../../support/query"
+import { testChain, testQuery } from "../../support/query"
 
 /** What the observer's own read of a deposit's terms cost: the table's row and the portal's cap. */
 const OWN_TERMS_READ_CALLS = 2
@@ -82,10 +82,15 @@ describe("a pending deposit's reason on a cold page", () => {
   it("costs at most one L1 call more than the observer's own terms read", async () => {
     const calls = countingL1()
     const query = testQuery()
-    const chain = createPageChain(defaultConfig, query, undefined, {
-      tuple: DEMO_OXIDE_TUPLE,
-      deployment: DEMO_OXIDE_DEPLOYMENT,
-    })
+    const chain = createPageChain(
+      defaultConfig,
+      { query, database: testChain().database },
+      undefined,
+      {
+        tuple: DEMO_OXIDE_TUPLE,
+        deployment: DEMO_OXIDE_DEPLOYMENT,
+      },
+    )
     // Capacity reads are the same before and after, so they read no L1 here.
     const registry = createPortalCapacityRegistry({
       read: async () => new Promise(() => {}),

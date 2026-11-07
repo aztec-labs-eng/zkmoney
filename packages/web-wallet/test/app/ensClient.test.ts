@@ -6,11 +6,11 @@ import { createPageChain } from "../../src/app/pageChain"
 import { resolveBootConfig } from "../../src/config/env"
 import { serve, testnetProfile } from "../fixtures/sandboxProfile"
 import { sandboxConfig } from "../support/seedBootConfig"
-import { testQuery } from "../support/query"
+import { testChain } from "../support/query"
 
 describe("ensClient", () => {
   it("is null on a local chain", async () => {
-    expect(createPageChain(await sandboxConfig(), testQuery()).ensClient()).toBeNull()
+    expect(createPageChain(await sandboxConfig(), testChain()).ensClient()).toBeNull()
   })
 
   it("is a client of the configured chain on Sepolia", async () => {
@@ -24,7 +24,7 @@ describe("ensClient", () => {
     })
     const client = createPageChain(
       config,
-      testQuery(),
+      testChain(),
     ).ensClient() as unknown as PublicClient | null
     expect(client?.chain?.id).toBe(11155111)
   })

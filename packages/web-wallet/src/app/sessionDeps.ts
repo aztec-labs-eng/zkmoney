@@ -219,7 +219,12 @@ export function openPage(
   )
   const pace = pagePace()
   const query = queries({ pace, visible: documentVisible })
-  const chain = createPageChain(config, query, contractServiceOptions.resolveClassArtifact, primed)
+  const chain = createPageChain(
+    config,
+    { query, database },
+    contractServiceOptions.resolveClassArtifact,
+    primed,
+  )
   // The Main token's co-signer; it shares every token's fleet signers.
   const teeSignerSource = createOxideTeeSignerSource({
     l1RpcUrl: config.l1RpcUrl,

@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../../src/config/env"
-import { testQuery } from "../../support/query"
+import { testChain } from "../../support/query"
 
 const h = vi.hoisted(() => ({ loadOxideManifestTuple: vi.fn() }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -42,7 +42,7 @@ const reads = (sourceRollups: unknown[] = [], pin = portal(1)) =>
       network: Network.TESTNET,
       sourceRollups,
     } as unknown as WebWalletConfig,
-    testQuery(),
+    testChain(),
   )
 
 let served: unknown
