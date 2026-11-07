@@ -34,7 +34,7 @@ import {
   type OldVersionWithdrawal,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
-  type ProvingGate,
+  type Prover,
   type ReadonlyStore,
   type SipaBroadcastsDeps,
   type SipaProcessingState,
@@ -227,7 +227,7 @@ function views(session: Core) {
  * local proving is single-flight, so an attempt never starts under another proof.
  */
 const broadcastGate = (
-  proving: ProvingGate,
+  proving: Prover,
 ): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
@@ -573,7 +573,7 @@ export function sessionTasks(session: Core) {
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
   })
-  const gate = broadcastGate(page.proving)
+  const gate = broadcastGate(page.prover)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...gate,
     executors: (wallet) => ({
@@ -641,7 +641,7 @@ export function sessionTasks(session: Core) {
     /** Called once the session's runtime runs these tasks. */
     started() {
       stops.push(
-        page.proving.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
+        page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
         followProving(session.operations),
         watchWithdrawReports({
           withdrawals,
@@ -655,7 +655,7 @@ export function sessionTasks(session: Core) {
       if (claim) {
         const wakeClaim = () => void wake(claim)
         stops.push(
-          page.proving.state.subscribe(wakeClaim),
+          page.prover.state.subscribe(wakeClaim),
           withdrawals.list.subscribe(wakeClaim),
           page.claims.state.subscribe(wakeClaim),
         )

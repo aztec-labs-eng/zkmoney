@@ -109,6 +109,7 @@ import {
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec-labs/aztec.js/wallet"
 import { createPace, type Pace } from "@obsidion/core/cadence"
+import { serialTurns, type SendTurns } from "./sendTurns.js"
 import { waitForTx } from "../utils/waitForTx.js"
 import { displayDebugLogs } from "@aztec-labs/pxe/client/lazy"
 import { inspect } from "util"
@@ -149,7 +150,30 @@ export interface ObsidionWalletOptions {
   pace?: Pick<Pace, "wait">
   /** Builds the wallet's contract service on its first read. */
   contractService?: ContractServiceFactory
+  /** The page's prover: every send waits its turn on it. Turns in call order when absent. */
+  prover?: SendTurns
 }
+
+/** `sendTx`'s options beside upstream's. */
+export type SendTxOptions<W extends InteractionWaitOptions> = SendOptions<W> & {
+    operationId?: string
+    /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
+    kind?: OriginalFlowKind
+    /**
+     * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
+     * finalizer's payload is what gets proven and persisted. Gas limits become
+     * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
+     * `buildTeeOperation`.
+     */
+    finalize?: PayloadFinalizer
+    /**
+     * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
+     * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
+     * blocks on it. Reject with an AbortError to abort before signing.
+     */
+    confirmGate?: Promise<unknown>
+    onTxHash?: TxHashCallback
+  }
 
 /** A wallet's contract service, over the wallet's node and PXE. */
 export type ContractServiceFactory = (node: AztecNode, pxe: PXE) => ContractService
@@ -235,6 +259,8 @@ export class ObsidionWallet extends BaseWallet {
 
   /** What every receipt wait reads on. */
   public readonly pace: Pick<Pace, "wait">
+  /** Grants the anchor pin to one send at a time. */
+  private readonly prover: SendTurns
 
   /** The rollup's L1 address: the network the wallet's records belong to. */
   constructor(
@@ -247,6 +273,7 @@ export class ObsidionWallet extends BaseWallet {
     this.pendingTxStore = opts?.pendingTxStore ?? new InMemoryPendingTxStore()
     this.pinnedChainInfo = opts?.chainInfo
     this.pace = opts?.pace ?? createPace()
+    this.prover = opts?.prover ?? serialTurns()
     this.contractServiceFactory = opts?.contractService
   }
 
@@ -655,7 +682,7 @@ export class ObsidionWallet extends BaseWallet {
   // hold reads' syncs the same way, so no read moves the anchor a snapshot checks.
   // ────────────────────────────────────────────────────────────────────────
 
-  /** In-flight `sendTx` count. A depth only as re-entrancy hygiene; sends are single-flight. */
+  /** In-flight `sendTx` count: 0 or 1, since the prover grants one send at a time. */
   private anchorPinDepth = 0
   /** A snapshot is reading. Unlike a send's pin, it never blocks a send. */
   private snapshotHeld = false
@@ -766,41 +793,24 @@ export class ObsidionWallet extends BaseWallet {
    *
    * Builds, proves and submits inside `withProvingScope`. Persist happens after a successful
    * submit, so a submit error has nothing to clean up.
+   *
+   * Waits its turn on the prover, which holds the anchor pin for the send's whole life. A second
+   * send that started inside that window would re-select the notes the first is spending, and the
+   * chain would reject it with "Existing nullifier". A send must not start another send.
    */
-  override async sendTx<W extends InteractionWaitOptions = undefined>(
+  override sendTx<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
-    opts: SendOptions<W> & {
-      operationId?: string
-      /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
-      kind?: OriginalFlowKind
-      /**
-       * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
-       * finalizer's payload is what gets proven and persisted. Gas limits become
-       * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
-       * `buildTeeOperation`.
-       */
-      finalize?: PayloadFinalizer
-      /**
-       * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
-       * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
-       * blocks on it. Reject with an AbortError to abort before signing.
-       */
-      confirmGate?: Promise<unknown>
-      onTxHash?: TxHashCallback
-    },
+    opts: SendTxOptions<W>,
+  ): Promise<SendReturn<W>> {
+    return this.prover.turn(() => this.sendPinned(executionPayload, opts))
+  }
+
+  private async sendPinned<W extends InteractionWaitOptions = undefined>(
+    executionPayload: ExecutionPayload,
+    opts: SendTxOptions<W>,
   ): Promise<SendReturn<W>> {
     // Read before the entry sync: the sync is the first timed phase.
     const timingBench = readTimingBenchFlag()
-
-    // Single-flight for the pin's whole lifetime. A second send that starts here re-selects the
-    // notes the first is spending; the chain then rejects it with "Existing nullifier".
-    // withProvingScope cannot close that window — it is entered only after sync, simulation,
-    // finalize, and confirmGate.
-    if (this.anchorPinDepth > 0) {
-      const err = new Error("Another transaction is still in progress")
-      err.name = "LocalProvingInFlight"
-      throw err
-    }
 
     // Pin before the entry sync so no unpinned await exists in the send. Released exactly once on
     // every exit path.

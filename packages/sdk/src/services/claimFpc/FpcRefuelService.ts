@@ -49,10 +49,9 @@ export interface FpcRefuelOptions {
 }
 
 /**
- * Fire-and-forget from the post-tx tail of a sponsored flow, strictly AFTER the primary
- * `sendTx` promise settles — the wallet serializes local proving, so a refuel started earlier
- * would throw `LocalProvingInFlight` (and a user tx started while a refuel proves would hit the
- * same; the cooldown plus the few-second refuel proof keep that window small).
+ * Fire-and-forget from the post-tx tail of a sponsored flow, strictly AFTER the primary `sendTx`
+ * promise settles. The refuel's send waits its turn on the wallet's prover, and a user tx started
+ * while it proves waits for it; the cooldown plus the few-second refuel proof keep that wait short.
  */
 export class FpcRefuelService {
   private readonly threshold: bigint

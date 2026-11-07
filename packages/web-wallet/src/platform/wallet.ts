@@ -13,7 +13,7 @@ import {
   type ReadonlyStore,
   type Service,
 } from "@obsidion/front-core"
-import { ObsidionWallet, type ContractServiceFactory } from "@obsidion/sdk"
+import { ObsidionWallet, type ContractServiceFactory, type SendTurns } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { fireEvent } from "../lib/analytics"
 import { provingDevice } from "../lib/provingDevice"
@@ -79,9 +79,12 @@ function clearDownloadReloads(): void {
   }
 }
 
-/** The wallet pinned to the identity the active tab checked against L1, its waits on `pace`. */
+/**
+ * The wallet pinned to the identity the active tab checked against L1, its waits on `pace` and its
+ * sends on the page's `prover`.
+ */
 export const createWallet =
-  (config: WebWalletConfig, pace: Pace): CreateWallet =>
+  (config: WebWalletConfig, pace: Pace, prover: SendTurns): CreateWallet =>
   (node, { store, identity }, bb, contractService) => {
     const pxeConfig = {
       proverEnabled: config.proverEnabled,
@@ -105,6 +108,7 @@ export const createWallet =
         chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
         networkId: identity.rollupAddress,
         pace,
+        prover,
         contractService,
       },
     )

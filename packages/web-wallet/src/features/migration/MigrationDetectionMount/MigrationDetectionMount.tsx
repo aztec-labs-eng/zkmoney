@@ -1734,7 +1734,7 @@ export function MigrationDetectionMount() {
             }
             // The user's own pass asks for the approvals and builds the proofs. It sends
             // nothing, and it ends before the send pass starts.
-            const prepared = await session.page.proving.runUserFlow(() =>
+            const prepared = await session.page.prover.runUserFlow(() =>
               runMetadataMigration(migration.controller, {
                 ...progress,
                 prepareOnly: true,

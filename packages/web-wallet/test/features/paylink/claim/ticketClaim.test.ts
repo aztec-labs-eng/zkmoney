@@ -376,7 +376,7 @@ it("stops after one try on a link that does not match its escrow, and stays stop
 it("waits for a transaction the user runs, then claims on a later pass", async () => {
   vi.useFakeTimers()
   let finish: () => void = () => {}
-  const send = openTestSession().page.proving.runUserFlow(
+  const send = openTestSession().page.prover.runUserFlow(
     () => new Promise<void>((resolve) => (finish = resolve)),
   )
   const h = await harness()

@@ -3,7 +3,7 @@ import { http } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
 import {
-  createProvingGate,
+  createProver,
   createTurn,
   createClock,
   fixed,
@@ -132,7 +132,7 @@ export function testPage(
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
-    proving: createProvingGate(),
+    prover: createProver(),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(pageAuth),

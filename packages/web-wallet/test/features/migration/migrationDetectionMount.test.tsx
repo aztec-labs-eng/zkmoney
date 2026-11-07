@@ -124,7 +124,7 @@ vi.mock("../../../src/session/session", async () => {
     identity: entered.store,
     operations,
     page: {
-      proving: core.createProvingGate(),
+      prover: core.createProver(),
       config: h.config,
       liveProfilePortal: h.live,
       pace: (await import("@obsidion/core/cadence")).createPace(),
