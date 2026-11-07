@@ -681,10 +681,7 @@ export function sessionTasks(session: Core) {
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
-      stops.push(
-        page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
-        session.owedRefuels.subscribe(() => session.owedRefuels.get().size && void wake(refuels)),
-      )
+      stops.push(page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)))
       // The ticket claim waits on this page's own state as well as the chain's: the signup's burn records, and the
       // user's flows and the background proofs it yields to. It runs as soon as any changes, not on its next pass.
       const claim = work?.claim
