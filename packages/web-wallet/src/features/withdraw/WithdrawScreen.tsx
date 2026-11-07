@@ -39,6 +39,7 @@ import {
 import { confirmNotEtherfi, isEtherfiCash, useEtherfiAddressVerdict } from "./etherfiCheck"
 import etherfiCopy from "./etherfiCheck.copy"
 import freshCopy from "./WithdrawFreshScreen.copy"
+import copy from "./WithdrawScreen.copy"
 import walletIcon from "../../assets/deposit/wallet-line.svg"
 import { useOpened } from "../../ui/useScreenFlow"
 
@@ -371,10 +372,10 @@ export function WithdrawScreen() {
             )}
             {typed && (
               <label className="ww-withdraw__field">
-                <span>Name this wallet (optional)</span>
+                <span>{copy.name.label}</span>
                 <span className="ww-withdraw__box">
                   <input
-                    placeholder="e.g. Rainbow"
+                    placeholder={copy.name.placeholder}
                     value={typedName}
                     onChange={(e) => setTypedName(e.target.value)}
                   />
