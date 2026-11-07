@@ -1,7 +1,14 @@
 // @vitest-environment node
+import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it, vi } from "vitest"
-import { readyValue, resource, valueOf } from "../../src/engine/resource"
+import { createCatchUp } from "../../src/engine/catchUp"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { createMilestones } from "../../src/engine/milestones"
+import { readyValue, resource, valueOf, type ResourceState } from "../../src/engine/resource"
+import { startRuntime, task } from "../../src/engine/runtime"
 import { service } from "../../src/engine/service"
+import { derived, memoryStore } from "../../src/engine/store"
 import { fakeClock, flush, later } from "./taskTable"
 
 function deferred<T>() {
@@ -153,5 +160,40 @@ describe("service", () => {
       async ([n]) => n + 1,
     )
     await expect(readyValue(downstream)).resolves.toBe(21)
+  })
+
+  it("is a task's need: the task runs on its value and stops once it is disposed", async () => {
+    const { input, builds, svc } = controlled()
+    const seen: string[] = []
+    const runtime = startRuntime(
+      [task("t", { needs: { svc }, every: 1_000, run: async (ctx) => void seen.push(ctx.svc) })],
+      {
+        db: openDatabase(memoryBackend()),
+        milestones: createMilestones({ catchUp: createCatchUp() }),
+        visible: memoryStore(true).readonly,
+        pace: createPace(),
+      },
+    )
+    input.ready(1)
+    builds[0].done.resolve("one")
+    await flush()
+    input.lose()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(seen).toEqual(["one"])
+    runtime.stop()
+  })
+
+  it("waits for a trigger store, mapped onto an input", async () => {
+    const wanted = memoryStore(false)
+    const when = derived(
+      [wanted],
+      (on): ResourceState<true> => (on ? { status: "ready", value: true } : { status: "pending" }),
+    )
+    const build = vi.fn(async () => "pxe")
+    const pxe = service("pxe", { from: [when], retry: "manual" }, build)
+    await flush()
+    expect(build).not.toHaveBeenCalled()
+    wanted.set(true)
+    await expect(pxe.ready()).resolves.toBe("pxe")
   })
 })
