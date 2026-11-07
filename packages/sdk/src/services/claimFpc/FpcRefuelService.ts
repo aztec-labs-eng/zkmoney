@@ -50,8 +50,8 @@ export interface FpcRefuelOptions {
 
 /**
  * Fire-and-forget from the post-tx tail of a sponsored flow, strictly AFTER the primary `sendTx`
- * promise settles. The refuel's send waits its turn on the wallet's prover, and a user tx started
- * while it proves waits for it; the cooldown plus the few-second refuel proof keep that wait short.
+ * promise settles. The refuel's send waits its turn on the wallet's prover, and the next user tx
+ * waits until a block includes the refuel; the cooldown keeps that wait rare.
  */
 export class FpcRefuelService {
   private readonly threshold: bigint

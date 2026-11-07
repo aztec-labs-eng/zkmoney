@@ -12,7 +12,12 @@ import {
   type ContractName,
 } from "@obsidion/contracts"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
-import { SimulationOverrides, type ContractOverrides } from "@aztec-labs/stdlib/tx"
+import {
+  SimulationOverrides,
+  TxStatus,
+  type ContractOverrides,
+  type TxHash,
+} from "@aztec-labs/stdlib/tx"
 import { StubAlphaAuthProvider } from "./alpha/auth/StubAlphaAuthProvider.js"
 import { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
 import { BaseAccount } from "@aztec-labs/aztec.js/account"
@@ -802,7 +807,27 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: SendTxOptions<W>,
   ): Promise<SendReturn<W>> {
-    return this.prover.turn(() => this.sendPinned(executionPayload, opts))
+    return this.prover.turn(async () => {
+      await this.lastSendIncluded()
+      return this.sendPinned(executionPayload, opts)
+    })
+  }
+
+  /** The tx the last send submitted, until the next send waits for it. */
+  private submitted: TxHash | undefined
+
+  /**
+   * The PXE sees a note spent only once a block holds its nullifier, so a send that syncs while the
+   * last send's tx is pending selects the same notes. A `NO_WAIT` send ends at submit. Waits for a
+   * proposed block, the tip the PXE syncs to, or for the tx to be dropped or time out.
+   */
+  private async lastSendIncluded(): Promise<void> {
+    const txHash = this.submitted
+    this.submitted = undefined
+    if (!txHash) return
+    await waitForTx(this.aztecNode, txHash, { waitForStatus: TxStatus.PROPOSED }, this.pace).catch(
+      () => undefined,
+    )
   }
 
   private async sendPinned<W extends InteractionWaitOptions = undefined>(
@@ -1113,6 +1138,7 @@ export class ObsidionWallet extends BaseWallet {
           await this.aztecNode.sendTx(tx).catch((err) => {
             throw this.contextualizeError(err, inspect(tx))
           })
+          this.submitted = txHash
           this.log.info(`Sent transaction ${txHash}`)
 
           // Only after a successful submit (a persist-error tx is still on-chain, so before the
