@@ -1,80 +1,39 @@
-import { useEffect, useMemo, useState } from "react"
-import { Network } from "@obsidion/core/constants"
-import { useResource } from "@obsidion/front-core"
+import { memoryStore, useResource, useStore, type QueryState } from "@obsidion/front-core"
 import { formatGwei, parseGwei } from "viem"
-import { l1PublicClient } from "../../../config/oxideTuple"
-import { pauseWhenHidden } from "../../../platform/visibilityScheduler"
+import { fmt } from "../../../lib/fmt"
 import { Warning } from "../../../ui/Warning"
 import { useSession } from "../../../session/session"
+import copy from "./HighGasNotice.copy"
 
 const HIGH_GAS = parseGwei("1")
-const POLL_MS = 60_000
+const UNREAD = memoryStore<QueryState<never>>({ status: "pending" }).readonly
 
-/** Polls `read` while the tab is visible; null before the first read and after a failed one. */
-function usePolled<T>(read: (() => Promise<T>) | undefined): T | null {
-  const [value, setValue] = useState<T | null>(null)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!read) return
-    // Only the latest read may land, so a slow reply never overwrites a newer one.
-    let seq = 0
-    const poll = () => {
-      const n = ++seq
-      read().then(
-        (v) => n === seq && setValue(v),
-        () => n === seq && setValue(null),
-      )
-    }
-    poll()
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
-    const timer = pauseWhenHidden.setInterval(poll, POLL_MS)
-    return () => {
-      seq++
-      pauseWhenHidden.clearInterval(timer)
-    }
-  }, [read])
-  return value
-}
+const answer = <T,>(s: QueryState<T>) => (s.status === "ready" ? s.value : undefined)
 
 /** Warns while L1 gas is high, since deposits, withdrawals and L2 fees all pay for it. */
 export function HighGasNotice() {
-  const { config } = useSession().page
-  const read = useMemo(() => {
-    // The sandbox L1's price says nothing about real fees.
-    if (config.network === Network.SANDBOX) return undefined
-    const client = l1PublicClient(config)
-    return () => client.getGasPrice()
-  }, [config])
-  const gasPrice = usePolled(read)
-
-  if (gasPrice === null || gasPrice <= HIGH_GAS) return null
+  const gasPrice = useStore(useSession().page.highFees.gasPrice ?? UNREAD, answer)
+  if (gasPrice === undefined || gasPrice <= HIGH_GAS) return null
   return (
     <Warning
-      title={`Ethereum gas is high (${Number(formatGwei(gasPrice)).toFixed(1)} gwei)`}
+      title={fmt(copy.gas.title, { gwei: Number(formatGwei(gasPrice)).toFixed(1) })}
       style={{ marginTop: -16, marginBottom: -16 }}
     >
-      Deposits and withdrawals may take longer than usual, and fees may be higher.
+      {copy.gas.body}
     </Warning>
   )
 }
 
 /** Says the app is unavailable while Aztec fees are above what the ClaimFPC sponsors. */
 export function HighL2FeeNotice() {
+  const { highFees } = useSession().page
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(useSession().wallet)
-  const read = useMemo(
-    () => obsidionWallet && (() => obsidionWallet.sponsoredFeesAboveCap()),
-    [obsidionWallet],
-  )
-  if (!usePolled(read)) return null
+  const above = useStore(obsidionWallet ? highFees.aboveCap(obsidionWallet) : UNREAD, answer)
+  if (!above) return null
   return (
-    <Warning
-      tone="error"
-      title="zk.money is unavailable while network fees are high"
-      style={{ marginTop: -16, marginBottom: 24 }}
-    >
-      Aztec network fees are too high for transactions to go through. Your funds are safe, and full
-      functionality will be available when network fees stabilize.
+    <Warning tone="error" title={copy.l2Fees.title} style={{ marginTop: -16, marginBottom: 24 }}>
+      {copy.l2Fees.body}
     </Warning>
   )
 }

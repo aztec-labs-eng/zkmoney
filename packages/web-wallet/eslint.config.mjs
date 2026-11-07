@@ -211,6 +211,7 @@ export default migrated({
     "src/features/deposit/unsweepableCopy.ts",
     "src/features/deposit/useFundingCapacity.ts",
     "src/features/fees/fpcRefuel.ts",
+    "src/features/fees/highFees.ts",
     "src/features/identity/inAppCardTelemetry.ts",
     "src/features/identity/inAppHost.ts",
     "src/features/invite/inboundInvite.ts",
@@ -317,6 +318,7 @@ export default migrated({
     "src/shims/node-module.ts",
   ],
   views: [
+    "src/features/fees/HighGasNotice/HighGasNotice.tsx",
     "src/ActiveTabGate/ActiveTabGate.tsx",
     "src/features/backupPasskey/AccountHistorySheet/AccountHistorySheet.tsx",
     "src/features/backupPasskey/BackupReminderLine/BackupReminderLine.tsx",

@@ -40,6 +40,7 @@ import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClocks } from "../../src/features/paylink/chainClock"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
+import { highFees } from "../../src/features/fees/highFees"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -151,6 +152,7 @@ export function testPage(
     tokenServices: new WeakMap(),
     chainClock: chainClocks(query),
     networkReady: networkReadiness(query),
+    highFees: highFees(query, config),
     speedupEstimators: new WeakMap(),
     savingsMoveTiming: {},
     fpcRefuel: {},
