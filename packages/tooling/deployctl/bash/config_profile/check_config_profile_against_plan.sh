@@ -2,7 +2,7 @@
 # Stops a deploy whose composed profile differs from the one planned before it sent anything. Each
 # compose stamps its own `publishedAt` and `deployedAt`; every other byte must agree.
 #
-# Usage: check_profile_against_plan.sh <target> <planned-profiles-dir> <deployed-profiles-dir>
+# Usage: check_config_profile_against_plan.sh <target> <planned-profiles-dir> <deployed-profiles-dir>
 
 set -euo pipefail
 

@@ -57,8 +57,9 @@ fi
 
 if [ "${backend}" = true ]; then
   phase "backend — roll (${TARGET})"
-  env ${roll_env[@]+"${roll_env[@]}"} "${DEPLOYCTL}/bash/backend/deploy_backend.sh" --target "${TARGET}" \
-    ${services_flag[@]+"${services_flag[@]}"}
+  # The images were prepared above; deploy_backend.sh would prepare them again.
+  env ${roll_env[@]+"${roll_env[@]}"} "${DEPLOYCTL}/bash/backend/roll_services.sh" "${TARGET}" "${commit}" \
+    "${services}"
 fi
 
 # The web wallet ships only when the operator asks (no merge- or PR-triggered publishes).
