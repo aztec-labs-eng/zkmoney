@@ -124,6 +124,7 @@ mkdirSync(output, { recursive: true })
 
 const privatePackage = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"))
 const projectFiles = [
+  ".nvmrc",
   "scripts/update_versions.sh",
   "scripts/passkeys/assert-target.mjs",
   "test/fixtures/mskPrfParity.json",

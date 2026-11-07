@@ -98,7 +98,7 @@ editor handles soft-wrap. Preserve that style on edits.
 | Layer                | Tech                     | Version            |
 | -------------------- | ------------------------ | ------------------ |
 | Package Manager      | pnpm                     | 9.14.4             |
-| Node.js              | required                 | >= 20.10.0         |
+| Node.js              | required                 | `.nvmrc`           |
 | TypeScript           | strict, ES2022           | 5.7.3              |
 | Backend              | Express.js               | 4.21.2             |
 | L2 Contracts         | Noir (Aztec)             | —                  |
