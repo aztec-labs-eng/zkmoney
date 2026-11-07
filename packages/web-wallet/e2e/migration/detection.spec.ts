@@ -148,7 +148,6 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     await navigateTo(page, "Withdraw")
     const sheet = await startExistingWithdrawal(page)
     await sheet.getByLabel("Address", { exact: true }).fill(WITHDRAW_EOA)
-    await sheet.getByRole("button", { name: "New address" }).click()
     await sheet.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
     await continueToAmount(page, sheet)
     await page.getByRole("textbox", { name: "Amount" }).fill(WITHDRAW_AMOUNT)
