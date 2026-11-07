@@ -1,21 +1,11 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react"
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react"
 import { savingsValue } from "../core/services/savings/savingsMath"
 import type { SavingsPosition, SavingsPrice, SavingsSource } from "../core/services/savings/types"
 import { selectEntry, type BalanceEntry } from "../engine/balances"
 import type { RecordSet } from "../engine/persistentStore"
+import type { QueryState } from "../engine/query"
 import type { ReadonlyStore } from "../engine/store"
 import { useStore } from "../hooks/useStore"
-
-export const SAVINGS_PRICE_INTERVAL_MS = 60_000
 
 interface SavingsContextValue {
   /** Null where the profile lists no savings asset; `useSavings` then reports `available: false`. */
@@ -23,27 +13,28 @@ interface SavingsContextValue {
   position: SavingsPosition | null
   /** True once the shares held are known and the first price read has answered, with a price or not. */
   hydrated: boolean
-  refresh(): Promise<void>
 }
 
 const SavingsContext = createContext<SavingsContextValue>({
   source: null,
   position: null,
   hydrated: false,
-  refresh: async () => {},
 })
 
 /**
  * Holds the Savings position for every Savings surface: the shares the wallet's sync keeps in the
- * balance store, as Main's balance, valued at the vault's share price read on L1 on a cadence.
+ * balance store, as Main's balance, valued at the vault's share price the session reads.
  */
 export function SavingsProvider({
   source,
   balances,
+  price: prices,
   children,
 }: {
   source: SavingsSource | null
   balances: ReadonlyStore<RecordSet<BalanceEntry>>
+  /** The vault's share price; null where the profile has no Savings. */
+  price: ReadonlyStore<QueryState<SavingsPrice | null>>
   children: ReactNode
 }) {
   const entry = useStore(
@@ -56,34 +47,15 @@ export function SavingsProvider({
   )
   const shares = entry?.atomic
 
-  // Tagged with its source, so a new source starts unread; only the latest read lands.
-  const [read, setRead] = useState<{ source: SavingsSource; price: SavingsPrice | null }>()
-  const latest = useRef(0)
-  const refresh = useCallback(async () => {
-    if (!source) return
-    const id = ++latest.current
-    let price: SavingsPrice | undefined
-    try {
-      price = await source.readPrice()
-    } catch (err) {
-      console.warn("[useSavings] price read failed:", err)
-    }
-    if (id !== latest.current) return
-    setRead((prev) => ({
-      source,
-      price: price ?? (prev?.source === source ? prev.price : null),
-    }))
-  }, [source])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!source) return
-    void refresh()
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
-    const timer = setInterval(() => void refresh(), SAVINGS_PRICE_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [source, refresh])
-
-  const price = read?.source === source ? read.price : undefined
+  const read = useStore(prices)
+  // A failed first read settles the figure with no price.
+  const price = !source
+    ? undefined
+    : read.status === "ready"
+    ? read.value
+    : read.status === "failed"
+    ? null
+    : undefined
   const hydrated = price !== undefined && shares !== undefined
   const position = useMemo<SavingsPosition | null>(
     () =>
@@ -97,20 +69,14 @@ export function SavingsProvider({
         : null,
     [price, shares, entry?.readAt],
   )
-  const value = useMemo(
-    () => ({ source, position, hydrated, refresh }),
-    [source, position, hydrated, refresh],
-  )
+  const value = useMemo(() => ({ source, position, hydrated }), [source, position, hydrated])
   return <SavingsContext.Provider value={value}>{children}</SavingsContext.Provider>
 }
 
 export const useSavingsSource = (): SavingsSource | null => useContext(SavingsContext).source
 
 /** The shared position: what the shares are worth and the vault's share price. */
-export function useSavingsPosition(): Pick<
-  SavingsContextValue,
-  "position" | "hydrated" | "refresh"
-> {
-  const { position, hydrated, refresh } = useContext(SavingsContext)
-  return { position, hydrated, refresh }
+export function useSavingsPosition(): Pick<SavingsContextValue, "position" | "hydrated"> {
+  const { position, hydrated } = useContext(SavingsContext)
+  return { position, hydrated }
 }

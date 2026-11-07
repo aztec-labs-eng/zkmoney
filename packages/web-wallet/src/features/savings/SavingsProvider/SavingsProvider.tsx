@@ -22,7 +22,8 @@ const LOOKUP_AFTER: After = { firstBalance: true }
  * stays hidden.
  */
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
-  const { milestones, withdrawals, balances, savings, savingsMoves, page } = useSession()
+  const { milestones, withdrawals, balances, savings, savingsMoves, savingsPrice, page } =
+    useSession()
   const { pace } = page
   const ready = useAfter(milestones, LOOKUP_AFTER)
   // eslint-disable-next-line local/held-service -- ZKM-1884
@@ -61,7 +62,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     return pace.every(SAVINGS_SETTLE_INTERVAL_MS, pass)
   }, [source, pending, unadopted, pace])
   return (
-    <SavingsProvider source={source} balances={balances.records}>
+    <SavingsProvider source={source} balances={balances.records} price={savingsPrice}>
       {children}
     </SavingsProvider>
   )

@@ -105,7 +105,13 @@ import {
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
-import { openSavingsSource, savingsMovesReplay } from "../features/savings/savingsTasks"
+import {
+  NO_PRICE,
+  openSavingsSource,
+  readChainSavingsPrice,
+  savingsMovesReplay,
+  savingsPrices,
+} from "../features/savings/savingsTasks"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import {
@@ -370,10 +376,14 @@ export function sessionTasks(session: Core) {
           milestones,
         }),
     })
+    const price = savingsPrices(page.query, milestones, (signal) =>
+      readChainSavingsPrice(page, signal),
+    )
     const savings = openSavingsSource([wallet, account, token, contractService], () =>
       openSavings({
         network: deps.page.config.network,
         refreshBalance: () => scan.refreshBalance(),
+        price,
         session,
       }),
     )
@@ -488,7 +498,7 @@ export function sessionTasks(session: Core) {
         }),
       )
     }
-    return { scan, savings, paylinks, claim, tasks }
+    return { scan, savings, price, paylinks, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -749,6 +759,8 @@ export function sessionTasks(session: Core) {
       },
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
+      /** The vault's share price; a visitor holds no Savings. */
+      savingsPrice: work?.price ?? NO_PRICE,
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
     },
@@ -790,6 +802,7 @@ declare module "../session/session" {
     sipaPipeline: Services["sipaPipeline"]
     fundDeposit: Services["fundDeposit"]
     savings: Services["savings"]
+    savingsPrice: Services["savingsPrice"]
     paylinkSweep: Services["paylinkSweep"]
   }
 }

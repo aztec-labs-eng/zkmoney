@@ -280,7 +280,6 @@ export default migrated({
     "src/platform/storage/createPxeStore.ts",
     "src/platform/storage/openPooledStore.ts",
     "src/platform/storage/storageKeys.ts",
-    "src/platform/visibilityScheduler.ts",
     "src/platform/xmtp/codecs.ts",
     "src/profiling/types.ts",
     "src/session/endpointsHold.ts",
@@ -472,5 +471,7 @@ export default migrated({
     "test/platform/auth/retiredSession.test.ts",
     "test/features/backupPasskey/backupReminderLine.test.tsx",
     "test/features/backupPasskey/accountHistory.test.ts",
+    "test/features/savings/savingsEstimate.test.ts",
+    "test/features/savings/savingsPrice.test.ts",
   ],
 })

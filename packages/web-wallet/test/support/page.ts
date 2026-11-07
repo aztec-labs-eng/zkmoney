@@ -42,6 +42,7 @@ import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClock } from "../../src/features/paylink/chainClock"
+import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 import { highFees } from "../../src/features/fees/highFees"
 import { l1Balances } from "../../src/features/deposit/l1Balances"
@@ -180,6 +181,7 @@ export function testPage(
     backupReminder: pageBackupReminder(),
     speedupEstimator: never("speedupEstimator"),
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
+    savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
   }
   return page

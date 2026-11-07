@@ -39,6 +39,10 @@ const TUPLE = {
 }
 const SKY_EXECUTOR = `0x${"5e".repeat(20)}`
 const FACTORY = "0xnew"
+const SKY = {
+  deployments: { main: TUPLE, savings: TUPLE, skyExecutor: SKY_EXECUTOR },
+  factory: { address: FACTORY },
+}
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -57,11 +61,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   loadOxideManifestTuple: h.loadTuple,
   settleSavingsMoves: h.settle,
   skyBridgesOfFactory: h.bridges,
-  readSavingsVault: async () => `0x${"cc".repeat(20)}`,
-  resolveSkySavings: async () => ({
-    deployments: { main: TUPLE, savings: TUPLE, skyExecutor: SKY_EXECUTOR },
-    factory: { address: FACTORY },
-  }),
   buildSavingsMove: async () => ({
     escrow: `0x${"ee".repeat(20)}`,
     nonce: `0x${"01".repeat(32)}`,
@@ -113,6 +112,8 @@ beforeEach(() => {
     manifestDeployments: h.manifestDeployments,
     portalTuple: (portal: string) => h.loadTuple({ portal }),
     txAmountCap: async () => TX_AMOUNT_CAP,
+    skySavings: async () => SKY,
+    savingsVault: async () => `0x${"cc".repeat(20)}`,
     teeSignerOfToken: (token: string) => {
       h.signerToken(token)
       return h.signerLoad()
@@ -140,6 +141,7 @@ const source = () =>
       account: { getAddress: () => ({}), getCompleteAddress: () => "0xcomplete" },
       contractService: {},
       network: "sandbox",
+      price: { read: async () => null },
       tokenService: {
         getBalance: async () => 10n ** 30n,
         fetchTokenInformation: async () => ({ symbol: "DAI" }),
@@ -159,7 +161,7 @@ const source = () =>
         },
       }),
     } as never,
-    TUPLE as never,
+    SKY as never,
   )
 
 beforeEach(async () => {
@@ -178,7 +180,6 @@ describe("createSavingsSource move", () => {
     h.signerLoad.mockRejectedValueOnce(new Error("TEE not registered")).mockResolvedValue(signer)
     h.quote.mockResolvedValue(quoteOf(90n))
     const savings = source()
-    await savings.readPrice().catch(() => {})
     expect(h.signerLoad).not.toHaveBeenCalled()
     await expect(savings.move("out", 100n, () => {})).rejects.toThrow(
       "The Savings co-signer isn't reachable. Try again in a moment.",

@@ -24,6 +24,7 @@ import {
   fleetSignerConnector,
   keyedService,
   loadOxideManifestTuple,
+  readSavingsVault,
   sipaIntentName,
   type Database,
   type QueryFactory,
@@ -342,6 +343,9 @@ export function createPageChain(
     savingsTuple: query<[], OxideEnvTuple | null>("savingsTuple", {
       load: async () => (await savings()).savingsTuple(reads),
     })(),
+    savingsVault: query<[Address], Address>("savingsVault", {
+      load: (portal) => readSavingsVault(client(), portal),
+    }),
     tagResolution: (tag) => tagResolutions(tag.toLowerCase()),
     broadcasterArtifact: webBroadcasterArtifact(resolve),
     ensClient: () => {

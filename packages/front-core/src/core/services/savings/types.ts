@@ -70,7 +70,6 @@ export interface SavingsSource {
   moves: SavingsMoves
   /** Where the wallet's sync writes the shares held: Main's balance store, under the Savings token. */
   balance: { scope: string; tokenAddress: string }
-  readPrice(): Promise<SavingsPrice>
   quote(direction: SavingsDirection, amount: bigint): Promise<SavingsQuote>
   /** Burns into a Sky escrow and records the move. The relayer runs the rest; `settle` claims it. */
   move(
