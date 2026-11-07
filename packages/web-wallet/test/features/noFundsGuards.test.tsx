@@ -13,6 +13,7 @@ import { liveBalances } from "../support/balances"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { openTestSession } from "../support/session"
 import { testContacts } from "../support/contacts"
+import { testScreenings } from "../support/page"
 
 const balance = { walletAsset: null as { balanceAtomic: bigint } | null }
 let assetsLoaded = true
@@ -159,7 +160,7 @@ describe.each([
   {
     name: "WithdrawToWalletModal",
     render: () => (
-      <ScreeningProvider screener={passThroughScreener}>
+      <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
         <WithdrawToWalletModal
           recipient="0x1111111111111111111111111111111111111111"
           onClose={vi.fn()}

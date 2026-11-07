@@ -1,7 +1,13 @@
 import { BaseError, ContractFunctionRevertedError, encodeErrorResult, parseAbi } from "viem"
 import { describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
-import { ensNameOf, lookupEnsAddress, ensNames, type EnsClient } from "../../src/core/services/ens"
+import {
+  ensAddresses,
+  ensNameOf,
+  lookupEnsAddress,
+  ensNames,
+  type EnsClient,
+} from "../../src/core/services/ens"
 import { queries } from "../../src/engine/query"
 import { memoryStore } from "../../src/engine/store"
 
@@ -83,5 +89,18 @@ describe("lookupEnsAddress", () => {
   it("throws when the lookup itself fails, e.g. an offchain gateway", async () => {
     const gateway = forward(() => Promise.reject(reverted("HttpError", [404, "Not Found"])))
     await expect(lookupEnsAddress(gateway, "alice.fkey.id")).rejects.toThrow()
+  })
+})
+
+describe("ensAddresses", () => {
+  it("looks a name up again on every read, so a stealth name never reuses an address", async () => {
+    let n = 0
+    const query = queries({ pace: createPace({ signalled: false }), visible: memoryStore(true) })
+    const addresses = ensAddresses(
+      query,
+      forward(async () => addr(++n)),
+    )
+    expect(await addresses("alice.fkey.id").read()).toBe(addr(1))
+    expect(await addresses("alice.fkey.id").read()).toBe(addr(2))
   })
 })

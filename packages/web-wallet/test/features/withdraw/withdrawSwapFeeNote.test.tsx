@@ -17,6 +17,7 @@ import {
 } from "../../../src/features/withdraw/withdrawQuote"
 import type { FakeSwapControl } from "../../fixtures/fakeSwapSimulator"
 import { openTestSession } from "../../support/session"
+import { testScreenings } from "../../support/page"
 
 const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
 const submit = vi.hoisted(() => vi.fn())
@@ -141,7 +142,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
   ) => {
     await act(async () => {
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
           <WithdrawToWalletModal
             recipient={RECIPIENT}
             receiveAsset="USDC"
@@ -230,7 +231,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
         })
       await act(async () => {
         root.render(
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <WithdrawToWalletModal
               recipient={RECIPIENT}
               receiveAsset="USDC"

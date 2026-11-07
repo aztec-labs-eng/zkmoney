@@ -35,6 +35,17 @@ export function ensNames(query: QueryFactory, getClient: GetEnsClient): EnsNames
   })
 }
 
+/**
+ * ENS names' addresses over `getClient`. Never fresh: a stealth-address name (a Fluidkey
+ * *.fkey.id) answers a new address per lookup.
+ */
+export function ensAddresses(query: QueryFactory, getClient: GetEnsClient) {
+  return query<[name: string], Address | null>("ensAddress", {
+    load: (name) => lookupEnsAddress(getClient, name),
+    stale: 0,
+  })
+}
+
 /** Dotted text with no empty label: what ENS's guidelines say to look up. */
 export function looksLikeEnsName(text: string): boolean {
   return text.includes(".") && !text.split(".").includes("")

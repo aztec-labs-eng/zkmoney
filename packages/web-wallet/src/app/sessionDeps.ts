@@ -5,9 +5,13 @@ import {
   createOxideTeeSignerSource,
   createProver,
   createTurn,
+  ensAddresses,
   openDatabase,
+  passThroughScreener,
+  PredicateScreeningService,
   queries,
   resolveAssetConstants,
+  screenings,
   syncCatchUp,
   type Database,
   type PersistentStore,
@@ -20,6 +24,7 @@ import {
   type PortalCapacityRegistry,
   type QueryFactory,
   type Resource,
+  type Screenings,
   type Service,
   type TeeSignerSource,
   type WithdrawalSpeedupEstimator,
@@ -164,6 +169,10 @@ export interface Page extends PageSessions, PageWallet {
   highFees: HighFees
   /** The connected L1 wallet's balances the deposit form reads. */
   l1Balance: L1Balances
+  /** Screening verdicts per L1 address. */
+  screening: Screenings
+  /** ENS names' addresses, looked up again on every read. */
+  ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
   savingsMoveTiming: SavingsMoveTimingLoad
   fpcRefuel: Service<FpcRefuelService>
@@ -289,6 +298,11 @@ export function openPage(
     l1Balance: l1Balances(query, (account, token) =>
       readL1DepositTokenBalance(account, token, { config, chain }),
     ),
+    screening: screenings(
+      query,
+      config.predicate ? new PredicateScreeningService(config.predicate) : passThroughScreener,
+    ),
+    ensAddress: ensAddresses(query, () => chain.ensClient()),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: {},
     fpcRefuel: pageFpcRefuel(wallet.wallet, config),

@@ -2,7 +2,7 @@
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { getAccount, watchAccount } from "wagmi/actions"
-import { debouncedLookup, derived, memoryStore, valueOf } from "@obsidion/front-core"
+import { derived, lookup, memoryStore, valueOf } from "@obsidion/front-core"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import type { Session } from "../../session/session"
 import { chooseOwnName, type ChosenNameClaim } from "./chooseOwnName"
@@ -36,17 +36,20 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
   const address = memoryStore<string>(pastUser.current(owner()).account ?? "")
   /** Off between a start's abort and the next start: no lookup runs for a closed modal. */
   const active = memoryStore(false)
-  const lookup = debouncedLookup(
-    "pastUserLookup",
+  const pastUsers = session.page.query<[Hex], boolean>("pastUserLookup", {
+    load: (old) => isPastUser(old),
+    stale: 0,
+  })
+  const answer = lookup(
     derived([address, active], (a, on) => (on && ADDRESS_RE.test(a) ? (a as Hex) : undefined)),
-    350,
-    (old) => isPastUser(old),
+    pastUsers,
+    { delayMs: 350 },
   )
   const progress = memoryStore<{ claiming: boolean; error?: unknown }>({ claiming: false })
-  const view = derived([address, lookup, progress], (a, found, p) => {
+  const view = derived([address, answer, progress], (a, found, p) => {
     const state: LookupState = !ADDRESS_RE.test(a)
       ? { kind: a && !ADDRESS_PREFIX_RE.test(a) ? "invalid" : "idle" }
-      : found.status === "ready"
+      : found.status === "answered"
       ? { kind: found.value ? "found" : "not-found" }
       : { kind: found.status === "failed" ? "error" : "loading" }
     return { address: a, lookup: state, ...p }
@@ -64,7 +67,7 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
   return {
     view,
     type: (text: string) => address.set(text),
-    retry: () => lookup.retry(),
+    retry: () => answer.retry(),
     connectWallet() {
       const connected = getAccount(wagmi).address
       if (connected) address.set(connected)
@@ -92,6 +95,7 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
     },
     start(signal: AbortSignal) {
       active.set(true)
+      const off = answer.subscribe(() => {})
       // A different wallet connected: its address replaces the typed one and is checked first.
       const unwatch = watchAccount(wagmi, {
         onChange({ address: connected }, before) {
@@ -102,7 +106,7 @@ export function openVerifyPastUserFlow(deps: VerifyDeps, latest: () => VerifyInp
           else address.set(connected)
         },
       })
-      signal.addEventListener("abort", () => (unwatch(), active.set(false)))
+      signal.addEventListener("abort", () => (unwatch(), off(), active.set(false)))
     },
   }
 }

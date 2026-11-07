@@ -12,6 +12,7 @@ import {
 import type { Hex } from "viem"
 import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
 import { MAINNET_USDC, tokenOption } from "../../support/depositTokens"
+import { testScreenings } from "../../support/page"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -183,7 +184,7 @@ describe("DepositScreen — claiming gate", () => {
     act(async () => {
       root.render(
         <MemoryRouter initialEntries={["/deposit"]}>
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
@@ -437,7 +438,7 @@ describe("DepositScreen — a target", () => {
       targeted.target = shown
       root.render(
         <MemoryRouter initialEntries={["/"]}>
-          <ScreeningProvider screener={passThroughScreener}>
+          <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
             <DepositScreen claimName={noClaim} onClose={() => {}} />
           </ScreeningProvider>
         </MemoryRouter>,
