@@ -91,13 +91,13 @@ describe("resource", () => {
     expect(valueOf(r)).toBe(1)
   })
 
-  it("builds a lazy resource and its lazy inputs only once demanded", async () => {
+  it("builds a lazy resource and its lazy inputs only once started", async () => {
     const inner = vi.fn(async () => 1)
     const a = resource("a", { from: [], lazy: true, backoff: "manual" }, inner)
     const b = resource("b", { from: [a], lazy: true, backoff: "manual" }, async ([n]) => n + 1)
     await flush()
     expect(inner).not.toHaveBeenCalled()
-    b.demand()
+    b.start()
     await flush()
     expect(valueOf(b)).toBe(2)
   })
@@ -118,12 +118,12 @@ describe("resource", () => {
     expect(valueOf(r)).toBe(7)
   })
 
-  it("hears a lazy resource's `changes` only once demanded, until it closes", () => {
+  it("hears a lazy resource's `changes` only once started, until it closes", () => {
     const off = vi.fn()
     const changes = vi.fn(() => off)
     const r = resource("r", { from: [], lazy: true, backoff: "manual", changes }, async () => 1)
     expect(changes).not.toHaveBeenCalled()
-    r.demand()
+    r.start()
     expect(changes).toHaveBeenCalledTimes(1)
     r.close()
     expect(off).toHaveBeenCalledTimes(1)
@@ -177,9 +177,9 @@ describe("resource", () => {
     await expect(ready).resolves.toBe(3)
   })
 
-  it("builds a failed onDemand resource again on its next demand, never on its own", async () => {
+  it("builds a failed onStart resource again on its next start, never on its own", async () => {
     let fail = true
-    const r = resource("r", { from: [], lazy: true, retry: "onDemand" }, async () => {
+    const r = resource("r", { from: [], lazy: true, retry: "onStart" }, async () => {
       if (fail) throw new Error("down")
       return 1
     })
@@ -190,11 +190,11 @@ describe("resource", () => {
     await expect(readyValue(r)).resolves.toBe(1)
   })
 
-  it("builds a value older than `keep` again on its next demand", async () => {
+  it("builds a value older than `keep` again on its next start", async () => {
     let n = 0
     const r = resource(
       "r",
-      { from: [], lazy: true, retry: "onDemand", keep: 1_000 },
+      { from: [], lazy: true, retry: "onStart", keep: 1_000 },
       async () => ++n,
     )
     expect(await readyValue(r)).toBe(1)
@@ -205,10 +205,10 @@ describe("resource", () => {
     expect(await readyValue(r)).toBe(2)
   })
 
-  it("shares a build that outlasts `keep` with every demand while it runs", async () => {
+  it("shares a build that outlasts `keep` with every start while it runs", async () => {
     const slow = deferred<string>()
     const builds: string[] = []
-    const r = resource("r", { from: [], lazy: true, retry: "onDemand", keep: 1_000 }, () => {
+    const r = resource("r", { from: [], lazy: true, retry: "onStart", keep: 1_000 }, () => {
       builds.push("build")
       return slow.promise
     })

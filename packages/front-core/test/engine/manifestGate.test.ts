@@ -30,7 +30,7 @@ describe("the manifest gate", () => {
       await expect(readyValue(manifestGate(cs))).resolves.toBe(true)
   })
 
-  it("waits for the service without demanding it", () => {
+  it("waits for the service without starting it", () => {
     let built = false
     const lazy = resource("contractService", { from: [], lazy: true, backoff: "manual" }, () => {
       built = true

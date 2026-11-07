@@ -40,7 +40,6 @@ type Load = NonNullable<Parameters<typeof useFasterWithdrawal>[0]["load"]>
 type Offer = ReturnType<typeof useFasterWithdrawal>["offer"]
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 

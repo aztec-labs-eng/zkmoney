@@ -23,7 +23,6 @@ vi.mock("../../../src/features/withdraw/useFasterWithdrawal", async (importOrigi
 const { useSpeedChoice, useSpeedOutcome } = await import("../../../src/features/withdraw/speedChoice")
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 

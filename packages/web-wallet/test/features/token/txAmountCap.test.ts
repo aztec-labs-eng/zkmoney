@@ -47,7 +47,7 @@ describe("txAmountCap", () => {
     expect(readContract).toHaveBeenCalledOnce()
   })
 
-  it("rejects after the third failure and reads again on the next demand", async () => {
+  it("rejects after the third failure and reads again on the next start", async () => {
     const failure = new Error("rpc")
     const { client: c, readContract } = client(failure, failure, failure, 9n)
     const reads = createPageChain(defaultConfig)

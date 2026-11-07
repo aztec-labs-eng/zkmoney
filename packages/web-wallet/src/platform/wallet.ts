@@ -1,6 +1,6 @@
 /**
  * The page's wallet: one PXE per page, over the store the active tab opened. Lazy, so a pay page
- * that waits for demand boots nothing until a screen needs it. A failed boot waits for a reload.
+ * that waits for a start boots nothing until a screen needs it. A failed boot waits for a reload.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
@@ -137,14 +137,14 @@ export interface PageWallet {
   /** Pending until `openWallet`: demo mode opens none. */
   wallet: Resource<ObsidionWallet>
   /** A screen asked for the opened wallet. */
-  walletDemanded: ReadonlyStore<boolean>
+  walletStarted: ReadonlyStore<boolean>
   /** Builds the wallet over the active tab's store; the first call wins. */
   openWallet(node: AztecNode, target: PxeTarget, create: CreateWallet): void
 }
 
-/** A demand before the store opens boots nothing, even once it opens. */
+/** A start before the store opens boots nothing, even once it opens. */
 export function createPageWallet(contractService: ContractServiceFactory): PageWallet {
-  const demanded = memoryStore(false)
+  const started = memoryStore(false)
   let opened: (() => Promise<ObsidionWallet | undefined>) | undefined
   const built = resource("wallet", { from: [], lazy: true, backoff: "manual" }, async () =>
     opened?.(),
@@ -152,13 +152,13 @@ export function createPageWallet(contractService: ContractServiceFactory): PageW
   return {
     wallet: {
       ...built,
-      demand() {
+      start() {
         if (!opened) return
-        demanded.set(true)
-        built.demand()
+        started.set(true)
+        built.start()
       },
     },
-    walletDemanded: demanded.readonly,
+    walletStarted: started.readonly,
     openWallet(node, target, create) {
       opened ??= () => boot(node, target, create, contractService)
     },

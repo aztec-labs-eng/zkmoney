@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads } from "../../support/fakeReads"
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -232,7 +231,7 @@ async function openPage() {
     contractService: contractServiceResource({} as never),
   })
   page.openWallet({} as never, target, async () => ({ wallet: true, node: {} } as never))
-  page.wallet.demand()
+  page.wallet.start()
   await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
   assignReads(page.chain, { oxideTuple: h.getOxideTuple })
   const deps = pageSessionDeps(page)

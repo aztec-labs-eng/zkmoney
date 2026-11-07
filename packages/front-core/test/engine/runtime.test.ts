@@ -305,9 +305,9 @@ describe("task runtime", () => {
     expect(woken).toBe(true)
   })
 
-  it("runs once its needs are ready, with their values, and never demands them", async () => {
+  it("runs once its needs are ready, with their values, and never starts them", async () => {
     const wallet = later<string>("wallet")
-    const demand = vi.spyOn(wallet.resource, "demand")
+    const started = vi.spyOn(wallet.resource, "start")
     const seen: string[] = []
     const needing = task("t", {
       needs: { wallet: wallet.resource },
@@ -321,7 +321,7 @@ describe("task runtime", () => {
     wallet.ready("w1")
     await flush()
     expect(seen).toEqual(["w1"])
-    expect(demand).not.toHaveBeenCalled()
+    expect(started).not.toHaveBeenCalled()
   })
 
   it("aborts the run in flight when a need is lost or replaced, and runs with its value once back; a once task runs clean once per value", async () => {

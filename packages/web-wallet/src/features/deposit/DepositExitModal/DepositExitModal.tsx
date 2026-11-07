@@ -302,6 +302,7 @@ export function DepositExitModal({
     } catch (e) {
       setPhase("form")
       if (e instanceof WalletPromptOpenError) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setRefused(e.message)
         return
       }
@@ -310,6 +311,7 @@ export function DepositExitModal({
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       if (isPasskeyPolicyError(e)) {
+        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         setRefusal({ name: e.name, message: e.message })
         return
       }

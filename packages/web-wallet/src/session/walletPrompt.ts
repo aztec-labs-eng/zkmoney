@@ -30,6 +30,7 @@ export function useWalletPromptStall(waiting: boolean, ms = WALLET_PROMPT_STALL_
       setStalled(false)
       return
     }
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(() => setStalled(true), ms)
     return () => clearTimeout(timer)
   }, [waiting, ms])

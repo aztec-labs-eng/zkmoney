@@ -17,7 +17,7 @@ import {
   fixed,
   fleetSignerConnector,
   keyedResource,
-  ON_DEMAND,
+  ON_START,
   loadOxideManifestTuple,
   readyValue,
   sipaIntentName,
@@ -68,7 +68,7 @@ export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
 
 /**
  * The page's chain reads over `config`, the profile's class catalog `resolve`, and `primed`. Each
- * read is kept for the page unless its `keep` says otherwise, and its next demand reads a failed one
+ * read is kept for the page unless its `keep` says otherwise, and its next start reads a failed one
  * again. The tuple and the table come off one manifest fetch, so they always come from one republish.
  */
 export function createPageChain(
@@ -82,7 +82,7 @@ export function createPageChain(
   // After an invalidation each fetch revalidates with the host, so a host `max-age` cannot delay
   // a feature.
   let revalidate = false
-  const deployment = resource("oxideDeployment", ON_DEMAND, async () =>
+  const deployment = resource("oxideDeployment", ON_START, async () =>
     !revalidate && primed?.deployment
       ? primed.deployment
       : loadOxideDeployment({
@@ -93,15 +93,15 @@ export function createPageChain(
   )
   const tuple = primed
     ? fixed("oxideTuple", primed.tuple)
-    : resource("oxideTuple", ON_DEMAND, async () =>
+    : resource("oxideTuple", ON_START, async () =>
         withRegistryController(config, (await readyValue(deployment)).pinned.tuple),
       )
   const table = resource(
     "deploymentTable",
-    { ...ON_DEMAND, keep: DEPLOYMENT_TABLE_TTL_MS },
+    { ...ON_START, keep: DEPLOYMENT_TABLE_TTL_MS },
     async () => readDeploymentTable(client(), (await readyValue(deployment)).deployment),
   )
-  const otherManifestSources = resource("otherManifestSources", ON_DEMAND, () => {
+  const otherManifestSources = resource("otherManifestSources", ON_START, () => {
     const pins = (config.sourceRollups ?? []).flatMap((rollup) =>
       rollup.manifestUrl === config.oxideProfile.manifestUrl
         ? []
@@ -114,7 +114,7 @@ export function createPageChain(
   })
   // A list missing another manifest's bridges is not kept.
   let complete = true
-  const bridges = resource("manifestBridges", ON_DEMAND, async (_, { signal }) => {
+  const bridges = resource("manifestBridges", ON_START, async (_, { signal }) => {
     let listedAll = true
     const [listed, others] = await withTimeout(
       Promise.all([
@@ -158,7 +158,7 @@ export function createPageChain(
       deployment.retry()
     },
     /** The fee token's bridge, or the pinned one's own entry, which carries its overlay. */
-    feeTokenBridgeTuple: resource("feeTokenBridgeTuple", { ...ON_DEMAND, keep: 0 }, async () => {
+    feeTokenBridgeTuple: resource("feeTokenBridgeTuple", { ...ON_START, keep: 0 }, async () => {
       const [pinned, { deployment: current }] = await Promise.all([
         readyValue(tuple),
         readyValue(deployment),
@@ -196,7 +196,7 @@ export function createPageChain(
      * accepts a passkey still bound to a rollup this profile has cut over from. A failed read stops
      * sign-in from concluding a passkey has no account, so it waits as long as a portal tuple.
      */
-    retiredRollupSources: resource("retiredRollupSources", ON_DEMAND, () =>
+    retiredRollupSources: resource("retiredRollupSources", ON_START, () =>
       withTimeout(
         Promise.all([
           loadRetiredRollupSources({ ...config.oxideProfile, network }),
@@ -213,11 +213,11 @@ export function createPageChain(
     otherManifestSources,
     manifestBridges: {
       ...bridges,
-      demand: () =>
-        !complete && bridges.get().status === "ready" ? bridges.retry() : bridges.demand(),
+      start: () =>
+        !complete && bridges.get().status === "ready" ? bridges.retry() : bridges.start(),
       refresh: () => bridges.retry(),
     },
-    manifestDeployments: resource("manifestDeployments", ON_DEMAND, () =>
+    manifestDeployments: resource("manifestDeployments", ON_START, () =>
       withTimeout(loadManifestDeployments(config), ASSET_TUPLE_TIMEOUT_MS),
     ),
     portalTuple: keyedResource("portalTuple", (portal: string, expectedGitSha?: string) =>
@@ -232,7 +232,7 @@ export function createPageChain(
       ),
     ),
     /** Kept for {@link RESOLVER_OPERATOR_REUSE_MS}: the resolver operator is reused that long. */
-    oxideEnv: resource("oxideEnv", { ...ON_DEMAND, keep: RESOLVER_OPERATOR_REUSE_MS }, async () => {
+    oxideEnv: resource("oxideEnv", { ...ON_START, keep: RESOLVER_OPERATOR_REUSE_MS }, async () => {
       const pinned = await readyValue(tuple)
       const publicClient = client()
       const record = await fetchSignupResolverRecord(scans, publicClient, pinned, network)
@@ -260,7 +260,7 @@ export function createPageChain(
       return { symbol, decimals }
     }),
     txAmountCap,
-    currentTxAmountCap: resource("currentTxAmountCap", ON_DEMAND, async () =>
+    currentTxAmountCap: resource("currentTxAmountCap", ON_START, async () =>
       readyValue(txAmountCap(requireTupleField(await readyValue(tuple), "portal") as Address)),
     ),
     portalDomain: keyedResource("portalDomain", (portal: Address) =>
@@ -269,7 +269,7 @@ export function createPageChain(
     bridgeOfToken: keyedResource("bridgeOfToken", (token: string) => bridgeOfToken(reads, token), {
       keep: 0,
     }),
-    withdrawalRails: resource("withdrawalRails", ON_DEMAND, async () =>
+    withdrawalRails: resource("withdrawalRails", ON_START, async () =>
       trackerRails(client(), await readyValue(tuple)),
     ),
     ...withdrawalReads(client),
@@ -298,10 +298,10 @@ export function createPageChain(
     // Loaded on first read, so building the reads loads no Savings code.
     skySavings: resource(
       "skySavings",
-      ON_DEMAND,
+      ON_START,
       async () => (await (await savings()).readSkySavings({ config, chain: reads })) ?? null,
     ),
-    savingsTuple: resource("savingsTuple", ON_DEMAND, async () =>
+    savingsTuple: resource("savingsTuple", ON_START, async () =>
       (await savings()).savingsTuple(reads),
     ),
     tagResolution: keyedResource(

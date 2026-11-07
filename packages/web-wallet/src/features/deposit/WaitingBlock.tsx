@@ -22,6 +22,7 @@ export function CheckAgainPill({
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (pressedAt === undefined) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(() => setSpun(true), CHECK_SPIN_MS)
     return () => clearTimeout(timer)
   }, [pressedAt])
@@ -33,6 +34,7 @@ export function CheckAgainPill({
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!checked) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(() => setChecked(false), CHECKED_MS)
     return () => clearTimeout(timer)
   }, [checked])
@@ -91,6 +93,7 @@ export function WaitingBlock({
   useEffect(() => {
     if (lastReadAt === undefined) return
     setNow(Date.now())
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [lastReadAt])

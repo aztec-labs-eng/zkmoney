@@ -93,6 +93,7 @@ function focusDialogAfterOpen(dialog: HTMLDialogElement) {
       active.scrollIntoView?.({ block: "nearest" })
   }
   void Promise.all(animations.map((animation) => animation.finished)).then(settle, settle)
+  // eslint-disable-next-line local/timer-in-view -- ZKM-1806
   setTimeout(settle, 1000)
 }
 

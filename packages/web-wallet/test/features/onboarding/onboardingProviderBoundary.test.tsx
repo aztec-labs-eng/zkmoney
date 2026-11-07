@@ -127,7 +127,7 @@ beforeEach(async () => {
   // The page's wallet is up; the token and co-signer start only when a host asks.
   const session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" }, sweepFee: 0n })
   started = vi.fn<() => void>()
-  session.teeSigner.demand = started
+  session.teeSigner.start = started
   await session.registrations.ready
 })
 afterEach(closeSession)

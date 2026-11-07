@@ -109,6 +109,7 @@ export function NotificationsBell({
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!toast) return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const t = setTimeout(dropToast, 8000)
     return () => clearTimeout(t)
   }, [toast, dropToast])
