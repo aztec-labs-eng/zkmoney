@@ -10,6 +10,7 @@ import { entryPath, TOKEN, SIPA } from "./data"
 import { desktopState, installDesktopBridge, seedPublishedAddress } from "./desktop"
 import { parseUnits } from "viem"
 import { WalletError } from "@obsidion/front-core"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtures"
 import { saveIdentity } from "../../../src/session/account"
 export * from "../../../src/dev/seedDemo"
@@ -44,7 +45,9 @@ export const seedDemo: typeof actual = async (scenario, boot) => {
     if (!/^\d+(\.\d+)?$/.test(balance)) throw new Error(`Unknown balance fixture: ${balance}`)
     const { balanceStore } = session
     if (!balanceStore) throw new WalletError("wallet.notReady", "the balance fixture seeds an account session")
-    await balanceStore.write(`${config.network}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, parseUnits(balance, 18))
+    const scope = `${config.network}:${DEMO_COMPLETE_ADDRESS}`
+    const atomic = parseUnits(balance, 18)
+    await balanceStore.write(scope, DEMO_L2_TOKEN, atomic, undefined, undefined, WALLET_TOKEN_SYMBOL)
   }
   if (desktopState()) {
     installDesktopBridge()
