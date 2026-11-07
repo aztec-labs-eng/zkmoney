@@ -1,8 +1,8 @@
 use crate::{
     Pot,
     test::utils::{
-        authorize_transfer, cast, invite_claimed, is_member, join, join_with, link, META, MIN,
-        relay_join, secret, shares, state, TAG, TRANSFER_CAP, wallet,
+        authorize_transfer, cast, invite_claimed, is_member, join, join_with, link, members, META,
+        MIN, relay_join, secret, shares, state, TAG, TRANSFER_CAP, wallet,
     },
 };
 use aztec::test::helpers::test_environment::CallPrivateOptions;
@@ -67,6 +67,22 @@ unconstrained fn invite_adds_one_member() {
     let w = c.w;
     join(w, c.setup, w.frank, MIN);
     join_with(w, c.setup, w.eve, secret(w.frank), MIN);
+}
+
+// Eve holds Frank's link, so she is listed under his invite.
+#[test]
+unconstrained fn pot_lists_each_member_under_their_invite() {
+    let c = cast();
+    let w = c.w;
+    join_with(w, c.setup, w.eve, secret(w.frank), MIN);
+    let listed = members(w, c.pot);
+    assert_eq(listed[0].unwrap().account, w.alice);
+    assert_eq(listed[1].unwrap().account, w.bob);
+    assert_eq(listed[2].unwrap().account, w.carol);
+    assert(listed[3].is_none());
+    assert_eq(listed[4].unwrap().account, w.eve);
+    assert_eq(listed[4].unwrap().shares, MIN);
+    assert(listed[5].is_none());
 }
 
 #[test(should_fail_with = "not invited")]

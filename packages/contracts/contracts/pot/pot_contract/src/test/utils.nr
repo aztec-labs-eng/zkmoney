@@ -40,8 +40,6 @@ pub struct World {
     pub vendor: AztecAddress,
     pub relayer: AztecAddress,
     minter: AztecAddress,
-    /// Every contract account, so `members_of` can read the members back from the pot.
-    people: BoundedVec<AztecAddress, 16>,
     pots: BoundedVec<PotSetup, 4>,
 }
 
@@ -64,20 +62,17 @@ pub unconstrained fn world() -> World {
     let relayer = env.create_light_account();
     let minter = env.create_light_account();
     let token = deploy_token(&mut env, minter);
-    let mut people = BoundedVec::new();
     for account in [alice, bob, carol, dave, frank, eve] {
         mint(env, token, minter, account, START);
-        people.push(account);
     }
     let pots = BoundedVec::new();
-    World { env, token, alice, bob, carol, dave, frank, eve, vendor, relayer, minter, people, pots }
+    World { env, token, alice, bob, carol, dave, frank, eve, vendor, relayer, minter, pots }
 }
 
 /// Another contract account holding 100.
 pub unconstrained fn new_member(w: &mut World) -> AztecAddress {
     let account = w.env.create_contract_account();
     mint(w.env, w.token, w.minter, account, START);
-    w.people.push(account);
     account
 }
 
@@ -198,24 +193,6 @@ unconstrained fn setup_of(w: World, pot: AztecAddress) -> PotSetup {
         }
     }
     found.expect(f"unknown pot")
-}
-
-/// The account that claimed each invite: what a wallet reads from the members' notes.
-pub unconstrained fn members_of(w: World, pot: AztecAddress) -> [AztecAddress; MAX_MEMBERS] {
-    let invites = pot_invites(w, pot);
-    let mut members = [AztecAddress::zero(); MAX_MEMBERS];
-    for p in 0..w.people.len() {
-        let account = w.people.get(p);
-        if is_member(w, pot, account) {
-            let invitee = share_note(w, pot, account).unwrap().invitee;
-            for i in 0..MAX_MEMBERS {
-                if invites[i] == invitee {
-                    members[i] = account;
-                }
-            }
-        }
-    }
-    members
 }
 
 /// Alice's 2-of-5 pot with a minimum of 20, expiring 30 days out, not yet opened.
@@ -402,17 +379,7 @@ pub unconstrained fn expire(w: World, pot: AztecAddress) {
 
 /// A relayer closes the pot down: anyone can.
 pub unconstrained fn close_down(w: World, pot: AztecAddress) {
-    close_down_with(w, pot, members_of(w, pot));
-}
-
-/// Closes down with `members` in place of the pot's members.
-pub unconstrained fn close_down_with(
-    w: World,
-    pot: AztecAddress,
-    members: [AztecAddress; MAX_MEMBERS],
-) {
-    let call = Pot::at(pot).close_down(members);
-    w.env.call_private_opts(w.relayer, scoped(pot), call);
+    w.env.call_private_opts(w.relayer, scoped(pot), Pot::at(pot).close_down());
 }
 
 pub unconstrained fn refund(w: World, pot: AztecAddress, account: AztecAddress) {
@@ -433,14 +400,23 @@ pub unconstrained fn refund_as(
 // READS
 // =============================================
 
+pub unconstrained fn members(w: World, pot: AztecAddress) -> [Option<ShareNote>; MAX_MEMBERS] {
+    w.env.execute_utility(Pot::at(pot).get_members())
+}
+
 pub unconstrained fn share_note(
     w: World,
     pot: AztecAddress,
     account: AztecAddress,
 ) -> Option<ShareNote> {
-    let mut accounts = [AztecAddress::zero(); MAX_MEMBERS];
-    accounts[0] = account;
-    w.env.execute_utility(Pot::at(pot).get_shares(accounts))[0]
+    let members = members(w, pot);
+    let mut found = Option::none();
+    for i in 0..MAX_MEMBERS {
+        if members[i].is_some() & (members[i].unwrap_unchecked().account == account) {
+            found = members[i];
+        }
+    }
+    found
 }
 
 pub unconstrained fn shares(w: World, pot: AztecAddress, account: AztecAddress) -> u128 {
@@ -459,13 +435,13 @@ pub struct PotState {
 /// `close_down` counted.
 pub unconstrained fn state(w: World, pot: AztecAddress) -> PotState {
     let state = w.env.execute_utility(Pot::at(pot).get_state());
+    let notes = members(w, pot);
     let mut members = 0;
     let mut held = 0;
-    for p in 0..w.people.len() {
-        let account = w.people.get(p);
-        if is_member(w, pot, account) {
+    for i in 0..MAX_MEMBERS {
+        if notes[i].is_some() {
             members += 1;
-            held += shares(w, pot, account);
+            held += notes[i].unwrap_unchecked().shares;
         }
     }
     let mut balance = if state.paid < held {

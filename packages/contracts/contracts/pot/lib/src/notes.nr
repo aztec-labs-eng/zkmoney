@@ -19,13 +19,12 @@ pub struct StateNote {
     pub paid: u128,
 }
 
-/// One member's shares: one per unit they contributed, none once refunded. `invitee` is the invite
+/// One member's shares: one per unit they contributed, none once refunded. Stored under the invite
 /// the member claimed.
 #[derive(Deserialize, Eq, Packable, Serialize)]
 #[note]
 pub struct ShareNote {
     pub account: AztecAddress,
-    pub invitee: Field,
     pub shares: u128,
 }
 

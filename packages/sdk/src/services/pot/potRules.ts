@@ -99,28 +99,6 @@ export function potApprovers(accounts: AztecAddress[]): AztecAddress[] {
   return padded(sorted, POT_MAX_MEMBERS, AztecAddress.ZERO, "approvers")
 }
 
-/** A member as its share note records it: the invite it claimed. */
-export interface PotMember {
-  account: AztecAddress
-  invitee: Fr
-}
-
-/**
- * `close_down`'s members: the account that claimed each of `invitees`, the pot's invites as
- * `get_invites` returns them, zero if none did.
- */
-export function potCloseDownMembers(invitees: Fr[], members: PotMember[]): AztecAddress[] {
-  const invites = potInvitesArgs(invitees)
-  const accounts = Array<AztecAddress>(POT_MAX_MEMBERS).fill(AztecAddress.ZERO)
-  for (const member of members) {
-    const index = invites.findIndex((invite) => !invite.isZero() && invite.equals(member.invitee))
-    if (index < 0) throw new Error("a member holds an invite the pot does not list")
-    if (accounts[index]?.isZero() === false) throw new Error("two members hold one invite")
-    accounts[index] = member.account
-  }
-  return accounts
-}
-
 /** What `shares` of `totalShares` take of `balance`: the floor of their part, as `refund` pays it. */
 export function potRefund(shares: bigint, totalShares: bigint, balance: bigint): bigint {
   if (shares < 0n || balance < 0n || shares > totalShares || totalShares === 0n) {

@@ -8,7 +8,6 @@ import {
   potLinkInvitee,
   potProposalArgs,
   potProposalHash,
-  potCloseDownMembers,
   potRefund,
   potInvitesArgs,
 } from "../../../src/services/pot/potRules.js"
@@ -83,22 +82,5 @@ describe("pot rules", () => {
     const approvers = potApprovers([address(9n), address(3n)])
     expect(approvers.slice(0, 3).map((a) => a.toBigInt())).toEqual([3n, 9n, 0n])
     expect(approvers).toHaveLength(POT_MAX_MEMBERS)
-  })
-
-  it("lists each invite's member for `close_down`", () => {
-    const members = potCloseDownMembers(fourInvites, [
-      { account: address(7n), invitee: fourInvites[2] },
-      { account: address(5n), invitee: fourInvites[0] },
-    ])
-    expect(members.map((a) => a.toBigInt())).toEqual([5n, 0n, 7n, 0n, 0n, 0n, 0n, 0n])
-    expect(() =>
-      potCloseDownMembers(fourInvites, [{ account: address(5n), invitee: new Fr(9n) }]),
-    ).toThrow("does not list")
-    expect(() =>
-      potCloseDownMembers(fourInvites, [
-        { account: address(5n), invitee: fourInvites[0] },
-        { account: address(6n), invitee: fourInvites[0] },
-      ]),
-    ).toThrow("two members hold one invite")
   })
 })

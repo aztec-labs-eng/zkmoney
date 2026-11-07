@@ -103,7 +103,9 @@ pub contract Pot {
         config: SinglePrivateImmutable<PotConfig, Context>,
         invites: SinglePrivateImmutable<InvitesNote, Context>,
         state: SinglePrivateMutable<StateNote, Context>,
-        shares: Map<AztecAddress, SinglePrivateMutable<ShareNote, Context>, Context>,
+        /// Invitee -> the shares of the member who claimed it. Keyed by invite, so the pot's own
+        /// invite list finds every member.
+        shares: Map<Field, SinglePrivateMutable<ShareNote, Context>, Context>,
         /// Set by `close_down`.
         refunds: SinglePrivateImmutable<RefundNote, Context>,
         /// Invitee -> the invite is claimed, or burned by `close_down`.
@@ -206,9 +208,11 @@ pub contract Pot {
         self
             .storage
             .shares
-            .at(account)
-            .initialize(ShareNote { account, invitee, shares: amount }, self.address)
+            .at(invitee)
+            .initialize(ShareNote { account, shares: amount }, self.address)
             .deliver(from_sender());
+        // Unconstrained: the members are read from their share notes, so withholding this hides
+        // only the tag.
         self.emit(Joined { account, amount, tag }).deliver_to(
             self.address,
             to_pot_unconstrained(self.address),
@@ -236,21 +240,20 @@ pub contract Pot {
         before_expiry(self.context, config.expires_at);
         assert(amount > 0, "amount required");
 
+        // Safety: an account claims one invite, so only its own note names it.
+        let invitee = unsafe { self.utility.call_self.invite_of(account) };
         self
             .storage
             .shares
-            .at(account)
+            .at(invitee)
             .replace(
                 |note: ShareNote| {
+                    assert(note.account == account, "invite claimed by another member");
                     assert(
                         amount <= config.transfer_cap - note.shares,
                         "shares above the member cap",
                     );
-                    ShareNote {
-                        account: note.account,
-                        invitee: note.invitee,
-                        shares: note.shares + amount,
-                    }
+                    ShareNote { account, shares: note.shares + amount }
                 },
                 self.address,
             )
@@ -357,11 +360,8 @@ pub contract Pot {
     // =============================================
 
     /// Counts every member's shares once the pot expired. Refunds wait for it. Anyone can send it.
-    /// `members[i]` is the account that claimed the pot's invite `i`, zero if none did. Each
-    /// member's note is read under the invite it claimed and each unclaimed invite is burned, so
-    /// leaving a member out means burning their claimed invite, which fails.
     #[external("private")]
-    fn close_down(members: [AztecAddress; MAX_MEMBERS]) {
+    fn close_down() {
         let config = self.storage.config.get_note();
         assert(anchor_timestamp(self.context) >= config.expires_at, "pot has not expired");
 
@@ -369,7 +369,7 @@ pub contract Pot {
         let paid = state.get_note().paid;
         state.deliver(to_pot(self.address));
 
-        let total = self.call_self.count_shares(members);
+        let total = self.call_self.count_shares();
 
         let balance = if paid < total { total - paid } else { 0 };
         self.storage.refunds.initialize(RefundNote { shares: total, balance }).deliver(to_pot(
@@ -377,20 +377,21 @@ pub contract Pot {
         ));
     }
 
-    /// Its own call: inlined, `close_down` would push 20 nullifiers, past the limit of 16.
+    /// Reads each claimed invite's note and burns each unclaimed invite. Its own call: inlined,
+    /// `close_down` would push 20 nullifiers, past the limit of 16.
     #[external("private")]
     #[only_self]
-    fn count_shares(members: [AztecAddress; MAX_MEMBERS]) -> u128 {
+    fn count_shares() -> u128 {
         let invites = self.storage.invites.get_note().invitees;
+        // Safety: a wrong hint fails: an unclaimed invite has no note to read, and a claimed one
+        // cannot be burned.
+        let members = unsafe { self.utility.call_self.get_members() };
         let mut total: u128 = 0;
         for i in 0..MAX_MEMBERS {
-            let account = members[i];
             let invitee = invites[i];
-            if !account.is_zero() {
-                let share = self.storage.shares.at(account).get_note();
-                let note = share.get_note();
-                assert(note.invitee == invitee, "member listed under another invite");
-                total += note.shares;
+            if members[i].is_some() {
+                let share = self.storage.shares.at(invitee).get_note();
+                total += share.get_note().shares;
                 share.deliver(to_pot(self.address));
             } else if invitee != 0 {
                 self.storage.claimed_invites.at(invitee).at(self.address).claim();
@@ -406,16 +407,19 @@ pub contract Pot {
     fn refund(account: AztecAddress) {
         let config = self.storage.config.get_note();
 
+        // Safety: an account claims one invite, so only its own note names it.
+        let invitee = unsafe { self.utility.call_self.invite_of(account) };
         let mut held: u128 = 0;
         let held_out = &mut held;
         self
             .storage
             .shares
-            .at(account)
+            .at(invitee)
             .replace(
                 |note: ShareNote| {
+                    assert(note.account == account, "invite claimed by another member");
                     *held_out = note.shares;
-                    ShareNote { account: note.account, invitee: note.invitee, shares: 0 }
+                    ShareNote { account, shares: 0 }
                 },
                 self.address,
             )
@@ -471,21 +475,39 @@ pub contract Pot {
         self.storage.refunds.view_note()
     }
 
-    /// None for an account with no share note.
+    /// The share note under each of the pot's invites, none where the invite is unclaimed.
     #[external("utility")]
-    unconstrained fn get_shares(
-        accounts: [AztecAddress; MAX_MEMBERS],
-    ) -> [Option<ShareNote>; MAX_MEMBERS] {
+    unconstrained fn get_members() -> [Option<ShareNote>; MAX_MEMBERS] {
+        let invites = self.storage.invites.view_note().invitees;
         let mut out = [Option::none(); MAX_MEMBERS];
         for i in 0..MAX_MEMBERS {
-            if !accounts[i].is_zero() {
-                let share = self.storage.shares.at(accounts[i]);
+            if invites[i] != 0 {
+                let share = self.storage.shares.at(invites[i]);
                 if share.is_initialized() {
                     out[i] = Option::some(share.view_note());
                 }
             }
         }
         out
+    }
+
+    /// The invite `account` claimed, zero if none. `contribute` and `refund` take it as a hint and
+    /// check the note under it.
+    #[external("utility")]
+    unconstrained fn invite_of(account: AztecAddress) -> Field {
+        let invites = self.storage.invites.view_note().invitees;
+        let mut invitee = 0;
+        for i in 0..MAX_MEMBERS {
+            if invites[i] != 0 {
+                let share = self.storage.shares.at(invites[i]);
+                if share.is_initialized() {
+                    if share.view_note().account == account {
+                        invitee = invites[i];
+                    }
+                }
+            }
+        }
+        invitee
     }
 
     #[external("utility")]

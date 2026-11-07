@@ -145,8 +145,8 @@ executed: {
     /** approve(member: struct, proposal_hash: field, authwit_nonce: field) */
     approve: ((member: AztecAddressLike, proposal_hash: FieldLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** close_down(members: array) */
-    close_down: ((members: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** close_down() */
+    close_down: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** contribute(account: struct, amount: integer, meta: array, transfer_authwit_nonce: field, contribute_authwit_nonce: field) */
     contribute: ((account: AztecAddressLike, amount: (bigint | number), meta: FieldLike[], transfer_authwit_nonce: FieldLike, contribute_authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -163,17 +163,20 @@ executed: {
     /** get_invites() */
     get_invites: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** get_members() */
+    get_members: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** get_refunds() */
     get_refunds: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** get_shares(accounts: array) */
-    get_shares: ((accounts: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_state() */
     get_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** invite_claimed(invitee: field) */
     invite_claimed: ((invitee: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** invite_of(account: struct) */
+    invite_of: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** is_closed_down() */
     is_closed_down: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
