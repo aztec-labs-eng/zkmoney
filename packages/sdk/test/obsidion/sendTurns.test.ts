@@ -82,11 +82,12 @@ describe("ObsidionWallet send turns", () => {
 
 /**
  * A wallet over a fake PXE and node whose sends each submit a tx that expires `expiresInS` after
- * it is proven. The node holds every tx pending until the test sets `chain.mined`; the pace moves
+ * it is proven. The node holds every tx pending until the test sets `chain.mined`, and fails the
+ * next `chain.failedReads` receipt reads; the pace moves
  * the clock by each wait.
  */
 function sendsOverFakeChain(expiresInS = 0) {
-  const chain = { mined: false }
+  const chain = { mined: false, failedReads: 0 }
   const sent: string[] = []
   const syncs: { mined: boolean; at: number }[] = []
   const pxe = {
@@ -110,8 +111,12 @@ function sendsOverFakeChain(expiresInS = 0) {
     }),
     getTxEffect: async () => undefined,
     sendTx: async (tx: { getTxHash(): TxHash }) => void sent.push(tx.getTxHash().toString()),
-    getTxReceipt: async (hash: TxHash) =>
-      chain.mined
+    getTxReceipt: async (hash: TxHash) => {
+      if (chain.failedReads > 0) {
+        chain.failedReads--
+        throw new Error("node unreachable")
+      }
+      return chain.mined
         ? new MinedTxReceipt(
             hash,
             TxStatus.PROPOSED,
@@ -124,7 +129,8 @@ function sendsOverFakeChain(expiresInS = 0) {
             1 as never,
             undefined,
           )
-        : new PendingTxReceipt(hash, undefined),
+        : new PendingTxReceipt(hash, undefined)
+    },
   }
   vi.spyOn(BaseWallet.prototype, "simulateViaEntrypoint").mockResolvedValue(
     TxSimulationResultWithAppOffset.fromResultAndOffset(
@@ -173,16 +179,39 @@ describe("ObsidionWallet sends after a send that did not wait", () => {
     expect(sent).toHaveLength(2)
   })
 
-  it("syncs the next send once the last one's tx expires, though no block includes it", async () => {
+  it("reads the last tx's receipt again after a failed read, and syncs the next send only once a block includes the tx", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
-    const { syncs, send } = sendsOverFakeChain(60)
+    const { chain, syncs, send } = sendsOverFakeChain()
 
     await send(NO_WAIT)
-    const expiresAt = syncs[0]!.at + 60_000
-    await send(NO_WAIT)
-    expect(syncs[1]!.at).toBeGreaterThanOrEqual(expiresAt - 1_000)
-    expect(syncs[1]!.at).toBeLessThan(expiresAt + 2_000)
+    chain.failedReads = 1
+    const second = send(NO_WAIT)
+    await flush()
+    await flush()
+    expect(chain.failedReads).toBe(0)
+    expect(syncs).toHaveLength(1)
+    chain.mined = true
+    await second
+    expect(syncs.map((s) => s.mined)).toEqual([false, true])
   })
+
+  // A stuck tx holds the next send until it expires, and 5 minutes at most.
+  it.each([
+    { expiresInS: 60, waitS: 60 },
+    { expiresInS: 3600, waitS: 300 },
+  ])(
+    "syncs the next send $waitS s after a tx that expires in $expiresInS s and never lands",
+    async ({ expiresInS, waitS }) => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      const { syncs, send } = sendsOverFakeChain(expiresInS)
+
+      await send(NO_WAIT)
+      const until = syncs[0]!.at + waitS * 1000
+      await send(NO_WAIT)
+      expect(syncs[1]!.at).toBeGreaterThanOrEqual(until - 1_000)
+      expect(syncs[1]!.at).toBeLessThan(until + 2_000)
+    },
+  )
 
   it("reports the wait for the last send's tx while it lasts", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })

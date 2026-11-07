@@ -17,6 +17,7 @@ import {
   TxStatus,
   type ContractOverrides,
   type TxHash,
+  type TxReceipt,
 } from "@aztec-labs/stdlib/tx"
 import { StubAlphaAuthProvider } from "./alpha/auth/StubAlphaAuthProvider.js"
 import { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
@@ -242,6 +243,12 @@ export async function readNetworkId(
 
 /** Reads of one snapshot before it gives up on an anchor that keeps moving. */
 const SNAPSHOT_READ_ATTEMPTS = 3
+
+/** The longest a send waits for the last send's tx. If it lands later, the chain rejects the send. */
+const LAST_SEND_WAIT_CAP_MS = 5 * 60_000
+
+/** How long a failed receipt read of the last send's tx waits before it reads again. */
+const RECEIPT_RETRY_MS = 1_000
 
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
@@ -819,21 +826,38 @@ export class ObsidionWallet extends BaseWallet {
   /**
    * The PXE sees a note spent only once a block holds its nullifier, so a send that syncs while the
    * last send's tx is pending selects the same notes. A `NO_WAIT` send ends at submit. Waits for a
-   * proposed block, the tip the PXE syncs to, until the tx is dropped or expires.
+   * proposed block, the tip the PXE syncs to, until the tx is dropped or expires, or the cap passes.
+   * A failed receipt read is no answer, so it is read again.
    */
   private async lastSendIncluded(): Promise<void> {
     const last = this.submitted
+    const waitMs = last ? Math.min(last.expiresAtMs - Date.now(), LAST_SEND_WAIT_CAP_MS) : 0
+    if (last && waitMs > 0) {
+      const deadline = Date.now() + waitMs
+      provingProgress.emitLastSendWait(true)
+      await waitForTx(
+        { getTxReceipt: (txHash) => this.receiptBy(txHash, deadline) },
+        last.txHash,
+        { waitForStatus: TxStatus.PROPOSED, timeout: waitMs / 1000 },
+        this.pace,
+      ).catch(() => undefined)
+      provingProgress.emitLastSendWait(false)
+    }
     this.submitted = undefined
-    const timeout = last ? (last.expiresAtMs - Date.now()) / 1000 : 0
-    if (!last || timeout <= 0) return
-    provingProgress.emitLastSendWait(true)
-    await waitForTx(
-      this.aztecNode,
-      last.txHash,
-      { waitForStatus: TxStatus.PROPOSED, timeout },
-      this.pace,
-    ).catch(() => undefined)
-    provingProgress.emitLastSendWait(false)
+  }
+
+  /** `txHash`'s receipt. A failed read is read again on the page's cadence until `deadline`. */
+  private async receiptBy(txHash: TxHash, deadline: number): Promise<TxReceipt> {
+    for (;;) {
+      try {
+        return await this.aztecNode.getTxReceipt(txHash)
+      } catch (err) {
+        const left = deadline - Date.now()
+        if (left <= 0) throw err
+        this.log.warn(`Receipt read of ${txHash} failed; reading again`, err)
+        await this.pace.wait(Math.min(RECEIPT_RETRY_MS, left))
+      }
+    }
   }
 
   private async sendPinned<W extends InteractionWaitOptions = undefined>(

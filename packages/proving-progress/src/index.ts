@@ -136,7 +136,7 @@ class ProvingProgressEmitter extends EventEmitter {
   }
 
   /**
-   * A send waits until a block includes the last send's tx, or it expires: `last-send-wait` with
+   * A send waits a bounded time for a block to include the last send's tx: `last-send-wait` with
    * `waiting: true` as the wait starts and `false` as it ends.
    */
   emitLastSendWait(waiting: boolean) {
