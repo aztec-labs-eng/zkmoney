@@ -13,7 +13,7 @@ import {
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
-import { useHoldEndpoints } from "../../../ui/endpointsHold"
+import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import { openCreationProbe, useCeremonyGate } from "../../identity/ceremonyGate"

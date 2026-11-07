@@ -284,7 +284,7 @@ export default migrated({
     "src/platform/visibilityScheduler.ts",
     "src/platform/xmtp/codecs.ts",
     "src/profiling/types.ts",
-    "src/ui/endpointsHold.ts",
+    "src/session/endpointsHold.ts",
     "src/ui/format.ts",
     "src/ui/groupedCents.ts",
     "src/ui/keyboardInset.ts",
