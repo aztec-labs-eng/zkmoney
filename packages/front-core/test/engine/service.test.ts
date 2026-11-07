@@ -213,4 +213,37 @@ describe("service", () => {
     expect(pxe.get().status).toBe("pending")
     expect(disposed).toEqual(["pxe"])
   })
+
+  it.each([
+    ["closes it", ["b1"], "failed"],
+    ["turns `when` off", ["b1"], "pending"],
+    ["replaces the input", ["b1", "b3"], "ready"],
+  ] as const)(
+    "builds only what is current once a subscriber that saw a rebuild %s",
+    async (act, built, status) => {
+      const input = later<number>("input")
+      const when = memoryStore(true)
+      const builds: string[] = []
+      const svc = service(
+        "svc",
+        { from: [input.resource], when, retry: "manual" },
+        async ([n]) => (builds.push(`b${n}`), `v${n}`),
+      )
+      input.ready(1)
+      await flush()
+      let acted = false
+      svc.subscribe(() => {
+        if (acted || svc.get().status !== "pending") return
+        acted = true
+        if (act === "closes it") svc.close()
+        else if (act === "turns `when` off") when.set(false)
+        else input.ready(3)
+      })
+      input.ready(2)
+      await flush()
+      expect(builds).toEqual(built)
+      expect(svc.get().status).toBe(status)
+      if (status === "ready") expect(valueOf(svc)).toBe("v3")
+    },
+  )
 })

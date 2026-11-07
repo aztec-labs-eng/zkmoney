@@ -52,6 +52,8 @@ export function service<const From extends readonly ServiceInput<unknown>[], T>(
   let built: unknown[] | undefined
   let run: AbortController | undefined
   let failures = 0
+  /** Counts builds begun, so one that a subscriber superseded while it began stops. */
+  let begun = 0
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const dispose = (value: T) => {
@@ -77,7 +79,11 @@ export function service<const From extends readonly ServiceInput<unknown>[], T>(
   }
 
   const buildFrom = (values: unknown[]) => {
+    const mine = ++begun
+    // The pending state runs subscribers now, and one may close the service, turn `when` off or
+    // begin a newer build.
     release({ status: "pending" })
+    if (closed || mine !== begun || !inputs()) return
     const current = (run = new AbortController())
     built = values
     const { signal } = current
