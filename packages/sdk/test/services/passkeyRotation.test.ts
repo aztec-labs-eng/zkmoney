@@ -1064,11 +1064,16 @@ describe("fundingAmount", () => {
     const noRow = fakeChain()
     noRow.state.row = undefined
     expect(await dead(noRow)).toBe("the forwarding table has no row for the token and intent")
-    const unfunded = fakeChain()
-    unfunded.state.subsidyBalance = 0n
-    expect(await dead(unfunded)).toBe("the subsidy holds none of the token")
-    const capped = fakeChain()
-    capped.state.config = [TIP, 0n, ONE_ETH]
-    expect(await dead(capped)).toBe("the subsidy's cap is zero")
+    const untipped = fakeChain()
+    untipped.state.row = [PORTAL, BENEFICIARY, 0n, 0n]
+    expect(await dead(untipped)).toBe("the row's tip is zero, so no relayer is paid")
+  })
+
+  it("prices the add without a funded subsidy: the sweep tip pays the relayer", async () => {
+    const chain = fakeChain()
+    chain.state.config = [0n, 0n, ONE_ETH]
+    chain.state.subsidyBalance = 0n
+    const funding = await fundingAmount(chain.client, args)
+    expect(funding.breakdown.sweepTip).toBe(TIP)
   })
 })
