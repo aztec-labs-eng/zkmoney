@@ -892,6 +892,61 @@ describe("the stranded deposit's recovery", () => {
     await expect(deps.l1.txBlock(word(1))).rejects.toBe(down)
   })
 
+  it("reads the settled block a fixed depth behind the tip, floored at genesis", async () => {
+    const deps = await setup()
+    const getBlockNumber = vi.fn(async () => 100n)
+    const getBlock = vi.fn(async ({ blockNumber }: { blockNumber: bigint }) => ({
+      number: blockNumber,
+      hash: word(4),
+    }))
+    Object.assign(fakes.client as object, { getBlockNumber, getBlock })
+    expect(await deps.l1.settledBlock()).toEqual({ number: 94, hash: word(4) })
+    expect(getBlock).toHaveBeenLastCalledWith({ blockNumber: 94n })
+    getBlockNumber.mockResolvedValue(5n)
+    expect(await deps.l1.settledBlock()).toEqual({ number: 0, hash: word(4) })
+  })
+
+  it("counts a block settled while its hash holds at the settled depth, never on a failed read", async () => {
+    const deps = await setup()
+    const getBlockNumber = vi.fn(async () => 100n)
+    const getBlock = vi.fn(async () => ({ hash: word(3) }))
+    Object.assign(fakes.client as object, { getBlockNumber, getBlock })
+    expect(await deps.l1.isSettled({ blockNumber: 94, blockHash: word(3) })).toBe(true)
+    expect(await deps.l1.isSettled({ blockNumber: 95, blockHash: word(3) })).toBe(false)
+    expect(await deps.l1.isSettled({ blockNumber: 94, blockHash: word(5) })).toBe(false)
+    const down = new Error()
+    getBlockNumber.mockRejectedValueOnce(down)
+    await expect(deps.l1.isSettled({ blockNumber: 94, blockHash: word(3) })).rejects.toBe(down)
+  })
+
+  it("reads the deposit balance and the portal's release at the settled block's number", async () => {
+    const deps = await setup()
+    const readContract = vi.fn(async () => 7n)
+    const getBlock = vi.fn(async () => ({ number: 94n, hash: word(4) }))
+    Object.assign(fakes.client as object, {
+      getBlockNumber: async () => 100n,
+      getBlock,
+      readContract,
+    })
+    const at = { number: 94, hash: word(4) }
+    expect(await deps.l1.sipaBalance(SIPA, at)).toBe(7n)
+    expect(readContract).toHaveBeenLastCalledWith(
+      expect.objectContaining({ functionName: "balanceOf", blockNumber: 94n }),
+    )
+    await deps.l1.sipaBalance(SIPA, "latest")
+    expect(readContract).toHaveBeenLastCalledWith(
+      expect.objectContaining({ functionName: "balanceOf", blockTag: "latest" }),
+    )
+    await deps.l1.sipaBalance(SIPA)
+    expect(getBlock).toHaveBeenCalledWith({ blockNumber: 94n })
+    expect(readContract).toHaveBeenLastCalledWith(expect.objectContaining({ blockNumber: 94n }))
+    readContract.mockResolvedValueOnce(true as never)
+    expect(await deps.l1.releaseSettled(word(7), at)).toBe(true)
+    expect(readContract).toHaveBeenLastCalledWith(
+      expect.objectContaining({ functionName: "$isWithdrawalSpent", blockNumber: 94n }),
+    )
+  })
+
   it("gives an uncoded read the generic words, and passes an empty address through", async () => {
     const deps = await setup()
     fakes.readStrandedToken.mockRejectedValueOnce(new Error("Switch networks and try again."))

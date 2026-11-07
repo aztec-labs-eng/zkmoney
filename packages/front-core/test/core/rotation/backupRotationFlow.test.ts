@@ -709,7 +709,7 @@ describe("funding", () => {
     expect(deps.fund).not.toHaveBeenCalled()
   })
 
-  it("restarts a superseded change over less than its funding, and strands one over that not yet final", async () => {
+  it("restarts a superseded change over less than its funding, and strands one over that not yet settled", async () => {
     const { deps, store } = harness({ balance: FLOOR - 1n })
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")
     for (const [phase, step] of [
@@ -817,12 +817,27 @@ describe("resume: reconciliation before any precondition", () => {
     }
   })
 
-  it("does not install a change applied at latest only", async () => {
+  it("waits on a change applied at latest only, and installs it once settled", async () => {
     const { deps, store } = harness()
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied-pending")
     await store.put(signedRecord("published"))
     const result = await resumeRotation(deps, (await store.get(OWNER))!)
-    expect(result).toMatchObject({ wait: "funding", record: { phase: "published" } })
+    expect(result).toMatchObject({ wait: "applied-pending", record: { phase: "published" } })
+    ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
+    expect((await resumeRotation(deps, result.record)).record.phase).toBe("rerooted")
+    expect(deps.fund).not.toHaveBeenCalled()
+  })
+
+  it("keeps checking a published record whose deposit was swept but not yet settled", async () => {
+    const { deps, store, world } = harness()
+    world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
+    world.settled = false
+    await store.put(signedRecord("published"))
+    const result = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(result).toMatchObject({ wait: "sweep", record: { phase: "published" } })
+    world.settled = true
+    expect((await resumeRotation(deps, result.record)).record.phase).toBe("rerooted")
+    expect(deps.fund).not.toHaveBeenCalled()
   })
 
   it("finds a funding whose hash write was lost by the tracker's row, and never resends it", async () => {
@@ -872,7 +887,7 @@ describe("resume: reconciliation before any precondition", () => {
     expect(deps.fund).not.toHaveBeenCalled()
   })
 
-  it("ends a change that cannot run over less than its funding, and strands one over that not yet final", async () => {
+  it("ends a change that cannot run over less than its funding, and strands one over that not yet settled", async () => {
     for (const [verdict, stop] of [
       ["superseded", "created"],
       ["conflict", "conflict"],
@@ -973,7 +988,7 @@ describe("resume: reconciliation before any precondition", () => {
     expect(await store.get(OWNER)).toEqual(parked)
   })
 
-  it("strands a superseded change over money at its deposit address not yet final, on resume and at publish", async () => {
+  it("strands a superseded change over money at its deposit address not yet settled, on resume and at publish", async () => {
     for (const step of [resumeRotation, publishRotation]) {
       const { deps, store } = harness()
       balances(deps, 5n, 0n)
@@ -1261,14 +1276,113 @@ describe("the watch", () => {
     expect(landed).toMatchObject({ phase: "attention", fundings: [{ outcome: "mined" }] })
     expect(landed.rotation?.sharedSecretSalt).toBe(word(9))
     world.balance = 0n
-    world.releaseFinal = false
+    world.releaseSettled = false
     const reorged = (await resumeRotation(deps, landed)).record
     expect(reorged).toMatchObject({ phase: "attention", fundings: [{ outcome: "mined" }] })
     expect(reorged.rotation?.sharedSecretSalt).toBe(word(9))
-    world.releaseFinal = true
+    world.releaseSettled = true
     const released = (await resumeRotation(deps, reorged)).record
     expect(released).toMatchObject({ phase: "done", fundings: [{ outcome: "swept" }] })
     expect(released.rotation?.sharedSecretSalt).toBeUndefined()
+  })
+
+  it("releases an included funding on the portal's word, before its transaction is finalized on L2", async () => {
+    const { deps, store, world } = harness()
+    world.receipts.set(word(30), receipt(TxStatus.PROVEN))
+    world.rows.set("wdraw_backup_attempt-1", {
+      phase: "done",
+      l2TxHash: word(30),
+      withdrawalId: word(0x77),
+      startTime: 5,
+      recipient: SIPA,
+    })
+    world.releaseSettled = false
+    await store.put(finish(signedRecord("done", { fundings: [funding()] })))
+    const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "done" })
+    expect(parked.fundings[0]?.outcome).toBe("pending")
+    world.releaseSettled = true
+    const released = (await resumeRotation(deps, parked)).record
+    expect(released).toMatchObject({ phase: "done", fundings: [{ outcome: "swept" }] })
+    expect(deps.l1.releaseSettled).toHaveBeenCalledWith(word(0x77), {
+      number: 100,
+      hash: word(0xf1),
+    })
+  })
+
+  it("never releases an included funding that reverted", async () => {
+    const { deps, store, world } = harness()
+    world.receipts.set(word(30), receipt(TxStatus.PROVEN, true))
+    world.rows.set("wdraw_backup_attempt-1", {
+      phase: "done",
+      l2TxHash: word(30),
+      withdrawalId: word(0x77),
+      startTime: 5,
+      recipient: SIPA,
+    })
+    await store.put(finish(signedRecord("done", { fundings: [funding()] })))
+    const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked.fundings[0]?.outcome).toBe("pending")
+    expect(deps.l1.releaseSettled).not.toHaveBeenCalled()
+  })
+
+  it("judges every release and the balance behind them at one settled block", async () => {
+    const { deps, store, world } = harness()
+    world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
+    world.receipts.set(word(31), receipt(TxStatus.FINALIZED))
+    for (const [id, hash] of [
+      ["attempt-1", word(30)],
+      ["attempt-2", word(31)],
+    ] as const) {
+      world.rows.set(`wdraw_backup_${id}`, {
+        phase: "done",
+        l2TxHash: hash,
+        withdrawalId: word(0x77),
+        startTime: 5,
+        recipient: SIPA,
+      })
+    }
+    await store.put(
+      finish(
+        signedRecord("done", {
+          fundings: [
+            funding(),
+            funding({
+              attemptId: "attempt-2",
+              localId: "wdraw_backup_attempt-2",
+              txHash: word(31),
+            }),
+          ],
+        }),
+      ),
+    )
+    const released = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(released.fundings.map((f) => f.outcome)).toEqual(["swept", "swept"])
+    expect(deps.l1.settledBlock).toHaveBeenCalledTimes(1)
+    const at = { number: 100, hash: word(0xf1) }
+    expect(deps.l1.releaseSettled).toHaveBeenCalledTimes(2)
+    expect(deps.l1.releaseSettled).toHaveBeenCalledWith(word(0x77), at)
+    expect(deps.l1.sipaBalance).toHaveBeenCalledWith(SIPA, at)
+    expect(deps.l1.isSettled).toHaveBeenCalledWith({ blockNumber: 100, blockHash: word(0xf1) })
+  })
+
+  it("holds a release whose settled block was replaced under its reads", async () => {
+    const { deps, store, world } = harness()
+    world.rows.set("wdraw_backup_attempt-1", {
+      phase: "done",
+      l2TxHash: word(30),
+      withdrawalId: word(0x77),
+      startTime: 5,
+      recipient: SIPA,
+    })
+    world.settled = false
+    await store.put(finish(signedRecord("done", { fundings: [funding({ outcome: "mined" })] })))
+    const held = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(held).toMatchObject({ phase: "attention", fundings: [{ outcome: "mined" }] })
+    expect(held.rotation?.sharedSecretSalt).toBe(word(9))
+    world.settled = true
+    const released = (await resumeRotation(deps, held)).record
+    expect(released).toMatchObject({ phase: "done", fundings: [{ outcome: "swept" }] })
   })
 
   it("keeps the salt when a finished record's last funding is released over money at its deposit address", async () => {
@@ -1313,16 +1427,16 @@ describe("the watch", () => {
     expect(pending).toMatchObject({ attention: "corrupt", fundings: [{ outcome: "mined" }] })
   })
 
-  it("counts a sweep only once its block is final, and returns a vanished one to funded", async () => {
+  it("counts a sweep only once its block is settled, and returns a vanished one to funded", async () => {
     const { deps, store, world } = harness()
     world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
-    world.final = false
+    world.settled = false
     await store.put(signedRecord("funded", { fundings: [funding()] }))
     expect(await watchRotation(deps, (await store.get(OWNER))!)).toMatchObject({
       wait: "sweep",
       record: { phase: "funded" },
     })
-    world.final = true
+    world.settled = true
     const swept = (await watchRotation(deps, (await store.get(OWNER))!)).record
     expect(swept.phase).toBe("swept")
     world.sweep = undefined
@@ -1388,7 +1502,7 @@ describe("the watch", () => {
     expect(await resumeRotation(deps, released)).toEqual({ record: released })
   })
 
-  it("reports a finished attempt stranded over money mined at its deposit address but not yet final", async () => {
+  it("reports a finished attempt stranded over money mined at its deposit address but not yet settled", async () => {
     const { deps, store } = harness()
     balances(deps, 5n, 0n)
     await store.put(finish(signedRecord("done", { fundings: [funding({ outcome: "swept" })] })))
@@ -1528,7 +1642,7 @@ describe("the watch", () => {
     expect(landed.rotation?.sharedSecretSalt).toBe(word(9))
   })
 
-  it("keeps a pre-install stranded report while money at its deposit address is not yet final", async () => {
+  it("keeps a pre-install stranded report while money at its deposit address is not yet settled", async () => {
     const { deps, store } = harness()
     balances(deps, 5n, 0n)
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")
@@ -1539,7 +1653,7 @@ describe("the watch", () => {
     expect(kept.rotation?.sharedSecretSalt).toBe(storedRotation().sharedSecretSalt)
   })
 
-  it("keeps a finished attempt parked while money at its deposit address is not yet final", async () => {
+  it("keeps a finished attempt parked while money at its deposit address is not yet settled", async () => {
     const { deps, store } = harness()
     balances(deps, 5n, 0n)
     const parked = finish(
@@ -1612,7 +1726,7 @@ describe("the watch", () => {
     })
   })
 
-  it("takes a final sweep on a funded attempt parked over its route, and judges its funding there", async () => {
+  it("takes a settled sweep on a funded attempt parked over its route, and judges its funding there", async () => {
     const { deps, store, world } = harness()
     ;(deps.route as ReturnType<typeof vi.fn>).mockResolvedValue("route")
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
@@ -2393,7 +2507,7 @@ describe("cancelling", () => {
     expect(await store.get(OWNER)).toEqual(record)
   })
 
-  it("keeps a change over its funding's floor mined at the deposit address but not yet final", async () => {
+  it("keeps a change over its funding's floor mined at the deposit address but not yet settled", async () => {
     const { deps, store } = harness()
     balances(deps, FLOOR, FLOOR - 1n)
     const record = signedRecord("published", { plan: DEPOSITING })
@@ -2435,7 +2549,7 @@ describe("cancelling", () => {
     }
   })
 
-  it("keeps a route park over money mined at the deposit address but not yet final", async () => {
+  it("keeps a route park over money mined at the deposit address but not yet settled", async () => {
     const { deps, store } = harness()
     ;(deps.l1.sipaBalance as ReturnType<typeof vi.fn>).mockImplementation(
       async (_sipa: string, at?: string) => (at === "latest" ? 5n : 0n),
@@ -2450,7 +2564,7 @@ describe("cancelling", () => {
     )
   })
 
-  it("keeps a signed change over money final at its deposit address but gone on the latest block", async () => {
+  it("keeps a signed change over money settled at its deposit address but gone on the latest block", async () => {
     const { deps, store } = harness()
     balances(deps, 0n, 5n)
     const record = signedRecord("signed")

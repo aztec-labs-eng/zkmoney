@@ -14,7 +14,7 @@ import { strictRecords, type StrictRecords } from "./strictRecords"
 /**
  * Where a backup-passkey rotation stands: the backup is created and sealed (`created`), the account
  * change is signed (`signed`), its deposit address is published to the relayer (`published`), a
- * funding is on its way (`funded`), the sweep that runs the change is final (`swept`), the wallet
+ * funding is on its way (`funded`), the sweep that runs the change is settled (`swept`), the wallet
  * runs on the two-key account (`rerooted`), the balance has moved (`moved`) and the backup is ready
  * (`done`). `installed`: the change ran without this wallet's funding; it joins at `swept`.
  * `conflict`: the account's keys changed elsewhere. `recovered`: stranded funding was recovered.
@@ -260,7 +260,7 @@ export function persistedRotation(stored: BackupRotationStored): PersistedRotati
 }
 
 /**
- * What became of one funding send. `pending` until its transaction is final or past its expiry;
+ * What became of one funding send. `pending` until its transaction is finalized on L2 or past its expiry;
  * `never-sent` when the send was aborted before the node took it; `swept` once its withdrawal
  * reached the deposit address and a sweep took the money.
  */
@@ -364,9 +364,9 @@ export interface BackupRotationRecord {
   fromBlock?: number
   publish?: BackupPublish
   fundings: BackupFunding[]
-  /** The change ran without this wallet's funding, read so at this finalized block. */
+  /** The change ran without this wallet's funding, read so at this settled block. */
   installed?: { blockHash: Hex }
-  /** The sweep that ran the change, counted once its block is final. */
+  /** The sweep that ran the change, counted once its block is settled. */
   sweep?: { index: string; blockHash: Hex; credited: string }
   /** Money held at the deposit address when the change ran without a sweep: reported as stranded once the attempt ends, the salt kept for its recovery. */
   unswept?: true
@@ -616,7 +616,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
 /** Whether a funding can still land: sent, or seeded and not yet known to be aborted. */
 export const fundingOpen = (funding: BackupFunding): boolean => funding.outcome === "pending"
 
-/** Whether a funding's money may reach the deposit address with no sweep to take it: open, or final on L2 and not swept. */
+/** Whether a funding's money may reach the deposit address with no sweep to take it: open, or on L2 and not swept. */
 export const fundingLanding = (funding: BackupFunding): boolean =>
   fundingOpen(funding) || funding.outcome === "mined"
 
