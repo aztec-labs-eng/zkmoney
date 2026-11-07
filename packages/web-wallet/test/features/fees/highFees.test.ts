@@ -31,6 +31,6 @@ describe("highFees", () => {
     pace.wake()
     await settle()
     expect(reads).toBe(2)
-    expect(fees.gasPrice).toBeUndefined()
+    expect(fees.gasPrice.get()).toEqual({ status: "pending" })
   })
 })
