@@ -285,7 +285,7 @@ export function openPage(
     ),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: {},
-    fpcRefuel: pageFpcRefuel(wallet.wallet, contractService, config),
+    fpcRefuel: pageFpcRefuel(wallet.wallet, config),
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,
   }

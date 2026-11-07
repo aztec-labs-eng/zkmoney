@@ -63,6 +63,7 @@ import {
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
+import { fpcRefuels } from "../features/fees/fpcRefuel"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { createSipaAddresses } from "../features/deposit/sipaAddresses"
@@ -472,6 +473,11 @@ export function sessionTasks(session: Core) {
   const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
   const resolverDeployments = sipaKeys && resolverDeploymentsResource(deps.page, sipaKeys)
   const wakeBroadcasts = () => void wake(broadcasts.task)
+  const refuels = fpcRefuels({
+    owed: session.owedRefuels,
+    refuel: page.fpcRefuel,
+    prover: page.prover,
+  })
   const pipeline =
     work && account && token && contacts && sipaKeys && resolverDeployments
       ? sipaPipeline({
@@ -536,6 +542,7 @@ export function sessionTasks(session: Core) {
     signup: page.signup,
     page,
     subscriptionChecks: session.subscriptionChecks,
+    oweFpcRefuel: session.oweFpcRefuel,
   }
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
     buildWebDetectionDeps(session.page.config, registrationBroadcasts),
@@ -596,6 +603,7 @@ export function sessionTasks(session: Core) {
   // They need the page's wallet: demo mode has none, so they never run.
   const tasks = [
     broadcasts.task,
+    refuels,
     detection,
     entering,
     refunds,
@@ -642,6 +650,7 @@ export function sessionTasks(session: Core) {
     started() {
       stops.push(
         page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
+        session.owedRefuels.subscribe(() => session.owedRefuels.get().size && void wake(refuels)),
         followProving(session.operations),
         watchWithdrawReports({
           withdrawals,

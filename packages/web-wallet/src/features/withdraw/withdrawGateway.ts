@@ -66,7 +66,6 @@ import { portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
@@ -668,13 +667,13 @@ export async function runSponsoredBurn(
 /** A sponsored burn mined: the subscription and the FPC's fuel are noted; nothing after the mine fails the burn. */
 export function noteSponsoredMine(
   deps: Parameters<typeof noteSubscribed>[0] &
-    Pick<AccountKit, "wallet" | "contractService"> & { session: Pick<Session, "page"> },
+    Pick<AccountKit, "wallet" | "contractService"> & { session: Pick<Session, "oweFpcRefuel"> },
   sponsor: Awaited<ReturnType<typeof claimSponsorContext>>,
   what: string,
 ): void {
   try {
     if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
+    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
   } catch (err) {
     console.warn(`[withdrawGateway] ${what} mined; sponsor bookkeeping failed:`, err)
   }

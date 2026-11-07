@@ -25,7 +25,6 @@ import {
   getXmtpUiState,
   xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
@@ -216,7 +215,7 @@ async function sendResolved(
     submission.stop()
   }
   if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-  maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
+  deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
   const txHash = result.txHash
   onStage("submitting")
   // Paying someone makes them a contact whose requests show as a contact's.

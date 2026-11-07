@@ -1,56 +1,72 @@
 /**
- * Post-tx ClaimFPC top-up trigger. Every sponsored gateway calls `maybeRefuelFpc` from its tail,
- * strictly after its own send resolved (the wallet serializes local proving). The service does the
- * real work — threshold check, L1 skim-deposit discovery, the `refuel` send — and debounces
- * internally, so call sites stay one fire-and-forget line. Nothing here may throw into a user flow.
+ * ClaimFPC top-up. A sponsored flow owes its sponsor FPC a refuel check (`Session.oweFpcRefuel`);
+ * the session's refuel task runs the checks as background proofs, so none starts while a user flow
+ * runs and a user flow waits out one in flight.
  */
 import { createPublicClient } from "viem"
-import { service, valueOf, type Service, type ServiceInput } from "@obsidion/front-core"
 import {
-  FpcRefuelService,
-  type ContractService,
-  type FpcRefuelTarget,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+  service,
+  task,
+  type Prover,
+  type Service,
+  type ServiceInput,
+  type Store,
+  type Task,
+} from "@obsidion/front-core"
+import { FpcRefuelService, type FpcRefuelTarget, type ObsidionWallet } from "@obsidion/sdk"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../../config/env"
-import type { Session } from "../../session/session"
 
-/** The page's one refuel service over its wallet and contracts; it debounces across flows. */
+/** The least time between two checks: the flows owing one meanwhile share the next. */
+export const REFUEL_COOLDOWN_MS = 60_000
+
+/** The page's refuel check over its wallet. */
 export const pageFpcRefuel = (
   wallet: ServiceInput<ObsidionWallet>,
-  contractService: ServiceInput<ContractService>,
   config: WebWalletConfig,
 ): Service<FpcRefuelService> =>
   service(
     "fpcRefuel",
-    { from: [wallet, contractService], retry: "manual" },
-    async ([w, cs]) =>
+    { from: [wallet], retry: "manual" },
+    async ([w]) =>
       new FpcRefuelService(
         w,
         w.node,
-        () => resolveFpc(cs),
         createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
         { threshold: config.fpcRefuelThreshold },
       ),
   )
 
-async function resolveFpc(contractService: ContractService): Promise<FpcRefuelTarget | undefined> {
-  const address = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
-  if (!address) return undefined
-  const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc, address)
-  return { address, artifact }
-}
+/** Ends after the cooldown, or at once when `signal` aborts. A timer: no chain change ends it. */
+const cooldown = (signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, REFUEL_COOLDOWN_MS)
+    signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true })
+  })
 
-export function maybeRefuelFpc(deps: {
-  session: Pick<Session, "page">
-  /**
-   * The FPC that sponsored the flow — each portal generation's L1 funder deposits to its own
-   * FPC, so a retired-generation sponsor refuels its own instance. Omitted: the current one.
-   */
-  fpc?: FpcRefuelTarget
-}): void {
-  const refuel = valueOf(deps.session.page.fpcRefuel)
-  // Never rejects.
-  if (refuel) void refuel.maybeRefuel(deps.fpc)
+/** The task that runs the refuel checks a session owes, each FPC once per check. */
+export function fpcRefuels(deps: {
+  owed: Store<ReadonlyMap<string, FpcRefuelTarget>>
+  refuel: ServiceInput<Pick<FpcRefuelService, "refuel">>
+  prover: Pick<Prover, "runBackground">
+}): Task {
+  const { owed } = deps
+  return task("fpcRefuel", {
+    needs: { refuel: deps.refuel },
+    every: "once",
+    async run({ refuel, signal }) {
+      if (owed.get().size === 0) return
+      await deps.prover
+        .runBackground(async () => {
+          // Read once the prover is free: a flow that ended meanwhile joins this check. An FPC
+          // stays owed until its check ends, so a failed check leaves the rest owed.
+          for (const fpc of signal.aborted ? [] : [...owed.get().values()]) {
+            await refuel.refuel(fpc)
+            const rest = new Map(owed.get())
+            rest.delete(fpc.address.toString())
+            owed.set(rest)
+          }
+        })
+        .finally(() => cooldown(signal))
+    },
+  })
 }

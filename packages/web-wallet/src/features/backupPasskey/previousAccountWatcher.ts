@@ -29,7 +29,6 @@ import {
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { PreviousAccountParts } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
@@ -488,10 +487,7 @@ async function moveDeps(
         onTxHash,
         signal,
       })
-      maybeRefuelFpc({
-        session,
-        fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
-      })
+      session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     },
     outcome: (txHash, expiresAtMs) => txOutcome(node, txHash, expiresAtMs),
     destinationOk: async () => {

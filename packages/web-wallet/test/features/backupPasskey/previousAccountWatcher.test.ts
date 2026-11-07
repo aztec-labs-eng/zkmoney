@@ -39,7 +39,6 @@ const h = vi.hoisted(() => {
     sponsor: vi.fn(),
     identity: vi.fn(),
     shape: vi.fn(),
-    refuel: vi.fn(),
     l2TokenService: vi.fn(),
     feeTuple: {} as Record<string, string>,
     savingsTuple: undefined as Record<string, string> | undefined,
@@ -72,7 +71,6 @@ vi.mock("../../../src/features/registration/claimSponsorship", async (importOrig
   ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: h.sponsor,
 }))
-vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: h.refuel }))
 vi.mock("../../../src/features/registration/oxideGenerations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/registration/oxideGenerations")>()),
   loadOxideGenerations: async () => ({
@@ -308,7 +306,6 @@ beforeEach(() => {
     const balance = token.l2Token === SAVINGS_L2 ? h.savingsBalance : h.balance
     return { notes: balance > 0n ? [balance] : [], depositTotal: 0n, balance }
   })
-  h.refuel.mockReset()
 })
 
 afterEach(async () => {
@@ -658,7 +655,6 @@ describe("moving", () => {
       "registered",
     )
     expect(h.tokenService.setTeeSigner).toHaveBeenCalled()
-    expect(h.refuel).toHaveBeenCalledTimes(1)
     expect(h.identity).toHaveBeenCalledTimes(1)
     expect(h.identity.mock.calls[0]![0].admissibleRollupVersions).toEqual(new Set(["7"]))
     expect(h.identity.mock.calls[0]![2]).toBe(SESSION.toString())

@@ -71,6 +71,7 @@ import type {
   AlphaAuthService,
   CommitSecretInput,
   ContractService,
+  FpcRefuelTarget,
   Network,
   ObsidionAccount,
   ObsidionWallet,
@@ -195,10 +196,13 @@ export interface SessionParts {}
 type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 type SessionPage = SessionParts extends { page: infer P } ? P : never
 
-/** What a sponsored batch reads of its session: the page's sponsors name the payer. */
+/**
+ * What a sponsored batch uses of its session: the page's sponsors name the payer, and the batch owes
+ * its FPC a refuel check.
+ */
 export type SponsorParts = Pick<
   Session,
-  "auth" | "nameClaims" | "identity" | "page" | "subscriptionChecks"
+  "auth" | "nameClaims" | "identity" | "page" | "subscriptionChecks" | "oweFpcRefuel"
 >
 
 /** The session's stores its executors send over: a visitor has no rotations. */
@@ -300,6 +304,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
           create: (wallet, account) => signIn.createToken(wallet, account, tokenRows),
         })
       : null
+  /** The FPCs this session's sponsored flows owe a refuel check, by address. */
+  const owedRefuels = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
   return {
     deps,
     ended,
@@ -350,6 +356,11 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     }),
     wake,
     auth: deps.auth,
+    owedRefuels,
+    /** Owes the FPC that sponsored a flow a refuel check; the refuel task runs it. */
+    oweFpcRefuel(fpc: FpcRefuelTarget) {
+      owedRefuels.set(new Map(owedRefuels.get()).set(fpc.address.toString(), fpc))
+    },
   }
 }
 
@@ -363,7 +374,7 @@ type Views = ReturnType<SessionFeatures["views"]>
  * built over satisfies.
  */
 export interface Session
-  extends Omit<Core, "deps" | "ended" | "rollup" | "sipaProcessingObserver">,
+  extends Omit<Core, "deps" | "ended" | "rollup" | "sipaProcessingObserver" | "owedRefuels">,
     Pick<SessionDeps, "namespace" | "database" | "device" | "sessionLock" | "leaving"> {
   readonly network: Network
   readonly sipaProcessingObserver: SipaProcessingObserver | undefined
@@ -439,6 +450,7 @@ export function openSession(deps: SessionDeps): Session {
     identity: core.identity,
     /** A rotated wallet's previous account as last found; the watcher saves it. */
     savedPreviousAccount: core.savedPreviousAccount,
+    oweFpcRefuel: core.oweFpcRefuel,
     ...features.services,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
