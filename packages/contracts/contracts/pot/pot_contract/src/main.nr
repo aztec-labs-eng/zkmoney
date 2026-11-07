@@ -13,6 +13,15 @@ mod test;
 /// whatever the pot has spent, so every share bears the same part of every payout, including
 /// payouts made before it existed.
 ///
+/// An invite's link is all it takes to join, with any account. So whoever made the links, or anyone
+/// a link leaks to, can join accounts of their own until they reach `threshold` alone, then pay
+/// the pot to themselves. Every holder of the pot's keys sees which invites are claimed and by
+/// which account, but not who holds the rest: a member is safe from this only once every invite is
+/// claimed by someone they know.
+///
+/// TODO: Solve the above by binding each invite to its invitee, so the creator cannot claim links:
+/// https://linear.app/aztec-labs/issue/OX-2426
+///
 /// Every member holds the pot's privacy keys, and its address commits to a message-signing key no
 /// one holds (`potKeys.ts` in `@obsidion/sdk`). A constrained note is found through the handshake
 /// its tag comes from. An interactive handshake announces nothing, so only whoever signed it as the
@@ -181,6 +190,8 @@ pub contract Pot {
         assert(amount >= config.min_contribution, "below the minimum contribution");
         assert(amount <= config.transfer_cap, "shares above the member cap");
 
+        // TODO: bind each invite to its invitee, so the creator cannot claim links:
+        // https://linear.app/aztec-labs/issue/OX-2426
         let invites = self.storage.invites.get_note().invitees;
         let invitee = compute_link_invitee(invite_secret);
         // A hash, so never the zero padding.
@@ -361,11 +372,9 @@ pub contract Pot {
         let total = self.call_self.count_shares(members);
 
         let balance = if paid < total { total - paid } else { 0 };
-        self
-            .storage
-            .refunds
-            .initialize(RefundNote { shares: total, balance })
-            .deliver(to_pot(self.address));
+        self.storage.refunds.initialize(RefundNote { shares: total, balance }).deliver(to_pot(
+            self.address,
+        ));
     }
 
     /// Its own call: inlined, `close_down` would push 20 nullifiers, past the limit of 16.
