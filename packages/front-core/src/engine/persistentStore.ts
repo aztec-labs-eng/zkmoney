@@ -1,5 +1,6 @@
 import type { Database, Op, Write } from "./database"
 import { bestEffort, WalletError } from "./errors"
+import { liveStore } from "./liveStore"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 const BIGINT = "$bigint"
@@ -110,7 +111,7 @@ export interface PersistentStore<R, I extends string = never> {
     w?: Write,
   ): Promise<R | undefined>
   /**
-   * The records under one index value, or in part of an index. Shared while watched: it reads on
+   * The records under one index value, or in part of an index. Shared while subscribed: it reads on
    * its first subscribe, follows commits, and is dropped after its last unsubscribe.
    */
   where(index: I, at: string | IndexRange): ReadonlyStore<RecordSet<R>>
@@ -425,36 +426,32 @@ export function persistentStore<R, I extends string = never>(
   const view = live(sourceOf(spec.load))
   view.start()
 
-  /** Watched queries by what they read; each is dropped after its last unsubscribe. */
-  const watched = new Map<
+  /** Each subscribed range's one record set, by what it reads; dropped after its last unsubscribe. */
+  const ranges = new Map<
     string,
-    { set: LiveSet<R>; watchers: number; handle: ReadonlyStore<RecordSet<R>> }
+    { records: LiveSet<R>; subscribers: number; store: ReadonlyStore<RecordSet<R>> }
   >()
-  /** A query's store. While watched, every `where` for its range returns the same one. */
-  const handleOf = (key: string, source: Source): ReadonlyStore<RecordSet<R>> => {
-    const handle: ReadonlyStore<RecordSet<R>> = {
-      get: () => watched.get(key)?.set.get() ?? UNLOADED,
-      subscribe(listener) {
-        let entry = watched.get(key)
-        if (!entry) {
-          entry = { set: live(source), watchers: 0, handle }
-          watched.set(key, entry)
-        }
-        const shared = entry
-        const off = shared.set.subscribe(listener)
-        if (shared.watchers++ === 0) shared.set.start()
-        let done = false
+  /** A query's store: it reads while subscribed, through its range's one record set. */
+  const whereOf = (key: string, source: Source): ReadonlyStore<RecordSet<R>> => {
+    const store: ReadonlyStore<RecordSet<R>> = liveStore<RecordSet<R>>(UNLOADED, {
+      whileSubscribed(set) {
+        const range = ranges.get(key) ?? { records: live(source), subscribers: 0, store }
+        const { records } = range
+        const off = records.subscribe(() => set(records.get()))
+        if (range.subscribers++ === 0) {
+          ranges.set(key, range)
+          records.start()
+        } else set(records.get())
         return () => {
-          if (done) return
-          done = true
           off()
-          if (--shared.watchers > 0) return
-          shared.set.stop()
-          watched.delete(key)
+          set(UNLOADED)
+          if (--range.subscribers > 0) return
+          records.stop()
+          ranges.delete(key)
         }
       },
-    }
-    return handle
+    })
+    return store
   }
 
   return {
@@ -492,7 +489,7 @@ export function persistentStore<R, I extends string = never>(
     where(index, at) {
       const source = indexSource(index, at)
       const key = JSON.stringify(source)
-      return watched.get(key)?.handle ?? handleOf(key, source)
+      return ranges.get(key)?.store ?? whereOf(key, source)
     },
   }
 }
