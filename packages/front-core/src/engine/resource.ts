@@ -82,7 +82,7 @@ export const ON_START = { from: [], lazy: true, retry: "onStart" } as const
 /** A resource or a service ready from the start: a page's fixed input. */
 export function fixed<T>(name: string, value: T): Resource<T> & Pick<Service<T>, "ready"> {
   const state = memoryStore<ResourceState<T>>({ status: "ready", value })
-  const ready = () => Promise.resolve(value)
+  const ready = (signal?: AbortSignal) => readyOf(state.readonly, name, signal)
   return { ...state.readonly, name, ready, start() {}, retry() {}, close() {} }
 }
 

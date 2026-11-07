@@ -1,4 +1,4 @@
-import { ON_START, resource, type Resource } from "@obsidion/front-core"
+import { ON_START, resource, service, type Resource } from "@obsidion/front-core"
 import type { PageChain } from "../../src/session/pageChain"
 
 type Field = {
@@ -28,6 +28,9 @@ const PLAIN = new Set([
   "teeSignerOfToken",
 ])
 
+/** Members that are services: each ask builds one over its fake. */
+const SERVICES = new Set(["withdrawalRails", "swapSimulator", "connectFleetSigner"])
+
 /** Page reads over fakes of their reads: each start calls its fake again, an undefined answer as null. */
 export const fakeReads = (fakes: Record<string, (...args: never[]) => unknown>) =>
   Object.fromEntries(
@@ -38,7 +41,16 @@ export const fakeReads = (fakes: Record<string, (...args: never[]) => unknown>) 
         const r = read()
         return { ...r, refresh: r.retry }
       }
-      return [name, PLAIN.has(name) ? fake : name in FIELDS ? field() : read]
+      const asked = (...args: never[]) =>
+        service(name, { from: [], retry: "manual" }, async () => fake(...args))
+      const member = PLAIN.has(name)
+        ? fake
+        : SERVICES.has(name)
+        ? asked
+        : name in FIELDS
+        ? field()
+        : read
+      return [name, member]
     }),
   ) as unknown as PageChain
 
