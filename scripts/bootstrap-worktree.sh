@@ -22,6 +22,8 @@ for d in "$HOME/.foundry/bin" "$HOME/.aztec/current/bin" "$HOME/.aztec/versions/
   PATH=${PATH//":$d:"/:}
   PATH="$d${PATH%:}"
 done
+# A CI job's Noir compile guard (install-noir-compile-guard.sh) stays in front of the toolchain.
+if [ -d "${RUNNER_TEMP:-}/noir-compile-guard" ]; then PATH="$RUNNER_TEMP/noir-compile-guard:$PATH"; fi
 export PATH
 TARGETS=("$@")
 [ ${#TARGETS[@]} -eq 0 ] && TARGETS=(build:web-deps)
