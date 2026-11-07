@@ -6,7 +6,7 @@
  * `fetch` reaches the placeholders); every browser context's requests to them are answered from here. Without the
  * snapshot env this is Playwright's own `test`.
  */
-import { test as base, type Browser, type BrowserContext } from "@playwright/test"
+import { test as base, type Browser, type BrowserContext, type Page } from "@playwright/test"
 import type { E2EWorld, StartE2EWorld } from "../../../tooling/sandbox-env/scripts/e2e-world/types"
 import { bindL1Env } from "./l1"
 import { fulfillFromWorld, fulfillService, serveDist } from "./worldRoute"
@@ -53,6 +53,28 @@ function wakePages(): void {
           if (!page.isClosed()) console.warn(`[world] could not wake ${page.url()}:`, err)
         })
 }
+
+/** The poll waits a page was still in, as one log line. */
+async function waitingPolls(page: Page): Promise<string> {
+  try {
+    const stacks = await page.evaluate(() =>
+      (globalThis as { __obsidionWaitingPolls?: () => string[] }).__obsidionWaitingPolls?.(),
+    )
+    const frames = (stacks ?? []).map((stack) =>
+      stack
+        .split("\n")
+        .slice(2, 6)
+        .map((line) => line.trim())
+        .join(" < "),
+    )
+    return `[waiting polls] ${page.url()} (${frames.length}):\n  ${frames.join("\n  ")}`
+  } catch (err) {
+    return `[waiting polls] could not read ${page.url()}: ${String(err)}`
+  }
+}
+
+/** The waiting polls of the contexts a spec closed itself, printed if its test fails. */
+let closedPolls: string[] = []
 
 /** The world's account-service database, for a spec that seeds it directly (onboarding/earned-tag). */
 export function worldAccountDb(): E2EWorld["accountDb"] | undefined {
@@ -116,6 +138,11 @@ export const test = SNAPSHOT
           browser.newContext = async (options) => {
             const context = await newContext(options)
             await routeToWorld(context)
+            const close = context.close.bind(context)
+            context.close = async (closeOptions) => {
+              for (const page of context.pages()) closedPolls.push(await waitingPolls(page))
+              await close(closeOptions)
+            }
             return context
           }
           await use(browser)
@@ -144,32 +171,13 @@ export const test = SNAPSHOT
       context: async ({ context, world }, use, testInfo) => {
         void world
         await routeToWorld(context)
+        closedPolls = []
         await use(context)
         if (testInfo.status === testInfo.expectedStatus) return
         // A step that never came, with every poll waiting for a signal, is a change nothing signalled: name
         // what was still waiting.
-        for (const page of contexts.size ? [...contexts].flatMap((c) => c.pages()) : [])
-          await page
-            .evaluate(() =>
-              (
-                globalThis as { __obsidionWaitingPolls?: () => string[] }
-              ).__obsidionWaitingPolls?.(),
-            )
-            .then((stacks) => {
-              const frames = (stacks ?? []).map((stack) =>
-                stack
-                  .split("\n")
-                  .slice(2, 6)
-                  .map((line) => line.trim())
-                  .join(" < "),
-              )
-              console.log(
-                `[waiting polls] ${page.url()} (${frames.length}):\n  ${frames.join("\n  ")}`,
-              )
-            })
-            .catch((err: unknown) =>
-              console.warn(`[waiting polls] could not read ${page.url()}:`, err),
-            )
+        const open = await Promise.all([...contexts].flatMap((c) => c.pages()).map(waitingPolls))
+        for (const line of [...closedPolls, ...open]) console.log(line)
       },
     })
   : base
