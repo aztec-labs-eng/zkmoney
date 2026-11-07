@@ -104,10 +104,12 @@ if (!stateRoot || existsSync(dirname(SANDBOX_DEPLOY_STATE_PATH)))
   )
 const manifestPath = join(out, "oxide-sandbox.json")
 try {
+  // Deploy only: the package script's oxide build rewrites the dest/ files that the oxide-build
+  // target built, while tests running beside this step import them.
   await run(
     "oxide:sandbox:deploy",
     "pnpm",
-    ["run", "oxide:sandbox:deploy", "--manifestPath", manifestPath],
+    ["exec", "tsx", "scripts/deploySandboxOxide.ts", "--manifestPath", manifestPath],
     env,
   )
   const version =
