@@ -184,6 +184,30 @@ describe("query", () => {
     await expect(late).resolves.toBe(2)
   })
 
+  it.each(["read", "subscribe"])(
+    "retries a failed re-read on the next %s when onRead, showing the value meanwhile",
+    async (next) => {
+      const { query } = page()
+      let fail = false
+      const load = vi.fn(async () => {
+        if (fail) throw new Error("down")
+        return load.mock.calls.length
+      })
+      const entry = query("q", { load })()
+      await entry.read()
+      fail = true
+      entry.refresh()
+      await flush()
+      expect(entry.get()).toEqual({ status: "ready", value: 1, refreshing: false })
+      fail = false
+      if (next === "read") await expect(entry.read()).resolves.toBe(3)
+      else subscribe(entry)
+      await flush()
+      expect(load).toHaveBeenCalledTimes(3)
+      expect(entry.get()).toEqual({ status: "ready", value: 3, refreshing: false })
+    },
+  )
+
   it("loads a failed entry again on its next read or subscribe when onRead, and never on its own", async () => {
     const { query } = page()
     let fail = true

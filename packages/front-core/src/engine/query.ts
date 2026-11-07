@@ -80,6 +80,7 @@ export function queryKey(args: readonly unknown[]): string {
 export function queries({ pace, visible, now = Date.now }: QueryDeps) {
   return function query<A extends unknown[], T>(name: string, spec: QuerySpec<A, T>): Query<A, T> {
     const entries = new Map<string, QueryEntry<T>>()
+    const backoff = spec.retry === "onRead" ? undefined : spec.retry
     const rule = spec.stale
     const stale =
       typeof rule === "number" ? (_: T, age: number) => age >= rule : rule ?? (() => false)
@@ -105,14 +106,18 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
       let latched = false
       let subscribed = false
       let failures = 0
-      /** When a backoff retry is due; armed only while subscribed. */
+      /**
+       * When the retry a failed load is owed falls due: after its backoff, or at once for "onRead".
+       * Only a backoff arms a timer, and only while subscribed.
+       */
       let dueAt: number | undefined
       let retryTimer: ReturnType<typeof setTimeout> | undefined
       let cancelPoll: (() => void) | undefined
       let offVisible: (() => void) | undefined
 
       const fresh = (s: QueryState<T>) =>
-        s.status === "ready" && (latched || !stale(s.value, now() - loadedAt))
+        s.status === "ready" &&
+        (latched || (dueAt === undefined && !stale(s.value, now() - loadedAt)))
 
       const stopPoll = () => {
         cancelPoll?.()
@@ -174,6 +179,11 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
             run = undefined
             logger.warn(`[query] ${entryName} failed:`, error)
             const settle = taken()
+            if (!backoff) dueAt = now()
+            else {
+              failures++
+              dueAt = now() + Math.min(backoff.baseMs * 2 ** (failures - 1), backoff.maxMs)
+            }
             const held = state.get()
             state.set(
               held.status === "ready"
@@ -181,10 +191,8 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
                 : { status: "failed", error },
             )
             settle(false, error)
-            if (spec.retry === undefined || spec.retry === "onRead") return schedulePoll(since)
-            failures++
-            dueAt = now() + Math.min(spec.retry.baseMs * 2 ** (failures - 1), spec.retry.maxMs)
-            arm()
+            if (backoff) arm()
+            else schedulePoll(since)
           },
         )
       }
@@ -197,7 +205,7 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
           })
         if (run) return
         // A retry owed outlives the subscription, whether the entry failed or kept its value.
-        if (dueAt !== undefined) return dueAt > now() ? arm() : load()
+        if (dueAt !== undefined && dueAt > now()) return arm()
         const s = state.get()
         if (!fresh(s)) return load()
         if (spec.poll && !latched && visible.get())
