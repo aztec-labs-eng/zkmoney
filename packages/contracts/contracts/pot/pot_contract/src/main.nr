@@ -13,6 +13,13 @@ mod test;
 /// whatever the pot has spent, so every share bears the same part of every payout, including
 /// payouts made before it existed.
 ///
+/// Every member holds the pot's privacy keys, and its address commits to a message-signing key no
+/// one holds (`potKeys.ts` in `@obsidion/sdk`). A constrained note is found through the handshake
+/// its tag comes from. An interactive handshake announces nothing, so only whoever signed it as the
+/// recipient finds its notes: a member who could sign as the pot could hide a note the pot needs
+/// from the rest, and then no one could close it down. With no signing key, every handshake to the
+/// pot is announced, so every holder of its keys finds every note.
+///
 /// A join or contribution touches only the member's own note, sent on the member's own delivery
 /// sequence, so members join in parallel. Runs, `close_down` and refunds send on the pot's own
 /// sequence, so they land one per block per pot.

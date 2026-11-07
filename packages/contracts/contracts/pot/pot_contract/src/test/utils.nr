@@ -172,7 +172,8 @@ pub unconstrained fn pot_config(w: World, threshold: u8, max_members: u8) -> Pot
     }
 }
 
-/// The counterfactual escrow, its keys from `secret`.
+/// The counterfactual escrow. The TXE derives every key from `secret`, so this pot has the signing
+/// key a wallet's pot has none of (see `Pot`).
 pub unconstrained fn deploy_pot(
     w: &mut World,
     secret: Field,
