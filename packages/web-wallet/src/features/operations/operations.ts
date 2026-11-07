@@ -14,8 +14,6 @@ import {
   type OperationKind,
   type OperationRecord,
   type Operations,
-  type ProvingProgress,
-  type ReadonlyStore,
   type RecordSet,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -206,24 +204,6 @@ async function operate<T>(
   } finally {
     operations.release(operationId)
   }
-}
-
-/**
- * Marks the session's operations from the prover's stages: every proof reports a stage under its
- * operation's id, after the passkey signed. Returns the stop.
- */
-export function followProving(
-  progress: ReadonlyStore<ProvingProgress>,
-  operations: Pick<Operations, "apply">,
-): () => void {
-  let heard = progress.get().stages
-  return progress.subscribe(() => {
-    const { stages } = progress.get()
-    for (const [operationId, entry] of Object.entries(stages))
-      if (heard[operationId] !== entry)
-        void operations.apply(operationId, { type: "proving", at: entry.at }).catch(console.warn)
-    heard = stages
-  })
 }
 
 const NONE: Pick<Operations, "view" | "live" | "running" | "tabBound"> = {

@@ -5,6 +5,7 @@ import { isZeroAddress } from "../utils/validate"
 import { L1_PLACEHOLDER_NAME, isUserLabel, type Contact, type Contacts } from "./contacts"
 import type { EnsNames } from "../core/services/ens"
 import { bestEffort, WalletError } from "./errors"
+import { task, type Task } from "./runtime"
 
 const UNKNOWN_PROVIDER = "unknown"
 
@@ -91,29 +92,29 @@ const unnamedL1 = (entry: Contact): boolean =>
 
 /**
  * Names each unlabeled L1 contact (stored as the placeholder, so shown by its address) after its
- * ENS primary name, now and after every change of the book. A label the user typed is never
- * replaced. Returns the unsubscribe.
+ * ENS primary name, on each change of the book. A label the user typed is never replaced. A failed
+ * write runs again after 1 s, doubling to a minute.
  */
-export function nameL1ContactsByEns(
+export function ensContactNames(
   contacts: Pick<Contacts, "view" | "nameUnlabeledL1Contact">,
   names: EnsNames,
-): () => void {
-  const run = () => {
-    const { records, loaded } = contacts.view.get()
-    if (!loaded) return
-    void bestEffort(
-      "unknown",
-      Promise.all(
+): Task {
+  return task("ensContactNames", {
+    needs: {},
+    on: { book: contacts.view },
+    every: "once",
+    backoff: { baseMs: 1_000, maxMs: 60_000 },
+    run: async ({ book: { records, loaded } }) => {
+      if (!loaded) return
+      await Promise.all(
         records.filter(unnamedL1).map(async ({ address, l1Wallet }) => {
           const name = await bestEffort("unknown", names(address as Address).read())
           if (!name) return
           await contacts.nameUnlabeledL1Contact({ address, provider: l1Wallet!.provider }, name)
         }),
-      ),
-    )
-  }
-  run()
-  return contacts.view.subscribe(run)
+      )
+    },
+  })
 }
 
 export interface UpdateSavedL1WalletContactParams {

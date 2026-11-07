@@ -1,13 +1,22 @@
 /**
- * The session's operation tasks run once the wallet is ready. The settle pass keeps a 10 s pace
- * while visible; the sweep runs once per session and ends only what started by the time the tab
- * became the active tab: anything later is this tab's own.
+ * The session's operation tasks. The settle pass keeps a 10 s pace while visible; the sweep runs
+ * once per session and ends only what started by the time the tab became the active tab: anything
+ * later is this tab's own. Both wait for the wallet; the proving marks run from the start.
  */
 import { afterEach, expect, it, vi } from "vitest"
-import { createWithdrawals, memoryBackend, openDatabase, startRuntime } from "@obsidion/front-core"
+import { ProvingStage } from "@obsidion/core/types"
+import {
+  createWithdrawals,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  startRuntime,
+  type ProvingProgress,
+} from "@obsidion/front-core"
 import {
   interruptedSweep,
   operationsSettle,
+  provingMarks,
 } from "../../../src/features/operations/operationsTasks"
 import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
 import { testOperations } from "../../support/operations"
@@ -73,4 +82,26 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
   h.start()
   await vi.waitFor(() => expect(states().later).toBe("failed"))
   expect(states().after).toBe("local")
+})
+
+it("marks an operation proving from its prover stage while the page is hidden, but no stage it found", async () => {
+  const store = testOperations()
+  await store.begin({ operationId: "found", flow: "send", summary: "$5" })
+  await store.begin({ operationId: "hidden", flow: "send", summary: "$5" })
+  const stage = (at: number) => ({ stage: ProvingStage.Proving, at })
+  const progress = memoryStore<ProvingProgress>({
+    stages: { found: stage(1_000) },
+    signing: { started: 0, ended: 0, failed: false },
+    waitingForLastSend: false,
+  })
+  const h = sessions(startRuntime)
+  ends.push(h.end)
+  h.tasks.push(provingMarks(progress.readonly, store))
+  h.hide()
+  h.start()
+  progress.update((p) => ({ ...p, stages: { ...p.stages, hidden: stage(2_000) } }))
+  const startedAt = (id: string) =>
+    store.view.get().records.find((r) => r.operationId === id)?.provingStartedAt
+  await vi.waitFor(() => expect(startedAt("hidden")).toBe(2_000))
+  expect(startedAt("found")).toBeUndefined()
 })

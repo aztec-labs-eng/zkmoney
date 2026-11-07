@@ -9,27 +9,37 @@ import type { ReadonlyStore } from "./store"
 
 /**
  * Background work as declared tasks. A task waits for its milestones, the bounds counted from its
- * needs first being ready, and runs only while every need is ready, one run at a time: once, or
- * every `every` ms or the `nextMs` a clean run returns, and at once when woken. A need leaving
- * ready, or replaced, aborts the run in flight; ready again, the task runs, after any backoff. A
- * failed run backs off, and the backoff outlives a restart. Hiding the page aborts a pausing task's
- * run in flight; a task with a hidden pace keeps running at it. Showing the page runs either at
+ * needs first being ready, and runs only while every need is ready and `when` holds, one run at a
+ * time: once, or every `every` ms or the `nextMs` a clean run returns, and at once when woken. A
+ * need leaving ready or replaced, or `when` turning false, aborts the run in flight; ready again,
+ * the task runs, after any backoff. A change to a store it runs `on` lets the run in flight finish;
+ * a clean run then runs again on the new value. A failed run backs off, and the backoff outlives a restart; with no backoff, it waits
+ * for the next change. Hiding the page aborts a pausing task's run in flight; a task with a hidden
+ * pace keeps running at it, and a once task runs on as if shown. Showing the page runs either at
  * once, ahead of any backoff. A wake settles at once when its run is aborted, or when it finds its
- * task hidden or a need not ready.
+ * task hidden, a need not ready or `when` false.
  */
 
 /**
- * A service, or a store of its state (a gate derived from other stores). A query entry is neither:
- * a run reads it with `read(signal)`, so no task keeps its poll running.
+ * A service or a resource. A store that gates a task is its `when`, and a store whose value it
+ * reads is `on`. A query entry is none: a run reads it with `read(signal)`, so no task keeps its
+ * poll running.
  */
-export type Need = ServiceInput<unknown> | (Input<unknown> & { read?: never })
+export type Need = ServiceInput<unknown>
 export type Needs = Record<string, Need>
+
+/** Stores a task runs on: they never gate it, and a change runs it again. */
+export type Ons = Record<string, ReadonlyStore<unknown>>
+
 export type Ready<N extends Needs> = { [K in keyof N]: N[K] extends Input<infer V> ? V : never }
+export type OnValues<O extends Ons> = {
+  [K in keyof O]: O[K] extends ReadonlyStore<infer V> ? V : never
+}
 
 export interface RunBase {
   /**
-   * Aborted on stop, on a need leaving ready, or on hide for a pausing task. Every wait in a run
-   * ends on it: `within`.
+   * Aborted on stop, on a need leaving ready, on `when` turning false, or on hide for a pausing
+   * task. Every wait in a run ends on it: `within`.
    */
   signal: AbortSignal
   /** Woken, started, shown or given its needs; not run by the cadence or a backoff retry. */
@@ -38,23 +48,29 @@ export interface RunBase {
   reached(milestone: Milestone): boolean
 }
 
-export type RunCtx<N extends Needs> = Ready<N> & RunBase
+export type RunCtx<N extends Needs, O extends Ons = Record<never, never>> = Ready<N> &
+  OnValues<O> &
+  RunBase
 
-export interface TaskSpec<N extends Needs> {
+export interface TaskSpec<N extends Needs, O extends Ons = Record<never, never>> {
   /** Runs only while every one is ready, and receives their values; never starts them. */
   needs: N
+  /** Runs only while true; false aborts the run in flight and pauses the task. */
+  when?: ReadonlyStore<boolean>
+  /** The run receives their values as they are at its start; a change runs the task again. */
+  on?: O
   after?: After
   /** Ms between runs; "once": one clean run per runtime. */
   every: number | "once"
   /**
-   * "pause" (default): hiding aborts the run, and showing runs it again. A number: ms between runs
-   * while hidden, or a returned `nextMs` if longer.
+   * A periodic task's. "pause" (default): hiding aborts the run, and showing runs it again. A
+   * number: ms between runs while hidden, or a returned `nextMs` if longer.
    */
   whenHidden?: "pause" | number
   /** Kept in the runtime's database. */
   backoff?: Backoff
   /** `nextMs`: the delay to the next run in place of `every`. A failed run backs off instead. */
-  run(ctx: RunCtx<N>): Promise<void | { nextMs: number }>
+  run(ctx: RunCtx<N, O>): Promise<void | { nextMs: number }>
 }
 
 /** A task's handle: what a runtime runs and wakes. */
@@ -63,11 +79,14 @@ export interface Task {
 }
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const specs = new WeakMap<Task, TaskSpec<Needs>>()
+const specs = new WeakMap<Task, TaskSpec<Needs, Ons>>()
 
-export function task<const N extends Needs>(name: string, spec: TaskSpec<N>): Task {
+export function task<const N extends Needs, const O extends Ons = Record<never, never>>(
+  name: string,
+  spec: TaskSpec<N, O>,
+): Task {
   const handle: Task = { name }
-  specs.set(handle, spec as unknown as TaskSpec<Needs>)
+  specs.set(handle, spec as unknown as TaskSpec<Needs, Ons>)
   return handle
 }
 
@@ -88,18 +107,22 @@ export interface Runtime {
 
 interface Slot {
   task: Task
-  spec: TaskSpec<Needs>
+  spec: TaskSpec<Needs, Ons>
   /** Its milestones were reached. */
   gated: boolean
   held: boolean
   /** The need values the last run took. */
   values?: unknown[]
+  /** The `on` values the last run took. */
+  ons?: unknown[]
   /** A "once" task ran clean. */
   done: boolean
   failures: number
   retryAt?: number
   run?: AbortController
   rerun: boolean
+  /** An `on` store changed during the run in flight. */
+  onChanged: boolean
   /** The next run is not the cadence's. */
   woken: boolean
   /** Cancels the next run's wait: a cadence's poll wait, or a backoff's timer. */
@@ -120,6 +143,18 @@ const needValues = ({ spec }: Slot): unknown[] | undefined => {
     ? states.map((s) => (s as { value: unknown }).value)
     : undefined
 }
+
+/** `when` holds, or the task has none. */
+const allowed = ({ spec }: Slot) => spec.when?.get() ?? true
+
+/** What a task runs only while ready: its needs and its `when`. */
+const gates = ({ spec }: Slot): ReadonlyStore<unknown>[] => [
+  ...Object.values(spec.needs),
+  ...(spec.when ? [spec.when] : []),
+]
+
+/** Each `on` store's value. */
+const onValues = ({ spec }: Slot): unknown[] => Object.values(spec.on ?? {}).map((s) => s.get())
 
 const sameValues = (a: unknown[], b: unknown[]) => a.every((v, i) => Object.is(v, b[i]))
 
@@ -166,14 +201,23 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     tasks.map((task) => {
       const spec = specs.get(task)
       if (!spec) throw new WalletError("invariant", `runtime: ${task.name} is not a task`)
-      const flags = { gated: false, held: false, done: false, rerun: false, woken: true }
+      const flags = {
+        gated: false,
+        held: false,
+        done: false,
+        rerun: false,
+        onChanged: false,
+        woken: true,
+      }
       return [task, { task, spec, ...flags, failures: 0, waiters: [] }]
     }),
   )
   let shown = deps.visible.get()
 
   const holds = (slot: Slot) =>
-    needValues(slot) !== undefined && (slot.spec.every === "once" || paced(slot) || shown)
+    allowed(slot) &&
+    needValues(slot) !== undefined &&
+    (slot.spec.every === "once" || paced(slot) || shown)
 
   /**
    * The next run after `ms`. A cadence is a poll on outside state: it waits on `deps.pace`, so the
@@ -235,6 +279,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     const values = needValues(slot)
     if (!values) return
     slot.values = values
+    const ons = (slot.ons = onValues(slot))
     schedule(slot, undefined)
     const began = deps.pace.mark()
     const run = (slot.run = new AbortController())
@@ -243,7 +288,10 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
       for (const resolve of waiters.splice(0)) resolve()
     }
     run.signal.addEventListener("abort", release)
-    const ready = Object.fromEntries(Object.keys(spec.needs).map((key, i) => [key, values[i]]))
+    const ready = {
+      ...Object.fromEntries(Object.keys(spec.needs).map((key, i) => [key, values[i]])),
+      ...Object.fromEntries(Object.keys(spec.on ?? {}).map((key, i) => [key, ons[i]])),
+    }
     let failed = false
     let next: number | undefined
     try {
@@ -263,8 +311,9 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     release()
     if (stopped) return
     const [delay, cadence] = run.signal.aborted ? [undefined, false] : settle(slot, failed, next)
-    const again = slot.rerun
-    slot.rerun = false
+    // An `on` change during a failed run waits for the backoff, or for the next change.
+    const again = slot.rerun || (slot.onChanged && !failed)
+    slot.rerun = slot.onChanged = false
     if (!holds(slot)) return
     if (again) return go(slot)
     schedule(slot, delay, cadence, began)
@@ -298,12 +347,12 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     new Promise<void>((resolve) => {
       let offs: (() => void)[] = []
       const check = () => {
-        if (!stopped && !needValues(slot)) return
+        if (!stopped && !(allowed(slot) && needValues(slot))) return
         for (const off of offs) off()
         ended.signal.removeEventListener("abort", check)
         resolve()
       }
-      offs = Object.values(slot.spec.needs).map((need) => need.subscribe(check))
+      offs = gates(slot).map((input) => input.subscribe(check))
       ended.signal.addEventListener("abort", check)
       check()
     })
@@ -345,8 +394,20 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
       slot.values = undefined
       slot.done = false
       slot.run?.abort()
-    }
+    } else if (slot.ons && !sameValues(onValues(slot), slot.ons)) slot.done = false
     if (!slot.done) resume(slot)
+  }
+
+  /** An `on` store changed: the task runs again, after the run in flight. */
+  const onStore = (slot: Slot) => {
+    if (stopped || !slot.gated || !slot.held) return
+    if (slot.run && !slot.run.signal.aborted) {
+      slot.onChanged = true
+      return
+    }
+    if (slot.ons && sameValues(onValues(slot), slot.ons)) return
+    slot.done = false
+    resume(slot)
   }
 
   const onVisibility = () => {
@@ -366,8 +427,9 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
 
   const offs = [deps.visible.subscribe(onVisibility)]
   for (const slot of slots.values()) {
-    for (const need of Object.values(slot.spec.needs))
-      offs.push(need.subscribe(() => onNeeds(slot)))
+    for (const input of gates(slot)) offs.push(input.subscribe(() => onNeeds(slot)))
+    for (const store of Object.values(slot.spec.on ?? {}))
+      offs.push(store.subscribe(() => onStore(slot)))
     void gate(slot)
   }
 

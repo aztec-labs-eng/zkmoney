@@ -352,6 +352,144 @@ describe("task runtime", () => {
     expect(seen).toEqual(["w1", "w2"])
   })
 
+  it("runs only while when holds: false aborts the run and pauses the task, true runs it again", async () => {
+    const when = memoryStore(false)
+    const run = vi.fn<(ctx: { signal: AbortSignal }) => Promise<void>>(untilAborted)
+    const gated = task("t", { needs: {}, when: when.readonly, every: 5_000, run })
+    const rt = start([gated])
+    await flush()
+    expect(run).not.toHaveBeenCalled()
+    when.set(true)
+    await flush()
+    expect(run).toHaveBeenCalledTimes(1)
+    when.set(false)
+    expect(run.mock.calls[0]![0].signal.aborted).toBe(true)
+    await rt.wake(gated)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(run).toHaveBeenCalledTimes(1)
+    when.set(true)
+    await flush()
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(run.mock.calls[1]![0].signal.aborted).toBe(false)
+  })
+
+  it("runs a once task again on each change of a store it runs on", async () => {
+    const store = memoryStore(1)
+    const run = vi.fn(async () => {})
+    start([task("t", { needs: {}, on: { n: store.readonly }, every: "once", run })])
+    await flush()
+    expect(run).toHaveBeenCalledTimes(1)
+    store.set(2)
+    await flush()
+    store.set(3)
+    await flush()
+    expect(run).toHaveBeenCalledTimes(3)
+  })
+
+  it("gives the run each store it runs on as it is at the run, undefined included", async () => {
+    const store = memoryStore<string | undefined>(undefined)
+    const seen: (string | undefined)[] = []
+    start([
+      task("t", {
+        needs: {},
+        on: { v: store.readonly },
+        every: "once",
+        run: async ({ v }) => void seen.push(v),
+      }),
+    ])
+    await flush()
+    store.set("a")
+    await flush()
+    store.set("b")
+    await flush()
+    expect(seen).toEqual([undefined, "a", "b"])
+  })
+
+  it("finishes a run whose store changes during it, then runs on the new value: at once, or after the backoff of a failed run", async () => {
+    const due = memoryStore(["a", "b"])
+    let broken = true
+    const seen: [string[], boolean][] = []
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    start([
+      task("t", {
+        needs: {},
+        on: { items: due.readonly },
+        every: "once",
+        backoff: { baseMs: 1_000, maxMs: 1_000 },
+        run: async ({ items, signal }) => {
+          try {
+            for (const item of items) {
+              if (item === "b" && broken) throw new Error("b failed")
+              due.set(due.get().filter((held) => held !== item))
+            }
+          } finally {
+            seen.push([items, signal.aborted])
+          }
+        },
+      }),
+    ])
+    await flush()
+    expect(seen).toEqual([[["a", "b"], false]])
+    expect(warn).toHaveBeenCalledWith("[runtime] t failed:", expect.any(Error))
+    broken = false
+    await vi.advanceTimersByTimeAsync(999)
+    expect(seen).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(seen).toEqual([
+      [["a", "b"], false],
+      [["b"], false],
+      [[], false],
+    ])
+    warn.mockRestore()
+  })
+
+  it("runs a failed once task with no backoff again only on a change after the run", async () => {
+    const due = memoryStore(1)
+    const seen: number[] = []
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    start([
+      task("t", {
+        needs: {},
+        on: { n: due.readonly },
+        every: "once",
+        run: async ({ n }) => {
+          seen.push(n)
+          due.set(n + 1)
+          await flush()
+          throw new Error("failed")
+        },
+      }),
+    ])
+    await flush()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(seen).toEqual([1])
+    due.set(10)
+    await flush()
+    expect(seen).toEqual([1, 10])
+    warn.mockRestore()
+  })
+
+  it("runs a once task while hidden: at start, and on each change of what it hears", async () => {
+    const visible = memoryStore(false)
+    const store = memoryStore(1)
+    const seen: number[] = []
+    start(
+      [
+        task("t", {
+          needs: {},
+          on: { n: store.readonly },
+          every: "once",
+          run: async ({ n }) => void seen.push(n),
+        }),
+      ],
+      { visible: visible.readonly },
+    )
+    await flush()
+    store.set(2)
+    await flush()
+    expect(seen).toEqual([1, 2])
+  })
+
   it("ends a wait on its signal, even one aborted before it began, and observes the late work", async () => {
     const aborted = new AbortController()
     aborted.abort()

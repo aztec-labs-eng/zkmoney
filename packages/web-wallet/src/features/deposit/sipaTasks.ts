@@ -34,7 +34,6 @@ import {
   type Milestones,
   type ReadonlyStore,
   type Resource,
-  type ResourceState,
   type SipaClaimResult,
   type SipaDeposit,
   type SipaDeposits,
@@ -153,17 +152,13 @@ async function railInputs(page: PageFacts, store: SipaDeposits, networkId: strin
   return { config, tuple, rows }
 }
 
-const WATCHING: ResourceState<number> = { status: "ready", value: WATCH_MS }
-const IN_CUSTODY: ResourceState<number> = { status: "ready", value: ACTIVE_MS }
-const UNWATCHED: ResourceState<number> = { status: "pending" }
-
 export function sipaPipeline(deps: SipaPipelineDeps) {
   const { store } = deps
   const shown = memoryStore(false)
-  /** Ready, with the pace to read L1 at, while a screen subscribes or signup holds funds. */
-  const shownAddresses = derived([shown.readonly, deps.custody], (screen, custody) =>
-    screen ? WATCHING : custody ? IN_CUSTODY : UNWATCHED,
-  )
+  /** L1 is read while a screen subscribes or signup holds funds. */
+  const watched = derived([shown.readonly, deps.custody], (screen, custody) => screen || custody)
+  /** The pace to read L1 at: a screen's, else custody's. */
+  const l1Pace = derived([shown.readonly], (screen) => (screen ? WATCH_MS : ACTIVE_MS))
   const observedAt = memoryStore<number | undefined>(undefined)
   /** The head's time at the last balance read, ms epoch. */
   const chainTime = memoryStore<number | undefined>(undefined)
@@ -322,7 +317,9 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   }
 
   const check: Task = task("sipaCheck", {
-    needs: { wallet: deps.wallet, keys: deps.keys, pace: shownAddresses },
+    needs: { wallet: deps.wallet, keys: deps.keys },
+    when: watched,
+    on: { pace: l1Pace },
     every: WATCH_MS,
     whenHidden: ACTIVE_MS,
     // Capped near the pace, so a watched screen never waits out a long backoff.

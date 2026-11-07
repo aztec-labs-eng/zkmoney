@@ -1,11 +1,14 @@
 /**
- * The session's tasks for user transactions: once the wallet is ready, whatever an earlier tab left
- * `local` ends with its flow's record, and `sent` operations settle from the chain.
+ * The session's tasks for user transactions: the prover's stages mark the records they prove, and
+ * once the wallet is ready, whatever an earlier tab left `local` ends with its flow's record, and
+ * `sent` operations settle from the chain.
  */
 import {
   bestEffort,
   task,
   type Operations,
+  type ProvingProgress,
+  type ReadonlyStore,
   type Task,
   type Withdrawals,
   type ServiceInput,
@@ -21,6 +24,32 @@ const warn = (err: unknown) =>
 interface Stores {
   withdrawals: Withdrawals
   operations: Operations
+}
+
+/**
+ * Marks the session's operations from the prover's stages: every proof reports a stage under its
+ * operation's id, after the passkey signed. It runs while the page is hidden too, so a proof begun
+ * there is marked, and a reload fails its record rather than dropping it. A failed write runs again
+ * after 1 s, doubling to a minute.
+ */
+export function provingMarks(
+  progress: ReadonlyStore<ProvingProgress>,
+  operations: Pick<Operations, "apply">,
+): Task {
+  let marked = progress.get().stages
+  return task("provingMarks", {
+    needs: {},
+    on: { progress },
+    every: "once",
+    backoff: { baseMs: 1_000, maxMs: 60_000 },
+    run: async ({ progress: { stages } }) => {
+      const changed = Object.entries(stages).filter(([id, entry]) => marked[id] !== entry)
+      await Promise.all(
+        changed.map(([id, entry]) => operations.apply(id, { type: "proving", at: entry.at })),
+      )
+      marked = stages
+    },
+  })
 }
 
 /** Settles `sent` operations from the chain every 10 s while the page is visible. */
