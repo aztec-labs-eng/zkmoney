@@ -119,7 +119,7 @@ const TIP = ADD_PASSKEY_SWEEP_FEE
 const MIN_CREDITED = ONE_ETH
 const SUBSIDY_CAP = 10_000n * ONE_ETH
 const SUBSIDY_FUNDS = 10_000n * ONE_ETH
-/** The subsidy as the wallet needs it: a profit the add-passkey fee caps, a cap that never binds, a credit floor. */
+/** A subsidy that pays: a profit the add-passkey fee caps, a cap that never binds, a credit floor. */
 const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED }
 /**
  * The gas price the quotes and the priced sweep run at, so the relayer's gas cost is a real number against the
@@ -604,29 +604,25 @@ describe("backup passkey rotation on the sandbox L1", () => {
   let oneApplied: TransactionReceipt
 
   it(
-    "finds the route dead until the subsidy pays a profit, has a cap, and holds the token",
+    "finds the route live on its row alone, whatever the subsidy pays or holds",
     async () => {
-      const reason = async () => {
-        const read = await liveness()
-        return read.live ? "live" : read.reason
-      }
       await configureSubsidy({ profit: 0n, max: 0n, minCredited: 0n })
-      expect(await reason()).toBe("the subsidy pays no relayer profit")
-      await configureSubsidy({ profit: TIP, max: 0n, minCredited: 0n })
-      expect(await reason()).toBe("the subsidy's cap is zero")
-      await configureSubsidy(LIVE_SUBSIDY)
-      expect(await reason()).toBe("the subsidy holds none of the token")
-      await mintTestTokens(relayerWallet, publicClient, l1.testToken, depositSubsidy, SUBSIDY_FUNDS)
-      const live = await liveness()
-      expect(live).toMatchObject({
+      expect(await liveness()).toMatchObject({
         live: true,
         row: { sweepTip: TIP, beneficiaryFee: 0n },
+        config: { targetRelayerProfit: 0n, maxSubsidyPerOperation: 0n, minCreditedAmount: 0n },
+        balance: 0n,
+      })
+      // The subsidy stays empty until the test that meters its payment funds it.
+      await configureSubsidy(LIVE_SUBSIDY)
+      expect(await liveness()).toMatchObject({
+        live: true,
         config: {
           targetRelayerProfit: TIP,
           maxSubsidyPerOperation: SUBSIDY_CAP,
           minCreditedAmount: MIN_CREDITED,
         },
-        balance: SUBSIDY_FUNDS,
+        balance: 0n,
       })
     },
     TIMEOUT,
@@ -670,7 +666,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "quotes the sweep unprofitable on the tip alone, and profitable once the subsidy pays the gas",
+    "quotes the sweep unprofitable on the tip alone: an empty subsidy pays nothing",
     async () => {
       await mintTestTokens(
         relayerWallet,
@@ -680,33 +676,30 @@ describe("backup passkey rotation on the sandbox L1", () => {
         one.held,
       )
 
-      // A zero cap: the sweep pays its fee and nothing more.
-      await configureSubsidy({ ...LIVE_SUBSIDY, max: 0n })
       const tipOnly = await quote(one)
       console.log(
         `[rotation] tip only: payout=${tipOnly.payout} floor=${tipOnly.floor} gasToCover=${tipOnly.gasToCover} base=${tipOnly.baseFeePerGas}`,
       )
       expect(tipOnly.payout).toBe(TIP)
       expect(tipOnly.payout).toBeLessThan(tipOnly.floor)
-
-      await configureSubsidy(LIVE_SUBSIDY)
-      const subsidized = await quote(one)
-      console.log(
-        `[rotation] subsidized: payout=${subsidized.payout} floor=${subsidized.floor} gasToCover=${subsidized.gasToCover} base=${subsidized.baseFeePerGas}`,
-      )
-      expect(subsidized.payout).toBeGreaterThan(tipOnly.payout)
-      expect(subsidized.payout).toBeGreaterThanOrEqual(subsidized.floor)
     },
     TIMEOUT,
   )
 
   it(
-    "sweeps: the key is installed, the record repointed, the two-key address credited, the relayer paid",
+    "sweeps with nothing from the subsidy: the key is installed, the record repointed, the two-key address credited, the relayer paid the tip",
     async () => {
       const { account, prepared, add } = one
+      // As prod runs the add: the subsidy pays no profit, caps at zero, and holds nothing.
+      await configureSubsidy({ profit: 0n, max: 0n, minCredited: 0n })
+      expect(await tokenBalance(depositSubsidy)).toBe(0n)
       const relayerBefore = await tokenBalance(relayer)
 
-      oneApplied = await executeSweep(one.operation)
+      try {
+        oneApplied = await executeSweep(one.operation)
+      } finally {
+        await configureSubsidy(LIVE_SUBSIDY)
+      }
       expect(oneApplied.status).toBe("success")
 
       const keys = await getAuthKeys(publicClient, account.owner)
@@ -729,7 +722,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
       )
       expect(deposits[0]!.amount).toBe(one.credited)
       expect(await tokenBalance(prepared.rotation.sipa)).toBe(0n)
-      expect((await tokenBalance(relayer)) - relayerBefore).toBeGreaterThanOrEqual(TIP)
+      expect((await tokenBalance(relayer)) - relayerBefore).toBe(TIP)
 
       expect(await fundability(one)).toBe(await expectedOnceApplied(oneApplied.blockNumber))
       // The snapshot taken before the sweep still reads as it was.
@@ -744,11 +737,12 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "pays a relayer transaction its gas, less at most a fifth for refunds, and nothing below the credit floor",
+    "a funded subsidy quotes the sweep profitable and pays a relayer transaction its gas, less at most a fifth for refunds, and nothing below the credit floor",
     async () => {
       const rotation = await rotationFor(await namedAccount())
       const { sipa } = rotation.prepared.rotation
       await mintTestTokens(relayerWallet, publicClient, l1.testToken, sipa, rotation.held)
+      await mintTestTokens(relayerWallet, publicClient, l1.testToken, depositSubsidy, SUBSIDY_FUNDS)
       const call = operationCall(rotation.operation)
       // The subsidy pays only a code-free EOA's call to the executor, at the call's gas price. The
       // executor returns the fee plus the subsidy.
@@ -769,6 +763,12 @@ describe("backup passkey rotation on the sandbox L1", () => {
         expect(await reimbursement()).toBe(0n)
         await configureSubsidy(LIVE_SUBSIDY)
         expect(await reimbursement()).toBeGreaterThan(0n)
+        const subsidized = await quote(rotation)
+        console.log(
+          `[rotation] subsidized: payout=${subsidized.payout} floor=${subsidized.floor} gasToCover=${subsidized.gasToCover} base=${subsidized.baseFeePerGas}`,
+        )
+        expect(subsidized.payout).toBeGreaterThan(TIP)
+        expect(subsidized.payout).toBeGreaterThanOrEqual(subsidized.floor)
 
         const subsidyBefore = await tokenBalance(depositSubsidy)
         const receipt = await executeSweep(rotation.operation, QUOTE_GAS_PRICE)
