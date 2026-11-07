@@ -102,7 +102,7 @@ export function botRequests(
   db: Database,
   transfers: Transfers,
 ): { requests: Requests; paying: ReadonlyStore<RecordSet<Transaction>> } {
-  const paying = transfers.query("request", {})
+  const paying = transfers.where("request", {})
   const requests = createRequests({
     db,
     payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),

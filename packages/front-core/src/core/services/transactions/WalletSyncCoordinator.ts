@@ -61,7 +61,7 @@ export interface SyncLink {
   /** Runs a full pass; settles once a pass begun after the call ends. */
   wake(): Promise<void>
   /** Passes may run now: the page is visible. */
-  live(): boolean
+  canRun(): boolean
 }
 
 export class WalletSyncCoordinator {
@@ -71,9 +71,9 @@ export class WalletSyncCoordinator {
   // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
   private static pending: { promise: Promise<void>; settle: () => void } | null = null
 
-  private static live(): { coordinator: WalletSyncCoordinator; link: SyncLink } | null {
+  private static runningSession(): { coordinator: WalletSyncCoordinator; link: SyncLink } | null {
     const session = WalletSyncCoordinator.session
-    return session?.link.live() ? session : null
+    return session?.link.canRun() ? session : null
   }
 
   /**
@@ -82,7 +82,7 @@ export class WalletSyncCoordinator {
    * spinner can never hang on a pass that never comes.
    */
   static refresh(): Promise<void> {
-    const live = WalletSyncCoordinator.live()
+    const live = WalletSyncCoordinator.runningSession()
     if (live) return live.link.wake()
     WalletSyncCoordinator.pending ??= WalletSyncCoordinator.request()
     return WalletSyncCoordinator.pending.promise
@@ -106,7 +106,7 @@ export class WalletSyncCoordinator {
 
   /** The balance alone at a fresh anchor; without a running task, same as `refresh()`. */
   static refreshBalance(): Promise<void> {
-    const live = WalletSyncCoordinator.live()
+    const live = WalletSyncCoordinator.runningSession()
     if (!live) return WalletSyncCoordinator.refresh()
     return live.coordinator.readBalanceCoalesced().then(
       () => {},
@@ -121,7 +121,7 @@ export class WalletSyncCoordinator {
    * read.
    */
   static async confirmBalance(): Promise<boolean> {
-    const live = WalletSyncCoordinator.live()
+    const live = WalletSyncCoordinator.runningSession()
     if (!live) return false
     await live.coordinator.drained()
     try {

@@ -55,7 +55,7 @@ export interface Transfers {
   readonly ready: Promise<void>
   /** The `RECENT_ROWS` newest rows, newest first. */
   readonly view: ReadonlyStore<RecordSet<Transaction>>
-  query(index: TransferIndex, at: string | IndexRange): ReadonlyStore<RecordSet<Transaction>>
+  where(index: TransferIndex, at: string | IndexRange): ReadonlyStore<RecordSet<Transaction>>
   get(id: string, w?: Write): Promise<Transaction | undefined>
   /** The row whose own hash this is. */
   byHash(txHash: string, w?: Write): Promise<Transaction | undefined>
@@ -172,7 +172,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
     if (!txHash) return []
     const hash = lower(txHash)
     const [indexed, keyed] = await Promise.all([
-      loadRecords(store.query("hash", hash)),
+      loadRecords(store.where("hash", hash)),
       store.get(hash, w),
     ])
     const rows = new Map(indexed.map((row) => [row.id, row]))
@@ -189,7 +189,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
   return {
     ready: store.ready,
     view: store.view,
-    query: store.query,
+    where: store.where,
     get: store.get,
     byHash,
     hasTxHash: async (txHash, w) => (await carrying(txHash, w)).length > 0,
@@ -240,10 +240,10 @@ export function createTransfers(deps: TransfersDeps): Transfers {
         await apply(row.id, { type: "confirmed", at: completionTime, status, epoch: reorgEpoch }, w)
         return { matched: true }
       }),
-    all: () => loadRecords(store.query("time", {})),
+    all: () => loadRecords(store.where("time", {})),
     importHistoricRows: (legacy) =>
       writing(undefined, async (w) => {
-        const saved = await loadRecords(store.query("time", {}))
+        const saved = await loadRecords(store.where("time", {}))
         const hashes = new Set<string>()
         const ids = new Set<string>()
         const links = new Set(
@@ -339,22 +339,22 @@ export interface TransferPages {
  * watched until the next one loads, so the list never empties while it grows.
  */
 export function transferPages(
-  transfers: Pick<Transfers, "query">,
+  transfers: Pick<Transfers, "where">,
   page = TRANSFER_PAGE,
 ): TransferPages {
   type Shown = RecordSet<Transaction> & { complete: boolean }
-  type Page = { limit: number; query: ReadonlyStore<RecordSet<Transaction>> }
+  type Page = { limit: number; records: ReadonlyStore<RecordSet<Transaction>> }
   const shown = memoryStore<Shown>({ records: [], loaded: false, failed: false, complete: false })
   const pageOf = (limit: number): Page => ({
     limit,
-    query: transfers.query("time", { reverse: true, limit }),
+    records: transfers.where("time", { reverse: true, limit }),
   })
   /** The page shown, and the larger one loading behind it. */
   let held = [pageOf(page)]
   let offs: (() => void)[] = []
   let watchers = 0
   const publish = () => {
-    const next = held[held.length - 1].query.get()
+    const next = held[held.length - 1].records.get()
     if (held.length > 1 && next.loaded) {
       // The larger page landed: the smaller one goes.
       offs.shift()?.()
@@ -364,11 +364,11 @@ export function transferPages(
       if (offs.length === held.length) offs.pop()?.()
       held = held.slice(0, -1)
     }
-    const { limit, query } = held[0]
-    const set = query.get()
+    const { limit, records } = held[0]
+    const set = records.get()
     shown.set({ ...set, complete: set.loaded && set.records.length < limit })
   }
-  const watch = ({ query }: Page) => offs.push(query.subscribe(publish))
+  const watch = ({ records }: Page) => offs.push(records.subscribe(publish))
   return {
     rows: {
       get: shown.get,

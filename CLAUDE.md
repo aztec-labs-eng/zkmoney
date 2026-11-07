@@ -255,7 +255,7 @@ services (relayer, gateway), pure data transforms and domain services that don't
 Depends on sdk for on-chain types and a few utility entry points; never originates a contract method
 call of its own. It is becoming framework-free: `src/engine/` holds the primitives (`memoryStore`,
 `derived`, `batch`, the catch-up flag, the ticking `clock`, the async `Database` over a platform's
-`DatabaseBackend` with `persistentStore` and its indexed queries on it, error codes, and the task
+`DatabaseBackend` with `persistentStore` and its indexed `where` reads on it, error codes, and the task
 runtime `startRuntime`, whose backoff the `Database` keeps and whose cadence waits on the page's `Pace`), the domain stores built on them (`balances`,
 the account's last balance reads, written by the sync coordinator and fenced by anchor in
 `balanceTransition`, read by the views as bigint through `useSession().balances`; `transfers`, every transfer the

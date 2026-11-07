@@ -393,7 +393,7 @@ async function linkOfOperation(
   { paylinks }: LinkStores,
   operationId: string,
 ): Promise<PaylinkRecord | undefined> {
-  const [link] = await loadRecords(paylinks.query("operation", operationId.toLowerCase()))
+  const [link] = await loadRecords(paylinks.where("operation", operationId.toLowerCase()))
   return link
 }
 

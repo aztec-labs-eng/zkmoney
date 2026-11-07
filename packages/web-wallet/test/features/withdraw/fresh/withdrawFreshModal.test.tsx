@@ -196,7 +196,11 @@ describe("WithdrawFreshModal", () => {
       contractService: {},
       account: {},
       token: { metadata: { decimals: 18 } },
-      balances: liveBalances(() => ({ main: walletAsset.balanceAtomic, live, known: true })),
+      balances: liveBalances(() => ({
+        main: walletAsset.balanceAtomic,
+        readThisSession: live,
+        known: true,
+      })),
     })
     container = document.createElement("div")
     document.body.appendChild(container)

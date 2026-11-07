@@ -215,7 +215,7 @@ export function WithdrawFreshModal({
   const room = balance - gasAtomic - (untippedFee ?? 0n)
   const minimum = parseUnits("1", DEFAULT_DECIMALS)
   const short =
-    wallet.live && untippedFee !== undefined && wallet.main !== null && room < minimum
+    wallet.readThisSession && untippedFee !== undefined && wallet.main !== null && room < minimum
       ? fmt(copy.short, {
           what: gas > 0 ? copy.shortGasAndFees : copy.shortFees,
           amount: dollars(gasAtomic + untippedFee),
@@ -231,7 +231,7 @@ export function WithdrawFreshModal({
       })
     : undefined
   const maxAmount =
-    wallet.live && max?.status === "available" && max.atomic >= minimum
+    wallet.readThisSession && max?.status === "available" && max.atomic >= minimum
       ? formatUnits(max.atomic, DEFAULT_DECIMALS)
       : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
@@ -361,7 +361,7 @@ export function WithdrawFreshModal({
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>
                 {copy.available}{" "}
-                <b className="ww-available" aria-busy={!wallet.live}>
+                <b className="ww-available" aria-busy={!wallet.readThisSession}>
                   ${fixedCents(wallet.main && { ...wallet.main, decimals })}
                 </b>
               </span>
@@ -386,7 +386,7 @@ export function WithdrawFreshModal({
                 <button
                   type="button"
                   className="zkm-btn-reset ww-withdraw__paste"
-                  disabled={!wallet.live}
+                  disabled={!wallet.readThisSession}
                   onClick={() => setMaxed(true)}
                 >
                   {copy.max}
@@ -475,8 +475,8 @@ export function WithdrawFreshModal({
             )}
           </div>
           <PrimaryGradientButton
-            title={wallet.live ? copy.review : balanceCopy.checking}
-            isDisabled={!wallet.live || !valid || overspent || !cleared}
+            title={wallet.readThisSession ? copy.review : balanceCopy.checking}
+            isDisabled={!wallet.readThisSession || !valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
           />

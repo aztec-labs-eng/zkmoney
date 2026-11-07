@@ -25,7 +25,7 @@ export function feedRows(
 ): ReadonlyStore<FeedSources> {
   if (!txHash && !rows) return session.feed
   const listed = txHash
-    ? mergedRows([rows ?? session.homeRows, session.transfers.query("hash", txHash.toLowerCase())])
+    ? mergedRows([rows ?? session.homeRows, session.transfers.where("hash", txHash.toLowerCase())])
     : rows!
   return feedSources(session.feedBase, listed)
 }

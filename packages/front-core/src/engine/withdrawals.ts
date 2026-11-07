@@ -115,7 +115,7 @@ export function createWithdrawals(deps: WithdrawalsDeps): Withdrawals {
   const byHash = async (l2TxHash: string, w?: Write) => {
     if (!l2TxHash) return undefined
     const hash = key(l2TxHash)
-    const [indexed] = await loadRecords(store.query("hash", hash))
+    const [indexed] = await loadRecords(store.where("hash", hash))
     const record = indexed && (await store.get(key(indexed.localId), w))
     return record?.l2TxHash && key(record.l2TxHash) === hash ? record : undefined
   }

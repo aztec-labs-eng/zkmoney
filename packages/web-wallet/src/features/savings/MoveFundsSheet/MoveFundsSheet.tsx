@@ -141,7 +141,7 @@ export function MoveFundsSheet({
   const from = direction === "in" ? copy.main : copy.savings
   const to = direction === "in" ? copy.savings : copy.main
   const available = direction === "in" ? wallet.main?.atomic ?? 0n : position?.value ?? 0n
-  const availableKnown = direction === "in" ? wallet.live : position !== null
+  const availableKnown = direction === "in" ? wallet.readThisSession : position !== null
   const parsed = parseAmount(amount)
   const valueAtomic =
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined

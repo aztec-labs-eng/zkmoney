@@ -81,7 +81,7 @@ describe("NewLinkScreen", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     openTestSession({
       token: { metadata: { decimals: 18 } },
-      balances: balancesOf({ main: 100n * 10n ** 18n, live: true, known: true }),
+      balances: balancesOf({ main: 100n * 10n ** 18n, readThisSession: true, known: true }),
     })
     container = document.createElement("div")
     document.body.appendChild(container)

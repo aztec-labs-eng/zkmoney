@@ -486,7 +486,7 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
     view: store.view,
     ready: store.ready,
     get: (address, w) => store.get(sipaDepositId(address), w),
-    byRecipient: (recipient) => loadRecords(store.query("recipient", recipient.toLowerCase())),
+    byRecipient: (recipient) => loadRecords(store.where("recipient", recipient.toLowerCase())),
     applyAll,
     async apply(address, event, w) {
       const [next] = await applyAll([[address, event]], w)

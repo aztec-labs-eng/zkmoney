@@ -203,7 +203,7 @@ async function runClaim(
 export function openClaimFlow(
   session: Session,
   fragment: string,
-  live: () => ClaimInputs,
+  latest: () => ClaimInputs,
   io = CLAIM_IO,
 ) {
   const state = memoryStore<ClaimState>({
@@ -248,7 +248,7 @@ export function openClaimFlow(
 
   /** The chain time the flow follows itself, so a link that expires on a tick is acted on. */
   let ticked: number | undefined
-  const chainNow = () => ticked ?? live().chainNow
+  const chainNow = () => ticked ?? latest().chainNow
 
   const statusDeps = (): ViewLinkDeps | undefined => {
     const wallet = valueOf(session.wallet)
@@ -295,7 +295,7 @@ export function openClaimFlow(
 
   /** What the link's registration asks of this sheet as the reads and the records move. */
   const react = () => {
-    if (shown) session.claims.fund(live().funding)
+    if (shown) session.claims.fund(latest().funding)
     const burns = session.withdrawals.list.get()
     const address = account()?.getAddress().toString()
     if (!shown || !burns.hydrated || address === undefined) return
@@ -303,7 +303,7 @@ export function openClaimFlow(
     if (continuation === null) {
       if (!ticketSignupSpent(session, fragment, burns.records)) return
       clearClaimStash(tabStash, fragment)
-      return live().onDone()
+      return latest().onDone()
     }
     const s = state.get()
     const link = s.link && withExpiry(s.link, chainNow())
@@ -318,12 +318,12 @@ export function openClaimFlow(
   const handOff = () => {
     if (handedOff) return
     handedOff = true
-    live().onDone()
+    latest().onDone()
   }
   const onScreen = () => shown && !handedOff
   // Home's own claim of the link started: the bell carries it from here, as a send's does.
   const followAuto = () => {
-    if (running() && !mine && !live().requested) handOff()
+    if (running() && !mine && !latest().requested) handOff()
   }
   /** Seconds until the claim is offered: none off this tab's earlier read or a missed note. */
   const offeredWait = (link: PaymentLink) => {
@@ -362,15 +362,15 @@ export function openClaimFlow(
       } catch {
         // A fragment that doesn't decode has nothing to prompt for.
         clearClaimStash(tabStash, fragment)
-        live().onDone()
+        latest().onDone()
         return
       }
       // Already claiming: the notification row owns it, unless the review was asked for.
-      if (running() && !live().requested) return live().onDone()
+      if (running() && !latest().requested) return latest().onDone()
       shown = true
       set({ link, seedOnly: readBefore(session.page.config, fragment) })
       const detect = setTimeout(
-        () => live().detecting && set({ detectExpired: true }),
+        () => latest().detecting && set({ detectExpired: true }),
         DETECT_BUDGET_MS,
       )
       const stops = [
@@ -385,7 +385,7 @@ export function openClaimFlow(
       watch()
       react()
       signal.addEventListener("abort", () => {
-        session.claims.fund(live().funding)
+        session.claims.fund(latest().funding)
         shown = false
         stopWatch?.()
         clearTimeout(stall)
@@ -410,7 +410,7 @@ export function openClaimFlow(
           "ready"
       )
         return false
-      const deps = live().claimDeps
+      const deps = latest().claimDeps
       if (!deps) {
         showReportableError(new Error(copy.loading), "paylink:claim")
         return false
@@ -450,7 +450,7 @@ export function openClaimFlow(
       const { link } = state.get()
       if (!link || running()) return Promise.resolve()
       if (!claimable(link)) return Promise.reject(new WalletError("invariant", copy.notClaimable))
-      const deps = live().claimDeps
+      const deps = latest().claimDeps
       if (!deps) return Promise.reject(new WalletError("invariant", copy.loading))
       // Running like an ordinary claim, so a remount mid-burn shows nothing instead of Accept. The
       // withdrawal record's own row reports the burn; the stash clears only once it mined.
@@ -475,7 +475,7 @@ export function openClaimFlow(
     handOff,
     dismiss() {
       clearClaimStash(tabStash, fragment)
-      live().onDone()
+      latest().onDone()
     },
     retryRead: reread,
     openL1: (open: boolean) => set({ l1Open: open }),

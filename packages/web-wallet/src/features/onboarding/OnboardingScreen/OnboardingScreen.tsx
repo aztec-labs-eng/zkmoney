@@ -216,8 +216,8 @@ export function OnboardingScreen({
     next,
     boundGrantOwner: (location as { boundGrantOwner?: string } | null)?.boundGrantOwner,
   }
-  const flow = useScreenFlow(inputs, (live) =>
-    openSignupFlow({ session: rendered, mock: rendered.onboardingMock?.() }, live),
+  const flow = useScreenFlow(inputs, (latest) =>
+    openSignupFlow({ session: rendered, mock: rendered.onboardingMock?.() }, latest),
   )
   const { fromPaylink, freshStart, mock, resuming } = flow
   const s = useStore(flow.state)

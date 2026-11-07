@@ -91,9 +91,9 @@ export interface PersistentStoreSpec<R, I extends string = never> {
 }
 
 /**
- * Saved records, read and written async. `view` and each query hold committed records only, and
- * change once a commit lands. A write without `w` opens its own `db.write`; with one, it joins the
- * caller's transaction.
+ * Saved records, read and written async. `view` and each `where` store hold committed records only,
+ * and change once a commit lands. A write without `w` opens its own `db.write`; with one, it joins
+ * the caller's transaction.
  */
 export interface PersistentStore<R, I extends string = never> {
   /** Resolves once the open's migration and index build are saved; rejects if either failed. */
@@ -113,7 +113,7 @@ export interface PersistentStore<R, I extends string = never> {
    * The records under one index value, or in part of an index. Shared while watched: it reads on
    * its first subscribe, follows commits, and is dropped after its last unsubscribe.
    */
-  query(index: I, at: string | IndexRange): ReadonlyStore<RecordSet<R>>
+  where(index: I, at: string | IndexRange): ReadonlyStore<RecordSet<R>>
 }
 
 /** Records per index-build transaction. */
@@ -430,7 +430,7 @@ export function persistentStore<R, I extends string = never>(
     string,
     { set: LiveSet<R>; watchers: number; handle: ReadonlyStore<RecordSet<R>> }
   >()
-  /** A query's store. While watched, every `query` for its range returns the same one. */
+  /** A query's store. While watched, every `where` for its range returns the same one. */
   const handleOf = (key: string, source: Source): ReadonlyStore<RecordSet<R>> => {
     const handle: ReadonlyStore<RecordSet<R>> = {
       get: () => watched.get(key)?.set.get() ?? UNLOADED,
@@ -489,7 +489,7 @@ export function persistentStore<R, I extends string = never>(
         if (raw !== before?.[1]) stage(w, id, before?.[0], [next, raw])
         return next
       }),
-    query(index, at) {
+    where(index, at) {
       const source = indexSource(index, at)
       const key = JSON.stringify(source)
       return watched.get(key)?.handle ?? handleOf(key, source)

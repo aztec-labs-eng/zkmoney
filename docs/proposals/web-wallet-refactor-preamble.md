@@ -28,7 +28,7 @@ Stop, and report back without implementing, when any of these applies:
 **Engine** (`front-core/src/engine/` and the domain stores)
 - No React, DOM or copy. It must run in plain node.
 - Dependencies are passed in. No new singletons, `getInstance`, module-level mutable state or `*ForTests` exports.
-- State lives only in stores: `memoryStore` for a value of this page load, `persistentStore` for saved records and its `query` stores for indexed reads, `derived` for computed values. One store per domain, and that store is its only writer. No new listener `Set`s, event emitters or `subscribe*` variants.
+- State lives only in stores: `memoryStore` for a value of this page load, `persistentStore` for saved records and its `where` stores for indexed reads, `derived` for computed values. One store per domain, and that store is its only writer. No new listener `Set`s, event emitters or `subscribe*` variants.
 - Async appears only where a store loads or writes. Selectors are pure and synchronous over loaded records, and React reads stores and queries through `useStore`.
 - Derived values (feeds, totals, "arriving", notification lists, labels) are pure selectors. Never store them.
 - **React never writes engine state.** A store gets its inputs when it is built. Stores derive from stores. No effect pushes data into a store, and no store input is captured once at first render.
@@ -42,7 +42,7 @@ Stop, and report back without implementing, when any of these applies:
 
 **Storage**
 - Only through persistent stores: `persistentStore(db, spec)` over the account's `Database` (`openDatabase(backend).scoped(prefix)`). It keeps one key per record (`acct/<store>/<id>`) and its index entries (`acct/<store>.i/<index>/<value>/<id>`), with a schema version and an async `migrate` at open that also builds the indexes. Reads and writes are async.
-- A store holds in memory only what its spec's `load` declares (all, a window, or one index value) plus its open `query(index, key | range)` stores. Both hold committed records only, as `{ records, loaded, failed }`. A new consumer gets an index, never a bigger window.
+- A store holds in memory only what its spec's `load` declares (all, a window, or one index value) plus its open `where(index, key | range)` stores. Both hold committed records only, as `{ records, loaded, failed }`. A new consumer gets an index, never a bigger window.
 - Writes that form one fact commit in one `db.write(async (w) => …)`, with `w` passed to each store's `put`, `remove` or `apply`. Inside it, `w.get` and `get(id, w)` see what the write staged.
 - No synchronous reads, no pending or optimistic copy, no `latest()`, no write counters. Selectors stay pure, and no effect fetches.
 - A failed commit rejects and changes nothing. A failed load or query reports `failed`, never empty. Stores never retry; flows and the runtime's backoff do.

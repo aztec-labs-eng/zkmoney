@@ -66,7 +66,7 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
 
     transactions = createTransfers({ db: openDatabase(memoryBackend()) })
-    const paying = transactions.query("request", {})
+    const paying = transactions.where("request", {})
     requests = createRequests({
       db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
