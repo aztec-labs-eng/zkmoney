@@ -158,7 +158,7 @@ const RESOURCE_HOOK = /^@obsidion\/front-core(\/.*)?$|\/useResource(\.[jt]sx?)?$
 // The read primitives that service and query replace, by the module that exports them.
 const LEGACY_READ = "A legacy read primitive (ZKM-1914): build a service or a query."
 const LEGACY_READS = {
-  [frontCore("engine", "resource")]: ["resource", "keyedResource", "readyValue", "ON_START"],
+  [frontCore("engine", "resource")]: ["resource", "readyValue", "ON_START"],
   [relative("externalState")]: ["createExternalState"],
 }
 const EFFECT = "Effect state (ZKM-1720): run the work in a screen flow, a runtime task or a store."

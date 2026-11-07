@@ -5,8 +5,8 @@ import { memoryStore, type ReadonlyStore } from "./store"
 /**
  * An async value with a lifetime: pending, ready or failed. It is built from its input resources
  * once they are all ready, and rebuilt when one of their values changes or `changes` fires. Its
- * spec says how a failure is retried and how long a value is kept. A rebuild aborts the build in
- * flight and releases the value it replaces.
+ * spec says how a failure is retried. A rebuild aborts the build in flight and releases the value it
+ * replaces.
  */
 
 export interface Backoff {
@@ -43,8 +43,6 @@ export type ResourceSpec<From extends readonly Input<unknown>[]> = {
   from: From
   /** Builds nothing until `start()`. */
   lazy?: boolean
-  /** How long a ready value is kept, in ms: a start after that builds it again. Forever by default. */
-  keep?: number
   /** Another reason to rebuild, such as a manifest roll; heard once started. Returns the unsubscribe. */
   changes?(onChange: () => void): () => void
 } & (
@@ -94,8 +92,6 @@ export function resource<const From extends readonly Input<unknown>[], T>(
 ): Resource<T> {
   const state = memoryStore<ResourceState<T>>({ status: "pending" })
   const backoff = spec.retry === "onStart" ? "manual" : spec.backoff
-  const keep = spec.keep ?? Infinity
-  let builtAt = 0
   let started = !spec.lazy
   let closed = false
   let built: unknown[] | undefined
@@ -122,7 +118,6 @@ export function resource<const From extends readonly Input<unknown>[], T>(
     release()
     const current = (run = new AbortController())
     built = values
-    builtAt = Date.now()
     const { signal } = current
     const follow = <V>(source: Resource<V>, use: (value: V | undefined) => void) => {
       let last = valueOf(source)
@@ -176,9 +171,7 @@ export function resource<const From extends readonly Input<unknown>[], T>(
         hearChanges()
         return follows()
       }
-      const now = state.get()
-      const failed = now.status === "failed" && spec.retry === "onStart"
-      if (failed || (now.status === "ready" && Date.now() - builtAt >= keep)) follows(true)
+      if (state.get().status === "failed" && spec.retry === "onStart") follows(true)
     },
     retry: () => follows(true),
     close() {
@@ -188,27 +181,5 @@ export function resource<const From extends readonly Input<unknown>[], T>(
       offChanges?.()
       release()
     },
-  }
-}
-
-/**
- * One lazy resource per key, read again on its next start once it failed or is older than `keep`.
- * The key is by default the first argument, an address, in lowercase.
- */
-export function keyedResource<A extends [string, ...unknown[]], T>(
-  name: string,
-  get: (...args: A) => Promise<T>,
-  {
-    key = (...args) => args[0].toLowerCase(),
-    keep,
-  }: { key?: (...args: A) => string; keep?: number } = {},
-): (...args: A) => Resource<T> {
-  const resources = new Map<string, Resource<T>>()
-  return (...args) => {
-    const k = key(...args)
-    let r = resources.get(k)
-    if (!r)
-      resources.set(k, (r = resource(`${name}:${k}`, { ...ON_START, keep }, () => get(...args))))
-    return r
   }
 }

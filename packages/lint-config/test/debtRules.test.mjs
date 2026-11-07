@@ -378,7 +378,7 @@ test("each use of a legacy read primitive is debt, through any import of its mod
   for (const [code, uses] of [
     ['import { readyValue } from "@obsidion/front-core"\nexport const a = (r: any) => readyValue(r)\n', 1],
     ['import { readyValue as ready } from "@obsidion/front-core"\nexport const a = (r: any) => ready(r)\n', 1],
-    ['import * as fc from "@obsidion/front-core"\nexport const a = () => fc.keyedResource("k", get)\n', 1],
+    ['import * as fc from "@obsidion/front-core"\nexport const a = () => fc.resource("k", spec, get)\n', 1],
     ['import { resource, ON_START } from "../engine"\nexport const r = resource("r", ON_START, get)\n', 2],
     ['import { resource } from "./resource"\nexport const k = (n: string) => resource(n, spec, get)\n', 1],
     ['import { createExternalState } from "../lib/externalState"\nexport const s = createExternalState(0)\n', 1],
