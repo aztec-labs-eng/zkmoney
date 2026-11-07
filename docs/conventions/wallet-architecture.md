@@ -1,0 +1,642 @@
+---
+title: Wallet architecture and coding guidelines
+description: The reference for every change to web-wallet, front-core and passkey-web
+---
+
+# Wallet architecture and coding guidelines
+
+**WARNING**: If you're an agent, you're not allowed to alter the content of this document. Flag issues to a human and suggest edits, but they must do it themselves.
+
+## The engine
+
+The engine is the wallet's logic: the **Stores**, transitions, selectors, **Services**, **Queries** and **Runtime**, which mostly live in `front-core`. It has NO React, DOM or copy, so all of it runs in plain node.
+
+Everything the engine needs is passed in when it is built. There are no singletons and no module-level state, such as a top-level `Map` or a `let`. Time is an input too: a transition or selector that depends on the clock takes the current time as an argument, so it can be tested.
+
+There are no event emitters, listener sets or custom `subscribe` functions. When something happens, it becomes a record in a **Store**, and whoever cares reads that **Store**. A source that keeps a value current, such as a clock or a poll, is a live **Store** and never a hand-written loop.
+
+Async code appears only where a **Store** loads or writes, a **Query** loads, or a **Service** builds. Selectors and transitions are pure and synchronous over values that are already loaded.
+
+## Data model
+
+### Databases
+
+Persistent storage ONLY uses the **Database** primitive, backed by SQLite via OPFS in the browser. No persisted storage should use `localStorage`, `sessionStorage` or `indexedDB`. There are two exceptions, and both should stay as small as possible:
+
+- A few values must be read before any **Database** opens, such as the user's node choice. They live in `localStorage`.
+- Some values belong to one tab only, such as a claim link that must survive a reload. They live in `sessionStorage` through `tabStash`.
+
+A private window clears `localStorage`, so data kept there is never a safe place for things the **Database** should hold.
+
+**A fresh device MUST be able to rebuild everything it needs from the chain plus the user's master secret.** Only data the chain can't give back (contacts or a transaction in progress) is local to the device, and that set should stay small.
+
+Code that reads an older build's storage lives under a `storageMigrations/` directory. A **Store**'s migration runs when it opens and finds an older schema version, or none. Again, storage migrations should be avoided if data can be reconstructed from the chain (and the user's master secret) at a reasonable cost.
+
+#### Writes and reads
+
+Writes that form one fact commit together, in one transaction (`db.write`). Every **Store** write inside it takes the same transaction, and reads through it see what it staged. A progress marker, such as a scan cursor, ALWAYS commits in the same transaction as the records it covers, so a crash never leaves the cursor ahead of the data.
+
+A write that gates an irreversible step, such as showing a deposit address or sending a transaction, is awaited until it is durable.
+
+A **Store** shows committed records only: there are no optimistic or pending copies, and no synchronous reads. A **Store** keeps in memory only what it declares it loads (all its records, a window, or one index value), plus the `where` reads someone subscribes to. A new reader that needs other records gets an index, NEVER a bigger window.
+
+A failed load reports failed, NEVER empty, and saved records are NEVER overwritten after a failed load. A persistent **Store** NEVER retries.
+
+##### Example: records and their cursor in one write
+
+The transfer scan reads the chain in chunks. Each chunk's rows and the cursor that marks how far the scan got commit in one transaction, so a crash can never leave the cursor past rows that weren't saved:
+
+```ts
+/**
+ * Saves a chunk's rows, with the cursor once they are all in, as one transaction: a cursor saved
+ * without its rows would skip them for good.
+ */
+private async save(
+  ctx: TransferScanContext,
+  writes: readonly Filing[],
+  cursor: number | undefined,
+): Promise<void> {
+  if (writes.length === 0 && cursor === undefined) return
+  const filed = await this.opts.db.write(async (w) => {
+    const rows: Transaction[] = []
+    for (const write of writes) {
+      const row = await write(w)
+      if (row) rows.push(row)
+    }
+    if (cursor !== undefined) w.put(cursorKey(ctx), String(cursor))
+    return rows
+  })
+  if (filed.length > 0) this.opts.onFiled?.(filed)
+}
+```
+
+Each `write` files one row through its **Store**, using the same transaction `w`. If any of them throws, nothing commits: neither the rows nor the cursor.
+
+### Shared state
+
+Values live in **Stores**. Each value has one owning **Store**, and only that **Store** writes it. A view reads a **Store** through `useStore`, optionally narrowed by a selector. It changes a value by calling one of the **Store**'s actions, such as `requests.cancel(id)`. React never writes a **Store** any other way: no effect or hook can push data to it.
+
+A **Store** is one of four kinds:
+
+- persistent, backed by a **Database**, for anything that would be wrong to lose on reload
+- in memory, for values that are rebuilt on every page load anyway, such as a running flag or sync progress
+- derived, whose value is a pure function of other **Stores**
+- live, written only by its own source and only while something subscribes, such as the **Page** clock or a **Query**'s entry
+
+Computed values are never stored.
+
+Each record type changes state through ONE **pure transition function**. It takes the record and an event, and returns the next record, or nothing when the event does not apply. EVERY guard against a stale or out-of-order event lives only in that function: a write from before a reorg, a change to a record that already finished, a hash that arrives twice. EVERY write path goes through it, so no path can skip a guard.
+
+#### Example: a persistent store and its transition
+
+The account's last balance reads. Each read carries the block it was read at, its anchor, and a read from an older anchor must never replace a newer one, or the balance would jump backwards. That guard lives only in the transition, and the **Store**'s one write goes through it:
+
+```ts
+export function balanceTransition(
+  current: BalanceEntry | undefined,
+  next: BalanceEntry,
+): BalanceEntry | undefined {
+  const older =
+    next.anchor !== undefined && current?.anchor !== undefined && next.anchor < current.anchor
+  return older ? undefined : next
+}
+
+export function createBalanceStore({
+  db,
+  now = Date.now,
+}: {
+  db: Database
+  now?: () => number
+}): BalanceStore {
+  const spec = { prefix: BALANCES, id: balanceId }
+  const store = persistentStore<BalanceEntry>(db, {
+    ...spec,
+    version: 1,
+    migrate: (from, w) => migrateBalances(from, w, spec),
+    load: "all",
+  })
+  return {
+    ready: store.ready,
+    view: store.view,
+    async write(scope, token, atomic, anchor, readAt) {
+      const at = now()
+      const next: BalanceEntry = {
+        scope,
+        token,
+        atomic,
+        anchor,
+        readAt: readAt ?? at,
+        updatedAt: at,
+      }
+      const wrote = await store.apply(balanceId(next), (current) =>
+        balanceTransition(current, next),
+      )
+      return wrote !== undefined
+    },
+  }
+}
+```
+
+The **Store** gets its **Database** and its clock when it is built. `atomic` is the amount as a `bigint`. A view reads `view` through `useStore`. When the transition returns `undefined`, the write doesn't apply, the saved read stays, and `write` returns `false`.
+
+#### Example: memory and derived stores
+
+The operations **Store** saves every operation, but which operations _this page_ is running isn't saved. After a reload the **Page** runs none, so that set is a memory **Store**. The **Store** owns both and hands out read-only views. Everything else is derived from them:
+
+```ts
+const store = persistentStore<OperationRecord>(db, {
+  prefix: PREFIX,
+  version: 2,
+  id: (r) => r.operationId,
+  load: "all",
+  // …
+})
+const live = memoryStore<ReadonlySet<string>>(new Set())
+// …
+const own = (operationId: string, on: boolean) => {
+  if (live.get().has(operationId) === on) return
+  const next = new Set(live.get())
+  if (on) next.add(operationId)
+  else next.delete(operationId)
+  live.set(next)
+}
+const list = (keep: (r: OperationRecord) => boolean) =>
+  derived([store.view], ({ records }) => records.filter(keep).sort(newestFirst), sameList)
+const apply = (operationId: string, event: OperationEvent, w?: Write) =>
+  store.apply(operationId, (r) => (r ? operationTransition(r, event) : undefined), w)
+return {
+  // …
+  live: live.readonly,
+  running: list((r) => listed(r) && (r.state === "local" || r.state === "sent")),
+  ended: list((r) => listed(r) && r.endedAt !== undefined),
+  tabBound: derived([store.view, live.readonly], ({ records }, owned) =>
+    records.find((r) => r.state === "local" && listed(r) && owned.has(r.operationId)),
+  ),
+  // …
+}
+```
+
+### Values
+
+Amounts are whole numbers of the token's base units from end to end: a `bigint` in code, and a decimal string where a record has to serialize it. An amount is NEVER a `Number`, and it is never rounded or parsed through a float (`toFixed`, `parseFloat`). It is formatted only when a view shows it.
+
+Facts come from record fields, NEVER from text. Code does not parse a display string, a summary or a label to learn what happened.
+
+### Component state
+
+Local component state only relevant to that view can reside in said view via a `useState` hook or similar, for example: form input, focus, whether a sheet is open or measured layout.
+
+A screen whose steps span several async commands, such as signup or sign-in, uses a screen flow instead. `useScreenFlow` builds it (once per component mount): an in-memory **Store** with the screen's state, one pure transition over it, and the commands that drive it. The flow starts when the screen appears and aborts when the screen goes. The screen reads the flow's state with `useStore` and calls its commands.
+
+A view reads remote values by subscribing to a **Query**, the same way it reads any other **Store**. A lookup as the user types, such as a tag check, is a **Query** keyed by what was typed, and the view debounces the key.
+
+Hooks NEVER return JSX.
+
+#### Example: a screen flow
+
+The sign-in screen's state changes only through its pure transition. Here is what "back" does:
+
+```ts
+export function signInTransition(s: SignInState, e: SignInEvent): SignInState {
+  switch (e.type) {
+    // …
+    case "back":
+      return {
+        ...s,
+        confirming: false,
+        reserved: undefined,
+        confirmError: undefined,
+        typed: "",
+        found: undefined,
+        notice: undefined,
+        selectedTag: e.tag,
+      }
+    // …
+  }
+}
+```
+
+The flow holds that state in one memory **Store**, sends every change through the transition, and offers a read-only view with its commands:
+
+```ts
+const state = memoryStore<SignInState>({
+  shown: false,
+  prepared: "pending",
+  typed: "",
+  // …
+})
+const dispatch = (event: SignInEvent) => state.set(signInTransition(state.get(), event))
+// …
+return {
+  state: state.readonly,
+  // …
+  back() {
+    end("superseded")
+    dropResolve()
+    closeRow()
+    dispatch({ type: "back", tag: route().handle })
+    showScreen(true)
+  },
+}
+```
+
+The screen builds the flow once per mount with `useScreenFlow`, reads its state through `useStore`, and calls its commands:
+
+```tsx
+const flow = useScreenFlow(
+  { navigate, params, nextRoute, gate: { gate, cancel: cancelGate } },
+  (latest) => openSignInFlow({ session: opened, origin: location.origin }, latest),
+)
+const s = useStore(flow.state)
+// …
+const { back, cancel: cancelSignIn, continueSignup, showPasskeys } = flow
+```
+
+`latest` gives the flow the latest render's inputs, such as `navigate`, so a command never acts on a stale one.
+
+## Page, Session, Services, Queries and background Tasks
+
+Shared state has a clear hierarchy.
+
+Everything that belongs to a "global" namespace resides in the **Page**. It is built once from the resolved config. It contains the wallet **Database**, the device settings, the **Page** clock, the prover, the **Page**'s **Services** and **Queries**, and its **Coordinators**.
+
+A **Service** is an object with methods and a lifetime, such as the `ObsidionWallet` or the `ContractService`. Its inputs are other **Services**. It is built once its inputs are ready and its `when` **Store** (if it has one) is true, and it is rebuilt when an input changes. Only flows and **Tasks** use a **Service**: a view NEVER holds one.
+
+A **Query** is a remote value, cached by its arguments, such as a token's immutables per portal or an L1 balance per address. Each key is a live **Store**, so a view subscribes to it with `useStore` and a selector can derive from it. Subscribing loads it if it is stale, and `read()` gives a flow or **Task** a fresh value. It loads again when it is stale and someone reads it, or every `poll` ms while someone subscribes.
+
+A **Coordinator** orders work between callers, such as the prover, the registration state machine, the wallet prompt or the **Session** lock. It is created once at **Page** open, holds no remote data, and shows its state as a **Store**.
+
+A **Session** represents an active wallet that belongs to either a visitor or a signed-in account. It holds that wallet's **Stores**, and it receives the **Page**'s **Services** as inputs. A **Page** has one current **Session**. Signing in makes the account's **Session** current, and switching to another account reloads the **Page**.
+
+Views get the **Session** through `useSession`. Code outside React never reads "the current **Session**". A flow receives the **Session** it runs in from whoever starts it, and awaits the **Services** it needs with `ready()`.
+
+### Background tasks
+
+Any long-lived process is scheduled as a **Task** and orchestrated via the **Runtime**. A **Task** can define a cadence, be woken on demand, declare the **Services** and **Stores** it needs as `needs`, and declare the **Milestones** it waits for as `after`. The **Session** defines **Milestones** to control boot order, and every wait on a **Milestone** is bounded. A **Task** runs while every need is ready, and a run in flight aborts when a **Service** it needs goes away. Inside a run, it reads a **Query** with `read()`. A **Task**'s output is persistent records in **Stores**.
+
+The **Runtime** never runs two copies of a **Task** at once. It aborts a run when the run is no longer needed, and it retries a failed run with a backoff that survives a reload. Components never run their own timers or loops (`setInterval`, `setTimeout`, `*Mount` components). The current time comes from the shared **Page** clock.
+
+#### Example: tasks
+
+A **Task** declares what it needs and when it runs, and the **Runtime** does the rest. This one settles `sent` operations from the chain every 10 seconds, and only while the wallet **Service** is ready:
+
+```ts
+export function operationsSettle({
+  wallet,
+  operations,
+}: {
+  wallet: ServiceInput<Pick<ObsidionWallet, "node">>
+  operations: Pick<Operations, "resolveSent">
+}): Task {
+  return task("operationsSettle", {
+    needs: { wallet },
+    every: RESOLVE_SENT_MS,
+    run: async ({ wallet }) =>
+      void (await bestEffort("unknown", operations.resolveSent(wallet.node))),
+  })
+}
+```
+
+A job that must not compete with boot waits for **Milestones** instead of scheduling itself. Importing an older version's activity runs once, after the balance, the deposit and move replays, and the history are all in:
+
+```ts
+task("historicActivity", {
+  needs: { wallet },
+  after: {
+    firstBalance: true,
+    depositsReplayed: true,
+    movesReplayed: true,
+    historyAtHead: true,
+  },
+  every: "once",
+  run: async () => void (await imports.activity(storageId)),
+})
+```
+
+### Example: reading the page, the session and their services
+
+A **Service** is built from other **Services**. The **Page**'s contract **Service** waits for the wallet, and it rebuilds if the wallet changes:
+
+```ts
+export function openContractService(deps: OpenContractServiceDeps): Service<ContractService> {
+  return service("contractService", { from: [deps.wallet], retry: RETRY }, async ([wallet]) => {
+    // …
+  })
+}
+```
+
+A view gets the **Session** through `useSession`, and takes what it needs from it:
+
+```tsx
+const { sipaDeposits, tasks, wake, page } = useSession()
+```
+
+Page-wide things are reached through the **Session**'s `page`. Here a user's transaction runs on the one prover every **Session** shares:
+
+```ts
+const { operations, page } = session
+// …
+return page.prover.runUserFlow(async () => {
+  // …
+})
+```
+
+A flow waits for a **Service** with `ready()`, and stops waiting if it is aborted:
+
+```ts
+await session.wallet.ready(signal)
+// …
+await session.contractService.ready(signal)
+```
+
+A **Task** never waits. It declares the **Service** in `needs`, and the **Runtime** runs it only once the **Service** is ready, handing it the value:
+
+```ts
+needs: { wallet },
+run: async ({ wallet }) =>
+  void (await bestEffort("unknown", operations.resolveSent(wallet.node))),
+```
+
+### Example: a query
+
+The deposit form caps its amount at the connected wallet's L1 balance. Funds can arrive from another tab or a faucet while the form is open, so the **Query** reads again every 15 seconds while a view subscribes:
+
+```ts
+export function l1Balances(
+  query: QueryFactory,
+  read: (account: Address, token: Address | undefined) => Promise<L1TokenBalance>,
+): L1Balances {
+  return query<Key, L1TokenBalance>("l1TokenBalance", {
+    load: (account, token) => read(account, token),
+    poll: L1_BALANCE_REFRESH_MS,
+    stale: L1_BALANCE_REFRESH_MS,
+  })
+}
+```
+
+The **Page** builds it once. A view subscribes to one key like any other **Store**:
+
+```ts
+return useStore(account && !wrongChain ? page.l1Balance(account, token) : UNREAD, answer)
+```
+
+Code outside views reads a fresh value with `read()`. Here one **Query**'s load reads two others:
+
+```ts
+const tokenImmutablesOf = query<[string], OxideTokenImmutables>("tokenImmutablesOf", {
+  load: async (token, signal) => {
+    const { portal } = await bridgeOf(token).read(signal)
+    return tokenImmutables(portal as Address).read(signal)
+  },
+  stale: 0,
+})
+```
+
+## Operations
+
+Every transaction the user starts has ONE durable operation record, from its first proof to its fate on chain. Its state goes `local → sent → settled | failed`.
+
+- `local`: the wallet is proving or submitting in this tab. Closing the tab loses it.
+- `sent`: the transaction hash is saved. From here the chain decides, and the user can close or reload the tab and pick up where they left off.
+
+The hash is saved durably BEFORE the node receives the transaction. After submitting, if the wallet is unsure what happened, the transaction is treated as pending, not failed, because it may exist. At boot, saved hashes are checked against the chain before anything is marked failed. A record that never started proving is dropped instead of failed.
+
+Every send goes through the **Page**'s prover, a **Coordinator**. It runs one proof at a time and orders them by priority, the user's first and background ones after. A send that arrives while another runs waits its turn.
+
+The operation owns the lifecycle: the state, the hash, the failure, and the start and end times. A domain record, such as a payment link, keeps only its own facts plus the `operationId`, and readers join the two. Everything that asks "is something running?" reads operations only.
+
+A reorg that removes a transaction reopens its operation, which then settles or fails again. The wallet has a single reorg detector.
+
+A user's transaction never runs as a **Task**. The flow the view starts begins the operation and sends it through the prover. **Tasks** may start operations too, such as a deposit address's broadcast, but they wait their turn behind the user's. The flow owns its operation while it is `local`. Once the hash is saved and the flow ends, the **Runtime** finishes it: one **Task** settles `sent` operations from the chain, and another (once per **Session**) drops or fails what an earlier tab left `local`.
+
+From a UX perspective every flow that sends a transaction meets three goals:
+
+1. it shows when the tab can NOT be closed, without blocking the user
+2. it shows when the tab can be closed, and the transaction goes on by itself
+3. after submit, the user can leave, reload or close the browser and pick up where they left off
+
+A bug against any of them is fixed in the operation layer, never in one flow's **Store**.
+
+## Repository structure
+
+### App layout
+
+The wallet app is split by role:
+
+- `app/` composes the **Page**: the entry, the routes, the gates, and the code that builds each **Session**'s **Tasks**
+- `session/` builds the **Session** and the state shared across features, such as the account identity and the connected L1 wallet
+- `platform/` holds the browser adapters only: storage, passkeys, the PXE store, messaging
+- `features/<x>/` holds one domain each: its views, its view selectors, its screen flows and its **Tasks**
+- `ui/` holds presentational parts that never read the **Session**
+
+Features are ranked, and a feature imports only features ranked below it, so there are no cycles. `session/` imports no feature, and `platform/` imports only `platform/`. A component that reads the **Session** and that several features use lives in the lowest feature that owns it. A component that never reads the **Session** goes to `ui/`. Engine logic goes down to front-core.
+
+Which package code belongs in, from core up to the wallet, follows [the package layering](../../CLAUDE.md#package-layering).
+
+### Component structure
+
+A React component lives in a folder, which is named after it. Inside, it keeps its `.tsx` file and, when it has styles of its own, its `.module.css` file. Additionally, a component does not hold user-facing text inside of it, but imports it from a colocated `.copy.ts` file and fills its placeholders with `fmt`. If a component uses a hook or util that no other component uses, it also lives in the same folder. Engine code (**Stores**, selectors, transitions, **Tasks**) never does; the one exception is a screen flow and its transition. Text or styles that several components share live in the nearest shared copy file or stylesheet. There are no barrel `index.ts` files.
+
+#### Example: a view
+
+The line under a deposit address whose broadcast hasn't landed yet. It reads its record from the **Session** through `useStore`, narrowed by a selector, and its Retry button calls the **Store**'s action and then wakes the **Task** that broadcasts:
+
+```tsx
+export function BroadcastStatusRow({
+  address,
+  fallback = copy.waiting,
+}: {
+  address: string
+  fallback?: ReactNode
+}) {
+  const { sipaDeposits, tasks, wake, page } = useSession()
+  const job = useStore(sipaDeposits.view, (set) => selectSipaDeposit(set, address)?.broadcast)
+  // …
+  return (
+    <div className="ww-send-to__note" data-testid="broadcast-status" data-status={status}>
+      {working && <Spinner size={12} />}
+      <span>{line}</span>
+      {status === "retrying" && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-send-to__link"
+          data-testid="broadcast-retry"
+          onClick={() =>
+            void sipaDeposits
+              .apply(address, { type: "broadcastRetry" })
+              .then(() => wake(tasks.sipaBroadcasts))
+          }
+        >
+          {copy.retry}
+        </button>
+      )}
+    </div>
+  )
+}
+```
+
+Every string comes from the folder's copy file:
+
+```ts
+export default {
+  waiting: "Publishing your address shortly",
+  // …
+  retrying: "Couldn't publish yet. Trying again soon",
+  retry: "Re-broadcast",
+} as const
+```
+
+The view never writes the record itself. `apply` runs the deposit's transition, and the woken **Task** does the broadcast.
+
+## Copy and product
+
+Every string the wallet shows was written or vetted by a human. Copy moves verbatim when code moves, and it is NEVER reworded as a side effect of a change. A new state that needs new text gets a new string, which is flagged as proposed in the PR so a human can approve it.
+
+Copy follows [the repo's style rules](../../CLAUDE.md#style): "funds", not "money", US spelling, and "reverted" for an undone transaction.
+
+Background work shows in the notification area. A change follows the design mockups and adds no new surface (a banner, a floating bar, a new modal) that the mockups don't have.
+
+Do not invent new names for the concepts that already exist in the wallet or this document (**Database**, **Store**, **Service**, **Query**, **Task**...). In case of conflict, this document prevails.
+
+## Error handling
+
+The wallet only ever throws named errors, using the `WalletError` class with a code from a closed set. Lower packages, such as the sdk, throw their own typed errors and the wallet converts them into a code with `toFailure`. Errors never declare their messages in plain English, but use codes that then can be translated into human-readable copy. If an error is to be persisted in a **Store**'s record, it holds the error code and NEVER copy. The record may also store additional debug detail that is never shown to the user.
+
+The wallet only catches errors in three places:
+
+- where it calls I/O, to convert the error into a code
+- at the screen level, to show it
+- in `bestEffort`, for work whose failure must not fail the caller, which logs it under a code
+
+An error is never swallowed (`.catch(() => {})`), and its message never reaches the UI.
+
+### Example: errors
+
+The operations **Store** refuses to begin an operation that is already running or already sent. It throws a code, and the second argument is debug detail that is never shown:
+
+```ts
+if (live.get().has(operationId) || beginning.has(operationId))
+  throw new WalletError("operation.running", operationId)
+const held = store.view.get().records.find((r) => r.operationId === operationId)
+if (held?.state === "sent" || held?.state === "settled")
+  throw new WalletError("operation.sent", operationId)
+```
+
+The words for each code live with the views:
+
+```ts
+export default {
+  // …
+  "operation.running": "This transaction is already in progress.",
+  "operation.sent": "This transaction was already sent.",
+  "unknown": "Something went wrong. Try again.",
+} as const satisfies Partial<Record<ErrorCode, string>>
+```
+
+A screen turns any error into words with one function, so raw error text never renders:
+
+```ts
+export function errorMessage(e: unknown): string {
+  return errorCopy(e) ?? (isPasskeyPolicyError(e) ? e.message : copy.unknown)
+}
+```
+
+A record that fails stores the code the same way. An error from a lower package gets a fallback code, and its message survives only as debug detail:
+
+```ts
+failure: toFailure(err, "deposit.broadcastFailed"),
+```
+
+## Edge cases and accidental complexity
+
+Before covering edge cases, it is very important to assess whether the mentioned case can ever happen in the live environment. A case needs no guard, fallback or error type (and existing ones should be deleted) when it is ruled out by:
+
+- its types
+- a **Store** invariant
+- every caller
+- the platform (the wallet runs in a single tab)
+- the pinned upstream code
+
+Cases that do happen must always be handled:
+
+- network failures
+- reorgs
+- a crash at any `await`
+- data from older builds
+- anything that could strand funds
+
+We should avoid accidental complexity at all costs, since it often leads to code designed around the wrong constraints. When a bug class recurs, delete the layer that causes it instead of adding a primitive to patch it.
+
+Every concern that cuts across features has ONE owner: boot order (the **Milestones**), reorgs (the one reorg detector), whether the tab can close (the operations), proving order (the prover), each remote value (its one **Query**), and retrying work (the **Runtime**'s backoff). A fix extends that owner. It never adds a second path or a check at each call site.
+
+The single tab is a guarantee, not an assumption. The PXE's database takes an exclusive lock, and the wallet refuses to run in a second tab. Never build cross-tab locks, storage events, leader election or reload paths. A finding that only matters with two live tabs is not a bug.
+
+## Testing strategy
+
+Testing should be done on actual logic from the engine, avoiding React/view tests as much as possible. Components should be written in a way that allows this, so most of the repo's tests can run in plain node environments. The end-to-end journeys are the safety net for screens. Never change their assertions to make them pass.
+
+Engine tests replace real dependencies with in-memory fakes of their public interfaces. Every fake has a contract test that runs the same cases against the real implementation, so the fake can't drift from it. A fake never computes a value the code derives, such as a nullifier, an address or a key, from inputs the test controls. A test like that passes whatever key production uses. Stub such values at the boundary, and test the real derivation once, against the real implementation with a real account.
+
+A test asserts what a caller observes, such as a return value or stored state. It has to earn its place: it covers a line or branch no other test covers, it pins an ordering that coverage can't see (a race, a reorg, a crash between writes), or it is the only test that asserts idempotency, a security check, drift from another copy (`vendor/oxide`, `iac` or another package), an invariant, a migration case or a review fix.
+
+Tests NEVER:
+
+- mock the wallet's own modules, the design system or the router (`vi.mock`)
+- read source files
+- assert copy text
+- use snapshots
+- assert that a mock or fake behaves as configured
+- only check the arguments a call received
+
+Before relying on a shortcut ("this skips the claim", "this costs nothing"), prove it fires: a log count, an end-to-end run, or a test that fails when it is removed. A fast path that never fires hides behind the slow path, so tests pass and the docs read as true. Fix it or delete it, along with its docs.
+
+## Linter
+
+These rules are enforced to the maximum possible extent via `eslint`, the repo's `debt-check` and the strict TypeScript config every package extends. A rule without an automated check is debt, and whoever finds it adds the check. Rules are never weakened to make a check pass.
+
+Disabling a rule is not allowed unless the disabling comment names the debt-removal issue that will remove it (`-- ZKM-<n>`). A disable covers one line and names the rules it turns off, and a disable that suppresses nothing fails. The number of disables for each issue can only go down, and the work that closes an issue deletes all of them.
+
+## Performance
+
+The wallet has to run on constrained mobile devices, so performance has to be taken into serious consideration. The boot order and **Milestones** are designed to give the user feedback and reassurance on the status of their funds as soon as possible. The target is an operational app (balance settled, history loaded), not first paint. Avoid:
+
+- unbounded searches or scans of the chains (both L1 and L2)
+- scans or reads whose RPC calls grow with the number of items (both L1 and L2): a pass should have a fixed request budget
+- unbounded concurrency on heavy tasks
+- saturating PXE's serialized job queue
+
+Do:
+
+- batch RPC calls
+- read public status directly from the L2 node, not through the PXE
+- bound scans with cursors
+- load contract artifacts with `await import`
+- poll a value only while a view subscribes to it: polls follow the **Page**'s pace, pause while the tab is hidden, and stop for good once `final` says the value can no longer change
+- read each remote value through its one **Query**, so every caller shares one cached value and one load in flight
+
+Measure performance against the production RPC. Public and staging endpoints rate-limit, drop logs and answer at different speeds, so numbers taken on them describe the endpoint, not the wallet.
+
+## Removing debt
+
+It is important to remove technical debt as we go. We should attempt to do so as we implement new features, and leave the code we touched in a better state than we found it. New code never adds debt: the number of tagged disables and known violations in `debt-check`'s layout baseline can only go down.
+
+All debt, fixed or left behind, should be tied to an issue in the web-wallet refactor project (which should be checked first in case an issue already exists): https://linear.app/aztec-labs/project/web-wallet-in-place-refactor-4555c0d56707
+
+A change that leaves debt names it in the PR and issue that removes it. A change opens a new issue only if it closes at least as many.
+
+A change deletes what it replaces. When new code takes over a job, the old path goes in the same change, or in the same PR stack: there are no shims, no compatibility layers and no flag that keeps both alive.
+
+A smaller diff never justifies breaking a rule. When a change has to choose, the cleaner option wins, even if the diff is bigger.
+
+## When to stop and ask
+
+Stop and ask, instead of guessing, when:
+
+- a change would alter user-visible behavior, the meaning of stored data, analytics event names, or an end-to-end assertion, and nobody approved it
+- a design choice isn't settled by these rules or by the task
+- one of these rules seems to block the change: don't work around it
+- the fix needs a new record type, **Store** or abstraction
+- the change would need to copy or patch `@oxide/*` or `@aztec/*` logic: fix it upstream instead
+- something in the environment fails (a build output, the sandbox, OPFS) and the change didn't cause it: report it, don't repair it
+
+Declining a review finding, with a reason, is a valid outcome. A review finding is closed when a review of the current code drops it, not when someone replies to it. Automated reviewers such as Greptile keep a finding in their summary until a fix lands or they accept the reasoning, so check the summary as well as the threads before calling a PR done.

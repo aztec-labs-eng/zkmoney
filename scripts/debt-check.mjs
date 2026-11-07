@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks the lines a refactor slice adds against the preamble rules that lint does not cover
-// (docs/proposals/web-wallet-refactor-preamble.md). Usage:
+// Checks the lines a refactor slice adds against the wallet rules that lint does not cover (the
+// checks table in docs/proposals/web-wallet-refactor-preamble.md). Usage:
 //   node scripts/debt-check.mjs [base] [--write-layout-baseline]
 // A line ending in `// debt-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The lines count from the merge base with the target branch, main unless CI3 names another

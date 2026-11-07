@@ -156,7 +156,10 @@ function omitPrivateTest(path) {
   }
   return false
 }
+// The wallet packages' agent docs link to docs/conventions/wallet-architecture.md, which is not exported.
+const agentDocLink = /^packages\/[^/]+\/(CLAUDE|AGENTS)\.md$/
 for (const path of privateFiles) {
+  if (agentDocLink.test(path)) continue
   if ((under(path, walletRoots) || projectFiles.includes(path)) && !omitPrivateTest(path)) copyFile(repo, path)
 }
 
