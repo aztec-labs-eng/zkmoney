@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from "react"
 import { Network } from "@obsidion/core/constants"
 import { useResource } from "@obsidion/front-core"
 import { formatGwei, parseGwei } from "viem"
-import { l1PublicClient } from "../config/oxideTuple"
-import { pauseWhenHidden } from "../platform/visibilityScheduler"
-import { Warning } from "./Warning"
-import { useSession } from "../session/session"
+import { l1PublicClient } from "../../../config/oxideTuple"
+import { pauseWhenHidden } from "../../../platform/visibilityScheduler"
+import { Warning } from "../../../ui/Warning"
+import { useSession } from "../../../session/session"
 
 const HIGH_GAS = parseGwei("1")
 const POLL_MS = 60_000
