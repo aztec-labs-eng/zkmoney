@@ -57,20 +57,24 @@ describe("query", () => {
 
   const highOrOld = (v: number, age: number) => v > 1 || age > 5_000
   it("returns a fresh cached value during a load, and a stale one joins the load", async () => {
-    const { query } = page()
+    // Signalled: the poll loads only on a wake.
+    const { query, pace } = page({ signalled: true })
     const { calls, load } = loads<number>()
     let rule = false
-    const entry = query("q", { load, stale: () => rule })()
-    const first = entry.read()
+    const entry = query("q", { load, stale: () => rule, poll: 5_000 })()
+    const off = subscribe(entry)
     calls[0].done.resolve(1)
-    await first
-    entry.refresh()
+    await flush()
+    pace.wake()
+    await flush()
+    expect(calls).toHaveLength(2)
     await expect(entry.read()).resolves.toBe(1)
     rule = true
     const joined = entry.read()
     calls[1].done.resolve(2)
     await expect(joined).resolves.toBe(2)
     expect(calls).toHaveLength(2)
+    off()
   })
 
   it.each([
@@ -329,6 +333,21 @@ describe("query", () => {
     calls[1].done.resolve(2)
     await expect(waiting).resolves.toBe(2)
     expect(entry.get()).toMatchObject({ value: 2 })
+  })
+
+  it("serves no cached value to a read after refresh until the new load lands", async () => {
+    const { query } = page()
+    const { calls, load } = loads<number>()
+    const entry = query("q", { load })()
+    const first = entry.read()
+    calls[0].done.resolve(1)
+    await expect(first).resolves.toBe(1)
+    entry.refresh()
+    const after = entry.read()
+    calls[1].done.resolve(2)
+    await expect(after).resolves.toBe(2)
+    await expect(entry.read()).resolves.toBe(2)
+    expect(calls).toHaveLength(2)
   })
 
   it("stops waiting in read() on abort, while the load still fills the entry", async () => {

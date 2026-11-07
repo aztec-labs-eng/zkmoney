@@ -22,7 +22,7 @@ export interface QueryEntry<T> extends ReadonlyStore<QueryState<T>> {
   readonly name: string
   /** A fresh value: the cached one if not stale, else that of the load in flight or a new one. */
   read(signal?: AbortSignal): Promise<T>
-  /** Reads again now. A load in flight is dropped for the new one. */
+  /** Reads again now, and a `read()` until it lands waits for it. A load in flight is dropped. */
   refresh(): void
 }
 
@@ -104,6 +104,8 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
       let run: AbortController | undefined
       let loadedAt = 0
       let latched = false
+      /** A refresh asked for a new value: the cached one is not fresh until a load lands. */
+      let refreshed = false
       let subscribed = false
       let failures = 0
       /**
@@ -117,6 +119,7 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
 
       const fresh = (s: QueryState<T>) =>
         s.status === "ready" &&
+        !refreshed &&
         (latched || (dueAt === undefined && !stale(s.value, now() - loadedAt)))
 
       const stopPoll = () => {
@@ -165,6 +168,7 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
           (value) => {
             if (current.signal.aborted) return
             run = undefined
+            refreshed = false
             failures = 0
             dueAt = undefined
             loadedAt = now()
@@ -177,6 +181,7 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
           (error: unknown) => {
             if (current.signal.aborted) return
             run = undefined
+            refreshed = false
             logger.warn(`[query] ${entryName} failed:`, error)
             const settle = taken()
             if (!backoff) dueAt = now()
@@ -245,7 +250,10 @@ export function queries({ pace, visible, now = Date.now }: QueryDeps) {
             if (!run) load()
           })
         },
-        refresh: load,
+        refresh() {
+          refreshed = true
+          load()
+        },
       }
     }
   }
