@@ -290,7 +290,8 @@ const RAIL_RECHECK_MS = 12_000
 /**
  * The one reader of whether the account can ride the sponsored rail: the route gate and the upgrade
  * subscribe to it. Asked again while pending and subscribed, so a held screen opens on its own; a
- * message the rollup has yet to import is waited on through the node, then asked again.
+ * message the rollup has yet to import is waited on through the node, then asked again. Its inputs
+ * are released when the session ends.
  */
 export function sponsoredRail(
   needs: {
@@ -299,6 +300,7 @@ export function sponsoredRail(
     contractService: Resource<ContractService>
   },
   session: ClaimSponsorDeps["session"],
+  ended: AbortSignal,
   rail = { read: sponsoredRailPending, imported: waitForRegistrationMessage },
 ): QueryEntry<RegistrationPending | false> {
   const inputs = service(
@@ -306,6 +308,7 @@ export function sponsoredRail(
     { from: [needs.wallet, needs.account, needs.contractService], retry: "manual" },
     async (ready) => ready,
   )
+  ended.addEventListener("abort", () => inputs.close(), { once: true })
   return session.page.query<[], RegistrationPending | false>("sponsoredRail", {
     async load(signal) {
       const [wallet, account, contractService] = await inputs.ready(signal)

@@ -507,7 +507,7 @@ export function sessionTasks(session: Core) {
     )
   }
   const railPending: RailQuery = account
-    ? sponsoredRail({ wallet, account, contractService }, session)
+    ? sponsoredRail({ wallet, account, contractService }, session, session.ended.signal)
     : UNREAD_RAIL
   const sipaAddresses =
     sipaKeys &&

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@obsidion/core/cadence"
-import { fixed, memoryStore, queries } from "@obsidion/front-core"
+import { fixed, memoryStore, queries, type Resource } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
 import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
@@ -15,19 +15,44 @@ const IMPORT: RegistrationPending = { pending: "import", messageHash: Fr.ONE }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
+/** A page-owned input that counts the listeners it holds. */
+function pageInput<T>(name: string, value: T) {
+  const input = fixed(name, value)
+  const held = { listeners: 0 }
+  const counted: Resource<T> = {
+    ...input,
+    subscribe(listener) {
+      held.listeners++
+      const off = input.subscribe(listener)
+      let done = false
+      return () => {
+        if (done) return
+        done = true
+        held.listeners--
+        off()
+      }
+    },
+  }
+  return { input: counted, held }
+}
+
 /** A rail whose reads answer `answers` in turn, then the last one again. */
 function rail(answers: (RegistrationPending | false)[], read?: typeof sponsoredRailPending) {
   const pace = createPace({ signalled: true })
   const query = queries({ pace, visible: memoryStore(true).readonly })
   let imported = () => {}
   let reads = 0
+  const wallet = pageInput("wallet", { node: {} } as ObsidionWallet)
+  const contractService = pageInput("contractService", {} as ContractService)
+  const ended = new AbortController()
   const entry = sponsoredRail(
     {
-      wallet: fixed("wallet", { node: {} } as ObsidionWallet),
-      contractService: fixed("contractService", {} as ContractService),
+      wallet: wallet.input,
+      contractService: contractService.input,
       account: fixed("account", {} as ObsidionAccount),
     },
     { page: { query } } as unknown as ClaimSponsorDeps["session"],
+    ended.signal,
     {
       read:
         read ?? (async () => answers[Math.min(reads++, answers.length - 1)] as RegistrationPending),
@@ -35,6 +60,9 @@ function rail(answers: (RegistrationPending | false)[], read?: typeof sponsoredR
     },
   )
   return {
+    /** Listeners the rail holds on the page's wallet and contract service. */
+    pageListeners: () => wallet.held.listeners + contractService.held.listeners,
+    end: () => ended.abort(),
     reads: () => reads,
     pace,
     imported: () => imported(),
@@ -71,6 +99,13 @@ describe("sponsoredRail", () => {
     await settle()
     expect([r.reads(), r.value()]).toEqual([2, false])
     off()
+  })
+
+  it("releases the page's wallet and contract service when the session ends", async () => {
+    const r = rail([MESSAGE])
+    expect(r.pageListeners()).toBeGreaterThan(0)
+    r.end()
+    expect(r.pageListeners()).toBe(0)
   })
 
   it("keeps a read that cannot answer as read-error", async () => {
