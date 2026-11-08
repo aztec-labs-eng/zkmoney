@@ -12,7 +12,7 @@ import {
   useStore,
   type AddressRoute,
   type UnresolvedSend,
-  useResource,
+  serviceStatus,
 } from "@obsidion/front-core"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
@@ -89,6 +89,7 @@ import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt } from "../../../lib/fmt"
 import depositCopy from "./DepositScreen.copy"
 import styles from "./DepositScreen.module.css"
+import { useOpened } from "../../../ui/useScreenFlow"
 
 /** How long the sheet says "Address copied!" before it waits for the funds. */
 const COPIED_MS = 2_000
@@ -198,10 +199,8 @@ function DepositScreenBody({
     }
   }, [owed, navigate, onClose])
   const session = useSession()
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const contractService = useResource(session.contractService)
+  const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
+  const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const { sipaAddresses } = session
   const { config } = session.page
   const { l1Chain, l1ChainId, l1RpcUrl, oxideProfile } = config
@@ -212,11 +211,11 @@ function DepositScreenBody({
   // Read by callbacks the funding poll holds, so a new ask does not restart the poll.
   const targetRef = useRef(target)
   targetRef.current = target
-  const addresses = (obsidionWallet && contractService && !claiming && sipaAddresses) || undefined
+  const addresses = (walletBuilt && contracts && !claiming && sipaAddresses) || undefined
   const [sheetOpen, setSheetOpen] = useState(false)
   const account = identity?.address
-  const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (live) =>
-    openDepositHandOutFlow(live, session.sipaDeposits.view, friendlyError),
+  const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (latest) =>
+    openDepositHandOutFlow(latest, session.sipaDeposits.view, friendlyError),
   )
   const { address: deposit, running, capped, failed: resolveFailed } = useStore(handOut.state)
   const generating = !!running
@@ -303,11 +302,7 @@ function DepositScreenBody({
   const quoteLoading = fee == null && !factsFailed
   const reloadFacts = () => setFactsAttempt((n) => n + 1)
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 once per opening
-  }, [])
+  useOpened(() => fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined))
   const reportedOwed = useRef(false)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
@@ -402,7 +397,7 @@ function DepositScreenBody({
   const maxSend = maximumSendAtomic(route, valuation)
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity({ kind: "active", token: token.settlesIn })
-  const arrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node)
+  const arrivalMinutes = useDepositArrivalMinutes()
   const capacityEligibility = targetEligibility(capacity, { status: "unknown" })
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
@@ -651,6 +646,7 @@ function DepositScreenBody({
     void copy(shown.address).then((ok) => {
       if (!ok || step !== "address") return
       clearTimeout(waitTimer.current)
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1806
       waitTimer.current = setTimeout(() => setStep("awaiting"), COPIED_MS)
     })
   }
@@ -841,6 +837,7 @@ function DepositScreenBody({
           address={shown?.address}
           paymentUri={paymentUri}
           publishing={!!shown?.publishing}
+          // eslint-disable-next-line local/message-in-state -- ZKM-1895
           creatingNote={capped ? new AddressesPublishingError().message : undefined}
           canCopy={ready}
           copied={copied}

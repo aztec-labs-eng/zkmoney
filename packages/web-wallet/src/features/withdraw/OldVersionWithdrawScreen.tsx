@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { isAddress, type Address, type Hex } from "viem"
 import { WALLET_TOKEN_SYMBOL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { readyValue, savingsValue, useSavingsPosition } from "@obsidion/front-core"
+import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
@@ -91,7 +91,7 @@ async function scanSources(config: WebWalletConfig, sources: readonly Withdrawab
 
 /** The own-wallet route's gas, in USD: every refund it sends, at the withdrawal subsidy's model. */
 async function refundGasUsd({ config, chain }: PageFacts, reads: readonly SourceRead[]) {
-  const subsidy = (await readyValue(chain.oxideTuple)).withdrawalSubsidy
+  const subsidy = (await chain.oxideTuple.read()).withdrawalSubsidy
   if (!subsidy) return undefined
   const kinds = reads.flatMap(({ read }) => planFrozenSelfRefunds(read).map((batch) => batch.kind))
   if (!kinds.length) return undefined

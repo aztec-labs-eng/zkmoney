@@ -54,11 +54,12 @@ export function useFundingCapacity(input: {
   const { page } = useSession()
 
   // Another row is another bucket: neither the last key nor its failure carries over.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
+  const [keyRow, setKeyRow] = useState(rowToken)
+  if (keyRow !== rowToken) {
+    setKeyRow(rowToken)
     setKey(undefined)
     setKeyFailed(false)
-  }, [rowToken])
+  }
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
@@ -75,6 +76,7 @@ export function useFundingCapacity(input: {
         if (stale) return
         setKeyFailed(true)
         // Tries again on the store's poll interval, so a failed manifest fetch does not stick until a reload.
+        // eslint-disable-next-line local/timer-in-view -- ZKM-1806
         again = setTimeout(
           () => setKeyAttempt((n) => n + 1),
           DEFAULT_PORTAL_CAPACITY_POLICY.refreshMs,

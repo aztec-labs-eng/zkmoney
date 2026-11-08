@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { deriveBootstrapKey, persistedRotation } from "@obsidion/front-core"
+import { deriveBootstrapKey, fixed, persistedRotation } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import {
   encodeUserHandle,
@@ -105,7 +105,6 @@ vi.mock("../../../src/features/registration/claimSponsorship", async (importOrig
   ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: async () => fakes.sponsor,
 }))
-vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: fakes.recover,
   linkRefundable: fakes.linkRefundable,
@@ -160,12 +159,13 @@ const view = (records: () => unknown[]) => ({
   get: () => ({ records: records(), loaded: true, failed: false }),
   subscribe: () => () => {},
 })
-/** The open session, with the paylink and operation rows this file drives, over `rotations`. */
-const sessionWith = (rotations: unknown = fakes.store): Session =>
+/** The open session over `wallet`, with the paylink and operation rows this file drives, over `rotations`. */
+const sessionWith = (rotations: unknown = fakes.store, wallet: unknown = {}): Session =>
   Object.assign(Object.create(openTestSession()), {
     paylinks: { view: view(() => fakes.rows) },
     operations: { view: view(() => fakes.ops) },
     backupRotations: rotations,
+    wallet: fixed("wallet", wallet),
   })
 
 describe("buildBackupAddDeps", () => {
@@ -194,8 +194,7 @@ describe("buildBackupAddDeps", () => {
 
     const rotations = testRotations()
     const picked = await buildBackupAddDeps({
-      session: sessionWith(rotations),
-      wallet,
+      session: sessionWith(rotations, wallet),
       owner: OWNER,
       choice: "phone",
     })
@@ -213,8 +212,7 @@ describe("buildBackupAddDeps", () => {
     })
 
     const unpicked = await buildBackupAddDeps({
-      session: sessionWith(rotations),
-      wallet,
+      session: sessionWith(rotations, wallet),
       owner: OWNER,
     })
     await unpicked.create(ceremony, observe)
@@ -297,7 +295,7 @@ describe("the route check", () => {
     const wallet = {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
     } as unknown as ObsidionWallet
-    return buildBackupFlowDeps({ wallet, owner: RECORD_OWNER, session: sessionWith() })
+    return buildBackupFlowDeps({ owner: RECORD_OWNER, session: sessionWith(undefined, wallet) })
   }
 
   it("parks on the route when the chain refuses the sweep", async () => {
@@ -362,9 +360,8 @@ describe("the move's send", () => {
     } as unknown as ObsidionWallet
     return {
       deps: await buildBackupFlowDeps({
-        wallet,
         owner: RECORD_OWNER,
-        session: sessionWith(),
+        session: sessionWith(undefined, wallet),
       }),
       wallet,
       contractService,
@@ -431,9 +428,8 @@ describe("the move's paylinks", () => {
       node: {},
     } as unknown as ObsidionWallet
     return buildBackupFlowDeps({
-      wallet,
       owner: RECORD_OWNER,
-      session: sessionWith(),
+      session: sessionWith(undefined, wallet),
     })
   }
 
@@ -544,9 +540,8 @@ describe("the move's tokens", () => {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
     } as unknown as ObsidionWallet
     return buildBackupFlowDeps({
-      wallet,
       owner: RECORD_OWNER,
-      session: sessionWith(),
+      session: sessionWith(undefined, wallet),
     })
   }
 
@@ -630,7 +625,6 @@ describe("the stranded deposit's recovery", () => {
     fakes.generations.mockReset()
     openTestSession({ contractService: {} })
     return buildBackupFlowDeps({
-      wallet: {} as ObsidionWallet,
       owner,
       session: sessionWith(),
     })
@@ -742,9 +736,8 @@ describe("the re-root", () => {
       }),
     } as unknown as ObsidionWallet
     const deps = await buildBackupFlowDeps({
-      wallet,
       owner: RECORD_OWNER,
-      session: sessionWith(),
+      session: sessionWith(undefined, wallet),
     })
 
     await deps.reroot(signedRecord(), async () => {})

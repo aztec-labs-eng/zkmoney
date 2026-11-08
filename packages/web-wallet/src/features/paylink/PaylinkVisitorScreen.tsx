@@ -5,8 +5,8 @@ import {
   canSelfFinalizeWithdrawal,
   withdrawalAmounts,
   type WithdrawalRecord,
+  memoryStore,
   useStore,
-  useResource,
 } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { fireEvent, fireOnboardingEvent, reportLanding } from "../../lib/analytics"
@@ -53,6 +53,9 @@ import { CLOSED_LINK_COPY } from "./claimWindow"
 import { senderLine } from "./senderLine"
 import type { PaymentLink } from "./types"
 import { useSession } from "../../session/session"
+import { useOpened } from "../../ui/useScreenFlow"
+
+const NO_CLOCK = memoryStore(0).readonly
 
 /** A typed name's own schedule, base units: what a link with no ticket pays for it. */
 const NAME_SCHEDULE = {
@@ -92,13 +95,11 @@ export function PaylinkVisitorScreen({
   const { state: routeState } = useLocation()
   const session = useSession()
   const { config } = session.page
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const obsidionWallet = useResource(session.wallet)
   const device = useStore(session.device)
   // A claim is offered only once the window is known to be open; the chain refuses one before.
-  const chainNow = usePolledChainSeconds(obsidionWallet?.node)
+  const chainNow = usePolledChainSeconds()
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
-  const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node)
+  const countdown = useClaimCountdown(claimWait, chainNow, session.wallet, session.page.seconds)
   // The status reads stopped without the note, so the cash-out waits on a re-read.
   const unreadable =
     statusSettled && link.status === "unclaimed" && (noteMissed || link.claimableFrom == null)
@@ -111,15 +112,12 @@ export function PaylinkVisitorScreen({
   const [cashOut, setCashOut] = useState(false)
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [exit, setExit] = useState<"finalize" | SwapExitReason | null>(null)
-  // The manual exits open on elapsed time, not on a record write, so the page re-reads the clock.
-  const [now, setNow] = useState(Date.now)
+  // The manual exits open on elapsed time, not on a record write, so the page re-reads the clock
+  // once the burn is sent.
+  const [openedAt] = useState(Date.now)
   const burned = !!withdrawal?.l2TxHash
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (!burned) return
-    const id = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(id)
-  }, [burned])
+  const { wallClock } = useSession().page
+  const now = useStore(burned ? wallClock : NO_CLOCK, (t) => (burned ? t : openedAt))
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
@@ -131,8 +129,7 @@ export function PaylinkVisitorScreen({
   useEffect(() => {
     stashClaimLink(tabStash, link.fragment)
   }, [link.fragment])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => reportLanding("paylink"), [])
+  useOpened(() => reportLanding("paylink"))
 
   // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
   // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration

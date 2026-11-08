@@ -1,5 +1,5 @@
 import { Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
-import { useCallback, useSyncExternalStore } from "react"
+import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   bestEffort,
@@ -9,7 +9,6 @@ import {
   type NotificationEntry,
   type OperationRecord,
 } from "@obsidion/front-core"
-import { createExternalState } from "../../lib/externalState"
 import { fmt } from "../../lib/fmt"
 import { rowTimestamp } from "../format"
 import { Modal } from "../Modal"
@@ -26,12 +25,10 @@ import { pendingTicketRegistration } from "../../features/paylink/ticketContinua
 import { TabLine, type TabPlace } from "../../features/operations/TabLine"
 import styles from "./NotificationsPanel.module.css"
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const panelOpen = createExternalState(false)
-
-/** Panel visibility, shared so any flow can open what the bell owns. */
+/** Panel visibility, the page's, so any flow can open what the bell owns. */
 export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] {
-  return [useSyncExternalStore(panelOpen.subscribe, panelOpen.get), panelOpen.set]
+  const open = useSession().page.notificationsOpen
+  return [useStore(open), open.set]
 }
 
 /** SF Symbol names the entries carry → web-ds glyphs. */
@@ -168,6 +165,37 @@ export function freshToasts(
       !seen.has(toastKey(e)) &&
       (e.firstSeenAt >= since || seen.has(toastKey({ ...e, pending: true }))),
   )
+}
+
+/** A bell's toasts: the listed entries' keys, the queue (head first) and whether the panel is open. */
+export interface Toasts {
+  /** Null until the list first hydrates. */
+  seen: Set<string> | null
+  queue: NotificationEntry[]
+  open: boolean
+}
+
+/**
+ * The toasts after the bell reads its list: fresh entries join the queue, opening the panel empties
+ * it, and an entry that left the list leaves the queue. Returns `toasts` itself when nothing changed.
+ * `seen` holds the listed entries' keys only, so an entry forgotten and listed again toasts again.
+ */
+export function nextToasts(
+  toasts: Toasts,
+  list: { entries: NotificationEntry[]; hydrated: boolean; open: boolean; since: number },
+): Toasts {
+  let { seen, queue } = toasts
+  if (list.hydrated) {
+    const keys = new Set(list.entries.map(toastKey))
+    const fresh = seen ? freshToasts(list.entries, seen, list.since) : []
+    if (fresh.length) queue = [...queue, ...fresh]
+    if (!seen || keys.size !== seen.size || [...keys].some((k) => !seen?.has(k))) seen = keys
+  }
+  if (list.open && !toasts.open && queue.length) queue = []
+  const listed = new Set(list.entries.map((e) => e.id))
+  if (queue.some((e) => !listed.has(e.id))) queue = queue.filter((e) => listed.has(e.id))
+  if (seen === toasts.seen && queue === toasts.queue && list.open === toasts.open) return toasts
+  return { seen, queue, open: list.open }
 }
 
 /**

@@ -23,7 +23,6 @@ import {
   getAuthKeys,
   getUserRecord,
   hasUserRecord,
-  packU128LimbsToBytes32,
   readBlessedIntent,
   readSIPAImplementation,
   type AddPasskeyIntent,
@@ -33,7 +32,7 @@ import {
   type UserRecordArg,
 } from "@oxide/l1-contracts"
 import {
-  ADD_PASSKEY_CALL_GAS,
+  MAX_ADD_PASSKEY_CALL_GAS,
   buildAddPasskeySipa,
   buildAddPasskeySweep,
   buildAddPasskeyUserOp,
@@ -101,10 +100,7 @@ export interface BackupPasskeyAdd {
   envelope: Hex
 }
 
-/**
- * The longest credential id a backup may carry: four storage words past the envelope keep the
- * sweep under the subsidy's gas ceiling at oxide's fixed per-add allowance.
- */
+/** The longest credential id a backup may carry: the longest oxide's add-passkey tests run. */
 export const MAX_BACKUP_CREDENTIAL_ID_BYTES = 128
 /** WebAuthn's floor, which the on-chain reader also holds the appended id to. */
 const MIN_BACKUP_CREDENTIAL_ID_BYTES = 16
@@ -122,8 +118,8 @@ export class BackupCredentialIdLengthError extends Error {
 
 /**
  * The bytes the installed key's metadata carries behind oxide's prefix: the envelope, then the raw
- * credential id, so a sign-in can name a passkey the browser cannot list. Refuses an id the
- * rotation's gas cannot store.
+ * credential id, so a sign-in can name a passkey the browser cannot list. Refuses an id outside
+ * the backup length.
  */
 export function backupKeyPayload(add: BackupPasskeyAdd): Hex {
   const bytes = size(add.credentialId)
@@ -678,7 +674,7 @@ export async function verifyPersistedRotation(
   }
   if (!sameKey(intent.key, record.add.pubkey)) return corrupt("the key")
   if (!sameHex(intent.metadata, backupKeyEntry(record.add).metadata)) return corrupt("the metadata")
-  if (!sameWord(intent.accountGasLimits, ADD_PASSKEY_GAS_LIMITS)) return corrupt("the gas limits")
+  if (!isAddPasskeyGasLimits(intent.accountGasLimits)) return corrupt("the gas limits")
 
   const userOpHash = rotationUserOpHash(client, intent, tuple)
   const check = verifyWebAuthnUserOpSignature(record.signature, rootKey.key, userOpHash)
@@ -701,11 +697,21 @@ export async function verifyPersistedRotation(
   }
 }
 
-/** The gas limits oxide's add-passkey builder declares, packed: the only limits the wallet signs or verifies. */
-export const ADD_PASSKEY_GAS_LIMITS: Hex = packU128LimbsToBytes32(
-  USER_OP_VERIFICATION_GAS,
-  ADD_PASSKEY_CALL_GAS,
-)
+const U128_MASK = (1n << 128n) - 1n
+
+/**
+ * Whether packed gas limits are ones oxide's add-passkey builder signs: its verification gas, and a
+ * call gas from its chain estimate, which it caps. The only limits the wallet signs or verifies.
+ */
+export function isAddPasskeyGasLimits(accountGasLimits: Hex): boolean {
+  // The operation hash encodes the word as written, so only its 32-byte spelling is the value checked.
+  if (!/^0x[0-9a-fA-F]{64}$/.test(accountGasLimits)) return false
+  const word = BigInt(accountGasLimits)
+  const callGas = word & U128_MASK
+  return (
+    word >> 128n === USER_OP_VERIFICATION_GAS && callGas > 0n && callGas <= MAX_ADD_PASSKEY_CALL_GAS
+  )
+}
 
 /** The clone's immutable targets: the registry the record is written to and the portal it notifies. */
 export interface RotationTargets {

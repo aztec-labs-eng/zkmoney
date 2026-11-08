@@ -97,6 +97,7 @@ import { testWalletDbs } from "../../../support/fakeWalletDb"
 import { defaultConfig, seedDeviceKeys } from "../../../support/page"
 import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
 import { openTestSession } from "../../../support/session"
+import { testQuery } from "../../../support/query"
 
 testWalletDbs()
 
@@ -122,7 +123,7 @@ function fundingStore() {
       txAmountCapAtomic: 10_000n * DAI,
     }),
     policy: { maxHeadAgeMs: Infinity },
-    visibility: { isVisible: () => true, onResume: () => () => {} },
+    query: testQuery(),
   })
 }
 

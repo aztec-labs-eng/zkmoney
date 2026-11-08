@@ -9,7 +9,8 @@ import type {
   EnsClient,
   EnsNames,
   RegistryTagResolution,
-  Resource,
+  QueryEntry,
+  Service,
   SkyFactoryPortals,
   SipaRecordRoute,
   SkySavings,
@@ -24,92 +25,89 @@ import type {
   WithdrawalExecutor,
   WithdrawalExecutorKind,
 } from "@obsidion/sdk"
-import type { Address, Hex, PublicClient } from "viem"
+import type { Address, Hex } from "viem"
 import type { webBroadcasterArtifact } from "../config/classArtifacts"
 import type { WebWalletConfig } from "../config/env"
 import type { OxideEnv } from "../config/oxideTuple"
 
-/** A read a caller about to act on its value builds again now. */
-export type Refreshable<T> = Resource<T> & { refresh(): void }
-
 /**
- * The page's manifest and chain reads, lazy resources built once per page over its config: every
- * session of the page shares one manifest fetch, so the tuple and the table come from one republish.
- * A member that takes arguments is a keyed read: it returns one resource per key.
+ * The page's manifest and chain reads, queries built once per page over its config: every session
+ * of the page shares one manifest fetch, so the tuple and the table come from one republish. A
+ * member that takes arguments is a keyed read: it returns one entry per key.
  */
 export interface PageChain {
   /** The pinned bridge's tuple. */
-  oxideTuple: Resource<OxideEnvTuple>
+  oxideTuple: QueryEntry<OxideEnvTuple>
   /** The pinned deployment with every bridge. */
-  oxideDeployment: Resource<PinnedOxideDeployment>
+  oxideDeployment: QueryEntry<PinnedOxideDeployment>
   /** Fetches the deployment again, revalidating with the host from then on. */
   invalidateDeployment(): void
   /** The fee token's bridge, where registrations and metadata updates settle. */
-  feeTokenBridgeTuple: Resource<OxideEnvTuple>
+  feeTokenBridgeTuple: QueryEntry<OxideEnvTuple>
   /** The pinned table's rows. */
-  deploymentTable: Refreshable<OxideDeploymentTable>
+  deploymentTable: QueryEntry<OxideDeploymentTable>
   /** The table a SIPA's forwarding table commits to. */
-  sipaDeploymentTable(forwardingTable: string): Resource<OxideDeploymentTable>
+  sipaDeploymentTable(forwardingTable: string): QueryEntry<OxideDeploymentTable>
   /** The retired rollups' tuples. */
-  retiredRollupSources: Resource<OxideEnvTuple[]>
+  retiredRollupSources: QueryEntry<OxideEnvTuple[]>
   /** The manifests' other live deployments. */
-  otherManifestSources: Resource<OxideEnvTuple[]>
+  otherManifestSources: QueryEntry<OxideEnvTuple[]>
   /** Every bridge the manifests list. */
-  manifestBridges: Refreshable<OxideEnvTuple[]>
+  manifestBridges: QueryEntry<OxideEnvTuple[]>
   /** Every deployment the manifest lists. */
-  manifestDeployments: Resource<OxideDeployment[]>
+  manifestDeployments: QueryEntry<OxideDeployment[]>
   /** The manifest tuple of `portal`. */
-  portalTuple(portal: string, expectedGitSha?: string): Resource<OxideEnvTuple>
+  portalTuple(portal: string, expectedGitSha?: string): QueryEntry<OxideEnvTuple>
   /** The oxide env every onboarding rail builds. */
-  oxideEnv: Resource<OxideEnv>
+  oxideEnv: QueryEntry<OxideEnv>
   /** The immutables of the token `portal` binds. */
-  tokenImmutables(portal: Address): Resource<OxideTokenImmutables>
+  tokenImmutables(portal: Address): QueryEntry<OxideTokenImmutables>
   /** The published immutables of `token`, checked against its portal. */
-  tokenImmutablesOf(token: string): Resource<OxideTokenImmutables>
+  tokenImmutablesOf(token: string): QueryEntry<OxideTokenImmutables>
   /**
    * The terms of the row a recorded SIPA's funds settle on: the row of `token`, the token they are
    * in, or the intent's settlement row while none is recorded.
    */
-  sipaPortalTerms(route: SipaRecordRoute, token: string | undefined): Resource<SipaPortalTerms>
+  sipaPortalTerms(route: SipaRecordRoute, token: string | undefined): QueryEntry<SipaPortalTerms>
   /** `token`'s ERC-20 symbol and decimals, both immutable. */
-  tokenMetadata(token: Address): Resource<{ symbol: string; decimals: number }>
-  /** The portal's `TX_AMOUNT_CAP()`, read through `client` when the caller has one. */
-  txAmountCap(portal: Address, client?: PublicClient): Resource<bigint>
+  tokenMetadata(token: Address): QueryEntry<{ symbol: string; decimals: number }>
+  /** The portal's `TX_AMOUNT_CAP()`. */
+  txAmountCap(portal: Address): QueryEntry<bigint>
   /** The pinned deployment's `TX_AMOUNT_CAP()`. */
-  currentTxAmountCap: Resource<bigint>
+  currentTxAmountCap: QueryEntry<bigint>
   /** The domain withdrawal messages of `portal` hash under. */
-  portalDomain(portal: Address): Resource<PortalDomain>
+  portalDomain(portal: Address): QueryEntry<PortalDomain>
   /** The manifest bridge that lists `token`. */
-  bridgeOfToken(token: string): Resource<OxideEnvTuple>
+  bridgeOfToken(token: string): QueryEntry<OxideEnvTuple>
   /** The terms of the withdrawal executor at `address`. */
   withdrawalExecutorAt(
     address: Address,
     kind?: WithdrawalExecutorKind,
-  ): Resource<WithdrawalExecutor>
+  ): QueryEntry<WithdrawalExecutor>
   /** The withdrawal subsidy the executor at `address` created. */
-  executorSubsidyAt(address: Address): Resource<Address>
+  executorSubsidyAt(address: Address): QueryEntry<Address>
   /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
-  withdrawalRails: Resource<TrackerRails | null>
+  withdrawalRails(): Service<TrackerRails | null>
   /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */
-  swapSimulator(tuple: OxideEnvTuple): Resource<SwapOnWithdrawSimulator>
+  swapSimulator(tuple: OxideEnvTuple): Service<SwapOnWithdrawSimulator>
   /** The portals a Sky escrow factory's escrows deposit into. */
-  skyFactoryPortalsAt(factory: Address): Resource<SkyFactoryPortals>
+  skyFactoryPortalsAt(factory: Address): QueryEntry<SkyFactoryPortals>
   /** The co-signer of `token`'s deployment. */
-  teeSignerOfToken(token: string): Resource<RegisteredTeeSigner>
+  teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
   /** The co-signer of `fleet` for `portal`'s domain: one per fleet and domain. */
-  connectFleetSigner(fleet: string, portal: Hex): Resource<RegisteredTeeSigner>
+  connectFleetSigner(fleet: string, portal: Hex): Service<RegisteredTeeSigner>
   /** Sky savings on the pinned deployment; null where it names none. */
-  skySavings: Resource<SkySavings | null>
+  skySavings: QueryEntry<SkySavings | null>
   /** The Savings bridge; null where the pinned deployment has none. */
-  savingsTuple: Resource<OxideEnvTuple | null>
+  savingsTuple: QueryEntry<OxideEnvTuple | null>
   broadcasterArtifact: ReturnType<typeof webBroadcasterArtifact>
-  /** `tag`'s Registry resolution; a demand once it settles reads again. */
-  tagResolution(tag: string): Resource<RegistryTagResolution>
+  /** `tag`'s Registry resolution; a read once it settles reads again. */
+  tagResolution(tag: string): QueryEntry<RegistryTagResolution>
   /** The L1's ENS client, or null when that chain has no ENS registry (a local chain). */
   ensClient(): EnsClient | null
-  /** ENS primary names over {@link ensClient}, read once per address. */
+  /** ENS primary names over {@link ensClient}, one entry per address. */
   ensName: EnsNames
-  /** Each deployment's start block and operator records, shared by every scan of the page. */
+  /** Each deployment's resolver-operator records, read past a saved cursor. */
   scans: DeploymentScans
 }
 

@@ -15,7 +15,6 @@ import {
   unreadDeposits,
   withNotes,
   withOperation,
-  readyValue,
   type BackupRotationRecord,
   type OutcomeNode,
   type PaylinkRecord,
@@ -61,7 +60,6 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
@@ -126,14 +124,13 @@ export function sweepFunding(live: FundingAmount, saved: string | undefined): bi
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
 export async function sponsoredTokenService(
   page: Pick<Session["page"], "chain" | "tokenServices">,
-  wallet: ObsidionWallet,
   account: ObsidionAccount,
   token: string,
 ) {
   const { chain } = page
   const [service, signer] = await Promise.all([
-    l2TokenService(page, wallet, account, token),
-    readyValue(chain.teeSignerOfToken(token)),
+    l2TokenService(page, account, token),
+    chain.teeSignerOfToken(token),
   ])
   service.setTeeSigner(signer)
   return service
@@ -173,12 +170,11 @@ async function sessionRootKey(session: Pick<Session, "auth">, wallet: ObsidionWa
  */
 export async function buildBackupAddDeps(input: {
   session: Session
-  wallet: ObsidionWallet
   owner: Address
   choice?: BackupAddChoice
 }): Promise<BackupAddDeps> {
   const { auth, identity } = input.session
-  const { keys } = await sessionRootKey(input.session, input.wallet)
+  const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
   const userName = backupUserName(identity.get().value?.handle, input.owner)
   return {
     owner: input.owner,
@@ -246,12 +242,12 @@ export function signedChangeFor(
  */
 export async function buildBackupFlowDeps(input: {
   session: Session
-  wallet: ObsidionWallet
   owner: Address
   /** Hands the page the two-key account once the re-root switched to it. */
   switchAccount?: (account: ObsidionAccount) => void
 }): Promise<BackupFlowDeps> {
-  const { session, wallet, owner } = input
+  const { session, owner } = input
+  const wallet = await session.wallet.ready()
   const store = accountRotations(session)
   const { config, chain } = session.page
   const client = l1PublicClient(config)
@@ -260,14 +256,14 @@ export async function buildBackupFlowDeps(input: {
   if (!credentialId) throw new Error("wallet locked")
   const rootKey = await sessionRootKey(session, wallet)
   const { keys, rootPubkeyHex } = rootKey
-  const envTuple = await readyValue(chain.feeTokenBridgeTuple)
+  const envTuple = await chain.feeTokenBridgeTuple.read()
   const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
-    readyValue(chain.oxideEnv),
+    chain.oxideEnv.read(),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
-  const contractService = await readyValue(session.contractService)
+  const contractService = await session.contractService.ready()
   const sponsorDeps = { session, wallet, account: keys.account, contractService }
 
   const userOpHash = (rotation: Pick<PersistedRotation, "intent">) =>
@@ -387,8 +383,8 @@ export async function buildBackupFlowDeps(input: {
   const linkDeps = async (): Promise<SponsoredPaylinkDeps> => {
     const account = await oneKeyAccount((await signedChange()).source)
     const [tokenService, teeSigner] = await Promise.all([
-      l2TokenService(session.page, wallet, account, l2Token),
-      readyValue(chain.teeSignerOfToken(l2Token)),
+      l2TokenService(session.page, account, l2Token),
+      chain.teeSignerOfToken(l2Token),
     ])
     tokenService.setTeeSigner(teeSigner)
     return {
@@ -613,7 +609,7 @@ export async function buildBackupFlowDeps(input: {
       const sipa = record.rotation?.sipa
       if (!plan || !sipa) throw new Error("nothing signed to fund")
       const amount = BigInt(plan.fundingAmount)
-      const tokenService = await sponsoredTokenService(session.page, wallet, keys.account, l2Token)
+      const tokenService = await sponsoredTokenService(session.page, keys.account, l2Token)
       const [token, sponsor, deployment, withdrawalFee] = await Promise.all([
         tokenService.fetchTokenInformation(),
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
@@ -727,7 +723,7 @@ export async function buildBackupFlowDeps(input: {
           const { source, destination } = await signedChange()
           const acting = await oneKeyAccount(source)
           const [tokenService, sponsor] = await Promise.all([
-            sponsoredTokenService(session.page, wallet, acting, token),
+            sponsoredTokenService(session.page, acting, token),
             claimSponsorContext({ ...sponsorDeps, account: acting }, RAIL_REGISTERED),
           ])
           await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
@@ -735,12 +731,7 @@ export async function buildBackupFlowDeps(input: {
             useRawAmount: true,
             onTxHash,
           })
-          maybeRefuelFpc({
-            session,
-            wallet,
-            contractService,
-            fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
-          })
+          session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
         } finally {
           sending = undefined
         }

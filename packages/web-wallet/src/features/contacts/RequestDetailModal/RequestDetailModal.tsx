@@ -125,6 +125,7 @@ export function RequestDetailModal({
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (step !== "cancelled") return
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const t = setTimeout(onClose, 1600)
     return () => clearTimeout(t)
   }, [step, onClose])

@@ -40,6 +40,7 @@ import { confirmNotEtherfi, isEtherfiCash, useEtherfiAddressVerdict } from "./et
 import etherfiCopy from "./etherfiCheck.copy"
 import freshCopy from "./WithdrawFreshScreen.copy"
 import walletIcon from "../../assets/deposit/wallet-line.svg"
+import { useOpened } from "../../ui/useScreenFlow"
 
 export interface SavedL1Wallet {
   address: Address
@@ -75,7 +76,7 @@ const VERDICT_WAIT_MS = 5_000
  * next step on its own once its address clears screening and its history is read.
  */
 export function WithdrawScreen() {
-  const { config, chain } = useSession().page
+  const { config, ensAddress } = useSession().page
   const navigate = useNavigate()
   const close = useBack("/withdraw")
   // Prefill from contact-detail navigation.
@@ -101,9 +102,15 @@ export function WithdrawScreen() {
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const freshOffered = useFreshAddressAvailable() === true
   const connected = l1.account
+  // Connecting is a pick, and only while nothing else is chosen.
+  const [account, setAccount] = useState<Address | null>(null)
+  if (account !== connected) {
+    setAccount(connected)
+    if (connected) setPicked((current) => current ?? "connected")
+  }
 
   const search = query.trim()
-  const ens = useEnsAddress(search, chain.ensClient)
+  const ens = useEnsAddress(search, ensAddress)
   const raw = ens.name
     ? ens.address ?? ""
     : search || (picked === "connected" ? connected : picked) || ""
@@ -136,16 +143,7 @@ export function WithdrawScreen() {
   const toEtherfi = (recipient: Address) =>
     navigate("/withdraw/etherfi", { replace: true, state: { recipient } })
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    fireEvent("withdraw_opened", { method: "existing" })
-  }, [])
-
-  // Connecting is a pick, and only while nothing else is chosen.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (connected) setPicked((current) => current ?? "connected")
-  }, [connected])
+  useOpened(() => fireEvent("withdraw_opened", { method: "existing" }))
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {

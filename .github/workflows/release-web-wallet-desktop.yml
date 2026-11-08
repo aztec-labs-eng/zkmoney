@@ -106,7 +106,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24.22.1"
+          node-version-file: .nvmrc
 
       - name: Enable Corepack
         run: corepack enable
@@ -271,7 +271,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24.22.1"
+          node-version-file: .nvmrc
 
       # --workspaces=false: the repo root declares npm workspaces over
       # packages/*, and npm would otherwise climb to it and choke on

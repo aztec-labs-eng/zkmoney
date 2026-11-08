@@ -14,9 +14,7 @@
     "bootstrap": "scripts/bootstrap-worktree.sh",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
     "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
-    "graph:check": "node packages/tooling/ci-planner/check-package-graph.mjs",
-    "ci:plan": "node packages/tooling/ci-planner/ci-plan.mjs",
-    "ci:run-plan": "node packages/tooling/ci-planner/run-ci-plan.mjs",
+    "graph:check": "node packages/tooling/package-graph/check-package-graph.mjs",
     "build:core": "pnpm --filter '@obsidion/core...' --filter '!@oxide/*' -r --if-present run build",
     "build:contracts": "pnpm --filter '@obsidion/contracts...' --filter '!@oxide/*' -r --if-present run build",
     "build:service-runtime": "pnpm --filter '@obsidion/service-runtime...' --filter '!@oxide/*' -r --if-present run build",
@@ -39,7 +37,7 @@
     "deployctl": "packages/tooling/deployctl/bin/deployctl"
   },
   "engines": {
-    "node": ">=20.10.0"
+    "node": "24.x"
   },
   "packageManager": "pnpm@9.14.4+sha512.c8180b3fbe4e4bca02c94234717896b5529740a6cbadf19fa78254270403ea2f27d4e1d46a08a0f56c89b63dc8ebfd3ee53326da720273794e6200fcf0d184ab",
   "pnpm": {

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
@@ -167,10 +167,7 @@ export function DepositAddressRow({
   const [warning, setWarning] = useState(false)
   const held = overLimit ?? hold
   // An address that becomes known not to fit is no longer offered: an open warning closes.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    if (held) setWarning(false)
-  }, [held])
+  if (held && warning) setWarning(false)
   return (
     <>
       <div className="ww-send-to">
@@ -287,7 +284,7 @@ function ConnectedWalletPay(target: PayTarget) {
     tokens,
     pick,
   }
-  const flow = useScreenFlow(inputs, (live) => openRegistrationPayFlow(session, live))
+  const flow = useScreenFlow(inputs, (latest) => openRegistrationPayFlow(session, latest))
   const { run, refusal, confirming } = useStore(flow.state)
   const record = useStore(session.registrations.view, (v) => registrationAt(v.records, address))
   const hold = unresolvedSendState(useStore(session.unresolvedSends.view))

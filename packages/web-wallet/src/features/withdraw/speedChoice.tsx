@@ -2,8 +2,7 @@
  * The Standard/Faster choice every tipped burn offers, and the row that shows it. A flow reads the
  * choice, prices its fee with `pricedTip`, then settles the tip it burns against what it can afford.
  */
-import { useEffect, useState } from "react"
-import type { WithdrawalSpeedupNode } from "@obsidion/front-core"
+import { useState } from "react"
 import {
   fasterIsWorthIt,
   useFasterWithdrawal,
@@ -49,7 +48,6 @@ export const opensOnFaster = (offer: FasterWithdrawal, amount: bigint) =>
 
 export function useSpeedChoice({
   active,
-  node,
   amount,
   initialSpeed,
   answerWithinMs,
@@ -57,7 +55,6 @@ export function useSpeedChoice({
   held,
 }: {
   active: boolean
-  node?: WithdrawalSpeedupNode
   /** What the burn moves, in the tip's token; the opening choice weighs the tip against it. */
   amount?: bigint
   /** Overrides the opening choice, which is otherwise decided once by {@link opensOnFaster}. */
@@ -67,7 +64,7 @@ export function useSpeedChoice({
   held?: FasterWithdrawal
 }): SpeedChoice {
   const [chosen, setSpeed] = useState<WithdrawalSpeed | undefined>(initialSpeed)
-  const live = useFasterWithdrawal({ active, node, answerWithinMs, load })
+  const live = useFasterWithdrawal({ active, answerWithinMs, load })
   const offer = held ?? live.offer
   // Fixed by the first offer, so re-quotes around the limit never flip it; reopened with the flow.
   const [opening, setOpening] = useState<WithdrawalSpeed>()
@@ -99,10 +96,12 @@ export function useSpeedOutcome(
 ): SpeedOutcome {
   const { offer, settled, held, speed, setSpeed } = choice
   const blocked = offer && !settled && !held && covers === false ? blockedCopy : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
+  // Each block falls back to Standard, and that counts as the choice.
+  const [seenBlock, setSeenBlock] = useState<string>()
+  if (seenBlock !== blocked) {
+    setSeenBlock(blocked)
     if (blocked) setSpeed("standard")
-  }, [blocked, setSpeed])
+  }
   const proverTip = speed === "faster" && offer && !settled && !blocked ? offer.proverTip : 0n
   return { blocked, proverTip }
 }

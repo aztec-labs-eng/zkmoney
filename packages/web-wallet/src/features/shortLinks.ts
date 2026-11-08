@@ -79,6 +79,7 @@ export function useShortLinkLookup(
         if (message) return setRefused(message)
         console.warn("[short link] lookup failed:", e)
       }
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1806
       timer = setTimeout(() => void attempt(), SHORT_LINK_RETRY_MS)
     }
     void attempt()

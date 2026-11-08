@@ -553,6 +553,9 @@ export type {
 // the type is reachable from the types subpath.
 export type { LocalConfig } from "../constants/index.js"
 
+// ── Proving stages and flow kinds ────────────────────────────────────
+export { ProvingStage, type OriginalFlowKind, type TxKind } from "./proving.js"
+
 // ── Benchmark DTOs ───────────────────────────────────────────────────
 // Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.
 export type {

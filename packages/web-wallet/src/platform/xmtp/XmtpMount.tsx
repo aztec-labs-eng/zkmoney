@@ -20,7 +20,7 @@ import {
   type Contacts,
   type XmtpCursors,
   type XmtpInbox,
-  useResource,
+  useStore,
 } from "@obsidion/front-core"
 import { useSession, type Session } from "../../session/session"
 import {
@@ -207,8 +207,7 @@ const AFTER: After = { firstBalance: true }
 export function XmtpMount(): null {
   const session = useSession()
   const ready = useAfter(session.milestones, AFTER)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
-  const networkId = useResource(session.wallet)?.networkId
+  const networkId = useStore(session.page.networkId)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (messagingCapability() !== "ok") {

@@ -11,12 +11,10 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(({ ON_DEMAND, openDatabase, memoryStore, readyValue, resource }) => ({
-    ON_DEMAND,
+  ...(({ openDatabase, memoryStore, queries }) => ({
     openDatabase,
     memoryStore,
-    readyValue,
-    resource,
+    queries,
   }))(await importOriginal<typeof import("@obsidion/front-core")>()),
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: (hex: string) => ({ qx: hex, qy: hex }),

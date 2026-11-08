@@ -1,6 +1,6 @@
 /**
  * How an upgrade shares the prover with the user's own transactions. Local proving is single-flight
- * (`page.proving`): only the steps that ask the user something run as a user flow, and each step
+ * (`page.prover`): only the steps that ask the user something run as a user flow, and each step
  * that sends one transaction runs as its own background operation.
  */
 import {
@@ -47,7 +47,7 @@ export function runGatedMigrationQueue<T extends MigrationQueueJob>(
   return runListedOperation(session, operation, async () => {
     const sent = await runMigrationQueue(jobs, {
       ...options,
-      prepare: (flow) => session.page.proving.runUserFlow(flow),
+      prepare: (flow) => session.page.prover.runUserFlow(flow),
       exclusive: backgroundSend(session),
     })
     options.onEnd?.(sent)

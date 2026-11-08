@@ -11,6 +11,7 @@ export function useElapsed(active: boolean): number | undefined {
   useEffect(() => {
     if (!active) return
     setSince((at) => at ?? Date.now())
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     const timer = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(timer)
   }, [active])

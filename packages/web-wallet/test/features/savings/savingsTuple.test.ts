@@ -58,22 +58,17 @@ import {
   savingsTuple,
 } from "../../../src/features/savings/savingsGateway"
 import type { PageFacts } from "../../../src/session/pageChain"
-import { ON_DEMAND, resource } from "@obsidion/front-core"
+import { fakeReads } from "../../support/fakeReads"
 
 const hung = new Promise<never>(() => {})
 const pinned = () => pinnedOxideDeployment(state.manifest, { portal: MAIN_PORTAL })
 const page = {
-  chain: {
-    oxideDeployment: resource("d", { ...ON_DEMAND, keep: 0 }, async () =>
-      state.hang ? hung : pinned(),
-    ),
-    oxideTuple: resource("t", { ...ON_DEMAND, keep: 0 }, async () => pinned().pinned.tuple),
-  },
+  chain: fakeReads({
+    oxideDeployment: () => (state.hang ? hung : pinned()),
+    oxideTuple: () => pinned().pinned.tuple,
+  }),
 } as unknown as PageFacts
-const savingsTupleRead = () =>
-  savingsTuple({
-    skySavings: resource("s", ON_DEMAND, async () => (await readSkySavings(page)) ?? null),
-  })
+const savingsTupleRead = () => savingsTuple(fakeReads({ skySavings: () => readSkySavings(page) }))
 
 describe("savingsTuple", () => {
   it("is the sUSDS bridge the pinned deployment's Sky feature binds", async () => {

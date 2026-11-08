@@ -20,7 +20,6 @@ import type { Hex } from "viem"
 import { useLocation } from "react-router-dom"
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -33,11 +32,10 @@ import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 import { openedSession, type Session } from "../session/session"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
-import { createExternalState } from "../lib/externalState"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { NodeUnreachableError } from "../platform/wallet"
 
-/** `idle`: the boot waits for a screen that needs it (`bootWaitsForDemand`). */
+/** `idle`: the boot waits for a screen that needs it (`bootWaitsForStart`). */
 type BootStatus = "idle" | "booting" | "ready" | "error"
 
 export type BootErrorKind =
@@ -64,35 +62,35 @@ interface PxeBootState {
   /** Retry a failed boot, by reloading the page. */
   retryBoot: () => void
   /** Start an idle boot. */
-  demandBoot: () => void
+  startBoot: () => void
 }
 
 const PxeBootContext = createContext<PxeBootTarget | undefined>(undefined)
 
 const retryBoot = () => void reloadPage()
 
-export type BootPage = Pick<Session["page"], "config" | "wallet" | "walletDemanded">
+export type BootPage = Pick<Session["page"], "config" | "wallet" | "walletWanted" | "wantWallet">
 
 /**
  * The page wallet's boot, as the screens show it. Demo mode boots none and reads as ready. Outside
  * the provider, before the active tab opens a store (the pre-boot layer), it reads as booting.
  */
-export function usePxeBoot({ config, wallet, walletDemanded }: BootPage): PxeBootState {
+export function usePxeBoot({ config, wallet, walletWanted, wantWallet }: BootPage): PxeBootState {
   const target = useContext(PxeBootContext)
   const state = useStore(wallet)
-  const demanded = useStore(walletDemanded)
-  const demandBoot = useCallback(() => wallet.demand(), [wallet])
+  const started = useStore(walletWanted)
+  const startBoot = wantWallet
   const identity = useStore(useOpenIdentity())
   const bootError = useMemo(
     () => (state.status === "failed" ? describeBootError(state.error, config) : undefined),
     [state, config],
   )
   if (target?.kind === "demo" || state.status === "ready") {
-    return { bootStatus: "ready", retryBoot, demandBoot }
+    return { bootStatus: "ready", retryBoot, startBoot }
   }
-  if (state.status === "failed") return { bootStatus: "error", bootError, retryBoot, demandBoot }
-  const waits = target !== undefined && !demanded && bootWaitsForDemand(identity)
-  return { bootStatus: waits ? "idle" : "booting", retryBoot, demandBoot }
+  if (state.status === "failed") return { bootStatus: "error", bootError, retryBoot, startBoot }
+  const waits = target !== undefined && !started && bootWaitsForStart(identity)
+  return { bootStatus: waits ? "idle" : "booting", retryBoot, startBoot }
 }
 
 /**
@@ -132,6 +130,7 @@ const NODE_READ_TIMEOUT_MS = 30_000
 
 function withinDeadline<T>(read: Promise<T>, what: string): Promise<T> {
   return new Promise((resolve, reject) => {
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     const timer = setTimeout(
       () => reject(new Error(`${what} did not answer`)),
       NODE_READ_TIMEOUT_MS,
@@ -283,6 +282,7 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
   return {
     kind: "other",
     title: "zk.money failed to start",
+    // eslint-disable-next-line local/message-in-state -- ZKM-1895
     message: e instanceof Error ? e.message : String(e),
   }
 }
@@ -304,6 +304,7 @@ export function reportBootFailure(
     attempts,
   })
   // The inline copy names no cause; devtools keeps the transport error.
+  // eslint-disable-next-line local/message-in-state -- ZKM-1895
   if (e instanceof NodeUnreachableError) console.error(e.message, e.cause)
   // The identity refusals render in place with their exits.
   if (kind === "other")
@@ -340,7 +341,7 @@ const useOpenIdentity = () => useStore(openedSession)?.identity ?? NO_IDENTITY
  * A signed-out visitor on a pay page shows nothing the PXE serves, so the boot waits until a screen
  * needs it. An identity that cannot be read is not a visitor's.
  */
-export function bootWaitsForDemand(identity: IdentityView, pathname = location.pathname): boolean {
+export function bootWaitsForStart(identity: IdentityView, pathname = location.pathname): boolean {
   return isPayPath(pathname) && !identity.value && !identity.failed
 }
 
@@ -363,15 +364,15 @@ export function PxeBootProvider({
   return <PxeBootContext.Provider value={pxeBoot}>{children}</PxeBootContext.Provider>
 }
 
-/** Inside the router: demands the boot on any route where it does not wait. */
-export function BootDemand({ wallet }: Pick<BootPage, "wallet">) {
+/** Inside the router: starts the boot on any route where it does not wait. */
+export function BootStarter({ wantWallet }: Pick<BootPage, "wantWallet">) {
   const { pathname } = useLocation()
   const identity = useOpenIdentity()
   // On a route change only: an identity saved on a pay page waits for the screen that needs it.
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (!bootWaitsForDemand(identity.get(), pathname)) wallet.demand()
-  }, [identity, pathname, wallet])
+    if (!bootWaitsForStart(identity.get(), pathname)) wantWallet()
+  }, [identity, pathname, wantWallet])
   return null
 }
 
@@ -380,7 +381,7 @@ const mountedSplashes: { inShell: boolean; covers: boolean }[] = []
 let bootScreenShown = false
 /** The app has drawn its first screen, so a screen standing in for it must go. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const firstScreen = createExternalState(false)
+const firstScreen = memoryStore(false)
 
 export function useFirstScreenShown(): boolean {
   return useSyncExternalStore(firstScreen.subscribe, firstScreen.get)
@@ -449,6 +450,7 @@ function releaseSplash(): void {
     bootScreenShown = true
     firstScreen.set(true)
     document.body.dataset.bootLeaving = ""
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
     splashLeaving = setTimeout(() => {
       delete document.body.dataset.booting
       delete document.body.dataset.bootLeaving

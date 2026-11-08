@@ -64,10 +64,6 @@ vi.mock("@obsidion/core/constants", async (original) => ({
     CANCELLED: "cancelled",
   },
 }))
-vi.mock("@obsidion/proving-progress", () => ({
-  ProvingStage: { Mining: "mining" },
-  provingProgress: { on: () => {}, off: () => {} },
-}))
 vi.mock("@aztec-labs/stdlib/aztec-address", () => ({
   AztecAddress: { fromStringUnsafe: (s: string) => s },
 }))
@@ -76,9 +72,8 @@ vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({
   getXmtpUiState: () => ({}),
   xmtpUnavailableCode: () => "messaging.starting",
 }))
-vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: () => {} }))
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ subscribe: false }),
+  claimSponsorContext: async () => ({ subscribe: false, fpcAddress: "0xfpc" }),
   noteSubscribed: () => {},
 }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({

@@ -29,8 +29,8 @@ import {
   type NotificationState,
   type Stampable,
 } from "./notifications"
-import { bestEffort } from "./errors"
 import { isMoveFromPrevious, isReceiveAtPrevious } from "./feedRules"
+import { task, type Task } from "./runtime"
 import { derived, type ReadonlyStore } from "./store"
 
 export type NotificationSeverity = "info" | "success" | "error"
@@ -467,41 +467,67 @@ export function reorgEvent(
   }
 }
 
+/** True once the views hold sources: a visitor's open on first read. */
+const opened = (sources: ReadonlyStore<NotificationSources | undefined>) =>
+  derived([sources], (held) => held !== undefined)
+
+/** A failed write runs again after 1 s, doubling to a minute. */
+const WRITE_BACKOFF = { baseMs: 1_000, maxMs: 60_000 }
+
 /**
- * The one writer of `firstSeenAt`: whenever the records or the events change, every new entry is
- * stamped (or left out for good when it settled before the window) and recovered failures are
- * forgotten. It also records each claim reversal. Every input holds saved records only, so a write
- * whose save failed causes nothing. Returns the unsubscribe.
+ * The one writer of `firstSeenAt`: on each change of the records, the events or the clock, every
+ * new entry is stamped (or left out for good when it settled before the window) and recovered
+ * failures are forgotten. Every input holds saved records only, so a write whose save failed causes
+ * nothing.
  */
-export function watchNotifications(
-  sources: ReadonlyStore<NotificationSources>,
+export function notificationStamps(
+  sources: ReadonlyStore<NotificationSources | undefined>,
   clock: ReadonlyStore<number>,
   notifications: Notifications,
-): () => void {
-  const inputs = derived([sources, clock, notifications.events] as const, (s, now, events) => ({
-    listed: deriveNotifications(s, events, now),
-    retired: retiredNotifications(s),
-    complete: s.loaded,
-  }))
-  const write = () => {
-    const { listed, retired, complete } = inputs.get()
-    void bestEffort("unknown", notifications.observe(listed, retired, Date.now(), complete))
-  }
-  const reversed = derived(
-    [sources, notifications.state, notifications.events] as const,
-    (s, state, events) => claimReversals(s.links, state, events),
-    (a, b) => a.join() === b.join(),
-  )
-  const reverse = () => {
-    for (const txHash of reversed.get()) {
-      const event = { id: claimReversedId(txHash), at: Date.now(), kind: "claimReversed" as const }
-      void bestEffort("unknown", notifications.record({ ...event, data: { txHash } }))
-    }
-  }
-  const offs = [inputs.subscribe(write), reversed.subscribe(reverse)]
-  write()
-  reverse()
-  return () => offs.forEach((off) => off())
+  now: () => number,
+): Task {
+  return task("notificationStamps", {
+    needs: {},
+    when: opened(sources),
+    on: { sources, tick: clock, events: notifications.events },
+    every: "once",
+    backoff: WRITE_BACKOFF,
+    run: async ({ sources, tick, events }) => {
+      if (!sources) return
+      await notifications.observe(
+        deriveNotifications(sources, events, tick),
+        retiredNotifications(sources),
+        now(),
+        sources.loaded,
+      )
+    },
+  })
+}
+
+/** Records each claim reversal `claimReversals` names, on each change of what it reads. */
+export function claimReversalReports(
+  sources: ReadonlyStore<NotificationSources | undefined>,
+  notifications: Notifications,
+  now: () => number,
+): Task {
+  return task("claimReversalReports", {
+    needs: {},
+    when: opened(sources),
+    on: { sources, state: notifications.state, events: notifications.events },
+    every: "once",
+    backoff: WRITE_BACKOFF,
+    run: async ({ sources, state, events }) => {
+      if (!sources) return
+      for (const txHash of claimReversals(sources.links, state, events)) {
+        const event = {
+          id: claimReversedId(txHash),
+          at: now(),
+          kind: "claimReversed" as const,
+        }
+        await notifications.record({ ...event, data: { txHash } })
+      }
+    },
+  })
 }
 
 /**

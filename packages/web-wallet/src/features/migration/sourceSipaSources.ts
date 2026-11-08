@@ -6,6 +6,7 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple, SourceSipaScan as SourceSipaScanParams } from "@obsidion/core/types"
 import {
+  deploymentScanRange,
   composeWireNameHash,
   deriveBootstrapKey,
   deriveRefundableSipaSources,
@@ -65,7 +66,7 @@ export async function sourceSipaScanParams(
     await fetchHistoricalSipaResolverOperators(
       publicClient,
       tuple.accountMetadataRegistry as Address,
-      await o.page.chain.scans.range(publicClient, tuple, o.scanHead),
+      await deploymentScanRange(publicClient, tuple, o.scanHead),
       {
         forwardingTable: tuple.forwardingTable ?? tuple.portal,
         resolverGatewayUrl: tuple.resolverGatewayUrl,
@@ -90,7 +91,7 @@ export async function sourceResolverKeys(
   return fetchHistoricalResolverKeys(
     publicClient,
     tuple.accountMetadataRegistry as Address,
-    await o.page.chain.scans.range(publicClient, tuple, o.scanHead),
+    await deploymentScanRange(publicClient, tuple, o.scanHead),
   )
 }
 
@@ -194,7 +195,7 @@ export async function sweptDepositsOf(
   o: Pick<SourceSipaScan, "page" | "publicClient" | "tuple" | "scanHead">,
   sources: readonly RefundableSipaSource[],
 ) {
-  const range = await o.page.chain.scans.range(o.publicClient, o.tuple, o.scanHead)
+  const range = await deploymentScanRange(o.publicClient, o.tuple, o.scanHead)
   return scanSweptDeposits(
     {
       publicClient: o.publicClient,
