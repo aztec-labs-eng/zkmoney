@@ -35,6 +35,7 @@ import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
 import { createFeedbackRouter } from "./src/routes/feedback.js"
 import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
+import { requireStorableText } from "./src/storableText.js"
 
 dotenv.config()
 
@@ -52,6 +53,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   // text/plain is parsed as JSON too: the paylink-web landing beacon POSTs with a text/plain
   // content type — a CORS-simple request that never preflights, so nothing races the page redirect.
   app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
+  app.use(requireStorableText)
 
   const pool = createPool()
 
