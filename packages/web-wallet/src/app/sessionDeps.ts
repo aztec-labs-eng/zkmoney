@@ -83,6 +83,9 @@ import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import type { TokenServices } from "../features/token/l2TokenService"
 import { chainClocks, type ChainClock } from "../features/paylink/chainClock"
 import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
+import { highFees, type HighFees } from "../features/fees/highFees"
+import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
+import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import type { SpeedupEstimators } from "../features/withdraw/useFasterWithdrawal"
 import type { SavingsMoveTimingLoad } from "../features/savings/savingsMoveTiming"
 import type { FpcRefuel } from "../features/fees/fpcRefuel"
@@ -155,6 +158,10 @@ export interface Page extends PageSessions, PageWallet {
   chainClock: ChainClock
   /** Whether a node's network has proven a checkpoint. */
   networkReady: NetworkReady
+  /** The fee reads Home warns on. */
+  highFees: HighFees
+  /** The connected L1 wallet's balances the deposit form reads. */
+  l1Balance: L1Balances
   speedupEstimators: SpeedupEstimators
   savingsMoveTiming: SavingsMoveTimingLoad
   fpcRefuel: FpcRefuel
@@ -280,6 +287,10 @@ export function openPage(
     tokenServices: new WeakMap(),
     chainClock: chainClocks(query),
     networkReady: networkReadiness(query),
+    highFees: highFees(query, config),
+    l1Balance: l1Balances(query, (account, token) =>
+      readL1DepositTokenBalance(account, token, { config, chain }),
+    ),
     speedupEstimators: new WeakMap(),
     savingsMoveTiming: {},
     fpcRefuel: {},

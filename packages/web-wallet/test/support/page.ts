@@ -40,6 +40,8 @@ import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClocks } from "../../src/features/paylink/chainClock"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
+import { highFees } from "../../src/features/fees/highFees"
+import { l1Balances } from "../../src/features/deposit/l1Balances"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -151,6 +153,9 @@ export function testPage(
     tokenServices: new WeakMap(),
     chainClock: chainClocks(query),
     networkReady: networkReadiness(query),
+    highFees: highFees(query, config),
+    // A suite's page reads no L1 balance.
+    l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
     speedupEstimators: new WeakMap(),
     savingsMoveTiming: {},
     fpcRefuel: {},
