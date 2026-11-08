@@ -13,7 +13,7 @@ import {
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
-import { useHoldEndpoints } from "../../../ui/endpointsHold"
+import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import { openCreationProbe, useCeremonyGate } from "../../identity/ceremonyGate"
@@ -98,7 +98,6 @@ import { retryChoiceFor } from "./createFailure"
 import { openSignupFlow, type SignupInputs } from "./signupFlow"
 import type { InviteNote } from "./signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { wallClock } from "../../../lib/clock"
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
@@ -234,6 +233,7 @@ export function OnboardingScreen({
   const identityView = useStore(rendered.identity)
   const { passkeyMap } = useStore(device)
   const record = flow.record()
+  const { wallClock } = useSession().page
   const nowMs = useStore(wallClock)
   const { ticketAttempt } = s
   const resumingTicket = ticketAttempt !== null && !isTicketSignupCreating(ticketAttempt)

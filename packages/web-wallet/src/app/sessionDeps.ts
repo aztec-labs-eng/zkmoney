@@ -47,6 +47,7 @@ import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
+import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
@@ -142,6 +143,8 @@ export interface Page extends PageSessions, PageWallet {
   query: QueryFactory
   /** Wall time each second, ticking while a countdown reads it. */
   seconds: ReadonlyStore<number>
+  /** Wall time every 30 s, for selectors: request expiry, stuck clocks, elapsed waits. */
+  wallClock: ReadonlyStore<number>
   /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
   leaving: Store<boolean>
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
@@ -171,6 +174,9 @@ export interface Page extends PageSessions, PageWallet {
   l1Balance: L1Balances
   /** Screening verdicts per L1 address. */
   screening: Screenings
+  /** Whether the notifications panel is open. */
+  notificationsOpen: Store<boolean>
+  backupReminder: BackupReminder
   /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
@@ -267,6 +273,7 @@ export function openPage(
     pace,
     query,
     seconds: createClock(1000),
+    wallClock: createClock(30_000),
     leaving: memoryStore(false),
     // The gate sets it once the tab is ready; the demo and the tests keep the page start.
     activeSince: memoryStore(performance.timeOrigin),
@@ -303,6 +310,8 @@ export function openPage(
       config.predicate ? new PredicateScreeningService(config.predicate) : passThroughScreener,
     ),
     ensAddress: ensAddresses(query, () => chain.ensClient()),
+    notificationsOpen: memoryStore(false),
+    backupReminder: pageBackupReminder(),
     speedupEstimator: pageSpeedupEstimator(wallet.wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     fpcRefuel: pageFpcRefuel(wallet.wallet, config),

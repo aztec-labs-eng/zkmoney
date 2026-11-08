@@ -7,9 +7,9 @@ import {
   type SavingsSource,
   type ServiceInput,
   type Task,
+  memoryStore,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
-import { createExternalState } from "../../lib/externalState"
 import type { rescanWithdrawals } from "../withdraw/withdrawGateway"
 import type { savingsRescanToken } from "./savingsGateway"
 
@@ -30,8 +30,8 @@ export const openSavingsSource = (
   )
 
 /** The latest replay on this page: the account it ran for and whether it ended clean. */
-// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1629 ZKM-1914
-const replayed = createExternalState<{ account: string; complete: boolean } | undefined>(undefined)
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1629
+const replayed = memoryStore<{ account: string; complete: boolean } | undefined>(undefined)
 
 /**
  * Whether this page replayed `account`'s Savings moves: undefined before a replay ended, false

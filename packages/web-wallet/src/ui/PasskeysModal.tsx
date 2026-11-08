@@ -64,7 +64,6 @@ import {
   buildBackupFlowDeps,
   type BackupFlowDeps,
 } from "../features/backupPasskey/backupPasskeyRuntime"
-import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
 import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
@@ -580,7 +579,8 @@ export function PasskeysModal({
       (read) => {
         if (cancelled) return
         setKeys(read)
-        if (typeof read === "object" && read.authKeyCount > 1) backupSeenOnChain.set(true)
+        if (typeof read === "object" && read.authKeyCount > 1)
+          page.backupReminder.seenOnChain.set(true)
       },
       () => {
         if (!cancelled) setKeys("unreadable")

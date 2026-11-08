@@ -1,5 +1,5 @@
+import { memoryStore } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
-import { createExternalState } from "../../lib/externalState"
 import { opfsAvailable } from "./createPxeStore"
 import { walletDatabasesExist } from "./walletStorage"
 
@@ -8,8 +8,8 @@ import { walletDatabasesExist } from "./walletStorage"
  * window. Only then is nothing stored that could change the first screen, so it may show before
  * the wallet database opens. Undefined until known; a listing that fails counts as not fresh.
  */
-// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1778 ZKM-1914
-const fresh = createExternalState<boolean | undefined>(undefined)
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+const fresh = memoryStore<boolean | undefined>(undefined)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let check: Promise<boolean> | undefined
 

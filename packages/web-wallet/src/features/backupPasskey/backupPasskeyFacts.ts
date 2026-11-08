@@ -33,7 +33,6 @@ import {
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { wallClock } from "../../lib/clock"
 import { useSession, type Session } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
@@ -147,6 +146,7 @@ function useBackupLinks(
   const links = useStore(useSession().reads.open)
   const ops = useStore(useSession().operations.view)
   // Ticks, so an expiry or a closing cancel window changes the hold while the sheet stays open.
+  const { wallClock } = useSession().page
   const nowSec = Math.floor(useStore(wallClock) / 1000)
   return useMemo(
     () => selectBackupLinks(rescanned, links, ops, { account, network, token, nowSec }),

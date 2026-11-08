@@ -32,7 +32,6 @@ import {
   type UpgradeActivity,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { wallClock } from "../../lib/clock"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
@@ -112,6 +111,7 @@ export function feedBase(
     oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>>
   },
   rotations: ReadonlyStore<RecordSet<BackupRotationRecord>>,
+  wallClock: ReadonlyStore<number>,
 ): ReadonlyStore<FeedBase> {
   return derived(
     [

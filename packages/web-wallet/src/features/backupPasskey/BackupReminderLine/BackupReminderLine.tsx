@@ -1,14 +1,10 @@
-import { useState, useSyncExternalStore } from "react"
+import { useState } from "react"
 import { useStore } from "@obsidion/front-core"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { backupRecordFor } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useSession } from "../../../session/session"
 import { PasskeysSheet } from "../../../ui/PasskeysSheet/PasskeysSheet"
-import {
-  backupReminderApplies,
-  backupReminderDismissed,
-  backupSeenOnChain,
-} from "../backupReminder"
+import { backupReminderApplies } from "../backupReminder"
 import { useBackupRotation } from "../backupRotations"
 import copy from "./BackupReminderLine.copy"
 import styles from "./BackupReminderLine.module.css"
@@ -16,13 +12,11 @@ import styles from "./BackupReminderLine.module.css"
 /** Home's reminder to add a backup passkey while the account's only passkey lives on one device. */
 export function BackupReminderLine() {
   const saved = useBackupRotation()
-  const dismissed = useSyncExternalStore(
-    backupReminderDismissed.subscribe,
-    backupReminderDismissed.get,
-  )
-  const backupOnChain = useSyncExternalStore(backupSeenOnChain.subscribe, backupSeenOnChain.get)
+  const { device, page } = useSession()
+  const dismissed = useStore(page.backupReminder.dismissed)
+  const backupOnChain = useStore(page.backupReminder.seenOnChain)
   const [sheet, setSheet] = useState(false)
-  const { credentialId, passkeyMap } = useStore(useSession().device)
+  const { credentialId, passkeyMap } = useStore(device)
   const show = backupReminderApplies({
     enabled: backupPasskeySettingsEnabled,
     record: credentialId ? backupRecordFor(passkeyMap, credentialId) : undefined,
@@ -49,7 +43,7 @@ export function BackupReminderLine() {
               <button
                 type="button"
                 className={`zkm-btn-reset ${styles.later}`}
-                onClick={() => backupReminderDismissed.set(true)}
+                onClick={() => page.backupReminder.dismissed.set(true)}
                 data-testid="backup-reminder-dismiss"
               >
                 {copy.notNow}

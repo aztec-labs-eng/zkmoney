@@ -9,9 +9,13 @@
  */
 
 import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { RequestBroadcaster, type ErrorCode, type IXmtpSender } from "@obsidion/front-core"
+import {
+  RequestBroadcaster,
+  type ErrorCode,
+  type IXmtpSender,
+  memoryStore,
+} from "@obsidion/front-core"
 import words from "../../errors/catalog.copy"
-import { createExternalState } from "../../lib/externalState"
 import type { WebXmtpClient } from "./WebXmtpClient"
 
 export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "error"
@@ -40,8 +44,8 @@ export const XMTP_CREATE_CLIENT_TIMEOUT_MS = 60_000
 
 // ── Shared UI state (banner + screens read this; the lifecycle writes it) ────
 
-// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1628 ZKM-1914
-const uiState = createExternalState<XmtpUiState>("off")
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1628
+const uiState = memoryStore<XmtpUiState>("off")
 export const getXmtpUiState = uiState.get
 export const setXmtpUiState = uiState.set
 export const subscribeXmtpUiState = uiState.subscribe
@@ -53,8 +57,8 @@ export const subscribeXmtpUiState = uiState.subscribe
 
 export type XmtpInboxState = "idle" | "catching-up" | "ready"
 
-// eslint-disable-next-line local/legacy-read, no-restricted-syntax -- ZKM-1628 ZKM-1914
-const inboxState = createExternalState<XmtpInboxState>("idle")
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1628
+const inboxState = memoryStore<XmtpInboxState>("idle")
 export const getXmtpInboxState = inboxState.get
 export const setXmtpInboxState = inboxState.set
 export const subscribeXmtpInboxState = inboxState.subscribe

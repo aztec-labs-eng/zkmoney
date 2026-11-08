@@ -286,6 +286,27 @@ describe("persistentStore queries", () => {
     expect(range).toHaveBeenCalledTimes(1)
   })
 
+  it("shares one read between handles made before either subscribes, while either is", async () => {
+    const backend = memoryBackend()
+    const { rows } = open({}, backend)
+    await rows.put(row("a", 10))
+    await settle()
+    const range = vi.spyOn(backend, "range")
+    const at = { after: timeKey(5), before: timeKey(30) }
+    const made = [rows.where("time", at), rows.where("time", at)]
+    const [first, second] = made.map(watch)
+    await settle()
+    expect(range).toHaveBeenCalledTimes(1)
+    first.off()
+    const third = watch(rows.where("time", at))
+    await settle()
+    expect(range).toHaveBeenCalledTimes(1)
+    expect(ids(third.last())).toEqual(["a"])
+    expect(third.last()).toBe(second.last())
+    second.off()
+    third.off()
+  })
+
   it("reads a key's records and follows each record's changes", async () => {
     const { rows } = open()
     await rows.put(row("a", 1, "done", { peers: ["p"] }))
