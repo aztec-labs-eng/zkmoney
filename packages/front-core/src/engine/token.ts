@@ -8,14 +8,7 @@ import type {
 import type { TeeSignerSource } from "../tee/teeSignerSource"
 import { logger } from "../utils/logger"
 import { within } from "./runtime"
-import {
-  service,
-  valueOf,
-  type Backoff,
-  type Service,
-  type ServiceInput,
-  type ServiceState,
-} from "./service"
+import { service, valueOf, type Backoff, type Service, type ServiceState } from "./service"
 import type { ReadonlyStore } from "./store"
 
 const RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
@@ -63,10 +56,10 @@ export function openTeeSigner(
 }
 
 export interface TokenDeps {
-  wallet: ServiceInput<ObsidionWallet>
-  account: ServiceInput<ObsidionAccount>
+  wallet: Service<ObsidionWallet>
+  account: Service<ObsidionAccount>
   /** The token's contracts resolve through it. */
-  contractService: ServiceInput<ContractService>
+  contractService: Service<ContractService>
   teeSigner: ReadonlyStore<ServiceState<RegisteredTeeSigner>>
   /** Builds only while true. */
   when: ReadonlyStore<boolean>

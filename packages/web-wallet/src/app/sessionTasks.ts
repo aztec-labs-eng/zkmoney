@@ -40,7 +40,7 @@ import {
   type ReadonlyStore,
   type SipaBroadcastsDeps,
   type SipaProcessingState,
-  type ServiceInput,
+  type Service,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -314,8 +314,8 @@ export function sessionTasks(session: Core) {
   /** An account's chain sync, its Savings and the background work over them. */
   const accountWork = (
     signIn: SignInDeps,
-    account: ServiceInput<ObsidionAccount>,
-    token: ServiceInput<TokenService>,
+    account: Service<ObsidionAccount>,
+    token: Service<TokenService>,
     contacts: Contacts,
     balanceStore: BalanceStore,
   ) => {

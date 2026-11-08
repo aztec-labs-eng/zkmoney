@@ -10,7 +10,7 @@ import { bestEffort, WalletError, toFailure } from "./errors"
 import type { Database } from "./database"
 import type { Operations } from "./operations"
 import { loadRecords, type RecordSet } from "./persistentStore"
-import type { ServiceInput } from "./service"
+import type { Service } from "./service"
 import { task, within, type Task } from "./runtime"
 import type {
   BroadcastJob,
@@ -146,7 +146,7 @@ export function watchJob<T>(
 }
 
 export interface SipaBroadcastsDeps<W> {
-  wallet: ServiceInput<W>
+  wallet: Service<W>
   /** The session's database: a landing and its operation's settle commit together. */
   db: Pick<Database, "write">
   store: Pick<SipaDeposits, "view" | "ready" | "apply">

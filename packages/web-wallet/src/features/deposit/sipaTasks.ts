@@ -40,7 +40,6 @@ import {
   type SipaRow,
   type Task,
   type Service,
-  type ServiceInput,
 } from "@obsidion/front-core"
 import {
   migrationDirectCommitment,
@@ -115,12 +114,12 @@ export interface SipaPipelineDeps {
   store: SipaDeposits
   registrations: Registrations
   db: Pick<Database, "get" | "write">
-  wallet: ServiceInput<ObsidionWallet>
+  wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>
   discovery: () => Service<SipaDiscovery>
   deployments: ResolverDeployments
-  account: ServiceInput<ObsidionAccount>
-  token: ServiceInput<TokenService>
+  account: Service<ObsidionAccount>
+  token: Service<TokenService>
   milestones: Pick<Milestones, "mark" | "progress">
   visible: ReadonlyStore<boolean>
   catchUp: CatchUp

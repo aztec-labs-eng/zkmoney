@@ -20,7 +20,6 @@ import {
   type RegistrationRecovery,
   type RegistrationStore,
   type Service,
-  type ServiceInput,
   type SipaDeposit,
   type SipaDeposits,
   type Task,
@@ -106,7 +105,7 @@ async function unlocked(own: RegistrationSeedStores, signal: AbortSignal) {
  * deposit sync watches the ones a fresh device has no record of.
  */
 export function registrationRederive(
-  needs: { wallet: ServiceInput<ObsidionWallet> },
+  needs: { wallet: Service<ObsidionWallet> },
   own: SeedingDeps,
   candidates?: typeof registrationCandidates,
 ): Task {
@@ -131,7 +130,7 @@ export function registrationRederive(
 
 /** Seeds the claim inputs the account's registrations miss on this device. */
 export function registrationHeal(
-  needs: { wallet: ServiceInput<ObsidionWallet> },
+  needs: { wallet: Service<ObsidionWallet> },
   own: SeedingDeps,
   heal?: typeof healRegistrationDeposits,
 ): Task {

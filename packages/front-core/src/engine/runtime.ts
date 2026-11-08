@@ -3,7 +3,7 @@ import { logger } from "../utils/logger"
 import type { Database } from "./database"
 import { bestEffort, WalletError } from "./errors"
 import type { After, Milestone, Milestones } from "./milestones"
-import type { Backoff, Input, ServiceInput } from "./service"
+import type { Backoff, Input, Service } from "./service"
 import type { ReadonlyStore } from "./store"
 
 /**
@@ -25,7 +25,7 @@ import type { ReadonlyStore } from "./store"
  * reads is `on`. A query entry is none: a run reads it with `read(signal)`, so no task keeps its
  * poll running.
  */
-export type Need = ServiceInput<unknown>
+export type Need = Service<unknown>
 export type Needs = Record<string, Need>
 
 /** Stores a task runs on: they never gate it, and a change runs it again. */

@@ -9,7 +9,7 @@ import {
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
 import { WalletError } from "./errors"
-import { service, type Backoff, type Service, type ServiceInput } from "./service"
+import { service, type Backoff, type Service } from "./service"
 
 const RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 
@@ -44,7 +44,7 @@ export function contractServiceFactory({
 }
 
 export interface OpenContractServiceDeps {
-  wallet: ServiceInput<ObsidionWallet>
+  wallet: Service<ObsidionWallet>
   options: Pick<ContractServiceOptions, "onL1AddressesLoaded">
   /** Registers the sponsor FPC with the PXE. A host that pays no fee through it skips the work, which
    *  otherwise queues on the PXE ahead of the host's first reads. */
@@ -65,7 +65,7 @@ export function openContractService(deps: OpenContractServiceDeps): Service<Cont
  * missing field or gitSha mismatch), so the wallet never runs on empty registry rows. A failed
  * fetch is not fatal: the client retries it.
  */
-export function manifestGate(contractService: ServiceInput<ContractService>): Service<true> {
+export function manifestGate(contractService: Service<ContractService>): Service<true> {
   return service(
     "manifestGate",
     { from: [contractService], retry: "manual" },

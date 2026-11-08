@@ -14,7 +14,7 @@ import {
 } from "../core/services/transactions/TransferEventScanner"
 import { bestEffort, WalletError } from "./errors"
 import { BOOT_WAIT_MS, type After } from "./milestones"
-import type { ServiceInput } from "./service"
+import type { Service } from "./service"
 import { task, within, type Needs, type RunCtx, type Task } from "./runtime"
 import type { ReadonlyStore } from "./store"
 
@@ -53,7 +53,7 @@ type Ready = {
   contractService: ContractService
 }
 
-export type TransferScanDeps = { [K in keyof Ready]: ServiceInput<Ready[K]> } & {
+export type TransferScanDeps = { [K in keyof Ready]: Service<Ready[K]> } & {
   now: () => number
   /** The account's display tag; a nameless account shows its address. */
   tag(): string | undefined
@@ -137,8 +137,8 @@ type SavingsToken = { tokenService: BalanceReader & { tokenAddress: { toString()
 
 /** Savings' token, looked up after the first balance; from then on its shares are read beside Main's. */
 export function savingsLookup<W, A>(deps: {
-  wallet: ServiceInput<W>
-  account: ServiceInput<A>
+  wallet: Service<W>
+  account: Service<A>
   lookup(wallet: W, account: A): Promise<SavingsToken | undefined>
   scan: Pick<TransferScan, "alsoRead" | "refreshBalance">
 }): Task {
@@ -172,7 +172,7 @@ const PREVIOUS_ACCOUNT_SCAN_AFTER: After = {
 
 type Scanner = Pick<TransferEventScanner, "pass">
 
-export type PreviousAccountScanDeps = { [K in keyof Ready]: ServiceInput<Ready[K]> } & {
+export type PreviousAccountScanDeps = { [K in keyof Ready]: Service<Ready[K]> } & {
   now: () => number
   /** The previous account once the PXE can read its events; undefined while there is none. */
   previousAccount(wallet: ObsidionWallet): Promise<string | undefined>
@@ -241,8 +241,8 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
 }
 
 export interface PreviousAccountHistoryDeps {
-  wallet: ServiceInput<ObsidionWallet>
-  account: ServiceInput<ObsidionAccount>
+  wallet: Service<ObsidionWallet>
+  account: Service<ObsidionAccount>
   /** One scan of the account's deposit addresses, with no claim; answers whether it read all. */
   read(wallet: ObsidionWallet): Promise<boolean>
 }
@@ -266,8 +266,8 @@ export function previousAccountHistory(deps: PreviousAccountHistoryDeps): Task {
 }
 
 export interface PreviousAccountFindDeps {
-  wallet: ServiceInput<ObsidionWallet>
-  account: ServiceInput<ObsidionAccount>
+  wallet: Service<ObsidionWallet>
+  account: Service<ObsidionAccount>
   /** Finds the account from the session's keys and record, and saves it for the feed and bell. */
   find(wallet: ObsidionWallet): Promise<unknown>
 }

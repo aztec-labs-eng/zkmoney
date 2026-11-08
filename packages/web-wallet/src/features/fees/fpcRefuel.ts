@@ -9,7 +9,6 @@ import {
   task,
   type Prover,
   type Service,
-  type ServiceInput,
   type Store,
   type Task,
 } from "@obsidion/front-core"
@@ -21,7 +20,7 @@ export const REFUEL_COOLDOWN_MS = 60_000
 
 /** The page's refuel check over its wallet. */
 export const pageFpcRefuel = (
-  wallet: ServiceInput<ObsidionWallet>,
+  wallet: Service<ObsidionWallet>,
   config: WebWalletConfig,
 ): Service<FpcRefuelService> =>
   service(
@@ -52,7 +51,7 @@ const quiet = (ms: number, signal: AbortSignal) =>
  */
 export function fpcRefuels(deps: {
   owed: Store<ReadonlyMap<string, FpcRefuelTarget>>
-  refuel: ServiceInput<Pick<FpcRefuelService, "refuel">>
+  refuel: Service<Pick<FpcRefuelService, "refuel">>
   prover: Pick<Prover, "runBackground">
 }): Task {
   const { owed } = deps

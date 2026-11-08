@@ -31,7 +31,6 @@ import {
   type QueryFactory,
   type ResolverDeployment,
   type Service,
-  type ServiceInput,
   type SipaRow,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -77,8 +76,8 @@ export const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
 /** The account's SIPA keys, rebuilt with the account. */
 export function openSipaKeys(
   page: PageFacts,
-  wallet: ServiceInput<ObsidionWallet>,
-  account: ServiceInput<ObsidionAccount>,
+  wallet: Service<ObsidionWallet>,
+  account: Service<ObsidionAccount>,
   secretKey: () => Promise<Fr | null | undefined>,
 ): Service<SipaKeys> {
   return service(
@@ -118,8 +117,8 @@ export interface SipaDiscovery {
  */
 export function openSipaDiscovery(
   { config, chain }: PageFacts,
-  wallet: ServiceInput<ObsidionWallet>,
-  contractService: ServiceInput<ContractService>,
+  wallet: Service<ObsidionWallet>,
+  contractService: Service<ContractService>,
 ): KeyedService<[], SipaDiscovery> {
   return keyedService(
     "sipaDiscovery",

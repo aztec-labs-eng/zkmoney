@@ -5,7 +5,7 @@ import {
   within,
   type Milestones,
   type SavingsSource,
-  type ServiceInput,
+  type Service,
   type Task,
   memoryStore,
 } from "@obsidion/front-core"
@@ -18,7 +18,7 @@ export const SAVINGS_RETRY_MS = 30_000
 const RETRY = { baseMs: SAVINGS_RETRY_MS, maxMs: SAVINGS_RETRY_MS }
 
 type Ready = [ObsidionWallet, ObsidionAccount, TokenService, ContractService]
-type Inputs<T> = { [K in keyof T]: ServiceInput<T[K]> }
+type Inputs<T> = { [K in keyof T]: Service<T[K]> }
 
 /** Savings over the account and Main's token; null where the profile has no sUSDS deployment. */
 export const openSavingsSource = (

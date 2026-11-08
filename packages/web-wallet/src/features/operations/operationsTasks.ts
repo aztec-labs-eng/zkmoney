@@ -11,7 +11,7 @@ import {
   type ReadonlyStore,
   type Task,
   type Withdrawals,
-  type ServiceInput,
+  type Service,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 
@@ -57,7 +57,7 @@ export function operationsSettle({
   wallet,
   operations,
 }: {
-  wallet: ServiceInput<Pick<ObsidionWallet, "node">>
+  wallet: Service<Pick<ObsidionWallet, "node">>
   operations: Pick<Operations, "resolveSent">
 }): Task {
   return task("operationsSettle", {
@@ -73,7 +73,7 @@ export function interruptedSweep({
   wallet,
   activeSince,
   ...stores
-}: Stores & { wallet: ServiceInput<unknown>; activeSince: () => number }): Task {
+}: Stores & { wallet: Service<unknown>; activeSince: () => number }): Task {
   return task("interruptedSweep", {
     needs: { wallet },
     every: "once",

@@ -41,12 +41,6 @@ export function valueOf<T>(state: ReadonlyStore<ServiceState<T>>): T | undefined
   return now.status === "ready" ? now.value : undefined
 }
 
-/**
- * What a service builds from. A query is none: its value is read in the build or the run with
- * `read(signal)`.
- */
-export type ServiceInput<V> = Service<V>
-
 export interface Service<T> extends ReadonlyStore<ServiceState<T>> {
   readonly name: string
   /** The value once built. Rejects when a build fails, the service closes, or `signal` aborts. */
@@ -67,7 +61,7 @@ export interface ServiceSpec<From, T> {
   retry: Backoff | "manual"
 }
 
-export function service<const From extends readonly ServiceInput<unknown>[], T>(
+export function service<const From extends readonly Service<unknown>[], T>(
   name: string,
   spec: ServiceSpec<From, T>,
   build: (inputs: Values<From>, signal: AbortSignal) => Promise<T>,
@@ -216,7 +210,7 @@ export interface KeyedService<A extends unknown[], T> {
 export function keyedService<
   A extends unknown[],
   T,
-  const From extends readonly ServiceInput<unknown>[] = [],
+  const From extends readonly Service<unknown>[] = [],
 >(
   name: string,
   { key = (...args) => args, from = [] as unknown as From, ...rest }: KeyedServiceSpec<A, From, T>,

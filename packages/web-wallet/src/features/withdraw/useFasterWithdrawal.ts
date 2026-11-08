@@ -6,7 +6,6 @@ import {
   WithdrawalSpeedupEstimator,
   type BurnDurations,
   type Service,
-  type ServiceInput,
   type WithdrawalSpeedupEstimate,
 } from "@obsidion/front-core"
 import { quoteWithdrawalProverTip, type ObsidionWallet, type ProverTipQuote } from "@obsidion/sdk"
@@ -58,7 +57,7 @@ export function fasterWithdrawalOffer({
 
 /** The page's estimator over its wallet's node: it keeps the proof-latency calibration across flows. */
 export const pageSpeedupEstimator = (
-  wallet: ServiceInput<ObsidionWallet>,
+  wallet: Service<ObsidionWallet>,
   config: WebWalletConfig,
 ): Service<WithdrawalSpeedupEstimator> =>
   service(

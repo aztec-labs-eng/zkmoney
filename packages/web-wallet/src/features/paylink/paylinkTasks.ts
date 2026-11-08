@@ -15,7 +15,7 @@ import {
   type Database,
   type ReadonlyStore,
   type Task,
-  type ServiceInput,
+  type Service,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -57,13 +57,13 @@ export interface SweepPass {
 }
 
 export type SweepNeeds = {
-  wallet: ServiceInput<ObsidionWallet>
-  account: ServiceInput<ObsidionAccount>
-  token: ServiceInput<TokenService>
-  contractService: ServiceInput<ContractService>
+  wallet: Service<ObsidionWallet>
+  account: Service<ObsidionAccount>
+  token: Service<TokenService>
+  contractService: Service<ContractService>
 }
 type NeedValues = {
-  [K in keyof SweepNeeds]: SweepNeeds[K] extends ServiceInput<infer V> ? V : never
+  [K in keyof SweepNeeds]: SweepNeeds[K] extends Service<infer V> ? V : never
 }
 
 /**

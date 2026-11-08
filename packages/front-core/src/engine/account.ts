@@ -11,14 +11,14 @@ import type { Database, Write } from "./database"
 import type { Sourced } from "./legacyStore"
 import { encodeRecord, persistentStore } from "./persistentStore"
 import { WalletError } from "./errors"
-import { readyOf, service, type Service, type ServiceInput, type ServiceState } from "./service"
+import { readyOf, service, type Service, type ServiceState } from "./service"
 import { derived, memoryStore, type ReadonlyStore } from "./store"
 import { migrateAccount } from "../storageMigrations/account"
 
 export interface AccountDeps {
-  wallet: ServiceInput<ObsidionWallet>
+  wallet: Service<ObsidionWallet>
   /** The unlock derives the account's address through it. */
-  contractService: ServiceInput<ContractService>
+  contractService: Service<ContractService>
   accounts: Pick<AccountRecord, "get">
   auth(wallet: ObsidionWallet): AlphaAuthService
   /** The account a sign-in just built: the unlock returns it. */
