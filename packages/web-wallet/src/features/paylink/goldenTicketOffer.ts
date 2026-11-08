@@ -1,6 +1,11 @@
 import { useStore } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
-import { shownOffer, type GoldenTicketOffer, type PageTicketOffer } from "./ticketOffer"
+import {
+  offerFailed,
+  shownOffer,
+  type GoldenTicketOffer,
+  type PageTicketOffer,
+} from "./ticketOffer"
 
 /** The offer read as a page sees it. `offer` is undefined while the read is in flight or failed. */
 export interface GoldenTicketOfferRead {
@@ -17,6 +22,6 @@ export const usePageTicketOffer = (offer: PageTicketOffer) => useStore(offer, sh
 export function useGoldenTicketOffer(): GoldenTicketOfferRead {
   const entry = useSession().page.ticketOffer
   const offer = useStore(entry, shownOffer)
-  const failed = useStore(entry, (s) => s.status === "failed")
+  const failed = useStore(entry, offerFailed)
   return { offer, failed, retry: entry.refresh }
 }

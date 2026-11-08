@@ -2,7 +2,11 @@
 /** The golden ticket offer read from `/domain/info`, and what a view shows of it. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DomainInfoResponse } from "@obsidion/front-core"
-import { pageTicketOffer, shownOffer } from "../../../../src/features/paylink/ticketOffer"
+import {
+  offerFailed,
+  pageTicketOffer,
+  shownOffer,
+} from "../../../../src/features/paylink/ticketOffer"
 import { sandboxConfig } from "../../../support/seedBootConfig"
 import { testQuery } from "../../../support/query"
 
@@ -76,5 +80,40 @@ describe("the page's ticket offer", () => {
     expect(shown(entry)).toBeUndefined()
     await vi.waitFor(() => expect(shown(entry)).toEqual({ ...OFFER, threshold: "4" }))
     later()
+  })
+})
+
+describe("what a view shows of the offer's read", () => {
+  it("shows a view opened later no offer, and the failure, when its read again fails", async () => {
+    const entry = offer()
+    const early = open(entry)
+    await vi.waitFor(() => expect(shown(entry)).toEqual(OFFER))
+    early()
+    fetch.mockResolvedValueOnce(new Response("down", { status: 503 }))
+    const later = open(entry)
+    await vi.waitFor(() => expect(offerFailed(entry.get())).toBe(true))
+    expect(shown(entry)).toBeUndefined()
+    later()
+  })
+
+  const down = new Error("down")
+  it.each([
+    ["a fresh read", { status: "ready", value: OFFER, refreshing: false }, OFFER, false],
+    [
+      "a read again in flight",
+      { status: "ready", value: OFFER, refreshing: true },
+      undefined,
+      false,
+    ],
+    [
+      "a failed read again",
+      { status: "ready", value: OFFER, refreshing: false, error: down },
+      undefined,
+      true,
+    ],
+    ["a failed first read", { status: "failed", error: down }, undefined, true],
+  ] as const)("shows %s as offer %o, failed %s", (_, state, offer, failed) => {
+    expect(shownOffer(state)).toEqual(offer)
+    expect(offerFailed(state)).toBe(failed)
   })
 })

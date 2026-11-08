@@ -48,6 +48,13 @@ export function pageTicketOffer(
 
 export type PageTicketOffer = ReturnType<typeof pageTicketOffer>
 
-/** The offer a view shows: none while it is read again, so a stale read never wins. */
+/**
+ * The offer a view shows: none while it is read again or after a failed re-read, so a stale read
+ * never wins.
+ */
 export const shownOffer = (s: QueryState<GoldenTicketOffer | null>) =>
-  s.status === "ready" && !s.refreshing ? s.value : undefined
+  s.status === "ready" && !s.refreshing && s.error === undefined ? s.value : undefined
+
+/** The last read failed, first or again: nothing is confirmed either way. */
+export const offerFailed = (s: QueryState<GoldenTicketOffer | null>) =>
+  s.status === "failed" || (s.status === "ready" && s.error !== undefined)
