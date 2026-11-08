@@ -259,8 +259,8 @@ label to learn what happened.
 The wallet's shared objects have a clear hierarchy: one **Page**, and one current **Session** in it.
 
 Everything that belongs to a "global" namespace resides in the **Page**. It is built once from the
-resolved config. It contains the wallet **Database**, the device settings, the **Page** clock, the
-prover, the **Page**'s **Services** and **Queries**, and its **Coordinators**.
+resolved config. It contains the wallet **Database**, the device settings, the clock, the prover,
+the **Services** and **Queries**, and its **Coordinators**.
 
 ### Services
 
@@ -412,6 +412,20 @@ reload. A best-effort **Task** leaves it out and runs again on its next change o
 never run their own timers or loops (`setInterval`, `setTimeout`, `*Mount` components). The current
 time comes from the shared **Page** clock.
 
+#### When to use a Task vs. a Query
+
+A remote value that matters only while someone reads it is a **Query**. A **Task** writes to a
+**Store** what must exist when nobody is watching: records, progress such as a scan cursor, and the
+results of its own actions, such as a send or a broadcast. A **Task** may `read()` a **Query**, but
+a **Query** never writes a **Store**.
+
+Two signs show the wrong choice:
+
+- a **Task** that only copies a remote value into a memory **Store** for views to read: it rebuilds
+  a **Query**'s caching, staleness and polling
+- a **Query** whose load writes records, or whose poll is relied on to make something happen: it
+  stops when its last reader leaves, and the work stops with it
+
 #### Example: Tasks
 
 A **Task** declares what it needs and when it runs, and the **Runtime** does the rest. This one
@@ -423,7 +437,7 @@ export function operationsSettle({
   wallet,
   operations,
 }: {
-  wallet: ServiceInput<Pick<ObsidionWallet, "node">>
+  wallet: Service<Pick<ObsidionWallet, "node">>
   operations: Pick<Operations, "resolveSent">
 }): Task {
   return task("operationsSettle", {
@@ -433,6 +447,36 @@ export function operationsSettle({
       void (await bestEffort("unknown", operations.resolveSent(wallet.node))),
   })
 }
+```
+
+A **Task** that should run only in some states is gated by `when`. `every` can also be a **Store**
+of milliseconds that represents a variable cadence. The SIPA check reads L1 only while the deposit
+screen shows or signup holds funds, every 4 seconds while the screen is open and every 12 seconds
+otherwise:
+
+```ts
+const check: Task = task("sipaCheck", {
+  needs: { wallet: deps.wallet, keys: deps.keys },
+  when: watched,
+  every: l1Interval,
+  whenHidden: ACTIVE_MS,
+  // …
+})
+```
+
+A `"once"` **Task** that reacts to records declares **Stores** in `on`. It runs again whenever these
+one of them changes, and it receives the value as they were when the run started:
+
+```ts
+return task("withdrawReports", {
+  needs: {},
+  on: { list: withdrawals.list },
+  every: "once",
+  run: async ({ list: { records, hydrated } }) => {
+    if (!hydrated) return
+    await Promise.all([reportWithdrawFunnel(records, funnel), reportPaylinkClaims(records, claims)])
+  },
+})
 ```
 
 A job that must not compete with boot waits for **Milestones** instead of scheduling itself.
@@ -507,9 +551,9 @@ when the screen appears and aborts when the screen goes. The screen reads the fl
 `useStore` and calls its commands.
 
 A view reads remote values by subscribing to a **Query**, the same way it reads any other **Store**.
-A lookup as the user types, such as a tag check, is a **Query** keyed by what was typed. The view
-writes the key, and `lookup` reads the key's entry once it has held for a delay, so the view runs no
-timer.
+Any debounced lookup as the user types, such as a tag check, is a **Query** keyed by what was typed.
+The view writes the key, and `lookup` reads the key's entry once it has held for a delay, so the
+view runs no timer.
 
 Hooks NEVER return JSX.
 
